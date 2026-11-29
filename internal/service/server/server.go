@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 
 	"miya/internal/async"
 	"miya/internal/chat/model"
+	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/remote"
 	"miya/internal/selfupdate"
 	svcproto "miya/internal/service/protocol"
@@ -44,6 +46,7 @@ type Service struct {
 
 // svcPeer is a connected window.
 type Peer struct {
+	ctx      context.Context
 	conn     net.Conn
 	Wire     *remote.Conn
 	out      chan []byte
@@ -103,6 +106,9 @@ func (s *Service) Serve(ln net.Listener) {
 }
 
 func (s *Service) HandleConn(p *Peer) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.ctx = ctx
 	if p.Wire != nil {
 		p.out = make(chan []byte, 64)
 		go func() {
@@ -370,6 +376,15 @@ func (s *Service) Busy() bool {
 }
 func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 	switch req.Op {
+	case mcpproto.RemoteWorkOp, svcproto.RemoteWorkRunOp:
+		if p == nil || p.ctx == nil || req.ID == 0 || (req.Op == mcpproto.RemoteWorkOp) != (p.Wire == nil) {
+			return nil, fmt.Errorf("Invalid transport for remote work")
+		}
+		req.Context = p.ctx
+		if req.Op == svcproto.RemoteWorkRunOp {
+			req.Context = p.Wire.Context()
+		}
+		return s.host.ServiceRequest(req)
 	case "hello":
 		return svcproto.Hello{Release: selfupdate.Version(), SelfUpdate: s.Updates != nil, Version: svcproto.Version, Exe: s.exe, ExeTime: s.exeTime, PID: os.Getpid(), Busy: s.Busy(), Remote: s.Persistent}, nil
 	case "miyaUpdate":

@@ -70,11 +70,20 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if err := arg(&request); err != nil {
 			return nil, err
 		}
+		if req.Op == mcpproto.RemoteWorkOp {
+			return c.MCP().RemoteWork(req.Context, request)
+		}
 		return c.MCP().Handle(req.Op, request)
 	}
 	var id int
 	var value string
 	switch req.Op {
+	case svcproto.RemoteWorkRunOp:
+		var r svcproto.RemoteWorkRun
+		if err := arg(&r); err != nil {
+			return nil, err
+		}
+		return c.prepareRemoteWorkRun(req.Context, r)
 	case desktop.PermissionStatusOp:
 		return async.Reply(func() (any, error) { return desktop.CheckPermissions(), nil }), nil
 	case "accountLogin":
@@ -393,7 +402,7 @@ func (c *Controller) ServiceBusy() bool {
 	if c.Collaboration != nil && c.Collaboration.Context().Err() == nil && c.Collaboration.Pending() > 0 {
 		return true
 	}
-	if c.RemoteTerminals.Load() > 0 || translating.Load() > 0 {
+	if c.RemoteTerminals.Load() > 0 || c.remoteWorkCommands.Load() > 0 || translating.Load() > 0 {
 		return true
 	}
 	if c.desktopBusy() {

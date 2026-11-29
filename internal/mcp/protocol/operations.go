@@ -1,6 +1,7 @@
 package protocol
 
 var operations = map[string]bool{
+	RemoteWorkOp:        true,
 	"mcpDesktopControl": true, "mcpMemory": false, "mcpThreads": false, "mcpRead": false,
 	"mcpStatus": false, "mcpDelegate": false, "mcpLegacyTask": false, "mcpCollaboration": false,
 	"mcpAutomationList": false, "mcpAutomationCreate": true, "mcpAutomationUpdate": true, "mcpAutomationWake": true,

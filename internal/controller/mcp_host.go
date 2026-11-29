@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 
 	"miya/internal/appmodel"
@@ -57,8 +58,11 @@ func (h mcpHost) AgentList(t model.Thread) map[string]any {
 }
 func (h mcpHost) Automations() *automation.Runner                { return h.Auto }
 func (h mcpHost) WaitUser(id json.RawMessage, ch chan bool) bool { return h.waitUser(id, ch) }
-func (h mcpHost) OnMain(f func() (any, error)) (any, error)      { return h.onMain(f) }
-func (h mcpHost) Approvals() []interaction.Request               { return h.Controller.Approvals() }
-func (h mcpHost) SetApprovals(v []interaction.Request)           { h.Controller.SetApprovals(v) }
+func (h mcpHost) WaitUserContext(ctx context.Context, id json.RawMessage, ch chan bool) bool {
+	return h.waitUserContext(ctx, id, ch)
+}
+func (h mcpHost) OnMain(f func() (any, error)) (any, error) { return h.onMain(f) }
+func (h mcpHost) Approvals() []interaction.Request          { return h.Controller.Approvals() }
+func (h mcpHost) SetApprovals(v []interaction.Request)      { h.Controller.SetApprovals(v) }
 
 var _ mcpservice.Host = mcpHost{}

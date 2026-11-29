@@ -231,10 +231,15 @@ func (cl *Client) Call(op string, args, out any) error {
 // CallTimeout is how long a request may take: most answer at once,
 // a draft or a translation waits for an agent, and a confirmation card for the person.
 func CallTimeout(op string) time.Duration {
+	if op == mcpproto.RemoteWorkOp {
+		return CardTimeout + svcproto.RemoteWorkRunTimeout + time.Minute
+	}
 	if mcpproto.WaitsForUser(op) {
 		return CardTimeout + time.Minute
 	}
 	switch op {
+	case svcproto.RemoteWorkRunOp:
+		return svcproto.RemoteWorkRunTimeout + time.Minute
 	case "automationDraft", "translate":
 		return 3 * time.Minute
 	}

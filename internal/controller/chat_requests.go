@@ -1,9 +1,9 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
@@ -86,10 +86,16 @@ func (c *Controller) respondMiya(a codex.Approval, result any) {
 
 // waitUser waits off the main thread for the answer to a card.
 func (c *Controller) waitUser(id json.RawMessage, ch chan bool) bool {
+	return c.waitUserContext(context.Background(), id, ch)
+}
+
+func (c *Controller) waitUserContext(ctx context.Context, id json.RawMessage, ch chan bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, svcclient.CardTimeout)
+	defer cancel()
 	select {
 	case ok := <-ch:
 		return ok
-	case <-time.After(svcclient.CardTimeout):
+	case <-ctx.Done():
 		c.Dispatch(func() {
 			delete(c.miyaPending, string(id))
 			c.removeRequest(id)

@@ -4,6 +4,7 @@
 package protocol
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -25,9 +26,10 @@ import (
 const Version = 2
 
 type Request struct {
-	ID   int64           `json:"id,omitempty"`
-	Op   string          `json:"op"`
-	Args json.RawMessage `json:"args,omitempty"`
+	Context context.Context `json:"-"`
+	ID      int64           `json:"id,omitempty"`
+	Op      string          `json:"op"`
+	Args    json.RawMessage `json:"args,omitempty"`
 }
 
 type Envelope struct {

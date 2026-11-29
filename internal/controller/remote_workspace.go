@@ -25,11 +25,7 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 	// operations still bind their root, so an old tab cannot silently follow
 	// a different client's selected project.
 	if r.Project != "" {
-		known := r.Project == c.Cwd
-		for _, p := range c.Projects() {
-			known = known || p.Path == r.Project
-		}
-		if !known {
+		if !c.hasHostProject(r.Project) {
 			return nil, errors.New("Project is not in the server's project list")
 		}
 	}
@@ -118,6 +114,21 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		}
 		return nil, errors.New("Unknown server operation")
 	}, nil
+}
+
+func (c *Controller) hasHostProject(path string) bool {
+	if path == "" {
+		return false
+	}
+	if path == c.Cwd {
+		return true
+	}
+	for _, project := range c.Projects() {
+		if project.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Controller) hostCall(r svcproto.HostRequest, out any) error {

@@ -167,10 +167,11 @@ type Controller struct {
 
 	Client *codex.Client
 
-	Serial          int
-	connectionID    int
-	Closed          bool
-	RemoteTerminals atomic.Int64
+	Serial             int
+	connectionID       int
+	Closed             bool
+	RemoteTerminals    atomic.Int64
+	remoteWorkCommands atomic.Int64
 
 	Connecting       bool
 	connectionCancel context.CancelFunc

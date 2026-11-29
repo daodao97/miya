@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 
 	"miya/internal/async"
@@ -49,6 +50,7 @@ type Host interface {
 	AutomationOp(string, automation.Request) (any, error)
 	AskUser(model.Thread, string, string) (json.RawMessage, chan bool)
 	WaitUser(json.RawMessage, chan bool) bool
+	WaitUserContext(context.Context, json.RawMessage, chan bool) bool
 	OnMain(func() (any, error)) (any, error)
 	Dispatch(func())
 	Approvals() []interaction.Request

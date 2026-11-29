@@ -19,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"miya/internal/chat/model"
 	"miya/internal/controller"
+	mcpproto "miya/internal/mcp/protocol"
 	phoneproto "miya/internal/phone/protocol"
 	projectfiles "miya/internal/project/files"
 	projectgit "miya/internal/project/git"
@@ -241,6 +243,7 @@ func TestServerTailcatEndToEnd(t *testing.T) {
 	if os.Getenv("MIYA_SERVER_E2E") != "1" {
 		t.Skip("set MIYA_SERVER_E2E=1 for public relay integration")
 	}
+	t.Setenv("MIYA_DIR", t.TempDir())
 	f := newServiceFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -269,6 +272,7 @@ func TestServerTailcatEndToEnd(t *testing.T) {
 	if err := cl.Call("host", svcproto.HostRequest{Action: "read", Project: root, Path: "remote.txt"}, &text); err != nil || text != "tailcat server file" {
 		t.Fatal("desktop remote read", text, err)
 	}
+	checkRemoteWork(t, f, bridge.Link(), root)
 	// A deferred disk read must not prevent heartbeats/stop/approvals on
 	// this same desktop connection. A FIFO supplies a deterministic wait.
 	pipe := filepath.Join(root, "slow-read")
@@ -342,6 +346,113 @@ func TestServerTailcatEndToEnd(t *testing.T) {
 	if _, err := cl.Wire().DialFiles(ctx); err == nil {
 		t.Fatal("closed desktop still opened file transport")
 	}
+}
+
+func checkRemoteWork(t *testing.T, f *serviceFixture, link, root string) {
+	t.Helper()
+	store := workspaces.Defaults()
+	target, err := store.Remember(link, "Build Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	localProject := t.TempDir()
+	setCall := func(args mcpproto.RemoteWorkArgs) mcpproto.Request {
+		t.Helper()
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.serv.Do(func() {
+			f.C.SetThreads([]model.Thread{{ID: 100, ServerID: "local-codex", Project: localProject,
+				Messages: []model.Message{{ID: 101, Status: "inProgress", Kind: "mcpToolCall",
+					Item: &model.Activity{Server: "miya", Tool: mcpproto.RemoteWorkTool, Arguments: raw}}}}})
+		})
+		return mcpproto.Request{Tool: mcpproto.RemoteWorkTool, Arguments: raw}
+	}
+	client, err := svcclient.Dial(f.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	var list json.RawMessage
+	req := setCall(mcpproto.RemoteWorkArgs{Action: "workspaces"})
+	if err := client.Call(mcpproto.RemoteWorkOp, req, &list); err != nil || !bytes.Contains(list, []byte(target.ID)) || bytes.Contains(list, []byte("miya://")) {
+		t.Fatalf("workspace list = %s, %v", list, err)
+	}
+	req = setCall(mcpproto.RemoteWorkArgs{Action: "read", Workspace: target.ID, Project: root, Path: "remote.txt"})
+	var data string
+	if err := client.Call(mcpproto.RemoteWorkOp, req, &data); err != nil || data != "tailcat server file" {
+		t.Fatalf("remote read = %q, %v", data, err)
+	}
+	answer := func(reason, detail, decision string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			answered := false
+			f.serv.Do(func() {
+				for _, card := range f.C.Approvals() {
+					if card.Reason == reason && strings.Contains(card.Command, root) && strings.Contains(card.Command, detail) {
+						f.C.Respond(card, map[string]string{"decision": decision})
+						answered = true
+					}
+				}
+			})
+			if answered {
+				return
+			}
+		}
+		t.Fatal("remote work approval did not show the target and operation")
+	}
+	done := make(chan error, 1)
+	edit := "updated through the local MCP tool"
+	req = setCall(mcpproto.RemoteWorkArgs{Action: "write", Workspace: target.ID, Project: root, Path: "remote-edit.txt", Text: &edit})
+	go func() { done <- client.Call(mcpproto.RemoteWorkOp, req, nil) }()
+	answer("Remote write on Build Mac", "remote-edit.txt", "accept")
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal("remote write", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("approved remote write did not return")
+	}
+	if contents, err := os.ReadFile(filepath.Join(root, "remote-edit.txt")); err != nil || string(contents) != edit {
+		t.Fatalf("remote file = %q, %v", contents, err)
+	}
+	req = setCall(mcpproto.RemoteWorkArgs{Action: "run", Workspace: target.ID, Project: root, Argv: []string{"/bin/sh", "-c", "touch remote-ran; cat remote.txt; exit 7"}})
+	var result svcproto.RemoteWorkOutput
+	go func() { done <- client.Call(mcpproto.RemoteWorkOp, req, &result) }()
+	answer("Remote run on Build Mac", "cat remote.txt", "decline")
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "declined") {
+			t.Fatal("declined remote command", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("declined remote command did not return")
+	}
+	if _, err := os.Stat(filepath.Join(root, "remote-ran")); !os.IsNotExist(err) {
+		t.Fatal("declined command created a file", err)
+	}
+	go func() { done <- client.Call(mcpproto.RemoteWorkOp, req, &result) }()
+	answer("Remote run on Build Mac", "cat remote.txt", "accept")
+	select {
+	case err := <-done:
+		if err != nil || result.Output != data || result.ExitCode != 7 {
+			t.Fatalf("remote command = %+v, %v", result, err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("approved remote command did not return")
+	}
+	if _, err := os.Stat(filepath.Join(root, "remote-ran")); err != nil {
+		t.Fatal("approved command did not write to the remote project", err)
+	}
+	if _, err := os.Stat(filepath.Join(localProject, "remote-ran")); !os.IsNotExist(err) {
+		t.Fatal("remote command wrote to the conversation's local project", err)
+	}
+	f.serv.Do(func() { f.C.SetThreads(nil) })
 }
 
 // Optional deployment probe against a task-owned Linux instance. The secret

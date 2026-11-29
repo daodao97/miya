@@ -67,10 +67,11 @@ var allTools = []mcpproto.Tool{
 }
 
 type Server struct {
-	workspace string
-	call      func(op string, args, out any) error
-	sleep     func(time.Duration)
-	ctx       context.Context // this MCP request; cancellation never cancels its task
+	remoteWorkCall func(context.Context, any, any) error
+	workspace      string
+	call           func(op string, args, out any) error
+	sleep          func(time.Duration)
+	ctx            context.Context // lifetime of this MCP request
 }
 
 // NewServer serves workspace, reaching the service through call; sleep
@@ -83,6 +84,10 @@ func NewServer(workspace string, call func(op string, args, out any) error, slee
 // ends; requests run concurrently, as a delegation may wait for minutes.
 func Serve(r io.Reader, w io.Writer, workspace string, call func(op string, args, out any) error, sleep func(time.Duration)) error {
 	s := NewServer(workspace, call, sleep)
+	return s.serve(r, w)
+}
+
+func (s *Server) serve(r io.Reader, w io.Writer) error {
 	ctx, cancelAll := context.WithCancel(context.Background())
 	defer cancelAll()
 	var pendingMu sync.Mutex
@@ -350,7 +355,12 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 // tool call yet: the agent may report it just after making it.
 func (s *Server) CallService(op string, args, out any) error {
 	for i := 0; ; i++ {
-		err := s.call(op, args, out)
+		var err error
+		if op == mcpproto.RemoteWorkOp && s.remoteWorkCall != nil {
+			err = s.remoteWorkCall(s.ctx, args, out)
+		} else {
+			err = s.call(op, args, out)
+		}
 		if err == nil || !strings.Contains(err.Error(), mcpproto.CallerUnknown) || i >= 10 {
 			return err
 		}
