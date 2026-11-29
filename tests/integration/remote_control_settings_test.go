@@ -53,7 +53,7 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 
 	app.Section = "Settings"
 	tt.Frame()
-	if err := tt.Click("Remote Control"); err != nil {
+	if err := tt.Click("Phone"); err != nil {
 		t.Fatal(err)
 	}
 	waitForStatus := func(want string, unwanted string) {
@@ -78,10 +78,10 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForStatus("Granted", "Not granted")
-	if err := tt.Click("Phone"); err != nil {
+	if err := tt.Click("General"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Remote Control"); err != nil {
+	if err := tt.Click("Phone"); err != nil {
 		t.Fatal(err)
 	}
 	waitForStatus("Not granted", "")

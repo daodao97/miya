@@ -230,7 +230,7 @@ func (app *App) showMainWindow() {
 
 func (app *App) openAccountSettingsFromPanel() {
 	app.closeUsagePanel()
-	if !app.openSettings(1) {
+	if !app.openSettings(AccountSettingsTab) {
 		app.showMainWindow()
 	}
 }

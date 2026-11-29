@@ -240,6 +240,7 @@ func DesktopMain() {
 	}
 	app.openWindow = open
 	settingsWindowOpener = (*App).showSettingsWindow
+	workspaceWindowOpener = openWorkspaceWindow
 	mygo.App.WhenReady(func() {
 		widgets.WatchSystemAppearance()
 		if runtime.GOOS == "darwin" {
@@ -375,7 +376,7 @@ func (app *App) attachFiles() {
 	}
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:      mainWindow(),
+			Parent:      app.hostWindow(),
 			Title:       tr("Add files"),
 			DefaultPath: cwd,
 			ButtonLabel: tr("Attach"),
@@ -451,7 +452,7 @@ func (app *App) browseProject() {
 	start := app.Workspace
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:            mainWindow(),
+			Parent:            app.hostWindow(),
 			Title:             tr("Select project directory"),
 			DefaultPath:       start,
 			ButtonLabel:       tr("Choose"),
@@ -537,6 +538,12 @@ func (app *App) Render(ctx *ui.Context) {
 		}
 		ctx = ctx.Key("workspace:" + hub.Store.Active)
 	}
+	app.renderWorkspace(ctx)
+}
+
+// renderWorkspace draws this workspace's window: the main window, or one of
+// its own.
+func (app *App) renderWorkspace(ctx *ui.Context) {
 	widgets.UseInterfaceLanguage(ctx)
 	app.Md.LinkMenu = widgets.MessageLinkMenu(ctx, app.C.State().Cwd)
 	app.MarkVisibleThreadRead()
@@ -571,8 +578,8 @@ func (app *App) Render(ctx *ui.Context) {
 	})
 	app.projectDialogView(ctx)
 	app.botDialogView(ctx.Key("bot-dialog"))
-	if app.WorkspaceHub != nil {
-		app.WorkspaceHub.dialog(ctx)
+	if hub := app.WorkspaceHub; hub != nil && hub.dialogHost() == app {
+		hub.dialog(ctx)
 	}
 	app.conversationSwitcherView(ctx)
 	app.shortcutHelpView(ctx)

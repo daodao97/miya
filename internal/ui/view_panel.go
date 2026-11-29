@@ -471,7 +471,7 @@ func panelBar(c *ui.Context, fn func()) {
 }
 
 func (app *App) startBrowser(s *PanelSurface) {
-	w := mainWindow()
+	w := app.hostWindow()
 	if w == nil {
 		s.webErr = tr("The browser requires an app window")
 		return

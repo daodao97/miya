@@ -35,12 +35,12 @@
   "remoteControlOpenSettingsError": "Could not open System Settings.",
   "remoteControlPermissionsError": "Could not check remote control permissions.",
   "remoteControlWaitingForService": "Permission checks will be available after the background service updates.",
-  "remoteControlPermissionsServiceHelp": "Allow Miya in System Settings. If the screen recording permission has yet to take effect, restart the background service from General.",
+  "remoteControlPermissionsServiceHelp": "Allow Miya in System Settings. If the screen recording permission has yet to take effect, restart the background service from Advanced.",
   "remoteControlPermissionsLocalHelp": "Allow Miya in System Settings. After granting screen recording, macOS may ask you to reopen Miya.",
   "remoteControlAccessibilityGrantHelp": "Enable Miya in System Settings. If its switch is already on, remove the old entry and add the installed Miya app again.",
   "remoteControlPermissionRestartRequired": "Granted · restart required",
   "remoteControlAccessibilityRestartApp": "Accessibility is enabled in System Settings. Reopen Miya to apply it.",
-  "remoteControlAccessibilityRestartService": "Accessibility is enabled in System Settings. In General, restart the background service when idle to apply it.",
+  "remoteControlAccessibilityRestartService": "Accessibility is enabled in System Settings. In Advanced, restart the background service when idle to apply it.",
   "remoteControlPermissionsRemoteHelp": "Manage permissions in System Settings on the Mac you want to control.",
   "agentInstall": "Install",
   "agentEnvironment": "Agent environment",
@@ -2150,5 +2150,9 @@
   "translatingModel_ba2327": "Translating model",
   "translateAutomatically_11403b": "Translate automatically",
   "translatesRepliesInAnotherLanguageAs_2f0b3d": "Translates replies in another language as they show, without a click.",
-  "repliesInAnotherLanguageGetA_1c2721": "Replies in another language get a translate button. The agent translates them on your computer, using its quota. These settings are your computer's, shared by its windows and phones."
+  "repliesInAnotherLanguageGetA_1c2721": "Replies in another language get a translate button. The agent translates them on your computer, using its quota. These settings are your computer's, shared by its windows and phones.",
+  "advanced_4d0647": "Advanced",
+  "openWorkspacesIn_f603f4": "Open workspaces in",
+  "currentWindow_eaa1ee": "Current window",
+  "newWindow_a38881": "New window"
 }

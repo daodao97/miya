@@ -117,7 +117,7 @@ func (app *App) remoteControlSettings(c *ui.Context) {
 		if cl == nil {
 			note = tr("Accessibility is enabled in System Settings. Reopen Miya to apply it.")
 		} else {
-			note = tr("Accessibility is enabled in System Settings. In General, restart the background service when idle to apply it.")
+			note = tr("Accessibility is enabled in System Settings. In Advanced, restart the background service when idle to apply it.")
 		}
 	} else if s.permissions.ScreenRecording != permissionflow.Granted || accessibility != permissionflow.Granted {
 		switch {
@@ -128,7 +128,7 @@ func (app *App) remoteControlSettings(c *ui.Context) {
 		case cl == nil:
 			note = tr("Allow Miya in System Settings. After granting screen recording, macOS may ask you to reopen Miya.")
 		default:
-			note = tr("Allow Miya in System Settings. If the screen recording permission has yet to take effect, restart the background service from General.")
+			note = tr("Allow Miya in System Settings. If the screen recording permission has yet to take effect, restart the background service from Advanced.")
 		}
 	}
 	widgets.SettingsGroupActions(c, tr("Remote Control"), note, actions, func() {

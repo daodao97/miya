@@ -3,6 +3,7 @@ package appmodel
 import (
 	"context"
 	"miya/internal/translate"
+	"miya/internal/uiruntime"
 
 	"miya/internal/agent/account"
 	"miya/internal/chat/model"
@@ -44,8 +45,11 @@ type WindowState struct {
 	Ready           func() bool
 	ReferenceSource string
 	// Remote is the mirrored service, nil for a controller running agents locally.
-	Remote              *svcclient.Client
-	RevealWorkspace     func()
+	Remote          *svcclient.Client
+	RevealWorkspace func()
+	// HostWindow is the window showing this workspace, when it is not the
+	// app's main window.
+	HostWindow          func() uiruntime.Window
 	Revision            func() int
 	SetActive           func(int)
 	SetAgent            func(string)

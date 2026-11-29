@@ -62,6 +62,9 @@ func TestAgentSettingsUpgradeButtonAndProgress(t *testing.T) {
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatal(err)
 	}
+	if err := tt.Click("Agents"); err != nil {
+		t.Fatal(err)
+	}
 	if !tt.HasText("1.2.3") || !tt.HasText("Update command: npm install -g @openai/codex@latest") {
 		t.Fatalf("missing version or command: %v", tt.Texts())
 	}
@@ -121,6 +124,9 @@ func TestAgentSettingsInstallButtonAndWSLEnvironment(t *testing.T) {
 	app.C = h
 	tt := ui.NewTester(app.Render, 1180, 1800)
 	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Agents"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("Install command: npm install -g --prefix owned pi") {

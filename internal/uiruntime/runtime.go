@@ -66,6 +66,16 @@ func CurrentWindow() Window {
 var RunOnMain = func(f func()) {
 	WindowMu.Lock()
 	w := appWindow
+	if w == nil {
+		// With the main window closed, a companion window that is still
+		// open (a workspace's own window) runs the work instead.
+		for _, c := range companions {
+			if cw, ok := c.(Window); ok {
+				w = cw
+				break
+			}
+		}
+	}
 	if w == nil && !InlineDispatch.Load() {
 		Pending = append(Pending, f)
 		WindowMu.Unlock()

@@ -56,8 +56,7 @@ type peerDesktop struct {
 	zoom, panX, panY float32
 }
 
-func (m *DesktopWorkspaces) openPeerDesktop() {
-	app := m.Active
+func (m *DesktopWorkspaces) openPeerDesktop(app *App) {
 	link := app.C.State().Remote
 	if !mygo.App.IsReady() || !link.Connected() || link.Wire() == nil {
 		return
@@ -70,7 +69,7 @@ func (m *DesktopWorkspaces) openPeerDesktop() {
 		p.end("")
 		p.window.Close()
 	}
-	p := &peerDesktop{app: app, name: m.Store.Current().Name}
+	p := &peerDesktop{app: app, name: m.workspaceTitle(m.idOf(app))}
 	title := tr("Remote desktop") + " · " + p.name
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: 1120, Height: 750, MinWidth: 540, MinHeight: 380,

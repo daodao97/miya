@@ -46,7 +46,7 @@ func (p *panelState) closeFilePreviews() {
 
 func (app *App) startHTMLPreview(p *panelState, rel string, ed *fileEditor) *PanelSurface {
 	s := &PanelSurface{}
-	w := mainWindow()
+	w := app.hostWindow()
 	if w == nil {
 		s.webErr = tr("The browser requires an app window")
 		return s

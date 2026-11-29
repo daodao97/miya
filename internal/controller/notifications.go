@@ -116,6 +116,11 @@ func (c *Controller) deliverNotice(n notification.Notice, kind string) {
 		return
 	}
 	w := uiruntime.CurrentWindow()
+	if c.HostWindow != nil {
+		if host := c.HostWindow(); host != nil {
+			w = host
+		}
+	}
 	if c.Remote != nil && uiruntime.Idle() >= 5*time.Minute {
 		return
 	}

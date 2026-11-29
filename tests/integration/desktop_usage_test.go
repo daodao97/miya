@@ -77,7 +77,7 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	if err := tt.Click("Account"); err != nil {
 		t.Fatal(err)
 	}
-	if app.Section != "Settings" || app.SettingsTab != 1 {
+	if app.Section != "Settings" || app.SettingsTab != desktopui.AccountSettingsTab {
 		t.Fatal("usage panel settings did not open the account tab")
 	}
 }
@@ -132,7 +132,7 @@ func TestUsagePanelResetRequiresConfirmation(t *testing.T) {
 func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	app, tt := testApp(t)
 	app.Usage = usageFixture().Usage
-	app.Section, app.SettingsTab = "Settings", 1
+	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
 	tt.Frame()
 	if !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Sign in to Codex") || !tt.HasText("Sign in to Claude Code") {
 		t.Fatalf("account page is missing sign-in or usage: %q", tt.Texts())

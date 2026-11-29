@@ -35,12 +35,12 @@
   "remoteControlOpenSettingsError": "无法打开系统设置。",
   "remoteControlPermissionsError": "无法检测远程控制权限。",
   "remoteControlWaitingForService": "后台服务更新后即可检测权限。",
-  "remoteControlPermissionsServiceHelp": "请在系统设置中允许 Miya。若录屏授权尚未生效，可在「通用」中重启后台服务。",
+  "remoteControlPermissionsServiceHelp": "请在系统设置中允许 Miya。若录屏授权尚未生效，可在「高级」中重启后台服务。",
   "remoteControlPermissionsLocalHelp": "请在系统设置中允许 Miya。授予录屏权限后，macOS 可能会要求重新打开 Miya。",
   "remoteControlAccessibilityGrantHelp": "请在系统设置中启用 Miya。如果开关已打开，请移除旧条目，再添加当前安装的 Miya。",
   "remoteControlPermissionRestartRequired": "已授权，待重启生效",
   "remoteControlAccessibilityRestartApp": "系统设置已授权辅助功能，请重新打开 Miya 使授权生效。",
-  "remoteControlAccessibilityRestartService": "系统设置已授权辅助功能，请在「通用」中选择空闲后重启后台服务，使授权生效。",
+  "remoteControlAccessibilityRestartService": "系统设置已授权辅助功能，请在「高级」中选择空闲后重启后台服务，使授权生效。",
   "remoteControlPermissionsRemoteHelp": "请在要控制的 Mac 上通过系统设置管理权限。",
   "agentInstall": "安装",
   "agentEnvironment": "智能体运行环境",
@@ -2150,5 +2150,9 @@
   "translatingModel_ba2327": "翻译用的模型",
   "translateAutomatically_11403b": "自动翻译",
   "translatesRepliesInAnotherLanguageAs_2f0b3d": "其他语言的回复出现在屏幕上时直接翻译，不用点按钮。",
-  "repliesInAnotherLanguageGetA_1c2721": "其他语言的回复末尾显示翻译按钮。翻译由电脑上的 Agent 完成，会消耗它的额度。这些设置保存在电脑上，桌面和手机共用。"
+  "repliesInAnotherLanguageGetA_1c2721": "其他语言的回复末尾显示翻译按钮。翻译由电脑上的 Agent 完成，会消耗它的额度。这些设置保存在电脑上，桌面和手机共用。",
+  "advanced_4d0647": "高级",
+  "openWorkspacesIn_f603f4": "打开工作空间",
+  "currentWindow_eaa1ee": "当前窗口",
+  "newWindow_a38881": "新窗口"
 }

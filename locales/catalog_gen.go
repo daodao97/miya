@@ -470,13 +470,13 @@ func (msgs Messages) RemoteControlAccessibilityRestartApp() string {
 	return Catalog.Format(msgs.locale, "remoteControlAccessibilityRestartApp", nil)
 }
 
-// RemoteControlAccessibilityRestartService says "Accessibility is enabled in System Settings. In General, restart the background service when idle to apply it."
+// RemoteControlAccessibilityRestartService says "Accessibility is enabled in System Settings. In Advanced, restart the background service when idle to apply it."
 // in the language the app shows.
 func RemoteControlAccessibilityRestartService() string {
 	return In(i18n.Locale()).RemoteControlAccessibilityRestartService()
 }
 
-// RemoteControlAccessibilityRestartService says "Accessibility is enabled in System Settings. In General, restart the background service when idle to apply it."
+// RemoteControlAccessibilityRestartService says "Accessibility is enabled in System Settings. In Advanced, restart the background service when idle to apply it."
 // in the language of msgs.
 func (msgs Messages) RemoteControlAccessibilityRestartService() string {
 	return Catalog.Format(msgs.locale, "remoteControlAccessibilityRestartService", nil)
@@ -22992,4 +22992,44 @@ func RepliesInAnotherLanguageGetA1c2721() string {
 // in the language of msgs.
 func (msgs Messages) RepliesInAnotherLanguageGetA1c2721() string {
 	return Catalog.Format(msgs.locale, "repliesInAnotherLanguageGetA_1c2721", nil)
+}
+
+// Advanced4d0647 says "Advanced"
+// in the language the app shows.
+func Advanced4d0647() string { return In(i18n.Locale()).Advanced4d0647() }
+
+// Advanced4d0647 says "Advanced"
+// in the language of msgs.
+func (msgs Messages) Advanced4d0647() string {
+	return Catalog.Format(msgs.locale, "advanced_4d0647", nil)
+}
+
+// OpenWorkspacesInF603f4 says "Open workspaces in"
+// in the language the app shows.
+func OpenWorkspacesInF603f4() string { return In(i18n.Locale()).OpenWorkspacesInF603f4() }
+
+// OpenWorkspacesInF603f4 says "Open workspaces in"
+// in the language of msgs.
+func (msgs Messages) OpenWorkspacesInF603f4() string {
+	return Catalog.Format(msgs.locale, "openWorkspacesIn_f603f4", nil)
+}
+
+// CurrentWindowEaa1ee says "Current window"
+// in the language the app shows.
+func CurrentWindowEaa1ee() string { return In(i18n.Locale()).CurrentWindowEaa1ee() }
+
+// CurrentWindowEaa1ee says "Current window"
+// in the language of msgs.
+func (msgs Messages) CurrentWindowEaa1ee() string {
+	return Catalog.Format(msgs.locale, "currentWindow_eaa1ee", nil)
+}
+
+// NewWindowA38881 says "New window"
+// in the language the app shows.
+func NewWindowA38881() string { return In(i18n.Locale()).NewWindowA38881() }
+
+// NewWindowA38881 says "New window"
+// in the language of msgs.
+func (msgs Messages) NewWindowA38881() string {
+	return Catalog.Format(msgs.locale, "newWindow_a38881", nil)
 }

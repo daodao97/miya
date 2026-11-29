@@ -331,9 +331,18 @@ func TestSettingsGeneralAndAccount(t *testing.T) {
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Appearance") || !tt.HasText("Full access") {
+	if !tt.HasText("Appearance") || tt.HasText("Full access") {
 		t.Fatalf("general settings missing: %q", tt.Texts())
 	}
+	if err := tt.Click("Agents"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Full access") {
+		t.Fatalf("agent settings missing: %q", tt.Texts())
+	}
+	// The agent list comes first; the permissions sit below it.
+	tt.Scroll(600, 400, 0, 600)
+	tt.Frame()
 	if err := tt.Click("Full access"); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +350,11 @@ func TestSettingsGeneralAndAccount(t *testing.T) {
 		t.Fatalf("default permission %q", app.C.(*controller.Controller).PermissionPolicy())
 	}
 	app.C.(*controller.Controller).SetLocale("zh")
+	tt.Scroll(600, 400, 0, -600)
 	tt.Frame()
+	if err := tt.Click("General"); err != nil {
+		t.Fatal(err)
+	}
 	if !tt.HasText("Appearance") || !tt.HasText("Interface language") {
 		t.Fatalf("legacy locale changed the English interface: %q", tt.Texts())
 	}

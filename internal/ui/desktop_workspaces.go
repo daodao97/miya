@@ -24,10 +24,18 @@ type DesktopWorkspaces struct {
 	Open, Busy, closed bool
 	name, link, editID string
 	pending            workspaces.Workspace
-	generation         uint64
-	cancel             context.CancelFunc
-	peerDesktop        *peerDesktop
-	Connect            func(context.Context, workspaces.Workspace) (*svcclient.Client, svcproto.State, error)
+	// target is the detached window the pending connection opens in, nil
+	// for the main window.
+	target *workspaceWindow
+	// windows are the workspaces shown in windows of their own.
+	windows []*workspaceWindow
+	// from is the window's workspace session that opened the dialog or the
+	// pending connection; that window shows them.
+	from        *App
+	generation  uint64
+	cancel      context.CancelFunc
+	peerDesktop *peerDesktop
+	Connect     func(context.Context, workspaces.Workspace) (*svcclient.Client, svcproto.State, error)
 }
 
 func (app *App) EnsureDesktopWorkspaces() *DesktopWorkspaces {
@@ -53,17 +61,94 @@ func (app *App) activeWorkspaceApp() *App {
 
 func (m *DesktopWorkspaces) bind(app *App) {
 	app.WorkspaceHub = m
-	app.C.State().WorkspaceVisible = func() bool { return m.Active == app }
+	app.C.State().WorkspaceVisible = func() bool { return m.Active == app || m.windowShowing(app) != nil }
+	app.C.State().HostWindow = func() uiruntime.Window {
+		if w := app.hostWindow(); w != nil {
+			return w
+		}
+		return nil
+	}
 	app.C.State().RevealWorkspace = func() {
 		for id, session := range m.Sessions {
 			if session == app {
 				m.SelectWorkspace(id)
-				if m.Active == app {
+				if m.Active == app || m.windowShowing(app) != nil {
 					app.Section = ""
 				}
 				return
 			}
 		}
+	}
+}
+
+// workspaceWindowPref names how a chosen workspace opens: "window" in a
+// window of its own, anything else in place of the current one.
+const workspaceWindowPref = "workspaceOpenIn"
+
+func workspacesOpenInWindows() bool {
+	return workspaceWindowOpener != nil && prefs.Load(workspaceWindowPref) == "window"
+}
+
+// idOf is the workspace a session belongs to.
+func (m *DesktopWorkspaces) idOf(app *App) string {
+	for id, session := range m.Sessions {
+		if session == app {
+			return id
+		}
+	}
+	return m.Store.Active
+}
+
+// shownID is the workspace the window drawing app shows.
+func (m *DesktopWorkspaces) shownID(app *App) string {
+	if ww := m.windowShowing(app); ww != nil {
+		return ww.id
+	}
+	return m.Store.Active
+}
+
+// shown reports whether the workspace is on screen in some window.
+func (m *DesktopWorkspaces) shown(id string) bool {
+	return m.Sessions[id] != nil && m.Sessions[id] == m.Active || m.windowFor(id) != nil
+}
+
+// dialogHost is the session whose window shows the workspace dialog and
+// connection progress.
+func (m *DesktopWorkspaces) dialogHost() *App {
+	if m.from != nil && m.windowShowing(m.from) != nil {
+		return m.from
+	}
+	return m.Active
+}
+
+// ChooseWorkspace opens a workspace chosen in the window drawing from: a
+// window already showing it comes forward; otherwise it opens in a new
+// window or in place of from's, as Settings says.
+func (m *DesktopWorkspaces) ChooseWorkspace(from *App, item workspaces.Workspace) {
+	if m.closed {
+		return
+	}
+	m.from = from
+	if ww := m.windowFor(item.ID); ww != nil {
+		m.Open = false
+		ww.window.Focus()
+		return
+	}
+	if session := m.Sessions[item.ID]; session != nil && session == m.Active {
+		m.Open = false
+		if w := mainWindow(); w != nil && !w.IsDestroyed() && m.windowShowing(from) != nil {
+			w.Show()
+			w.Focus()
+		}
+		return
+	}
+	switch {
+	case workspacesOpenInWindows():
+		m.connect(item, &workspaceWindow{})
+	case m.windowShowing(from) != nil:
+		m.connect(item, m.windowShowing(from))
+	default:
+		m.connect(item, nil)
 	}
 }
 
@@ -83,15 +168,29 @@ func (m *DesktopWorkspaces) CancelConnection() {
 	m.Busy = false
 }
 
+// SelectWorkspace shows a workspace: a window already showing it comes
+// forward, otherwise the main window switches to it.
 func (m *DesktopWorkspaces) SelectWorkspace(id string) {
 	item, ok := m.Store.Find(id)
 	if !ok || m.closed {
 		return
 	}
+	if ww := m.windowFor(id); ww != nil {
+		ww.window.Focus()
+		return
+	}
 	m.ConnectWorkspace(item)
 }
 
+// ConnectWorkspace shows a workspace in the main window.
 func (m *DesktopWorkspaces) ConnectWorkspace(item workspaces.Workspace) {
+	m.connect(item, nil)
+}
+
+// connect shows a workspace in target, connecting first when it has no
+// session yet. A nil target is the main window, which alone records the
+// workspace to reopen at launch.
+func (m *DesktopWorkspaces) connect(item workspaces.Workspace, target *workspaceWindow) {
 	if m.loadErr != nil {
 		m.Err = m.loadErr.Error()
 		return
@@ -99,37 +198,17 @@ func (m *DesktopWorkspaces) ConnectWorkspace(item workspaces.Workspace) {
 	m.CancelConnection()
 	m.Err = ""
 	if session := m.Sessions[item.ID]; session != nil {
-		next := m.Store.Clone()
-		if item.ID != workspaces.Local {
-			if _, err := next.Remember(item.Link, item.Name); err != nil {
-				m.Err = err.Error()
-				return
-			}
-		}
-		next.Active = item.ID
-		if err := next.Save(); err != nil {
-			m.Err = err.Error()
-			return
-		}
-		m.Store, m.Open = next, false
-		m.activate(session)
+		m.place(item, session, target)
 		return
 	}
 	if item.ID == workspaces.Local && (runtime.GOOS == "windows" || os.Getenv("MIYA_SERVICE") == "0") {
-		next := m.Store.Clone()
-		next.Active = item.ID
-		if err := next.Save(); err != nil {
-			m.Err = err.Error()
-			return
-		}
 		app := NewChatAppWithController(environment.NewLocal())
-		m.Store, m.Open = next, false
 		m.Sessions[item.ID] = app
 		m.bind(app)
-		m.activate(app)
+		m.place(item, app, target)
 		return
 	}
-	m.pending, m.Busy = item, true
+	m.pending, m.target, m.Busy = item, target, true
 	ctx, cancel := context.WithCancel(m.root.C.State().Ctx)
 	m.cancel = cancel
 	gen := m.generation
@@ -165,10 +244,6 @@ func (m *DesktopWorkspaces) finishConnection(gen uint64, item workspaces.Workspa
 	if item.ID != workspaces.Local {
 		item, err = next.Remember(item.Link, item.Name)
 	}
-	if err == nil {
-		next.Active = item.ID
-		err = next.Save()
-	}
 	if err != nil {
 		cl.Close()
 		m.Err = err.Error()
@@ -178,10 +253,36 @@ func (m *DesktopWorkspaces) finishConnection(gen uint64, item workspaces.Workspa
 	c.ConfigureMirror(item.ID != workspaces.Local, func() (*svcclient.Client, svcproto.State, error) { return m.Connect(c.State().Ctx, item) })
 	c.AttachService(cl, state)
 	app := NewChatAppWithController(c)
-	m.Store, m.Open = next, false
 	m.Sessions[item.ID] = app
 	m.bind(app)
-	m.activate(app)
+	target := m.target
+	m.target = nil
+	m.place(item, app, target)
+}
+
+// place saves the workspace and shows its session in target, the main
+// window when nil.
+func (m *DesktopWorkspaces) place(item workspaces.Workspace, app *App, target *workspaceWindow) {
+	next := m.Store.Clone()
+	if item.ID != workspaces.Local {
+		if _, err := next.Remember(item.Link, item.Name); err != nil {
+			m.Err = err.Error()
+			return
+		}
+	}
+	if target == nil {
+		next.Active = item.ID
+	}
+	if err := next.Save(); err != nil {
+		m.Err = err.Error()
+		return
+	}
+	m.Store, m.Open = next, false
+	if target == nil {
+		m.activate(app)
+		return
+	}
+	m.showInWindow(item.ID, app, target)
 }
 
 func (m *DesktopWorkspaces) activate(app *App) {
@@ -211,6 +312,9 @@ func (m *DesktopWorkspaces) Close() {
 	}
 	m.closed = true
 	m.CancelConnection()
+	for _, ww := range append([]*workspaceWindow(nil), m.windows...) {
+		ww.window.Close()
+	}
 	if p := m.peerDesktop; p != nil {
 		p.end("")
 		p.window.Close()

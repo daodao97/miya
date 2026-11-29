@@ -35,7 +35,7 @@ func TestMemoryLayoutDiagnostic(t *testing.T) {
 		app, tt := testApp(t)
 		c := app.C.(*controller.Controller)
 		app.Section = "Settings"
-		app.SettingsTab = 3
+		app.SettingsTab = desktopui.MemorySettingsTab
 		app.Memories = desktopui.MemoryUI{Project: c.Cwd, Scope: "project", List: list, LoadedAt: time.Now()}
 		tt.Frame()
 		r, ok := tt.Find(entries[0].Content)

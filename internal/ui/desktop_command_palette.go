@@ -112,15 +112,16 @@ func (app *App) commandPaletteItems() []desktopPaletteItem {
 	if hub.loadErr == nil {
 		add(desktopPaletteItem{id: "add-workspace", title: "Add remote workspace…", detail: "Workspace", icon: "server", run: func() {
 			hub.CancelConnection()
+			hub.from = app
 			hub.Open, hub.name, hub.link, hub.editID, hub.Err = true, "", "", "", ""
 		}})
 	}
 	for _, workspace := range hub.Store.Items {
-		if workspace.ID == hub.Store.Active {
+		if workspace.ID == hub.shownID(app) {
 			continue
 		}
 		add(desktopPaletteItem{id: "workspace:" + workspace.ID, title: "Switch workspace: " + workspace.Name, detail: "Workspace", icon: "device-desktop", run: func() {
-			hub.SelectWorkspace(workspace.ID)
+			hub.ChooseWorkspace(app, workspace)
 		}})
 	}
 	for _, project := range app.C.State().Projects() {

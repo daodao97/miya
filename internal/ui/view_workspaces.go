@@ -11,7 +11,7 @@ import (
 
 func (app *App) workspaceSelector(c *ui.Context) {
 	m := app.EnsureDesktopWorkspaces()
-	current := m.Store.Current()
+	current, _ := m.Store.Find(m.shownID(app))
 	name := current.Name
 	if current.ID == workspaces.Local {
 		name = tr("Local")
@@ -36,20 +36,21 @@ func (app *App) workspaceSelector(c *ui.Context) {
 			if item.ID == workspaces.Local {
 				label = tr("Local")
 			}
-			if menu.Item(label).Radio(item.ID == m.Store.Active).Chosen() {
-				m.SelectWorkspace(item.ID)
+			if menu.Item(label).Radio(item.ID == current.ID).Chosen() {
+				m.ChooseWorkspace(app, item)
 			}
 		}
 		menu.Separator()
 		if current.ID != workspaces.Local {
 			client := app.C.State().Remote
 			if menu.Item(tr("Remote desktop")).Disabled(!client.Connected() || client.Wire() == nil).Chosen() {
-				m.openPeerDesktop()
+				m.openPeerDesktop(app)
 			}
 			menu.Separator()
 		}
 		if menu.Item(tr("Add remote workspace…")).Disabled(m.loadErr != nil).Chosen() {
 			m.CancelConnection()
+			m.from = app
 			m.Open, m.name, m.link, m.editID, m.Err = true, "", "", "", ""
 		}
 		// Any saved remote workspace can be renamed without switching to it.
@@ -58,6 +59,7 @@ func (app *App) workspaceSelector(c *ui.Context) {
 				for _, item := range m.Store.Items {
 					if item.ID != workspaces.Local && sub.Item(item.Name).Chosen() {
 						m.CancelConnection()
+						m.from = app
 						m.Open, m.name, m.editID, m.Err = true, item.Name, item.ID, ""
 					}
 				}
@@ -68,6 +70,9 @@ func (app *App) workspaceSelector(c *ui.Context) {
 
 func (app *App) workspaceConnectionStatus(c *ui.Context) {
 	m := app.EnsureDesktopWorkspaces()
+	if m.dialogHost() != app {
+		return
+	}
 	if !(m.Busy && !m.Open) && !(m.Err != "" && !m.Open) {
 		return
 	}
@@ -137,7 +142,7 @@ func (m *DesktopWorkspaces) dialog(c *ui.Context) {
 					if err != nil {
 						m.Err = err.Error()
 					} else {
-						m.ConnectWorkspace(item)
+						m.ChooseWorkspace(m.dialogHost(), item)
 					}
 				}
 			}

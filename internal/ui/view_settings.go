@@ -3,6 +3,7 @@ package desktopui
 import (
 	"fmt"
 	"math"
+	"miya/internal/prefs"
 	"sort"
 	"strings"
 	"time"
@@ -22,20 +23,32 @@ import (
 // settingsPane is one page of Settings, chosen from the toolbar.
 type settingsPane struct{ title, icon string }
 
+// The Settings panes, in toolbar order.
+const (
+	GeneralSettingsTab = iota
+	AgentsSettingsTab
+	AccountSettingsTab
+	PhoneSettingsTab
+	MemorySettingsTab
+	AdvancedSettingsTab
+)
+
 func settingsPanes() []settingsPane {
 	return []settingsPane{
-		{tr("General"), "settings"},
-		{tr("Account"), "user-circle"},
-		{tr("Phone"), "device-mobile"},
-		{tr("Memory"), "bulb"},
-		{tr("Webhook"), "webhook"},
-		{tr("Remote Control"), "device-desktop"},
+		GeneralSettingsTab:  {tr("General"), "settings"},
+		AgentsSettingsTab:   {tr("Agents"), "terminal-2"},
+		AccountSettingsTab:  {tr("Account"), "user-circle"},
+		PhoneSettingsTab:    {tr("Phone"), "device-mobile"},
+		MemorySettingsTab:   {tr("Memory"), "bulb"},
+		AdvancedSettingsTab: {tr("Advanced"), "server"},
 	}
 }
 
+// Remote control lets the phone drive this Mac, so it sits with Phone;
+// the shared webhook endpoint sits with the background service.
 const (
-	webhookSettingsTab       = 4
-	remoteControlSettingsTab = 5
+	webhookSettingsTab       = AdvancedSettingsTab
+	remoteControlSettingsTab = PhoneSettingsTab
 )
 
 // settingsView lays Settings out like a macOS settings window: a centered
@@ -45,16 +58,18 @@ func (app *App) settingsView(c *ui.Context) {
 		app.settingsToolbar(c.Key("settings-tabs"))
 		ui.Column(c).FillWidth().MaxWidth(680).MinWidth(0).Gap(28).Children(func() {
 			switch app.SettingsTab {
-			case 1:
+			case AgentsSettingsTab:
+				app.agentsPane(c)
+			case AccountSettingsTab:
 				app.account.view(c)
-			case 2:
+			case PhoneSettingsTab:
 				app.phoneSettings(c)
-			case 3:
+				app.remoteControlSettings(c.Key("remote-control"))
+			case MemorySettingsTab:
 				app.memoryView(c)
-			case webhookSettingsTab:
+			case AdvancedSettingsTab:
+				app.ServiceSettings(c)
 				app.webhookSettings(c)
-			case remoteControlSettingsTab:
-				app.remoteControlSettings(c)
 			default:
 				app.generalSettings(c)
 			}
@@ -94,16 +109,31 @@ func (app *App) settingsToolbar(c *ui.Context) {
 	})
 }
 
+// generalSettings is how Miya itself looks, speaks and keeps current.
 func (app *App) generalSettings(c *ui.Context) {
-	cc := app.C
-	widgets.SettingsGroup(c, tr("General"), "",
+	rows := []func(){
 		func() { widgets.LanguageSettings(c) },
-		func() { app.appearanceSettings(c) })
+		func() { app.appearanceSettings(c) },
+	}
+	if !app.Mobile {
+		rows = append(rows, func() { workspaceWindowSettings(c) })
+	}
+	widgets.SettingsGroup(c, tr("General"), "", rows...)
 	widgets.NotificationSettings(c, false)
 	app.notificationPolicySettings(c)
+	app.MiyaUpdateSettings(c)
+}
+
+// agentsPane is everything about the agents conversations run on: which
+// are offered, what they may do, how they reach models, and how their
+// replies are translated.
+func (app *App) agentsPane(c *ui.Context) {
+	cc := app.C
+	app.agentSettings(c)
 	permissionList(c.Key("default-permissions"), tr("Default permissions for new conversations"),
 		tr("Change them for the current conversation from the composer."),
 		cc.SelectedPermissionPolicy(), cc.State().SetPermissionPolicy)
+	app.providerSettings(c.Key("model-providers"))
 	widgets.TranslationSettings(c.Key("reply-translation"), func(agent string) []widgets.TranslationModel {
 		var models []widgets.TranslationModel
 		for _, m := range cc.AgentModels(agent) {
@@ -113,10 +143,6 @@ func (app *App) generalSettings(c *ui.Context) {
 		}
 		return models
 	})
-	app.agentSettings(c)
-	app.providerSettings(c.Key("model-providers"))
-	app.ServiceSettings(c)
-	app.MiyaUpdateSettings(c)
 }
 
 // permissionList offers the permission policies as a single-choice list,
@@ -577,6 +603,27 @@ func (app *App) agentSetting(c *ui.Context, s agent.Setting) {
 			ui.Text(c, msg).TextColor(widgets.Danger).FontSize(11)
 		} else if msg != "" {
 			ui.Text(c, msg).TextColor(widgets.Muted).FontSize(11).Font(widgets.MonoFont).Selectable()
+		}
+	})
+}
+
+// workspaceWindowSettings chooses whether a workspace picked from the
+// switcher replaces the current window's or opens in a window of its own.
+func workspaceWindowSettings(c *ui.Context) {
+	title := tr("Open workspaces in")
+	widgets.SettingRow(c, title, "", func() {
+		i := 0
+		if prefs.Load(workspaceWindowPref) == "window" {
+			i = 1
+		}
+		before := i
+		ui.Segmented(c.Key("workspace-open-in"), &i, tr("Current window"), tr("New window")).Label(title)
+		if i != before {
+			value := ""
+			if i == 1 {
+				value = "window"
+			}
+			prefs.Save(workspaceWindowPref, value)
 		}
 	})
 }
