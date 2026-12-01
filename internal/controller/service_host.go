@@ -125,6 +125,10 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		_ = arg(&value)
 		list, known := c.ClaudeCommandsFor(value)
 		return svcproto.HostCommands{Choices: list, Known: known}, nil
+	case "piCommands":
+		_ = arg(&value)
+		list, known := c.PiCommandsFor(value)
+		return svcproto.HostCommands{Choices: list, Known: known}, nil
 	case "notification-presence":
 		var present bool
 		if err := arg(&present); err != nil {

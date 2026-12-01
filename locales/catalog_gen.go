@@ -8436,6 +8436,16 @@ func (msgs Messages) LoadingClaudeCodeCommands2e5b7a() string {
 	return Catalog.Format(msgs.locale, "loadingClaudeCodeCommands_2e5b7a", nil)
 }
 
+// LoadingPiCommandsCe9eb9 says "Loading pi commands…"
+// in the language the app shows.
+func LoadingPiCommandsCe9eb9() string { return In(i18n.Locale()).LoadingPiCommandsCe9eb9() }
+
+// LoadingPiCommandsCe9eb9 says "Loading pi commands…"
+// in the language of msgs.
+func (msgs Messages) LoadingPiCommandsCe9eb9() string {
+	return Catalog.Format(msgs.locale, "loadingPiCommands_ce9eb9", nil)
+}
+
 // LoadingAccountAndUsageEbf7d9 says "Loading account and usage…"
 // in the language the app shows.
 func LoadingAccountAndUsageEbf7d9() string { return In(i18n.Locale()).LoadingAccountAndUsageEbf7d9() }

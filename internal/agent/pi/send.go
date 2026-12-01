@@ -104,7 +104,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			}
 		})
 	}
-	modelID := firstOf(req.Model, defaultModel(snap))
+	modelID := firstOf(servedModel(snap, req.Model), defaultModel(snap))
 	thinking := req.Effort
 	go func() {
 		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())

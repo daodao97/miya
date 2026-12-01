@@ -22,6 +22,9 @@ type piState struct {
 
 	provider   pinative.Provider
 	providerAt time.Time
+
+	cmdCache   map[string]ClaudeCommandList
+	cmdLoading map[string]bool
 }
 
 type piAgentHost struct{ agentWorkspace }
@@ -46,8 +49,15 @@ func (h piAgentHost) SetRun(id int, run *pinative.Client) {
 	h.Pi.Runs[id] = run
 }
 func (h piAgentHost) SetCommand(v string) { h.SetPiCommand(v) }
-func (h piAgentHost) SetModel(v string)   { h.setPiChoice("piModel", &h.Pi.Model, v) }
-func (h piAgentHost) SetEffort(v string)  { h.setPiChoice("piEffort", &h.Pi.Effort, v) }
+func (h piAgentHost) Commands(project string, load bool) ([]model.ComposerChoice, bool) {
+	if load {
+		return h.PiCommandsFor(project)
+	}
+	list, known := h.Pi.cmdCache[project]
+	return list.Choice, known
+}
+func (h piAgentHost) SetModel(v string)  { h.setPiChoice("piModel", &h.Pi.Model, v) }
+func (h piAgentHost) SetEffort(v string) { h.setPiChoice("piEffort", &h.Pi.Effort, v) }
 func (h piAgentHost) ReserveExecutionEpoch(id, epoch string) string {
 	return claudeAgentHost(h).ReserveExecutionEpoch(id, epoch)
 }

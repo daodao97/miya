@@ -786,6 +786,7 @@
   "liveMacScreenTapSwipeOrPinch_4b9cca": "Mac 实时画面，可轻点、滑动或双指缩放",
   "loading_8f26c6": "读取中",
   "loadingClaudeCodeCommands_2e5b7a": "正在读取 Claude Code 命令…",
+  "loadingPiCommands_ce9eb9": "正在读取 pi 命令…",
   "loadingAccountAndUsage_ebf7d9": "正在读取账号和用量…",
   "loadingChanges_bed14a": "正在读取更改…",
   "loadingConversations_8f66c8": "正在加载对话…",

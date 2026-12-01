@@ -2,6 +2,8 @@ package pi
 
 import (
 	"encoding/json"
+	"miya/internal/agent"
+	pinative "miya/internal/agent/pi/native"
 	"strings"
 	"testing"
 
@@ -39,5 +41,33 @@ func TestDefaultModelFollowsClaudeProvider(t *testing.T) {
 	s.Provider.Model = "claude-pinned"
 	if got := defaultModel(s); got != "claude-pinned" {
 		t.Fatalf("default = %q", got)
+	}
+}
+
+func TestStaleModelFallsBackToProviderDefault(t *testing.T) {
+	s := State{Model: "claude-sonnet-5-5"}
+	if got := servedModel(s, s.Model); got != "claude-sonnet-5-5" {
+		t.Fatalf("without a provider pi runs any model, got %q", got)
+	}
+	s.Provider = pinative.Provider{BaseURL: "https://api.deepseek.com/anthropic", Token: "t", Models: []string{"deepseek-flash", "deepseek-v4-pro"}}
+	if got := servedModel(s, s.Model); got != "" {
+		t.Fatalf("a model the provider does not serve must not reach set_model, got %q", got)
+	}
+	if got := firstOf(servedModel(s, s.Model), defaultModel(s)); got != "deepseek-flash" {
+		t.Fatalf("turn model = %q", got)
+	}
+	if got := servedModel(s, "deepseek-v4-pro"); got != "deepseek-v4-pro" {
+		t.Fatalf("served model = %q", got)
+	}
+}
+
+func TestPiCommandsGoToPi(t *testing.T) {
+	choices := CommandChoices([]pinative.Command{{Name: "purge:1", Description: " reset persona ", Source: "extension"}, {Name: ""}, {Name: "skill:setup", Source: "skill"}})
+	if len(choices) != 2 || choices[0].Name != "purge:1" || choices[0].Detail != "reset persona" || choices[1].Name != "skill:setup" {
+		t.Fatalf("choices = %+v", choices)
+	}
+	cat := agent.CommandCatalog{Choices: choices, Native: true}
+	if !cat.TakesCommand("purge:1") || !cat.TakesCommand("anything else") || cat.TakesCommand("model") {
+		t.Fatal("pi takes every slash command but Miya's own")
 	}
 }

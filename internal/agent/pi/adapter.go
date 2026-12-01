@@ -50,6 +50,9 @@ type Host interface {
 	ManagedStarted(int)
 	ManagedResult(int, dg.State, string)
 	RemoveThread(int, string)
+	// Commands are pi's own slash commands in project, and whether they
+	// are known yet; load starts reading them when they are not fresh.
+	Commands(project string, load bool) ([]model.ComposerChoice, bool)
 }
 
 type Adapter struct{ host Host }
@@ -132,14 +135,41 @@ func (b Adapter) Settings() []agent.Setting {
 	}}
 }
 
-func (b Adapter) Commands(string, bool) agent.CommandCatalog {
+// Commands are Miya's own and those of pi's extensions, prompt templates
+// and skills. Pi runs any other slash command it is sent, so they go to it
+// as typed.
+func (b Adapter) Commands(project string, load bool) agent.CommandCatalog {
+	choices, known := b.host.Commands(project, load)
 	var host []model.ComposerChoice
 	for _, cmd := range composer.ComposerCommands {
 		if agent.IsHostCommand(cmd.Name) {
 			host = append(host, cmd)
 		}
 	}
-	return agent.CommandCatalog{Choices: host, Known: true}
+	return agent.CommandCatalog{Choices: agent.MergeCommands(host, choices), PhoneChoices: choices, Known: known, Native: true, LoadingMessage: tr("Loading pi commands…")}
+}
+
+// CommandChoices are the composer's entries for pi's commands.
+func CommandChoices(list []pinative.Command) []model.ComposerChoice {
+	out := make([]model.ComposerChoice, 0, len(list))
+	for _, cmd := range list {
+		if cmd.Name == "" {
+			continue
+		}
+		detail := strings.TrimSpace(cmd.Description)
+		if r := []rune(detail); len(r) > 140 {
+			detail = string(r[:140]) + "…"
+		}
+		out = append(out, model.ComposerChoice{Name: cmd.Name, Detail: detail})
+	}
+	return out
+}
+
+// ReadCommands starts pi as s runs it in cwd to list its commands.
+func ReadCommands(ctx context.Context, s State, cwd string) ([]model.ComposerChoice, error) {
+	opts := pinative.Options{Binary: s.Binary, Args: s.Args, Env: s.Env, Cwd: cwd}
+	list, err := pinative.Commands(ctx, opts)
+	return CommandChoices(list), err
 }
 
 func (b Adapter) RunCommand(_ int, command, _ string) (int, string) {
@@ -205,13 +235,24 @@ func defaultModel(s State) string {
 	return textutil.FirstNonEmpty(s.Provider.Model, s.ClaudeModel, piModels[1])
 }
 
+// servedModel is v when pi can run it: any model without Miya's provider,
+// else one the provider serves. A choice kept from another provider, such
+// as a Claude model after switching to a configured one, is "", the
+// provider's default, since pi would reject it as not found.
+func servedModel(s State, v string) string {
+	if v == "" || !s.Provider.Usable() || slices.Contains(providerModels(s), v) {
+		return v
+	}
+	return ""
+}
+
 func (b Adapter) ModelChoices() []string {
 	s := b.host.Snapshot()
 	out := []string{""}
 	if s.Provider.Usable() {
-		out = append(out, providerModels(s)...)
+		return append(out, providerModels(s)...)
 	}
-	if s.Model != "" && !slices.Contains(out, s.Model) {
+	if s.Model != "" {
 		out = append(out, s.Model)
 	}
 	return out
@@ -228,10 +269,13 @@ func (b Adapter) ModelLabel(v string) string {
 }
 
 func (b Adapter) EffortChoices() []string { return piEfforts }
-func (b Adapter) Model() string           { return b.host.Snapshot().Model }
-func (b Adapter) Effort() string          { return b.host.Snapshot().Effort }
-func (b Adapter) SetModel(v string)       { b.host.SetModel(v) }
-func (b Adapter) SetEffort(v string)      { b.host.SetEffort(v) }
+func (b Adapter) Model() string {
+	s := b.host.Snapshot()
+	return servedModel(s, s.Model)
+}
+func (b Adapter) Effort() string     { return b.host.Snapshot().Effort }
+func (b Adapter) SetModel(v string)  { b.host.SetModel(v) }
+func (b Adapter) SetEffort(v string) { b.host.SetEffort(v) }
 
 func (b Adapter) ModelOptions() []agent.ModelOption {
 	defaultID := defaultModel(b.host.Snapshot())
@@ -247,9 +291,7 @@ func (b Adapter) ModelOptions() []agent.ModelOption {
 // pinative.Print.
 func Print(ctx context.Context, s State, cwd, model, system, prompt string) (string, error) {
 	opts := pinative.Options{Binary: s.Binary, Args: s.Args, Env: s.Env, Cwd: cwd, Provider: s.Provider, Models: providerModels(s)}
-	if model == "" {
-		model = textutil.FirstNonEmpty(s.Model, defaultModel(s))
-	}
+	model = textutil.FirstNonEmpty(servedModel(s, model), servedModel(s, s.Model), defaultModel(s))
 	opts.Model = model
 	if s.Provider.Usable() {
 		ext, err := pinative.EnsureExtension()
