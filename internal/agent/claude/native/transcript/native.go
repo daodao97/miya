@@ -75,6 +75,9 @@ type Session struct {
 	ID, Title, Cwd string
 	UpdatedAt      time.Time
 	Path           string
+	// Named is whether Title is a name given to the session, by the person
+	// or a model, rather than its first prompt.
+	Named bool
 }
 
 // claudeEntry is the part of a line the app reads.
@@ -234,6 +237,7 @@ func Summarize(path string) (Session, bool) {
 		// Sessions without a prompt hold nothing to show.
 		return Session{}, false
 	}
+	s.Named = aiTitle != "" || custom != "" || summary != ""
 	s.Title = chattext.ClippedTitle(textutil.FirstNonEmpty(custom, chattext.ReferenceTitle(aiTitle), chattext.ReferenceTitle(summary), prompt, "Claude Code conversation"))
 	return s, true
 }

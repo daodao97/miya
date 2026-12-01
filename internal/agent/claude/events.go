@@ -255,6 +255,7 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 	})
 	if memoryTurnDone {
 		c.Memories().CompletedTurn(id, f.UUID)
+		b.nameAfterTurn(id)
 	}
 	if f.Type == "result" && f.ParentToolUseID == "" && !f.WaitingForAgents {
 		state := dg.Completed
