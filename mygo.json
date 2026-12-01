@@ -28,7 +28,8 @@
       "NSLocalNetworkUsageDescription": "Connect to Miya on your desktop over the same Wi-Fi using an encrypted local connection for lower latency.",
       "NSAppTransportSecurity": {
         "NSAllowsLocalNetworking": true
-      }
+      },
+      "NSPhotoLibraryUsageDescription": "Show your recent photos and videos in the composer so you can attach them with a tap."
     }
   },
   "i18n": {

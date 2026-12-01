@@ -9,14 +9,16 @@ import (
 )
 
 type Message struct {
-	Delegations    []DelegationCard     `json:"delegations,omitempty"`
-	Presentation   *MessagePresentation `json:"presentation,omitempty"`
-	ExecutionID    string               `json:"executionId,omitempty"`
-	MemoryControl  bool                 `json:"memoryControl,omitempty"`
-	MemoryTurnID   string               `json:"memoryTurnId,omitempty"`
-	Memory         *MemoryNotice        `json:"memory,omitempty"`
-	HandoffTitle   string               `json:"handoffTitle,omitempty"`
-	Parts          []MessagePart        `json:"parts,omitempty"`
+	Delegations   []DelegationCard     `json:"delegations,omitempty"`
+	Presentation  *MessagePresentation `json:"presentation,omitempty"`
+	ExecutionID   string               `json:"executionId,omitempty"`
+	MemoryControl bool                 `json:"memoryControl,omitempty"`
+	MemoryTurnID  string               `json:"memoryTurnId,omitempty"`
+	Memory        *MemoryNotice        `json:"memory,omitempty"`
+	HandoffTitle  string               `json:"handoffTitle,omitempty"`
+	// From is who sent a user message the person did not write.
+	From           *MessageSource `json:"from,omitempty"`
+	Parts          []MessagePart  `json:"parts,omitempty"`
 	Images         []string
 	Attachments    []string `json:"attachments,omitempty"`
 	Kind           string

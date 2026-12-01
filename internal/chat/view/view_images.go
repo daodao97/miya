@@ -1,6 +1,9 @@
 package view
 
 import (
+	"path/filepath"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/widgets"
@@ -22,8 +25,12 @@ func (app *View) imageThumbnail(c *ui.Context, src string) {
 		}
 		return
 	}
+	icon := "file"
+	if videoName(src) {
+		icon, label = "player-play", tr("Video")
+	}
 	ui.Box(c).Size(80, 80).Radius(8).Background(widgets.Bubble).Label(label).Center().Children(func() {
-		widgets.Icon(c, "file", 24, widgets.Muted)
+		widgets.Icon(c, icon, 24, widgets.Muted)
 	})
 }
 
@@ -54,4 +61,13 @@ func (app *View) imageDialog(c *ui.Context) {
 	if !open {
 		app.previewImage = nil
 	}
+}
+
+// videoName reports whether src names a video, which shows as a mark.
+func videoName(src string) bool {
+	switch strings.ToLower(filepath.Ext(src)) {
+	case ".mp4", ".mov", ".m4v":
+		return true
+	}
+	return false
 }

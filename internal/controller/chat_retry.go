@@ -35,7 +35,7 @@ func (c *Controller) RetryResponse(req appmodel.RetryRequest) error {
 			if !c.BackendOf(t).Ready() {
 				return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
 			}
-			if c.Submit(model.SendRequest{ThreadID: t.ID, Text: msgfmt.RetryContinuePrompt, KeepSessionSettings: true, MemoryControl: true}) == 0 {
+			if c.Submit(model.SendRequest{ThreadID: t.ID, Text: msgfmt.RetryContinuePrompt, KeepSessionSettings: true, MemoryControl: true, From: &model.MessageSource{Kind: model.SourceRetry}}) == 0 {
 				return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
 			}
 			return nil

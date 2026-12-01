@@ -408,6 +408,22 @@ func (app *App) composerInput(c *ui.Context) {
 			if in.Shortcut(0, ui.KeyEscape) {
 				m.Close()
 			}
+		} else if draft := cc.State().Draft(); len(cc.State().Attachments()) == 0 && (draft == "" || app.recall.showing(cur.ID, draft)) {
+			// Only an empty composer, or one showing a recalled prompt,
+			// takes the arrows: in a draft they move the caret.
+			for _, key := range []ui.Key{ui.KeyUp, ui.KeyDown} {
+				if !in.Shortcut(0, key) {
+					continue
+				}
+				delta := 1
+				if key == ui.KeyDown {
+					delta = -1
+				}
+				if text, ok := app.recall.step(cur.ID, draft, sentPrompts(cur, app.draftOf), delta); ok && text != draft {
+					cc.RememberDraft(text)
+					m.Input.SetRaw(text)
+				}
+			}
 		}
 		if in.Clicked() {
 			m.Close()

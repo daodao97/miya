@@ -110,12 +110,22 @@ type App struct {
 	View *conversation.View
 	// composerH is the height of the composer floating over the messages,
 	// in the previous frame.
-	composerH  float32
-	Viewer     *mobileViewer
-	FormErrors map[string]string
-	Nav        *ui.Router
-	Pal        mobilePalette
-	Dark       bool
+	composerH float32
+	// compose is what the composer shows in place of its text; wheel and
+	// effort are the panel's dial and the effort bar. shownCompose is what
+	// it showed the frame before, morphing that this frame changes it.
+	compose      composerMode
+	shownCompose composerMode
+	morphing     bool
+	morphUntil   time.Time
+	wheel        wheelState
+	effort       effortState
+	recent       recentState
+	Viewer       *mobileViewer
+	FormErrors   map[string]string
+	Nav          *ui.Router
+	Pal          mobilePalette
+	Dark         bool
 	// themed reports pal and the theme set for the current appearance.
 	themed            bool
 	textScale         float32
@@ -996,6 +1006,7 @@ func (m *App) resetComposer() {
 	m.composerEpoch++
 	m.clearImages()
 	m.Draft, m.SendErr = "", ""
+	m.compose = composeText
 }
 
 func (m *App) OpenThread(t model.Thread) {
@@ -1450,6 +1461,9 @@ func (m *App) listPage(c *ui.Context, path string) {
 	}
 	ui.Box(c.Key("drawer-clip")).Fill().Clip().Children(func() {
 		row := ui.Row(c.Key("drawer-row")).Width(w+screen).Shrink(0).FillHeight().Margin(0, 0, 0, -w).AlignItems(ui.Stretch).Background(p.Drawer)
+		// The drawer is always drawn by a finger sliding along the edge of the
+		// page; a control that drags its own value, such as the effort bar's
+		// track, keeps the drags it starts on it (mygo's touch layer).
 		row.Draggable(&m.DrawerOffset, ui.DraggableOptions{
 			Axis:   ui.Horizontal,
 			Bounds: &ui.Rect{W: w},
@@ -1735,7 +1749,9 @@ func (m *App) threadView(c *ui.Context) {
 				m.View.MessageList(c, cur)
 			}
 		})
-		bar := ui.Column(c.Key("composer-overlay")).FillWidth()
+		// The bar moves with the composer's box as it opens and closes, on
+		// the same spring: the box grows up from the page's bottom.
+		bar := ui.Column(c.Key("composer-overlay")).FillWidth().Transition(m.composerMorph(c))
 		if floating {
 			// What scrolls under the bar fades out over its top, so the
 			// turn's status and the composer read on the page's own color.
@@ -1748,6 +1764,9 @@ func (m *App) threadView(c *ui.Context) {
 		bar.Children(func() {
 			m.View.Footer()
 			for _, a := range m.ApprovalsFor(cur.ServerID) {
+				if inComposer(a) {
+					continue // the composer asks it
+				}
 				ui.Column(c.Key("approval:" + string(a.ID))).FillWidth().Children(func() { m.approvalCard(c, a) })
 			}
 			m.composer(c, agent, busy)
@@ -1838,48 +1857,73 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 		m.queueView(c)
 		m.taskStatus(c)
 		m.collaborationTasks(c)
-		m.thumbnails(c)
 		if hint := m.InlineInput.CommandHint(); hint != "" {
 			ui.Text(c, hint).FontSize(m.Font(12)).TextColor(p.muted).FillWidth().Wrap().Padding(0, 10)
 		}
 		// A little translucent: what scrolls under the composer shows through.
-		ui.Column(c.Key("composer-box")).FillWidth().Padding(6, 6, 6, 10).Background(p.surface.Alpha(0.85)).Radius(26).Children(func() {
+		m.noteCompose(c)
+		request, moreRequests, asking := m.composerRequest()
+		box := ui.Column(c.Key("composer-box")).FillWidth().Padding(6, 6, 6, 10).Background(m.composerSurface()).
+			Border(1, m.composerEdge()).Radius(26).Clip().Transition(m.composerMorph(c))
+		if asking || m.compose == composeModels || m.compose == composePermissions {
+			box.Padding(10, 10, 6, 10).Radius(30)
+		}
+		box.Children(func() {
+			if asking {
+				m.requestPanel(c, request, moreRequests)
+			}
+			switch m.compose {
+			case composeModels, composePermissions:
+				m.composerPanel(c, agent)
+				return
+			case composeEffort:
+				m.effortBar(c, agent)
+				return
+			}
 			opts := m.SendOptions(agent)
 			selected := mobileSelectedModel(m.agentOptions(agent), opts.Model)
 			effort := textutil.FirstNonEmpty(opts.Effort, selected.DefaultEffort)
-			if effort != "" {
-				effort = strings.ToUpper(mobileEffortLabel(effort))
-			}
+			effortName := mobileEffortLabel(effort)
+			// AUTO while the agent thinks as it does by default, as Claude
+			// Code and pi do until a level is chosen.
+			effort = effortCode(effort)
+			levels, _ := m.effortLevels(agent)
 			hasDraft := strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
-			steerAvailable := busy && hasDraft
-			showEffort := effort != "" && c.Root().Bounds().W >= 360 && m.textScale <= 1.3 && !steerAvailable
+			steerAvailable := busy && hasDraft && !asking
+			showEffort := len(levels) > 0 && c.Root().Bounds().W >= 360 && m.textScale <= 1.3 && !steerAvailable
 			right := float32(52)
 			if steerAvailable {
 				right += 72
 			}
 			if showEffort {
-				w, _ := c.MeasureText(0, ui.Span{Text: effort, Size: m.Font(12)})
-				right += max(44, w) + 8
+				right += max(44, dotWidth(effort, m.Font(1.9))) + 8
 			}
 			safe := safeAreaOf(c)
-			width := c.Root().Bounds().W - safe.Left - safe.Right - 24 - 16 - 90 - right
+			width := c.Root().Bounds().W - safe.Left - safe.Right - 24 - 16 - 48 - right
 			style := conversation.MentionStyle(c, m.Font(16))
 			m.InlineInput.Style, m.InlineInput.Title = style, m.View.ReferenceTitle
 			text := m.InlineInput.Text(m.Draft)
 			_, h := ui.ShapeRichText(conversation.InlineThreadSpans(text, m.Font(16)), style.Font, max(1, width)).Size()
 			_, line := c.MeasureText(0, ui.Span{Text: "M", Size: m.Font(16)})
-			expanded := strings.Contains(m.Draft, "\n") || h > line*1.5 || steerAvailable
+			// Attachments stack over the text, which goes under them.
+			expanded := strings.Contains(m.Draft, "\n") || h > line*1.5 || steerAvailable || len(m.Images) > 0
 			if text.Len() > 0 {
 				if a := text.AttributesAt(0).Attachment; a != nil && a.Width > width {
 					expanded = true
 				}
 			}
-			area := ui.Column(c.Key("input-area")).FillWidth().MinHeight(44).Justify(ui.Center).Padding(0, right, 0, 90)
+			if len(m.Images) > 0 {
+				m.attachmentStack(c, agent)
+			}
+			area := ui.Column(c.Key("input-area")).FillWidth().MinHeight(44).Justify(ui.Center).Padding(0, right, 0, 48).Transition(m.crossFade())
 			if expanded {
 				area.MinHeight(0).Justify(ui.Start).Padding(4, 8, 54, 4)
 			}
 			area.Children(func() {
 				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
+				if asking {
+					placeholder = tr("Or tell it what to do instead…")
+				}
 				inputWidth := width
 				if expanded {
 					inputWidth = c.Root().Bounds().W - safe.Left - safe.Right - 24 - 28
@@ -1894,20 +1938,16 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 					input.MinHeight(0).Padding(0)
 				})
 			})
-			ui.Row(c.Key("left-tools")).Absolute().Left(4).Bottom(6).Width(88).MinHeight(44).AlignItems(ui.Center).Children(func() {
-				// Bring the icons closer within separate 44-point hit areas.
-				add := m.phoneButton(c.Key("attach")).Size(44, 44).Padding(0, 6, 0, 0).Justify(ui.End).Label(tr("Add image"))
-				add.Children(func() { widgets.Icon(c, "plus", 20, p.muted) })
-				if add.Clicked() {
-					m.addPhotos()
-				}
-				agentButton := m.phoneButton(c.Key("agent")).Size(44, 44).Padding(0, 0, 0, 6).Justify(ui.Start).Label(tr("Model settings"))
-				agentButton.Children(func() { widgets.AgentIcon(c, agent, 20) })
+			ui.Row(c.Key("left-tools")).Absolute().Left(4).Bottom(6).Width(44).MinHeight(44).AlignItems(ui.Center).Children(func() {
+				// The agent opens the panel in place, where it stays as the
+				// rest changes; adding images is there too.
+				agentButton := m.phoneButton(c.Key("agent")).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).Label(tr("Model settings"))
+				agentButton.Children(func() { widgets.AgentIcon(c, agent, 24) })
 				if agentButton.Clicked() {
-					m.openOptions(agent)
+					m.compose, m.wheel.kind = composeModels, ""
 				}
 			})
-			ui.Row(c.Key("right-tools")).Absolute().Right(6).Bottom(6).Width(right - 8).MinHeight(44).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("right-tools")).Absolute().Right(6).Bottom(6).Width(right - 8).MinHeight(44).Gap(8).AlignItems(ui.Center).Transition(m.crossFade()).Children(func() {
 				if steerAvailable {
 					b := m.phoneButton(c.Key("steer")).KeepFocus().Size(64, 44).Padding(0).Justify(ui.Center).Label(tr("Steer now")).Disabled(m.Sending || m.voice != nil)
 					b.Children(func() { ui.Text(c, tr("Steer")).FontSize(m.Font(12)).TextColor(p.ink) })
@@ -1917,19 +1957,24 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 				}
 				if showEffort {
 					b := m.phoneButton(c.Key("effort")).MinHeight(44).Shrink(0).Padding(0).Label(tr("Reasoning effort"))
-					b.Children(func() { ui.Text(c, effort).FontSize(m.Font(12)).TextColor(p.muted) })
+					b.Children(func() { dotLabel(c, effort, m.Font(1.9), p.ink.Alpha(0.72)).Label(effortName) })
 					if b.Clicked() {
-						m.openOptions(agent)
+						m.compose, m.effort = composeEffort, effortState{}
 					}
 				}
 				canSend := (m.Connected || m.Cancel != nil) && !m.Sending && m.voice == nil && hasDraft
-				bg, fg, name, label := p.line, p.muted, "arrow-up", tr("Send")
+				// Quiet when there is nothing to send, a mid gray with a dark
+				// arrow when there is: never a bright disc on a dark bar.
+				on := m.composerSurface().Mix(p.ink, 0.62)
+				bg, fg, name, label := m.raised(), p.ink.Alpha(0.35), "arrow-up", tr("Send")
 				if busy && !hasDraft {
-					bg, fg, name, label = p.ink, p.Bg, "x", tr("Stop")
+					bg, fg, name, label = on, p.Bg, "x", tr("Stop")
+				} else if asking {
+					bg, fg, label = on, p.Bg, tr("Deny and reply")
 				} else if busy {
-					bg, fg, label = p.ink, p.Bg, tr("Add to queue")
+					bg, fg, label = on, p.Bg, tr("Add to queue")
 				} else if canSend {
-					bg, fg = p.ink, p.Bg
+					bg, fg = on, p.Bg
 				}
 				// KeepFocus: a tap must not take the focus from the editor, which
 				// would close the keyboard and move the button from under the
@@ -1939,12 +1984,14 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 					if m.Sending {
 						ui.Spinner(c).FontSize(m.Font(12)).TextColor(fg)
 					} else {
-						widgets.Icon(c, name, 18, fg)
+						widgets.Icon(c, name, 20, fg)
 					}
 				})
 				if b.Clicked() {
 					if busy && !hasDraft {
 						m.stop()
+					} else if asking && canSend {
+						m.denyAndReply(c, request)
 					} else if canSend {
 						m.sendFromComposer(c, false)
 					}
@@ -1974,7 +2021,7 @@ func (m *App) addPhotos() {
 		return
 	}
 	go func() {
-		paths, err := imagepicker.Pick(context.Background(), imagepicker.Options{Limit: -1})
+		paths, err := imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Any, Limit: -1})
 		uiruntime.RunOnMain(func() {
 			switch {
 			case errors.Is(err, mygo.ErrUnsupported):
@@ -1982,16 +2029,28 @@ func (m *App) addPhotos() {
 			case err != nil:
 				m.SendErr = tr("Unable to open photos: ") + err.Error()
 			}
-			for _, p := range paths {
-				if len(m.Images) >= phonetransfer.MaxImages {
-					m.SendErr = fmt.Sprintf(tr("Send up to %d images at a time"), phonetransfer.MaxImages)
-					go os.Remove(p)
-					continue
-				}
-				m.Images = append(m.Images, p)
-			}
+			m.attachPicked(paths)
 		})
 	}()
+}
+
+// attachPicked attaches photos and videos the person chose, in the order
+// chosen. A video can be larger than an attachment may be: that says so
+// now, not when sending; past the most a message takes, the rest go.
+func (m *App) attachPicked(paths []string) {
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.Size() > phonetransfer.MaxImageBytes {
+			m.SendErr = fmt.Sprintf(tr("Each photo or video must be at most %d MB"), phonetransfer.MaxImageBytes>>20)
+			go os.Remove(p)
+			continue
+		}
+		if len(m.Images) >= phonetransfer.MaxImages {
+			m.SendErr = fmt.Sprintf(tr("Send up to %d images at a time"), phonetransfer.MaxImages)
+			go os.Remove(p)
+			continue
+		}
+		m.Images = append(m.Images, p)
+	}
 }
 
 func (m *App) removeImage(i int) {
@@ -2012,31 +2071,6 @@ func (m *App) clearImages() {
 }
 
 // thumbnails shows the photos to send above the composer.
-func (m *App) thumbnails(c *ui.Context) {
-	if len(m.Images) == 0 {
-		return
-	}
-	p := m.Pal
-	ui.Row(c.Key("thumbs")).Gap(8).Padding(0, 4).Children(func() {
-		for i, path := range m.Images {
-			ui.Row(c.Key("thumb:"+path)).Size(64, 64).Radius(12).Background(p.surface).Clip().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if img := widgets.CachedImage(path); img != nil {
-					ui.Image(c.Key("img"), img).Size(64, 64).Fit(ui.Cover)
-				} else {
-					widgets.Icon(c, "file", 22, p.muted)
-				}
-				rm := m.phoneButton(c.Key("rm")).Absolute().Top(0).Right(0).Size(44, 44).Padding(0).Justify(ui.Center).Label(tr("Remove image"))
-				rm.Children(func() {
-					ui.Box(c).Size(22, 22).Radius(11).Background(ui.RGBA(0, 0, 0, 0.6)).AlignItems(ui.Center).Justify(ui.Center).Children(func() { widgets.Icon(c, "x", 12, ui.Hex("#ffffff")) })
-				})
-				if rm.Clicked() {
-					m.removeImage(i)
-				}
-			})
-		}
-	})
-}
-
 // composerProject is the project of the conversation being written in.
 func (m *App) ComposerProject() string {
 	if m.Open != 0 {

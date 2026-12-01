@@ -36,12 +36,19 @@ func TestMobileShowsInheritedModelAndEffortByName(t *testing.T) {
 	m.StartConversation("/a", appmodel.AgentCodex)
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	if !slices.Contains(tt.Texts(), "MEDIUM") || tt.HasText("DEFAULT") {
+	// The effort reads in dot-matrix, named for assistive technology.
+	if !slices.Contains(tt.Texts(), "Medium") || tt.HasText("DEFAULT") {
 		t.Fatalf("composer effort was not resolved: %q", tt.Texts())
 	}
-	if err := tt.Click("Model settings"); err != nil {
+	// The composer's panel chooses in place; all the settings are under More.
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
+	if err := tt.Click("Conversation settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if texts := tt.Texts(); !slices.Contains(texts, "gpt-test") || !slices.Contains(texts, "Medium") {
 		t.Fatalf("settings did not show the inherited values: %q", texts)
 	}
@@ -85,9 +92,15 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 	}}}
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	if err := tt.Click("Model settings"); err != nil {
+	// The composer's panel chooses in place; all the settings are under More.
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
+	if err := tt.Click("Conversation settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if m.Router().Path() != "/options" {
 		t.Fatal("settings page did not open")
 	}
@@ -168,9 +181,15 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 	if json.Unmarshal(data, &saved) != nil || saved[appmodel.AgentCodex] != (remote.SendOptions{Model: "second", Effort: "high", Policy: "on-failure"}) {
 		t.Fatal("choice was not persisted")
 	}
-	if err := tt.Click("Model settings"); err != nil {
+	// The composer's panel chooses in place; all the settings are under More.
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
+	if err := tt.Click("Conversation settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if err := tt.Click("Use desktop defaults"); err != nil {
 		t.Fatal(err)
 	}

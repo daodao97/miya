@@ -87,7 +87,7 @@ func (rn *Runner) worktreeReady(id string, r *ActiveRun, w worktree.Worktree, er
 	rn.host.AddWorkspace(w.Dir)
 	a := rn.Store.Automations[i]
 	agent, access, _ := rn.runAs(a)
-	thread := rn.Submit(model.SendRequest{Agent: agent, Bot: a.Bot, Project: w.Dir, Text: rn.runText(a, prev, r.ev) + worktreeNote(w), Policy: access.Policy(), MemoryControl: true})
+	thread := rn.Submit(model.SendRequest{Agent: agent, Bot: a.Bot, Project: w.Dir, Text: rn.runText(a, prev, r.ev) + worktreeNote(w), Policy: access.Policy(), MemoryControl: true, From: automationSource(a)})
 	if thread == 0 {
 		rn.finish(id, Failed, model.AgentName(a.Agent)+" is not ready")
 		return

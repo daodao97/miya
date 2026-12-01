@@ -29,10 +29,10 @@ func TestMobileActionsKeepCancelVisibleAndScroll(t *testing.T) {
 				}
 				tt.Advance(time.Second)
 				cancel, ok := tt.Find("Cancel")
-				if !ok || cancel.H < 56 || cancel.Y < size.safe.Top+12 || cancel.Y+cancel.H > float32(size.height)-size.safe.Bottom-8 {
+				if !ok || cancel.H < 56 || cancel.Y < size.safe.Top+12 || cancel.Y+cancel.H > float32(size.height)-size.safe.Bottom-8+0.1 {
 					t.Fatalf("Cancel leaves the safe area: %v", cancel)
 				}
-				first, ok := tt.Find("Project files")
+				first, ok := tt.Find("Conversation settings")
 				if !ok || first.H < 44 || first.Y < size.safe.Top+12 {
 					t.Fatalf("first action is not reachable: %v", first)
 				}

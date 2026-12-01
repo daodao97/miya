@@ -15,9 +15,9 @@ import (
 
 var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".heic": true, ".heif": true}
 
-// SaveImages keeps a phone's photos as files the agents can read, as
-// attachments chosen on the desktop are. HEIC becomes JPEG, which every
-// agent reads.
+// SaveImages keeps a phone's photos and videos as files the agents can
+// read, as attachments chosen on the desktop are. HEIC becomes JPEG, which
+// every agent reads; a video goes to the agents as a file's path.
 func SaveImages(images []remote.Image) (paths []string, err error) {
 	if len(images) == 0 {
 		return nil, nil
@@ -48,7 +48,7 @@ func SaveImages(images []remote.Image) (paths []string, err error) {
 			return paths, err
 		}
 		ext := strings.ToLower(filepath.Ext(filepath.Base(img.Name)))
-		if !imageExts[ext] {
+		if !imageExts[ext] && !phonetransfer.IsVideo(ext) {
 			switch http.DetectContentType(img.Data) {
 			case "image/png":
 				ext = ".png"
@@ -58,6 +58,8 @@ func SaveImages(images []remote.Image) (paths []string, err error) {
 				ext = ".gif"
 			case "image/webp":
 				ext = ".webp"
+			case "video/mp4":
+				ext = ".mp4"
 			default:
 				return paths, errors.New("Unsupported image format")
 			}

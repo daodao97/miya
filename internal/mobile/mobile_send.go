@@ -226,7 +226,17 @@ func (m *App) PendingSendThread(cur model.Thread) (model.Thread, bool) {
 }
 
 func samePendingText(a, b string) bool {
-	return strings.TrimSpace(appmodel.ThreadContextDisplay(a)) == strings.TrimSpace(appmodel.ThreadContextDisplay(b))
+	return strings.TrimSpace(withoutFileLines(appmodel.ThreadContextDisplay(a))) == strings.TrimSpace(withoutFileLines(appmodel.ThreadContextDisplay(b)))
+}
+
+// withoutFileLines is text without the "📎 name" lines the desktop adds for
+// the attachments it does not show as images, as a phone's videos.
+func withoutFileLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for len(lines) > 0 && strings.HasPrefix(lines[len(lines)-1], "📎 ") {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (p *mobilePendingSend) matches(msg model.Message) bool {

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"miya/internal/textutil"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +25,13 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 			ui.Column(c).FillWidth().Children(func() {
 				ui.Text(c, tr("Conversation actions")).FillWidth().Wrap().TextAlign(ui.Center).FontSize(m.Font(13)).TextColor(p.muted).Padding(16)
 				m.conversationActionDivider(c.Key("title-divider"))
+				// The composer's panel chooses the model and the permission
+				// mode in place; all of the settings are here.
+				if m.conversationAction(c.Key("settings"), tr("Conversation settings"), false).Clicked() {
+					m.ConversationMenu = false
+					m.openOptions(textutil.FirstNonEmpty(m.conversationMenuAgent, m.composerAgent()))
+				}
+				m.conversationActionDivider(c.Key("settings-divider"))
 				files := m.conversationAction(c.Key("files"), tr("Project files"), !m.Connected || m.conversationMenuProject == "")
 				if files.Clicked() {
 					m.ConversationMenu = false

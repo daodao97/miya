@@ -43,9 +43,29 @@ type QueuedMessage struct {
 }
 
 // SendRequest is one message to send, with what the window chose for it.
+// MessageSource is who sent a message the person did not write: another
+// conversation, an automation, or Miya continuing after an error.
+type MessageSource struct {
+	// Kind is SourceThread, SourceAutomation or SourceRetry.
+	Kind string `json:"kind"`
+	// Title names the automation, or the conversation when Ref cannot.
+	Title string `json:"title,omitempty"`
+	// Ref is the sending conversation's reference URL (ThreadRef.URL).
+	Ref string `json:"ref,omitempty"`
+}
+
+// The kinds of MessageSource.
+const (
+	SourceThread     = "thread"
+	SourceAutomation = "automation"
+	SourceRetry      = "retry"
+)
+
 type SendRequest struct {
 	ExecutionID string `json:"executionId,omitempty"`
 	Origin      string `json:"origin,omitempty"`
+	// From is who sends the message when the person does not.
+	From *MessageSource `json:"from,omitempty"`
 	// Internal/MCP/automation messages do not become automatic memories.
 	MemoryControl bool `json:"memoryControl,omitempty"`
 	// Charter is the charter of the Bot whose conversation takes the message.

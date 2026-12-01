@@ -208,9 +208,21 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 				ui.Text(c, p.Name).NoWrap()
 			})
 			if !showActions {
-				if p.Path != app.ExpandedProject && app.C.ProjectBusy(p.Path) {
-					ui.Spinner(c).FontSize(13).Label(tr("Project activity: ") + p.Name)
-					return
+				// A folded project tells what its conversations would: one
+				// waiting for the person first, then work, then unread.
+				if p.Path != app.ExpandedProject {
+					waiting, unread := app.projectAttention(p.Path)
+					switch {
+					case waiting:
+						app.stateDot(c.Key("waiting"), app.waitingColor(), tr("Waiting for you: ")+p.Name)
+						return
+					case app.C.ProjectBusy(p.Path):
+						ui.Spinner(c).FontSize(13).Label(tr("Project activity: ") + p.Name)
+						return
+					case unread:
+						app.stateDot(c.Key("unread"), app.unreadColor(), tr("Unread: ")+p.Name)
+						return
+					}
 				}
 				symbol := "chevron-right"
 				if p.Path == app.ExpandedProject {
@@ -266,6 +278,7 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 	hovered := wrap.Hovered()
 	running := t.Busy && !t.Loading
 	unread := !t.Busy && app.C.DesktopThreadUnread(t)
+	waiting := app.C.WaitingThreads().Has(t)
 	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, t) })
 	wrap.Children(func() {
 		row := widgets.Quiet(c.Key("row")).FillWidth().Height(32).FontSize(13).Clip()
@@ -280,7 +293,7 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 				widgets.AgentIcon(c, agent, 14)
 			}
 			title := ui.Box(c).Grow(1).MinWidth(0).Clip()
-			if hovered || running || unread {
+			if hovered || running || unread || waiting {
 				title.Margin(0, 24, 0, 0)
 			}
 			title.Children(func() {
@@ -294,14 +307,14 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 		// hover menu, including completed conversations without unread status.
 		ui.Row(c.Key("status-actions")).Absolute().Right(5).Top(4).Size(24, 24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			if !hovered {
-				if running {
+				switch {
+				case waiting:
+					// An approval or a question outranks the work it holds up.
+					app.stateDot(c.Key("waiting"), app.waitingColor(), tr("Waiting for you: ")+t.Title)
+				case running:
 					ui.Spinner(c.Key("running")).Size(16, 16).FontSize(13).Label(tr("Working…"))
-				} else if unread {
-					color := ui.Hex("#30a46c")
-					if app.Dark {
-						color = ui.Hex("#3dd68c")
-					}
-					ui.Box(c.Key("unread")).Size(8, 8).Radius(4).Background(color).Label(tr("Unread: ") + t.Title)
+				case unread:
+					app.stateDot(c.Key("unread"), app.unreadColor(), tr("Unread: ")+t.Title)
 				}
 			}
 			// Keep the anchor built while the pointer moves into its menu.
@@ -316,6 +329,43 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 			more.PopoverMenuButton(func(m *ui.Menu) { app.threadMenu(m, t) })
 		})
 	})
+}
+
+// projectAttention reports whether a conversation of the project at path
+// waits for the person, and whether one has a reply they have not read.
+func (app *App) projectAttention(path string) (waiting, unread bool) {
+	s := app.C.State()
+	threads := s.ProjectCache[path]
+	if path == s.Cwd {
+		threads = s.Threads()
+	}
+	wait := app.C.WaitingThreads()
+	for _, t := range threads {
+		waiting = waiting || wait.Has(t)
+		unread = unread || !t.Busy && app.C.DesktopThreadUnread(t)
+	}
+	return waiting, unread
+}
+
+// stateDot is the 8-point mark at the end of a sidebar row.
+func (app *App) stateDot(c *ui.Context, color ui.Color, label string) {
+	ui.Box(c).Size(8, 8).Radius(4).Background(color).Label(label)
+}
+
+// waitingColor is the warm mark of a conversation that waits for the person.
+func (app *App) waitingColor() ui.Color {
+	if app.Dark {
+		return ui.Hex("#f5a524")
+	}
+	return ui.Hex("#d97706")
+}
+
+// unreadColor is the mark of a reply the person has not read.
+func (app *App) unreadColor() ui.Color {
+	if app.Dark {
+		return ui.Hex("#3dd68c")
+	}
+	return ui.Hex("#30a46c")
 }
 
 // header is the title bar: the sidebar toggle, the title and the project

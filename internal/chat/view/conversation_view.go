@@ -91,6 +91,21 @@ type View struct {
 	previewImage  ui.ImageSource
 	// jumpTask is the task whose call card a receipt asked to show.
 	jumpTask string
+	// filesOpen are the replies whose changed files show, by group ID, and
+	// the files whose diff shows, by group ID and path.
+	filesOpen map[string]bool
+	// revealReply are the conversations to open at the start of their
+	// latest reply, rather than at their end, once it shows.
+	revealReply map[int]bool
+}
+
+// RevealLatestReply opens conversation id at the start of its latest reply
+// when it next shows, as a reply not read yet is read from its start.
+func (app *View) RevealLatestReply(id int) {
+	if app.revealReply == nil {
+		app.revealReply = map[int]bool{}
+	}
+	app.revealReply[id] = true
 }
 
 // Footer builds the rows under the list that MessageList left for the
@@ -137,6 +152,12 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 	state := app.ListFor(t.ID)
 	app.revealDelegation(state, groups)
 	state.Key = func(i int) any { return msgfmt.MessageViewKey(groups[i].Messages[0]) }
+	if app.revealReply[t.ID] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
+		delete(app.revealReply, t.ID)
+		if i := latestReply(groups); i >= 0 {
+			state.ScrollTo(i, ui.Start)
+		}
+	}
 	if t.Busy {
 		// The elapsed time of the running turn counts up.
 		c.After(time.Second)
@@ -145,29 +166,13 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 	if app.BottomInset > 0 {
 		bottom += app.BottomInset
 	}
-	list := ui.List(c, state, len(groups), func(i int) {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			column := ui.Column(c).FillWidth().MaxWidth(app.ContentWidth())
-			column.Children(func() {
-				app.groupViewWithFooter(c, groups[i], i != completedGroup)
-			})
-		})
-	}).Grow(1).MinHeight(0).Padding(pad, pad, bottom, pad).Gap(pad).Children(func() {
-		if len(t.Messages) == 0 && !t.Loading && t.Status != "" && !t.Busy {
-			ui.Column(c).AlignItems(ui.Center).Gap(8).Margin(ui.Auto).Children(func() {
-				widgets.MutedText(c, tr("Unable to load conversation"))
-				widgets.MutedText(c, t.Status)
-				if widgets.Quiet(c.Key("retry")).Children(func() { widgets.MutedText(c, tr("Retry")) }).Clicked() {
-					app.C.ViewSelectThread(app.C.ViewThread())
-				}
-			})
-		} else if t.Loading && len(t.Messages) == 0 {
-			ui.Row(c).Gap(8).Margin(ui.Auto).Children(func() {
-				ui.Spinner(c)
-				widgets.MutedText(c, tr("Loading conversation…"))
-			})
-		} else if len(t.Messages) > 0 {
-			widgets.MutedText(c, tr("No visible messages (reasoning-only or unsupported items)")).Margin(ui.Auto)
+	// The list and, over its left margin, the rail of the person's
+	// messages.
+	var list ui.Element
+	ui.Column(c.Key("messages")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		list = app.messageRows(c, t, state, groups, completedGroup, pad, bottom)
+		if !app.Mobile {
+			app.promptRail(c, state, groups)
 		}
 	})
 	// Keep the current message in place while selecting text or viewing an
@@ -261,7 +266,9 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 						}
 					}
 					if completedGroup >= 0 {
-						diffStatsView(c.Key("diff-stats"), groups[completedGroup].DiffStats, true)
+						if len(groups[completedGroup].Files) == 0 {
+							diffStatsView(c.Key("diff-stats"), groups[completedGroup].DiffStats, true)
+						}
 						app.responseActions(c.Key("response-actions"), groups[completedGroup])
 					}
 					// The phone's short hint and the Agent tasks toggle keep to the
@@ -305,6 +312,46 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 	}
 }
 
+// messageRows is the list of a conversation's message groups, with what
+// shows in place of them while it loads or fails to.
+func (app *View) messageRows(c *ui.Context, t model.Thread, state *ui.ListState, groups []msgfmt.MessageGroup, completedGroup int, pad, bottom float32) ui.Element {
+	return ui.List(c, state, len(groups), func(i int) {
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			column := ui.Column(c).FillWidth().MaxWidth(app.ContentWidth())
+			column.Children(func() {
+				app.groupViewWithFooter(c, groups[i], i != completedGroup)
+			})
+		})
+	}).Grow(1).MinHeight(0).Padding(pad, pad, bottom, pad).Gap(pad).Children(func() {
+		if len(t.Messages) == 0 && !t.Loading && t.Status != "" && !t.Busy {
+			ui.Column(c).AlignItems(ui.Center).Gap(8).Margin(ui.Auto).Children(func() {
+				widgets.MutedText(c, tr("Unable to load conversation"))
+				widgets.MutedText(c, t.Status)
+				if widgets.Quiet(c.Key("retry")).Children(func() { widgets.MutedText(c, tr("Retry")) }).Clicked() {
+					app.C.ViewSelectThread(app.C.ViewThread())
+				}
+			})
+		} else if t.Loading && len(t.Messages) == 0 {
+			ui.Row(c).Gap(8).Margin(ui.Auto).Children(func() {
+				ui.Spinner(c)
+				widgets.MutedText(c, tr("Loading conversation…"))
+			})
+		} else if len(t.Messages) > 0 {
+			widgets.MutedText(c, tr("No visible messages (reasoning-only or unsupported items)")).Margin(ui.Auto)
+		}
+	})
+}
+
+// latestReply is the index of the last reply among groups, -1 for none.
+func latestReply(groups []msgfmt.MessageGroup) int {
+	for i := len(groups) - 1; i >= 0; i-- {
+		if !groups[i].User {
+			return i
+		}
+	}
+	return -1
+}
+
 // ContentWidth is how wide the messages, and what lines up with them, grow: a
 // chat gives replies room for tables and code.
 func (app *View) ContentWidth() float32 {
@@ -327,6 +374,10 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 	if g.User {
 		if tasks := msgfmt.DelegationResults(g.Messages[0]); len(tasks) > 0 {
 			app.delegationReceipt(c, g, tasks)
+			return
+		}
+		if src := msgfmt.MessageSourceOf(g.Messages[0]); src != nil {
+			app.sourceMessage(c, g, src)
 			return
 		}
 		if app.UserGroup != nil {
@@ -359,6 +410,7 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 		if g.Streaming {
 			return
 		}
+		app.turnFilesView(c.Key("files"), g)
 		if !inlineFooter {
 			return
 		}
@@ -378,7 +430,8 @@ func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool)
 		if elapsed != "" {
 			ui.Text(c, elapsed).TextColor(widgets.Muted).FontSize(11).Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
 		}
-		if stats := g.DiffStats; stats.Added > 0 || stats.Deleted > 0 {
+		// A reply that lists its files counts their lines there.
+		if stats := g.DiffStats; len(g.Files) == 0 && (stats.Added > 0 || stats.Deleted > 0) {
 			ui.Row(c.Key("diff-stats")).Gap(4).AlignItems(ui.Center).Children(func() {
 				if elapsed != "" {
 					ui.Text(c, "·").TextColor(widgets.Muted).FontSize(11)
@@ -842,7 +895,7 @@ func (app *View) threadMessage(c *ui.Context, message model.Message) {
 	box := ui.Column(c).MinWidth(0)
 	options := ui.Local(box, "thread-markdown", func() markdown.Options { return markdown.Options{} })
 	options.OnLink, options.LoadImage, options.Theme = app.Md.OnLink, app.Md.LoadImage, app.Md.Theme
-	options.LinkMenu, options.CodeLink = app.Md.LinkMenu, app.Md.CodeLink
+	options.LinkMenu, options.CodeLink, options.Menu = app.Md.LinkMenu, app.Md.CodeLink, app.Md.Menu
 	options.Block = func(c *ui.Context, doc *parser.Document, index int) bool {
 		if doc.Block(index).Kind != parser.Paragraph {
 			return false

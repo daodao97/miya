@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"miya/internal/remote"
@@ -32,7 +33,14 @@ func CheckImages(n, size, total int) error {
 	return nil
 }
 
-// ReadImages reads the photos a phone attaches to a message.
+// videoExts are the videos a phone may attach, as its photo library gives
+// them.
+var videoExts = map[string]bool{".mp4": true, ".mov": true, ".m4v": true}
+
+// IsVideo reports whether path is an attachment's video, by its name.
+func IsVideo(path string) bool { return videoExts[strings.ToLower(filepath.Ext(path))] }
+
+// ReadImages reads the photos and videos a phone attaches to a message.
 func ReadImages(paths []string) ([]remote.Image, error) {
 	if err := CheckImages(len(paths), 0, 0); err != nil {
 		return nil, err

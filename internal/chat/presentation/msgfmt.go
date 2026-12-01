@@ -196,6 +196,8 @@ type MessageGroup struct {
 	Timestamp     int64
 	ShowTimestamp bool
 	DiffStats     model.DiffLineStats
+	// Files are the files the reply changed (TurnFiles).
+	Files []FileChange
 }
 
 const CollapsedThreadCount = 5
@@ -317,6 +319,11 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 	for i := range groups {
 		if !groups[i].User {
 			groups[i].DiffStats = model.TurnDiffStats(groups[i].Messages)
+			groups[i].Files = TurnFiles(groups[i].Messages)
+			if stats := groups[i].DiffStats; stats.Added == 0 && stats.Deleted == 0 {
+				// Claude Code and pi report no diff: count their edits.
+				groups[i].DiffStats = FilesStats(groups[i].Files)
+			}
 		}
 		for _, m := range groups[i].Messages {
 			if m.SentAtMs > 0 {

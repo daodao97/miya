@@ -138,7 +138,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 	localTurn := c.Memories().BeginTurn(t, req, pending)
 	c.Update(t.ID, func(t *model.Thread) {
 		t.LastOutputAtMs, t.LastActivityAt = now, now
-		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 	})
 	project, session := c.ThreadWorkspace(t.ID), c.ThreadRef(t).URL()
 	go func() {

@@ -71,7 +71,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		t.LastOutputAtMs, t.LastActivityAt = now, now
 		t.Status = tr("Pi is running…")
 		shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
-		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 	})
 	proposedEpoch := "pi:new"
 	if existing != nil {

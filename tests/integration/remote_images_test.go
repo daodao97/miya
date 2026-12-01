@@ -55,12 +55,16 @@ func TestMobileComposerAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("Add image"); !ok {
+	// Adding photos is on the panel the agent opens.
+	if err := tt.Click("Model settings"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("Photo library"); !ok {
 		t.Fatal("the composer should offer to add photos")
 	}
 	m.Images = []string{path}
 	tt.Frame()
-	if err := tt.Click("Remove image"); err != nil {
+	if err := tt.Click("Remove attachment 1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

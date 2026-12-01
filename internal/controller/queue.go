@@ -62,6 +62,11 @@ func (c *Controller) drainQueue(id int) {
 	texts := make([]string, 0, len(queue))
 	for _, q := range queue {
 		req.MemoryControl = req.MemoryControl || q.MemoryControl
+		// Messages joined from different senders, or with the person's
+		// own, are the person's: only one sender's alone keep theirs.
+		if q.From == nil || req.From == nil || *q.From != *req.From {
+			req.From = nil
+		}
 		if s := strings.TrimSpace(q.Text); s != "" {
 			texts = append(texts, s)
 		}

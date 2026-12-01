@@ -49,7 +49,8 @@ func TestMobileComposerTargetsAndDynamicType(t *testing.T) {
 			if larger.H <= body.H || m.Draft != "短消息" || !tt.Focused("Message") {
 				t.Fatalf("text scaling lost size, draft or focus: before=%v after=%v draft=%q", body, larger, m.Draft)
 			}
-			for _, label := range []string{"Add image", "Model settings", "Send"} {
+			// Adding images is on the strip the agent opens.
+			for _, label := range []string{"Model settings", "Send"} {
 				r, ok := tt.Find(label)
 				if !ok || r.W < 44 || r.H < 44 || r.X < 0 || r.X+r.W > float32(width) || r.Y+r.H > 750 {
 					t.Fatalf("%q has an inaccessible target at large text size: %v", label, r)

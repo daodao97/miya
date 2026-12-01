@@ -278,7 +278,7 @@ func (rn *Runner) startRun(id string, ev WakeEvent) error {
 	} else if a.Worktree {
 		rn.startInWorktree(a, run, prev, ev)
 		return nil
-	} else if thread = rn.Submit(model.SendRequest{Agent: agent, Bot: a.Bot, Project: a.Project, Text: rn.runText(a, prev, ev), Policy: access.Policy(), MemoryControl: true}); thread == 0 {
+	} else if thread = rn.Submit(model.SendRequest{Agent: agent, Bot: a.Bot, Project: a.Project, Text: rn.runText(a, prev, ev), Policy: access.Policy(), MemoryControl: true, From: automationSource(a)}); thread == 0 {
 		run.Result, run.Summary, run.Finished = Failed, model.AgentName(agent)+" is not ready", now
 	}
 	rn.Store.AddRun(id, run)
@@ -403,12 +403,18 @@ func (rn *Runner) afterCheck(id string, r *ActiveRun, passed bool, output, reply
 	r.round++
 	rn.updateRun(id, r, func(run *Run) { run.Round = r.round })
 	rn.Persist()
-	if rn.Submit(model.SendRequest{ThreadID: r.Thread, Text: checkMessage(a, r.round-1, output), MemoryControl: true}) == 0 {
+	if rn.Submit(model.SendRequest{ThreadID: r.Thread, Text: checkMessage(a, r.round-1, output), MemoryControl: true, From: automationSource(a)}) == 0 {
 		rn.finish(id, Failed, "Unable to start the next round")
 	}
 }
 
 // checkMessage asks for the next round, with what the check said.
+// automationSource is who an automation's messages to its run say sent
+// them.
+func automationSource(a Automation) *model.MessageSource {
+	return &model.MessageSource{Kind: model.SourceAutomation, Title: a.Name}
+}
+
 func checkMessage(a Automation, round int, output string) string {
 	if strings.TrimSpace(output) == "" {
 		output = "(no output)"

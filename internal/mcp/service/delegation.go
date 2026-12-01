@@ -61,7 +61,7 @@ func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error
 	if len(r.Arguments) > 0 {
 		_ = json.Unmarshal(r.Arguments, &opts)
 	}
-	req := model.SendRequest{ThreadID: r.Thread, Agent: agent, Project: c.ThreadWorkspace(caller.ID), Text: text, MemoryControl: true, Model: opts.Model, Effort: opts.Effort}
+	req := model.SendRequest{ThreadID: r.Thread, Agent: agent, Project: c.ThreadWorkspace(caller.ID), Text: text, MemoryControl: true, Model: opts.Model, Effort: opts.Effort, From: &model.MessageSource{Kind: model.SourceThread, Title: c.ThreadTitle(caller), Ref: c.ThreadRef(caller).URL()}}
 	if r.Thread == 0 {
 		req.Policy = DelegatePolicy
 	}

@@ -83,6 +83,7 @@ type App struct {
 	editInput conversation.InlineThreadInput
 
 	Complete           completion
+	recall             promptRecall
 	Memories           MemoryUI
 	MemoryNotes        map[string]*MemoryNoticeUI
 	MemoryRevisionSeen uint64
@@ -164,6 +165,7 @@ func NewChatAppWithController(c Host) *App {
 	app.Md = markdown.Options{
 		OnLink:    app.OpenMessageLink,
 		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
+		Menu:      app.quoteMenu,
 	}
 	if c.RemoteHost() {
 		app.ImagePreview = app.remoteMessageImage
@@ -297,6 +299,10 @@ func (app *App) SelectThread(t model.Thread) {
 				break
 			}
 		}
+	}
+	// A reply not read yet is read from its start, not its end.
+	if app.C.DesktopThreadUnread(t) && !t.Busy {
+		app.RevealLatestReply(t.ID)
 	}
 	app.C.SelectThread(t)
 	app.RequestDesktopRead(t)

@@ -16814,6 +16814,250 @@ func (msgs Messages) Unread3334b3() string {
 	return Catalog.Format(msgs.locale, "unread_3334b3", nil)
 }
 
+// AttachVideo3415ba says "Attach video"
+// in the language the app shows.
+func AttachVideo3415ba() string { return In(i18n.Locale()).AttachVideo3415ba() }
+
+// AttachVideo3415ba says "Attach video"
+// in the language of msgs.
+func (msgs Messages) AttachVideo3415ba() string {
+	return Catalog.Format(msgs.locale, "attachVideo_3415ba", nil)
+}
+
+// AttachPhoto43b7d3 says "Attach photo"
+// in the language the app shows.
+func AttachPhoto43b7d3() string { return In(i18n.Locale()).AttachPhoto43b7d3() }
+
+// AttachPhoto43b7d3 says "Attach photo"
+// in the language of msgs.
+func (msgs Messages) AttachPhoto43b7d3() string {
+	return Catalog.Format(msgs.locale, "attachPhoto_43b7d3", nil)
+}
+
+// DAttachments531c1a says "%d attachments"
+// in the language the app shows.
+func DAttachments531c1a() string { return In(i18n.Locale()).DAttachments531c1a() }
+
+// DAttachments531c1a says "%d attachments"
+// in the language of msgs.
+func (msgs Messages) DAttachments531c1a() string {
+	return Catalog.Format(msgs.locale, "dAttachments_531c1a", nil)
+}
+
+// UnableToOpenFiles482f8c says "Unable to open files: "
+// in the language the app shows.
+func UnableToOpenFiles482f8c() string { return In(i18n.Locale()).UnableToOpenFiles482f8c() }
+
+// UnableToOpenFiles482f8c says "Unable to open files: "
+// in the language of msgs.
+func (msgs Messages) UnableToOpenFiles482f8c() string {
+	return Catalog.Format(msgs.locale, "unableToOpenFiles_482f8c", nil)
+}
+
+// PhotosAndVideosBfc3b7 says "Photos and videos"
+// in the language the app shows.
+func PhotosAndVideosBfc3b7() string { return In(i18n.Locale()).PhotosAndVideosBfc3b7() }
+
+// PhotosAndVideosBfc3b7 says "Photos and videos"
+// in the language of msgs.
+func (msgs Messages) PhotosAndVideosBfc3b7() string {
+	return Catalog.Format(msgs.locale, "photosAndVideos_bfc3b7", nil)
+}
+
+// ChooseFiles5910ac says "Choose files"
+// in the language the app shows.
+func ChooseFiles5910ac() string { return In(i18n.Locale()).ChooseFiles5910ac() }
+
+// ChooseFiles5910ac says "Choose files"
+// in the language of msgs.
+func (msgs Messages) ChooseFiles5910ac() string {
+	return Catalog.Format(msgs.locale, "chooseFiles_5910ac", nil)
+}
+
+// RemoveAttachmentD25c70a says "Remove attachment %d"
+// in the language the app shows.
+func RemoveAttachmentD25c70a() string { return In(i18n.Locale()).RemoveAttachmentD25c70a() }
+
+// RemoveAttachmentD25c70a says "Remove attachment %d"
+// in the language of msgs.
+func (msgs Messages) RemoveAttachmentD25c70a() string {
+	return Catalog.Format(msgs.locale, "removeAttachmentD_25c70a", nil)
+}
+
+// PhotosC8b2e8 says "Photos"
+// in the language the app shows.
+func PhotosC8b2e8() string { return In(i18n.Locale()).PhotosC8b2e8() }
+
+// PhotosC8b2e8 says "Photos"
+// in the language of msgs.
+func (msgs Messages) PhotosC8b2e8() string {
+	return Catalog.Format(msgs.locale, "photos_c8b2e8", nil)
+}
+
+// PhotoLibrary802814 says "Photo library"
+// in the language the app shows.
+func PhotoLibrary802814() string { return In(i18n.Locale()).PhotoLibrary802814() }
+
+// PhotoLibrary802814 says "Photo library"
+// in the language of msgs.
+func (msgs Messages) PhotoLibrary802814() string {
+	return Catalog.Format(msgs.locale, "photoLibrary_802814", nil)
+}
+
+// VideoBc17c1 says "Video"
+// in the language the app shows.
+func VideoBc17c1() string { return In(i18n.Locale()).VideoBc17c1() }
+
+// VideoBc17c1 says "Video"
+// in the language of msgs.
+func (msgs Messages) VideoBc17c1() string {
+	return Catalog.Format(msgs.locale, "video_bc17c1", nil)
+}
+
+// EachPhotoOrVideoMustBeAtMostDMbE7d85a says "Each photo or video must be at most %d MB"
+// in the language the app shows.
+func EachPhotoOrVideoMustBeAtMostDMbE7d85a() string {
+	return In(i18n.Locale()).EachPhotoOrVideoMustBeAtMostDMbE7d85a()
+}
+
+// EachPhotoOrVideoMustBeAtMostDMbE7d85a says "Each photo or video must be at most %d MB"
+// in the language of msgs.
+func (msgs Messages) EachPhotoOrVideoMustBeAtMostDMbE7d85a() string {
+	return Catalog.Format(msgs.locale, "eachPhotoOrVideoMustBeAtMostDMb_e7d85a", nil)
+}
+
+// DenyAndReplyAb625e says "Deny and reply"
+// in the language the app shows.
+func DenyAndReplyAb625e() string { return In(i18n.Locale()).DenyAndReplyAb625e() }
+
+// DenyAndReplyAb625e says "Deny and reply"
+// in the language of msgs.
+func (msgs Messages) DenyAndReplyAb625e() string {
+	return Catalog.Format(msgs.locale, "denyAndReply_ab625e", nil)
+}
+
+// OrTellItWhatToDoInsteadF666a7 says "Or tell it what to do instead…"
+// in the language the app shows.
+func OrTellItWhatToDoInsteadF666a7() string { return In(i18n.Locale()).OrTellItWhatToDoInsteadF666a7() }
+
+// OrTellItWhatToDoInsteadF666a7 says "Or tell it what to do instead…"
+// in the language of msgs.
+func (msgs Messages) OrTellItWhatToDoInsteadF666a7() string {
+	return Catalog.Format(msgs.locale, "orTellItWhatToDoInstead_f666a7", nil)
+}
+
+// DMoreRequestsAfterThisOne031f27 says "%d more requests after this one"
+// in the language the app shows.
+func DMoreRequestsAfterThisOne031f27() string {
+	return In(i18n.Locale()).DMoreRequestsAfterThisOne031f27()
+}
+
+// DMoreRequestsAfterThisOne031f27 says "%d more requests after this one"
+// in the language of msgs.
+func (msgs Messages) DMoreRequestsAfterThisOne031f27() string {
+	return Catalog.Format(msgs.locale, "dMoreRequestsAfterThisOne_031f27", nil)
+}
+
+// GoToTheConversation9d9559 says "Go to the conversation"
+// in the language the app shows.
+func GoToTheConversation9d9559() string { return In(i18n.Locale()).GoToTheConversation9d9559() }
+
+// GoToTheConversation9d9559 says "Go to the conversation"
+// in the language of msgs.
+func (msgs Messages) GoToTheConversation9d9559() string {
+	return Catalog.Format(msgs.locale, "goToTheConversation_9d9559", nil)
+}
+
+// NotSentByYou5b275b says "Not sent by you"
+// in the language the app shows.
+func NotSentByYou5b275b() string { return In(i18n.Locale()).NotSentByYou5b275b() }
+
+// NotSentByYou5b275b says "Not sent by you"
+// in the language of msgs.
+func (msgs Messages) NotSentByYou5b275b() string {
+	return Catalog.Format(msgs.locale, "notSentByYou_5b275b", nil)
+}
+
+// ContinuedAfterAnError201179 says "Continued after an error"
+// in the language the app shows.
+func ContinuedAfterAnError201179() string { return In(i18n.Locale()).ContinuedAfterAnError201179() }
+
+// ContinuedAfterAnError201179 says "Continued after an error"
+// in the language of msgs.
+func (msgs Messages) ContinuedAfterAnError201179() string {
+	return Catalog.Format(msgs.locale, "continuedAfterAnError_201179", nil)
+}
+
+// FromAutomationS0b3e0b says "From automation %s"
+// in the language the app shows.
+func FromAutomationS0b3e0b() string { return In(i18n.Locale()).FromAutomationS0b3e0b() }
+
+// FromAutomationS0b3e0b says "From automation %s"
+// in the language of msgs.
+func (msgs Messages) FromAutomationS0b3e0b() string {
+	return Catalog.Format(msgs.locale, "fromAutomationS_0b3e0b", nil)
+}
+
+// FromAnAutomationA39e78 says "From an automation"
+// in the language the app shows.
+func FromAnAutomationA39e78() string { return In(i18n.Locale()).FromAnAutomationA39e78() }
+
+// FromAnAutomationA39e78 says "From an automation"
+// in the language of msgs.
+func (msgs Messages) FromAnAutomationA39e78() string {
+	return Catalog.Format(msgs.locale, "fromAnAutomation_a39e78", nil)
+}
+
+// FromAnotherConversationF7a210 says "From another conversation"
+// in the language the app shows.
+func FromAnotherConversationF7a210() string { return In(i18n.Locale()).FromAnotherConversationF7a210() }
+
+// FromAnotherConversationF7a210 says "From another conversation"
+// in the language of msgs.
+func (msgs Messages) FromAnotherConversationF7a210() string {
+	return Catalog.Format(msgs.locale, "fromAnotherConversation_f7a210", nil)
+}
+
+// FromS048a4d says "From %s"
+// in the language the app shows.
+func FromS048a4d() string { return In(i18n.Locale()).FromS048a4d() }
+
+// FromS048a4d says "From %s"
+// in the language of msgs.
+func (msgs Messages) FromS048a4d() string {
+	return Catalog.Format(msgs.locale, "fromS_048a4d", nil)
+}
+
+// DFilesChanged825d61 says "%d files changed"
+// in the language the app shows.
+func DFilesChanged825d61() string { return In(i18n.Locale()).DFilesChanged825d61() }
+
+// DFilesChanged825d61 says "%d files changed"
+// in the language of msgs.
+func (msgs Messages) DFilesChanged825d61() string {
+	return Catalog.Format(msgs.locale, "dFilesChanged_825d61", nil)
+}
+
+// QuoteInReply66405f says "Quote in Reply"
+// in the language the app shows.
+func QuoteInReply66405f() string { return In(i18n.Locale()).QuoteInReply66405f() }
+
+// QuoteInReply66405f says "Quote in Reply"
+// in the language of msgs.
+func (msgs Messages) QuoteInReply66405f() string {
+	return Catalog.Format(msgs.locale, "quoteInReply_66405f", nil)
+}
+
+// WaitingForYou406608 says "Waiting for you: "
+// in the language the app shows.
+func WaitingForYou406608() string { return In(i18n.Locale()).WaitingForYou406608() }
+
+// WaitingForYou406608 says "Waiting for you: "
+// in the language of msgs.
+func (msgs Messages) WaitingForYou406608() string {
+	return Catalog.Format(msgs.locale, "waitingForYou_406608", nil)
+}
+
 // UnrecognizedClaudeUsageData15f51a says "Unrecognized Claude usage data"
 // in the language the app shows.
 func UnrecognizedClaudeUsageData15f51a() string {

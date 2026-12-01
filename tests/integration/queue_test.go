@@ -150,3 +150,35 @@ func TestComposerQueuesWhileBusy(t *testing.T) {
 		t.Fatal("queued message not removed")
 	}
 }
+
+// TestQueuedMessagesKeepOneSendersSource checks that messages queued from
+// one sender alone keep who sent them, while the person's own text joined
+// with them makes the turn the person's.
+func TestQueuedMessagesKeepOneSendersSource(t *testing.T) {
+	from := &model.MessageSource{Kind: model.SourceAutomation, Title: "Nightly"}
+	for _, tc := range []struct {
+		name  string
+		sends []model.SendRequest
+		want  *model.MessageSource
+	}{
+		{"one sender", []model.SendRequest{{ThreadID: 1, Text: "a", From: from}, {ThreadID: 1, Text: "b", From: &model.MessageSource{Kind: model.SourceAutomation, Title: "Nightly"}}}, from},
+		{"with the person", []model.SendRequest{{ThreadID: 1, Text: "a", From: from}, {ThreadID: 1, Text: "mine"}}, nil},
+		{"person first", []model.SendRequest{{ThreadID: 1, Text: "mine"}, {ThreadID: 1, Text: "a", From: from}}, nil},
+	} {
+		c, d := queueController(t)
+		for _, req := range tc.sends {
+			c.Submit(req)
+		}
+		c.Update(1, func(t *model.Thread) { t.Busy = false })
+		d.drain()
+		var got *model.MessageSource
+		for _, m := range c.ThreadWithID(1).Messages {
+			if m.Role == "user" {
+				got = m.From
+			}
+		}
+		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Errorf("%s: from %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}

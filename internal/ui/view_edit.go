@@ -47,15 +47,20 @@ func (app *App) userGroupView(c *ui.Context, g msgfmt.MessageGroup) {
 // startEdit edits a message's text, without the attachment lines the
 // composer added to it.
 func (app *App) StartEdit(m model.Message) {
-	m.Content = msgfmt.WithoutBotIntro(msgfmt.Message(m).Content)
+	app.Editing, app.EditText = m.ID, app.draftOf(m)
+}
+
+// draftOf is a user message's text as the person wrote it in the composer.
+func (app *App) draftOf(m model.Message) string {
+	content := msgfmt.WithoutBotIntro(msgfmt.Message(m).Content)
 	var keep []string
-	for _, l := range strings.Split(model.ImagePlaceholder.ReplaceAllString(m.Content, ""), "\n") {
+	for _, l := range strings.Split(model.ImagePlaceholder.ReplaceAllString(content, ""), "\n") {
 		if !strings.HasPrefix(l, "📎 ") {
 			keep = append(keep, l)
 		}
 	}
 	body, _ := app.ThreadReferenceContent(strings.TrimSpace(strings.Join(keep, "\n")))
-	app.Editing, app.EditText = m.ID, body
+	return body
 }
 
 func (app *App) submitEdit(m model.Message) {
