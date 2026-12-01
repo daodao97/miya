@@ -30,6 +30,11 @@ func (app *App) openSettings(tab int) bool {
 		if app.Section == "Settings" {
 			app.Section = ""
 		}
+		hub := app.EnsureDesktopWorkspaces()
+		hub.settingsSource = nil
+		if hub.windowShowing(app) != nil {
+			hub.settingsSource = app
+		}
 		settingsWindowOpener(app)
 		return true
 	}
@@ -55,7 +60,7 @@ func (app *App) showSettingsWindow() {
 		MinHeight:            420,
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TrafficLightPosition: &mygo.Point{X: 18, Y: 20},
-		BackgroundColor:      windowBackground(hub.Active),
+		BackgroundColor:      windowBackground(hub.settingsWorkspace()),
 		StateKey:             "settings",
 		Content:              ui.View(hub.settingsWindowView),
 	})
@@ -63,8 +68,8 @@ func (app *App) showSettingsWindow() {
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
 		w.Update(func() {
-			if active := hub.Active; active.SettingsTab == remoteControlSettingsTab {
-				active.refreshRemotePermissions()
+			if source := hub.settingsWorkspace(); source.SettingsTab == remoteControlSettingsTab {
+				source.refreshRemotePermissions()
 			}
 		})
 	})
@@ -72,23 +77,31 @@ func (app *App) showSettingsWindow() {
 		remove()
 		if settingsWindow == w {
 			settingsWindow = nil
+			hub.settingsSource = nil
 		}
 	})
 	w.Focus()
 	mygo.App.Focus()
 }
 
-// settingsWindowView draws the active workspace's Settings under a title
-// bar that drags the window.
+func (m *DesktopWorkspaces) settingsWorkspace() *App {
+	if m.settingsSource != nil {
+		return m.settingsSource
+	}
+	return m.Active
+}
+
+// settingsWindowView shows which workspace the settings apply to.
 func (m *DesktopWorkspaces) settingsWindowView(ctx *ui.Context) {
-	app := m.Active
+	app := m.settingsWorkspace()
+	id := m.idOf(app)
 	widgets.UseInterfaceLanguage(ctx)
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
-	ctx = ctx.Key("workspace:" + m.Store.Active)
+	ctx = ctx.Key("workspace:" + id)
 	ui.Column(ctx).Fill().Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
 		ui.Row(ctx).FillWidth().Height(52).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).DragWindow().Children(func() {
-			ui.Text(ctx, tr("Settings")).FontSize(13).FontWeight(600).SingleLine()
+			ui.Text(ctx, tr("Settings")+" · "+m.workspaceTitle(id)).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
 		})
 		ui.Scroll(ctx.Key("settings-window")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(ctx).Padding(4, 28, 28, 28).Children(func() {

@@ -29,6 +29,9 @@ type DesktopWorkspaces struct {
 	target *workspaceWindow
 	// windows are the workspaces shown in windows of their own.
 	windows []*workspaceWindow
+	// settingsSource is the workspace that opened Settings from its own
+	// window. When nil, Settings follows the main window.
+	settingsSource *App
 	// from is the window's workspace session that opened the dialog or the
 	// pending connection; that window shows them.
 	from        *App
