@@ -267,6 +267,7 @@ func TestSidebarSelectsAndArchivesThreads(t *testing.T) {
 	c := app.C.(*controller.Controller)
 	c.SetThreads([]model.Thread{{ID: 1, Title: "First thread", Busy: true}, {ID: 2, Title: "Second thread", Agent: "claude-code", HistoryLoaded: true}})
 	tt.Frame()
+	tt.Advance(time.Second) // the conversations grow into the sidebar
 	if err := tt.Click("Second thread"); err != nil {
 		t.Fatal(err)
 	}

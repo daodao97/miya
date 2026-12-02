@@ -238,10 +238,12 @@ func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
 	// Unlocked, only a short status line remains; the saved password lives
 	// in the toolbar so it never takes a row of its own.
 	if !p.Unlock.Locked {
-		ui.Text(c.Key("desktop-unlock-status"), p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(2)
+		ui.Text(c.Key("desktop-unlock-status"), p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(2).
+			ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
 		return
 	}
-	ui.Column(c.Key("desktop-unlock")).FillWidth().Padding(12).Gap(10).Background(pal.surface).Radius(16).Children(func() {
+	// The card rises in as the Mac locks, and fades once it is unlocked.
+	ui.Column(c.Key("desktop-unlock")).FillWidth().Padding(12).Gap(10).Background(pal.surface).Radius(16).Transition(widgets.Reveal).Children(func() {
 		if p.Unlock.Locked {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				widgets.Icon(c, "lock", 18, pal.ink)
@@ -274,7 +276,8 @@ func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
 			}
 		}
 		if p.Unlock.Status != "" {
-			ui.Text(c, p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(3)
+			ui.Text(c.Key("status"), p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(3).
+				ContentTransition(ui.ContentTransition{}).Transition(widgets.Reveal)
 		}
 	})
 }

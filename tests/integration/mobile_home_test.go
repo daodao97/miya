@@ -120,6 +120,8 @@ func TestMobileDrawerSwitchesConversations(t *testing.T) {
 	if m.Open != 1 || m.ComposerProject() != "/a" || m.Draft != "当前对话的草稿" {
 		t.Fatal("expanding another project changed the open conversation or its draft")
 	}
+	// The project's conversations grow open before they can be tapped.
+	tt.Advance(time.Second)
 	if err := tt.Click("thread-two"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +172,8 @@ func TestMobileDrawerSearchesCollapsedProjects(t *testing.T) {
 	if err := tt.Click("Search conversations"); err != nil {
 		t.Fatal(err)
 	}
+	// The search field grows open under the button before it takes a tap.
+	tt.Advance(time.Second)
 	if err := tt.Click("Search conversations"); err != nil {
 		t.Fatal(err)
 	}

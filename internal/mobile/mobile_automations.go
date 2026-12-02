@@ -233,10 +233,9 @@ func (m *App) automationPhoneEmpty(c *ui.Context, title, text string) {
 // it wakes, and how it last went.
 func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
 	p := m.Pal
-	b := m.phoneButton(c).FillWidth().Column().AlignItems(ui.Start).Padding(16).Gap(14).Radius(18).Background(p.surface).Label(v.Name)
-	if b.Pressed() {
-		b.Opacity(0.7)
-	}
+	// A card: it shrinks under a finger, and comes, goes and makes room as
+	// a table's row.
+	b := m.phoneCard(c).FillWidth().Column().AlignItems(ui.Start).Padding(16).Gap(14).Radius(18).Background(p.surface).Label(v.Name).Transition(widgets.RowMotion)
 	label, color := tr("Not run yet"), p.muted
 	last, has := widgets.LastAutomationRun(v)
 	switch {
@@ -364,14 +363,14 @@ func (m *App) automationPhoneDetail(c *ui.Context, v automation.View) {
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		long := len([]rune(v.Instructions)) > 100 || strings.Count(v.Instructions, "\n") > 2
 		if long {
-			label, rotation := tr("Expand instructions"), float32(0)
+			label := tr("Expand instructions")
 			if m.Autos.InstructionsOpen {
-				label, rotation = tr("Collapse instructions"), 180
+				label = tr("Collapse instructions")
 			}
 			b := m.phoneButton(c.Key("instructions")).FillWidth().Padding(0).Background(ui.Transparent).Label(label)
 			b.Children(func() {
 				ui.Text(c, tr("Task instructions")).Grow(1).FontSize(m.Font(16)).FontWeight(600)
-				widgets.Icon(c, "chevron-down", 14, p.muted).Rotate(rotation)
+				widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, p.muted), m.Autos.InstructionsOpen, 180)
 			})
 			if b.Clicked() {
 				m.Autos.InstructionsOpen = !m.Autos.InstructionsOpen
@@ -406,7 +405,7 @@ func (m *App) automationPhoneDetail(c *ui.Context, v automation.View) {
 		for i := len(v.Runs) - 1; i >= 0; i-- {
 			m.automationPhoneRun(c.Key(i), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 			if i > 0 {
-				ui.Box(c.Key(i)).FillWidth().Height(0.5).Background(p.line)
+				ui.Box(c.Key(i)).FillWidth().Height(0.5).Background(p.line).Transition(widgets.Follow)
 			}
 		}
 	})
@@ -437,7 +436,8 @@ func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.
 			len(report.Findings)+len(report.Metrics)+len(report.Artifacts) > 0 || report.NeedsUser
 	}
 	expandable := hasDetails || len([]rune(summary)) > 60 || strings.Contains(summary, "\n")
-	ui.Column(c).FillWidth().Padding(12, 0).Gap(10).Children(func() {
+	// Runs slide as one above them opens or closes its report.
+	ui.Column(c).FillWidth().Padding(12, 0).Gap(10).Transition(widgets.Follow).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			meta := r.Started.Format("Jan 2, 15:04")
 			if r.Rounds > 1 {
@@ -470,36 +470,40 @@ func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.
 			}
 		}
 		if expanded && r.Report != nil {
+			// The report opens down under the summary; what follows it in
+			// the run, and the runs after, slide with it.
 			report := r.Report
-			if report.Summary != "" && strings.TrimSpace(report.Summary) != strings.TrimSpace(summary) {
-				ui.Text(c, msgfmt.NativeText(report.Summary)).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
-			}
-			for _, finding := range report.Findings {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, "•").FontSize(m.Font(14)).TextColor(p.muted)
-					ui.Text(c, msgfmt.NativeText(finding)).Grow(1).MinWidth(0).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
-				})
-			}
-			for _, metric := range report.Metrics {
-				ui.Text(c, msgfmt.NativeText(metric.Text())).FontSize(m.Font(14)).Selectable()
-			}
-			for _, artifact := range report.Artifacts {
-				ui.Text(c, msgfmt.NativeText(artifact)).FontSize(m.Font(14)).TextColor(p.muted).Selectable()
-			}
-			if report.NeedsUser {
-				ui.Text(c, tr("Needs your attention")).FontSize(m.Font(14)).TextColor(p.warn)
-			}
+			ui.Column(c.Key("report")).FillWidth().Gap(10).Transition(widgets.Disclosure).Children(func() {
+				if report.Summary != "" && strings.TrimSpace(report.Summary) != strings.TrimSpace(summary) {
+					ui.Text(c, msgfmt.NativeText(report.Summary)).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
+				}
+				for _, finding := range report.Findings {
+					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+						ui.Text(c, "•").FontSize(m.Font(14)).TextColor(p.muted)
+						ui.Text(c, msgfmt.NativeText(finding)).Grow(1).MinWidth(0).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
+					})
+				}
+				for _, metric := range report.Metrics {
+					ui.Text(c, msgfmt.NativeText(metric.Text())).FontSize(m.Font(14)).Selectable()
+				}
+				for _, artifact := range report.Artifacts {
+					ui.Text(c, msgfmt.NativeText(artifact)).FontSize(m.Font(14)).TextColor(p.muted).Selectable()
+				}
+				if report.NeedsUser {
+					ui.Text(c, tr("Needs your attention")).FontSize(m.Font(14)).TextColor(p.warn)
+				}
+			})
 		}
-		ui.Row(c).FillWidth().Wrap().Gap(24).Children(func() {
+		ui.Row(c.Key("run-actions")).FillWidth().Wrap().Gap(24).Transition(widgets.Follow).Children(func() {
 			if expandable {
-				label, rotation := tr("View result"), float32(0)
+				label := tr("View result")
 				if expanded {
-					label, rotation = tr("Collapse result"), 180
+					label = tr("Collapse result")
 				}
 				b := m.phoneButton(c.Key("result")).Padding(0).Gap(6).Background(ui.Transparent).Label(label)
 				b.Children(func() {
-					ui.Text(c, label).FontSize(m.Font(14))
-					widgets.Icon(c, "chevron-down", 12, p.muted).Rotate(rotation)
+					ui.Text(c, label).FontSize(m.Font(14)).ContentTransition(ui.ContentTransition{})
+					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 12, p.muted), expanded, 180)
 				})
 				if b.Clicked() {
 					if m.Autos.openRuns == nil {
@@ -559,13 +563,10 @@ func (m *App) automationPhoneAttention(c *ui.Context, list []automation.View) {
 		return
 	}
 	p := m.Pal
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Children(func() {
+	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Transition(widgets.Reveal).Children(func() {
 		ui.Text(c, tr("Needs you")+" · "+fmt.Sprint(len(items))).FontSize(m.Font(13)).FontWeight(600).TextColor(p.warn)
 		for i, it := range items {
 			b := m.phoneButton(c.Key(fmt.Sprint(i, it.ID, it.Kind))).FillWidth().Column().AlignItems(ui.Start).Padding(0).Gap(2).Background(ui.Transparent).Label(it.Name)
-			if b.Pressed() {
-				b.Opacity(0.7)
-			}
 			b.Children(func() {
 				ui.Text(c, it.Name+" · "+automation.AttentionLabel(it.Kind)).FontSize(m.Font(15)).FontWeight(500).MaxLines(1)
 				if it.Detail != "" {

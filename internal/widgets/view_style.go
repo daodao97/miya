@@ -113,7 +113,7 @@ func Quiet(c *ui.Context) ui.Element {
 
 // toolButton is a square icon button with a tooltip naming it.
 func ToolButton(c *ui.Context, name, label string) ui.Element {
-	return Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(label).Tooltip(label).Children(func() {
+	return Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(label).Tooltip(label).Transition(HoverColors).Children(func() {
 		Icon(c, name, 17, Muted)
 	})
 }

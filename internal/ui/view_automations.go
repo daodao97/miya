@@ -167,7 +167,9 @@ func (app *App) automationsView(c *ui.Context) {
 	if !a.loading && time.Since(a.loadedAt) > 5*time.Second {
 		app.loadAutomations()
 	}
-	ui.Column(c).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Gap(18).Children(func() {
+	// The list, an automation and the form cross to one another, keyed by
+	// the page and the automation it shows.
+	ui.Column(c.Key("automations-page:" + a.Page + ":" + a.Detail)).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Gap(18).Transition(widgets.CrossFade).Children(func() {
 		switch a.Page {
 		case "form":
 			app.automationForm(c)
@@ -245,7 +247,7 @@ func (app *App) automationList(c *ui.Context) {
 		})
 	})
 	if a.err != "" {
-		ui.Text(c, a.err).FontSize(12).TextColor(widgets.Failed)
+		ui.Text(c.Key("error"), a.err).FontSize(12).TextColor(widgets.Failed).Transition(widgets.Reveal)
 	}
 	switch {
 	case !a.loaded:
@@ -266,13 +268,18 @@ func (app *App) automationList(c *ui.Context) {
 		automationOverview(c.Key("overview"), a.list)
 		app.briefingSetting(c.Key("briefing"))
 		ui.Column(c).FillWidth().Background(widgets.Panel).Border(1, widgets.Line).Radius(14).Clip().Children(func() {
+			// Each automation, with the line above it, is a row keyed by
+			// its id: those added grow in, those deleted collapse, and the
+			// rest slide.
 			for i, v := range a.list {
-				if i > 0 {
-					ui.Box(c.Key(fmt.Sprint("sep", i))).FillWidth().Padding(0, 0, 0, 68).Children(func() {
-						ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
-					})
-				}
-				app.automationRow(c.Key(v.ID), v)
+				ui.Column(c.Key("automation:" + v.ID)).FillWidth().Transition(widgets.RowMotion).Children(func() {
+					if i > 0 {
+						ui.Box(c.Key("sep")).FillWidth().Padding(0, 0, 0, 68).Children(func() {
+							ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
+						})
+					}
+					app.automationRow(c.Key(v.ID), v)
+				})
 			}
 		})
 	}
@@ -637,11 +644,15 @@ func (app *App) automationDetail(c *ui.Context) {
 		return
 	}
 	ui.Column(c).FillWidth().Gap(2).Children(func() {
+		// Each run is a row keyed by when it started: a new run grows in at
+		// the top, and the rest slide down, and as a result above them opens.
 		for i := len(v.Runs) - 1; i >= 0; i-- {
-			app.runRow(c.Key(i), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
-			if rep := v.Runs[i].Report; rep != nil {
-				app.reportView(c.Key(fmt.Sprintf("report:%d", i)), v.Runs[i], i == latestReportIndex(v.Runs))
-			}
+			ui.Column(c.Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano()))).FillWidth().Transition(widgets.RowMotion).Children(func() {
+				app.runRow(c.Key("row"), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
+				if rep := v.Runs[i].Report; rep != nil {
+					app.reportView(c.Key("report"), v.Runs[i], i == latestReportIndex(v.Runs))
+				}
+			})
 		}
 	})
 }
@@ -835,15 +846,26 @@ func (app *App) automationForm(c *ui.Context) {
 		})
 		app.automationComposer(c)
 		app.draftStatus(c)
+		// The ideas, the skeleton and the settings generated cross to one
+		// another; the buttons below slide to where they end.
+		draft := "recipes"
 		switch {
 		case a.Draft != nil:
-			app.draftPreview(c, a.Draft)
+			draft = "preview"
 		case a.Drafting:
-			draftSkeleton(c)
-		default:
-			app.recipesView(c)
+			draft = "skeleton"
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("draft:" + draft)).FillWidth().Gap(16).Transition(widgets.CrossFade).Children(func() {
+			switch draft {
+			case "preview":
+				app.draftPreview(c, a.Draft)
+			case "skeleton":
+				draftSkeleton(c)
+			default:
+				app.recipesView(c)
+			}
+		})
+		ui.Row(c.Key("form-actions")).FillWidth().Gap(8).AlignItems(ui.Center).Margin(4, 0, 0, 0).Transition(widgets.Follow).Children(func() {
 			ui.Switch(c.Key("enable"), &a.enable).Label(tr("Enable after saving")).Shrink(0)
 			ui.Text(c, tr("Enable after saving")).TextColor(widgets.Muted)
 			ui.Spacer(c)
@@ -889,6 +911,7 @@ func (app *App) automationComposer(c *ui.Context) {
 			}
 			ui.PopoverBase(c, pb, &a.projectOpen, func(panel ui.Element) {
 				widgets.PopupPanel(panel, 300)
+				panel.AttachedOrigin().Transition(widgets.PopoverMotion)
 				for _, p := range app.C.State().Projects() {
 					row := widgets.Quiet(c.Key("p:" + p.Path)).FillWidth().Gap(8).Label(p.Path)
 					if p.Path == a.project {
@@ -955,7 +978,7 @@ func (app *App) draftStatus(c *ui.Context) {
 		}
 	})
 	if a.DraftErr != "" {
-		ui.Text(c, a.DraftErr).FontSize(12).TextColor(widgets.Failed).LineHeight(1.5).Selectable()
+		ui.Text(c.Key("draft-error"), a.DraftErr).FontSize(12).TextColor(widgets.Failed).LineHeight(1.5).Selectable().Transition(widgets.Reveal)
 	}
 }
 
@@ -1188,32 +1211,35 @@ func (app *App) reportView(c *ui.Context, r automation.Run, latest bool) {
 					ui.Text(c, tr("Needs attention")).FontSize(11).Padding(1, 8, 1, 8).Radius(8).Background(autoWarnBg).TextColor(autoWarn)
 				}
 				ui.Spacer(c)
-				app.Chevron(c, open)
+				widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, widgets.Muted), open, 180)
 			})
 			if head.Clicked() {
 				a.openReports[key] = !a.openReports[key]
 			}
+			// The first line folds open into the whole result, and back.
 			if !open {
-				ui.Text(c, textutil.FirstLine(rep.Summary)).FontSize(12).SingleLine().Ellipsis("…")
+				ui.Text(c.Key("summary-line"), textutil.FirstLine(rep.Summary)).FontSize(12).SingleLine().Ellipsis("…").Transition(widgets.Disclosure)
 				return
 			}
-			ui.Text(c, rep.Summary).FontSize(13).LineHeight(1.6).Selectable()
-			if len(rep.Metrics) > 0 {
-				ui.Row(c).Gap(6).Children(func() {
-					for i, m := range rep.Metrics {
-						ui.Column(c.Key(i)).Gap(1).Padding(6, 10, 6, 10).Radius(8).Background(widgets.Canvas).Children(func() {
-							ui.Text(c, m.Name).FontSize(11).TextColor(widgets.Muted).SingleLine()
-							ui.Text(c, string(m.Value)+m.Unit).FontSize(14).FontWeight(600).SingleLine()
-						})
-					}
-				})
-			}
-			for i, f := range rep.Findings {
-				ui.Text(c.Key(fmt.Sprintf("f%d", i)), "· "+f).FontSize(12).LineHeight(1.5).Selectable()
-			}
-			if len(rep.Artifacts) > 0 {
-				ui.Text(c, tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).FontSize(12).TextColor(widgets.Muted).Selectable()
-			}
+			ui.Column(c.Key("result")).FillWidth().Gap(8).Transition(widgets.Disclosure).Children(func() {
+				ui.Text(c, rep.Summary).FontSize(13).LineHeight(1.6).Selectable()
+				if len(rep.Metrics) > 0 {
+					ui.Row(c).Gap(6).Children(func() {
+						for i, m := range rep.Metrics {
+							ui.Column(c.Key(i)).Gap(1).Padding(6, 10, 6, 10).Radius(8).Background(widgets.Canvas).Children(func() {
+								ui.Text(c, m.Name).FontSize(11).TextColor(widgets.Muted).SingleLine()
+								ui.Text(c, string(m.Value)+m.Unit).FontSize(14).FontWeight(600).SingleLine()
+							})
+						}
+					})
+				}
+				for i, f := range rep.Findings {
+					ui.Text(c.Key(fmt.Sprintf("f%d", i)), "· "+f).FontSize(12).LineHeight(1.5).Selectable()
+				}
+				if len(rep.Artifacts) > 0 {
+					ui.Text(c, tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).FontSize(12).TextColor(widgets.Muted).Selectable()
+				}
+			})
 		})
 	})
 }

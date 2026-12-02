@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"miya/internal/chat/model"
 	"miya/internal/controller"
@@ -95,6 +96,7 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 	if err := tt.Click("src"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second) // the rows below the folder glide open
 	if err := tt.Click("main.go"); err != nil {
 		t.Fatalf("expanded folder has no main.go in %q: %v", tt.Texts(), err)
 	}
@@ -164,6 +166,7 @@ func TestPanelBelongsToItsConversation(t *testing.T) {
 	c.SetThreads([]model.Thread{{ID: 1, Title: "First thread", HistoryLoaded: true, Agent: "claude-code"}, {ID: 2, Title: "Second thread", HistoryLoaded: true, Agent: "claude-code"}})
 	c.SetActive(1)
 	tt.Frame()
+	tt.Advance(time.Second) // the conversations grow into the sidebar
 	if err := tt.Click("Show right panel"); err != nil {
 		t.Fatal(err)
 	}

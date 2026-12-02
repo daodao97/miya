@@ -3,6 +3,7 @@ package integration
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -53,6 +54,7 @@ func TestBotsPage(t *testing.T) {
 	standing := model.Thread{ID: 5, ServerID: "srv5", Agent: model.AgentCodex, Title: "Standing conversation", Loaded: true, HistoryLoaded: true, Resumed: true}
 	c.SetThreads([]model.Thread{standing, {ID: 6, ServerID: "srv6", Agent: model.AgentCodex, Title: "Ordinary conversation", Loaded: true, HistoryLoaded: true, Resumed: true}})
 	full.Frame()
+	full.Advance(time.Second) // the contacts grow into the list
 
 	// Each contact is the name over the last reply, else the charter.
 	for _, label := range []string{"Rin", "Earlier reply", "Kai", "Writes release notes", "Mio", "No messages yet"} {
@@ -135,6 +137,7 @@ func TestBotsPage(t *testing.T) {
 
 	// An ordinary conversation belongs to no Bot and leaves the page.
 	side.Frame()
+	side.Advance(time.Second) // the conversations have grown into the sidebar
 	if err := side.Click("Ordinary conversation"); err != nil {
 		t.Fatal(err)
 	}

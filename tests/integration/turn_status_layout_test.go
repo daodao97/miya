@@ -79,6 +79,8 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 			setThread(thread)
 			tt.Frame()
 			tt.Frame()
+			// The status crosses to its new text; measure where it settles.
+			tt.Advance(time.Second)
 			after, ok := tt.Find("Worked for 10s")
 			if !ok {
 				t.Fatal("missing completed status", tt.Texts())

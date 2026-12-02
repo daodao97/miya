@@ -97,6 +97,11 @@ type View struct {
 	// revealReply are the conversations to open at the start of their
 	// latest reply, rather than at their end, once it shows.
 	revealReply map[int]bool
+	// rows is the list whose row is being built, nil outside one: a fold
+	// opened in a row holds the list in place (holdPlace).
+	rows *ui.ListState
+	// shownThread is the conversation MessageList showed last.
+	shownThread int
 }
 
 // RevealLatestReply opens conversation id at the start of its latest reply
@@ -137,7 +142,7 @@ func (app *View) ListFor(id int) *ui.ListState {
 	if s := app.Lists[id]; s != nil {
 		return s
 	}
-	s := &ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
+	s := &ui.ListState{FollowEnd: true}
 	app.Lists[id] = s
 	return s
 }
@@ -150,6 +155,16 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 	groups := app.Groups.ofThread(t, app.C.ViewRevision())
 	status, completedGroup := currentTurnStatus(t, groups)
 	state := app.ListFor(t.ID)
+	// New messages come up from below as the list follows its end; away
+	// from it, rows glide as rows above them come or go. A conversation
+	// shown again, after another, shows as it is now at once, rather than
+	// glide from where it was when it last showed to what came since: the
+	// frame it shows in starts the list's motion afresh.
+	state.FollowAnimation, state.MoveAnimation = &widgets.SpringSmooth, &widgets.SpringSmooth
+	if app.shownThread != t.ID {
+		app.shownThread = t.ID
+		state.FollowAnimation, state.MoveAnimation = nil, nil
+	}
 	app.revealDelegation(state, groups)
 	state.Key = func(i int) any { return msgfmt.MessageViewKey(groups[i].Messages[0]) }
 	if app.revealReply[t.ID] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
@@ -202,12 +217,20 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 			// the list: that flipped AtEnd near the bottom and made it flicker,
 			// and reserved room pushed the composer off a short phone screen.
 			row := ui.Row(c).Height(0).Justify(ui.Center)
+			// It fades in as the list leaves its end, and out as it comes
+			// back, rather than blink.
+			fade := widgets.FadeIn
 			if atEnd {
+				fade = widgets.FadeOut
+			}
+			if shown := row.AnimateTo("shown", map[bool]float32{false: 1, true: 0}[atEnd], ui.Animation{Duration: fade, NonMotion: true}); shown <= 0 {
 				row.Invisible()
+			} else if shown < 1 {
+				row.Opacity(shown)
 			}
 			row.Children(func() {
 				ui.Row(c).TranslatePercent(0, -100).Translate(0, -8).Children(func() {
-					jump := widgets.Quiet(c.Key("latest")).Background(widgets.Canvas).Border(1, widgets.Line).Radius(16).Shadow(0, 2, 8, 0, widgets.Shadow)
+					jump := widgets.Quiet(c.Key("latest")).Transition(widgets.HoverColors).Background(widgets.Canvas).Border(1, widgets.Line).Radius(16).Shadow(0, 2, 8, 0, widgets.Shadow)
 					jump.Children(func() { widgets.MutedText(c, tr("↓ Latest")) })
 					if jump.Clicked() {
 						state.ScrollToEnd()
@@ -238,19 +261,27 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 				if app.Mobile {
 					height = 44
 				}
-				row := ui.Row(c.Key("turn-status")).FillWidth().MaxWidth(app.ContentWidth()).MinHeight(height).Gap(8).AlignItems(ui.Center)
+				// Keyed by the conversation: another one's shows at once, its
+				// label crossing over only as its own turn changes.
+				row := ui.Row(c.Key(fmt.Sprint("turn-status:", t.ID))).FillWidth().MaxWidth(app.ContentWidth()).MinHeight(height).Gap(8).AlignItems(ui.Center)
 				if app.Mobile {
 					row.Gap(6)
 				}
 				row.Children(func() {
 					phoneHint, desktopHint := "", false
+					// The label crosses over as the turn reconnects, ends or
+					// starts, not as its time counts up.
 					if label := msgfmt.ThreadReconnectLabel(t); t.Busy && label != "" {
-						ui.Row(c.Key("reconnecting")).Gap(8).AlignItems(ui.Center).Label(label).Children(func() {
+						ui.Row(c.Key("reconnecting")).Gap(8).AlignItems(ui.Center).Label(label).Transition(widgets.SwapFade).Children(func() {
 							ui.Spinner(c).FontSize(13).TextColor(widgets.WarnInk)
 							ui.Text(c, label).FontSize(12).TextColor(widgets.WarnInk).Tooltip(t.Status)
 						})
 					} else if status != "" {
-						label := widgets.WorkingLabel(c.Key("working"), "clock", status).MinWidth(0).Shrink(1)
+						key := "done"
+						if t.Busy {
+							key = "working"
+						}
+						label := widgets.WorkingLabel(c.Key(key), "clock", status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
 						if t.Busy {
 							label.Tooltip(tr("Average output speed for this turn, including wait time."))
 						} else if completedGroup >= 0 {
@@ -316,6 +347,7 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 // shows in place of them while it loads or fails to.
 func (app *View) messageRows(c *ui.Context, t model.Thread, state *ui.ListState, groups []msgfmt.MessageGroup, completedGroup int, pad, bottom float32) ui.Element {
 	return ui.List(c, state, len(groups), func(i int) {
+		app.rows = state
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			column := ui.Column(c).FillWidth().MaxWidth(app.ContentWidth())
 			column.Children(func() {
@@ -327,7 +359,7 @@ func (app *View) messageRows(c *ui.Context, t model.Thread, state *ui.ListState,
 			ui.Column(c).AlignItems(ui.Center).Gap(8).Margin(ui.Auto).Children(func() {
 				widgets.MutedText(c, tr("Unable to load conversation"))
 				widgets.MutedText(c, t.Status)
-				if widgets.Quiet(c.Key("retry")).Children(func() { widgets.MutedText(c, tr("Retry")) }).Clicked() {
+				if widgets.Quiet(c.Key("retry")).Transition(widgets.HoverColors).Children(func() { widgets.MutedText(c, tr("Retry")) }).Clicked() {
 					app.C.ViewSelectThread(app.C.ViewThread())
 				}
 			})
@@ -367,7 +399,11 @@ func (app *View) TurnStatusVisible(t model.Thread) bool {
 }
 
 func (app *View) GroupView(c *ui.Context, g msgfmt.MessageGroup) {
+	// Not a row of the message list: its folds hold no list.
+	rows := app.rows
+	app.rows = nil
 	app.groupViewWithFooter(c, g, true)
+	app.rows = rows
 }
 
 func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlineFooter bool) {
@@ -474,8 +510,15 @@ func (app *View) bubbleGroup(c *ui.Context, g msgfmt.MessageGroup, inlineFooter 
 			// The footer floats under the bubble from a row of no height, so
 			// showing it on hover moves nothing and the chat stays compact.
 			float := ui.Row(c.Key("footer")).Height(0)
-			if !hovered && !app.Copied[g.ID] {
+			show := hovered || app.Copied[g.ID]
+			fade := widgets.HoverFade
+			if show {
+				fade = widgets.FadeIn
+			}
+			if o := float.AnimateTo("shown", map[bool]float32{false: 0, true: 1}[show], ui.Animation{Duration: fade, NonMotion: true}); o <= 0 {
 				float.Invisible()
+			} else if o < 1 {
+				float.Opacity(o)
 			}
 			float.Children(func() {
 				ui.Row(c).Translate(0, -2).Children(func() { app.groupFooter(c, g, true) })
@@ -490,18 +533,21 @@ func (app *View) responseActions(c *ui.Context, g msgfmt.MessageGroup) {
 	if app.Mobile {
 		size, gap, copyAlign, handoffAlign = 44, 0, ui.End, ui.Start
 	}
-	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(gap).Children(func() {
+	// Shown on hover, the actions fade in and out.
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(gap).Transition(widgets.CrossFade).Children(func() {
 		name := "copy"
 		if app.Copied[g.ID] {
 			name = "check"
 		}
-		b := widgets.Quiet(c.Key("copy")).Size(size, size).PaddingX(6).Justify(copyAlign).Label(tr("Copy response")).Tooltip(tr("Copy response"))
-		b.Children(func() { widgets.Icon(c, name, 15, widgets.Muted) })
+		b := widgets.Quiet(c.Key("copy")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(copyAlign).Label(tr("Copy response")).Tooltip(tr("Copy response"))
+		b.Children(func() {
+			widgets.Icon(c, name, 15, widgets.Muted).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+		})
 		if b.Clicked() {
 			c.WriteClipboard(msgfmt.MessageGroupText(g))
 			app.Copied[g.ID] = true
 		}
-		h := widgets.Quiet(c.Key("handoff")).Size(size, size).PaddingX(6).Justify(handoffAlign).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
+		h := widgets.Quiet(c.Key("handoff")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(handoffAlign).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
 		h.Children(func() { widgets.Icon(c, "arrow-right", 15, widgets.Muted) })
 		if h.Clicked() {
 			if app.OnHandoff != nil {
@@ -533,7 +579,7 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		height = 44
 	}
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		header := widgets.Quiet(c.Key("header")).FillWidth().Height(0).MinHeight(height).PaddingX(0).Gap(6).
+		header := widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors).FillWidth().Height(0).MinHeight(height).PaddingX(0).Gap(6).
 			Role(ui.RoleDisclosure).Expanded(expanded).Label(label)
 		header.Children(func() {
 			if summary.Running || subagent.AnyActive(agents) {
@@ -545,19 +591,30 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		})
 		if header.Clicked() {
 			app.Open[-run.ID] = !expanded
+			app.holdPlace()
 		}
 		// Collapsed activity details are not built at all.
 		if expanded {
-			for _, m := range run.Messages {
-				app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, streaming)
-			}
+			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(4).Transition(widgets.FoldReveal).Children(func() {
+				for _, m := range run.Messages {
+					app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, streaming)
+				}
+			})
 		}
 	})
 }
 
 func (app *View) Chevron(c *ui.Context, open bool) {
-	ch := widgets.Icon(c, "chevron-down", 14, widgets.Muted)
-	ch.Rotate(ch.Animate("open", map[bool]float32{false: 0, true: 180}[open], 150*time.Millisecond))
+	widgets.Turn(widgets.Icon(c, "chevron-down", 14, widgets.Muted), open, 180)
+}
+
+// holdPlace keeps the message list where it is as a fold in its row opens
+// or closes, so that the line clicked stays under the pointer rather than
+// the list following its end as the row grows.
+func (app *View) holdPlace() {
+	if app.rows != nil {
+		app.rows.HoldPlace()
+	}
 }
 
 func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
@@ -592,7 +649,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 				if app.Mobile {
 					size = 44
 				}
-				b := widgets.Quiet(c.Key("retry-response")).Size(size, size).Shrink(0).PaddingX(6).Justify(ui.Center).
+				b := widgets.Quiet(c.Key("retry-response")).Transition(widgets.HoverColors).Size(size, size).Shrink(0).PaddingX(6).Justify(ui.Center).
 					Disabled(t.Busy || t.Loading).Label(tr("Retry response")).Tooltip(tr("Retry response"))
 				b.Children(func() { widgets.Icon(c, "refresh", 16, widgets.Muted) })
 				if b.Clicked() {
@@ -639,7 +696,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		}
 		var header ui.Element
 		if hasDetails {
-			header = widgets.Quiet(c.Key("header"))
+			header = widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors)
 		} else {
 			header = ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(8)
 		}
@@ -660,9 +717,10 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		})
 		if hasDetails && header.Clicked() {
 			app.Open[m.ID] = !expanded
+			app.holdPlace()
 		}
 		if expanded {
-			ui.Column(c).FillWidth().MinWidth(0).Padding(0, 0, 0, 20).Children(func() {
+			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).Padding(0, 0, 0, 20).Transition(widgets.FoldReveal).Children(func() {
 				app.activityDetail(c, m)
 			})
 		}

@@ -206,6 +206,7 @@ func botAccessLevels(current string) []automation.Access {
 func (app *App) botDialogView(c *ui.Context) {
 	a := &app.Bots
 	ui.DialogBase(c, &a.open, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
 		box.Width(520).MaxWidthPercent(90).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).
 			Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.18)).TextColor(widgets.Ink)

@@ -185,44 +185,48 @@ func (m *App) automationCreatePage(c *ui.Context) {
 				m.sendAutomationForm("automation-draft")
 			}
 			if f.Draft != nil {
-				ui.Text(c, tr("Generated settings")).FontSize(m.Font(17)).FontWeight(600)
-				if f.Draft.TimeMissing {
-					ui.Text(c, tr("No time specified. Using 9:00 AM daily; you can change it below.")).FontSize(m.Font(13)).TextColor(p.warn)
-				}
-				m.automationCreateField(c, "name", tr("Name"), &f.Draft.Name, false, locked)
-				m.automationCreateField(c, "schedule", tr("Schedule"), &f.Draft.Schedule, false, locked)
-				ui.Text(c, tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")).FontSize(m.Font(12)).TextColor(p.muted).LineHeight(1.5)
-				if len(f.Draft.Triggers) > 0 || f.Draft.Policy.Gate != nil {
-					ui.Text(c, tr("Wakes: ")+automation.WakeText(f.Draft.Automation, nil)+" · "+automation.PolicyText(f.Draft.Policy)).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5)
-				}
-				if f.Draft.Schedule != "" {
-					ui.Text(c, automation.DescribeCron(f.Draft.Schedule)+tr(" · Desktop local time")).FontSize(m.Font(13)).TextColor(p.muted)
-				}
-				m.automationCreateField(c, "instructions", tr("Task instructions"), &f.Draft.Instructions, true, locked)
-				m.automationCreateField(c, "check", tr("Check command (optional)"), &f.Draft.Check, false, locked)
-				ui.Text(c, tr("Maximum turns")).FontSize(m.Font(13)).TextColor(p.muted)
-				ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-					for _, n := range []int{1, 2, 3, 4, 5} {
-						label := string(rune('0' + n))
-						if m.pill(c, "round:"+label, label, f.Draft.Rounds == n).Label(label + tr(" turns")).Disabled(locked || f.Draft.Check == "").Clicked() {
-							f.Draft.Rounds = n
+				// The settings rise in once generated, and fade as the
+				// request changes.
+				ui.Column(c.Key("generated")).FillWidth().Gap(14).Transition(widgets.Reveal).Children(func() {
+					ui.Text(c, tr("Generated settings")).FontSize(m.Font(17)).FontWeight(600)
+					if f.Draft.TimeMissing {
+						ui.Text(c, tr("No time specified. Using 9:00 AM daily; you can change it below.")).FontSize(m.Font(13)).TextColor(p.warn)
+					}
+					m.automationCreateField(c, "name", tr("Name"), &f.Draft.Name, false, locked)
+					m.automationCreateField(c, "schedule", tr("Schedule"), &f.Draft.Schedule, false, locked)
+					ui.Text(c, tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")).FontSize(m.Font(12)).TextColor(p.muted).LineHeight(1.5)
+					if len(f.Draft.Triggers) > 0 || f.Draft.Policy.Gate != nil {
+						ui.Text(c, tr("Wakes: ")+automation.WakeText(f.Draft.Automation, nil)+" · "+automation.PolicyText(f.Draft.Policy)).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5)
+					}
+					if f.Draft.Schedule != "" {
+						ui.Text(c, automation.DescribeCron(f.Draft.Schedule)+tr(" · Desktop local time")).FontSize(m.Font(13)).TextColor(p.muted)
+					}
+					m.automationCreateField(c, "instructions", tr("Task instructions"), &f.Draft.Instructions, true, locked)
+					m.automationCreateField(c, "check", tr("Check command (optional)"), &f.Draft.Check, false, locked)
+					ui.Text(c, tr("Maximum turns")).FontSize(m.Font(13)).TextColor(p.muted)
+					ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+						for _, n := range []int{1, 2, 3, 4, 5} {
+							label := string(rune('0' + n))
+							if m.pill(c, "round:"+label, label, f.Draft.Rounds == n).Label(label + tr(" turns")).Disabled(locked || f.Draft.Check == "").Clicked() {
+								f.Draft.Rounds = n
+							}
 						}
-					}
-				})
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Switch(c.Key("enabled"), &f.Enabled).Label(tr("Enable after saving")).Disabled(locked)
-					ui.Text(c, tr("Enable after saving")).FontSize(m.Font(14))
-				})
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					carry := !f.Draft.NoCarryOver
-					if ui.Switch(c.Key("carry"), &carry).Label(tr("Include previous result")).Disabled(locked).Changed() {
-						f.Draft.NoCarryOver = !carry
-					}
-					ui.Text(c, tr("Include previous result")).FontSize(m.Font(14))
-				})
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Switch(c.Key("worktree"), &f.Draft.Worktree).Label(tr("Run in a separate worktree")).Disabled(locked)
-					ui.Text(c, tr("Run in a separate worktree")).FontSize(m.Font(14))
+					})
+					ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Switch(c.Key("enabled"), &f.Enabled).Label(tr("Enable after saving")).Disabled(locked)
+						ui.Text(c, tr("Enable after saving")).FontSize(m.Font(14))
+					})
+					ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+						carry := !f.Draft.NoCarryOver
+						if ui.Switch(c.Key("carry"), &carry).Label(tr("Include previous result")).Disabled(locked).Changed() {
+							f.Draft.NoCarryOver = !carry
+						}
+						ui.Text(c, tr("Include previous result")).FontSize(m.Font(14))
+					})
+					ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Switch(c.Key("worktree"), &f.Draft.Worktree).Label(tr("Run in a separate worktree")).Disabled(locked)
+						ui.Text(c, tr("Run in a separate worktree")).FontSize(m.Font(14))
+					})
 				})
 			}
 		})
@@ -234,7 +238,7 @@ func (m *App) automationCreatePage(c *ui.Context) {
 			ui.Text(c, tr("Update the desktop app to create automations")).FontSize(m.Font(13)).TextColor(p.muted)
 		}
 		if f.err != "" {
-			ui.Text(c, f.err).FontSize(m.Font(13)).TextColor(widgets.Danger)
+			ui.Text(c.Key("error"), f.err).FontSize(m.Font(13)).TextColor(widgets.Danger).Transition(widgets.Reveal)
 		}
 		label := tr("Create")
 		if f.CreateKey != "" {

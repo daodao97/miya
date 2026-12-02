@@ -2,24 +2,35 @@ package mobile
 
 import (
 	"miya/internal/textutil"
-	"time"
+	"miya/internal/widgets"
 
 	"github.com/egoist/mygo/ui"
 )
 
+// conversationActionsSheet is an iOS action sheet: it rises from below the
+// screen by its own height on the sheet's spring, over a backdrop dimming
+// with it, and goes back down the same way once dismissed.
 func (m *App) conversationActionsSheet(c *ui.Context) {
 	target := float32(0)
 	if m.ConversationMenu {
 		target = 1
 	}
-	shown := c.Root().AnimateTo("conversation-actions", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+	shown := c.Root().AnimateTo("conversation-actions", target, widgets.SpringSheet)
 	visible := m.ConversationMenu || shown > 0.001
 	p, safe := m.Pal, safeAreaOf(c)
-	height := max(float32(0), c.Root().Bounds().H-safe.Top-safe.Bottom-20)
+	root := c.Root().Bounds()
+	height := max(float32(0), root.H-safe.Top-safe.Bottom-20)
 	ui.DialogBase(c.Key("conversation-actions"), &visible, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35*shown)).AlignItems(ui.Center).Justify(ui.End).
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.35*max(0, min(shown, 1)))).AlignItems(ui.Center).Justify(ui.End).
 			Padding(safe.Top+12, safe.Right+12, safe.Bottom+8, safe.Left+12)
-		panel.Column().FillWidth().MaxWidth(520).MaxHeight(height).MinHeight(0).Gap(8).Translate(0, c.Root().Bounds().H*(1-shown)).Disabled(!m.ConversationMenu).Label(tr("Conversation actions"))
+		// Hidden, the sheet sits just below the screen's bottom: its own
+		// height and the room under it, as the last frame laid it out. It
+		// has no size yet as it first opens; the screen's height hides it.
+		hidden := root.H
+		if h := panel.Bounds().H; h > 0 {
+			hidden = h + safe.Bottom + 8
+		}
+		panel.Column().FillWidth().MaxWidth(520).MaxHeight(height).MinHeight(0).Gap(8).Translate(0, hidden*(1-shown)).Disabled(!m.ConversationMenu).Label(tr("Conversation actions"))
 		// Keep Cancel visible while long actions scroll within the safe area.
 		ui.Scroll(c.Key("actions-list")).FillWidth().MinHeight(0).Shrink(1).Radius(14).Clip().Background(m.settingsSurface()).Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
@@ -77,7 +88,7 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 }
 
 func (m *App) conversationAction(c *ui.Context, label string, disabled bool) ui.Element {
-	button := m.phoneButton(c).FillWidth().MinHeight(58).Shrink(0).Padding(14, 16).Radius(0).Justify(ui.Center).Label(label).Disabled(disabled).Opacity(1)
+	button := m.phoneButtonBase(c).FillWidth().MinHeight(58).Shrink(0).Padding(14, 16).Radius(0).Justify(ui.Center).Label(label).Disabled(disabled).Transition(widgets.HoverColors)
 	color := m.Pal.link
 	if disabled {
 		color = m.Pal.muted

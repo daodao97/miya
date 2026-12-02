@@ -388,7 +388,7 @@ func (m *App) desktopWindowPreview(c *ui.Context, a interaction.Request) {
 		}
 	}
 	if p.Image != nil {
-		button := m.phoneButton(c.Key("window-preview")).Column().FillWidth().Padding(8).Background(m.Pal.Bg).Label(tr("Control permission window")).Disabled(takeoverBlocked)
+		button := m.phoneCard(c.Key("window-preview")).Column().FillWidth().Padding(8).Background(m.Pal.Bg).Label(tr("Control permission window")).Disabled(takeoverBlocked)
 		button.Children(func() {
 			w, h := ui.ImageSize(p.Image)
 			ratio := float32(1.5)

@@ -130,6 +130,7 @@ func usageIconButton(c *ui.Context, glyph, label string) ui.Element {
 	if b.Hovered() && !b.IsDisabled() {
 		b.Background(t.SurfaceHover)
 	}
+	b.Transition(widgets.HoverColors)
 	return b.Children(func() { widgets.Icon(c, glyph, 15, t.TextMuted) })
 }
 
@@ -188,7 +189,8 @@ func (app *App) UsagePanelView(c *ui.Context) {
 			}
 		})
 		r := d.reading(d.PanelAgent)
-		ui.Scroll(c.Key("usage-"+d.PanelAgent)).FillWidth().Grow(1).MinHeight(0).Padding(12, 18, 20, 18).Gap(22).Children(func() {
+		// Another agent's usage crosses over the one shown.
+		ui.Scroll(c.Key("usage-"+d.PanelAgent)).FillWidth().Grow(1).MinHeight(0).Padding(12, 18, 20, 18).Gap(22).Transition(widgets.CrossFade).Children(func() {
 			if agentmeta.UsageFor(d.PanelAgent).UsageReset && d.ResetOpen {
 				app.usageResetConfirmation(c, r)
 				return

@@ -119,7 +119,7 @@ func (m *App) desktopDisplayList(c *ui.Context, p *MobileDesktopPage) {
 	}
 	for i, display := range p.Displays {
 		title := desktopDisplayTitle(display, i+1)
-		button := m.phoneButton(c.Key("desktop-display-" + display.UUID)).FillWidth().Padding(14).Gap(12).Background(pal.surface).Radius(14).Label(title)
+		button := m.phoneCard(c.Key("desktop-display-" + display.UUID)).FillWidth().Padding(14).Gap(12).Background(pal.surface).Radius(14).Label(title)
 		button.Children(func() {
 			widgets.Icon(c, "device-desktop", 32, pal.muted)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {

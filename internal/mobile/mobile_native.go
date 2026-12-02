@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"miya/internal/widgets"
 )
 
 func (m *App) Font(size float32) float32 {
@@ -16,13 +18,52 @@ func (m *App) Font(size float32) float32 {
 
 // Phone controls have a generous hit area independently of the icon size.
 // Text controls grow with Dynamic Type rather than keeping a fixed height.
+// They dim as a finger lands, as UIKit's buttons do, and fade back once
+// it lifts.
 func (m *App) phoneButton(c *ui.Context) ui.Element {
-	b := ui.ButtonBase(c).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(8).
-		MinWidth(44).MinHeight(44).PaddingX(10).Radius(10).TextColor(m.Pal.ink).FontSize(m.Font(15))
-	if b.Pressed() && !b.IsDisabled() {
-		b.Opacity(0.65)
-	}
+	b := m.phoneButtonBase(c)
+	pressDim(b)
 	return b
+}
+
+// phoneButtonBase is phoneButton without its press feedback, for controls
+// that answer a finger otherwise: a row whose fill shows the touch, as a
+// table view's cell, or a card or a round button that shrinks under it.
+func (m *App) phoneButtonBase(c *ui.Context) ui.Element {
+	return ui.ButtonBase(c).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(8).
+		MinWidth(44).MinHeight(44).PaddingX(10).Radius(10).TextColor(m.Pal.ink).FontSize(m.Font(15))
+}
+
+// phoneCard is a tappable card or round button: it shrinks a little under
+// a finger and springs back, as iOS's touch controls do.
+func (m *App) phoneCard(c *ui.Context) ui.Element {
+	return widgets.PressScale(m.phoneButtonBase(c))
+}
+
+// pressDimFade is how far a pressed button fades, to UIKit's highlight.
+const pressDimFade = 0.35
+
+// pressState is what pressDim keeps of a button between frames.
+type pressState struct{ posed, pressed bool }
+
+// pressDim dims b at once while it is pressed, and fades it back once let
+// go, as a UIKit button's highlight. It poses the button only while the
+// press shows, so that the many buttons at rest cost nothing.
+func pressDim(b ui.Element) {
+	st := ui.Local(b, "miya-press-dim", func() pressState { return pressState{} })
+	pressed := b.Pressed() && !b.IsDisabled()
+	if pressed || st.posed {
+		p := ui.Pose{}
+		if pressed {
+			// Not posed the frame before, it shows dimmed at once.
+			p.Fade = pressDimFade
+		}
+		b.AnimatePose(p, ui.Animation{Duration: widgets.FadeIn})
+	}
+	// Keep posing it until the fade back has played out: an element left
+	// unposed jumps to rest.
+	st.posed = pressed || st.posed && (st.pressed || b.Transitioning())
+	st.pressed = pressed
 }
 
 // The switch track stays compact inside a full-height finger target.

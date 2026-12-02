@@ -9,6 +9,7 @@ import (
 	"miya/internal/automation"
 	"miya/internal/remote"
 	"miya/internal/textutil"
+	"miya/internal/widgets"
 )
 
 // loadPhoneBriefing asks the desktop for the daily briefing's setting, at
@@ -53,7 +54,11 @@ func (m *App) automationPhoneBriefing(c *ui.Context) {
 	if a.Briefing == nil {
 		return
 	}
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Children(func() {
+	// The card rises in once the desktop answers, below the automations,
+	// sliding as they come and go; its time opens under the switch.
+	card := widgets.Reveal
+	card.Position = true
+	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Transition(card).Children(func() {
 		on := a.Briefing.Time != ""
 		if ui.Switch(c.Key("on"), &on).Label(tr("Daily briefing")).Disabled(!m.Connected).Changed() {
 			at := ""
@@ -63,13 +68,13 @@ func (m *App) automationPhoneBriefing(c *ui.Context) {
 			m.setPhoneBriefing(at)
 		}
 		if on {
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("briefing-time")).FillWidth().Gap(10).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
 				ui.TextInput(c.Key("time"), &a.BriefingTime).Label(tr("Briefing time")).Placeholder("09:00").Grow(1).FontSize(m.Font(15))
 				if m.pill(c, "save", tr("Save"), true).Disabled(!m.Connected || a.BriefingTime == a.Briefing.Time).Clicked() {
 					m.setPhoneBriefing(a.BriefingTime)
 				}
 			})
 		}
-		ui.Text(c, tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+		ui.Text(c.Key("briefing-help"), tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say")).FontSize(m.Font(13)).TextColor(p.muted).Wrap().Transition(widgets.Follow)
 	})
 }

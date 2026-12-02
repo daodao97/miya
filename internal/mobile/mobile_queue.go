@@ -40,9 +40,15 @@ func (m *App) queueView(c *ui.Context) {
 		return
 	}
 	p := m.Pal
-	ui.Column(c.Key("queue")).FillWidth().Background(p.surface).Radius(16).Padding(10).Gap(6).Children(func() {
+	// The queue rises into place over the composer as a message waits;
+	// its messages come and go as table rows, the count rolling.
+	queue := ui.Column(c.Key("queue")).FillWidth().Background(p.surface).Radius(16).Padding(10).Gap(6).Transition(widgets.Reveal)
+	count := ui.Local(queue, "count", func() int { return len(t.Queue) })
+	down := len(t.Queue) < *count
+	*count = len(t.Queue)
+	queue.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, fmt.Sprintf(tr("%d messages queued"), len(t.Queue))).FontSize(m.Font(13)).Grow(1)
+			ui.Text(c, fmt.Sprintf(tr("%d messages queued"), len(t.Queue))).FontSize(m.Font(13)).Grow(1).ContentTransition(ui.ContentTransition{Numeric: true, Down: down})
 			if !t.Busy && t.StopRequested && m.pill(c, "resume", tr("Continue sending"), false).Clicked() {
 				m.queueAction("drain-queue", 0)
 			}
@@ -50,7 +56,7 @@ func (m *App) queueView(c *ui.Context) {
 		ui.Scroll(c).FillWidth().MaxHeight(150).Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				for _, q := range t.Queue {
-					ui.Row(c.Key(q.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(q.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Transition(widgets.RowMotion).Children(func() {
 						text := strings.Join(strings.Fields(appmodel.ThreadContextDisplay(q.Text)), " ")
 						if len(q.Attachments) > 0 {
 							text += fmt.Sprintf(tr(" · %d attachments"), len(q.Attachments))

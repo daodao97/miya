@@ -155,7 +155,7 @@ func (app *App) memoryView(c *ui.Context) {
 			app.memorySettings(c)
 		}
 		if m.Err != "" {
-			ui.Text(c, m.Err).FontSize(12).TextColor(widgets.Danger).PaddingX(2).Selectable()
+			ui.Text(c.Key("error"), m.Err).FontSize(12).TextColor(widgets.Danger).PaddingX(2).Selectable().Transition(widgets.Reveal)
 		}
 		if m.editing {
 			app.memoryForm(c)
@@ -194,11 +194,16 @@ func (app *App) memoryView(c *ui.Context) {
 				widgets.SettingsCard(c.Key("empty")).Children(func() { widgets.MutedText(c, tr("No matching memories.")) })
 			default:
 				widgets.SettingsCard(c.Key("entries")).Padding(0).Gap(0).Clip().Children(func() {
+					// Each memory, with the line above it, is a row keyed by its
+					// id: those the filter hides or that are forgotten
+					// collapse, and the rest slide.
 					for i, e := range visible {
-						if i > 0 {
-							ui.Box(c.Key("sep:" + e.ID)).FillWidth().Height(1).Background(widgets.Line)
-						}
-						app.memoryRow(c.Key(e.ID), e)
+						ui.Column(c.Key("entry:" + e.ID)).FillWidth().Transition(widgets.RowMotion).Children(func() {
+							if i > 0 {
+								ui.Box(c.Key("sep")).FillWidth().Height(1).Background(widgets.Line)
+							}
+							app.memoryRow(c.Key(e.ID), e)
+						})
 					}
 				})
 			}

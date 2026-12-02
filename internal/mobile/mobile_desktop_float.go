@@ -113,6 +113,10 @@ func (m *App) desktopFloatView(c *ui.Context) {
 			if !window.Dragging() {
 				card.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.3))
 			}
+			// It settles into its corner from a little larger as it fades
+			// in, as a picture in picture does; the finger moves the window
+			// around it (Draggable), which nothing here animates.
+			widgets.EnterPose(c, card, ui.Pose{Scale: 1.08, Fade: 1}, widgets.SpringSheet)
 			card.Children(func() {
 				if p.Image != nil && !ended {
 					ui.Image(c, p.Image).Fill().Fit(ui.Contain)

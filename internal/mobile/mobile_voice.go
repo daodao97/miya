@@ -189,11 +189,26 @@ func (m *App) voicePage() bool {
 // page, so the words can be read at a glance while the finger stays on the
 // input. The touch stays captured by the input, so the overlay never takes
 // the release.
+//
+// The overlay fades in as dictation starts, its card settling from a little
+// smaller as a sheet does, and fades out with the last words once it ends.
 func (m *App) voiceStatus(c *ui.Context) {
-	v := m.voice
+	target, fade := float32(0), ui.Animation{Duration: widgets.FadeOut}
+	if m.voice != nil {
+		m.voiceShown, target, fade = m.voice, 1, ui.Animation{Duration: widgets.FadeIn}
+	}
+	// Built with every composer, so that it rests hidden before a voice
+	// starts and fades in from there.
+	shown := c.Root().AnimateTo("voice-overlay", target, fade)
+	v := m.voiceShown
 	if v == nil {
 		return
 	}
+	if m.voice == nil && shown <= 0.001 {
+		m.voiceShown = nil
+		return
+	}
+	live := m.voice == v
 	p := m.Pal
 	label := tr("Listening… Release to finish")
 	if v.autoSend {
@@ -214,9 +229,10 @@ func (m *App) voiceStatus(c *ui.Context) {
 	ui.Overlay(c, func() {
 		ui.Column(c.Key("voice-overlay")).Absolute().Left(0).Top(0).Width(root.W).Height(root.H).
 			Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24).
-			Background(scrim).PassThrough().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			Background(scrim).PassThrough().Opacity(max(0, min(shown, 1))).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			card := ui.Column(c.Key("voice-card")).FillWidth().MaxWidth(440).Padding(18, 20, 14, 20).Gap(14).
 				Background(p.Bg).Border(1, p.line).Radius(26).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.25))
+			widgets.EnterPose(c, card, ui.Pose{Scale: 0.96, Y: 6}, widgets.SpringSheet)
 			card.Children(func() {
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 					badge := p.link
@@ -240,7 +256,7 @@ func (m *App) voiceStatus(c *ui.Context) {
 				})
 				if v.released {
 					ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-						if m.phoneButton(c.Key("voice-cancel")).MinHeight(44).Label(tr("Cancel voice input")).Children(func() {
+						if m.phoneButton(c.Key("voice-cancel")).MinHeight(44).Label(tr("Cancel voice input")).Disabled(!live).Children(func() {
 							ui.Text(c, tr("Cancel")).FontSize(m.Font(15)).TextColor(p.link)
 						}).Clicked() {
 							m.cancelVoice()

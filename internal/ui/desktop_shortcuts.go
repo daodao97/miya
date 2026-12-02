@@ -153,6 +153,7 @@ func (app *App) SwitcherChoices(query string) []appmodel.ThreadReference {
 func (app *App) conversationSwitcherView(c *ui.Context) {
 	s := &app.Switcher
 	ui.DialogBase(c.Key("conversation-switcher"), &s.Open, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
 		box.Column().Width(560).MaxWidthPercent(90).Padding(20).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
 		ui.Text(c, tr("Switch conversations")).FontSize(18).FontWeight(600)
@@ -208,6 +209,7 @@ func (app *App) conversationSwitcherView(c *ui.Context) {
 
 func (app *App) shortcutHelpView(c *ui.Context) {
 	ui.DialogBase(c.Key("keyboard-shortcuts"), &app.ShortcutsOpen, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
 		box.Column().Width(560).MaxWidthPercent(90).MaxHeightPercent(85).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {

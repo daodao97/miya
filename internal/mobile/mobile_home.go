@@ -27,8 +27,9 @@ func (m *App) homeAccent() ui.Color {
 
 // Navigation actions keep a full touch target without a filled button disc.
 func (m *App) homeAction(c *ui.Context, key, label, glyph string) ui.Element {
-	b := m.phoneButton(c.Key(key)).Size(44, 44).Padding(0).Radius(12).Background(ui.Transparent).Justify(ui.Center).Label(label)
-	if b.Pressed() {
+	// The fill shows the touch, fading as it comes and goes.
+	b := m.phoneButtonBase(c.Key(key)).Size(44, 44).Padding(0).Radius(12).Background(ui.Transparent).Justify(ui.Center).Label(label).Transition(widgets.HoverColors)
+	if b.Pressed() && !b.IsDisabled() {
 		b.Background(m.Pal.surface)
 	}
 	b.Children(func() { widgets.Icon(c, glyph, 23, m.homeAccent()) })
@@ -75,7 +76,9 @@ func (m *App) drawerActivity(c *ui.Context) {
 	if len(waiting)+len(running)+len(completed) == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Children(func() {
+	// Activity opens above the projects as a conversation starts waiting or
+	// running, and closes as the last settles; its rows come and go.
+	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Transition(widgets.Disclosure).Children(func() {
 		widgets.SidebarActivity(c, waiting, running, completed, m.Font(13), 0, m.Pal.muted, m.drawerThread)
 	})
 }
@@ -83,9 +86,12 @@ func (m *App) drawerActivity(c *ui.Context) {
 func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 	p := m.Pal
 	expanded := m.ExpandedProject == project.Path
-	ui.Column(c).FillWidth().Children(func() {
+	// A project slides as those above it open and close, as an outline
+	// view's rows do.
+	ui.Column(c).FillWidth().Transition(widgets.Follow).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			row := m.phoneButton(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0).Gap(10).Radius(10).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name)
+			row := m.phoneButtonBase(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0).Gap(10).Radius(10).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name).
+				Transition(widgets.HoverColors)
 			if row.Pressed() {
 				row.Background(p.surface)
 			}
@@ -99,11 +105,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 				if busy && !expanded {
 					ui.Spinner(c).FontSize(m.Font(12)).Label(tr("Project activity: ") + project.Name)
 				} else {
-					glyph := "chevron-right"
-					if expanded {
-						glyph = "chevron-down"
-					}
-					widgets.Icon(c, glyph, 12, p.muted)
+					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, p.muted), expanded, 90)
 				}
 			})
 			if row.Clicked() {
@@ -113,7 +115,8 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 		if !expanded {
 			return
 		}
-		ui.Column(c.Key("threads")).FillWidth().Children(func() {
+		// Its conversations open down from the project and close back up.
+		ui.Column(c.Key("threads")).FillWidth().Transition(widgets.Disclosure).Children(func() {
 			if len(project.Threads) == 0 {
 				ui.Text(c, tr("No conversations yet")).Padding(8, 0).FontSize(m.Font(14)).TextColor(p.muted)
 			}
@@ -131,7 +134,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 				if more {
 					label = tr("Collapse")
 				}
-				button := m.phoneButton(c.Key("more-threads")).FillWidth().MinHeight(44).Padding(0).Radius(10).Role(ui.RoleDisclosure).Expanded(more).Label(label)
+				button := m.phoneButton(c.Key("more-threads")).FillWidth().MinHeight(44).Padding(0).Radius(10).Role(ui.RoleDisclosure).Expanded(more).Label(label).Transition(widgets.Follow)
 				button.Children(func() { ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted) })
 				if button.Clicked() {
 					if m.ThreadListExpanded == nil {
@@ -153,15 +156,11 @@ func (m *App) drawerAutomationRuns(c *ui.Context, project string, runs []model.T
 	p := m.Pal
 	shown := m.AutomationRunsShown[project]
 	label := fmt.Sprintf(tr("Automation runs (%d)"), len(runs))
-	button := m.phoneButton(c.Key("automation-runs")).FillWidth().MinHeight(44).Padding(0).Gap(8).Radius(10).Role(ui.RoleDisclosure).Expanded(shown).Label(label)
+	button := m.phoneButton(c.Key("automation-runs")).FillWidth().MinHeight(44).Padding(0).Gap(8).Radius(10).Role(ui.RoleDisclosure).Expanded(shown).Label(label).Transition(widgets.Follow)
 	button.Children(func() {
 		widgets.Icon(c, "clock", 16, p.muted)
 		ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-		glyph := "chevron-right"
-		if shown {
-			glyph = "chevron-down"
-		}
-		widgets.Icon(c, glyph, 12, p.muted)
+		widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, p.muted), shown, 90)
 	})
 	if button.Clicked() {
 		if m.AutomationRunsShown == nil {
@@ -179,7 +178,12 @@ func (m *App) drawerAutomationRuns(c *ui.Context, project string, runs []model.T
 func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 	p := m.Pal
 	title := textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation"))
-	row := m.phoneButton(c).FillWidth().MinHeight(48).Padding(0).Gap(10).Radius(10).Background(ui.Transparent).Label(msgfmt.NativeText(title))
+	// A table view's row: it grows in as a conversation starts, collapses
+	// as one goes, slides as those above it change, and its fill shows the
+	// touch and the open conversation, fading as they change.
+	motion := widgets.RowMotion
+	motion.Colors = true
+	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0).Gap(10).Radius(10).Background(ui.Transparent).Label(msgfmt.NativeText(title)).Transition(motion)
 	if thread.ID == m.Open || row.Pressed() {
 		row.Background(p.surface)
 	}

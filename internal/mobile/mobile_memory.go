@@ -124,36 +124,46 @@ func (m *App) memoryPage(c *ui.Context) {
 			if len(state.List.Entries) == 0 {
 				ui.Text(c, tr("No memories yet.")).TextColor(p.muted)
 			}
-			for _, e := range state.List.Entries {
-				ui.Column(c.Key(e.ID)).FillWidth().Padding(16).Gap(8).Radius(14).Background(p.surface).Children(func() {
-					ui.Text(c, widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).FontSize(m.Font(13)).TextColor(p.muted)
-					if e.Content != "" {
-						ui.Text(c, e.Content).FontSize(m.Font(15)).LineHeight(1.5).Selectable()
+			// The project's and the user's memories cross over as the scope
+			// changes; within one, memories come and go as table rows.
+			ui.Column(c.Key("memories:" + state.Scope)).FillWidth().Gap(14).Transition(widgets.CrossFade).Children(func() {
+				m.memoryEntries(c, state)
+			})
+		})
+	})
+}
+
+// memoryEntries lists the memories of the scope shown, each a card.
+func (m *App) memoryEntries(c *ui.Context, state *MobileMemory) {
+	p := m.Pal
+	for _, e := range state.List.Entries {
+		ui.Column(c.Key(e.ID)).FillWidth().Padding(16).Gap(8).Radius(14).Background(p.surface).Transition(widgets.RowMotion).Children(func() {
+			ui.Text(c, widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).FontSize(m.Font(13)).TextColor(p.muted)
+			if e.Content != "" {
+				ui.Text(c, e.Content).FontSize(m.Font(15)).LineHeight(1.5).Selectable()
+			}
+			ui.Text(c, tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr("\nExpires ")+widgets.MemoryTime(e.ValidUntil)).FontSize(m.Font(12)).TextColor(p.muted)
+			for i, src := range e.Sources {
+				ui.Column(c.Key(i)).Gap(6).Children(func() {
+					if src.Quote != "" {
+						ui.Text(c, src.Quote).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5).Selectable()
 					}
-					ui.Text(c, tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr("\nExpires ")+widgets.MemoryTime(e.ValidUntil)).FontSize(m.Font(12)).TextColor(p.muted)
-					for i, src := range e.Sources {
-						ui.Column(c.Key(i)).Gap(6).Children(func() {
-							if src.Quote != "" {
-								ui.Text(c, src.Quote).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5).Selectable()
+					ref, ok := model.ParseThreadURL(src.Thread)
+					if !ok {
+						return
+					}
+					for _, project := range m.State.Projects {
+						for _, thread := range project.Threads {
+							if (model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(thread), SessionID: thread.ServerID}) != ref {
+								continue
 							}
-							ref, ok := model.ParseThreadURL(src.Thread)
-							if !ok {
-								return
+							if m.phoneButton(c.Key("source")).MinHeight(44).Label(tr("Source conversation")).Children(func() { ui.Text(c, tr("Source conversation")).FontSize(m.Font(14)) }).Clicked() {
+								m.OpenThread(thread)
 							}
-							for _, project := range m.State.Projects {
-								for _, thread := range project.Threads {
-									if (model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(thread), SessionID: thread.ServerID}) != ref {
-										continue
-									}
-									if m.phoneButton(c.Key("source")).MinHeight(44).Label(tr("Source conversation")).Children(func() { ui.Text(c, tr("Source conversation")).FontSize(m.Font(14)) }).Clicked() {
-										m.OpenThread(thread)
-									}
-								}
-							}
-						})
+						}
 					}
 				})
 			}
 		})
-	})
+	}
 }

@@ -171,7 +171,7 @@ func (m *App) desktopApplicationList(c *ui.Context, p *MobileDesktopPage) {
 		row := apps[i:min(i+3, len(apps))]
 		ui.Row(c.Key(fmt.Sprintf("desktop-app-row-%d", i))).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 			for _, app := range row {
-				button := m.phoneButton(c.Key("desktop-app-" + app.ID)).Column().Grow(1).Basis(0).MinWidth(0).Padding(8).Gap(6).Radius(12).Background(pal.surface).AlignItems(ui.Center).Label(fmt.Sprintf(tr("Open %s"), app.Name))
+				button := m.phoneCard(c.Key("desktop-app-" + app.ID)).Column().Grow(1).Basis(0).MinWidth(0).Padding(8).Gap(6).Radius(12).Background(pal.surface).AlignItems(ui.Center).Label(fmt.Sprintf(tr("Open %s"), app.Name))
 				button.Children(func() {
 					if image := p.appIcons[app.ID]; image != nil {
 						ui.Image(c, image).Size(48, 48).Fit(ui.Contain)

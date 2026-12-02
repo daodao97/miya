@@ -15,7 +15,7 @@ import (
 
 func (app *App) SidebarView(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Column(c).Width(260).Shrink(0).FillHeight().Background(widgets.Side).Clip().Children(func() {
+	ui.Column(c.Key("sidebar")).Width(260).Shrink(0).FillHeight().Background(widgets.Side).Clip().Transition(widgets.PaneFadeIn).Children(func() {
 		ui.Row(c).Height(56).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
 			if bar.Left > 0 {
 				ui.Box(c).Width(bar.Left)
@@ -40,13 +40,15 @@ func (app *App) SidebarView(c *ui.Context) {
 				}
 			})
 			app.sidebarActivity(c.Key("activity"))
-			ui.Row(c).AlignItems(ui.Center).Margin(28, 0, 4, 0).Padding(0, 12, 0, 20).Children(func() {
+			// The heading and the projects slide as activity above them
+			// comes and goes, rather than jumping.
+			ui.Row(c.Key("projects-heading")).AlignItems(ui.Center).Margin(28, 0, 4, 0).Padding(0, 12, 0, 20).Transition(widgets.Follow).Children(func() {
 				ui.Text(c, tr("Projects")).FontSize(11).TextColor(widgets.Faint).Grow(1)
 				if widgets.ToolButton(c.Key("add-project"), "folder-plus", tr("Select project")).Clicked() {
 					app.OpenProjectDialog()
 				}
 			})
-			ui.Column(c).PaddingX(12).Gap(3).Children(func() {
+			ui.Column(c.Key("projects")).PaddingX(12).Gap(3).Transition(widgets.Follow).Children(func() {
 				for _, p := range app.C.State().Projects() {
 					app.projectSection(c.Key("project:"+p.Path), p)
 				}
@@ -126,13 +128,15 @@ func (app *App) nav(c *ui.Context, symbol, label string) ui.Element {
 }
 
 func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
-	ui.Column(c).Gap(2).Children(func() {
+	// Each project is a row of the list: it slides as the project above it
+	// opens or closes, and projects added or removed grow in and collapse.
+	ui.Column(c).Gap(2).Transition(widgets.RowMotion).Children(func() {
 		app.projectRow(c, p)
 		if p.Path != app.ExpandedProject {
 			return
 		}
 		threads := app.C.State().Threads()
-		ui.Column(c).Padding(0, 0, 0, 20).Gap(2).Children(func() {
+		ui.Column(c.Key("threads")).Padding(0, 0, 0, 20).Gap(2).Transition(widgets.Disclosure).Children(func() {
 			if len(threads) == 0 && app.C.State().HistoryStatus() == tr("Loading conversations…") {
 				ui.Text(c, tr("Loading conversations…")).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
 			}
@@ -159,9 +163,12 @@ func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
 				if expanded {
 					label = tr("Collapse")
 				}
-				if widgets.Quiet(c.Key("more-threads")).Children(func() { ui.Text(c, label).TextColor(widgets.Muted).FontSize(12) }).Clicked() {
-					app.threadListExpanded[p.Path] = !expanded
-				}
+				// It slides down as the conversations above it come in.
+				ui.Box(c.Key("more-threads-row")).FillWidth().Transition(widgets.Follow).Children(func() {
+					if widgets.Quiet(c.Key("more-threads")).Children(func() { ui.Text(c, label).TextColor(widgets.Muted).FontSize(12) }).Clicked() {
+						app.threadListExpanded[p.Path] = !expanded
+					}
+				})
 			}
 		})
 	})
@@ -174,15 +181,14 @@ func (app *App) automationRuns(c *ui.Context, p projectmodel.Project, runs []mod
 		return
 	}
 	shown := app.automationRunsShown[p.Path]
-	row := widgets.Quiet(c.Key("automation-runs")).Gap(6)
-	row.Children(func() {
-		widgets.Icon(c, "clock", 12, widgets.Faint)
-		ui.Text(c, fmt.Sprintf(tr("Automation runs (%d)"), len(runs))).TextColor(widgets.Muted).FontSize(12)
-		symbol := "chevron-right"
-		if shown {
-			symbol = "chevron-down"
-		}
-		widgets.Icon(c, symbol, 12, widgets.Faint)
+	var row ui.Element
+	ui.Box(c.Key("automation-runs-row")).FillWidth().Transition(widgets.Follow).Children(func() {
+		row = widgets.Quiet(c.Key("automation-runs")).Gap(6)
+		row.Children(func() {
+			widgets.Icon(c, "clock", 12, widgets.Faint)
+			ui.Text(c, fmt.Sprintf(tr("Automation runs (%d)"), len(runs))).TextColor(widgets.Muted).FontSize(12)
+			widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, widgets.Faint), shown, 90)
+		})
 	})
 	if row.Clicked() {
 		app.automationRunsShown[p.Path] = !shown
@@ -224,11 +230,7 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 						return
 					}
 				}
-				symbol := "chevron-right"
-				if p.Path == app.ExpandedProject {
-					symbol = "chevron-down"
-				}
-				widgets.Icon(c, symbol, 12, widgets.Faint)
+				widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, widgets.Faint), p.Path == app.ExpandedProject, 90)
 			}
 		})
 		if row.Clicked() {
@@ -274,7 +276,9 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 }
 
 func (app *App) threadRow(c *ui.Context, t model.Thread) {
-	wrap := ui.Box(c).FillWidth()
+	// Callers key each row by its conversation: rows slide as the list is
+	// sorted again, and conversations added or archived grow in and collapse.
+	wrap := ui.Box(c).FillWidth().Transition(widgets.RowMotion)
 	hovered := wrap.Hovered()
 	running := t.Busy && !t.Loading
 	unread := !t.Busy && app.C.DesktopThreadUnread(t)

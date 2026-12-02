@@ -182,6 +182,7 @@ type App struct {
 	Draft           string
 	InlineInput     conversation.InlineThreadInput
 	voice           *mobileVoice
+	voiceShown      *mobileVoice // the overlay's: the voice's, or the last one's as it fades out
 	voiceStart      func(context.Context) (mobileVoiceSession, error)
 	voicePermission string
 	VoiceAutoSend   bool
@@ -1003,6 +1004,7 @@ func (m *App) ApprovalsFor(serverID string) []interaction.Request {
 
 func (m *App) resetComposer() {
 	m.cancelVoice()
+	m.voiceShown = nil // another composer: nothing of this one fades out over it
 	m.composerEpoch++
 	m.clearImages()
 	m.Draft, m.SendErr = "", ""
@@ -1063,7 +1065,11 @@ func (m *App) Router() *ui.Router {
 	if m.Nav == nil {
 		m.Nav = ui.NewRouter("/")
 		m.Nav.Transition = ui.TransitionStack
-		m.Nav.Animation = &ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}
+		// Pages push and pop on a spring that does not bounce, as
+		// UINavigationController's: a slide that an edge swipe let go
+		// part of the way keeps going from there.
+		page := widgets.SpringSmooth
+		m.Nav.Animation = &page
 	}
 	return m.Nav
 }
@@ -1320,7 +1326,7 @@ func (m *App) updateReconnectCountdown(c *ui.Context) {
 
 // circle is a round floating button, as the header's.
 func (m *App) circle(c *ui.Context, key, label string, child func()) ui.Element {
-	b := m.phoneButton(c.Key(key)).Size(44, 44).Padding(0).Radius(22).Background(m.Pal.surface).Justify(ui.Center).Label(label)
+	b := m.phoneCard(c.Key(key)).Size(44, 44).Padding(0).Radius(22).Background(m.Pal.surface).Justify(ui.Center).Label(label)
 	b.Children(child)
 	return b
 }
@@ -1374,7 +1380,7 @@ func (m *App) pairView(c *ui.Context) {
 			}
 		})
 		if m.err != "" {
-			ui.Text(c, m.err).TextColor(widgets.Danger).FontSize(m.Font(14))
+			ui.Text(c.Key("pair-error"), m.err).TextColor(widgets.Danger).FontSize(m.Font(14)).Transition(widgets.Reveal)
 		}
 		if m.desktopLoadFailed {
 			if m.pill(c, "reload-desktops", tr("Reload desktops"), false).Clicked() {
@@ -1400,8 +1406,9 @@ func (m *App) listView(c *ui.Context) {
 						label = tr("Connected")
 					}
 				}
-				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dot)
-				ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(m.Font(11)).TextColor(p.muted).SingleLine().Ellipsis("…")
+				// Connecting, connected and retrying cross over in place.
+				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dot).Transition(widgets.HoverColors)
+				ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(m.Font(11)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 			})
 		})
 		more := m.homeAction(c, "more", tr("More"), "dots")
@@ -1582,22 +1589,25 @@ func (m *App) drawerContent(c *ui.Context) {
 		}
 	})
 	if m.DrawerSearch {
+		// The field opens down from the switcher, as a search bar does; it
+		// takes the focus as it starts to show.
 		search := ui.TextInput(c.Key("drawer-query"), &m.DrawerQuery).FillWidth().MinHeight(44).Padding(10, 12).Radius(12).
 			Background(p.surface).Border(0, p.surface).FontSize(m.Font(16)).Label(tr("Search conversations")).Placeholder(tr("Search conversation titles")).AutoFocus().
-			ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone).KeyboardDismiss(ui.KeyboardDismissInteractive)
+			ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone).KeyboardDismiss(ui.KeyboardDismissInteractive).Transition(widgets.Disclosure)
 		if search.Submitted() {
 			c.Blur()
 		}
 	}
 	if m.err != "" {
-		ui.Text(c, m.err).FontSize(m.Font(13)).TextColor(widgets.Danger).LineHeight(1.4)
+		ui.Text(c.Key("drawer-error"), m.err).FontSize(m.Font(13)).TextColor(widgets.Danger).LineHeight(1.4).Transition(widgets.Disclosure)
 	}
 	m.drawerQuotas(c.Key("drawer-quotas"))
 
 	// Reserve touch drags before the conversation buttons take their presses.
 	// A finger's pan comes to this handler first, as a precise scroll;
 	// stationary taps press the buttons, and vertical scrolls go on to the list.
-	drawerList := ui.Scroll(c.Key("drawer-projects")).FillWidth().Grow(1).MinHeight(0)
+	// It slides as the search field, an error or the quotas open above it.
+	drawerList := ui.Scroll(c.Key("drawer-projects")).FillWidth().Grow(1).MinHeight(0).Transition(widgets.Follow)
 	widgets.ScrollbarsWhileScrolling(c, drawerList)
 	drawerList.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputScroll && ev.Precise && !ev.Momentum && ev.DX > 8 && ev.DX > max(ev.DY, -ev.DY) {
@@ -1606,11 +1616,17 @@ func (m *App) drawerContent(c *ui.Context) {
 		}
 		return false
 	}).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+		// Searching and browsing cross over each other; within each, rows
+		// come, go and make room (drawerThread).
+		mode := "drawer-browse"
+		if m.DrawerSearch {
+			mode = "drawer-search"
+		}
+		ui.Column(c.Key(mode)).FillWidth().Transition(widgets.CrossFade).Children(func() {
 			if m.DrawerSearch {
 				matches := appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(m.DrawerQuery))
 				if len(matches) == 0 {
-					ui.Text(c, tr("No matching conversations")).Padding(12, 0).FontSize(m.Font(14)).TextColor(p.muted)
+					ui.Text(c.Key("no-matches"), tr("No matching conversations")).Padding(12, 0).FontSize(m.Font(14)).TextColor(p.muted).Transition(widgets.CrossFade)
 				}
 				for _, match := range matches {
 					m.drawerThread(c.Key(match.ID), match.Thread)
@@ -1628,7 +1644,7 @@ func (m *App) drawerContent(c *ui.Context) {
 			}
 			ui.Box(c.Key("navigation-separator")).FillWidth().Height(1).Margin(16, 0, 12, 0).Background(p.line)
 			m.drawerActivity(c.Key("activity"))
-			ui.Text(c, tr("Projects")).FontSize(m.Font(13)).TextColor(p.muted).Margin(0, 0, 6, 0)
+			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).TextColor(p.muted).Margin(0, 0, 6, 0).Transition(widgets.Follow)
 			if !m.projectsExpanded && len(m.State.Projects) > 0 {
 				m.ExpandedProject, m.projectsExpanded = m.selectedProject().Path, true
 			}
@@ -1660,7 +1676,7 @@ func (m *App) drawerContent(c *ui.Context) {
 
 // drawerMotion settles the drawer as iOS does: a spring that does not
 // bounce, keeping the speed of a throw.
-var drawerMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond}}
+var drawerMotion = widgets.SpringSmooth
 
 // showProject selects the phone's workspace and toggles its conversation list.
 func (m *App) ShowProject(path string) {
@@ -1713,7 +1729,9 @@ func (m *App) threadView(c *ui.Context) {
 	ui.Row(c).FillWidth().MinHeight(64).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 		m.navigationBack(c, "/thread")
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-			ui.Text(c, msgfmt.NativeText(title)).FontSize(m.Font(16)).FontWeight(600).SingleLine().Ellipsis("…")
+			// A conversation's title and its connection's state cross over
+			// as they change, as a navigation bar's do.
+			ui.Text(c, msgfmt.NativeText(title)).FontSize(m.Font(16)).FontWeight(600).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 			sub := appmodel.AgentName(agent)
 			if proj.Name != "" {
 				sub += " · " + proj.Name
@@ -1721,7 +1739,7 @@ func (m *App) threadView(c *ui.Context) {
 			if line := m.ConnectionLine(); line != "" {
 				sub = line
 			}
-			ui.Text(c, sub).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…")
+			ui.Text(c, sub).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 		})
 		more := m.circle(c, "more", tr("More"), func() { widgets.Icon(c, "dots", 20, p.ink) })
 		m.conversationActions(c, more, proj.Path, agent)
@@ -1767,7 +1785,9 @@ func (m *App) threadView(c *ui.Context) {
 				if inComposer(a) {
 					continue // the composer asks it
 				}
-				ui.Column(c.Key("approval:" + string(a.ID))).FillWidth().Children(func() { m.approvalCard(c, a) })
+				// A request rises into place over the composer as it comes,
+				// and fades as it is answered.
+				ui.Column(c.Key("approval:" + string(a.ID))).FillWidth().Transition(widgets.Reveal).Children(func() { m.approvalCard(c, a) })
 			}
 			m.composer(c, agent, busy)
 		})
@@ -1850,7 +1870,7 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 	ui.Column(c.Key("composer-column")).FillWidth().Padding(topPadding, 12, 10, 12).Gap(6).Children(func() {
 		m.voiceStatus(c)
 		if m.SendErr != "" {
-			ui.Text(c, m.SendErr).FontSize(m.Font(13)).TextColor(widgets.Danger).Margin(0, 8)
+			ui.Text(c.Key("send-error"), m.SendErr).FontSize(m.Font(13)).TextColor(widgets.Danger).Margin(0, 8).Transition(widgets.Reveal)
 		}
 		m.commandMenu(c, agent, m.ComposerProject())
 		m.threadMenu(c, m.ComposerProject())
@@ -2130,7 +2150,9 @@ func (m *App) commandMenu(c *ui.Context, agent, project string) {
 			shown = append(shown, cmd)
 		}
 	}
-	ui.Column(c.Key("commands")).FillWidth().Background(p.surface).Radius(18).Padding(6).Children(func() {
+	// It rises in over the field as a slash starts a command, and fades
+	// once the draft is no longer one, as QuickType's suggestions do.
+	ui.Column(c.Key("commands")).FillWidth().Background(p.surface).Radius(18).Padding(6).Transition(widgets.Reveal).Children(func() {
 		switch {
 		case !known:
 			ui.Row(c).Gap(8).Padding(10).AlignItems(ui.Center).Children(func() {

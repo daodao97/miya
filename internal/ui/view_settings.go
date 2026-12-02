@@ -56,7 +56,8 @@ const (
 func (app *App) settingsView(c *ui.Context) {
 	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(28).Children(func() {
 		app.settingsToolbar(c.Key("settings-tabs"))
-		ui.Column(c).FillWidth().MaxWidth(680).MinWidth(0).Gap(28).Children(func() {
+		// Each pane crosses to the next, as a settings window's do.
+		ui.Column(c.Key(fmt.Sprint("pane:", app.SettingsTab))).FillWidth().MaxWidth(680).MinWidth(0).Gap(28).Transition(widgets.CrossFade).Children(func() {
 			switch app.SettingsTab {
 			case AgentsSettingsTab:
 				app.agentsPane(c)
@@ -95,6 +96,7 @@ func (app *App) settingsToolbar(c *ui.Context) {
 				b.Background(widgets.Hover)
 				color = widgets.Ink
 			}
+			b.Transition(widgets.HoverColors)
 			b.Children(func() {
 				widgets.Icon(c, pane.icon, 22, color)
 				ui.Text(c, pane.title).FontSize(11).FontWeight(weight).TextColor(color).SingleLine()
@@ -158,6 +160,7 @@ func permissionList(c *ui.Context, title, footnote, selected string, pick func(s
 			if b.Hovered() {
 				b.Background(widgets.Hover)
 			}
+			b.Transition(widgets.HoverColors)
 			titleColor := widgets.Ink
 			if choice.value == "never" {
 				titleColor = choice.color
@@ -397,7 +400,7 @@ func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAc
 				label = tr("Using card…")
 			}
 			who := textutil.FirstNonEmpty(action.Attempt.Account.Email, tr("Current account"))
-			ui.Column(c).Padding(12).Gap(8).Background(widgets.Subtle).Radius(8).Children(func() {
+			ui.Column(c.Key("confirm")).Padding(12).Gap(8).Background(widgets.Subtle).Radius(8).Transition(widgets.Reveal).Children(func() {
 				ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, tr("Use a reset card?")).FontWeight(600).Grow(1)
 					if widgets.SmallButton(c.Key("cancel"), tr("Cancel"), action.Busy).Clicked() {
@@ -423,6 +426,7 @@ func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAc
 
 func (app *App) projectDialogView(c *ui.Context) {
 	ui.DialogBase(c, &app.ProjectDialog, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		// A light backdrop keeps the app legible behind the dialog.
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
 		box.Width(520).MaxWidthPercent(90).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).

@@ -26,17 +26,22 @@ func (app *App) composerArea(c *ui.Context) {
 	cur := cc.Current()
 	ui.Row(c).FillWidth().Justify(ui.Center).Shrink(0).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(app.ContentWidth()+56).Padding(0, 28, 10, 28).Gap(10).Children(func() {
+			// What shows above the composer comes and goes in place: the
+			// ideas, the requests, the queue. Each is keyed, so that one
+			// leaving does not make another look new.
 			if cur.ID == 0 && !app.Bubbles { // a Bot introduces itself instead
-				ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.End).FontSize(11).TextColor(widgets.Muted)
-				ui.Row(c).Gap(10).Children(func() {
-					app.suggestion(c.Key("snake"), "device-gamepad-2", tr("Create a classic snake game"), tr("Create a classic snake game in this project."))
-					app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
-					app.suggestion(c.Key("pdf"), "file-text", tr("Summarize this app in a PDF"), tr("Summarize this app in a one-page PDF."))
+				ui.Column(c.Key("suggestions")).FillWidth().Gap(10).Transition(widgets.Reveal).Children(func() {
+					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.End).FontSize(11).TextColor(widgets.Muted)
+					ui.Row(c).Gap(10).Children(func() {
+						app.suggestion(c.Key("snake"), "device-gamepad-2", tr("Create a classic snake game"), tr("Create a classic snake game in this project."))
+						app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+						app.suggestion(c.Key("pdf"), "file-text", tr("Summarize this app in a PDF"), tr("Summarize this app in a one-page PDF."))
+					})
 				})
 			}
 			msg, reconnect := cc.CurrentAgentControls().Problem()
 			if msg != "" || len(cc.State().Approvals()) > 0 {
-				ui.Column(c).Gap(8).Children(func() {
+				ui.Column(c.Key("requests")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
 					if msg != "" {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 							widgets.MutedText(c, msg).Grow(1).MinWidth(0)
@@ -54,7 +59,7 @@ func (app *App) composerArea(c *ui.Context) {
 			app.taskStatus(c, cur)
 			app.collaborationTasks(c, cur)
 			if cur.ReadOnly {
-				ui.Row(c).AlignItems(ui.Center).Padding(18).Gap(12).Border(1, widgets.Line).Radius(16).Children(func() {
+				ui.Row(c.Key("read-only")).AlignItems(ui.Center).Padding(18).Gap(12).Border(1, widgets.Line).Radius(16).Transition(widgets.Reveal).Children(func() {
 					widgets.Icon(c, "lock", 18, widgets.Muted)
 					ui.Column(c).Grow(1).Gap(4).Children(func() {
 						ui.Text(c, tr("Open in another app")).FontWeight(600)
@@ -77,6 +82,7 @@ func (app *App) suggestion(c *ui.Context, symbol, text, prompt string) {
 	if b.Hovered() {
 		b.Background(widgets.Hover)
 	}
+	b.Transition(widgets.HoverColors)
 	b.Children(func() {
 		widgets.Icon(c, symbol, 20, widgets.Faint)
 		ui.Text(c, text).FontSize(11)
@@ -101,7 +107,7 @@ func (app *App) composerBox(c *ui.Context) {
 	}
 	box.Children(func() {
 		if paths := cc.State().Attachments(); len(paths) > 0 {
-			ui.Row(c).Wrap().Gap(8).FillWidth().MinWidth(0).Children(func() {
+			ui.Row(c.Key("attachments")).Wrap().Gap(8).FillWidth().MinWidth(0).Transition(widgets.Reveal).Children(func() {
 				for _, p := range paths {
 					app.attachmentPreview(c.Key(p), p)
 				}
@@ -149,6 +155,7 @@ func (app *App) composerBox(c *ui.Context) {
 			} else if send.Hovered() {
 				send.Background(widgets.SendHover)
 			}
+			send.Transition(widgets.HoverColors)
 			send.Children(func() { widgets.Icon(c, symbol, 18, widgets.Ink) })
 			if send.Clicked() {
 				if stopping {
@@ -165,7 +172,9 @@ func (app *App) attachmentPreview(c *ui.Context, path string) {
 	remove := func() { app.C.RemoveAttachment(path) }
 	name := filepath.Base(path)
 	if strings.HasPrefix(mime.TypeByExtension(filepath.Ext(path)), "image/") {
-		ui.Box(c).Size(160, 120).Shrink(0).Children(func() {
+		// The caller keys each by its path: one added comes in, one
+		// removed fades where it stood.
+		ui.Box(c).Size(160, 120).Shrink(0).Transition(widgets.Reveal).Children(func() {
 			var img ui.ImageSource
 			if strings.HasPrefix(path, "miya-server:") {
 				img = app.remoteMessageImage(serverAttachmentSource(path))
@@ -182,12 +191,13 @@ func (app *App) attachmentPreview(c *ui.Context, path string) {
 			if x.Hovered() {
 				x.Background(ui.Hex("#505050"))
 			}
+			x.Transition(widgets.HoverColors)
 			x.Children(func() { widgets.Icon(c, "x", 12, widgets.Canvas) })
 			x.OnClick(remove)
 		})
 		return
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Padding(4).Border(1, widgets.Line).Radius(8).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Padding(4).Border(1, widgets.Line).Radius(8).Transition(widgets.Reveal).Children(func() {
 		ui.Text(c, name).MaxWidth(200).SingleLine().Ellipsis("…").TextColor(widgets.Muted).FontSize(11)
 		x := widgets.Quiet(c.Key("remove")).Size(24, 24).PaddingX(3).Justify(ui.Center).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
 		x.Children(func() { widgets.Icon(c, "x", 14, widgets.Muted) })
@@ -429,7 +439,7 @@ func (app *App) composerInput(c *ui.Context) {
 			m.Close()
 		}
 		if app.Notice != "" {
-			ui.Text(c, app.Notice).FontSize(11).TextColor(widgets.Muted)
+			ui.Text(c.Key("notice"), app.Notice).FontSize(11).TextColor(widgets.Muted).Transition(widgets.Reveal)
 		}
 		if hint := m.Input.CommandHint(); hint != "" {
 			ui.Text(c, hint).FontSize(11).TextColor(widgets.Muted).Wrap().FillWidth()
@@ -437,7 +447,8 @@ func (app *App) composerInput(c *ui.Context) {
 		open := m.visible(app)
 		ui.PopoverBase(c, in, &open, func(panel ui.Element) {
 			panel.AttachTo(in, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 20, 0).
-				Width(420).Padding(8).Gap(4).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow)
+				Width(420).Padding(8).Gap(4).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+				AttachedOrigin().Transition(widgets.PopoverMotion)
 			title := tr("Commands")
 			if m.Token.Kind == '#' {
 				title = tr("Agents")
@@ -514,7 +525,8 @@ func (app *App) picker(c *ui.Context, open *bool, width float32, trigger func(),
 	}
 	ui.PopoverBase(c, b, open, func(p ui.Element) {
 		p.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 8, 0).
-			Width(width).Padding(14).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow)
+			Width(width).Padding(14).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+			AttachedOrigin().Transition(widgets.PopoverMotion)
 		panel()
 	})
 }
@@ -579,7 +591,8 @@ func (app *App) agentPicker(c *ui.Context) {
 	}
 	ui.PopoverBase(c, b, &app.agentOpen, func(p ui.Element) {
 		p.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 8, 0).
-			Width(200).Padding(5).Gap(1).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow)
+			Width(200).Padding(5).Gap(1).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+			AttachedOrigin().Transition(widgets.PopoverMotion)
 		ui.Text(c, tr("Agents")).FontSize(11).FontWeight(600).TextColor(widgets.Muted).Padding(5).PaddingX(9)
 		for _, id := range cc.EnabledAgents() {
 			id := id
@@ -621,7 +634,8 @@ func (app *App) permissionsPicker(c *ui.Context) {
 	}
 	ui.PopoverBase(c, b, &app.permissionsOpen, func(p ui.Element) {
 		p.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 10, 0).
-			Width(390).Padding(16).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow)
+			Width(390).Padding(16).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+			AttachedOrigin().Transition(widgets.PopoverMotion)
 		title := cc.CurrentAgentControls().Name() + tr(" permissions")
 		ui.Text(c, title).FontWeight(600)
 		permissionOptions(c, selected, func(v string) {

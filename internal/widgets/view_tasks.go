@@ -29,11 +29,15 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 	if len(t.Tasks) == 0 && len(agents) == 0 {
 		return
 	}
-	ui.Column(c.Key("task-status")).FillWidth().MinWidth(0).Background(p.Surface).Border(1, p.Border).Radius(12).Children(func() {
+	// The bar comes in over the composer as a card does, and its rows
+	// come, go and make room as a table's.
+	ui.Column(c.Key("task-status")).FillWidth().MinWidth(0).Background(p.Surface).Border(1, p.Border).Radius(12).Transition(Reveal).Children(func() {
 		ui.Scroll(c.Key("task-rows")).FillWidth().MaxHeight(174).Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Padding(8, 12).Children(func() {
+			// Keyed by the conversation, so that showing another one shows
+			// its rows at once, rather than collapse and grow them.
+			ui.Column(c.Key(t.ID)).FillWidth().Gap(2).Padding(8, 12).Children(func() {
 				for _, task := range t.Tasks {
-					ui.Row(c.Key(task.ID)).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(task.ID)).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Transition(RowMotion).Children(func() {
 						label := appmodel.TaskStatusLabel(t, task, approval)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 							ui.Row(c).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -103,7 +107,7 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 }
 
 func subAgentStatusRow(c *ui.Context, a model.SubAgent, p TaskPalette) {
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Transition(RowMotion).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 				if a.Status == subagent.Running {

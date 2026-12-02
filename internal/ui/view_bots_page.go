@@ -113,7 +113,8 @@ func (app *App) botContact(c *ui.Context, b bot.Bot, active bool) {
 	t := app.C.BotThread(b)
 	running := t.ID != 0 && t.Busy && !t.Loading
 	unread := t.ID != 0 && !t.Busy && app.C.DesktopThreadUnread(t) || b.Unread() > 0
-	wrap := ui.Box(c).FillWidth()
+	// Keyed by its Bot: rows a search hides collapse, and the rest slide.
+	wrap := ui.Box(c).FillWidth().Transition(widgets.RowMotion)
 	wrap.ContextMenu(func(m *ui.Menu) { app.botMenu(m, b) })
 	wrap.Children(func() {
 		row := widgets.Quiet(c.Key("row")).FillWidth().Height(60).Radius(10).Gap(11).PaddingX(10).Clip()
@@ -354,7 +355,7 @@ func (app *App) botProfile(c *ui.Context, b bot.Bot) {
 	if !app.Autos.loaded && !app.Autos.loading {
 		app.loadAutomations()
 	}
-	ui.Column(c).Width(300).Shrink(0).FillHeight().Background(widgets.Side).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).Children(func() {
+	ui.Column(c).Width(300).Shrink(0).FillHeight().Background(widgets.Side).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).Transition(widgets.PaneFadeIn).Children(func() {
 		ui.Scroll(c.Key("scroll")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(28, 20, 28, 20).Gap(24).Children(func() {
 				ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
@@ -428,7 +429,8 @@ func (app *App) botProfile(c *ui.Context, b bot.Bot) {
 
 // profileSection is a titled group of a Bot's profile.
 func profileSection(c *ui.Context, title, detail string, body func()) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+	// Sections slide as rows of those above them come and go.
+	ui.Column(c).FillWidth().Gap(8).Transition(widgets.Follow).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, title).FontSize(11).FontWeight(600).TextColor(widgets.Muted).Grow(1)
 			if detail != "" {
@@ -464,7 +466,7 @@ func (app *App) botDuty(c *ui.Context, v automation.View) {
 
 // botMemory is one thing the Bot remembers, which the person can forget.
 func (app *App) botMemory(c *ui.Context, b bot.Bot, e memory.Entry) {
-	ui.Row(c).FillWidth().Radius(10).Background(widgets.Canvas).Padding(8, 4, 8, 10).Gap(6).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).FillWidth().Radius(10).Background(widgets.Canvas).Padding(8, 4, 8, 10).Gap(6).AlignItems(ui.Start).Transition(widgets.RowMotion).Children(func() {
 		ui.Text(c, e.Content).FontSize(12).Grow(1).MinWidth(0).MaxLines(4)
 		if widgets.ToolButton(c.Key("forget"), "x", tr("Forget")).Size(22, 22).Clicked() {
 			app.memoryCall("memoryForget", manager.Request{Project: b.Project, Scope: "bot", Bot: b.ID, ID: e.ID, Version: e.Version}, func(_ json.RawMessage, err error) {

@@ -46,6 +46,9 @@ func (app *View) imageDialog(c *ui.Context) {
 
 	open := true
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		// The picture settles in from a little smaller as the backdrop
+		// darkens, and both fade away as it closes.
+		widgets.DialogMotion(c, backdrop, panel)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.78)).Padding(top+margin, right+margin, bottom+margin, left+margin)
 		panel.Column().AlignItems(ui.End).Gap(gap).Label(tr("Image preview"))
 		label := tr("Close")

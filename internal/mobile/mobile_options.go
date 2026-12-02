@@ -164,7 +164,7 @@ func (m *App) optionChoice(c *ui.Context, label, detail string, selected bool) u
 		})
 		ui.Box(c).Size(18, 18).Shrink(0).Children(func() {
 			if selected {
-				widgets.Icon(c, "check", 18, m.Pal.link)
+				widgets.Icon(c.Key("check"), "check", 18, m.Pal.link).Transition(widgets.CrossFade)
 			}
 		})
 	})

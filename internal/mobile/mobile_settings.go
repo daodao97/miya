@@ -44,6 +44,9 @@ func (m *App) settingsBody(c *ui.Context, body func()) {
 	})
 }
 
+// The groups take no position transition: a page pushed onto the stack
+// lays out once before it settles, and a Position spring here would fly
+// every group in from that first layout as the page opens.
 func (m *App) settingsGroup(c *ui.Context, title, footer string, body func()) {
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		if title != "" {
@@ -61,9 +64,10 @@ func (m *App) settingsSeparator(c *ui.Context) {
 }
 
 func (m *App) settingsButton(c *ui.Context, label string) ui.Element {
-	row := m.phoneButton(c).FillWidth().MinWidth(0).MinHeight(52).Padding(12, 16).Radius(0).Label(label)
+	// A table view's cell: its fill shows the touch, and fades once let go.
+	row := m.phoneButtonBase(c).FillWidth().MinWidth(0).MinHeight(52).Padding(12, 16).Radius(0).Label(label).Transition(widgets.HoverColors)
 	if row.Pressed() && !row.IsDisabled() {
-		row.Background(m.Pal.line).Opacity(1)
+		row.Background(m.Pal.line)
 	}
 	return row
 }

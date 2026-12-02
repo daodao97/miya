@@ -924,9 +924,11 @@ func (m *App) DesktopPageView(c *ui.Context) {
 				}
 			}
 			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-				ui.Text(c, title).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600).MaxLines(1)
+				// The title and the session's state cross over as they change.
+				ui.Text(c, title).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600).MaxLines(1).ContentTransition(ui.ContentTransition{})
 				if p.Phase == "live" && p.Status != "" {
-					ui.Text(c, p.Status).TextAlign(ui.Center).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(1)
+					ui.Text(c.Key("status"), p.Status).TextAlign(ui.Center).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(1).
+						ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
 				}
 			})
 			if p.Phase == "picker" && !p.Busy {
@@ -963,14 +965,25 @@ func (m *App) DesktopPageView(c *ui.Context) {
 				ui.Box(c).Size(44, 44).Shrink(0)
 			}
 		})
+		// Connecting, choosing a window and the live screen take each
+		// other's place in one slot, crossing over.
+		stage := "desktop-state"
 		switch p.Phase {
 		case "live":
-			m.desktopLiveView(c, p)
+			stage = "desktop-live"
 		case "picker":
-			m.desktopPickerView(c, p)
-		default:
-			m.desktopStateView(c, p)
+			stage = "desktop-picker"
 		}
+		ui.Column(c.Key(stage)).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
+			switch stage {
+			case "desktop-live":
+				m.desktopLiveView(c, p)
+			case "desktop-picker":
+				m.desktopPickerView(c, p)
+			default:
+				m.desktopStateView(c, p)
+			}
+		})
 	})
 }
 
@@ -978,11 +991,12 @@ func (m *App) desktopStateView(c *ui.Context, p *MobileDesktopPage) {
 	pal := m.Pal
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(24).Gap(14).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		if p.Busy {
-			ui.Spinner(c)
+			ui.Spinner(c.Key("busy")).Transition(widgets.CrossFade)
 		}
-		ui.Text(c, p.Title).FontSize(m.Font(20)).FontWeight(600).TextAlign(ui.Center)
+		ui.Text(c.Key("title"), p.Title).FontSize(m.Font(20)).FontWeight(600).TextAlign(ui.Center).ContentTransition(ui.ContentTransition{})
 		if p.Detail != "" {
-			ui.Text(c, p.Detail).FontSize(m.Font(15)).TextColor(pal.muted).TextAlign(ui.Center).LineHeight(1.5)
+			ui.Text(c.Key("detail"), p.Detail).FontSize(m.Font(15)).TextColor(pal.muted).TextAlign(ui.Center).LineHeight(1.5).
+				ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
 		}
 		if p.Phase == "error" || p.Phase == "paused" && !p.Busy {
 			if m.pill(c, "desktop-retry", tr("Reconnect"), true).Clicked() {
@@ -998,7 +1012,6 @@ func (m *App) desktopStateView(c *ui.Context, p *MobileDesktopPage) {
 }
 
 func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
-	pal := m.Pal
 	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
 			if p.Pickable && (p.AppsAvailable || p.DisplaysAvailable) {
@@ -1014,28 +1027,37 @@ func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
 					}
 				})
 			}
-			if p.PickerTab == 2 {
-				m.desktopDisplayList(c, p)
-				return
-			}
-			if p.PickerTab == 1 {
-				m.desktopApplicationList(c, p)
-				return
-			}
-			if p.appStatus != "" {
-				ui.Text(c, p.appStatus).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
-			}
-			ui.Text(c, tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
-			if p.Busy {
-				ui.Spinner(c).Margin(12)
-				return
-			}
-			if len(p.Windows) == 0 {
-				ui.Text(c, tr("No shareable windows.")).FontSize(m.Font(15)).TextColor(pal.muted)
-			}
-			m.desktopWindowGrid(c, p)
+			// Desktops, windows and apps cross over as the tabs change.
+			ui.Column(c.Key(fmt.Sprint("picker-tab-", p.PickerTab))).FillWidth().Gap(10).Transition(widgets.CrossFade).Children(func() {
+				m.desktopPickerTab(c, p)
+			})
 		})
 	})
+}
+
+// desktopPickerTab lists the desktops, windows or apps of the tab chosen.
+func (m *App) desktopPickerTab(c *ui.Context, p *MobileDesktopPage) {
+	pal := m.Pal
+	if p.PickerTab == 2 {
+		m.desktopDisplayList(c, p)
+		return
+	}
+	if p.PickerTab == 1 {
+		m.desktopApplicationList(c, p)
+		return
+	}
+	if p.appStatus != "" {
+		ui.Text(c, p.appStatus).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
+	}
+	ui.Text(c, tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
+	if p.Busy {
+		ui.Spinner(c).Margin(12)
+		return
+	}
+	if len(p.Windows) == 0 {
+		ui.Text(c, tr("No shareable windows.")).FontSize(m.Font(15)).TextColor(pal.muted)
+	}
+	m.desktopWindowGrid(c, p)
 }
 
 // desktopKeyDef is a key cap: cap is drawn, label is read by VoiceOver.
@@ -1457,7 +1479,7 @@ func (m *App) desktopWindowGrid(c *ui.Context, p *MobileDesktopPage) {
 
 func (m *App) desktopFullCard(c *ui.Context, p *MobileDesktopPage) {
 	pal := m.Pal
-	card := m.phoneButton(c.Key("desktop-full")).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12).Label(tr("Full desktop"))
+	card := m.phoneCard(c.Key("desktop-full")).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12).Label(tr("Full desktop"))
 	card.Children(func() {
 		ui.Column(c).FillWidth().AspectRatio(1.6).Radius(8).Background(pal.Bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			widgets.Icon(c, "device-desktop", 32, pal.muted)
@@ -1474,7 +1496,7 @@ func (m *App) desktopWindowCard(c *ui.Context, p *MobileDesktopPage, w desktop.W
 	key := desktopWindowKey(w)
 	img, loaded := p.Thumbs[key]
 	title := textutil.FirstNonEmpty(w.Title, w.App, tr("Untitled window"))
-	card := m.phoneButton(c.Key("desktop-window-" + key)).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12)
+	card := m.phoneCard(c.Key("desktop-window-" + key)).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12)
 	card.Children(func() {
 		ui.Column(c).FillWidth().AspectRatio(1.6).Radius(8).Clip().Background(pal.Bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			switch {

@@ -140,6 +140,7 @@ func (app *App) commandPaletteView(c *ui.Context) {
 	}
 	ran := false
 	ui.DialogBase(c.Key("command-palette"), &p.Open, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30)).Justify(ui.Start).Padding(78, 0, 0, 0)
 		box.Width(640).MaxWidthPercent(90).MaxHeightPercent(80).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).Clip().TextColor(widgets.Ink)
 		var choices ui.ComboboxParts

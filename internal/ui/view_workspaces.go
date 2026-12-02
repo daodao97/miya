@@ -76,7 +76,7 @@ func (app *App) workspaceConnectionStatus(c *ui.Context) {
 	if !(m.Busy && !m.Open) && !(m.Err != "" && !m.Open) {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(6).Padding(6, 0, 0, 0).Children(func() {
+	ui.Column(c).FillWidth().Gap(6).Padding(6, 0, 0, 0).Transition(widgets.Reveal).Children(func() {
 		if m.Busy && !m.Open {
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(12)
@@ -95,6 +95,7 @@ func (app *App) workspaceConnectionStatus(c *ui.Context) {
 func (m *DesktopWorkspaces) dialog(c *ui.Context) {
 	wasOpen := m.Open
 	ui.DialogBase(c.Key("workspace-dialog"), &m.Open, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(c, backdrop, box)
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
 		box.Width(480).MaxWidthPercent(90).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
 		title := tr("Add remote workspace")

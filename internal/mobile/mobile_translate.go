@@ -203,7 +203,7 @@ func (m *App) translationChoices(c *ui.Context, title string, options []translat
 				row.Children(func() {
 					ui.Text(c, o.label).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
 					if selected == o.value {
-						widgets.Icon(c, "check", 18, m.Pal.link)
+						widgets.Icon(c.Key("check"), "check", 18, m.Pal.link).Transition(widgets.CrossFade)
 					}
 				})
 				if row.Clicked() {

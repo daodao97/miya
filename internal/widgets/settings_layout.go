@@ -112,7 +112,7 @@ func SettingsCard(c *ui.Context) ui.Element {
 // SmallButton is the compact outlined button for secondary actions, like a
 // macOS push button at the small control size.
 func SmallButton(c *ui.Context, label string, disabled bool) ui.Element {
-	b := Quiet(c).Height(26).PaddingX(10).Radius(6).Border(1, Border).Background(Panel).Label(label).Disabled(disabled)
+	b := Quiet(c).Height(26).PaddingX(10).Radius(6).Border(1, Border).Background(Panel).Label(label).Disabled(disabled).Transition(HoverColors)
 	if b.Hovered() && !disabled {
 		b.Background(Hover)
 	}

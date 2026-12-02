@@ -570,13 +570,21 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 		}
 		ui.Column(ctx).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			app.header(ctx)
-			if app.Section == "Bots" {
-				app.botsPage(ctx)
-			} else if app.Section != "" {
-				app.sectionView(ctx)
-			} else {
-				app.chatView(ctx)
+			// The page crosses to another, keyed by what it shows: the
+			// conversation, the Bots, or a section such as Settings.
+			page := "chat"
+			if app.Section != "" {
+				page = "section:" + app.Section
 			}
+			ui.Column(ctx.Key("page:" + page)).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
+				if app.Section == "Bots" {
+					app.botsPage(ctx)
+				} else if app.Section != "" {
+					app.sectionView(ctx)
+				} else {
+					app.chatView(ctx)
+				}
+			})
 		})
 		if p := app.Panel(); p.Visible {
 			app.rightPanel(ctx, p)

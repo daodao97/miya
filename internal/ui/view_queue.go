@@ -17,7 +17,7 @@ func (app *App) queueView(c *ui.Context, t model.Thread) {
 		return
 	}
 	paused := !t.Busy && t.StopRequested
-	ui.Column(c.Key("queue")).Gap(4).Padding(8, 10).Background(widgets.Subtle).Border(1, widgets.Line).Radius(12).Children(func() {
+	ui.Column(c.Key("queue")).Gap(4).Padding(8, 10).Background(widgets.Subtle).Border(1, widgets.Line).Radius(12).Transition(widgets.Reveal).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			widgets.Icon(c, "clock", 13, widgets.Muted)
 			title := fmt.Sprintf(tr("%d queued · Sent together when the current turn ends"), len(t.Queue))
@@ -30,7 +30,8 @@ func (app *App) queueView(c *ui.Context, t model.Thread) {
 			}
 		})
 		for i, q := range t.Queue {
-			ui.Row(c.Key(q.ID)).AlignItems(ui.Center).Gap(6).Children(func() {
+			// Messages queued grow in and those sent or removed collapse.
+			ui.Row(c.Key(q.ID)).AlignItems(ui.Center).Gap(6).Transition(widgets.RowMotion).Children(func() {
 				ui.Text(c, fmt.Sprintf("%d.", i+1)).FontSize(12).TextColor(widgets.Muted)
 				text := strings.Join(strings.Fields(appmodel.ThreadContextDisplay(q.Text)), " ")
 				if n := len(q.Attachments); n > 0 {

@@ -316,7 +316,9 @@ func (m *App) pendingSendStatus(c *ui.Context) {
 		if p.echoed || !m.pendingFor(p, m.Viewer.Current()) {
 			continue
 		}
-		ui.Column(c.Key(fmt.Sprintf("pending-send-status:%d", p.Message.ID))).FillWidth().Gap(6).Padding(6, 12).Children(func() {
+		// The status fades in under the message, its stage crossing over as
+		// it changes, and fades out once the conversation shows the message.
+		ui.Column(c.Key(fmt.Sprintf("pending-send-status:%d", p.Message.ID))).FillWidth().Gap(6).Padding(6, 12).Transition(widgets.CrossFade).Children(func() {
 			if p.failure != "" {
 				ui.Text(c, p.failure).FontSize(m.Font(12)).TextColor(widgets.Danger).FillWidth().MaxLines(2)
 				ui.Row(c).Gap(8).Wrap().Children(func() {
@@ -335,7 +337,7 @@ func (m *App) pendingSendStatus(c *ui.Context) {
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Spinner(c).FontSize(m.Font(12)).TextColor(m.Pal.muted)
-				ui.Text(c, label).FontSize(m.Font(12)).TextColor(m.Pal.muted)
+				ui.Text(c, label).FontSize(m.Font(12)).TextColor(m.Pal.muted).ContentTransition(ui.ContentTransition{})
 			})
 		})
 	}

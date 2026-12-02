@@ -3,6 +3,7 @@ package integration
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	threadlist "miya/internal/chat/history"
 	"miya/internal/chat/model"
@@ -35,6 +36,7 @@ func TestSidebarDeletesConversationInItsProject(t *testing.T) {
 			}
 			c.ProjectCache[c.Cwd] = c.Threads()
 			tt.Frame()
+			tt.Advance(time.Second) // the conversations grow into the sidebar
 			r, ok := tt.Find(target.Title)
 			if !ok {
 				t.Fatal("target conversation missing")

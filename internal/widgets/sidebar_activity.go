@@ -16,10 +16,14 @@ func SidebarActivity(c *ui.Context, waiting, running, completed []model.Thread, 
 		if len(group.threads) == 0 {
 			continue
 		}
-		ui.Column(c.Key(group.key)).FillWidth().Margin(20, 0, 0, 0).Gap(2).Children(func() {
+		// Sections and conversations come and go as a table view's rows
+		// do: those added grow in, those leaving collapse, and the rest
+		// slide to their places, as a conversation moves from In progress
+		// to Completed.
+		ui.Column(c.Key(group.key)).FillWidth().Margin(20, 0, 0, 0).Gap(2).Transition(RowMotion).Children(func() {
 			ui.Text(c, group.label).FontSize(fontSize).TextColor(color).Padding(0, headerInset, 4, headerInset)
 			for _, thread := range group.threads {
-				row(c.Key(thread.ID), thread)
+				ui.Column(c.Key(thread.ID)).FillWidth().Transition(RowMotion).Children(func() { row(c, thread) })
 			}
 		})
 	}

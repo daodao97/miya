@@ -179,7 +179,7 @@ func (m *App) webServicesList(c *ui.Context, state *mobileWebServices) {
 	}
 	for _, service := range state.Services {
 		label := "http://" + net.JoinHostPort(textutil.FirstNonEmpty(service.Host, "localhost"), strconv.Itoa(service.Port))
-		if m.phoneButton(c.Key(service.Port)).FillWidth().MinHeight(64).Padding(14).Gap(12).Radius(14).Background(p.surface).
+		if m.phoneCard(c.Key(service.Port)).FillWidth().MinHeight(64).Padding(14).Gap(12).Radius(14).Background(p.surface).
 			Label(tr("Open ") + label).Disabled(m.FilesCancel != nil).Children(func() {
 			widgets.Icon(c, "globe", 22, p.ink)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {

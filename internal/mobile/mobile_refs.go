@@ -28,7 +28,7 @@ func (m *App) threadMenu(c *ui.Context, project string) {
 		}
 		allowed := m.delegationAgents()
 		p := m.Pal
-		ui.Column(c.Key("agent-refs")).FillWidth().Background(p.surface).Radius(18).Padding(6).Children(func() {
+		ui.Column(c.Key("agent-refs")).FillWidth().Background(p.surface).Radius(18).Padding(6).Transition(widgets.Reveal).Children(func() {
 			ui.Text(c, tr("Agents")).FontSize(m.Font(12)).TextColor(p.muted).Padding(8)
 			for _, choice := range composer.AgentChoices(token.Query, allowed) {
 				row := m.phoneButton(c.Key(choice.Agent)).FillWidth().MinHeight(44).Padding(0, 10).Label("#" + choice.Name)
@@ -54,7 +54,7 @@ func (m *App) threadMenu(c *ui.Context, project string) {
 	}
 	files := m.SearchFileReferences(project, token.Query)
 	p := m.Pal
-	ui.Column(c.Key("thread-refs")).FillWidth().Background(p.surface).Radius(18).Padding(6).Children(func() {
+	ui.Column(c.Key("thread-refs")).FillWidth().Background(p.surface).Radius(18).Padding(6).Transition(widgets.Reveal).Children(func() {
 		ui.Scroll(c.Key("thread-ref-list")).FillWidth().MaxHeight(260).Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				if len(agents) > 0 {

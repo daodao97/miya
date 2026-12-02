@@ -47,7 +47,11 @@ const maxAutoTranslations = 2
 // link at the end of its last line, which the button's icon draws.
 const translateScheme = "miya-translate:"
 
-// translationFade is how a reply crosses to its translation and back.
+// translationFade is how a reply crosses to its translation and back. It
+// is its own, not one of widgets' motions: a whole reply changes language
+// in place, so the new text comes in through a longer blur than SwapFade's
+// small label, and the old goes at once rather than fade under it, as
+// CrossFade's would, where two texts of other lengths would overlap.
 var translationFade = ui.ElementTransition{
 	Duration: 320 * time.Millisecond,
 	Enter:    &ui.Motion{Opacity: 0, Blur: 3, Y: 4},
@@ -286,7 +290,7 @@ func (app *View) assistantText(c *ui.Context, m model.Message, streaming bool) {
 // it dims, and a band of light sweeps across it, word after word, until
 // the translation comes. Without motion it only dims.
 func translatingShimmer(c *ui.Context, body ui.Element, pending bool) {
-	dim := body.Animate("dim", map[bool]float32{false: 0, true: 1}[pending], 240*time.Millisecond)
+	dim := body.Animate("dim", map[bool]float32{false: 0, true: 1}[pending], widgets.FadeIn)
 	if dim <= 0 {
 		return
 	}

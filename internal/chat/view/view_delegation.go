@@ -33,7 +33,7 @@ func (app *View) delegationCall(c *ui.Context, id int, task model.DelegationCard
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(2).Padding(4).Children(func() {
 			var header ui.Element
 			if expandable {
-				header = widgets.Quiet(c.Key("summary")).Role(ui.RoleDisclosure).Expanded(expanded)
+				header = widgets.Quiet(c.Key("summary")).Role(ui.RoleDisclosure).Expanded(expanded).Transition(widgets.HoverColors)
 			} else {
 				header = ui.Row(c.Key("summary"))
 			}
@@ -56,16 +56,19 @@ func (app *View) delegationCall(c *ui.Context, id int, task model.DelegationCard
 			})
 			if expandable && header.Clicked() {
 				app.Open[id] = !expanded
+				app.holdPlace()
 			}
 			app.delegationThreadLink(c, task.Thread)
 		})
 		if expanded {
-			delegationDivider(c)
-			ui.Column(c).FillWidth().MinWidth(0).Gap(14).Padding(12, 16, 14, 16).Children(func() {
-				if strings.TrimSpace(task.Request) != "" {
-					delegationSection(c.Key("request"), tr("Task brief"), func() { app.delegationMarkdown(c, task.Request) })
-				}
-				app.delegationResult(c.Key("result"), task, 0)
+			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).Transition(widgets.FoldReveal).Children(func() {
+				delegationDivider(c)
+				ui.Column(c).FillWidth().MinWidth(0).Gap(14).Padding(12, 16, 14, 16).Children(func() {
+					if strings.TrimSpace(task.Request) != "" {
+						delegationSection(c.Key("request"), tr("Task brief"), func() { app.delegationMarkdown(c, task.Request) })
+					}
+					app.delegationResult(c.Key("result"), task, 0)
+				})
 			})
 		}
 	})
@@ -99,7 +102,12 @@ func (app *View) delegationReceipt(c *ui.Context, g msgfmt.MessageGroup, tasks [
 				continue
 			}
 			c := c.Key(i)
-			ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			item := ui.Column(c).FillWidth().MinWidth(0)
+			if folded(i) {
+				// The tasks "more" shows come in as a fold's content does.
+				item.Transition(widgets.FoldReveal)
+			}
+			item.Children(func() {
 				delegationDivider(c)
 				app.delegationReceiptItem(c, task)
 			})
@@ -110,10 +118,11 @@ func (app *View) delegationReceipt(c *ui.Context, g msgfmt.MessageGroup, tasks [
 				label = fmt.Sprintf(tr("%d more tasks"), foldable)
 			}
 			delegationDivider(c.Key("more-line"))
-			more := widgets.Quiet(c.Key("more")).FillWidth().Height(36).Justify(ui.Center).Radius(0).Label(label)
+			more := widgets.Quiet(c.Key("more")).FillWidth().Height(36).Justify(ui.Center).Radius(0).Label(label).Transition(widgets.HoverColors)
 			more.Children(func() { ui.Text(c, label).FontSize(12).TextColor(widgets.Muted) })
 			if more.Clicked() {
 				app.Open[g.ID] = !all
+				app.holdPlace()
 			}
 		}
 	})
@@ -280,13 +289,14 @@ func delegationStatusLabel(state string) string {
 
 func delegationStatus(c *ui.Context, state, label string) {
 	marker, color := subAgentMarker(state)
+	// The spinner, the marker and the state cross over as the task moves on.
 	ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
 		if dg.State(state) == dg.Running {
-			ui.Spinner(c).FontSize(11)
+			ui.Spinner(c.Key("spinner")).FontSize(11).Transition(widgets.CrossFade)
 		} else {
-			ui.Text(c, marker).FontSize(11).TextColor(color)
+			ui.Text(c.Key("marker"), marker).FontSize(11).TextColor(color).Transition(widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
 		}
-		ui.Text(c, label).FontSize(11).TextColor(widgets.Muted).SingleLine()
+		ui.Text(c.Key("label"), label).FontSize(11).TextColor(widgets.Muted).SingleLine().ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
 	})
 }
 

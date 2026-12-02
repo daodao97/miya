@@ -42,7 +42,7 @@ func (m *App) drawerDesktopSwitcher(c *ui.Context) {
 			}
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 				label := textutil.FirstNonEmpty(m.ConnectionLine(), m.DesktopName(), tr("Connected"))
-				ui.Text(c, label).FontSize(m.Font(12)).TextColor(p.muted).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(c, label).FontSize(m.Font(12)).TextColor(p.muted).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 				widgets.Icon(c, "chevron-down", 11, p.muted)
 			})
 		})
@@ -65,10 +65,10 @@ func (m *App) desktopsView(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(20, 16).Gap(14).Children(func() {
 			ui.Text(c, tr("Saved desktops")).FontSize(m.Font(13)).TextColor(p.muted).Margin(0, 8)
 			if m.DesktopNotice != "" {
-				ui.Text(c, m.DesktopNotice).FontSize(m.Font(14)).TextColor(p.muted).LineHeight(1.4)
+				ui.Text(c.Key("notice"), m.DesktopNotice).FontSize(m.Font(14)).TextColor(p.muted).LineHeight(1.4).Transition(widgets.Reveal)
 			}
 			if m.desktopError != "" {
-				ui.Text(c, m.desktopError).FontSize(m.Font(14)).TextColor(widgets.Danger)
+				ui.Text(c.Key("error"), m.desktopError).FontSize(m.Font(14)).TextColor(widgets.Danger).Transition(widgets.Reveal)
 				if m.pill(c, "retry-save", tr("Retry"), false).Clicked() {
 					if m.desktopLoadFailed {
 						go m.loadSaved()
@@ -82,7 +82,8 @@ func (m *App) desktopsView(c *ui.Context) {
 					m.desktopRenameRow(c, desktop)
 					continue
 				}
-				ui.Row(c.Key(desktop.ID)).FillWidth().Padding(8).Gap(4).AlignItems(ui.Center).Background(p.surface).Radius(16).Children(func() {
+				// Desktops come, go and make room as table rows.
+				ui.Row(c.Key(desktop.ID)).FillWidth().Padding(8).Gap(4).AlignItems(ui.Center).Background(p.surface).Radius(16).Transition(widgets.RowMotion).Children(func() {
 					current := desktop.Link == m.Link
 					row := m.phoneButton(c.Key("switch")).Grow(1).MinWidth(0).MinHeight(60).Padding(6, 8).Gap(12).Label(tr("Connect to desktop ") + desktop.Name)
 					row.Children(func() {
@@ -93,10 +94,10 @@ func (m *App) desktopsView(c *ui.Context) {
 							if current {
 								status = tr("Current desktop · ") + textutil.FirstNonEmpty(m.ConnectionLine(), tr("Connected"))
 							}
-							ui.Text(c, status).FontSize(m.Font(12)).TextColor(p.muted).MaxLines(2)
+							ui.Text(c, status).FontSize(m.Font(12)).TextColor(p.muted).MaxLines(2).ContentTransition(ui.ContentTransition{})
 						})
 						if current && m.Connected {
-							ui.Box(c).Size(7, 7).Radius(4).Background(p.ok)
+							ui.Box(c.Key("connected")).Size(7, 7).Radius(4).Background(p.ok).Transition(widgets.CrossFade)
 						}
 					})
 					if row.Clicked() {
@@ -126,7 +127,7 @@ func (m *App) desktopsView(c *ui.Context) {
 // An empty name returns the desktop to the host name it reports.
 func (m *App) desktopRenameRow(c *ui.Context, desktop phonecache.Desktop) {
 	p := m.Pal
-	ui.Row(c.Key("rename:"+desktop.ID)).FillWidth().MinHeight(76).Padding(8, 8, 8, 14).Gap(6).AlignItems(ui.Center).Background(p.surface).Radius(16).Children(func() {
+	ui.Row(c.Key("rename:"+desktop.ID)).FillWidth().MinHeight(76).Padding(8, 8, 8, 14).Gap(6).AlignItems(ui.Center).Background(p.surface).Radius(16).Transition(widgets.RowMotion).Children(func() {
 		input := ui.TextInput(c.Key("name"), &m.desktopNameDraft).Label(tr("Desktop name")).Placeholder(desktop.Name).Grow(1).MinWidth(0).MinHeight(44).
 			FontSize(m.Font(16)).Background(p.surface).Border(0, p.surface).AutoFocus().ReturnKey(ui.ReturnDone)
 		if m.pill(c, "cancel-rename", tr("Cancel"), false).Background(p.Bg).Clicked() {

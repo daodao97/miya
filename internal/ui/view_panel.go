@@ -322,7 +322,9 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 	}
 	p.lastBusy = app.C.Current().Busy
 
-	divider := ui.Box(c.Key("panel-divider")).Width(5).FillHeight().Shrink(0).Cursor(ui.CursorResizeEW).Label(tr("Resize right panel"))
+	// The panel fades in as it opens; its place and width follow the
+	// divider at once, so nothing of it lags a drag.
+	divider := ui.Box(c.Key("panel-divider")).Width(5).FillHeight().Shrink(0).Cursor(ui.CursorResizeEW).Label(tr("Resize right panel")).Transition(widgets.PaneFadeIn)
 	if dx, _, ok := divider.Dragged(); ok {
 		app.panelWidth = min(max(app.panelWidth-dx, 320), 960)
 	}
@@ -333,26 +335,37 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 		}
 		ui.Box(c).Width(1).FillHeight().Margin(0, 0, 0, 4).Background(color)
 	})
-	ui.Column(c.Key("right-panel")).Width(app.panelWidth).Shrink(0).FillHeight().Background(widgets.Side).Clip().Children(func() {
+	ui.Column(c.Key("right-panel")).Width(app.panelWidth).Shrink(0).FillHeight().Background(widgets.Side).Clip().Transition(widgets.PaneFadeIn).Children(func() {
 		app.panelHeader(c, p)
 		if p.Active < 0 || p.Active >= len(p.Surfaces) {
-			app.panelChooser(c, p)
+			ui.Column(c.Key("surface:chooser")).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
+				app.panelChooser(c, p)
+			})
 			return
 		}
 		s := p.Surfaces[p.Active]
-		c := c.Key(s.Id)
-		switch s.Kind {
-		case surfaceBrowser:
-			app.browserView(c, s)
-		case SurfaceTerminal:
-			app.terminalView(c, p, s)
-		case SurfaceFiles:
-			app.filesView(c, p)
-		case surfaceDiff:
-			app.diffSurface(c, p)
-		case SurfaceRuntime:
-			app.runtimeSurface(c, p, s)
+		// A tab crosses to the next. A browser's page is a view of the
+		// system's, drawn over the window, which cannot fade: it shows and
+		// goes at once.
+		surface := ui.Column(c.Key(fmt.Sprint("surface:", s.Id))).FillWidth().Grow(1).MinHeight(0)
+		if s.Kind != surfaceBrowser {
+			surface.Transition(widgets.CrossFade)
 		}
+		surface.Children(func() {
+			c := c.Key(s.Id)
+			switch s.Kind {
+			case surfaceBrowser:
+				app.browserView(c, s)
+			case SurfaceTerminal:
+				app.terminalView(c, p, s)
+			case SurfaceFiles:
+				app.filesView(c, p)
+			case surfaceDiff:
+				app.diffSurface(c, p)
+			case SurfaceRuntime:
+				app.runtimeSurface(c, p, s)
+			}
+		})
 	})
 }
 
@@ -370,7 +383,11 @@ func (app *App) panelHeader(c *ui.Context, p *panelState) {
 		ui.ScrollHorizontal(c.Key("tabs")).Grow(1).MinWidth(0).Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				for i, s := range p.Surfaces {
-					app.panelTab(c.Key(s.Id), p, i, s)
+					// Tabs opened grow in, those closed collapse, and the
+					// rest slide over.
+					ui.Box(c.Key(fmt.Sprint("tab:", s.Id))).Transition(widgets.RowMotion).Children(func() {
+						app.panelTab(c.Key(s.Id), p, i, s)
+					})
 				}
 			})
 		})
@@ -403,6 +420,7 @@ func (app *App) panelTab(c *ui.Context, p *panelState, i int, s *PanelSurface) {
 	} else if tab.Hovered() {
 		tab.Background(widgets.Hover)
 	}
+	tab.Transition(widgets.HoverColors)
 	tab.Children(func() {
 		widgets.Icon(c, symbol, 13, widgets.Muted)
 		color := widgets.Muted
@@ -417,6 +435,7 @@ func (app *App) panelTab(c *ui.Context, p *panelState, i int, s *PanelSurface) {
 		if x.Hovered() {
 			x.Background(widgets.Chosen)
 		}
+		x.Transition(widgets.HoverColors)
 		x.Children(func() { widgets.Icon(c, "x", 10, widgets.Muted) })
 		x.OnClick(func() { app.closeSurface(p, i) })
 	})
@@ -447,6 +466,7 @@ func (app *App) surfaceCard(c *ui.Context, p *panelState, k surfaceKind) {
 	if card.Hovered() {
 		card.Background(widgets.Canvas).BorderColor(widgets.Muted)
 	}
+	card.Transition(widgets.HoverColors)
 	card.Children(func() {
 		widgets.Icon(c, k.icon(), 18, widgets.Muted)
 		ui.Text(c, k.label()).FontSize(12).FontWeight(500).Margin(12, 0, 0, 0)
@@ -715,6 +735,8 @@ func (app *App) filesView(c *ui.Context, p *panelState) {
 	}
 	rows := p.treeRows()
 	p.tree.Key = func(i int) any { return rows[i].entry.Rel }
+	// Rows below a folder opened or closed glide to their places.
+	p.tree.MoveAnimation = &widgets.SpringSmooth
 	p.tree.Label = func(i int) string { return rows[i].entry.Name }
 	ui.List(c.Key("tree"), &p.tree, len(rows), func(i int) {
 		app.treeRowView(c, p, rows[i])
@@ -738,8 +760,7 @@ func (app *App) treeRowView(c *ui.Context, p *panelState, r treeRow) {
 	row := widgets.Quiet(c).FillWidth().Height(26).Gap(6).PaddingX(0).PaddingStart(6 + float32(r.depth)*14).Label(e.Name)
 	row.Children(func() {
 		if e.Dir {
-			ch := widgets.Icon(c, "chevron-right", 12, widgets.Muted)
-			ch.Rotate(ch.Animate("open", map[bool]float32{false: 0, true: 90}[p.expanded[e.Rel]], 120*time.Millisecond))
+			widgets.Turn(widgets.Icon(c, "chevron-right", 12, widgets.Muted), p.expanded[e.Rel], 90)
 			widgets.Icon(c, "folder", 14, widgets.Faint)
 		} else {
 			ui.Box(c).Width(12).Shrink(0)

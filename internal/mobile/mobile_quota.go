@@ -32,7 +32,9 @@ func (m *App) drawerQuotas(c *ui.Context) {
 		return
 	}
 	p := m.Pal
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	// Quotas arrive as the drawer opens: the row opens under the desktop
+	// switcher, the projects sliding down with it (drawerContent).
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
 		for _, q := range quotas {
 			name := m.agentDescriptor(q.Agent).Name
 			cc := c.Key(q.Agent)
@@ -60,6 +62,7 @@ func (m *App) drawerQuotas(c *ui.Context) {
 			}
 			ui.PopoverBase(cc, button, &m.QuotaOpen, func(tip ui.Element) {
 				tip.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 8, 0).
+					AttachedOrigin().Transition(widgets.PopoverMotion).
 					Width(280).Padding(14, 16).Gap(12).Radius(22).Background(p.surface).Border(1, p.line).
 					Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.2)).TextColor(p.ink)
 				for i, w := range q.Windows {

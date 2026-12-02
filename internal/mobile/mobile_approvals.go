@@ -233,7 +233,7 @@ func (m *App) requestError(c *ui.Context, id string) {
 	if message == "" {
 		return
 	}
-	ui.Row(c.Key("error")).FillWidth().Gap(6).AlignItems(ui.Start).Children(func() {
+	ui.Row(c.Key("error")).FillWidth().Gap(6).AlignItems(ui.Start).Transition(widgets.Reveal).Children(func() {
 		widgets.Icon(c, "alert-circle", 16, widgets.Danger)
 		ui.Text(c, message).Grow(1).MinWidth(0).Wrap().MaxLines(3).FontSize(m.Font(13)).TextColor(widgets.Danger)
 	})
@@ -310,7 +310,7 @@ func (m *App) approvalPage(c *ui.Context) {
 	ui.Column(c).FillWidth().Padding(12, 16).Gap(10).Background(p.Bg).Children(func() {
 		m.requestError(c, string(a.ID))
 		if m.ApprovalPending[string(a.ID)] {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("submitting")).Gap(8).AlignItems(ui.Center).Transition(widgets.Reveal).Children(func() {
 				ui.Spinner(c)
 				ui.Text(c, tr("Submitting…")).TextColor(p.muted).FontSize(m.Font(13))
 			})

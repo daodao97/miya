@@ -78,8 +78,10 @@ func approvalBody(c *ui.Context, v appmodel.ApprovalView) {
 }
 
 func requestCard(c *ui.Context, icon string, tint ui.Color, title, subtitle string, body, footer func()) {
+	// Callers key each card by its request: one arriving rises in, and one
+	// answered fades where it stood.
 	ui.Column(c).FillWidth().Padding(14, 16).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(12).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.06)).Children(func() {
+		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.06)).Transition(widgets.Reveal).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Size(28, 28).Shrink(0).Radius(7).Background(tint.Mix(widgets.Panel, 0.86)).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -116,6 +118,7 @@ func choiceRow(c *ui.Context, label, detail string, chosen bool) ui.Element {
 	case b.Hovered():
 		b.Background(widgets.Hover)
 	}
+	b.Transition(widgets.HoverColors)
 	b.Children(func() {
 		mark := widgets.Faint
 		if chosen {

@@ -28,17 +28,18 @@ func (app *View) sourceMessage(c *ui.Context, g msgfmt.MessageGroup, src *model.
 		}
 		ui.Row(c).MinWidth(0).Gap(2).AlignItems(ui.Center).Children(func() {
 			row := widgets.Quiet(c.Key("from")).Height(height).PaddingX(0).Gap(6).MinWidth(0).Shrink(1).
-				Role(ui.RoleDisclosure).Expanded(open).Label(label)
+				Role(ui.RoleDisclosure).Expanded(open).Label(label).Transition(widgets.HoverColors)
 			row.Children(func() {
 				widgets.MutedText(c, label).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 				app.Chevron(c, open)
 			})
 			if row.Clicked() {
 				app.Open[m.ID] = !open
+				app.holdPlace()
 			}
 			if src.Kind == model.SourceThread && src.Ref != "" && app.Md.OnLink != nil {
 				to := widgets.Quiet(c.Key("go")).Size(height, height).PaddingX(4).Justify(ui.Center).
-					Label(tr("Go to the conversation")).Tooltip(tr("Go to the conversation"))
+					Label(tr("Go to the conversation")).Tooltip(tr("Go to the conversation")).Transition(widgets.HoverColors)
 				to.Children(func() { widgets.Icon(c, "arrow-up-right", 14, widgets.Muted) })
 				if to.Clicked() {
 					app.Md.OnLink(src.Ref)
@@ -46,7 +47,7 @@ func (app *View) sourceMessage(c *ui.Context, g msgfmt.MessageGroup, src *model.
 			}
 		})
 		if open {
-			ui.Column(c.Key("body")).FillWidth().MinWidth(0).Background(widgets.Subtle).Radius(8).Padding(10, 12).Children(func() {
+			ui.Column(c.Key("body")).FillWidth().MinWidth(0).Transition(widgets.FoldReveal).Background(widgets.Subtle).Radius(8).Padding(10, 12).Children(func() {
 				app.threadMessage(c, m)
 			})
 		}

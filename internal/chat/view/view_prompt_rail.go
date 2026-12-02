@@ -54,7 +54,12 @@ func (app *View) promptRail(c *ui.Context, state *ui.ListState, groups []msgfmt.
 			case k == reading:
 				width, color = 14, widgets.Muted
 			}
-			mark.Children(func() { ui.Box(c).Width(width).Height(2).Radius(1).Background(color) })
+			// The mark grows and brightens on a spring as it is pointed at
+			// or read, rather than switch.
+			mark.Children(func() {
+				bar := ui.Box(c).Height(2).Radius(1).Background(color).Transition(widgets.HoverColors)
+				bar.Width(bar.AnimateTo("width", width, widgets.SpringQuick))
+			})
 			if mark.Clicked() {
 				state.ScrollTo(row, ui.Start)
 			}

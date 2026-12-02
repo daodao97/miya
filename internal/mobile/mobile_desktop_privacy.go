@@ -101,11 +101,11 @@ func (m *App) desktopPrivacyView(c *ui.Context, p *MobileDesktopPage) {
 			if !p.Privacy.Known {
 				status = tr("Checking…")
 			}
-			ui.Text(c, status).FontSize(m.Font(13)).TextColor(pal.muted)
+			ui.Text(c, status).FontSize(m.Font(13)).TextColor(pal.muted).ContentTransition(ui.ContentTransition{})
 		})
 		ui.Text(c, tr("Black out your Mac displays while you keep working here. Press Control–Option–Command–P on the Mac to restore them.")).FontSize(m.Font(13)).TextColor(pal.muted).LineHeight(1.4)
 		if p.Privacy.message != "" {
-			ui.Text(c, p.Privacy.message).FontSize(m.Font(13)).TextColor(pal.warn).LineHeight(1.4)
+			ui.Text(c.Key("message"), p.Privacy.message).FontSize(m.Font(13)).TextColor(pal.warn).LineHeight(1.4).Transition(widgets.Reveal)
 		}
 		label := tr("Enable privacy mode")
 		if p.Privacy.Enabled || !p.Privacy.Known {

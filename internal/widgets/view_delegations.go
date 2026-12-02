@@ -44,7 +44,8 @@ func (p *CollaborationPanel) Draw(c *ui.Context, v CollaborationPanelView) {
 		return
 	}
 	if !v.ToggleElsewhere {
-		ui.Row(c.Key("collaboration")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		// It fades in as a task starts, and away once none needs the person.
+		ui.Row(c.Key("collaboration")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Transition(CrossFade).Children(func() {
 			if v.Trailing {
 				ui.Box(c).Grow(1).MinWidth(0)
 			}
@@ -89,54 +90,64 @@ func (p *CollaborationPanel) drawContent(c *ui.Context, v CollaborationPanelView
 				button(c, "retry-request", tr("Retry the same request"), !v.Connected, func() { p.Retry(v.Call) })
 			}
 		}
+		// A task's detail and the list cross over as one opens and goes
+		// back, each keyed by what it shows.
 		if p.Selected != "" {
-			p.drawDetail(c, v, locked, button)
+			ui.Column(c.Key("detail:" + p.Selected)).FillWidth().MinWidth(0).Gap(8).Transition(CrossFade).Children(func() {
+				p.drawDetail(c, v, locked, button)
+			})
 			return
 		}
-		if p.Loaded && len(p.Rows) == 0 {
-			ui.Text(c, tr("No collaboration tasks yet")).FontSize(12).TextColor(pals.Muted)
-		}
-		ui.Scroll(c.Key("task-cards")).FillWidth().MaxHeight(218).Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-				for _, task := range p.Rows {
-					b := ui.ButtonBase(c.Key(task.ID)).FillWidth().MinWidth(0).Padding(9).Radius(9).Border(1, pals.Border).Label(task.Title)
-					b.Children(func() {
-						ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
-							ui.Text(c, msgfmt.NativeText(task.Title)).FontSize(13).FontWeight(600).TextColor(pals.Ink).SingleLine().Ellipsis("…").FillWidth()
-							ui.Text(c, model.AgentName(task.Agent)+" · "+collaborationStateLabel(task.State)).FontSize(11).TextColor(pals.Muted)
-							if text := textutil.FirstNonEmpty(task.ResultSummary, task.Progress); text != "" {
-								ui.Text(c, msgfmt.NativeText(text)).FontSize(12).TextColor(pals.Muted).FillWidth().SingleLine().Ellipsis("…")
-							}
-							if notice := collaborationNotificationLabel(task.Notification); notice != "" {
-								ui.Text(c, notice).FontSize(11).TextColor(pals.Muted)
-							}
-						})
-					})
-					if b.Clicked() {
-						p.Selected = task.ID
-						if v.Connected {
-							p.Read(task.ID, v.Call)
+		ui.Column(c.Key("tasks")).FillWidth().MinWidth(0).Gap(8).Transition(CrossFade).Children(func() { p.drawTasks(c, v, locked, button) })
+	})
+}
+
+// drawTasks is the panel's list of tasks, with its actions.
+func (p *CollaborationPanel) drawTasks(c *ui.Context, v CollaborationPanelView, locked bool, button collaborationButton) {
+	pals := v.Palette
+	if p.Loaded && len(p.Rows) == 0 {
+		ui.Text(c, tr("No collaboration tasks yet")).FontSize(12).TextColor(pals.Muted)
+	}
+	ui.Scroll(c.Key("task-cards")).FillWidth().MaxHeight(218).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
+			for _, task := range p.Rows {
+				b := ui.ButtonBase(c.Key(task.ID)).FillWidth().MinWidth(0).Padding(9).Radius(9).Border(1, pals.Border).Label(task.Title)
+				b.Children(func() {
+					ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
+						ui.Text(c, msgfmt.NativeText(task.Title)).FontSize(13).FontWeight(600).TextColor(pals.Ink).SingleLine().Ellipsis("…").FillWidth()
+						ui.Text(c, model.AgentName(task.Agent)+" · "+collaborationStateLabel(task.State)).FontSize(11).TextColor(pals.Muted)
+						if text := textutil.FirstNonEmpty(task.ResultSummary, task.Progress); text != "" {
+							ui.Text(c, msgfmt.NativeText(text)).FontSize(12).TextColor(pals.Muted).FillWidth().SingleLine().Ellipsis("…")
 						}
+						if notice := collaborationNotificationLabel(task.Notification); notice != "" {
+							ui.Text(c, notice).FontSize(11).TextColor(pals.Muted)
+						}
+					})
+				})
+				if b.Clicked() {
+					p.Selected = task.ID
+					if v.Connected {
+						p.Read(task.ID, v.Call)
 					}
 				}
-			})
+			}
 		})
-		ui.Row(c).FillWidth().Wrap().Gap(4).Children(func() {
-			if p.next != "" {
-				button(c, "more", tr("Load more"), p.loading || !v.Connected, func() { p.Refresh(v.Capability, v.Call, true) })
+	})
+	ui.Row(c).FillWidth().Wrap().Gap(4).Children(func() {
+		if p.next != "" {
+			button(c, "more", tr("Load more"), p.loading || !v.Connected, func() { p.Refresh(v.Capability, v.Call, true) })
+		}
+		active := false
+		for _, task := range p.Rows {
+			if !dg.Terminal(task.State) {
+				active = true
+				break
 			}
-			active := false
-			for _, task := range p.Rows {
-				if !dg.Terminal(task.State) {
-					active = true
-					break
-				}
-			}
-			if active {
-				button(c, "cancel-all", tr("Stop all delegated tasks"), locked, func() { p.Submit("cancel_all", nil, v.Call) })
-			}
-			button(c, "refresh", tr("Refresh"), !v.Connected || p.loading, func() { p.Loaded = false; p.LoadedAt = time.Time{}; p.Refresh(v.Capability, v.Call, false) })
-		})
+		}
+		if active {
+			button(c, "cancel-all", tr("Stop all delegated tasks"), locked, func() { p.Submit("cancel_all", nil, v.Call) })
+		}
+		button(c, "refresh", tr("Refresh"), !v.Connected || p.loading, func() { p.Loaded = false; p.LoadedAt = time.Time{}; p.Refresh(v.Capability, v.Call, false) })
 	})
 }
 
@@ -201,7 +212,8 @@ func (p *CollaborationPanel) DrawToggle(c *ui.Context, v CollaborationPanelView)
 		height := min(float32(480), b.Bounds().Y-top-20)
 		panel.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 8, 0).
 			Width(width).Padding(10).Background(pals.Surface).Border(1, pals.Border).Radius(12).
-			Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.16)).Label(tr("Agent tasks"))
+			Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.16)).Label(tr("Agent tasks")).
+			AttachedOrigin().Transition(PopoverMotion)
 		ui.Scroll(c.Key("task-popover-scroll")).FillWidth().MaxHeight(max(float32(1), height-22)).Children(func() {
 			p.drawContent(c, v)
 		})

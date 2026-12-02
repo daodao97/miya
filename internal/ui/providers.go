@@ -95,7 +95,10 @@ func (app *App) providerSettings(c *ui.Context) {
 			}
 		}, rows...)
 	if app.providerEdit.open {
-		app.providerForm(c.Key("provider-form"))
+		// The form rises in under the list, without holding up its input.
+		ui.Column(c.Key("provider-form")).FillWidth().Transition(widgets.Reveal).Children(func() {
+			app.providerForm(c)
+		})
 	}
 }
 
@@ -136,7 +139,7 @@ func (app *App) providerRow(c *ui.Context, v provider.View, use map[string]strin
 				}
 				supported := provider.Supports(agent, v.Endpoints)
 				on := use[agent] == v.ID
-				ui.Row(c.Key("use:"+agent)).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("use:" + agent)).Gap(8).AlignItems(ui.Center).Children(func() {
 					if ui.Switch(c.Key("switch"), &on).Label(name).Disabled(!supported).Shrink(0).Changed() {
 						if err := app.C.EnableProvider(agent, v.ID, on); err != nil {
 							app.providerEdit.err = err.Error()

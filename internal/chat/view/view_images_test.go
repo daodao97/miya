@@ -3,6 +3,7 @@ package view
 import (
 	"image/color"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -48,6 +49,12 @@ func TestMessageImagePreview(t *testing.T) {
 				if _, ok := tt.Find(tr("Close")); !ok {
 					t.Fatal("image dialog did not open")
 				}
+				// The dialog comes in with DialogMotion: not at once, and
+				// settled once its spring has.
+				if got := tt.Image().RGBAAt(tc.width/2, height/2); got == (color.RGBA{R: 255, A: 255}) {
+					t.Fatalf("dialog showed at once, without its motion: %v", got)
+				}
+				tt.Advance(time.Second)
 				if got := tt.Image().RGBAAt(tc.width/2, height/2); got != (color.RGBA{R: 255, A: 255}) {
 					t.Fatalf("dialog center did not show the sent image: %v", got)
 				}
@@ -57,6 +64,8 @@ func TestMessageImagePreview(t *testing.T) {
 				if _, ok := tt.Find(tr("Close")); ok {
 					t.Fatal("image dialog remained open")
 				}
+				// Let it fade away before it opens again.
+				tt.Advance(time.Second)
 			}
 
 			open()
