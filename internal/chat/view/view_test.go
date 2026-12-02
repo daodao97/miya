@@ -143,6 +143,45 @@ func TestActivitySummaryFitsNarrowConversation(t *testing.T) {
 	}
 }
 
+func TestAntigravityActivityHistoryExpands(t *testing.T) {
+	for _, activity := range []struct {
+		kind, title, icon string
+	}{
+		{kind: "tool", title: "Ran tests", icon: "terminal"},
+		{kind: "reasoning", title: "Thought", icon: "lightbulb"},
+		{kind: "tool", title: "Checked status"},
+		{kind: "plan", title: "Plan"},
+	} {
+		t.Run(activity.title, func(t *testing.T) {
+			const details = "Activity details"
+			messages := []model.Message{
+				{ID: 1, Role: "activity", Kind: activity.kind, Status: "completed", Content: details,
+					Presentation: &model.MessagePresentation{Title: activity.title, Icon: activity.icon, Content: details, Format: "text"}},
+				{ID: 2, Role: "activity", Kind: "tool", Status: "completed",
+					Presentation: &model.MessagePresentation{Title: "Read files", Icon: "search"}},
+			}
+			v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1, Agent: "antigravity"}})
+			run := msgfmt.ActivityRun{ID: 1, Activity: true, Messages: messages}
+			tt := ui.NewTester(func(c *ui.Context) { v.activityRunView(c, run, false) }, 744, 400)
+			if tt.HasText(activity.title) {
+				t.Fatal("activity initially visible")
+			}
+			if err := tt.Click("2 activities"); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasText(activity.title) || !tt.HasText("Read files") {
+				t.Fatalf("activities did not expand: %v", tt.Texts())
+			}
+			if err := tt.Click(activity.title); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasText(details) {
+				t.Fatalf("activity details did not expand: %v", tt.Texts())
+			}
+		})
+	}
+}
+
 func TestReasoningVisibleAndExpandable(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
 		name, width := "desktop", 744

@@ -702,7 +702,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		}
 		header.FillWidth().Height(28).PaddingX(0).Label(title)
 		header.Children(func() {
-			widgets.Icon(c, msgfmt.Message(m).Icon, 14, widgets.Muted)
+			widgets.Icon(c, presented.Icon, 14, widgets.Muted)
 			color := widgets.Muted
 			if m.Status == "failed" {
 				color = widgets.Failed

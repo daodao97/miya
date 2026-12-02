@@ -47,7 +47,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			delete(p.items, "plan")
 		case "agent_thought_chunk":
 			role, kind = "activity", "reasoning"
-			view.Title, view.Icon = tr("Thought"), "lightbulb"
+			view.Title, view.Icon = tr("Thought"), "bulb"
 		}
 		p.serial++
 		p.last, p.lastAt = key, len(*messages)
@@ -72,7 +72,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		if u.Kind != "" {
 			switch u.Kind {
 			case "execute":
-				view.Icon = "terminal"
+				view.Icon = "terminal-2"
 			case "edit", "delete", "move":
 				view.Icon = "file"
 			case "read", "search":

@@ -16,6 +16,15 @@ import (
 func Message(m model.Message) model.MessagePresentation {
 	if m.Presentation != nil {
 		out := *m.Presentation
+		// Older Antigravity history and cached messages can carry these names.
+		switch out.Icon {
+		case "terminal":
+			out.Icon = "terminal-2"
+		case "lightbulb":
+			out.Icon = "bulb"
+		case "":
+			out.Icon = ActivityIcon(m)
+		}
 		if strings.EqualFold(m.Kind, "reasoning") {
 			out.Content = ReasoningContent(out.Content)
 		}
