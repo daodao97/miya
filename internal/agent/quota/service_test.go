@@ -5,6 +5,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"miya/internal/agent/catalog"
 )
 
 type fixtureProvider struct {
@@ -38,6 +40,24 @@ func TestServiceUsesProviderContract(t *testing.T) {
 	s = NewService(fixtureProvider{id: "failed", result: Reading{Windows: []Window{{Used: 0}}}, err: errors.New("unavailable")})
 	if r := s.Read(context.Background(), "failed"); r.Error != "unavailable" || len(r.Windows) != 0 {
 		t.Fatalf("failed read kept a misleading quota: %+v", r)
+	}
+}
+
+func TestReadAllKeepsOptInAgentUnavailableUntilEnabled(t *testing.T) {
+	d := catalog.For(catalog.Antigravity)
+	s := NewService(fixtureProvider{id: d.UsageID, result: Reading{Windows: []Window{{Used: 24}}}})
+	disabled := s.ReadAll(context.Background(), nil)
+	if got := SelectedUsage(disabled, d.UsageID); got != nil {
+		t.Fatalf("disabled agent exposed quota: %+v", got)
+	}
+	enabled := s.ReadAll(context.Background(), []string{d.ID})
+	if got := SelectedUsage(enabled, d.UsageID); got == nil || TrayTitle(got) != "76%" {
+		t.Fatalf("enabled agent missing from tray: %+v", enabled)
+	}
+	for i, provider := range catalog.Usage() {
+		if disabled[i].Agent != provider.UsageID || enabled[i].Agent != provider.UsageID {
+			t.Fatalf("catalog order lost: %+v / %+v", disabled, enabled)
+		}
 	}
 }
 

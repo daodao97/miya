@@ -106,6 +106,36 @@ func (msgs Messages) AntigravitySaveHistoryFailed() string {
 	return Catalog.Format(msgs.locale, "antigravitySaveHistoryFailed", nil)
 }
 
+// AntigravityUsageReadFailed says "Failed to read Antigravity usage. Check CLI sign-in."
+// in the language the app shows.
+func AntigravityUsageReadFailed() string { return In(i18n.Locale()).AntigravityUsageReadFailed() }
+
+// AntigravityUsageReadFailed says "Failed to read Antigravity usage. Check CLI sign-in."
+// in the language of msgs.
+func (msgs Messages) AntigravityUsageReadFailed() string {
+	return Catalog.Format(msgs.locale, "antigravityUsageReadFailed", nil)
+}
+
+// AntigravityUsageUnrecognized says "Unrecognized Antigravity usage data. Check CLI sign-in."
+// in the language the app shows.
+func AntigravityUsageUnrecognized() string { return In(i18n.Locale()).AntigravityUsageUnrecognized() }
+
+// AntigravityUsageUnrecognized says "Unrecognized Antigravity usage data. Check CLI sign-in."
+// in the language of msgs.
+func (msgs Messages) AntigravityUsageUnrecognized() string {
+	return Catalog.Format(msgs.locale, "antigravityUsageUnrecognized", nil)
+}
+
+// AntigravityUsageMissing says "Antigravity returned no quota. Check CLI sign-in."
+// in the language the app shows.
+func AntigravityUsageMissing() string { return In(i18n.Locale()).AntigravityUsageMissing() }
+
+// AntigravityUsageMissing says "Antigravity returned no quota. Check CLI sign-in."
+// in the language of msgs.
+func (msgs Messages) AntigravityUsageMissing() string {
+	return Catalog.Format(msgs.locale, "antigravityUsageMissing", nil)
+}
+
 // CancelFollowUp0c021b says "Cancel follow-up"
 // in the language the app shows.
 func CancelFollowUp0c021b() string { return In(i18n.Locale()).CancelFollowUp0c021b() }
@@ -11922,28 +11952,24 @@ func (msgs Messages) RefreshWebServices59edda() string {
 	return Catalog.Format(msgs.locale, "refreshWebServices_59edda", nil)
 }
 
-// RefreshesEvery3MinutesUsingTheCodexD561f9 says "Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on the server."
+// SubscriptionRefreshServer says "Refreshes every 3 minutes using the supported CLI accounts signed in on the server."
 // in the language the app shows.
-func RefreshesEvery3MinutesUsingTheCodexD561f9() string {
-	return In(i18n.Locale()).RefreshesEvery3MinutesUsingTheCodexD561f9()
-}
+func SubscriptionRefreshServer() string { return In(i18n.Locale()).SubscriptionRefreshServer() }
 
-// RefreshesEvery3MinutesUsingTheCodexD561f9 says "Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on the server."
+// SubscriptionRefreshServer says "Refreshes every 3 minutes using the supported CLI accounts signed in on the server."
 // in the language of msgs.
-func (msgs Messages) RefreshesEvery3MinutesUsingTheCodexD561f9() string {
-	return Catalog.Format(msgs.locale, "refreshesEvery3MinutesUsingTheCodex_d561f9", nil)
+func (msgs Messages) SubscriptionRefreshServer() string {
+	return Catalog.Format(msgs.locale, "subscriptionRefreshServer", nil)
 }
 
-// RefreshesEvery3MinutesUsingTheCodexE592c7 says "Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on this computer."
+// SubscriptionRefreshLocal says "Refreshes every 3 minutes using the supported CLI accounts signed in on this computer."
 // in the language the app shows.
-func RefreshesEvery3MinutesUsingTheCodexE592c7() string {
-	return In(i18n.Locale()).RefreshesEvery3MinutesUsingTheCodexE592c7()
-}
+func SubscriptionRefreshLocal() string { return In(i18n.Locale()).SubscriptionRefreshLocal() }
 
-// RefreshesEvery3MinutesUsingTheCodexE592c7 says "Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on this computer."
+// SubscriptionRefreshLocal says "Refreshes every 3 minutes using the supported CLI accounts signed in on this computer."
 // in the language of msgs.
-func (msgs Messages) RefreshesEvery3MinutesUsingTheCodexE592c7() string {
-	return Catalog.Format(msgs.locale, "refreshesEvery3MinutesUsingTheCodex_e592c7", nil)
+func (msgs Messages) SubscriptionRefreshLocal() string {
+	return Catalog.Format(msgs.locale, "subscriptionRefreshLocal", nil)
 }
 
 // RefreshingThePreviewTryAgainShortly73097c says "Refreshing the preview. Try again shortly."

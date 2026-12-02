@@ -22,6 +22,7 @@ func usageFixture() *desktopui.App {
 	return &desktopui.App{Usage: &desktopui.DesktopUsage{Prefs: desktopui.UsagePreferences{Agent: "codex"}, PanelAgent: "codex", Readings: []agentusage.Reading{
 		{Agent: "codex", Account: "test@example.com", AccountKey: "test", Home: "/test/codex", Plan: "pro", At: time.Now(), Windows: []agentusage.Window{{Name: "5 hours", Used: 17, Reset: "11-01 19:00"}, {Name: "7 days", Used: 92, Reset: "11-07 09:00"}}},
 		{Agent: "claude", At: time.Now(), Error: "Sign in to Claude CLI first"},
+		{Agent: "antigravity", At: time.Now(), Windows: []agentusage.Window{{Name: "Gemini Models · 7 days", Used: 24, Reset: "11-07 09:00"}, {Name: "Gemini Models · 5 hours", Used: 8}}},
 	}}}
 }
 
@@ -41,7 +42,7 @@ func saveUsageImage(t *testing.T, tt *ui.Tester, name string) {
 
 func assertUsageControls(t *testing.T, tt *ui.Tester, height int) {
 	t.Helper()
-	for _, label := range []string{"View Codex usage", "View Claude usage", "Account", "Refresh usage"} {
+	for _, label := range []string{"View Codex usage", "View Claude usage", "View Antigravity usage", "Account", "Refresh usage"} {
 		r, ok := tt.Find(label)
 		if !ok || r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > desktopui.UsagePanelWidth || r.Y+r.H > float32(height) {
 			t.Fatalf("panel control %q is unreachable: %v", label, r)
@@ -74,6 +75,25 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	if app.Usage.PanelAgent != "codex" {
 		t.Fatal("provider tabs do not support the keyboard")
 	}
+	if err := tt.Click("View Antigravity usage"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
+	for _, text := range []string{"Gemini Models · 7 days", "Gemini Models · 5 hours", "24% used", "8% used"} {
+		if !tt.HasText(text) {
+			t.Fatalf("missing Antigravity usage %q in %q", text, tt.Texts())
+		}
+	}
+	if app.Usage.PanelAgent != "antigravity" || app.Usage.Prefs.Agent != "codex" {
+		t.Fatal("Antigravity preview changed the tray preference")
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	if !tt.HasText("Gemini Models · 7 天") || !tt.HasText("Gemini Models · 5 小时") {
+		t.Fatalf("grouped quota labels were not localized: %q", tt.Texts())
+	}
+	tt.SetLocale("en")
+	tt.Frame()
 	if err := tt.Click("Account"); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +154,7 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	app.Usage = usageFixture().Usage
 	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
 	tt.Frame()
-	if !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Sign in to Codex") || !tt.HasText("Sign in to Claude Code") {
+	if !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Sign in to Codex") || !tt.HasText("Sign in to Claude Code") || !tt.HasText("Gemini Models · 7 days") || !tt.HasText("24% used") {
 		t.Fatalf("account page is missing sign-in or usage: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Usage"); ok {

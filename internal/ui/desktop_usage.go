@@ -6,7 +6,6 @@ import (
 	"log"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -99,26 +98,24 @@ func (app *App) refreshUsage() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
 	var cl *svcclient.Client
+	var enabledAgents []string
 	if app.C.RemoteHost() {
 		cl = app.C.State().Remote
+	} else {
+		enabledAgents = app.C.EnabledAgents()
 	}
 	go func() {
 		defer cancel()
-		providers := agentmeta.Usage()
-		readings := make([]agentusage.Reading, len(providers))
+		var readings []agentusage.Reading
 		if cl != nil {
 			if err := cl.Call("host", svcproto.HostRequest{Action: "usage"}, &readings); err != nil {
-				for i, p := range providers {
-					readings[i] = agentusage.Reading{Agent: p.UsageID, Error: err.Error()}
+				readings = nil
+				for _, p := range agentmeta.Usage() {
+					readings = append(readings, agentusage.Reading{Agent: p.UsageID, Error: err.Error()})
 				}
 			}
 		} else {
-			var wg sync.WaitGroup
-			for i, provider := range providers {
-				agentID := provider.UsageID
-				wg.Go(func() { readings[i] = quotaService().Read(ctx, agentID) })
-			}
-			wg.Wait()
+			readings = quotaService().ReadAll(ctx, enabledAgents)
 		}
 		// The tray also runs while the main window is hidden or closed.
 		mygo.RunOnMain(func() {
@@ -139,7 +136,7 @@ func usageTrayTip(r *agentusage.Reading) string {
 	}
 	lines := []string{"Miya · " + agentusage.AgentName(r.Agent)}
 	for _, w := range r.Windows {
-		text := fmt.Sprintf(tr("%s · %d%% remaining"), w.Name, agentusage.RemainingUsage(w.Used))
+		text := fmt.Sprintf(tr("%s · %d%% remaining"), agentusage.WindowLabel(w.Name), agentusage.RemainingUsage(w.Used))
 		if w.Reset != "" {
 			text += " · " + w.Reset + tr(" reset")
 		}

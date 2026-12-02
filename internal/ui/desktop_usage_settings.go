@@ -14,9 +14,9 @@ func (s *accountView) subscriptionSettings(c *ui.Context) {
 	d := app.EnsureUsage()
 	data, action := cc.State().AccountState, cc.State().AccountReset
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		title, help := tr("Local subscriptions"), tr("Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on this computer.")
+		title, help := tr("Local subscriptions"), tr("Refreshes every 3 minutes using the supported CLI accounts signed in on this computer.")
 		if cc.RemoteHost() {
-			title, help = tr("Server subscriptions"), tr("Refreshes every 3 minutes using the Codex and Claude Code accounts signed in on the server.")
+			title, help = tr("Server subscriptions"), tr("Refreshes every 3 minutes using the supported CLI accounts signed in on the server.")
 		}
 		widgets.SettingsHeader(c, title, help, func() {
 			if ui.Button(c, tr("Refresh")).Label(tr("Refresh subscription quota")).Disabled(d.Busy || data.Loading || data.Refreshing || action.Busy).Clicked() {

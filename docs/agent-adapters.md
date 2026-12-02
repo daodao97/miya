@@ -64,7 +64,9 @@ Miya 服务通过 `mcpServers` 传入名为 `miya` 的 stdio 服务，沿用其�
 
 权限映射依赖 CLI 模式和它实际发出的审批请求。CLI 自己的权限规则可以优先于模式，`plan` 本身只提供规划指令。Miya 启动命令不传 `--dangerously-skip-permissions`。[Google Antigravity 执行模式](https://antigravity.google/docs/cli/modes/)
 
-归档和删除只影响 Miya 的会话列表和本地历史副本，原生历史由 CLI 管理。独立安装的 CLI 支持检查版本和自升级，规则见下文。登录、配额、第三方模型 Provider、插话、原生后台任务清单以及回退重发均未接入。运行快照只使用活动 ACP 进程的 PID。文本与图片输入可用，普通附件以路径交给 CLI。实机验证可用 `MIYA_AGY_LIVE_BINARY=/path/to/agy go test -run TestLiveACP -v ./internal/agent/antigravity`，需要已登录的 CLI 和可用的回环端口。
+归档和删除只影响 Miya 的会话列表和本地历史副本，原生历史由 CLI 管理。独立安装的 CLI 支持检查版本和自升级，规则见下文。Miya 尚未接入 CLI 登录流程、第三方模型 Provider、插话、原生后台任务清单和回退重发。运行快照只使用活动 ACP 进程的 PID。文本与图片输入可用，普通附件以路径交给 CLI。实机验证可用 `MIYA_AGY_LIVE_BINARY=/path/to/agy go test -run TestLiveACP -v ./internal/agent/antigravity`，需要已登录的 CLI 和可用的回环端口。
+
+启用 Antigravity 后，菜单栏和账号设置通过 `agy -p /usage --output-format json` 读取 CLI 登录账号的额度。该命令由 CLI 直接处理，不调用模型，也不创建会话。Miya 从 `command.data.groups[].buckets[]` 读取剩余额度和重置时间。多个模型组时，窗口名前加组名。ACP 的 `usage_update` 表示会话上下文窗口用量。套餐名留空，账号用量只支持读取。
 
 ## 模型 Provider
 

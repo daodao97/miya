@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"miya/internal/agent/integrations"
-	agentusage "miya/internal/agent/quota"
 	"miya/internal/async"
 	"miya/internal/fsutil"
 	phoneserver "miya/internal/phone/server"
@@ -28,6 +27,10 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		if !c.hasHostProject(r.Project) {
 			return nil, errors.New("Project is not in the server's project list")
 		}
+	}
+	var enabledAgents []string
+	if r.Action == "usage" {
+		enabledAgents = c.EnabledAgents()
 	}
 	return func() (any, error) {
 		ctx, cancel := context.WithTimeout(c.Ctx, 20*time.Second)
@@ -59,7 +62,7 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		case "preview":
 			return thumbnail.File(r.Path)
 		case "usage":
-			return []agentusage.Reading{integrations.Quotas().Read(ctx, "codex"), integrations.Quotas().Read(ctx, "claude")}, nil
+			return integrations.Quotas().ReadAll(ctx, enabledAgents), nil
 		case "usage-reset":
 			if r.Reset == nil {
 				return nil, errors.New("Confirmed reset operation missing")

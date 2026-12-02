@@ -2,10 +2,13 @@
 package quota
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"miya/internal/agent/account"
+	"miya/locales"
 )
 
 type Window struct {
@@ -16,6 +19,39 @@ type Window struct {
 	// the year or use a locale and must not be parsed back into timestamps.
 	DurationMins int64
 	ResetsAt     int64
+}
+
+// WindowGroupSeparator joins an upstream group name and a window label.
+const WindowGroupSeparator = " · "
+
+// WindowDurationName returns the source name for a quota window's duration.
+func WindowDurationName(minutes int64, fallback string) string {
+	switch {
+	case minutes <= 0:
+		return fallback
+	case minutes%1440 == 0:
+		return fmt.Sprintf("%d days", minutes/1440)
+	case minutes%60 == 0:
+		return fmt.Sprintf("%d hours", minutes/60)
+	default:
+		return fmt.Sprintf("%d minutes", minutes)
+	}
+}
+
+// WindowLabel localizes the window name while preserving the upstream group.
+func WindowLabel(name string) string {
+	if i := strings.LastIndex(name, WindowGroupSeparator); i >= 0 {
+		i += len(WindowGroupSeparator)
+		return name[:i] + locales.T(name[i:])
+	}
+	return locales.T(name)
+}
+
+func FormatResetTime(unix int64) string {
+	if unix <= 0 {
+		return ""
+	}
+	return time.Unix(unix, 0).Local().Format("01-02 15:04")
 }
 
 type Reading struct {

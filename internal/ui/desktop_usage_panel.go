@@ -228,18 +228,19 @@ func usagePanelWindow(c *ui.Context, w agentusage.Window, p widgets.DesktopPalet
 	}
 	elapsed, timed := agentusage.TimeProgress(w, c.Now())
 	used := agentusage.Percent(w.Used)
+	name := agentusage.WindowLabel(w.Name)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Height(30).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(w.Name)).FontSize(12).TextColor(p.Muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(tr(w.Name))
+			ui.Text(c, name).FontSize(12).TextColor(p.Muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(name)
 			ui.Text(c, fmt.Sprintf("%.0f%%", used)).Label(fmt.Sprintf(tr("%.0f%% used"), used)).FontSize(26).FontWeight(600).TextColor(color).Shrink(0)
 			ui.Text(c, tr("Used")).FontSize(11).TextColor(p.Muted).Shrink(0)
 		})
-		ui.Box(c).FillWidth().Height(6).Radius(3).Clip().Background(p.Line).Label(tr("Quota progress ") + w.Name).Children(func() {
+		ui.Box(c).FillWidth().Height(6).Radius(3).Clip().Background(p.Line).Label(tr("Quota progress ") + name).Children(func() {
 			ui.Box(c).WidthPercent(float32(used)).FillHeight().Background(color).Radius(3)
 			if timed {
 				ui.Box(c).Absolute().Left(1).Right(1).Top(0).Height(6).Children(func() {
 					ui.Box(c).Absolute().LeftPercent(float32(elapsed)).Top(0).Size(2, 6).Translate(-1, 0).Background(p.Ink).Shadow(0, 0, 0, 1, p.Canvas).
-						Label(tr("Time progress ") + w.Name).Tooltip(fmt.Sprintf(tr("%.0f%% of cycle elapsed"), elapsed))
+						Label(tr("Time progress ") + name).Tooltip(fmt.Sprintf(tr("%.0f%% of cycle elapsed"), elapsed))
 				})
 			}
 		})
@@ -272,7 +273,7 @@ func UsagePaceText(used, elapsed float64) string {
 func usagePanelEmpty(c *ui.Context, r agentusage.Reading, busy bool) {
 	title, message := tr("No usage data"), tr("Refresh to read local accounts.")
 	if r.Error != "" {
-		title, message = tr("Failed to load"), r.Error
+		title, message = tr("Failed to load"), tr(r.Error)
 	}
 	if busy {
 		title, message = tr("Loading"), tr("Checking ")+agentusage.AgentName(r.Agent)+tr(" account.")

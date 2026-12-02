@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 
 	"miya/internal/agent/account"
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -96,12 +96,40 @@ func (c *Controller) PhoneQueueAction(r remote.Request) error {
 }
 
 func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
+	var quotas []phoneproto.AgentQuota
+	for _, d := range agentmeta.Usage() {
+		if d.ID == appmodel.AgentCodex {
+			if q := c.phoneCodexQuota(); len(q.Windows) != 0 {
+				quotas = append(quotas, q)
+			}
+			continue
+		}
+		if !c.AgentEnabled(d.ID) {
+			continue
+		}
+		q := phoneproto.AgentQuota{Agent: d.ID}
+		for _, w := range c.phoneQuota.windows[d.UsageID] {
+			if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
+				continue
+			}
+			q.Windows = append(q.Windows, phoneproto.QuotaWindow{
+				Label: quota.WindowLabel(w.Name), UsedPercent: quota.Percent(w.Used), ResetsAt: max(0, w.ResetsAt),
+			})
+		}
+		if len(q.Windows) != 0 {
+			quotas = append(quotas, q)
+		}
+	}
+	return quotas
+}
+
+func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
 	q := c.QuotaLimits.RateLimits
 	if v, ok := c.QuotaLimits.ByID[appmodel.CodexAccountLimitID]; ok {
 		q = &v
 	}
 	if q == nil {
-		return nil
+		return phoneproto.AgentQuota{}
 	}
 	windows := appmodel.ComposerQuotaWindows(c.QuotaLimits)
 	// Preserve additional account windows without using model-specific buckets.
@@ -119,19 +147,26 @@ func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
 			windows = append(windows, w)
 		}
 	}
-	quota := phoneproto.AgentQuota{Agent: appmodel.AgentCodex}
-	for i, w := range windows {
+	result := phoneproto.AgentQuota{Agent: appmodel.AgentCodex}
+	for _, w := range windows {
 		if math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) {
 			continue
 		}
-		v := phoneproto.QuotaWindow{Label: strings.TrimSuffix(account.QuotaLabel(w, i), tr("Quota")), UsedPercent: math.Max(0, math.Min(100, w.UsedPercent))}
+		var minutes int64
+		if w.WindowDurationMins != nil {
+			minutes = int64(*w.WindowDurationMins)
+		}
+		fallback := "Short cycle"
+		if w == q.Secondary {
+			fallback = "Long cycle"
+		}
+		v := phoneproto.QuotaWindow{
+			Label: quota.WindowLabel(quota.WindowDurationName(minutes, fallback)), UsedPercent: quota.Percent(w.UsedPercent),
+		}
 		if w.ResetsAt != nil && *w.ResetsAt > 0 {
 			v.ResetsAt = *w.ResetsAt
 		}
-		quota.Windows = append(quota.Windows, v)
+		result.Windows = append(result.Windows, v)
 	}
-	if len(quota.Windows) == 0 {
-		return nil
-	}
-	return []phoneproto.AgentQuota{quota}
+	return result
 }

@@ -231,6 +231,7 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	if conn.CompressSends() != nil {
 		return
 	}
+	c.Dispatch(func() { c.watchPhoneQuotas(ctx) })
 	requests := make(chan remote.Request)
 	collaborationJobs := make(chan remote.Request, 8)
 	collaborationDone := make(chan struct{})
@@ -346,6 +347,9 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 		want := ps.sub
 		ref := ps.subscription
 		s, ok := async.OnMain(ctx, c.Dispatch, func() snapshot {
+			if ctx.Err() == nil {
+				c.refreshPhoneQuotas(time.Now())
+			}
 			followUps := c.followUpTasks()
 			v := snapshot{state: c.phoneSnapshot(followUps), revision: c.Revision(),
 				loading: c.Connecting || !c.Ready() || c.HistoryStatus() == "Loading conversations…"}

@@ -141,6 +141,7 @@ type Controller struct {
 	quotaStatus        string
 	quotaVersion       int
 	quotaCancel        context.CancelFunc
+	phoneQuota         phoneQuotaState
 	DraftPermission    func() string
 	SetDraftPermission func(string)
 

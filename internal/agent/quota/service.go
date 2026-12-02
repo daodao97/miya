@@ -3,7 +3,11 @@ package quota
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"time"
+
+	"miya/internal/agent/catalog"
 )
 
 type Provider interface {
@@ -22,6 +26,23 @@ type Service struct{ providers []Provider }
 
 func NewService(providers ...Provider) *Service {
 	return &Service{providers: append([]Provider(nil), providers...)}
+}
+
+// ReadAll returns usage in catalog order. Excluded agent IDs and disabled
+// opt-in agents keep their slots without invoking a provider.
+func (s *Service) ReadAll(ctx context.Context, enabledAgents []string, excludedAgents ...string) []Reading {
+	providers := catalog.Usage()
+	readings := make([]Reading, len(providers))
+	var wg sync.WaitGroup
+	for i, d := range providers {
+		if slices.Contains(excludedAgents, d.ID) || d.OptIn && !slices.Contains(enabledAgents, d.ID) {
+			readings[i] = Reading{Agent: d.UsageID}
+			continue
+		}
+		wg.Go(func() { readings[i] = s.Read(ctx, d.UsageID) })
+	}
+	wg.Wait()
+	return readings
 }
 
 func (s *Service) Read(ctx context.Context, id string) Reading {

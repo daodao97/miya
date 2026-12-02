@@ -169,16 +169,21 @@ func (c *Controller) EnabledAgents() []string {
 // SetAgentEnabled turns an agent on or off for new conversations. Existing
 // conversations keep their agent. The last enabled agent cannot be turned off.
 func (c *Controller) SetAgentEnabled(id string, on bool) {
-	if _, ok := agentmeta.Lookup(id); !ok {
+	d, ok := agentmeta.Lookup(id)
+	if !ok {
 		return
 	}
-	if !on && c.AgentEnabled(id) && len(c.EnabledAgents()) == 1 {
+	wasEnabled := c.AgentEnabled(id)
+	if !on && wasEnabled && len(c.EnabledAgents()) == 1 {
 		return
 	}
 	if c.agents == nil {
 		c.agents = agentSwitches{}
 	}
 	c.agents[id] = on
+	if wasEnabled != on {
+		c.phoneQuotaAgentChanged(d, on)
+	}
 	if c.Remote != nil {
 		c.forward("agentEnabled", map[string]any{"id": id, "enabled": on})
 	} else {

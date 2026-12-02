@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"miya/internal/processenv"
 	"os"
@@ -157,22 +156,8 @@ func codexWindows(limits codexLimits) []quota.Window {
 		if w == nil || w.Used == nil {
 			continue
 		}
-		name := []string{"Short cycle", "Long cycle"}[i]
-		if w.Mins > 0 {
-			switch {
-			case w.Mins%1440 == 0:
-				name = fmt.Sprintf("%d days", w.Mins/1440)
-			case w.Mins%60 == 0:
-				name = fmt.Sprintf("%d hours", w.Mins/60)
-			default:
-				name = fmt.Sprintf("%d minutes", w.Mins)
-			}
-		}
-		reset := ""
-		if w.Reset > 0 {
-			reset = time.Unix(w.Reset, 0).Local().Format("01-02 15:04")
-		}
-		windows = append(windows, quota.Window{Name: name, Used: quota.Percent(*w.Used), Reset: reset, DurationMins: w.Mins, ResetsAt: w.Reset})
+		name := quota.WindowDurationName(w.Mins, []string{"Short cycle", "Long cycle"}[i])
+		windows = append(windows, quota.Window{Name: name, Used: quota.Percent(*w.Used), Reset: quota.FormatResetTime(w.Reset), DurationMins: w.Mins, ResetsAt: w.Reset})
 	}
 	return windows
 }
