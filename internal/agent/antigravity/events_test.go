@@ -56,6 +56,74 @@ func TestProjectionMergesACPUpdates(t *testing.T) {
 	}
 }
 
+func TestProjectionCompletesChunksAtStreamBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, firstID, secondID, replyID string
+	}{
+		{name: "with message IDs", firstID: "thought-1", secondID: "thought-2", replyID: "reply"},
+		{name: "without message IDs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var messages []model.Message
+			p := projection{prefix: "turn"}
+			id := 0
+			updates := []native.Update{
+				{Type: "agent_thought_chunk", MessageID: tc.firstID, Content: native.Content{Text: "First thought"}},
+				{Type: "tool_call", ToolCall: native.ToolCall{ID: "call", Status: "in_progress"}},
+				{Type: "agent_thought_chunk", MessageID: tc.secondID, Content: native.Content{Text: "Second thought"}},
+				{Type: "agent_message_chunk", MessageID: tc.replyID, Content: native.Content{Text: "Reply"}},
+				{Type: "agent_message_chunk", MessageID: tc.replyID, Content: native.Content{Text: " continues"}},
+			}
+			for i, u := range updates {
+				p.apply(&messages, u, int64(i+1), func() int { id++; return id })
+			}
+			want := []struct {
+				kind, content, status string
+				completedAt           int64
+			}{
+				{"reasoning", "First thought", "completed", 2},
+				{"tool", "", "inProgress", 0},
+				{"reasoning", "Second thought", "completed", 4},
+				{"agentMessage", "Reply continues", "inProgress", 0},
+			}
+			if len(messages) != len(want) {
+				t.Fatalf("messages = %+v, want %d items", messages, len(want))
+			}
+			for i, w := range want {
+				m := messages[i]
+				if m.Kind != w.kind || m.Content != w.content || m.Status != w.status || m.CompletedAtMs != w.completedAt {
+					t.Errorf("messages[%d] = %+v, want %+v", i, m, w)
+				}
+			}
+		})
+	}
+}
+
+func TestProjectionReopensKnownChunk(t *testing.T) {
+	var messages []model.Message
+	p := projection{prefix: "turn"}
+	var now int64
+	apply := func(u native.Update) {
+		now++
+		p.apply(&messages, u, now, func() int { return int(now) })
+	}
+	apply(native.Update{Type: "tool_call", ToolCall: native.ToolCall{ID: "call", Status: "completed"}})
+	apply(native.Update{Type: "agent_thought_chunk", MessageID: "thought", Content: native.Content{Text: "First"}})
+	apply(native.Update{Type: "tool_call_update", ToolCall: native.ToolCall{ID: "call", Title: "Updated title"}})
+	if tool, thought := messages[0], messages[1]; tool.Status != "completed" || tool.CompletedAtMs != 1 || thought.Status != "completed" || thought.CompletedAtMs != 3 {
+		t.Fatalf("after tool update: tool = %+v, thought = %+v", tool, thought)
+	}
+	apply(native.Update{Type: "agent_thought_chunk", MessageID: "thought", Content: native.Content{Text: " again"}})
+	if thought := messages[1]; len(messages) != 2 || thought.Content != "First again" || thought.Presentation.Content != thought.Content || thought.Status != "inProgress" || thought.CompletedAtMs != 0 {
+		t.Fatalf("after resuming thought: messages = %+v", messages)
+	}
+	apply(native.Update{Type: "agent_thought_chunk", MessageID: "other", Content: native.Content{Text: "Another thought"}})
+	apply(native.Update{Type: "plan"})
+	if first, second := messages[1], messages[2]; first.Status != "completed" || first.CompletedAtMs != 5 || second.Status != "completed" || second.CompletedAtMs != 6 {
+		t.Fatalf("after plan: first thought = %+v, second thought = %+v", first, second)
+	}
+}
+
 func TestLocalArchiveAndDelete(t *testing.T) {
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	for _, id := range []string{"archive", "../delete"} {

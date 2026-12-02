@@ -10,11 +10,11 @@ import (
 )
 
 type projection struct {
-	prefix string
-	serial int
-	last   string
-	lastAt int
-	items  map[string]int
+	prefix    string
+	serial    int
+	openKey   string
+	openIndex int
+	items     map[string]int
 }
 
 func (p *projection) apply(messages *[]model.Message, u native.Update, now int64, nextID func() int) {
@@ -27,12 +27,19 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		// Older peers omit message IDs. For those peers, only contiguous
 		// chunks of the same role are part of the same block.
 		key := u.Type + ":" + u.MessageID
+		if p.openKey != key {
+			p.completeChunk(*messages, now)
+		}
 		i, exists := p.items[key]
 		if u.MessageID == "" {
-			i, exists = p.lastAt, p.last == key
+			i, exists = p.openIndex, p.openKey == key
 		}
 		if exists && i < len(*messages) {
+			// A peer can resume a known message ID after a tool, plan, or
+			// another chunk. Reopen the same item while it receives text.
+			p.openKey, p.openIndex = key, i
 			m := &(*messages)[i]
+			m.Status, m.CompletedAtMs = "inProgress", 0
 			m.Content += text
 			view := *m.Presentation
 			view.Content = m.Content
@@ -50,20 +57,20 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			view.Title, view.Icon = tr("Thought"), "bulb"
 		}
 		p.serial++
-		p.last, p.lastAt = key, len(*messages)
+		p.openKey, p.openIndex = key, len(*messages)
 		if u.MessageID != "" {
 			if p.items == nil {
 				p.items = map[string]int{}
 			}
-			p.items[key] = p.lastAt
+			p.items[key] = p.openIndex
 		}
 		*messages = append(*messages, model.Message{ID: nextID(), ItemID: fmt.Sprintf("%s:chunk:%d", p.prefix, p.serial),
 			Role: role, Kind: kind, Content: text, Presentation: &view, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 	case "tool_call", "tool_call_update":
+		p.completeChunk(*messages, now)
 		if u.ID == "" {
 			return
 		}
-		p.last = ""
 		m := p.item(messages, "tool:"+u.ID, "tool", now, nextID)
 		view := *m.Presentation
 		if u.ToolCall.Title != "" {
@@ -117,7 +124,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			m.Status, m.CompletedAtMs = "inProgress", 0
 		}
 	case "plan":
-		p.last = ""
+		p.completeChunk(*messages, now)
 		m := p.item(messages, "plan", "plan", now, nextID)
 		view := model.MessagePresentation{Title: tr("Plan"), Format: "text"}
 		for _, entry := range u.Entries {
@@ -129,6 +136,17 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		}
 		m.Presentation = &view
 	}
+}
+
+func (p *projection) completeChunk(messages []model.Message, now int64) {
+	if p.openKey == "" {
+		return
+	}
+	if p.openIndex < len(messages) {
+		m := &messages[p.openIndex]
+		m.Status, m.CompletedAtMs = "completed", now
+	}
+	p.openKey = ""
 }
 
 func (p *projection) item(messages *[]model.Message, key, kind string, now int64, nextID func() int) *model.Message {
