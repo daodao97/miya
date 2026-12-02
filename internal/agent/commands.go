@@ -73,3 +73,10 @@ func DefaultCommands(id string) CommandCatalog {
 func CommandKey(id, project string) string { return id + "\x00" + project }
 
 func IsHostCommand(name string) bool { return hostCommands[name] }
+
+// SessionMetadata is the model and command catalog reported by an agent session.
+type SessionMetadata struct {
+	Models   []ModelOption          `json:"models,omitempty"`
+	Commands []model.ComposerChoice `json:"commands,omitempty"`
+	Known    bool                   `json:"known,omitempty"`
+}

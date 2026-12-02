@@ -111,7 +111,8 @@ type Controller struct {
 
 	ClaudeRuns map[int]*claude.Client
 	// Pi is the pi agent's command, choices and running processes.
-	Pi piState
+	Pi          piState
+	Antigravity antigravityState
 	// Providers are the model providers configured in Miya.
 	Providers providerState
 	// agents records which agents the user turned on or off, and installs
@@ -207,6 +208,7 @@ func newChatController() *Controller {
 	c.claudeDefaultModel = prefs.Load("claudeDefaultModel")
 	c.claudeModels = loadClaudeModels()
 	c.loadPiSettings()
+	c.loadAntigravitySettings()
 	c.Translation = translate.LoadSettings(prefs.Load)
 	c.loadProviders()
 	c.agents = loadAgentSwitches()

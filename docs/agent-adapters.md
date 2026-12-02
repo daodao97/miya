@@ -36,6 +36,36 @@ Pi 启动时默认通过 `--system-prompt <文件路径>` 加载内置的 `inter
 
 `ModelOptions()` 由各 Adapter 生成模型标签、可用推理档位和默认档位。手机协议层只转换和校验公共选项，不再读取 Codex 模型结构或对 Claude 做特判。
 
+## Antigravity
+
+在设置 → 通用 → 智能体中启用 Antigravity。Miya 使用工具路径规则查找 `agy`，复用 CLI 已缓存的账号和设置。每轮在工作区启动 `agy acp`，用 stdio NDJSON 交换 ACP v1 JSON-RPC 报文，轮次结束后关闭会话和进程。新一轮使用同一个原生会话 ID 恢复上下文。[Google Antigravity ACP 文档](https://antigravity.google/docs/cli/acp/) · [ACP v1 会话协议](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+| ACP 方法或更新 | Miya 行为 |
+| --- | --- |
+| `initialize` | 协商版本，读取历史、恢复、关闭、附加工作区、图片和 system prompt 能力 |
+| `session/list` | 分页发现当前项目的会话，跳过已归档、已删除和用于探测目录的会话 |
+| `session/new`、`session/resume`、`session/load`、`session/close` | 新建、续聊、回放和关闭。Miya 保存已发送轮次的展示记录，导入的会话可通过 `load` 回放 |
+| `session/set_config_option`、`config_option_update` | 应用模型、`thought_level` 和模式。旧式模型和模式字段通过 `session/set_model`、`session/set_mode` 处理 |
+| `available_commands_update` | 更新按项目缓存的斜杠命令目录，经公共 Agent 契约送到桌面和手机 |
+| `session/prompt`、`agent_message_chunk`、`agent_thought_chunk` | 发送文本及支持的图片，流式归并回复和推理内容，按 `stopReason` 结束轮次 |
+| `tool_call`、`tool_call_update`、`plan` | 按工具 ID 合并活动、结果和文件变更，更新计划；显式的 Miya MCP 调用名称和参数进入通用调用身份校验 |
+| `session/request_permission` | 投影到类型化审批。批准和拒绝仅选择本次操作的选项，取消返回 `cancelled` |
+| `session/cancel` | 发送取消通知；等待超时则停止该轮的 CLI 进程 |
+
+Miya 服务通过 `mcpServers` 传入名为 `miya` 的 stdio 服务，沿用其他 Agent 的 IPC 和 WSL 启动参数。会话声明支持附加提示词时，Miya 传入 `_meta.antigravity.systemPrompt.append` 字符串，提供 Miya 工作方式和工具说明。目录探测与历史回放不注入 MCP。发现模型和命令需要打开一个临时原生会话，Miya 关闭并隐藏探测会话，CLI 可以保留它的记录。
+
+| Miya 权限 | ACP 行为 |
+| --- | --- |
+| 请求时确认 | `default`，把 CLI 提出的审批交给用户 |
+| 失败时确认 | `auto`，由 CLI 分类，余下的审批交给用户 |
+| `read` | `plan`，只自动通过 CLI 标记的读取、搜索和 Miya 只读 MCP 工具请求 |
+| `edit` | `accept-edits`，由 CLI 自动批准工作区文件编辑。剩余申请沿用 `read` 的审批规则 |
+| 完全授权 | `default`，自动选择 CLI 给出的 `allow_once` |
+
+权限映射依赖 CLI 模式和它实际发出的审批请求。CLI 自己的权限规则可以优先于模式，`plan` 本身只提供规划指令。Miya 启动命令不传 `--dangerously-skip-permissions`。[Google Antigravity 执行模式](https://antigravity.google/docs/cli/modes/)
+
+归档和删除只影响 Miya 的会话列表和本地历史副本，原生历史由 CLI 管理。独立安装的 CLI 支持检查版本和自升级，规则见下文。登录、配额、第三方模型 Provider、插话、原生后台任务清单以及回退重发均未接入。运行快照只使用活动 ACP 进程的 PID。文本与图片输入可用，普通附件以路径交给 CLI。实机验证可用 `MIYA_AGY_LIVE_BINARY=/path/to/agy go test -run TestLiveACP -v ./internal/agent/antigravity`，需要已登录的 CLI 和可用的回环端口。
+
 ## 模型 Provider
 
 设置 → 通用 →「模型 Provider」可以添加自己的 Provider：名称、API Key、模型列表，以及它支持的每个协议的 Base URL。一个 Provider 可以同时开启多个协议：Anthropic Messages（Base URL 是 `ANTHROPIC_BASE_URL` 接受的根地址，不含 `/v1`）、OpenAI Responses、OpenAI Chat Completions（后两者 Base URL 以 `/v1` 结尾），共用同一个 Key 和模型列表。Provider 下为每个智能体提供一个开关；一个智能体同时只用一个 Provider，在另一个 Provider 上打开会关掉原来的。智能体通过自己支持的协议连接：Claude Code 用 Anthropic Messages，Codex 用 OpenAI Responses，Pi 按 Anthropic → Responses → Chat 的顺序选 Provider 开启的第一个；Provider 没有对应协议时开关禁用。「获取模型」依次尝试各协议的模型列表，同时验证 URL 和 Key。旧版单协议配置在读取时自动转换。
@@ -52,11 +82,13 @@ Codex 和 Pi 只能使用 Provider 列出的模型，开启后没有模型时设
 
 设置中的智能体列表通过 `internal/agent/cliupdate` 异步读取当前版本和可升级版本，参考 magpie 按原安装来源升级的做法。Codex、Claude Code 和 Pi 支持识别 Homebrew、npm、Bun、pnpm 及适用的官方独立安装器；npm 保留原安装前缀，并优先使用该安装器对应的 Node。无法确定来源的 CLI 只展示版本并提示使用原安装方式升级。
 
-检查和升级由后台 Controller 执行，窗口通过可选的 `AgentUpdates` 状态同步进度、错误和升级前后版本。包管理器升级串行执行，升级期间后台保持忙碌；命令退出成功后还要重新读取实际版本。已有智能体进程继续运行，新版本在后续进程启动时生效，不主动重启共享 Codex app-server。新增 Agent 时，需要在升级包中声明发行包和能够证明安装来源的识别规则。
+Antigravity 根据系统和架构读取官方版本清单 `manifests/<GOOS>_<GOARCH>.json`。Miya 解析 `agy` 的真实路径，独立安装（如 `~/.local/bin/agy`）有新版本时可非交互运行 `agy update`，命令超时为 5 分钟。真实路径落在 Homebrew 的 `Cellar`、`Caskroom`、`node_modules` 或 `.app` 包内时只展示已安装版本。Windows 原生环境仅对可解析的 `.exe` 提供自升级。WSL 在所选发行版内通过 `uname -m` 选择 `linux_amd64` 或 `linux_arm64` 清单，并在同一发行版内执行升级。架构或归属无法确认时只展示已安装版本。
+
+检查和升级由后台 Controller 执行，窗口通过可选的 `AgentUpdates` 状态同步进度、错误和升级前后版本。升级串行执行，升级期间后台保持忙碌。执行前重新检测安装来源，命令退出成功后重新读取并确认实际版本变新。已有智能体进程继续运行，新版本在后续进程启动时生效，不主动重启共享 Codex app-server。新增 Agent 时，需要在升级包中声明版本来源和安装归属识别规则。
 
 ### 安装和 Windows / WSL
 
-未安装的内置智能体在设置 → 通用 → 智能体中提供“安装”按钮。Claude Code 和 Windows 原生环境中的 Codex 使用各自的官方独立安装器。macOS、Linux 和 WSL 中的 Codex 优先通过 npm 安装，找不到 npm 时使用官方独立安装器。Pi 需要 Node.js 和 npm。通过 npm 安装的 CLI 写入 Miya 管理的 `agents/npm` 目录。安装程序退出后重新检查 CLI 版本，若无法找到或验证则显示失败并允许重试。
+未安装且有安装器的内置智能体在设置 → 通用 → 智能体中提供“安装”按钮。Antigravity 未安装时显示“未找到 CLI”。Claude Code 和 Windows 原生环境中的 Codex 使用各自的官方独立安装器。macOS、Linux 和 WSL 中的 Codex 优先通过 npm 安装，找不到 npm 时使用官方独立安装器。Pi 需要 Node.js 和 npm。通过 npm 安装的 CLI 写入 Miya 管理的 `agents/npm` 目录。安装程序退出后重新检查 CLI 版本，若无法找到或验证则显示失败并允许重试。
 
 Windows 的 npm shim 只有同时匹配包清单和脚本入口时才按 Node 入口直接启动，避免 `cmd.exe` 把提示词、JSON、空格与特殊字符解释成命令。其他 `.cmd/.bat` 通过受限的批处理启动器执行；不支持安全传递的展开符、引号或换行会明确报错。工具查找补充用户 npm、Claude、Bun、pnpm、Volta 和系统 Node 目录，并读取当前注册表 PATH；安装后无需重启 Miya 才能发现新 CLI。
 

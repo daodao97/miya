@@ -19,7 +19,7 @@ import (
 // Adapters returns integrations bound to this workspace. No adapter captures
 // another window's mutable state or shares it through a global registry.
 func (c *Controller) Adapters() []agent.Adapter {
-	return []agent.Adapter{codexagent.New(codexAgentHost{agentWorkspace{c}}), claudeagent.New(claudeAgentHost{agentWorkspace{c}}), piagent.New(piAgentHost{agentWorkspace{c}})}
+	return []agent.Adapter{codexagent.New(codexAgentHost{agentWorkspace{c}}), claudeagent.New(claudeAgentHost{agentWorkspace{c}}), piagent.New(piAgentHost{agentWorkspace{c}}), c.antigravityAdapter()}
 }
 
 func (c *Controller) BackendFor(id string) agent.Adapter {
@@ -269,7 +269,7 @@ func (c *Controller) Submit(req model.SendRequest) int {
 			return 0
 		}
 	}
-	if _, ok, _ := codex.ParseGoalCommand(req.Text); ok && (req.ThreadID == 0 && req.Agent != appmodel.AgentClaude || req.ThreadID != 0 && model.ThreadAgent(c.ThreadWithID(req.ThreadID)) == appmodel.AgentCodex) {
+	if _, ok, _ := codex.ParseGoalCommand(req.Text); ok && (req.ThreadID == 0 && c.BackendFor(req.Agent).ID() == appmodel.AgentCodex || req.ThreadID != 0 && model.ThreadAgent(c.ThreadWithID(req.ThreadID)) == appmodel.AgentCodex) {
 		id, message := c.CodexGoalCommand(req)
 		if message != "" {
 			c.SetStatus(message)

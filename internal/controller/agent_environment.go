@@ -32,6 +32,8 @@ func (c *Controller) SetAgentEnvironment(distribution string) {
 	c.forgetInstalls()
 	c.applyClaudeCommand(c.ClaudeCommand)
 	c.applyPiCommand(c.Pi.Command)
+	c.Antigravity.catalog, c.Antigravity.probes = nil, nil
+	c.antigravityAdapter().Discover()
 	// Only idle sessions can change environment. Invalidate the previous client
 	// generation before closing it, so delayed events cannot overwrite new state.
 	c.connectionID++

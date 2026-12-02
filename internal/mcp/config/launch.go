@@ -90,3 +90,28 @@ func agentCommand(exe, cwd string) (string, []string) {
 	}
 	return exe, args
 }
+
+// StdioServer is the ACP representation of a local MCP server.
+type StdioServer struct {
+	Name    string     `json:"name"`
+	Command string     `json:"command"`
+	Args    []string   `json:"args"`
+	Env     []StdioEnv `json:"env"`
+}
+
+type StdioEnv struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func ACPServers(cwd string) []StdioServer {
+	exe, ok := Command()
+	if !ok {
+		return []StdioServer{}
+	}
+	exe, args := agentCommand(exe, cwd)
+	if exe == "sh" {
+		exe = "/bin/sh"
+	}
+	return []StdioServer{{Name: "miya", Command: exe, Args: args, Env: []StdioEnv{}}}
+}

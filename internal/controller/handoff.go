@@ -233,13 +233,13 @@ func (c *Controller) PrefetchReference(ref model.ThreadRef) {
 				if t.HistoryLoaded {
 					return
 				}
-				pt = phoneThread{Thread: t, Found: true, cwd: project.Path, client: c.Client}
+				pt = c.phoneThreadSnapshot(t, project.Path)
 			}
 		}
 	}
 	if !pt.Found {
 		if session, ok := c.ForkedReferences[ref]; ok {
-			pt = phoneThread{Thread: model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, Title: session.Title}, Found: true, cwd: session.Project, client: c.Client}
+			pt = c.phoneThreadSnapshot(model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, Title: session.Title}, session.Project)
 		}
 	}
 	if !pt.Found {

@@ -17,11 +17,16 @@ func updateTestController(t *testing.T) (*Controller, chan func(), string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fixture")
 	}
-	bin := filepath.Join(t.TempDir(), "agent")
+	// An IDE-bundled CLI reports its installed version without a network check.
+	bin := filepath.Join(t.TempDir(), "Antigravity.app", "Contents", "Resources", "bin", "agy")
+	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.2.3\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CODEX_BINARY", bin)
+	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	q := make(chan func(), 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -63,7 +68,7 @@ func TestAgentUpdateDiscoveryIsAsyncAndDeduplicated(t *testing.T) {
 	// A snapshot must remain stable when another frame changes state.
 	copy := c.AgentUpdates()
 	delete(copy, catalog.Claude)
-	if len(c.agentUpdates) != 3 {
+	if len(c.agentUpdates) != len(catalog.IDs()) {
 		t.Fatal("caller mutated service state")
 	}
 }

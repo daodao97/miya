@@ -20,6 +20,7 @@ import (
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/desktop"
+	"miya/internal/interaction"
 	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/memory"
 	"miya/internal/memory/manager"
@@ -126,6 +127,11 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		_ = arg(&value)
 		list, known := c.ClaudeCommandsFor(value)
 		return svcproto.HostCommands{Choices: list, Known: known}, nil
+	case "antigravityDiscover":
+		_ = arg(&value)
+		if value != "" && c.knownProject(value) {
+			antigravityAgentHost{agentWorkspace{c}}.Metadata(value, true)
+		}
 	case "piCommands":
 		_ = arg(&value)
 		list, known := c.PiCommandsFor(value)
@@ -257,6 +263,20 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		case "resume":
 			c.Resume(t, nil)
 		}
+	case "answer":
+		var a svcproto.Answer
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		for _, pending := range c.Approvals() {
+			if string(pending.ID) == string(a.ID) {
+				if err := interaction.ValidateResponse(pending, a.Response); err != nil {
+					return nil, err
+				}
+				c.Answer(pending, a.Response)
+				break
+			}
+		}
 	case "respond":
 		var a struct {
 			ID       json.RawMessage `json:"id"`
@@ -361,10 +381,16 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		c.SetPiCommand(value)
 	case "piModel":
 		_ = arg(&value)
-		c.setPiChoice("piModel", &c.Pi.Model, value)
+		c.setAgentChoice("piModel", &c.Pi.Model, value)
 	case "piEffort":
 		_ = arg(&value)
-		c.setPiChoice("piEffort", &c.Pi.Effort, value)
+		c.setAgentChoice("piEffort", &c.Pi.Effort, value)
+	case "antigravityModel":
+		_ = arg(&value)
+		antigravityAgentHost{agentWorkspace{c}}.SetModel(value)
+	case "antigravityEffort":
+		_ = arg(&value)
+		antigravityAgentHost{agentWorkspace{c}}.SetEffort(value)
 	case "agentEnabled":
 		var a struct {
 			ID      string `json:"id"`
@@ -512,7 +538,8 @@ func (c *Controller) SnapshotState() svcproto.State {
 		Models: snapshotModels(c.Models()), Model: c.Model(), Effort: c.Effort(), PermissionPolicy: c.PermissionPolicy(), Locale: c.Locale(),
 		ClaudeCommand: c.ClaudeCommand, ClaudeError: c.ClaudeError, ClaudeBinary: c.ClaudeBinary, ClaudeArgs: c.ClaudeArgs, ClaudeEnv: c.ClaudeEnv, ClaudeModel: c.ClaudeModel, ClaudeEffort: c.ClaudeEffort, ClaudeDefaultModel: c.claudeDefaultModel, ClaudeModels: snapshotClaudeModels(c.claudeModels),
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
-		Providers: c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		Antigravity: c.antigravityServiceState(),
+		Providers:   c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
 		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}

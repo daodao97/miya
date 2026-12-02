@@ -1,0 +1,230 @@
+// Package antigravity adapts the Antigravity CLI's ACP sessions to Miya.
+package antigravity
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"miya/internal/agent"
+	"miya/internal/agent/antigravity/native"
+	"miya/internal/agent/catalog"
+	"miya/internal/chat/composer"
+	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
+	rt "miya/internal/runtime"
+	"miya/internal/runtime/tracker"
+	"miya/locales"
+)
+
+func tr(s string) string { return locales.T(s) }
+
+type State struct {
+	Binary, Problem, Model, Effort string
+	Enabled                        bool
+}
+
+type Host interface {
+	agent.Workspace
+	agent.Executions
+	State() State
+	ThreadIDForSession(string) int
+	Run(int) *Run
+	SetRun(int, *Run)
+	SetModel(string)
+	SetEffort(string)
+	Metadata(project string, load bool) agent.SessionMetadata
+	MergeMetadata(string, agent.SessionMetadata)
+	ReserveExecutionEpoch(string, string) string
+	ManagedStarted(int)
+	ManagedResult(int, dg.State, string)
+	NoteRuntime(model.Thread)
+	RemoveThread(int, string)
+}
+
+type Adapter struct{ host Host }
+
+func New(host Host) *Adapter { return &Adapter{host: host} }
+
+var _ agent.Adapter = (*Adapter)(nil)
+
+func (b *Adapter) ID() string                 { return catalog.Antigravity }
+func (b *Adapter) Name() string               { return catalog.For(b.ID()).Name }
+func (b *Adapter) Icon() catalog.Icon         { return catalog.For(b.ID()).Icon }
+func (b *Adapter) Caps() catalog.Capabilities { return catalog.For(b.ID()).Capabilities }
+func (b *Adapter) Ready() bool                { return b.host.State().Binary != "" }
+func (b *Adapter) Problem() (string, bool)    { return b.host.State().Problem, true }
+func (b *Adapter) Reconnect()                 { b.Discover() }
+func (b *Adapter) Settings() []agent.Setting  { return nil }
+func (b *Adapter) Model() string              { return b.host.State().Model }
+func (b *Adapter) Effort() string             { return b.host.State().Effort }
+func (b *Adapter) SetModel(v string)          { b.host.SetModel(v) }
+func (b *Adapter) SetEffort(v string)         { b.host.SetEffort(v) }
+
+func (b *Adapter) Discover() {
+	if b.Ready() && b.host.State().Enabled {
+		b.host.Metadata(b.host.Cwd(), true)
+	}
+}
+
+func (b *Adapter) Commands(project string, load bool) agent.CommandCatalog {
+	meta := b.host.Metadata(project, load)
+	var controls []model.ComposerChoice
+	for _, cmd := range composer.ComposerCommands {
+		if agent.IsHostCommand(cmd.Name) {
+			controls = append(controls, cmd)
+		}
+	}
+	return agent.CommandCatalog{Choices: agent.MergeCommands(controls, meta.Commands), PhoneChoices: meta.Commands,
+		Known: meta.Known, Native: true, LoadingMessage: tr("Loading commands…")}
+}
+
+func (b *Adapter) ModelOptions() []agent.ModelOption {
+	options := b.host.Metadata(b.host.Cwd(), false).Models
+	if len(options) == 0 {
+		return []agent.ModelOption{{Label: tr("Default model")}}
+	}
+	return options
+}
+
+func (b *Adapter) ModelChoices() []string {
+	var out []string
+	for _, option := range b.ModelOptions() {
+		out = append(out, option.Value)
+	}
+	return out
+}
+
+func (b *Adapter) ModelLabel(id string) string {
+	for _, option := range b.ModelOptions() {
+		if option.Value == id {
+			return option.Label
+		}
+	}
+	return id
+}
+
+func (b *Adapter) EffortChoices() []string {
+	var out []string
+	for _, option := range b.ModelOptions() {
+		if option.Value == b.Model() || len(out) == 0 {
+			out = option.Efforts
+		}
+		if option.Value == b.Model() {
+			break
+		}
+	}
+	return out
+}
+
+func modelOptions(s native.Session) []agent.ModelOption {
+	effort := s.Config("thought_level")
+	efforts := []string{""}
+	for _, option := range effort.Values() {
+		if !slices.Contains(efforts, option.Value) {
+			efforts = append(efforts, option.Value)
+		}
+	}
+	var out []agent.ModelOption
+	add := func(id, label string) {
+		if label == "" {
+			label = id
+		}
+		out = append(out, agent.ModelOption{Value: id, Label: label, Efforts: efforts, DefaultEffort: effort.CurrentValue})
+	}
+	add("", tr("Default model"))
+	if options := s.Config("model").Values(); len(options) > 0 {
+		for _, option := range options {
+			add(option.Value, option.Name)
+		}
+	} else {
+		for _, m := range s.Models.List {
+			add(m.ID, m.Name)
+		}
+	}
+	return out
+}
+
+func (*Adapter) CanRewind(model.Thread, model.Message) bool { return false }
+func (*Adapter) Rewind(model.Thread, model.Message, string) {}
+func (*Adapter) Steer(model.Thread, model.SendRequest) bool { return false }
+func (b *Adapter) RunCommand(_ int, _, _ string) (int, string) {
+	return 0, b.Name() + tr(" does not support this command.")
+}
+
+func (b *Adapter) Runtime(t model.Thread) tracker.SnapshotSource {
+	caps := rt.Capabilities{Snapshot: true, SessionRoot: true, RequiresHost: true}
+	run := b.host.Run(t.ID)
+	if run == nil || run.client == nil {
+		return tracker.SnapshotSource{Epoch: "disconnected", Caps: caps, Alive: func() bool { return false }}
+	}
+	client := run.client
+	return tracker.SnapshotSource{Epoch: run.epoch, Caps: caps, Alive: client.Alive,
+		Snapshot: func(context.Context) (tracker.TaskSnapshot, error) {
+			return tracker.TaskSnapshot{Roots: []rt.Root{{PID: client.PID(), TaskID: "_session"}}}, nil
+		}}
+}
+
+func (b *Adapter) Stop(t model.Thread) {
+	run := b.host.Run(t.ID)
+	if run == nil || run.stopping {
+		return
+	}
+	run.stopping = true
+	pending := b.takeApprovals(run)
+	if !run.streaming {
+		run.cancel()
+		return
+	}
+	client, sessionID := run.client, run.sessionID
+	// ACP cancellation is a notification. Escalate to stopping this process
+	// group if the peer never finishes the turn.
+	run.stopTimer = time.AfterFunc(5*time.Second, run.cancel)
+	go func() {
+		select {
+		case <-run.promptWritten:
+		case <-run.ctx.Done():
+			return
+		}
+		if err := client.Notify("session/cancel", map[string]string{"sessionId": sessionID}); err != nil {
+			run.cancel()
+			return
+		}
+		for _, approval := range pending {
+			replyPermission(client, approval.nativeID, approval.permission, "")
+		}
+	}()
+}
+
+func (b *Adapter) Suspend(t model.Thread) {
+	if run := b.host.Run(t.ID); run != nil {
+		run.cancel()
+		b.takeApprovals(run)
+	}
+}
+
+func (b *Adapter) Archive(t model.Thread) {
+	if t.HistoryLoaded {
+		messages := append([]model.Message(nil), t.Messages...)
+		finishMessages(messages, "interrupted", time.Now().UnixMilli())
+		if err := saveHistory(t.ServerID, messages); err != nil {
+			b.host.SetStatus(err.Error())
+			return
+		}
+	}
+	if err := hideSession(t.ServerID, false); err != nil {
+		b.host.SetStatus(err.Error())
+		return
+	}
+	b.Suspend(t)
+	b.host.RemoveThread(t.ID, t.ServerID)
+}
+
+func (b *Adapter) Delete(t model.Thread) {
+	if err := hideSession(t.ServerID, true); err != nil {
+		b.host.SetStatus(err.Error())
+		return
+	}
+	b.Suspend(t)
+	b.host.RemoveThread(t.ID, t.ServerID)
+}

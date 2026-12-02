@@ -50,20 +50,7 @@ func checkWSL(ctx context.Context, id, bin string, env []string) Info {
 		info.Error = err.Error()
 		return info
 	}
-	p := wslInstalledPlan(ctx, id, t, real, env)
-	if p == nil {
-		return info
-	}
-	info.Via, info.Command = p.via, p.shown()
-	info.Latest, err = p.latest(ctx)
-	if err != nil {
-		info.Error = err.Error()
-	} else if info.Latest == "" || parseVersion(info.Latest) != info.Latest {
-		info.Latest = ""
-		info.Error = tr("No release version found")
-	}
-	info.Update = newer(info.Latest, info.Version)
-	return info
+	return checkRelease(ctx, info, wslInstalledPlan(ctx, id, t, real, env))
 }
 func upgradePlan(ctx context.Context, id, bin string, env []string) *plan {
 	if t, ok := processenv.WSL(bin); ok {
@@ -81,6 +68,23 @@ func wslInstalledPlan(ctx context.Context, id string, t processenv.WSLTarget, re
 		return nil
 	}
 	wrap := func(binary string) string { return processenv.WSLBinary(t.Distribution, binary) }
+	if s.manifest != nil {
+		if !path.IsAbs(real) || strings.HasPrefix(real, "/mnt/") || !standalonePath(real) {
+			return nil
+		}
+		machine, err := wslRun(ctx, t, "uname -m", nil, env)
+		if err != nil {
+			return nil
+		}
+		switch machine {
+		case "x86_64":
+			return s.manifestPlan(wrap(real), "linux", "amd64", env)
+		case "aarch64":
+			return s.manifestPlan(wrap(real), "linux", "arm64", env)
+		default:
+			return nil
+		}
+	}
 	if id == catalog.Claude && strings.Contains(real, "/.local/share/claude/versions/") || id == catalog.Codex && strings.Contains(real, "/.codex/packages/standalone/") {
 		return &plan{via: "self", pkg: s.packages[0], args: []string{wrap(t.Binary), "update"}, env: env}
 	}

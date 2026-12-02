@@ -56,8 +56,8 @@ func (h piAgentHost) Commands(project string, load bool) ([]model.ComposerChoice
 	list, known := h.Pi.cmdCache[project]
 	return list.Choice, known
 }
-func (h piAgentHost) SetModel(v string)  { h.setPiChoice("piModel", &h.Pi.Model, v) }
-func (h piAgentHost) SetEffort(v string) { h.setPiChoice("piEffort", &h.Pi.Effort, v) }
+func (h piAgentHost) SetModel(v string)  { h.setAgentChoice("piModel", &h.Pi.Model, v) }
+func (h piAgentHost) SetEffort(v string) { h.setAgentChoice("piEffort", &h.Pi.Effort, v) }
 func (h piAgentHost) ReserveExecutionEpoch(id, epoch string) string {
 	return claudeAgentHost(h).ReserveExecutionEpoch(id, epoch)
 }
@@ -106,7 +106,7 @@ func (c *Controller) SetPiCommand(line string) {
 	prefs.Save("piCommand", c.Pi.Command)
 }
 
-func (c *Controller) setPiChoice(key string, field *string, v string) {
+func (c *Controller) setAgentChoice(key string, field *string, v string) {
 	*field = v
 	if c.Remote != nil {
 		c.forward(key, v)

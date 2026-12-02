@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
@@ -79,6 +80,16 @@ func (c *Controller) PhoneApprovalResponse(r remote.Request) error {
 			}
 			result = v
 		default:
+			// Some adapters only accept typed approval responses. Older
+			// phones still send their allow flag for this kind of request.
+			if _, legacy := c.ApprovalOwner(a).(agent.LegacyResponder); !legacy && a.Kind() == interaction.Approval {
+				action := interaction.Decline
+				if r.Allow {
+					action = interaction.Allow
+				}
+				c.Answer(a, interaction.Response{Action: action})
+				return nil
+			}
 			result = codex.ApprovalResult(a, r.Allow)
 		}
 		c.Respond(a, result)

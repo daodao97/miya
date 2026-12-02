@@ -57,8 +57,13 @@ type agentInstall struct {
 // one for it, otherwise by its executable on PATH or in the usual install
 // directories.
 func (c *Controller) AgentInstall(id string) (path, problem string) {
-	if info, ok := c.agentUpdates[id]; ok && info.Install {
-		return "", ""
+	if info, ok := c.agentUpdates[id]; ok {
+		if info.Install {
+			return "", ""
+		}
+		if info.Missing {
+			return "", tr("CLI not found")
+		}
 	}
 	return c.agentBinary(id)
 }
@@ -116,6 +121,7 @@ func (c *Controller) RecheckAgents() {
 		c.applyPiCommand(c.Pi.Command)
 		c.applyClaudeCommand(c.ClaudeCommand)
 		c.CheckAgentUpdates()
+		c.antigravityAdapter().Reconnect()
 	} else {
 		c.forward("recheckAgents", nil)
 		c.agentUpdatesAt = time.Now()
@@ -133,6 +139,9 @@ func (c *Controller) AgentEnabled(id string) bool {
 		return false
 	}
 	if d.OptIn {
+		if !d.EnableWhenInstalled {
+			return false
+		}
 		if processenv.AgentWSL() != "" && c.Remote == nil {
 			return c.agentUpdates[id].Version != "" && !c.agentUpdates[id].Install
 		}
@@ -174,6 +183,9 @@ func (c *Controller) SetAgentEnabled(id string, on bool) {
 		c.forward("agentEnabled", map[string]any{"id": id, "enabled": on})
 	} else {
 		prefs.Save(agentSwitchesKey, c.agents.String())
+		if on && c.Ctx != nil {
+			c.BackendFor(id).Discover()
+		}
 	}
 	if !on && c.Agent != nil && c.Agent() == id && c.SetAgent != nil {
 		c.SetAgent(c.EnabledAgents()[0])

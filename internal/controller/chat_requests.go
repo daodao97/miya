@@ -163,5 +163,12 @@ func (c *Controller) Answer(a interaction.Request, reply interaction.Response) {
 		c.Respond(a, codex.EncodeResponse(a, reply))
 		return
 	}
-	c.ApprovalOwner(a).Reply(a, reply)
+	backend := c.ApprovalOwner(a)
+	if c.Remote != nil {
+		if _, legacy := backend.(agent.LegacyResponder); !legacy {
+			c.forward("answer", svcproto.Answer{ID: a.ID, Response: reply})
+			return
+		}
+	}
+	backend.Reply(a, reply)
 }

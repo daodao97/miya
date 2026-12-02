@@ -34,6 +34,78 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AntigravityCLInotFound says "Antigravity CLI was not found."
+// in the language the app shows.
+func AntigravityCLInotFound() string { return In(i18n.Locale()).AntigravityCLInotFound() }
+
+// AntigravityCLInotFound says "Antigravity CLI was not found."
+// in the language of msgs.
+func (msgs Messages) AntigravityCLInotFound() string {
+	return Catalog.Format(msgs.locale, "antigravityCLInotFound", nil)
+}
+
+// AntigravityCannotLoadSession says "Antigravity cannot load this session."
+// in the language the app shows.
+func AntigravityCannotLoadSession() string { return In(i18n.Locale()).AntigravityCannotLoadSession() }
+
+// AntigravityCannotLoadSession says "Antigravity cannot load this session."
+// in the language of msgs.
+func (msgs Messages) AntigravityCannotLoadSession() string {
+	return Catalog.Format(msgs.locale, "antigravityCannotLoadSession", nil)
+}
+
+// AntigravityNoSessionID says "Antigravity did not return a session ID."
+// in the language the app shows.
+func AntigravityNoSessionID() string { return In(i18n.Locale()).AntigravityNoSessionID() }
+
+// AntigravityNoSessionID says "Antigravity did not return a session ID."
+// in the language of msgs.
+func (msgs Messages) AntigravityNoSessionID() string {
+	return Catalog.Format(msgs.locale, "antigravityNoSessionID", nil)
+}
+
+// AntigravityAdditionalDirectoriesUnavailable says "Antigravity does not support additional workspace directories."
+// in the language the app shows.
+func AntigravityAdditionalDirectoriesUnavailable() string {
+	return In(i18n.Locale()).AntigravityAdditionalDirectoriesUnavailable()
+}
+
+// AntigravityAdditionalDirectoriesUnavailable says "Antigravity does not support additional workspace directories."
+// in the language of msgs.
+func (msgs Messages) AntigravityAdditionalDirectoriesUnavailable() string {
+	return Catalog.Format(msgs.locale, "antigravityAdditionalDirectoriesUnavailable", nil)
+}
+
+// AntigravityTurnEnded says "Antigravity ended the turn"
+// in the language the app shows.
+func AntigravityTurnEnded() string { return In(i18n.Locale()).AntigravityTurnEnded() }
+
+// AntigravityTurnEnded says "Antigravity ended the turn"
+// in the language of msgs.
+func (msgs Messages) AntigravityTurnEnded() string {
+	return Catalog.Format(msgs.locale, "antigravityTurnEnded", nil)
+}
+
+// AntigravityRunning says "Antigravity is running…"
+// in the language the app shows.
+func AntigravityRunning() string { return In(i18n.Locale()).AntigravityRunning() }
+
+// AntigravityRunning says "Antigravity is running…"
+// in the language of msgs.
+func (msgs Messages) AntigravityRunning() string {
+	return Catalog.Format(msgs.locale, "antigravityRunning", nil)
+}
+
+// AntigravitySaveHistoryFailed says "Unable to save Antigravity history: "
+// in the language the app shows.
+func AntigravitySaveHistoryFailed() string { return In(i18n.Locale()).AntigravitySaveHistoryFailed() }
+
+// AntigravitySaveHistoryFailed says "Unable to save Antigravity history: "
+// in the language of msgs.
+func (msgs Messages) AntigravitySaveHistoryFailed() string {
+	return Catalog.Format(msgs.locale, "antigravitySaveHistoryFailed", nil)
+}
+
 // CancelFollowUp0c021b says "Cancel follow-up"
 // in the language the app shows.
 func CancelFollowUp0c021b() string { return In(i18n.Locale()).CancelFollowUp0c021b() }
@@ -21362,6 +21434,26 @@ func AgentNoReleaseVersion() string { return In(i18n.Locale()).AgentNoReleaseVer
 // in the language of msgs.
 func (msgs Messages) AgentNoReleaseVersion() string {
 	return Catalog.Format(msgs.locale, "agentNoReleaseVersion", nil)
+}
+
+// AgentCLINotFound says "CLI not found"
+// in the language the app shows.
+func AgentCLINotFound() string { return In(i18n.Locale()).AgentCLINotFound() }
+
+// AgentCLINotFound says "CLI not found"
+// in the language of msgs.
+func (msgs Messages) AgentCLINotFound() string {
+	return Catalog.Format(msgs.locale, "agentCLINotFound", nil)
+}
+
+// AgentReleaseManifest says "Release manifest"
+// in the language the app shows.
+func AgentReleaseManifest() string { return In(i18n.Locale()).AgentReleaseManifest() }
+
+// AgentReleaseManifest says "Release manifest"
+// in the language of msgs.
+func (msgs Messages) AgentReleaseManifest() string {
+	return Catalog.Format(msgs.locale, "agentReleaseManifest", nil)
 }
 
 // AgentNoSupportedUpdate says "No supported update is available"

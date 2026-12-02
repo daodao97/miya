@@ -2,6 +2,7 @@ package cliupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,9 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 	s, ok := specs[id]
 	if !ok {
 		return nil, fmt.Errorf("unknown agent: %s", id)
+	}
+	if len(s.packages) == 0 {
+		return nil, errors.New(tr("CLI not found"))
 	}
 	p := &plan{pkg: s.packages[0], env: env}
 	t, wsl := processenv.WSL(bin)
@@ -93,8 +97,8 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 
 func missingInfo(ctx context.Context, id, bin string, env []string) Info {
 	info := Info{Path: bin, Install: true}
-	if _, ok := specs[id]; !ok {
-		return Info{Path: bin}
+	if len(specs[id].packages) == 0 {
+		return Info{Path: bin, Missing: true}
 	}
 	p, err := installPlan(ctx, id, bin, env)
 	if err != nil {

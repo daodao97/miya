@@ -38,19 +38,19 @@ func TestViewsDoNotKnowAgents(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, native := range []string{"miya/internal/controller", "miya/internal/agent/codex", "miya/internal/agent/claude"} {
+				for _, native := range []string{"miya/internal/controller", "miya/internal/agent/codex", "miya/internal/agent/claude", "miya/internal/agent/pi", "miya/internal/agent/antigravity"} {
 					if name == native || strings.HasPrefix(name, native+"/") {
 						t.Errorf("%s: imports implementation %s", path, name)
 					}
 				}
 			}
 			ast.Inspect(file, func(node ast.Node) bool {
-				if selector, ok := node.(*ast.SelectorExpr); ok && (selector.Sel.Name == "AgentCodex" || selector.Sel.Name == "AgentClaude") {
+				if selector, ok := node.(*ast.SelectorExpr); ok && (selector.Sel.Name == "AgentCodex" || selector.Sel.Name == "AgentClaude" || selector.Sel.Name == "Antigravity" || selector.Sel.Name == "AgentAntigravity") {
 					t.Errorf("%s: selects a concrete agent", fs.Position(node.Pos()))
 				}
 				if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
 					value, _ := strconv.Unquote(literal.Value)
-					if value == "codex" || value == "claude" || value == "claude-code" || strings.HasPrefix(value, "item/") || strings.HasPrefix(value, "mcpServer/") {
+					if value == "codex" || value == "claude" || value == "claude-code" || value == "antigravity" || strings.HasPrefix(value, "item/") || strings.HasPrefix(value, "mcpServer/") {
 						t.Errorf("%s: contains native routing value %q", fs.Position(node.Pos()), value)
 					}
 				}
@@ -103,7 +103,7 @@ func TestModelBackendsMatchAgentBackends(t *testing.T) {
 }
 
 func TestAgentImplementationsDoNotImportControllerOrViews(t *testing.T) {
-	for _, dir := range []string{"internal/agent/codex", "internal/agent/claude"} {
+	for _, dir := range []string{"internal/agent/codex", "internal/agent/claude", "internal/agent/pi", "internal/agent/antigravity", "internal/agent/antigravity/native"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)

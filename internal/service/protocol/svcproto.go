@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"miya/internal/agent"
 	"miya/internal/agent/account"
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/provider"
@@ -42,8 +43,19 @@ type Envelope struct {
 	Draft    *Draft          `json:"draft,omitempty"`
 }
 
+type AgentSessionState struct {
+	Binary, Problem, Model, Effort string
+	Catalog                        map[string]agent.SessionMetadata `json:"catalog,omitempty"`
+}
+
+type Answer struct {
+	ID       json.RawMessage      `json:"id"`
+	Response interaction.Response `json:"response"`
+}
+
 // State is everything a window shows but the messages.
 type State struct {
+	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
 	// TranslationRevision counts the replies translated (translationLookup).

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"miya/internal/agent"
+	"miya/internal/agent/antigravity"
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/claude/native/transcript"
 	codex "miya/internal/agent/codex/native"
@@ -100,22 +102,23 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 }
 
 type phoneThread struct {
-	Thread model.Thread
-	Found  bool
-	cwd    string
-	client *codex.Client
+	Thread    model.Thread
+	Found     bool
+	cwd       string
+	client    *codex.Client
+	agyBinary string
 }
 
 func (c *Controller) phoneThread(id int) phoneThread {
 	for _, t := range c.Threads() {
 		if t.ID == id {
-			return phoneThread{t, true, c.Cwd, c.Client}
+			return c.phoneThreadSnapshot(t, c.Cwd)
 		}
 	}
 	for path, threads := range c.ProjectCache {
 		for _, t := range threads {
 			if t.ID == id {
-				return phoneThread{t, true, path, c.Client}
+				return c.phoneThreadSnapshot(t, path)
 			}
 		}
 	}
@@ -133,13 +136,13 @@ func (c *Controller) PhoneThreadFor(r remote.Request) phoneThread {
 	}
 	for _, t := range c.Threads() {
 		if match(t, c.Cwd) {
-			return phoneThread{t, true, c.Cwd, c.Client}
+			return c.phoneThreadSnapshot(t, c.Cwd)
 		}
 	}
 	for path, threads := range c.ProjectCache {
 		for _, t := range threads {
 			if match(t, path) {
-				return phoneThread{t, true, path, c.Client}
+				return c.phoneThreadSnapshot(t, path)
 			}
 		}
 	}
@@ -460,9 +463,16 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	}
 }
 
-// readOnlyHistory reads a conversation without resuming it: thread/read for
-// Codex, the session files for Claude Code, Miya's record for pi. Resuming would make this desktop
-// the conversation's writer, a change the phone must never cause.
+func (c *Controller) phoneThreadSnapshot(t model.Thread, cwd string) phoneThread {
+	p := phoneThread{Thread: t, Found: true, cwd: cwd, client: c.Client}
+	if model.ThreadAgent(t) == catalog.Antigravity {
+		p.agyBinary, _ = c.agentBinary(catalog.Antigravity)
+	}
+	return p
+}
+
+// readOnlyHistory reads or replays history without sending new input or
+// taking ownership of a conversation from another desktop.
 func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, string) {
 	th := t.Thread
 	var messages []model.Message
@@ -483,6 +493,10 @@ func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, strin
 				err = rerr
 			}
 		}
+	} else if th.Agent == catalog.Antigravity {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		messages, err = antigravity.History(cctx, t.agyBinary, t.cwd, th.ServerID)
 	} else if th.Agent == "pi" {
 		// Pi conversations are kept by Miya and pi; Codex never saw them.
 		if messages, err = piagent.History(th.ServerID); err == nil {

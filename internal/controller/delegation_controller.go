@@ -72,6 +72,9 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("CONTEXT_LOADING: Target history is not loaded")
 		}
 	}
+	if target.ID == 0 && !c.AgentEnabled(agent) {
+		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is disabled", model.AgentName(agent))
+	}
 	b := c.agentStatus(agent)
 	if !b.Ready {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is not connected", b.Name)
