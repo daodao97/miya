@@ -6,6 +6,26 @@ import (
 	"miya/internal/chat/model"
 )
 
+func SidebarWaitingDot(c *ui.Context, dark bool, title string) {
+	color := ui.Hex("#d97706")
+	if dark {
+		color = ui.Hex("#f5a524")
+	}
+	sidebarDot(c, color, tr("Waiting for you: ")+title)
+}
+
+func SidebarUnreadDot(c *ui.Context, dark bool, title string) {
+	color := ui.Hex("#30a46c")
+	if dark {
+		color = ui.Hex("#3dd68c")
+	}
+	sidebarDot(c, color, tr("Unread: ")+title)
+}
+
+func sidebarDot(c *ui.Context, color ui.Color, label string) {
+	ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(color).Label(label)
+}
+
 // SidebarActivity shares activity sections while each platform supplies its
 // conversation row, typography and palette.
 func SidebarActivity(c *ui.Context, waiting, running, completed []model.Thread, fontSize, headerInset float32, color ui.Color, row func(*ui.Context, model.Thread)) {

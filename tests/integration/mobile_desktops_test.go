@@ -273,6 +273,15 @@ func TestMobileDesktopManagerNavigationAndSwitch(t *testing.T) {
 		t.Fatal("desktop manager did not show saved desktops without exposing pairing secrets")
 	}
 	saveMobileNativeSnapshot(t, tt, "desktop-manager")
+	for _, name := range []string{"Mac Studio", "MacBook Pro"} {
+		if err := tt.Click("Desktop actions " + name); err != nil {
+			t.Fatal(err)
+		}
+		if !tt.HasText("Share connection link") || tt.HasText(a) || tt.HasText(b) {
+			t.Fatal("desktop actions should offer sharing without displaying the pairing links")
+		}
+		tt.Key(0, ui.KeyEscape)
+	}
 	if err := tt.Click("Add desktop"); err != nil {
 		t.Fatal(err)
 	}

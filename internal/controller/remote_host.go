@@ -52,12 +52,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	for key, version := range c.DesktopUnread {
 		s.CompletionUnread[key] = version
 	}
-	for key, what := range c.WaitingThreads() {
-		if s.Waiting == nil {
-			s.Waiting = map[string]string{}
-		}
-		s.Waiting[key] = what
-	}
+	s.Waiting, s.WaitingVersions = c.waitingSnapshot()
 	s.Collaboration = c.CollaborationCapabilities()
 	s.DesktopWindows = s.DesktopControl
 	s.AutomationRun = c.Auto != nil

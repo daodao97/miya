@@ -220,13 +220,13 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 					waiting, unread := app.projectAttention(p.Path)
 					switch {
 					case waiting:
-						app.stateDot(c.Key("waiting"), app.waitingColor(), tr("Waiting for you: ")+p.Name)
+						widgets.SidebarWaitingDot(c.Key("waiting"), app.Dark, p.Name)
 						return
 					case app.C.ProjectBusy(p.Path):
 						ui.Spinner(c).FontSize(13).Label(tr("Project activity: ") + p.Name)
 						return
 					case unread:
-						app.stateDot(c.Key("unread"), app.unreadColor(), tr("Unread: ")+p.Name)
+						widgets.SidebarUnreadDot(c.Key("unread"), app.Dark, p.Name)
 						return
 					}
 				}
@@ -267,6 +267,12 @@ func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 }
 
 func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
+	if version := app.C.WaitingVersion(t); version > 0 {
+		if m.Item(tr("Clear waiting status")).Chosen() {
+			app.C.DismissWaiting(t, version)
+		}
+		m.Separator()
+	}
 	if m.Item(tr("Archive conversation")).Chosen() {
 		app.C.ArchiveThread(t)
 	}
@@ -314,11 +320,11 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 				switch {
 				case waiting:
 					// An approval or a question outranks the work it holds up.
-					app.stateDot(c.Key("waiting"), app.waitingColor(), tr("Waiting for you: ")+t.Title)
+					widgets.SidebarWaitingDot(c.Key("waiting"), app.Dark, t.Title)
 				case running:
 					ui.Spinner(c.Key("running")).Size(16, 16).FontSize(13).Label(tr("Working…"))
 				case unread:
-					app.stateDot(c.Key("unread"), app.unreadColor(), tr("Unread: ")+t.Title)
+					widgets.SidebarUnreadDot(c.Key("unread"), app.Dark, t.Title)
 				}
 			}
 			// Keep the anchor built while the pointer moves into its menu.
@@ -349,27 +355,6 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 		unread = unread || !t.Busy && app.C.DesktopThreadUnread(t)
 	}
 	return waiting, unread
-}
-
-// stateDot is the 8-point mark at the end of a sidebar row.
-func (app *App) stateDot(c *ui.Context, color ui.Color, label string) {
-	ui.Box(c).Size(8, 8).Radius(4).Background(color).Label(label)
-}
-
-// waitingColor is the warm mark of a conversation that waits for the person.
-func (app *App) waitingColor() ui.Color {
-	if app.Dark {
-		return ui.Hex("#f5a524")
-	}
-	return ui.Hex("#d97706")
-}
-
-// unreadColor is the mark of a reply the person has not read.
-func (app *App) unreadColor() ui.Color {
-	if app.Dark {
-		return ui.Hex("#3dd68c")
-	}
-	return ui.Hex("#30a46c")
 }
 
 // header is the title bar: the sidebar toggle, the title and the project

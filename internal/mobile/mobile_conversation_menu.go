@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"miya/internal/appmodel"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 
@@ -36,6 +37,18 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 			ui.Column(c).FillWidth().Children(func() {
 				ui.Text(c, tr("Conversation actions")).FillWidth().Wrap().TextAlign(ui.Center).FontSize(m.Font(13)).TextColor(p.muted).Padding(16)
 				m.conversationActionDivider(c.Key("title-divider"))
+				thread := m.Viewer.Current()
+				version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
+				if m.Open != 0 && thread.ID == m.Open && version > 0 {
+					clear := m.conversationAction(c.Key("clear-waiting"), tr("Clear waiting status"), !m.Connected)
+					if clear.Clicked() {
+						m.ConversationMenu = false
+						request := m.ThreadRequest("dismiss-waiting", thread.ID)
+						request.WaitingVersion = version
+						m.sendPhoneAction(request)
+					}
+					m.conversationActionDivider(c.Key("clear-waiting-divider"))
+				}
 				// The composer's panel chooses the model and the permission
 				// mode in place; all of the settings are here.
 				if m.conversationAction(c.Key("settings"), tr("Conversation settings"), false).Clicked() {

@@ -78,6 +78,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"push":                 (*phoneSession).onPush,
 	"read":                 (*phoneSession).onRead,
 	"read-all":             (*phoneSession).onRead,
+	"dismiss-waiting":      (*phoneSession).onDismissWaiting,
 	"subscribe":            (*phoneSession).onSubscribe,
 	"send":                 (*phoneSession).onSend,
 	"prefetch":             (*phoneSession).onPrefetch,
@@ -399,6 +400,16 @@ func (ps *phoneSession) onRead(r remote.Request) bool {
 		return false
 	}
 	return true
+}
+
+func (ps *phoneSession) onDismissWaiting(r remote.Request) bool {
+	message, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() string {
+		if err := ps.c.dismissWaiting(r); err != nil {
+			return err.Error()
+		}
+		return ""
+	})
+	return ok && ps.send(remote.Frame{Type: "action", Thread: r.Thread, Error: message})
 }
 
 // onSubscribe answers a phone's "subscribe" request; false ends the connection.

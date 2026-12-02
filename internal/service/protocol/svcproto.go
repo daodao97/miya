@@ -105,7 +105,8 @@ type State struct {
 	// Waiting are the conversations that wait for the person, by the key of
 	// DesktopUnread, each with what it waits for (docs/personal-agent.md,
 	// P1.5).
-	Waiting map[string]string `json:"waiting,omitempty"`
+	Waiting         map[string]string `json:"waiting,omitempty"`
+	WaitingVersions map[string]int64  `json:"waitingVersions,omitempty"`
 
 	// Bots are the named assistants (docs/personal-agent.md, P4), each with
 	// its standing conversation's session.

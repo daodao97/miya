@@ -24,6 +24,7 @@ import (
 	"miya/internal/memory"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
+	"miya/internal/remote"
 	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
 	svcproto "miya/internal/service/protocol"
@@ -166,6 +167,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		c.MarkDesktopRead(read)
+	case "dismiss-waiting":
+		var r remote.Request
+		if err := arg(&r); err != nil {
+			return nil, err
+		}
+		return nil, c.dismissWaiting(r)
 	case "collaboration":
 		var r appmodel.CollaborationRequest
 		if err := arg(&r); err != nil {
@@ -485,6 +492,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 		projectThreads[path] = items
 	}
 	translation := c.Translation
+	waiting, waitingVersions := c.waitingSnapshot()
 	return svcproto.State{
 		Collaboration:       c.CollaborationCapabilities(),
 		ReferenceSource:     c.ReferenceSource,
@@ -496,7 +504,8 @@ func (c *Controller) SnapshotState() svcproto.State {
 		ProjectBusy:         busy,
 		ProjectThreads:      projectThreads,
 		DesktopUnread:       c.DesktopUnread,
-		Waiting:             c.WaitingThreads(),
+		Waiting:             waiting,
+		WaitingVersions:     waitingVersions,
 		Bots:                c.Bots(),
 		Cwd:                 c.Cwd, Projects: c.Projects(), Threads: threads, Approvals: c.Approvals(),
 		Status: c.Status(), HistoryStatus: c.HistoryStatus(), Ready: c.Ready(),

@@ -69,7 +69,8 @@ type Controller struct {
 
 	// waiting is the service's list of the conversations that wait for the
 	// person, in a window of the service. See WaitingThreads.
-	waiting map[string]string
+	waiting         map[string]string
+	waitingVersions map[string]int64
 
 	// auto is the automations, in the controller that runs them.
 	Auto *automation.Runner

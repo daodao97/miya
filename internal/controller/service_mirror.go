@@ -303,6 +303,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.ProjectCache = projects
 	c.DesktopUnread = s.DesktopUnread
 	c.waiting = s.Waiting
+	c.waitingVersions = s.WaitingVersions
 	c.bots.mirror = s.Bots
 	for key, version := range c.DesktopReadPending {
 		if s.DesktopUnread[key] != version {

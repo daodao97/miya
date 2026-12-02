@@ -7550,6 +7550,16 @@ func (msgs Messages) WaitingForYou() string {
 	return Catalog.Format(msgs.locale, "waitingForYou", nil)
 }
 
+// ClearWaitingStatus says "Clear waiting status"
+// in the language the app shows.
+func ClearWaitingStatus() string { return In(i18n.Locale()).ClearWaitingStatus() }
+
+// ClearWaitingStatus says "Clear waiting status"
+// in the language of msgs.
+func (msgs Messages) ClearWaitingStatus() string {
+	return Catalog.Format(msgs.locale, "clearWaitingStatus", nil)
+}
+
 // IncludeCrossProjectPreferencesSavedUnderUser38d599 says "Include cross-project preferences saved under User preferences, such as explanation language and personal habits, whe…"
 // in the language the app shows.
 func IncludeCrossProjectPreferencesSavedUnderUser38d599() string {
@@ -13500,6 +13510,16 @@ func (msgs Messages) ClickGenerateSettingsWhenReady() string {
 	return Catalog.Format(msgs.locale, "clickGenerateSettingsWhenReady", nil)
 }
 
+// ShareConnectionLink says "Share connection link"
+// in the language the app shows.
+func ShareConnectionLink() string { return In(i18n.Locale()).ShareConnectionLink() }
+
+// ShareConnectionLink says "Share connection link"
+// in the language of msgs.
+func (msgs Messages) ShareConnectionLink() string {
+	return Catalog.Format(msgs.locale, "shareConnectionLink", nil)
+}
+
 // SharedMemory122ae2 says "Shared memory"
 // in the language the app shows.
 func SharedMemory122ae2() string { return In(i18n.Locale()).SharedMemory122ae2() }
@@ -16446,6 +16466,16 @@ func UnableToSaveB59fd5() string { return In(i18n.Locale()).UnableToSaveB59fd5()
 // in the language of msgs.
 func (msgs Messages) UnableToSaveB59fd5() string {
 	return Catalog.Format(msgs.locale, "unableToSave_b59fd5", nil)
+}
+
+// UnableToShareConnectionLink says "Unable to share connection link"
+// in the language the app shows.
+func UnableToShareConnectionLink() string { return In(i18n.Locale()).UnableToShareConnectionLink() }
+
+// UnableToShareConnectionLink says "Unable to share connection link"
+// in the language of msgs.
+func (msgs Messages) UnableToShareConnectionLink() string {
+	return Catalog.Format(msgs.locale, "unableToShareConnectionLink", nil)
 }
 
 // UnableToSearchFilesAc38dd says "Unable to search files: "

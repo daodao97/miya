@@ -5,7 +5,9 @@ import (
 
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	"miya/internal/remote"
 	"miya/internal/statecard"
+	"miya/internal/uiruntime"
 )
 
 // StartStateCards loads the state cards this process keeps: the background
@@ -60,6 +62,18 @@ func (c *Controller) WaitingThreads() appmodel.Waiting {
 	if c.Mirror != nil {
 		return c.waiting
 	}
+	return c.waitingThreads(nil)
+}
+
+func (c *Controller) waitingSnapshot() (appmodel.Waiting, map[string]int64) {
+	if c.Mirror != nil {
+		return c.waiting, c.waitingVersions
+	}
+	versions := make(map[string]int64)
+	return c.waitingThreads(versions), versions
+}
+
+func (c *Controller) waitingThreads(versions map[string]int64) appmodel.Waiting {
 	var waiting appmodel.Waiting
 	add := func(t model.Thread, what string) {
 		if waiting == nil {
@@ -83,13 +97,17 @@ func (c *Controller) WaitingThreads() appmodel.Waiting {
 	}
 	cards := func(threads []model.Thread) {
 		for _, t := range threads {
-			// A turn that runs is listed as running, and an automation's
-			// conversation has no card.
-			if t.Busy || t.Loading || t.Automation != "" || t.ServerID == "" {
+			card, ok := c.waitingCard(t)
+			if !ok {
 				continue
 			}
-			if card, ok := c.StateCard(t); ok && card.Waiting() {
-				add(t, card.WaitingFor)
+			key := appmodel.DesktopUnreadKey(t)
+			if _, pending := waiting[key]; pending {
+				continue
+			}
+			add(t, card.WaitingFor)
+			if versions != nil {
+				versions[key] = card.WrittenAtMs
 			}
 		}
 	}
@@ -100,6 +118,50 @@ func (c *Controller) WaitingThreads() appmodel.Waiting {
 		}
 	}
 	return waiting
+}
+
+func (c *Controller) waitingCard(t model.Thread) (statecard.Card, bool) {
+	// Only settled user conversations surface a waiting card.
+	if t.Busy || t.Loading || t.Automation != "" || t.ServerID == "" {
+		return statecard.Card{}, false
+	}
+	card, ok := c.StateCard(t)
+	return card, ok && card.Waiting()
+}
+
+func (c *Controller) WaitingVersion(t model.Thread) int64 {
+	if c.Mirror != nil {
+		return c.waitingVersions[appmodel.DesktopUnreadKey(t)]
+	}
+	if card, ok := c.waitingCard(t); ok && !c.ThreadAwaitsUser(t) {
+		return card.WrittenAtMs
+	}
+	return 0
+}
+
+func (c *Controller) DismissWaiting(t model.Thread, version int64) {
+	r := remote.Request{Thread: t.ID, ServerID: t.ServerID, Agent: model.ThreadAgent(t), WaitingVersion: version}
+	if client := c.Remote; client != nil {
+		go func() {
+			if err := client.Call("dismiss-waiting", r, nil); err != nil {
+				c.Dispatch(func() { c.stateCardFailed(err) })
+			}
+		}()
+		return
+	}
+	c.stateCardFailed(c.dismissWaiting(r))
+}
+
+func (c *Controller) dismissWaiting(r remote.Request) error {
+	target := c.PhoneThreadFor(r)
+	if r.ServerID == "" || !target.Found || r.WaitingVersion <= 0 || c.WaitingVersion(target.Thread) != r.WaitingVersion {
+		return nil
+	}
+	changed, err := c.cards.DismissWaiting(stateCardKey(target.Thread), r.WaitingVersion)
+	if changed {
+		uiruntime.Invalidate()
+	}
+	return err
 }
 
 // stateCardThreadUpdated keeps a conversation's card with it: the card

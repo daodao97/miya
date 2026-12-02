@@ -15,8 +15,10 @@ import (
 	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	"miya/internal/statecard"
 )
 
 // Drive the real phone-serving loop without a relay or native sockets.
@@ -86,6 +88,79 @@ func (c *testPhoneConnection) nextThread(t *testing.T) phoneproto.ThreadDelta {
 			return phoneproto.ThreadDelta{}
 		}
 	}
+}
+
+func TestPhoneDismissesWaitingCardWithoutSending(t *testing.T) {
+	c := serverController(t.TempDir(), "")
+	dir := t.TempDir()
+	c.StartStateCards(dir)
+	thread := model.Thread{ID: 32, ServerID: "waiting-card", Title: "Waiting conversation"}
+	c.SetThreads([]model.Thread{thread})
+	card, err := c.WriteStateCard(thread, model.Message{}, statecard.Card{Purpose: "Review changes", WaitingFor: "Send feedback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := appmodel.DesktopUnreadKey(thread)
+	conn, ex := serveTestPhone(t, c)
+	next := func(kind string) remote.Frame {
+		t.Helper()
+		for {
+			select {
+			case frame := <-conn.frames:
+				if frame.Type == kind {
+					return frame
+				}
+			case <-conn.ctx.Done():
+				t.Fatalf("phone did not receive %q", kind)
+				return remote.Frame{}
+			}
+		}
+	}
+	snapshot := func() phoneproto.State {
+		t.Helper()
+		var state phoneproto.State
+		if err := json.Unmarshal(next("state").Data, &state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	dismiss := func(version int64) {
+		t.Helper()
+		conn.requests <- remote.Request{Op: "dismiss-waiting", Thread: 99, ServerID: thread.ServerID, Agent: card.Backend, WaitingVersion: version}
+		if f := next("action"); f.Error != "" {
+			t.Fatal(f.Error)
+		}
+	}
+	if state := snapshot(); state.WaitingVersions[key] != card.WrittenAtMs || state.Waiting[key] != card.WaitingFor {
+		t.Fatal("phone did not receive a dismissible waiting card")
+	}
+	dismiss(card.WrittenAtMs - 1)
+	if saved, _ := storedStateCards(t, dir).Get(card.Key()); !saved.Waiting() {
+		t.Fatal("a stale dismissal cleared the card")
+	}
+	ex.Do(func() { c.SetApprovals([]interaction.Request{{ID: json.RawMessage(`1`), ThreadID: thread.ServerID}}) })
+	if state := snapshot(); state.WaitingVersions[key] != 0 || !appmodel.Waiting(state.Waiting).Has(thread) {
+		t.Fatal("an open approval must keep the conversation waiting")
+	}
+	dismiss(card.WrittenAtMs)
+	if saved, _ := storedStateCards(t, dir).Get(card.Key()); !saved.Waiting() {
+		t.Fatal("dismissal bypassed an open approval")
+	}
+	ex.Do(func() { c.SetApprovals(nil) })
+	snapshot()
+	dismiss(card.WrittenAtMs)
+	if state := snapshot(); len(state.Waiting) != 0 || len(state.WaitingVersions) != 0 {
+		t.Fatal("dismissal did not clear the shared waiting state")
+	}
+	saved, ok := storedStateCards(t, dir).Get(card.Key())
+	if !ok || saved.Waiting() || saved.Stale || saved.Purpose != card.Purpose {
+		t.Fatalf("dismissal did not preserve the rest of the card: %+v", saved)
+	}
+	ex.Do(func() {
+		if th := c.ThreadWithID(thread.ID); th.Busy || len(th.Messages) != 0 {
+			t.Error("dismissal changed the conversation")
+		}
+	})
 }
 
 func TestPhoneSubscriptionRecoversWhenStartupListArrives(t *testing.T) {

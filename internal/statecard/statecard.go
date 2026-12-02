@@ -225,6 +225,25 @@ func (s *Store) SetStale(key string, stale bool) (bool, error) {
 	return true, nil
 }
 
+// DismissWaiting clears the question on the card the user saw.
+func (s *Store) DismissWaiting(key string, version int64) (bool, error) {
+	if s == nil || version <= 0 {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.cards[key]
+	if !c.Waiting() || c.WrittenAtMs != version {
+		return false, nil
+	}
+	c.WaitingFor = ""
+	if err := s.write(c); err != nil {
+		return false, err
+	}
+	s.cards[key] = c
+	return true, nil
+}
+
 // Move gives the card at from to the session its conversation continues in.
 func (s *Store) Move(from, backend, session string) error {
 	to := Key(backend, session)

@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"fmt"
+
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -60,7 +61,26 @@ func (m *App) StartConversation(project, agent string) {
 }
 
 func (m *App) SidebarActivityThreads() (waiting, running, completed []model.Thread) {
-	return msgfmt.SidebarActivityThreads(m.allPhoneProjects(), appmodel.Waiting(m.State.Waiting).Has, m.completionUnread)
+	return msgfmt.SidebarActivityThreads(m.allPhoneProjects(), m.waitingForReply, m.completionUnread)
+}
+
+func (m *App) waitingForReply(thread model.Thread) bool {
+	if thread.Loading {
+		return false
+	}
+	if m.State.Waiting != nil {
+		return appmodel.Waiting(m.State.Waiting).Has(thread)
+	}
+	if thread.ServerID == "" {
+		return false
+	}
+	// Older desktops send open requests without a waiting list.
+	for _, approval := range m.State.Approvals {
+		if approval.ThreadID == thread.ServerID && approval.Method != "miya/review" {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *App) completionUnread(thread model.Thread) bool {
@@ -98,15 +118,26 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 			row.Children(func() {
 				widgets.Icon(c, "folder", 18, p.muted)
 				ui.Text(c, project.Name).FontSize(m.Font(15)).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-				busy := false
-				for _, thread := range project.Threads {
-					busy = busy || thread.Busy
-				}
-				if busy && !expanded {
-					ui.Spinner(c).FontSize(m.Font(12)).Label(tr("Project activity: ") + project.Name)
-				} else {
-					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, p.muted), expanded, 90)
-				}
+				ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					var waiting, running, unread bool
+					if !expanded {
+						for _, thread := range project.Threads {
+							waiting = waiting || m.waitingForReply(thread)
+							running = running || thread.Busy && !thread.Loading
+							unread = unread || !thread.Busy && !thread.Loading && m.completionUnread(thread)
+						}
+					}
+					switch {
+					case waiting:
+						widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, project.Name)
+					case running:
+						ui.Spinner(c.Key("running")).FontSize(m.Font(12)).Label(tr("Project activity: ") + project.Name)
+					case unread:
+						widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, project.Name)
+					default:
+						widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, p.muted), expanded, 90)
+					}
+				})
 			})
 			if row.Clicked() {
 				m.ShowProject(project.Path)
@@ -177,28 +208,35 @@ func (m *App) drawerAutomationRuns(c *ui.Context, project string, runs []model.T
 
 func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 	p := m.Pal
-	title := textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation"))
+	title := msgfmt.NativeText(textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation")))
 	// A table view's row: it grows in as a conversation starts, collapses
 	// as one goes, slides as those above it change, and its fill shows the
 	// touch and the open conversation, fading as they change.
 	motion := widgets.RowMotion
 	motion.Colors = true
-	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0).Gap(10).Radius(10).Background(ui.Transparent).Label(msgfmt.NativeText(title)).Transition(motion)
+	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0).Gap(10).Radius(10).Background(ui.Transparent).Label(title).Transition(motion)
 	if thread.ID == m.Open || row.Pressed() {
 		row.Background(p.surface)
 	}
 	row.Children(func() {
 		widgets.AgentIcon(c, model.ThreadAgent(thread), 18)
+		label := ui.Text(c, title).FontSize(m.Font(16)).FontWeight(400).Grow(1).MinWidth(0).Ellipsis("…")
 		if m.textScale > 1.3 {
 			row.Padding(8, 0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, msgfmt.NativeText(title)).FontSize(m.Font(16)).FontWeight(400).MaxLines(3).Ellipsis("…")
-				m.threadStatus(c, thread)
-			})
+			label.MaxLines(3)
 		} else {
-			ui.Text(c, msgfmt.NativeText(title)).FontSize(m.Font(16)).FontWeight(400).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			m.threadStatus(c, thread)
+			label.SingleLine()
 		}
+		ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			switch {
+			case m.waitingForReply(thread):
+				widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, title)
+			case thread.Busy && !thread.Loading:
+				ui.Spinner(c.Key("running")).FontSize(m.Font(13)).Label(tr("Working…"))
+			case !thread.Busy && !thread.Loading && m.completionUnread(thread):
+				widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, title)
+			}
+		})
 	})
 	if row.Clicked() {
 		m.OpenThread(thread)

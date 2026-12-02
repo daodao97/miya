@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	phonecache "miya/internal/phone/cache"
+	"miya/internal/remote"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
@@ -105,6 +106,9 @@ func (m *App) desktopsView(c *ui.Context) {
 					}
 					more := m.homeAction(c, "more", tr("Desktop actions ")+desktop.Name, "dots")
 					more.PopoverMenuButton(func(menu *ui.Menu) {
+						if menu.Item(tr("Share connection link")).Chosen() {
+							go m.shareDesktopLink(desktop.Link)
+						}
 						if menu.Item(tr("Rename desktop")).Chosen() {
 							m.renamingDesktop, m.desktopNameDraft = desktop.ID, desktop.Name
 						}
@@ -122,6 +126,16 @@ func (m *App) desktopsView(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func (m *App) shareDesktopLink(raw string) {
+	addr, err := remote.ParseLink(raw)
+	if err == nil {
+		err = mygo.Share(mygo.ShareOptions{URL: remote.Link(addr)})
+	}
+	if err != nil {
+		mygo.Dialog.Message(mygo.MessageOptions{Parent: m.win, Title: tr("Unable to share connection link")})
+	}
 }
 
 // An empty name returns the desktop to the host name it reports.

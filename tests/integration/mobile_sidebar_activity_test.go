@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"reflect"
 	"testing"
 	"time"
@@ -174,6 +175,7 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 					done.Title = "其他项目已经完成的长标题会话，点击即可查看完整结果"
 					m.State.Projects[0].Threads = []model.Thread{first}
 					m.State.Projects[1].Threads = []model.Thread{done}
+					m.State.Waiting = map[string]string{appmodel.DesktopUnreadKey(first): ""}
 					m.State.CompletionUnread = map[string]int64{appmodel.DesktopUnreadKey(done): 100}
 					tt := ui.NewTester(m.ViewRoot, width, 852)
 					tt.SetDark(dark)
@@ -186,9 +188,64 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 							t.Fatalf("activity row is missing, too small or outside the drawer: %v", row)
 						}
 					}
+					orange, green := color.RGBA{217, 119, 6, 255}, color.RGBA{48, 164, 108, 255}
+					if dark {
+						orange, green = color.RGBA{245, 165, 36, 255}, color.RGBA{61, 214, 140, 255}
+					}
+					image := tt.Image()
+					for _, status := range []struct {
+						label string
+						title string
+						color color.RGBA
+					}{
+						{"Waiting for you: " + first.Title, first.Title, orange},
+						{"Unread: " + done.Title, done.Title, green},
+					} {
+						row, _ := tt.Find(status.title)
+						dot, ok := tt.Find(status.label)
+						if !ok || dot.W != 8 || dot.H != 8 || row.X+row.W-(dot.X+dot.W) > 5 || dot.Y < row.Y || dot.Y+dot.H > row.Y+row.H {
+							t.Fatalf("status %q must sit at the trailing edge: dot=%v row=%v", status.label, dot, row)
+						}
+						if got := image.RGBAAt(int(dot.X+4), int(dot.Y+4)); got != status.color {
+							t.Fatalf("status %q color: got %v, want %v", status.label, got, status.color)
+						}
+					}
 					saveMobileNativeSnapshot(t, tt, name)
 				})
 			}
 		}
 	}
+}
+
+func TestMobileDrawerCollapsedProjectStatus(t *testing.T) {
+	m := testMobileApp()
+	waiting, running, done := mobileActivityFixture()
+	m.State.Projects[0].Threads = nil
+	m.State.Projects[1].Threads = []model.Thread{waiting, running, done}
+	m.State.Waiting = map[string]string{appmodel.DesktopUnreadKey(waiting): ""}
+	m.State.CompletionUnread = map[string]int64{appmodel.DesktopUnreadKey(done): 100}
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	openMobileDrawer(t, tt)
+
+	const orange, spinner, green = "Waiting for you: proj-b", "Project activity: proj-b", "Unread: proj-b"
+	check := func(want string) {
+		t.Helper()
+		tt.Frame()
+		for _, label := range []string{orange, spinner, green} {
+			if _, ok := tt.Find(label); ok != (label == want) {
+				t.Fatalf("project status: want %q, unexpected visibility for %q", want, label)
+			}
+		}
+	}
+	check(orange)
+	m.State.Waiting = nil
+	check(spinner)
+	m.State.Projects[1].Threads[0].Busy = false
+	m.State.Projects[1].Threads[1].Busy = false
+	check(green)
+	if err := tt.Click("Project proj-b"); err != nil {
+		t.Fatal(err)
+	}
+	check("")
 }

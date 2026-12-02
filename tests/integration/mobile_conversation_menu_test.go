@@ -6,7 +6,32 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"miya/internal/appmodel"
 )
+
+func TestMobileConversationMenuShowsClearWaitingForCards(t *testing.T) {
+	m := testMobileApp()
+	thread := m.State.Projects[0].Threads[0]
+	m.OpenThread(thread)
+	key := appmodel.DesktopUnreadKey(thread)
+	m.State.Waiting = map[string]string{key: "Give feedback"}
+	m.State.WaitingVersions = map[string]int64{key: 123}
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Clear waiting status"); !ok {
+		t.Fatal("waiting card has no clear action")
+	}
+	m.State.WaitingVersions = nil
+	tt.Frame()
+	if _, ok := tt.Find("Clear waiting status"); ok {
+		t.Fatal("a waiting status without a dismissible card offered the action")
+	}
+}
 
 func TestMobileConversationActionsSheet(t *testing.T) {
 	for _, width := range []int{320, 390} {

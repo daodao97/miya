@@ -92,6 +92,8 @@ type Host interface {
 	DeleteThread(t model.Thread)
 	DesktopThreadUnread(t model.Thread) bool
 	WaitingThreads() appmodel.Waiting
+	WaitingVersion(t model.Thread) int64
+	DismissWaiting(t model.Thread, version int64)
 	Dispatch(f func())
 	EnsurePhoneHost()
 	Memories() *manager.Manager

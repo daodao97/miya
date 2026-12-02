@@ -1688,24 +1688,6 @@ func (m *App) ShowProject(path string) {
 	}
 }
 
-// threadStatus marks conversations waiting for approval, running, or unread.
-func (m *App) threadStatus(c *ui.Context, t model.Thread) {
-	p := m.Pal
-	switch {
-	case len(m.ApprovalsFor(t.ServerID)) > 0:
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Box(c.Key("dot")).Size(7, 7).Radius(4).Background(p.warn)
-			ui.Text(c, tr("Pending approval")).FontSize(m.Font(12)).TextColor(p.warn)
-		})
-	case t.Busy:
-		ui.Spinner(c).FontSize(m.Font(13))
-	default:
-		if m.completionUnread(t) {
-			ui.Box(c).Size(8, 8).Radius(4).Background(p.ok)
-		}
-	}
-}
-
 func (m *App) threadView(c *ui.Context) {
 	p := m.Pal
 	cur := m.Viewer.Current()

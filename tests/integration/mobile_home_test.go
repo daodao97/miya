@@ -39,13 +39,15 @@ func TestMobileDrawerGroupsConversationsByProject(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
 	openMobileDrawer(t, tt)
-	var previous float32 = -1
-	for _, label := range []string{"Project proj-a", "整理项目文档", "修复登录问题", "更新部署配置", "Project proj-b"} {
-		r, ok := tt.Find(label)
-		if !ok || r.Y <= previous {
-			t.Fatalf("conversation %q is missing or out of order: %v", label, r)
+	// Activity can show the same title before its project row.
+	labels := []string{"Project proj-a", "整理项目文档", "修复登录问题", "更新部署配置", "Project proj-b"}
+	for _, label := range tt.Texts() {
+		if len(labels) > 0 && label == labels[0] {
+			labels = labels[1:]
 		}
-		previous = r.Y
+	}
+	if len(labels) > 0 {
+		t.Fatalf("conversation %q is missing or out of order", labels[0])
 	}
 	if m.State.Projects[0].Threads[0].ServerID != "recent" {
 		t.Fatal("drawer sorting changed the desktop's thread order")

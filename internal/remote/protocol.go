@@ -94,6 +94,7 @@ type Request struct {
 	// ReadCompletedAtMs acknowledges the completed result received by the phone,
 	// independently of APNs registration and its per-device notification version.
 	ReadCompletedAtMs int64           `json:"readCompletedAtMs,omitempty"`
+	WaitingVersion    int64           `json:"waitingVersion,omitempty"`
 	Push              json.RawMessage `json:"push,omitempty"`
 	Op                string          `json:"op"`
 	Thread            int             `json:"thread"`

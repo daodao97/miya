@@ -58,12 +58,14 @@ type State struct {
 	// Waiting are the conversations that wait for the person, by the key of
 	// CompletionUnread, each with what it waits for. An older desktop sends
 	// none.
-	Waiting       map[string]string       `json:"waiting,omitempty"`
-	Status        string                  `json:"status"`
-	Approvals     []interaction.Request   `json:"approvals"`
-	Agents        []AgentOptions          `json:"agents,omitempty"`
-	Quotas        []AgentQuota            `json:"quotas,omitempty"`
-	Notifications notification.PhoneState `json:"notifications"`
+	Waiting map[string]string `json:"waiting,omitempty"`
+	// WaitingVersions identifies the state cards the user can dismiss.
+	WaitingVersions map[string]int64        `json:"waitingVersions,omitempty"`
+	Status          string                  `json:"status"`
+	Approvals       []interaction.Request   `json:"approvals"`
+	Agents          []AgentOptions          `json:"agents,omitempty"`
+	Quotas          []AgentQuota            `json:"quotas,omitempty"`
+	Notifications   notification.PhoneState `json:"notifications"`
 	// Agent, Model and Effort are the desktop's defaults for new messages.
 	Agent  string `json:"agent"`
 	Model  string `json:"model"`

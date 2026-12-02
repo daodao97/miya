@@ -184,10 +184,34 @@ func TestWaitingConversationsReachAWindowOfTheService(t *testing.T) {
 		th := window.ThreadWithID(id)
 		return th.ServerID != "" && window.WaitingThreads()[appmodel.DesktopUnreadKey(th)] == "是否今天发布"
 	})
+	f.win.Do(func() {
+		th := window.ThreadWithID(id)
+		version := window.WaitingVersion(th)
+		if version <= 0 {
+			t.Error("the window did not receive the dismissible card's version")
+		}
+		window.DismissWaiting(th, version)
+	})
+	f.waitWindow("the window receives the cleared waiting state", func() bool {
+		return len(window.WaitingThreads()) == 0 && window.WaitingVersion(window.ThreadWithID(id)) == 0
+	})
+	f.serv.Do(func() {
+		call := statusCall(appmodel.AgentCodex, r, f.C.NextID(), "item-2")
+		f.C.Update(id, func(th *model.Thread) { th.Messages = append(th.Messages, call) })
+	})
+	if err := client.Call("mcpStateCard", mcpproto.Request{Tool: r.Tool, Arguments: r.Arguments}, &saved); err != nil {
+		t.Fatal(err)
+	}
+	f.waitWindow("an updated card can wait again", func() bool {
+		return window.WaitingVersion(window.ThreadWithID(id)) > 0
+	})
 	// The person answers in the service's conversation.
 	f.serv.Do(func() {
 		answer := model.Message{ID: f.C.NextID(), Role: "user", Content: "今天发", SentAtMs: time.Now().UnixMilli() + 1000}
-		f.C.Update(id, func(th *model.Thread) { th.Messages = append(th.Messages, answer) })
+		f.C.Update(id, func(th *model.Thread) {
+			th.Messages[len(th.Messages)-1].Status = "completed"
+			th.Messages = append(th.Messages, answer)
+		})
 	})
 	f.waitWindow("the window stops listing the answered conversation", func() bool {
 		return len(window.WaitingThreads()) == 0
@@ -249,6 +273,16 @@ func TestWaitingConversationsReachThePhone(t *testing.T) {
 	phoneWaiting, _, phoneCompleted = m.SidebarActivityThreads()
 	if ids(phoneWaiting) != "[]" || ids(phoneCompleted) != "[1]" {
 		t.Fatalf("without a list: waiting %s, completed %s", ids(phoneWaiting), ids(phoneCompleted))
+	}
+	// An older desktop still sends open requests. Automation reviews do
+	// not block their conversation.
+	m.State.Approvals = []interaction.Request{
+		{ThreadID: "runs", Method: "item/tool/requestUserInput"},
+		{ThreadID: asks.ServerID, Method: "miya/review"},
+	}
+	phoneWaiting, phoneRunning, phoneCompleted = m.SidebarActivityThreads()
+	if ids(phoneWaiting) != "[2]" || ids(phoneRunning) != "[]" || ids(phoneCompleted) != "[1]" {
+		t.Fatalf("with legacy requests: waiting %s, running %s, completed %s", ids(phoneWaiting), ids(phoneRunning), ids(phoneCompleted))
 	}
 }
 
