@@ -130,10 +130,14 @@ func (app *App) openConversationSwitcher() {
 // Search only metadata, including conversations whose first send is still
 // starting and has not received a backend session ID yet.
 func (app *App) SwitcherChoices(query string) []appmodel.ThreadReference {
+	return switcherChoices(app.C.ThreadRefProjects(), query)
+}
+
+func switcherChoices(projects []model.ProjectSnapshot, query string) []appmodel.ThreadReference {
 	query = strings.ToLower(strings.TrimSpace(query))
 	var choices []appmodel.ThreadReference
 	seen := map[int]bool{}
-	for _, project := range app.C.ThreadRefProjects() {
+	for _, project := range projects {
 		name := textutil.FirstNonEmpty(project.Name, filepath.Base(project.Path))
 		for _, thread := range project.Threads {
 			if thread.ID == 0 || seen[thread.ID] {
