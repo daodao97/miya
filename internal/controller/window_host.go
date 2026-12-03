@@ -4,11 +4,29 @@ import (
 	"miya/internal/agent"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	mcpproto "miya/internal/mcp/protocol"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 )
 
-func (c *Controller) CurrentAgentControls() agent.Controls { return c.CurrentBackend() }
+func (c *Controller) CurrentAgentControls() agent.Controls {
+	b, t := c.CurrentBackend(), c.Current()
+	if !t.AgentConfig.Set {
+		return b
+	}
+	return conversationControls{Controls: b, option: c.conversationModelOptions(t, b), config: t.AgentConfig, update: func(change mcpproto.AgentConfigChange) {
+		if c.Remote != nil {
+			c.forward(conversationConfigOp, struct {
+				Thread int
+				Change mcpproto.AgentConfigChange
+			}{t.ID, change})
+			return
+		}
+		if err := c.setConversationAgentConfig(t, change); err != nil {
+			c.SetStatus(err.Error())
+		}
+	}}
+}
 
 func (c *Controller) AgentModels(id string) []agent.ModelOption {
 	return c.BackendFor(id).ModelOptions()

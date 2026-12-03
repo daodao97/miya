@@ -70,6 +70,7 @@ type PanelSurface struct {
 	Id             int
 	Kind           surfaceKind
 	closed         bool
+	suppressFocus  bool
 
 	web           *mygo.WebView
 	address       string
@@ -238,6 +239,10 @@ func closeSurfaceResources(s *PanelSurface) {
 }
 
 func (app *App) openSurface(p *panelState, k surfaceKind) {
+	app.openSurfaceWithFocus(p, k, true)
+}
+
+func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus bool) {
 	app.openPanel(p)
 	if k.single() {
 		for i, s := range p.Surfaces {
@@ -251,7 +256,7 @@ func (app *App) openSurface(p *panelState, k surfaceKind) {
 		}
 	}
 	app.nextSurface++
-	s := &PanelSurface{Id: app.nextSurface, Kind: k}
+	s := &PanelSurface{Id: app.nextSurface, Kind: k, suppressFocus: !autoFocus}
 	p.Surfaces = append(p.Surfaces, s)
 	p.Active = len(p.Surfaces) - 1
 	switch k {
@@ -514,6 +519,7 @@ func (app *App) navigate(s *PanelSurface) {
 		app.navigateRemoteBrowser(s, target, webservice.Service{})
 		return
 	}
+	s.webErr = ""
 	if err := s.web.Page().LoadURL(target); err != nil {
 		s.webErr = err.Error()
 	}
@@ -534,7 +540,7 @@ func (app *App) browserView(c *ui.Context, s *PanelSurface) {
 				}
 			}
 			in := ui.TextInput(c.Key("address"), &s.address).Placeholder(tr("Enter a URL or localhost port")).Label(tr("Address")).Grow(1).FontSize(12)
-			if s.loaded == "" {
+			if !s.suppressFocus && s.loaded == "" {
 				in.AutoFocus()
 			}
 			if in.Submitted() {
@@ -582,7 +588,7 @@ func (app *App) terminalView(c *ui.Context, p *panelState, s *PanelSurface) {
 		ui.Box(c).Grow(1).MinHeight(0).Background(widgets.Canvas).Padding(6, 4, 4, 8).Children(func() {
 			// Keep the terminal distinct from the loading state's children so
 			// AutoFocus runs when the asynchronously created terminal appears.
-			panelTerminalView(c.Key("terminal"), s.Term)
+			panelTerminalView(c.Key("terminal"), s.Term, !s.suppressFocus)
 		})
 	}
 }

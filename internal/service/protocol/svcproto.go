@@ -34,13 +34,14 @@ type Request struct {
 }
 
 type Envelope struct {
-	ID       int64           `json:"id,omitempty"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	Event    string          `json:"event,omitempty"`
-	State    *State          `json:"state,omitempty"`
-	Messages *ThreadMessages `json:"messages,omitempty"`
-	Draft    *Draft          `json:"draft,omitempty"`
+	ID           int64           `json:"id,omitempty"`
+	Result       json.RawMessage `json:"result,omitempty"`
+	Error        string          `json:"error,omitempty"`
+	Event        string          `json:"event,omitempty"`
+	State        *State          `json:"state,omitempty"`
+	Messages     *ThreadMessages `json:"messages,omitempty"`
+	Draft        *Draft          `json:"draft,omitempty"`
+	PanelRequest *PanelRequest   `json:"panelRequest,omitempty"`
 }
 
 type AgentSessionState struct {

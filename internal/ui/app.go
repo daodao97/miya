@@ -101,6 +101,9 @@ type App struct {
 	PanelVisible bool
 	panelWidth   float32
 	nextSurface  int
+
+	chromeCookieSyncNote string
+	panelNamespace       string
 }
 
 func newChatApp() *App {
@@ -127,6 +130,7 @@ func NewChatAppWithController(c Host) *App {
 		settingDrafts:       map[string]string{},
 		Appearance:          prefs.NormalizeAppearance(prefs.Load("appearance")),
 	}
+	c.SetPanelHandler(app.handlePanelRequest)
 	app.ResolveTitle = app.desktopReferenceTitle
 	app.OnRetry = func(req appmodel.RetryRequest) {
 		if err := c.RetryResponse(req); err != nil {
@@ -246,6 +250,7 @@ func DesktopMain() {
 	mygo.App.WhenReady(func() {
 		widgets.WatchSystemAppearance()
 		if runtime.GOOS == "darwin" {
+			app.restoreChromeCookieSync()
 			items := mygo.App.Menu().Items()
 			for _, item := range items {
 				if item.Role == mygo.RoleAppMenu {

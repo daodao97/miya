@@ -359,6 +359,10 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	if req.Policy == "" {
 		req.Policy = c.permissionForThread(t)
 	}
+	if t.AgentConfig.Set && !req.ExplicitSettings && !req.KeepSessionSettings {
+		req.Model, req.Effort = t.AgentConfig.Model, t.AgentConfig.Effort
+		req.ExplicitSettings = true
+	}
 	if req.Model == "" && !req.ExplicitSettings {
 		req.Model = b.Model()
 	}

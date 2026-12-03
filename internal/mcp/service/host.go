@@ -12,6 +12,7 @@ import (
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/interaction"
+	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/memory/manager"
 	"miya/internal/statecard"
 )
@@ -45,6 +46,8 @@ type Host interface {
 	Collaboration() *coordinator.Coordinator
 	StartCollaboration(model.Thread, string, coordinator.Args) (any, error)
 	PrepareDelegation(model.Thread, coordinator.Args) (dg.StartInput, error)
+	ApplicationConfig() any
+	AgentConfig(model.Thread, *mcpproto.AgentConfigChange) (any, error)
 	AgentList(model.Thread) map[string]any
 	Automations() *automation.Runner
 	AutomationOp(string, automation.Request) (any, error)

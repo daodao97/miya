@@ -56,10 +56,13 @@ type Peer struct {
 
 	// Owned by the executor: the subscribed conversation and what the
 	// window has of it.
-	Sub       int
-	sent      map[int]uint64
-	order     []int
-	lastState []byte
+	Sub         int
+	sent        map[int]uint64
+	order       []int
+	lastState   []byte
+	panelWindow bool
+
+	panelReplies sync.Map // delivery ID to chan svcproto.PanelResult
 }
 
 func (p *Peer) Write(data []byte) error {
@@ -376,6 +379,25 @@ func (s *Service) Busy() bool {
 }
 func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 	switch req.Op {
+	case svcproto.PanelRegisterOp:
+		p.panelWindow = true
+		return nil, nil
+	case svcproto.PanelResultOp:
+		return nil, p.acceptPanelResult(req.Args)
+	case mcpproto.PanelOp, mcpproto.PanelControlOp:
+		if p == nil || p.ctx == nil || req.ID == 0 {
+			return nil, fmt.Errorf("Invalid panel tool transport")
+		}
+		req.Context = p.ctx
+		action, err := s.host.ServiceRequest(req)
+		if err != nil {
+			return nil, err
+		}
+		panel, ok := action.(svcproto.PanelDispatch)
+		if !ok {
+			return nil, fmt.Errorf("Invalid panel tool action")
+		}
+		return s.preparePanel(p, panel)
 	case mcpproto.RemoteWorkOp, svcproto.RemoteWorkRunOp:
 		if p == nil || p.ctx == nil || req.ID == 0 || (req.Op == mcpproto.RemoteWorkOp) != (p.Wire == nil) {
 			return nil, fmt.Errorf("Invalid transport for remote work")

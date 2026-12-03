@@ -1,9 +1,11 @@
 package main
 
 import (
+	"os"
 	"runtime"
 
 	"miya/internal/agent/integrations"
+	"miya/internal/chromecookiesync"
 	"miya/internal/controller"
 	"miya/internal/mobile"
 	desktopui "miya/internal/ui"
@@ -12,6 +14,12 @@ import (
 func main() {
 	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
 		mobile.MobileEntry()
+		return
+	}
+	if runtime.GOOS == "darwin" && len(os.Args) > 1 && os.Args[1] == "-chrome-cookie-native" {
+		if len(os.Args) > 2 {
+			chromecookiesync.RunNativeHost(os.Args[2], os.Stdin, os.Stdout)
+		}
 		return
 	}
 	if controller.RunCommands() {

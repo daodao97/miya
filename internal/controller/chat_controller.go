@@ -46,6 +46,7 @@ import (
 )
 
 type Controller struct {
+	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
 	appmodel.WindowState
 	// CheckAgentCLI and UpgradeAgentCLI read and update an agent CLI's
 	// version, off the main thread: cliupdate.Check and cliupdate.Upgrade

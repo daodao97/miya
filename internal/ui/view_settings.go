@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"miya/internal/prefs"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -31,10 +32,11 @@ const (
 	PhoneSettingsTab
 	MemorySettingsTab
 	AdvancedSettingsTab
+	BrowserSettingsTab
 )
 
 func settingsPanes() []settingsPane {
-	return []settingsPane{
+	panes := []settingsPane{
 		GeneralSettingsTab:  {tr("General"), "settings"},
 		AgentsSettingsTab:   {tr("Agents"), "terminal-2"},
 		AccountSettingsTab:  {tr("Account"), "user-circle"},
@@ -42,6 +44,10 @@ func settingsPanes() []settingsPane {
 		MemorySettingsTab:   {tr("Memory"), "bulb"},
 		AdvancedSettingsTab: {tr("Advanced"), "server"},
 	}
+	if runtime.GOOS == "darwin" {
+		panes = append(panes, settingsPane{tr("Browser"), "globe"})
+	}
+	return panes
 }
 
 // Remote control lets the phone drive this Mac, so it sits with Phone;
@@ -68,6 +74,8 @@ func (app *App) settingsView(c *ui.Context) {
 				app.remoteControlSettings(c.Key("remote-control"))
 			case MemorySettingsTab:
 				app.memoryView(c)
+			case BrowserSettingsTab:
+				app.browserSettings(c)
 			case AdvancedSettingsTab:
 				app.ServiceSettings(c)
 				app.webhookSettings(c)

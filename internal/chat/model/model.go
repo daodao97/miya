@@ -46,14 +46,22 @@ const StatusStopped = "Stopped"
 // stopped it.
 func (t Thread) StoppedByUser() bool { return t.Status == StatusStopped }
 
+// AgentConfig overrides model choices for ordinary turns of one conversation.
+type AgentConfig struct {
+	Set    bool   `json:"set"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
 type Thread struct {
-	ExecutionID          string `json:"executionId,omitempty"`
-	LaunchModel          string `json:"launchModel,omitempty"`
-	LaunchEffort         string `json:"launchEffort,omitempty"`
-	ClaudeGeneration     uint64 `json:"-"`
-	MemoryDisabled       bool   `json:"memoryDisabled,omitempty"`
-	MemoryEpoch          uint64 `json:"memoryEpoch,omitempty"`
-	CompletionNoticeBody string `json:"completionNoticeBody,omitempty"`
+	AgentConfig          AgentConfig `json:"agentConfig,omitzero"`
+	ExecutionID          string      `json:"executionId,omitempty"`
+	LaunchModel          string      `json:"launchModel,omitempty"`
+	LaunchEffort         string      `json:"launchEffort,omitempty"`
+	ClaudeGeneration     uint64      `json:"-"`
+	MemoryDisabled       bool        `json:"memoryDisabled,omitempty"`
+	MemoryEpoch          uint64      `json:"memoryEpoch,omitempty"`
+	CompletionNoticeBody string      `json:"completionNoticeBody,omitempty"`
 	Agent                string
 	Tasks                []ThreadTask `json:",omitempty"`
 	TaskPending          bool         `json:",omitempty"`

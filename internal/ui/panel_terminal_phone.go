@@ -18,4 +18,6 @@ func (app *App) startTerminal(s *PanelSurface, dir string) {
 
 func terminalExited(*panelTerminal) bool { return true }
 
-func panelTerminalView(*ui.Context, *panelTerminal) {}
+func panelTerminalView(*ui.Context, *panelTerminal, bool) {}
+func agentTerminalSend(*panelTerminal, string)            {}
+func agentTerminalText(*panelTerminal) string             { return "" }

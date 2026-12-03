@@ -2194,5 +2194,21 @@
   "advanced_4d0647": "Advanced",
   "openWorkspacesIn_f603f4": "Open workspaces in",
   "currentWindow_eaa1ee": "Current window",
-  "newWindow_a38881": "New window"
+  "newWindow_a38881": "New window",
+  "chromeCookiesSettings": "Chrome cookies",
+  "chromeCookiesSwitch": "Enable Chrome cookie sync",
+  "chromeCookiesScheduled": "Scheduled sync",
+  "chromeCookiesInterval": "Every %d minutes",
+  "chromeCookiesProfile": "Chrome profile",
+  "chromeCookiesProfileHelp": "To use a different profile, disconnect this one and authorize the extension in the other profile.",
+  "chromeCookiesDisconnect": "Disconnect",
+  "chromeCookiesStartHelp": "Sync cookies from Chrome while Chrome and Miya are open.",
+  "chromeCookiesAuthHelp": "Open the Miya Cookie Sync extension in Chrome and authorize scheduled sync.",
+  "chromeCookiesSyncing": "Syncing Chrome cookies…",
+  "chromeCookiesWaiting": "Waiting for Chrome to sync.",
+  "chromeCookiesProblem": "The last Chrome cookie sync did not finish. Miya will retry.",
+  "chromeCookiesLastSync": "Last sync at %s. %d cookies matched, %d skipped.",
+  "chromeCookiesRegistrationProblem": "Could not register Miya with Chrome. Open the installed Mac app and try again.",
+  "chromeCookiesConnectionProblem": "Could not start the local Chrome sync connection.",
+  "chromeCookiesSaveProblem": "Could not save Chrome cookie settings."
 }

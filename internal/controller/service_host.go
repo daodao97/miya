@@ -75,11 +75,23 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if req.Op == mcpproto.RemoteWorkOp {
 			return c.MCP().RemoteWork(req.Context, request)
 		}
+		if req.Op == mcpproto.PanelOp || req.Op == mcpproto.PanelControlOp {
+			return c.MCP().Panel(req.Context, req.Op, request)
+		}
 		return c.MCP().Handle(req.Op, request)
 	}
 	var id int
 	var value string
 	switch req.Op {
+	case conversationConfigOp:
+		var input struct {
+			Thread int
+			Change mcpproto.AgentConfigChange
+		}
+		if err := arg(&input); err != nil {
+			return nil, err
+		}
+		return nil, c.setConversationAgentConfig(c.ThreadWithID(input.Thread), input.Change)
 	case svcproto.RemoteWorkRunOp:
 		var r svcproto.RemoteWorkRun
 		if err := arg(&r); err != nil {

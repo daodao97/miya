@@ -95,6 +95,7 @@ type Host interface {
 	WaitingVersion(t model.Thread) int64
 	DismissWaiting(t model.Thread, version int64)
 	Dispatch(f func())
+	SetPanelHandler(func(svcproto.PanelRequest) svcproto.PanelResult)
 	EnsurePhoneHost()
 	Memories() *manager.Manager
 	MirroredHistory(id int) bool

@@ -31,6 +31,9 @@ func (api *Service) Handle(op string, r mcpproto.Request) (any, error) {
 			return api.LegacyTaskRead(r, caller)
 		}
 	}
+	if op == mcpproto.AgentConfigOp {
+		return api.agentConfig(r)
+	}
 	if op == "mcpRuntime" {
 		return api.Runtime(r)
 	}

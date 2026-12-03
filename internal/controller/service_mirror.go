@@ -199,6 +199,9 @@ func (c *Controller) AttachService(cl *svcclient.Client, st svcproto.State) {
 		}
 	})
 	c.forward("subscribe", c.Active())
+	if c.panelHandler != nil {
+		c.forward(svcproto.PanelRegisterOp, nil)
+	}
 	c.watchService(cl)
 	c.StartNotificationPresence(cl)
 }
@@ -214,6 +217,10 @@ func (c *Controller) serviceEvent(cl *svcclient.Client, m svcproto.Envelope) {
 		c.applyMessages(*m.Messages)
 	case m.Draft != nil:
 		c.RestoreDraft(m.Draft.Thread, m.Draft.Text, m.Draft.Attachments)
+	case m.PanelRequest != nil && c.panelHandler != nil:
+		result := c.panelHandler(*m.PanelRequest)
+		result.ID = m.PanelRequest.ID
+		go cl.Notify(svcproto.PanelResultOp, result)
 	}
 }
 
@@ -454,4 +461,11 @@ func (c *Controller) PhoneControls() (st svcproto.PhoneStatus, act func(string),
 		return c.Mirror.Phone, func(a string) { c.forward("phone", a) }, true
 	}
 	return svcproto.PhoneStatus{}, nil, false
+}
+
+func (c *Controller) SetPanelHandler(handler func(svcproto.PanelRequest) svcproto.PanelResult) {
+	c.panelHandler = handler
+	if c.Remote != nil && handler != nil {
+		c.forward(svcproto.PanelRegisterOp, nil)
+	}
 }

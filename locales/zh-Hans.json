@@ -2194,5 +2194,21 @@
   "advanced_4d0647": "高级",
   "openWorkspacesIn_f603f4": "打开工作空间",
   "currentWindow_eaa1ee": "当前窗口",
-  "newWindow_a38881": "新窗口"
+  "newWindow_a38881": "新窗口",
+  "chromeCookiesSettings": "Chrome Cookie",
+  "chromeCookiesSwitch": "启用 Chrome Cookie 同步",
+  "chromeCookiesScheduled": "定时同步",
+  "chromeCookiesInterval": "每 %d 分钟",
+  "chromeCookiesProfile": "Chrome 用户配置",
+  "chromeCookiesProfileHelp": "切换用户配置时，先断开当前连接，再在另一个用户配置中授权扩展。",
+  "chromeCookiesDisconnect": "断开连接",
+  "chromeCookiesStartHelp": "Chrome 和 Miya 同时打开时定时同步。",
+  "chromeCookiesAuthHelp": "打开 Chrome 的 Miya Cookie Sync 扩展，授权定时同步。",
+  "chromeCookiesSyncing": "正在同步 Chrome Cookie…",
+  "chromeCookiesWaiting": "等待 Chrome 同步。",
+  "chromeCookiesProblem": "上次 Chrome Cookie 同步未完成，即将重试。",
+  "chromeCookiesLastSync": "上次同步 %s，对齐 %d 个 Cookie，跳过 %d 个。",
+  "chromeCookiesRegistrationProblem": "无法向 Chrome 注册 Miya。请打开已安装的 Mac 应用后重试。",
+  "chromeCookiesConnectionProblem": "无法启动本机 Chrome 同步连接。",
+  "chromeCookiesSaveProblem": "无法保存 Chrome Cookie 设置。"
 }
