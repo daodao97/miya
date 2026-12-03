@@ -2,6 +2,7 @@ package agent
 
 import (
 	"strings"
+	"time"
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/chat/composer"
@@ -76,7 +77,8 @@ func IsHostCommand(name string) bool { return hostCommands[name] }
 
 // SessionMetadata is the model and command catalog reported by an agent session.
 type SessionMetadata struct {
-	Models   []ModelOption          `json:"models,omitempty"`
-	Commands []model.ComposerChoice `json:"commands,omitempty"`
-	Known    bool                   `json:"known,omitempty"`
+	Models          []ModelOption          `json:"models,omitempty"`
+	ModelsUpdatedAt time.Time              `json:"modelsUpdatedAt,omitzero"`
+	Commands        []model.ComposerChoice `json:"commands,omitempty"`
+	Known           bool                   `json:"known,omitempty"`
 }

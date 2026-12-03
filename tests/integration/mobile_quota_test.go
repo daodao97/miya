@@ -72,16 +72,25 @@ func TestMobileDrawerDisplaysMultipleAgentQuotas(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	openMobileDrawer(t, tt)
-	for _, label := range []string{"Codex quota", "Claude Code quota", "Antigravity quota"} {
+	var rowY float32
+	for i, label := range []string{"Codex quota", "Claude Code quota", "Antigravity quota"} {
 		r, ok := tt.Find(label)
-		if !ok || r.X < 0 || r.X+r.W > m.DrawerW || r.H < 44 {
-			t.Fatalf("%q is outside the drawer: %v", label, r)
+		if !ok || r.X < 0 || r.X+r.W > m.DrawerW || r.W < 44 || r.W > 48 || r.H < 44 {
+			t.Fatalf("%q is outside the drawer or not a compact icon ring: %v", label, r)
+		}
+		if i == 0 {
+			rowY = r.Y
+		} else if math.Abs(float64(r.Y-rowY)) > 1 {
+			t.Fatalf("%q wrapped onto another row: y=%.1f, first=%.1f", label, r.Y, rowY)
 		}
 	}
 	if err := tt.Click("Antigravity quota"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !tt.HasText("Antigravity") {
+		t.Fatalf("Antigravity popover is missing agent title: %v", tt.Texts())
+	}
 	tt.SetLocale("zh-Hans")
 	for _, label := range []string{"Gemini · 5 小时", "Gemini · 7 天"} {
 		if !tt.HasText(label) {
@@ -105,8 +114,12 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
 	openMobileDrawer(t, tt)
-	if !tt.HasText("19") {
-		t.Fatal("quota ring should show the remaining percentage")
+	r, ok := tt.Find("Codex quota")
+	if !ok || r.W < 44 || r.W > 48 || r.H < 44 {
+		t.Fatalf("quota ring button should be a compact 44x44 icon ring: ok=%v, rect=%v", ok, r)
+	}
+	if tt.HasText("19") {
+		t.Fatalf("collapsed quota ring should show the agent icon instead of percentage text: %v", tt.Texts())
 	}
 	saveMobileNativeSnapshot(t, tt, "drawer-quota-remaining")
 	if _, ok := tt.Find("Claude quota"); ok {
@@ -116,8 +129,8 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Weekly: ") || !tt.HasText("81% used") {
-		t.Fatal("tap should show quota details")
+	if !tt.HasText("Codex") || !tt.HasText("Weekly: ") || !tt.HasText("81% used") {
+		t.Fatalf("tap should show agent name and quota details: %v", tt.Texts())
 	}
 	if m.State.Agent != appmodel.AgentClaude || !m.Menu {
 		t.Fatal("inspecting quota changed agent or navigation")

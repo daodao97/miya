@@ -7,18 +7,22 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"miya/internal/agent"
 	"miya/internal/agent/catalog"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
+	serviceserver "miya/internal/service/server"
 )
 
 func TestAntigravityACPThroughController(t *testing.T) {
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Setenv("MIYA_TEST_AGY_NEON", "0")
 	mcpEnabled := mcpconfig.Enabled
 	mcpconfig.Enabled = true
 	t.Cleanup(func() { mcpconfig.Enabled = mcpEnabled })
@@ -41,10 +45,18 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	if got := backend.Commands(c.Cwd, false); len(got.PhoneChoices) != 1 || got.PhoneChoices[0].Name != "inspect" {
 		t.Fatalf("command catalog = %+v", got)
 	}
+	t.Setenv("MIYA_TEST_AGY_NEON", "1")
 	id := c.Submit(model.SendRequest{Agent: backend.ID(), Text: "hello", Model: "fixture-model", Effort: "low"})
 	if id == 0 {
 		t.Fatalf("submit failed: %s", c.LastSubmitError)
 	}
+	// The controller has not processed any ACP startup callbacks yet.
+	peer := &serviceserver.Peer{}
+	update, _ := peer.Diff(c.ConversationThread(id))
+	if len(update.Changed) != 1 || update.Changed[0].Role != "user" || update.Changed[0].Content != "hello" {
+		t.Fatalf("message stream before ACP startup = %+v", update)
+	}
+	first := update.Changed[0]
 	waitForAnswer := func(legacyPhone bool) {
 		t.Helper()
 		waitCodexResume(t, c, d, func() bool { return len(c.Approvals()) > 0 })
@@ -73,15 +85,38 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	waitForAnswer(false)
 	thread := c.ThreadWithID(id)
 	if thread.Agent != backend.ID() || thread.ServerID != "fixture-chat" || thread.LaunchEffort != "low" ||
-		len(thread.Messages) != 2 || thread.Messages[1].Content != "ACP OK" || thread.Messages[1].Status != "completed" {
+		len(thread.Messages) != 2 || thread.Messages[0].ID != first.ID || thread.Messages[0].SentAtMs != first.SentAtMs ||
+		thread.Messages[1].Content != "ACP OK" || thread.Messages[1].Status != "completed" {
 		t.Fatalf("turn projection = %+v", thread)
 	}
-	if got := c.Submit(model.SendRequest{ThreadID: id, Text: "again"}); got != id {
+	if got := backend.ModelChoices(); !slices.Contains(got, "gemini-4-neon") {
+		t.Fatalf("model catalog after opening a new ACP session = %v", got)
+	}
+	const orchestrator = "gemini-pro-orchestrator-neon"
+	models := backend.ModelOptions()
+	for kind, want := range map[string][]string{"gemini-4-neon": {"", "low", "xhigh"}, orchestrator: {""}} {
+		i := slices.IndexFunc(models, func(o agent.ModelOption) bool { return o.Value == kind })
+		if i < 0 || !slices.Equal(models[i].Efforts, want) || models[i].DefaultEffort != "" {
+			t.Fatalf("efforts for %q = %+v", kind, models)
+		}
+	}
+	backend.SetModel(orchestrator)
+	backend.SetEffort("high")
+	if backend.Caps().Effort || backend.Effort() != "" {
+		t.Fatal("desktop offers an effort for Orchestrator")
+	}
+	phone := remote.Request{Options: &remote.SendOptions{Model: orchestrator, Effort: "medium", Policy: "on-request"}}
+	if req, err := c.PhoneSendRequest(phone, nil, backend.ID()); err != nil || req.Model != orchestrator || req.Effort != "" || !req.ExplicitSettings {
+		t.Fatalf("saved phone effort: request=%+v, err=%v", req, err)
+	}
+	backend.SetModel("")
+	backend.SetEffort("")
+	if got := c.Submit(model.SendRequest{ThreadID: id, Text: "again", Model: orchestrator, Effort: "high"}); got != id {
 		t.Fatalf("resume submit: got thread %d, want %d", got, id)
 	}
 	waitForAnswer(true)
 	thread = c.ThreadWithID(id)
-	if len(thread.Messages) != 4 || thread.Messages[3].Content != "ACP OK" {
+	if thread.LaunchModel != orchestrator || thread.LaunchEffort != "" || len(thread.Messages) != 4 || thread.Messages[3].Content != "ACP OK" {
 		t.Fatalf("resumed history = %+v", thread.Messages)
 	}
 
@@ -93,13 +128,46 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	if len(c.Approvals()) != 0 || !thread.StoppedByUser() || len(thread.Messages) != 5 {
 		t.Fatalf("cancelled turn = %+v, approvals = %+v", thread, c.Approvals())
 	}
+
+	for _, stop := range []bool{true, false} {
+		var draft string
+		var attachments []string
+		c.OnDraftReturned = func(threadID int, text string, paths []string) {
+			if threadID == id {
+				draft, attachments = text, paths
+			}
+		}
+		const text = "return this draft"
+		files := []string{filepath.Join(c.Cwd, "fixture.txt")}
+		c.Submit(model.SendRequest{ThreadID: id, Text: text, Model: "unavailable-model", Attachments: files})
+		if got := c.ThreadWithID(id).Messages; len(got) != 6 || !slices.Equal(got[5].Attachments, files) {
+			t.Fatalf("message before submission = %+v", got)
+		}
+		if stop {
+			c.StopThread(id)
+		}
+		waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
+		if draft != text || !slices.Equal(attachments, files) {
+			t.Fatalf("returned draft after pre-submission stop=%v: %q, %v", stop, draft, attachments)
+		}
+		got := c.ThreadWithID(id).Messages
+		if stop && len(got) != 5 || !stop && (len(got) != 6 || got[5].Role != "error") {
+			t.Fatalf("transcript after pre-submission stop=%v: %+v", stop, got)
+		}
+	}
 }
 
 // This peer uses stdio only and exercises both initial session establishment and
 // a new ACP process resuming the same native conversation.
 const fakeACP = `#!/bin/sh
 [ "$1" = acp ] || exit 1
-configs='[{"id":"mode","currentValue":"default"},{"id":"model","currentValue":"fixture-model","options":[{"value":"fixture-model","name":"Fixture"}]},{"id":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]'
+models='{"value":"fixture-model","name":"Fixture"}'
+legacy='[]'
+if [ "$MIYA_TEST_AGY_NEON" = 1 ]; then
+    models="$models"',{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"}'
+    legacy='[{"modelId":"gemini-4-neon-low"},{"modelId":"gemini-4-neon-xhigh"},{"modelId":"gemini-pro-orchestrator-neon"}]'
+fi
+configs='[{"id":"mode","currentValue":"default"},{"id":"model","currentValue":"fixture-model","options":['"$models"']},{"id":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]'
 reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
 while IFS= read -r line; do
     id=${line#*'"id":'}
@@ -119,18 +187,29 @@ while IFS= read -r line; do
             case "$line" in *'"mcpServers":[{'*'"name":"miya"'*'"-mcp"'*) ;; *) exit 6 ;; esac
             ;;
         esac
-        reply '{"sessionId":"'"$session"'","configOptions":'"$configs"'}'
+        reply '{"sessionId":"'"$session"'","configOptions":'"$configs"',"models":{"availableModels":'"$legacy"'}}'
         printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"inspect","description":"Inspect"}]}}}\n' "$session"
         ;;
       *'"method":"session/resume"'*)
         case "$line" in *'"sessionId":"fixture-chat"'*'"mcpServers":[{'*'"name":"miya"'*) ;; *) exit 2 ;; esac
-        reply '{"configOptions":'"$configs"'}'
+        reply '{"configOptions":'"$configs"',"models":{"availableModels":'"$legacy"'}}'
         ;;
       *'"method":"session/set_config_option"'*)
-        case "$line" in *'"configId":"thought_level"'*'"value":"low"'*) ;; *) exit 3 ;; esac
-        reply '{"configOptions":[{"id":"thought_level","currentValue":"low"}]}'
+        case "$line" in
+          *'"configId":"thought_level"'*'"value":"low"'*)
+            reply '{"configOptions":[{"id":"thought_level","currentValue":"low"}]}'
+            ;;
+          *'"configId":"model"'*'"value":"unavailable-model"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"model unavailable"}}\n' "$id"
+            ;;
+          *'"configId":"model"'*'"value":"gemini-pro-orchestrator-neon"'*)
+            reply '{"configOptions":[{"id":"model","currentValue":"gemini-pro-orchestrator-neon","options":['"$models"']}]}'
+            ;;
+          *) exit 3 ;;
+        esac
         ;;
       *'"method":"session/prompt"'*)
+        printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"echo"}}}}'
         printf '%s\n' '{"jsonrpc":"2.0","id":"approve","method":"session/request_permission","params":{"sessionId":"fixture-chat","toolCall":{"toolCallId":"tool-1","title":"Read workspace file","kind":"read"},"options":[{"optionId":"once","kind":"allow_once"}]}}'
         IFS= read -r answer
         case "$answer" in

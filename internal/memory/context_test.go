@@ -51,6 +51,7 @@ func TestAutomaticRecallDeltaCorrectionForgetAndRestart(t *testing.T) {
 		t.Fatal("forget invalidation missing or retained body")
 	}
 	restarted := New(s.root)
+	restarted.now = s.now
 	next, _ := restarted.Prepare(scope, "codex-session", "1", "手机协议", "")
 	if next.Block != "" {
 		t.Fatal("restart repeated forgotten memory")

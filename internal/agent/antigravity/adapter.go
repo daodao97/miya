@@ -48,18 +48,16 @@ func New(host Host) *Adapter { return &Adapter{host: host} }
 
 var _ agent.Adapter = (*Adapter)(nil)
 
-func (b *Adapter) ID() string                 { return catalog.Antigravity }
-func (b *Adapter) Name() string               { return catalog.For(b.ID()).Name }
-func (b *Adapter) Icon() catalog.Icon         { return catalog.For(b.ID()).Icon }
-func (b *Adapter) Caps() catalog.Capabilities { return catalog.For(b.ID()).Capabilities }
-func (b *Adapter) Ready() bool                { return b.host.State().Binary != "" }
-func (b *Adapter) Problem() (string, bool)    { return b.host.State().Problem, true }
-func (b *Adapter) Reconnect()                 { b.Discover() }
-func (b *Adapter) Settings() []agent.Setting  { return nil }
-func (b *Adapter) Model() string              { return b.host.State().Model }
-func (b *Adapter) Effort() string             { return b.host.State().Effort }
-func (b *Adapter) SetModel(v string)          { b.host.SetModel(v) }
-func (b *Adapter) SetEffort(v string)         { b.host.SetEffort(v) }
+func (b *Adapter) ID() string                { return catalog.Antigravity }
+func (b *Adapter) Name() string              { return catalog.For(b.ID()).Name }
+func (b *Adapter) Icon() catalog.Icon        { return catalog.For(b.ID()).Icon }
+func (b *Adapter) Ready() bool               { return b.host.State().Binary != "" }
+func (b *Adapter) Problem() (string, bool)   { return b.host.State().Problem, true }
+func (b *Adapter) Reconnect()                { b.Discover() }
+func (b *Adapter) Settings() []agent.Setting { return nil }
+func (b *Adapter) Model() string             { return b.host.State().Model }
+func (b *Adapter) SetModel(v string)         { b.host.SetModel(v) }
+func (b *Adapter) SetEffort(v string)        { b.host.SetEffort(v) }
 
 func (b *Adapter) Discover() {
 	if b.Ready() && b.host.State().Enabled {
@@ -80,7 +78,7 @@ func (b *Adapter) Commands(project string, load bool) agent.CommandCatalog {
 }
 
 func (b *Adapter) ModelOptions() []agent.ModelOption {
-	options := b.host.Metadata(b.host.Cwd(), false).Models
+	options := b.host.Metadata(b.host.Cwd(), true).Models
 	if len(options) == 0 {
 		return []agent.ModelOption{{Label: tr("Default model")}}
 	}
@@ -96,51 +94,95 @@ func (b *Adapter) ModelChoices() []string {
 }
 
 func (b *Adapter) ModelLabel(id string) string {
-	for _, option := range b.ModelOptions() {
+	for _, option := range b.host.Metadata(b.host.Cwd(), false).Models {
 		if option.Value == id {
 			return option.Label
 		}
 	}
+	if id == "" {
+		return tr("Default model")
+	}
 	return id
 }
 
-func (b *Adapter) EffortChoices() []string {
-	var out []string
-	for _, option := range b.ModelOptions() {
-		if option.Value == b.Model() || len(out) == 0 {
-			out = option.Efforts
-		}
-		if option.Value == b.Model() {
-			break
+func (b *Adapter) selectedModel(load bool) (agent.ModelOption, bool) {
+	id := b.Model()
+	for _, option := range b.host.Metadata(b.host.Cwd(), load).Models {
+		if option.Value == id {
+			return option, true
 		}
 	}
-	return out
+	return agent.ModelOption{}, false
+}
+
+func (b *Adapter) Caps() catalog.Capabilities {
+	caps := catalog.For(b.ID()).Capabilities
+	if option, ok := b.selectedModel(false); ok {
+		caps.Effort = len(option.Efforts) > 1
+	}
+	return caps
+}
+
+func (b *Adapter) Effort() string {
+	effort := b.host.State().Effort
+	if option, ok := b.selectedModel(false); ok && !slices.Contains(option.Efforts, effort) {
+		return ""
+	}
+	return effort
+}
+
+func (b *Adapter) EffortChoices() []string {
+	option, _ := b.selectedModel(true)
+	return option.Efforts
 }
 
 func modelOptions(s native.Session) []agent.ModelOption {
+	model := s.Config("model")
+	options := model.Values()
+	if len(options) == 0 && len(s.Models.List) == 0 {
+		return nil
+	}
 	effort := s.Config("thought_level")
-	efforts := []string{""}
+	currentEfforts := []string{""}
 	for _, option := range effort.Values() {
-		if !slices.Contains(efforts, option.Value) {
-			efforts = append(efforts, option.Value)
+		if !slices.Contains(currentEfforts, option.Value) {
+			currentEfforts = append(currentEfforts, option.Value)
 		}
 	}
+	defaultEffort := ""
+	if slices.Contains(currentEfforts, effort.CurrentValue) {
+		defaultEffort = effort.CurrentValue
+	}
 	var out []agent.ModelOption
-	add := func(id, label string) {
+	add := func(id, label string, efforts []string, defaultEffort string) {
 		if label == "" {
 			label = id
 		}
-		out = append(out, agent.ModelOption{Value: id, Label: label, Efforts: efforts, DefaultEffort: effort.CurrentValue})
+		out = append(out, agent.ModelOption{Value: id, Label: label, Efforts: efforts, DefaultEffort: defaultEffort})
 	}
-	add("", tr("Default model"))
-	if options := s.Config("model").Values(); len(options) > 0 {
-		for _, option := range options {
-			add(option.Value, option.Name)
+	add("", tr("Default model"), currentEfforts, defaultEffort)
+	variants := make(map[string]bool, len(s.Models.List))
+	for _, m := range s.Models.List {
+		variants[m.ID] = true
+		if len(options) == 0 {
+			// The legacy model IDs already encode the thinking level.
+			add(m.ID, m.Name, []string{""}, "")
 		}
-	} else {
-		for _, m := range s.Models.List {
-			add(m.ID, m.Name)
+	}
+	for _, option := range options {
+		if option.Value == model.CurrentValue {
+			add(option.Value, option.Name, currentEfforts, defaultEffort)
+			continue
 		}
+		// ACP only exposes thought_level for the current model. The CLI's
+		// legacy list also reports the variants offered for each other model.
+		efforts := []string{""}
+		for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+			if variants[option.Value+"-"+level] {
+				efforts = append(efforts, level)
+			}
+		}
+		add(option.Value, option.Name, efforts, "")
 	}
 	return out
 }
@@ -205,6 +247,9 @@ func (b *Adapter) Suspend(t model.Thread) {
 
 func (b *Adapter) Archive(t model.Thread) {
 	if t.HistoryLoaded {
+		if run := b.host.Run(t.ID); run != nil && !run.promptSent() {
+			t.Messages = t.Messages[:min(run.firstMessage, len(t.Messages))]
+		}
 		messages := append([]model.Message(nil), t.Messages...)
 		finishMessages(messages, "interrupted", time.Now().UnixMilli())
 		if err := saveHistory(t.ServerID, messages); err != nil {

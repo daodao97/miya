@@ -115,6 +115,14 @@ const wheelItemWidth = 116
 // unless the person goes on choosing.
 const choiceSettle = 900 * time.Millisecond
 
+// wheelSnapSettle is how long the dial rests off-center before gliding onto
+// the nearest choice's mark, for touch pans and flings that do not trigger
+// ScrollSnap themselves.
+const wheelSnapSettle = 150 * time.Millisecond
+
+// wheelSnap is how the dial glides onto the nearest choice's mark.
+var wheelSnap = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
+
 // wheelItem is one choice of the wheel.
 type wheelItem struct{ key, label string }
 
@@ -137,7 +145,7 @@ func (m *App) composerPanel(c *ui.Context, agent string) {
 					current = i
 				}
 			}
-			m.choiceWheel(c.Key("permissions"), items, current, func(i int) {
+			m.choiceWheel(c.Key("permissions"), agent, items, current, func(i int) {
 				o.Policy = items[i].key
 				m.setOptions(agent, o)
 			})
@@ -155,7 +163,7 @@ func (m *App) composerPanel(c *ui.Context, agent string) {
 			if len(items) == 0 {
 				ui.Text(c, tr("Connect to your desktop to select a model")).FontSize(m.Font(14)).TextColor(p.muted).Padding(8, 6)
 			} else {
-				m.choiceWheel(c.Key("models"), items, current, func(i int) {
+				m.choiceWheel(c.Key("models"), agent, items, current, func(i int) {
 					o.Model, o.Effort = models[i].Value, models[i].DefaultEffort
 					m.setOptions(agent, o)
 				})
@@ -243,10 +251,16 @@ func (m *App) tileMark(c *ui.Context, number int) {
 // names scrolling under it and dimming away at the ends. Resting with one
 // in the middle chooses it, with a tick as each passes; tapping one turns
 // the dial to it. The text comes back a moment after a choice.
-func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick func(int)) {
+func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, current int, pick func(int)) {
+	if len(items) == 0 {
+		return
+	}
 	p := m.Pal
 	s := &m.wheel
-	width := c.Root().Bounds().W - 24 - 22
+	width := s.width
+	if width <= 0 {
+		width = c.Root().Bounds().W - 24 - 22
+	}
 	size := m.Font(17)
 	// Where each name's middle is along the row of names, and the scroll
 	// that puts it over the pointer.
@@ -255,16 +269,18 @@ func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick fu
 	at0 := float32(0)
 	for i, it := range items {
 		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Size: size})
-		widths[i] = min(w+40, width*0.7)
+		widths[i] = float32(math.Round(float64(min(w+40, width*0.7))))
 		centers[i] = at0 + widths[i]/2
 		at0 += widths[i]
 	}
 	scrollOf := func(i int) float32 { return centers[i] - centers[0] }
-	kind := fmt.Sprint(m.compose)
+	kind := fmt.Sprintf("%d:%s", m.compose, agent)
 	if s.kind != kind {
 		// Opened, or turned to another list: rest on the choice in use.
-		s.kind, s.applied, s.passing, s.closeAt = kind, current, current, time.Time{}
-		s.scroll.X = scrollOf(current)
+		s.kind, s.applied, s.passing = kind, current, current
+		s.snapAt, s.closeAt = time.Time{}, time.Time{}
+		s.scroll = ui.ScrollState{X: scrollOf(current)}
+		s.lastX = s.scroll.X
 	}
 	at := 0
 	for i := range items {
@@ -277,11 +293,35 @@ func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick fu
 		mobileFeedback(mygo.Haptics.Selection)
 		s.passing = at
 	}
+	target := scrollOf(at)
+	if s.scroll.MaxX > 0 {
+		target = min(target, s.scroll.MaxX)
+	}
+	scrolling := s.scroll.Scrolling()
+	moving := math.Abs(float64(s.scroll.X-s.lastX)) >= 0.05
+	onChoice := math.Abs(float64(s.scroll.X-target)) < 0.5
+	s.lastX = s.scroll.X
+	now := c.Now()
+	if scrolling || moving || onChoice {
+		s.snapAt = time.Time{}
+	} else {
+		// Touch panning and flinging stop wherever the finger or deceleration
+		// ends; glide onto the nearest choice's mark once still.
+		if s.snapAt.IsZero() {
+			s.snapAt = now.Add(wheelSnapSettle)
+		}
+		if left := s.snapAt.Sub(now); left > 0 {
+			c.After(left)
+		} else {
+			s.snapAt = time.Time{}
+			s.scroll.ScrollTo(target, 0, wheelSnap)
+			scrolling = true
+		}
+	}
 	// At rest: on a choice, and still since the frame before. A glide's
 	// last stretch takes long to end; a finger holding the dial moves it.
-	settled := math.Abs(float64(s.scroll.X-scrollOf(at))) < 0.5 && math.Abs(float64(s.scroll.X-s.lastX)) < 0.05
-	s.lastX = s.scroll.X
-	if !settled {
+	settled := onChoice && !moving
+	if !settled && (scrolling || moving) {
 		// The dial turning tells the build nothing: look again next frame
 		// until it rests.
 		c.AnimationFrame()
@@ -289,12 +329,12 @@ func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick fu
 	if settled && at != s.applied {
 		s.applied = at
 		pick(at)
-		s.closeAt = c.Now().Add(choiceSettle)
+		s.closeAt = now.Add(choiceSettle)
 	}
 	if !s.closeAt.IsZero() {
 		if !settled {
-			s.closeAt = c.Now().Add(choiceSettle)
-		} else if left := s.closeAt.Sub(c.Now()); left > 0 {
+			s.closeAt = now.Add(choiceSettle)
+		} else if left := s.closeAt.Sub(now); left > 0 {
 			c.After(left)
 		} else {
 			s.closeAt = time.Time{}
@@ -307,6 +347,10 @@ func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick fu
 	ui.Column(c.Key("wheel")).FillWidth().Height(labelH + rulerH + 4).Transition(m.crossFade()).Children(func() {
 		dial := ui.ScrollHorizontal(c.Key("dial")).FillWidth().FillHeight().TrackScroll(&s.scroll).ScrollSnap(ui.SnapMandatory)
 		if w := dial.LayoutBounds().W; w > 0 {
+			if math.Abs(float64(w-s.width)) >= 0.5 {
+				s.width = w
+				c.AnimationFrame()
+			}
 			width = w
 		}
 		fadeX(dial, 0.14, 0.14)
@@ -341,7 +385,9 @@ func (m *App) choiceWheel(c *ui.Context, items []wheelItem, current int, pick fu
 						ui.Text(c, item.label).FontSize(size).TextColor(color).SingleLine().Ellipsis("…").MaxWidth(widths[i] - 12)
 					})
 					if b.Clicked() {
+						s.snapAt = time.Time{}
 						s.scroll.ScrollTo(scrollOf(i), 0, ui.Smooth)
+						c.AnimationFrame()
 					}
 				}
 				ui.Box(c.Key("trail")).Width(trail).Shrink(0)
@@ -380,6 +426,7 @@ func (m *App) panelTools(c *ui.Context, agent string) {
 					m.compose = composeText
 				} else {
 					m.NewAgent = id
+					m.wheel.kind = ""
 				}
 			}
 			if len(agents) > 1 {
@@ -606,10 +653,12 @@ type effortState struct {
 type wheelState struct {
 	scroll  ui.ScrollState
 	lastX   float32
+	width   float32
 	kind    string
 	applied int
 	// passing is the choice in the middle as the dial last showed.
 	passing int
+	snapAt  time.Time
 	closeAt time.Time
 }
 

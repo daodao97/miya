@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -12,6 +13,62 @@ import (
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/widgets"
 )
+
+var (
+	mobileQuotaRingMu    sync.Mutex
+	mobileQuotaRingCache = map[string]*ui.SVG{}
+)
+
+func mobileQuotaRingSVG(percent float64, color string) *ui.SVG {
+	p := math.Round(math.Max(0, math.Min(100, percent)))
+	key := fmt.Sprintf("%.0f %s", p, color)
+	mobileQuotaRingMu.Lock()
+	defer mobileQuotaRingMu.Unlock()
+	if s, ok := mobileQuotaRingCache[key]; ok {
+		return s
+	}
+	const r = 10.0
+	angle := p * 2 * math.Pi / 100
+	x, y := 12+r*math.Sin(angle), 12-r*math.Cos(angle)
+	arc := ""
+	if p >= 100 {
+		arc = fmt.Sprintf(`<circle cx="12" cy="12" r="%.1f" fill="none" stroke="%s" stroke-width="1.7"/>`, r, color)
+	} else if p > 0 {
+		large := 0
+		if p > 50 {
+			large = 1
+		}
+		arc = fmt.Sprintf(`<path d="M12 %.1f A%.1f %.1f 0 %d 1 %.3f %.3f" fill="none" stroke="%s" stroke-width="1.7" stroke-linecap="round"/>`, 12-r, r, r, large, x, y, color)
+	}
+	s := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">` + arc + `</svg>`))
+	mobileQuotaRingCache[key] = s
+	return s
+}
+
+func (m *App) quotaRingColors(remaining float64) (track, fill string) {
+	if m.Dark {
+		track, fill = "#3a3a40", "#dedee3"
+		switch {
+		case remaining <= 0:
+			return "#5a2e2e", "#ef5b5b"
+		case remaining <= 5:
+			return track, "#ef5b5b"
+		case remaining <= 20:
+			return track, "#e8a948"
+		}
+		return track, fill
+	}
+	track, fill = "#e2e2e7", "#505058"
+	switch {
+	case remaining <= 0:
+		return "#f0c4c4", "#d94848"
+	case remaining <= 5:
+		return track, "#d94848"
+	case remaining <= 20:
+		return track, "#d99026"
+	}
+	return track, fill
+}
 
 func quotaResetLabel(unix int64) string {
 	if unix <= 0 {
@@ -38,25 +95,21 @@ func (m *App) drawerQuotas(c *ui.Context) {
 	p := m.Pal
 	// When quotas arrive, the row opens under the desktop switcher and the
 	// projects slide down with it (drawerContent).
-	ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
+	ui.Row(c).FillWidth().Wrap().Gap(4).Margin(0, 0, 0, -4).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
 		for _, q := range quotas {
 			name := m.agentDescriptor(q.Agent).Name
 			cc := c.Key(q.Agent)
-			button := m.phoneButton(cc).MinHeight(44).Padding(0).Gap(5).Radius(12).Label(name + tr(" quota"))
+			remaining := math.Max(0, math.Min(100, 100-q.Windows[0].UsedPercent))
+			button := m.phoneButton(cc).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).AlignItems(ui.Center).
+				Label(name + tr(" quota")).Value(fmt.Sprintf("%.0f%%", remaining))
 			button.Children(func() {
-				track, fill := "#4a4a50", "#dedee3"
-				if !m.Dark {
-					track, fill = "#dddde2", "#505058"
-				}
-				remaining := math.Max(0, math.Min(100, 100-q.Windows[0].UsedPercent))
-				size := m.Font(28)
-				ui.Box(cc).Size(size, size).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Image(cc.Key("track"), widgets.RingSVG(100, track)).Size(size, size).Absolute().Left(0).Top(0)
-					ui.Image(cc.Key("remaining"), widgets.RingSVG(remaining, fill)).Size(size, size).Absolute().Left(0).Top(0)
-					ui.Text(cc, fmt.Sprintf("%.0f", remaining)).FontSize(m.Font(10)).FontWeight(600).TextColor(p.ink)
+				track, fill := m.quotaRingColors(remaining)
+				const ringSize, iconSize = 36, 17
+				ui.Box(cc).Size(ringSize, ringSize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Image(cc.Key("track"), mobileQuotaRingSVG(100, track)).Size(ringSize, ringSize).Absolute().Left(0).Top(0)
+					ui.Image(cc.Key("remaining"), mobileQuotaRingSVG(remaining, fill)).Size(ringSize, ringSize).Absolute().Left(0).Top(0)
+					widgets.AgentIcon(cc, q.Agent, iconSize)
 				})
-				widgets.AgentIcon(cc, q.Agent, 16)
-				ui.Text(cc, name).MinWidth(0).Wrap().FontSize(m.Font(16)).FontWeight(500).TextColor(p.ink)
 			})
 			if button.Clicked() {
 				m.QuotaOpen = !m.QuotaOpen || m.quotaAgent != q.Agent
@@ -70,6 +123,10 @@ func (m *App) drawerQuotas(c *ui.Context) {
 					AttachedOrigin().Transition(widgets.PopoverMotion).
 					Width(280).Padding(14, 16).Gap(12).Radius(22).Background(p.surface).Border(1, p.line).
 					Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.2)).TextColor(p.ink)
+				ui.Row(cc.Key("head")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					widgets.AgentIcon(cc, q.Agent, 16)
+					ui.Text(cc, name).FontSize(m.Font(14)).FontWeight(600).TextColor(p.ink)
+				})
 				for i, w := range q.Windows {
 					wc := cc.Key(i)
 					ui.Row(wc).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {

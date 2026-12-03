@@ -75,6 +75,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if target.ID == 0 && !c.AgentEnabled(agent) {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is disabled", model.AgentName(agent))
 	}
+	backend := c.BackendFor(agent)
 	b := c.agentStatus(agent)
 	if !b.Ready {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is not connected", b.Name)
@@ -82,7 +83,15 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if a.Model != "" && !slices.Contains(b.ModelChoices, a.Model) {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Model is unavailable")
 	}
-	if a.Effort != "" && !slices.Contains(b.EffortChoices, a.Effort) {
+	effectiveModel := a.Model
+	if standing.ID != "" {
+		effectiveModel = standing.Model
+	}
+	if effectiveModel == "" {
+		effectiveModel = b.Model
+	}
+	effortChoices := modelEffortChoices(backend, effectiveModel)
+	if a.Effort != "" && !slices.Contains(effortChoices, a.Effort) {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Thinking option is unavailable")
 	}
 	if a.Context != "" && a.Context != "none" && a.Context != "caller_summary" {
@@ -112,7 +121,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if model == "" {
 		model = b.Model
 	}
-	if effort == "" {
+	if effort == "" && b.Effort != "" && slices.Contains(effortChoices, b.Effort) {
 		effort = b.Effort
 	}
 	workspace := c.ThreadWorkspace(caller.ID)

@@ -27,6 +27,8 @@ type antigravityState struct {
 
 type antigravityAgentHost struct{ agentWorkspace }
 
+const antigravityCatalogTTL = 10 * time.Minute
+
 var _ antigravity.Host = antigravityAgentHost{}
 
 func (c *Controller) antigravityAdapter() *antigravity.Adapter {
@@ -98,7 +100,8 @@ func (h antigravityAgentHost) Metadata(project string, load bool) agent.SessionM
 		s.probes = map[string]time.Time{}
 	}
 	if h.Remote != nil {
-		if !meta.Known {
+		modelAge := time.Since(meta.ModelsUpdatedAt)
+		if !meta.Known || modelAge < 0 || modelAge >= antigravityCatalogTTL {
 			s.probes[project] = time.Now().Add(20 * time.Second)
 			h.forward("antigravityDiscover", project)
 		}
@@ -123,8 +126,8 @@ func (h antigravityAgentHost) Metadata(project string, load bool) agent.SessionM
 				delete(s.probes, project)
 				return
 			}
-			keep := 10 * time.Minute
-			if err != nil || !m.Known {
+			keep := antigravityCatalogTTL
+			if err != nil || !m.Known || len(m.Models) == 0 {
 				keep = time.Minute
 			}
 			s.probes[project] = time.Now().Add(keep)
@@ -174,12 +177,14 @@ func (h antigravityAgentHost) MergeMetadata(project string, meta agent.SessionMe
 	current := s.catalog[project]
 	if len(meta.Models) > 0 {
 		current.Models = meta.Models
+		current.ModelsUpdatedAt = time.Now()
 	}
+	commandsChanged := meta.Known && (!current.Known || !slices.Equal(current.Commands, meta.Commands))
 	if meta.Known {
 		current.Commands, current.Known = meta.Commands, true
 	}
 	s.catalog[project] = current
-	if h.CommandsChanged != nil {
+	if commandsChanged && h.CommandsChanged != nil {
 		h.CommandsChanged()
 	}
 	uiruntime.Invalidate()

@@ -59,15 +59,20 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agent st
 		if model == nil {
 			return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
 		}
-		if r.Options.Effort != "" && !slices.Contains(model.Efforts, r.Options.Effort) {
-			return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+		effort := r.Options.Effort
+		if effort != "" && !slices.Contains(model.Efforts, effort) {
+			if agent != agentmeta.Antigravity {
+				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+			}
+			// Phones can have saved a level from an older Antigravity catalog.
+			effort = ""
 		}
 		switch r.Options.Policy {
 		case "", "on-request", "on-failure", "never":
 		default:
 			return req, errors.New("Invalid permission mode")
 		}
-		req.Model, req.Effort, req.Policy = r.Options.Model, r.Options.Effort, r.Options.Policy
+		req.Model, req.Effort, req.Policy = r.Options.Model, effort, r.Options.Policy
 		req.ExplicitSettings = true
 		return req, nil
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	mcpconfig "miya/internal/mcp/config"
@@ -143,6 +145,30 @@ func (c *Client) SetConfig(ctx context.Context, s *Session, id, value string) er
 		s.Configs = result.Configs
 	}
 	return nil
+}
+
+// SetThoughtLevel uses the options reported after setting the model. Some
+// models omit thought_level, and older resume responses can omit all options.
+func (c *Client) SetThoughtLevel(ctx context.Context, s *Session, value string) (string, error) {
+	const id = "thought_level"
+	cfg := s.Config(id)
+	if value == "" || cfg.ID == "" && s.Config("model").ID != "" {
+		return cfg.CurrentValue, nil
+	}
+	if cfg.Options != nil && !slices.ContainsFunc(cfg.Values(), func(o Option) bool { return o.Value == value }) {
+		return cfg.CurrentValue, nil
+	}
+	if err := c.SetConfig(ctx, s, id, value); err != nil {
+		var rpc *RPCError
+		if errors.As(err, &rpc) && rpc.Code == -32602 && strings.HasPrefix(rpc.Message, "Thinking level ") && strings.Contains(rpc.Message, " is not offered for model ") {
+			return cfg.CurrentValue, nil
+		}
+		return "", err
+	}
+	if got := s.Config(id).CurrentValue; got != "" {
+		return got, nil
+	}
+	return value, nil
 }
 
 func (c *Client) setLegacyConfig(ctx context.Context, s *Session, id, value string) error {

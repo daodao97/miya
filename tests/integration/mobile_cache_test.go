@@ -51,7 +51,11 @@ func TestMobileDiskCacheSurvivesRelaunch(t *testing.T) {
 
 	// Nothing names the conversation in clear.
 	filepath.Walk(data, func(path string, _ os.FileInfo, _ error) error {
-		if strings.Contains(path, "s3") {
+		rel, err := filepath.Rel(data, path)
+		if err != nil {
+			rel = path
+		}
+		if strings.Contains(rel, "s3") {
 			t.Errorf("file names should not show conversation IDs: %s", path)
 		}
 		return nil

@@ -1,11 +1,19 @@
 package controller
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"testing"
+	"time"
 
+	"miya/internal/agent"
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/cliupdate"
+	"miya/internal/appmodel"
 	"miya/internal/processenv"
+	svcclient "miya/internal/service/client"
+	svcproto "miya/internal/service/protocol"
 )
 
 func TestAgentSwitchesRoundTrip(t *testing.T) {
@@ -74,6 +82,49 @@ func TestAntigravityRequiresOptInAndProvidesPhoneOptions(t *testing.T) {
 		}
 	}
 	t.Fatal("enabled Antigravity is missing from phone AgentOptions")
+}
+
+func TestAntigravityModelChoicesRefreshAnExpiredMirrorCatalog(t *testing.T) {
+	window, service := net.Pipe()
+	defer service.Close()
+	remote := svcclient.NewClient(window)
+	defer remote.Close()
+	requests := make(chan svcproto.Request, 1)
+	go func() {
+		defer close(requests)
+		var req svcproto.Request
+		if err := json.NewDecoder(service).Decode(&req); err == nil {
+			requests <- req
+		}
+	}()
+
+	project := t.TempDir()
+	c := &Controller{
+		WindowState: appmodel.WindowState{Ctx: context.Background(), Cwd: project, Remote: remote},
+		agents:      agentSwitches{agentmeta.Antigravity: true},
+	}
+	meta := agent.SessionMetadata{Known: true, ModelsUpdatedAt: time.Now(), Models: []agent.ModelOption{{Value: "hydrogen"}}}
+	c.applyAntigravityServiceState(&svcproto.AgentSessionState{Catalog: map[string]agent.SessionMetadata{project: meta}})
+	adapter := c.antigravityAdapter()
+	adapter.ModelChoices()
+	if !c.Antigravity.probes[project].IsZero() {
+		t.Fatal("model choices started discovery with a fresh catalog")
+	}
+
+	meta.ModelsUpdatedAt = time.Now().Add(-antigravityCatalogTTL - time.Minute)
+	c.applyAntigravityServiceState(&svcproto.AgentSessionState{Catalog: map[string]agent.SessionMetadata{project: meta}})
+	if got := adapter.ModelChoices(); len(got) != 1 || got[0] != "hydrogen" {
+		t.Fatalf("cached model choices while discovery starts = %v", got)
+	}
+	select {
+	case req := <-requests:
+		var got string
+		if err := json.Unmarshal(req.Args, &got); err != nil || req.Op != "antigravityDiscover" || got != project {
+			t.Fatalf("discovery request = %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expired model choices did not start discovery")
+	}
 }
 
 func TestAgentInstallShowsMissingCLIWithoutInstaller(t *testing.T) {

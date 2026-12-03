@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
@@ -137,6 +138,25 @@ func TestEffortCodesAreDots(t *testing.T) {
 	}
 }
 
+func TestComposerHidesEffortForOrchestratorWithSavedLevel(t *testing.T) {
+	m := composerApp(t)
+	const orchestrator = "gemini-pro-orchestrator-neon"
+	th := m.Viewer.Current()
+	th.Agent = catalog.Antigravity
+	m.State.Projects[0].Threads[0] = th
+	m.Viewer.SetThreads([]model.Thread{th})
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: th.Agent, Models: []phoneproto.ModelOption{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", Efforts: []string{"", "low", "medium", "high", "xhigh"}},
+		{Value: orchestrator, Label: "Orchestrator (Neon)", Efforts: []string{""}},
+	}}}
+	m.Options = map[string]remote.SendOptions{th.Agent: {Model: orchestrator, Effort: "medium"}}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if _, ok := tt.Find(tr("Reasoning effort")); ok {
+		t.Fatal("composer still offers a reasoning effort for Orchestrator")
+	}
+}
+
 // TestEffortWithTheAgentsDefault checks that an agent that names no default
 // level, as Claude Code and pi, still offers its efforts: AUTO until one is
 // chosen, then the one chosen.
@@ -251,4 +271,198 @@ func TestEffortHeldAtAnEndStaysOpen(t *testing.T) {
 		t.Fatalf("holding at the end closed the bar: mode %v", m.compose)
 	}
 	tt.FingerUp(x, y)
+}
+
+func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
+	m := composerApp(t)
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: "claude-code", Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{
+		{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", DefaultEffort: "high", Efforts: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gemini-4-carbon", Label: "Gemini 4 Carbon", DefaultEffort: "medium", Efforts: []string{"low", "medium", "high"}},
+	}}}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+
+	first, ok := tt.Find("Not set")
+	if !ok {
+		t.Fatal("missing first model in wheel")
+	}
+	second, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing second model in wheel")
+	}
+	step := (second.X + second.W/2) - (first.X + first.W/2)
+	if step <= 0 {
+		t.Fatalf("unexpected wheel item spacing: %.1f", step)
+	}
+
+	// Drag slowly past halfway toward "Gemini 4 Neon" and release without a fling.
+	// Account for touchSlop (8 DIP) before panning begins.
+	y := first.Y + first.H/2
+	x0 := first.X + first.W/2
+	tt.FingerDown(x0, y)
+	tt.Advance(16 * time.Millisecond)
+	drag := step*0.65 + 16
+	for moved := float32(6); moved <= drag; moved += 6 {
+		tt.FingerMove(x0-moved, y)
+		tt.Advance(40 * time.Millisecond)
+	}
+	// Hold briefly before lifting so the release has zero fling velocity.
+	tt.Advance(120 * time.Millisecond)
+	tt.FingerUp(x0-drag, y)
+	// Let the settle delay and snap spring finish, before choiceSettle closes the panel.
+	tt.Advance(700 * time.Millisecond)
+	chosen, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing snapped model in wheel")
+	}
+	if center := chosen.X + chosen.W/2; center < 195-3 || center > 195+3 {
+		t.Fatalf("snapped model center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X)
+	}
+	if o := m.SendOptions("claude-code"); o.Model != "gemini-4-neon" || o.Effort != "high" {
+		t.Fatalf("snapped selection = %+v, want gemini-4-neon/high", o)
+	}
+	tt.Advance(time.Second)
+	if m.compose != composeText {
+		t.Fatalf("panel did not return to text after snapping: mode %v", m.compose)
+	}
+}
+
+func TestModelWheelSnapsBackWhenReleasedBeforeHalfway(t *testing.T) {
+	m := composerApp(t)
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: "claude-code", Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{
+		{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", DefaultEffort: "high", Efforts: []string{"low", "medium", "high", "xhigh"}},
+	}}}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+
+	first, ok := tt.Find("Not set")
+	if !ok {
+		t.Fatal("missing first model in wheel")
+	}
+	second, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing second model in wheel")
+	}
+	step := (second.X + second.W/2) - (first.X + first.W/2)
+	y := first.Y + first.H/2
+	x0 := first.X + first.W/2
+	tt.FingerDown(x0, y)
+	tt.Advance(16 * time.Millisecond)
+	drag := step * 0.35
+	for moved := float32(6); moved <= drag; moved += 6 {
+		tt.FingerMove(x0-moved, y)
+		tt.Advance(40 * time.Millisecond)
+	}
+	// Hold briefly before lifting so the release has zero fling velocity.
+	tt.Advance(120 * time.Millisecond)
+	tt.FingerUp(x0-drag, y)
+	tt.Advance(700 * time.Millisecond)
+	if got := m.wheel.scroll.X; got > 0.5 || got < -0.5 {
+		t.Fatalf("wheel stayed off-center at %.2f instead of snapping back to 0", got)
+	}
+	if o := m.SendOptions("claude-code"); o.Model != "" {
+		t.Fatalf("selection changed unexpectedly: %+v", o)
+	}
+	if m.compose != composeModels {
+		t.Fatalf("panel closed when snapping back to the current choice: mode %v", m.compose)
+	}
+}
+
+func TestModelWheelSnapsAfterTouchFling(t *testing.T) {
+	m := composerApp(t)
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: "claude-code", Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{
+		{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", DefaultEffort: "high", Efforts: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gemini-4-carbon", Label: "Gemini 4 Carbon", DefaultEffort: "medium", Efforts: []string{"low", "medium", "high"}},
+	}}}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+
+	first, ok := tt.Find("Not set")
+	if !ok {
+		t.Fatal("missing first model in wheel")
+	}
+	second, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing second model in wheel")
+	}
+	step := (second.X + second.W/2) - (first.X + first.W/2)
+	y := first.Y + first.H/2
+	x0 := first.X + first.W/2
+	// Flick fast enough to fling past the first item, then let deceleration and snap finish.
+	tt.FingerDown(x0, y)
+	tt.Advance(16 * time.Millisecond)
+	for i := 1; i <= 5; i++ {
+		tt.FingerMove(x0-float32(i*12), y)
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.FingerUp(x0-60, y)
+	tt.Advance(3 * time.Second)
+	if m.compose != composeText {
+		t.Fatalf("flung wheel never settled and closed: mode %v, X=%.2f (step=%.2f)", m.compose, m.wheel.scroll.X, step)
+	}
+	if o := m.SendOptions("claude-code"); o.Model == "" {
+		t.Fatalf("flung wheel did not select a model: %+v", o)
+	}
+	// Verify the final scroll position landed on a choice mark (within 0.5 DIP).
+	if m.wheel.scroll.X < step-0.5 {
+		t.Fatalf("flung wheel stopped short at %.2f (step %.2f)", m.wheel.scroll.X, step)
+	}
+}
+
+func TestModelWheelResetsWhenSwitchingAgentInPanel(t *testing.T) {
+	m := composerApp(t)
+	m.Open = 0
+	m.NewAgent = "claude-code"
+	m.State.Agents = []phoneproto.AgentOptions{
+		{Agent: "claude-code", Descriptor: catalog.For("claude-code"), Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{
+			{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+			{Value: "sonnet", Label: "Sonnet", DefaultEffort: "low", Efforts: []string{"low", "high"}},
+		}},
+		{Agent: catalog.Antigravity, Descriptor: catalog.For(catalog.Antigravity), Current: remote.SendOptions{Model: "gemini-4-neon", Effort: "high", Policy: "on-request"}, Models: []phoneproto.ModelOption{
+			{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+			{Value: "gemini-4-neon", Label: "Gemini 4 Neon", DefaultEffort: "high", Efforts: []string{"low", "medium", "high", "xhigh"}},
+		}},
+	}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+
+	// Switch to Antigravity inside the open panel; the wheel should align
+	// Antigravity's current model ("Gemini 4 Neon") to the center pointer,
+	// not stay at Claude's X=0.
+	if err := tt.Click(catalog.For(catalog.Antigravity).Name); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	second, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing Gemini 4 Neon in wheel")
+	}
+	if m.wheel.scroll.X <= 0 {
+		t.Fatalf("after switching agent, wheel stayed at X = %.2f", m.wheel.scroll.X)
+	}
+	// The composer is horizontally centered on the 390 DIP screen, so the
+	// chosen model's center should sit directly over the center pointer.
+	center := second.X + second.W/2
+	if center < 195-3 || center > 195+3 {
+		t.Fatalf("after switching agent, Gemini 4 Neon center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X)
+	}
 }

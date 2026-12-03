@@ -42,6 +42,15 @@ type Run struct {
 	firstMessage  int
 }
 
+func (run *Run) promptSent() bool {
+	select {
+	case <-run.promptWritten:
+		return true
+	default:
+		return false
+	}
+}
+
 func (b *Adapter) Send(req model.SendRequest) int {
 	c := b.host
 	t := c.ThreadWithID(req.ThreadID)
@@ -84,6 +93,9 @@ func (b *Adapter) Send(req model.SendRequest) int {
 	executionEpoch := c.ReserveExecutionEpoch(req.ExecutionID, epoch)
 	t.MemoryEpoch++
 	now := time.Now().UnixMilli()
+	messageID := c.NextID()
+	memoryID := c.Memories().BeginTurn(t, req, messageID)
+	shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
 	c.Update(t.ID, func(t *model.Thread) {
 		msgfmt.ResetTurnOutput(t)
 		t.ExecutionID, t.TurnID = req.ExecutionID, epoch
@@ -91,7 +103,10 @@ func (b *Adapter) Send(req model.SendRequest) int {
 		t.StartedAtMs, t.CompletedAtMs = now, 0
 		t.Busy, t.StopRequested = true, false
 		t.LastActivityAt, t.LastOutputAtMs = now, now
-		t.Status = tr("Antigravity is running…")
+		t.Status = tr("Starting…")
+		t.Messages = append(t.Messages, model.Message{ID: messageID, Role: "user", Content: shown, Images: images,
+			Attachments: append([]string(nil), req.Attachments...), From: req.From, Parts: req.Parts, SentAtMs: now,
+			MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: epoch})
 	})
 	go b.execute(run, t, cwd, snap.Binary, executionEpoch, req)
 	return t.ID
@@ -127,12 +142,16 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 		return "", err
 	}
 	defer closeSession(client, caps, s.ID)
+	models := modelOptions(s)
 	ref, ok := async.OnMain(ctx, c.Dispatch, func() string {
 		if c.Run(t.ID) != run || run.stopping || ctx.Err() != nil {
 			return ""
 		}
 		run.client, run.sessionID = client, s.ID
 		c.Update(t.ID, func(t *model.Thread) { t.ServerID, t.Resumed = s.ID, true })
+		if len(models) > 0 {
+			c.MergeMetadata(cwd, agent.SessionMetadata{Models: models})
+		}
 		c.NoteRuntime(c.ThreadWithID(t.ID))
 		return c.ThreadRef(model.Thread{Agent: b.ID(), ServerID: s.ID}).URL()
 	})
@@ -147,7 +166,8 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 	if err := client.SetConfig(ctx, &s, "model", req.Model); err != nil {
 		return "", err
 	}
-	if err := client.SetConfig(ctx, &s, "thought_level", req.Effort); err != nil {
+	effort, err := client.SetThoughtLevel(ctx, &s, req.Effort)
+	if err != nil {
 		return "", err
 	}
 	if req.ExecutionID != "" {
@@ -165,12 +185,6 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 		if c.Run(t.ID) != run || run.stopping || ctx.Err() != nil {
 			return false
 		}
-		if len(s.Config("model").Values()) > 0 || len(s.Models.List) > 0 {
-			// Use discovery for defaults and labels when available.
-			if len(c.Metadata(cwd, false).Models) == 0 {
-				c.MergeMetadata(cwd, agent.SessionMetadata{Models: modelOptions(s)})
-			}
-		}
 		if req.ExecutionID != "" {
 			c.ManagedStarted(t.ID)
 			if run.stopping {
@@ -178,15 +192,10 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 			}
 		}
 		run.streaming = true
-		messageID := c.NextID()
-		memoryID := c.Memories().BeginTurn(c.ThreadWithID(t.ID), req, messageID)
-		shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
 		c.Update(t.ID, func(t *model.Thread) {
 			t.LaunchModel = textutil.FirstNonEmpty(s.Config("model").CurrentValue, req.Model, s.Models.Current)
-			t.LaunchEffort = textutil.FirstNonEmpty(s.Config("thought_level").CurrentValue, req.Effort)
-			t.Messages = append(t.Messages, model.Message{ID: messageID, Role: "user", Content: shown, Images: images,
-				Attachments: req.Attachments, From: req.From, Parts: req.Parts, SentAtMs: time.Now().UnixMilli(),
-				MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: run.epoch})
+			t.LaunchEffort = effort
+			t.Status = tr("Antigravity is running…")
 		})
 		return true
 	})
@@ -197,13 +206,7 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 	stopStartup()
 	cancel()
 	reason, err := client.Prompt(run.ctx, s.ID, input, func() { close(run.promptWritten) })
-	delivered := false
-	select {
-	case <-run.promptWritten:
-		delivered = true
-	default:
-	}
-	mem.Finish(delivered)
+	mem.Finish(run.promptSent())
 	return reason, err
 }
 
@@ -239,8 +242,12 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 				if run.streaming {
 					s := native.Session{Configs: e.Update.Configs}
 					c.Update(threadID, func(t *model.Thread) {
-						t.LaunchModel = textutil.FirstNonEmpty(s.Config("model").CurrentValue, t.LaunchModel)
-						t.LaunchEffort = textutil.FirstNonEmpty(s.Config("thought_level").CurrentValue, t.LaunchEffort)
+						if model := s.Config("model").CurrentValue; model != "" {
+							t.LaunchModel = model
+							t.LaunchEffort = s.Config("thought_level").CurrentValue
+						} else if effort := s.Config("thought_level").CurrentValue; effort != "" {
+							t.LaunchEffort = effort
+						}
 					})
 				}
 			case "user_message_chunk":
@@ -289,16 +296,11 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 	case err != nil:
 		state, status, itemStatus = dg.Failed, err.Error(), "failed"
 	}
-	sent := false
-	select {
-	case <-run.promptWritten:
-		sent = true
-	default:
-	}
+	sent := run.promptSent()
 	start := min(run.firstMessage, len(t.Messages))
 	c.Update(id, func(t *model.Thread) {
 		// Before prompt submission it is safe to give the user's draft back.
-		if run.streaming && !sent && state != dg.Completed {
+		if !sent && state != dg.Completed {
 			t.Messages = t.Messages[:start]
 		}
 		t.Busy, t.TaskStopping, t.Status = false, false, status
