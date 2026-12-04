@@ -175,9 +175,31 @@ type Queued struct {
 }
 
 type Rewind struct {
-	Thread  int    `json:"thread"`
-	Message int    `json:"message"`
-	Text    string `json:"text"`
+	Thread       int    `json:"thread"`
+	Message      int    `json:"message"`
+	Text         string `json:"text"`
+	RestoreFiles bool   `json:"restoreFiles,omitempty"`
+}
+
+type RestorePreviewRequest struct {
+	Thread  int `json:"thread"`
+	Message int `json:"message"`
+}
+
+type RestorePreview struct {
+	Available     bool     `json:"available"`
+	Files         []string `json:"files,omitempty"`
+	BlockedReason string   `json:"blockedReason,omitempty"`
+}
+
+type ForkRequest struct {
+	Thread  int `json:"thread"`
+	Message int `json:"message,omitempty"`
+}
+
+type AsideRequest struct {
+	Thread   int    `json:"thread"`
+	Question string `json:"question"`
 }
 
 type Command struct {

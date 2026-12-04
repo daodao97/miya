@@ -72,6 +72,9 @@ type SendRequest struct {
 	// The service sets it as it sends; it follows the message to the agent and
 	// stays out of the visible conversation.
 	Charter string `json:"charter,omitempty"`
+	// TurnNote is a transient, host-generated context note (such as a concurrent
+	// edit overlap alert) sent to the agent without appearing in the user bubble.
+	TurnNote string `json:"-"`
 	// BotID is that Bot, set with Charter: its memory is recalled with the
 	// project's.
 	BotID string `json:"botId,omitempty"`

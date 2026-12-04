@@ -313,7 +313,19 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "rewind":
 		var a svcproto.Rewind
 		_ = arg(&a)
-		c.Rewind(a.Thread, a.Message, a.Text)
+		c.RewindWithRestore(a.Thread, a.Message, a.Text, a.RestoreFiles)
+	case "checkpointPreview":
+		var a svcproto.RestorePreviewRequest
+		_ = arg(&a)
+		return c.PreviewRestoreForMessage(a.Thread, a.Message), nil
+	case "fork":
+		var a svcproto.ForkRequest
+		_ = arg(&a)
+		return c.ForkThread(a.Thread, a.Message)
+	case "aside":
+		var a svcproto.AsideRequest
+		_ = arg(&a)
+		return c.AskAside(a.Thread, a.Question)
 	case "task":
 		var a svcproto.TaskAction
 		if err := json.Unmarshal(req.Args, &a); err != nil {
@@ -482,6 +494,9 @@ func (c *Controller) ServiceBusy() bool {
 }
 
 func (c *Controller) ServiceStop() {
+	c.stopIdleCompactions()
+	c.stopCheckpoints()
+	c.stopAutoResumes()
 	if c.logins != nil {
 		c.logins.Close()
 	}
@@ -500,6 +515,26 @@ func (c *Controller) ServicePause() {
 func (c *Controller) ServiceKeepAlive() bool {
 	return DesktopPhone.Connected() || c.Auto.Enabled() ||
 		c.Collaboration != nil && c.Collaboration.Manager != nil && c.Collaboration.Manager.HasPendingFollowUps()
+}
+
+const keepAwakeLookahead = 30 * time.Minute
+
+// ServiceKeepAwake reports whether the host should prevent macOS idle sleep:
+// while any turn or operation is active, or when a scheduled automation or
+// follow-up is due within keepAwakeLookahead.
+func (c *Controller) ServiceKeepAwake() bool {
+	if c.ServiceBusy() || c.Auto.HasDueWithin(keepAwakeLookahead) || c.hasAutoResumeDueWithin(keepAwakeLookahead) {
+		return true
+	}
+	horizon := time.Now().Add(keepAwakeLookahead).UnixMilli()
+	for _, tasks := range c.followUpTasks() {
+		for _, task := range tasks {
+			if task.NextRunAtMs > 0 && task.NextRunAtMs <= horizon {
+				return true
+			}
+		}
+	}
+	return false
 }
 func (c *Controller) SnapshotState() svcproto.State {
 	followUps := c.followUpTasks()

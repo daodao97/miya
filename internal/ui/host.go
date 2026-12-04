@@ -118,6 +118,10 @@ type Host interface {
 	ResumeQueue(id int)
 	RetryResponse(req appmodel.RetryRequest) error
 	Rewind(threadID int, messageID int, text string)
+	RewindWithRestore(threadID int, messageID int, text string, restoreFiles bool)
+	PreviewRestoreForMessage(threadID int, messageID int) svcproto.RestorePreview
+	ForkThread(threadID int, messageID int) (int, error)
+	AskAside(threadID int, question string) (int, error)
 	RunThreadCommand(command string) string
 	Runtimes() *tracker.Manager
 	SavedReferenceTitle(ref model.ThreadRef) (string, bool)

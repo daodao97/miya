@@ -136,11 +136,17 @@ func (c *Controller) CanRewind(t model.Thread, m model.Message) bool {
 	return m.Role == "user" && !t.Busy && !t.Loading && !t.ReadOnly && c.BackendOf(t).CanRewind(t, m)
 }
 
-// rewind sends an edited user message of the open conversation in place of
+// Rewind sends an edited user message of the open conversation in place of
 // it and everything after it.
 func (c *Controller) Rewind(threadID, messageID int, text string) {
+	c.RewindWithRestore(threadID, messageID, text, false)
+}
+
+// RewindWithRestore rewinds the conversation to messageID and optionally
+// restores modified files to their Git checkpoint before that turn.
+func (c *Controller) RewindWithRestore(threadID, messageID int, text string, restoreFiles bool) {
 	if c.Remote != nil {
-		c.forward("rewind", svcproto.Rewind{Thread: threadID, Message: messageID, Text: text})
+		c.forward("rewind", svcproto.Rewind{Thread: threadID, Message: messageID, Text: text, RestoreFiles: restoreFiles})
 		return
 	}
 	text = strings.TrimSpace(text)
@@ -151,6 +157,14 @@ func (c *Controller) Rewind(threadID, messageID int, text string) {
 				return
 			}
 			if c.CanRewind(t, m) {
+				if restoreFiles {
+					if err := c.restoreFilesForMessage(t.ID, m.ID); err != nil {
+						if c.SetStatus != nil {
+							c.SetStatus(tr("Unable to restore files: ") + err.Error())
+						}
+						return
+					}
+				}
 				c.Update(t.ID, func(t *model.Thread) { t.Busy = true; t.Status = tr("Rewinding conversation…") })
 				c.BackendOf(t).Rewind(t, m, text)
 			}
@@ -305,6 +319,28 @@ func (c *Controller) Submit(req model.SendRequest) int {
 		}
 		return id
 	}
+	if question, ok := parseAsideCommand(req.Text); ok {
+		id, err := c.AskAside(req.ThreadID, question)
+		if err != nil {
+			c.LastSubmitError = err.Error()
+			if c.SetStatus != nil {
+				c.SetStatus(err.Error())
+			}
+			return 0
+		}
+		return id
+	}
+	if strings.TrimSpace(req.Text) == "/fork" && req.ThreadID != 0 {
+		id, err := c.ForkThread(req.ThreadID, 0)
+		if err != nil {
+			c.LastSubmitError = err.Error()
+			if c.SetStatus != nil {
+				c.SetStatus(err.Error())
+			}
+			return 0
+		}
+		return id
+	}
 	// References supply a send-time context snapshot without changing the
 	// conversations they refer to. Delegation records its own handoff.
 	own, _ := model.SplitReferenceContext(req.Text)
@@ -384,7 +420,16 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 			}
 		}
 	}
-	return b.Send(req)
+	cwd := c.Cwd
+	if t.ID != 0 {
+		cwd = c.ThreadWorkspace(t.ID)
+	} else if req.Project != "" {
+		cwd = req.Project
+	}
+	tempCheckpointKey := c.checkpointBeforeSend(t, &req, cwd)
+	id := b.Send(req)
+	c.checkpointAfterSend(tempCheckpointKey, id)
+	return id
 }
 
 // returnDraft gives back a message that could not be sent.

@@ -77,9 +77,11 @@ type App struct {
 	Dark, themed bool
 
 	// editing is the user message being edited, 0 for none.
-	Editing   int
-	EditText  string
-	editInput conversation.InlineThreadInput
+	Editing            int
+	EditText           string
+	EditRestoreFiles   bool
+	editRestorePreview svcproto.RestorePreview
+	editInput          conversation.InlineThreadInput
 
 	Complete           completion
 	recall             promptRecall
@@ -331,13 +333,33 @@ func (app *App) SendDraft(steer bool) {
 	if command, ok := composer.SlashCommand(c.State().Draft()); ok && !c.CurrentAgentControls().Commands(c.State().Cwd, false).TakesCommand(command) {
 		app.Notice = ""
 		clear := func() { c.RememberDraft(""); app.menu = "" }
-		if name, _, _ := strings.Cut(command, " "); name == "goal" {
+		if name, rest, _ := strings.Cut(command, " "); name == "goal" {
 			app.Notice = c.RunThreadCommand(command)
+			return
+		} else if name == "btw" || name == "aside" {
+			question := strings.TrimSpace(rest)
+			if question == "" {
+				app.Notice = tr("Usage: /btw <question>")
+				return
+			}
+			clear()
+			if id, err := c.AskAside(c.Current().ID, question); err != nil {
+				app.Notice = err.Error()
+			} else if id != 0 {
+				app.ListFor(id).ScrollToEnd()
+			}
 			return
 		}
 		switch command {
 		case "new":
 			app.newThread()
+		case "fork":
+			clear()
+			if id, err := c.ForkThread(c.Current().ID, 0); err != nil {
+				app.Notice = err.Error()
+			} else if id != 0 {
+				app.ListFor(id).ScrollToEnd()
+			}
 		case "model":
 			clear()
 			app.effortOpen = false

@@ -1,0 +1,152 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/chat/model"
+	"miya/internal/checkpoints"
+	"miya/internal/memory/manager"
+)
+
+func initControllerTestRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	return dir
+}
+
+func TestControllerCheckpointsOverlapAlertDiffAndSafeRestore(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	repo := initControllerTestRepo(t)
+	c := newBareTestController(t, repo)
+
+	// Thread 1 starts a turn in repo and modifies main.go while running.
+	t1 := model.Thread{ID: 1, Agent: agentmeta.Claude, ServerID: "conv-1", Title: "Refactor API", Busy: false}
+	t2 := model.Thread{ID: 2, Agent: agentmeta.Codex, ServerID: "conv-2", Title: "Fix tests", Busy: false}
+	c.SetThreads([]model.Thread{t1, t2})
+	c.ProjectCache[repo] = []model.Thread{t1, t2}
+
+	req1 := model.SendRequest{ThreadID: 1, Text: "refactor main.go"}
+	c.checkpointBeforeSend(t1, &req1, repo)
+	if req1.TurnNote != "" {
+		t.Fatalf("unexpected TurnNote when no peer is active: %q", req1.TurnNote)
+	}
+	c.Update(1, func(th *model.Thread) { th.Busy = true })
+
+	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n// changed by thread 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Thread 2 starts a turn while Thread 1 is busy -> must receive overlap note!
+	req2 := model.SendRequest{ThreadID: 2, Text: "update tests"}
+	c.checkpointBeforeSend(t2, &req2, repo)
+	if !strings.Contains(req2.TurnNote, "Refactor API") || !strings.Contains(req2.TurnNote, "main.go") {
+		t.Fatalf("expected overlap TurnNote mentioning Refactor API and main.go, got:\n%s", req2.TurnNote)
+	}
+	// Verify TurnNote flows through memory manager PrepareInput().Text() without mutating req.Text.
+	prepared := (&manager.Manager{}).PrepareInput(t2, req2, repo, "miya://codex/conv-2")
+	rendered := prepared.Text(req2.Text)
+	if !strings.Contains(rendered, "Refactor API") || !strings.Contains(rendered, "main.go") {
+		t.Fatalf("PrepareInput.Text did not include TurnNote:\n%s", rendered)
+	}
+	if strings.Contains(req2.Text, "Refactor API") {
+		t.Fatal("TurnNote leaked into visible req.Text")
+	}
+
+	// Mark Thread 1 finished -> triggers async EndTurn snapshot and appends diff message.
+	c.Dispatch(func() {
+		c.Update(1, func(th *model.Thread) { th.Busy = false })
+	})
+	var turnID string
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		c.Dispatch(func() {
+			turns := c.ThreadCheckpoints(1)
+			th := c.ThreadWithID(1)
+			if len(turns) == 1 && turns[0].After != "" && turnAlreadyHasDiff(th.Messages) {
+				turnID = turns[0].TurnID
+			}
+		})
+		if turnID != "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if turnID == "" {
+		t.Fatal("timed out waiting for Thread 1 after-turn checkpoint and diff message")
+	}
+
+	var diff checkpoints.DiffResult
+	var err error
+	c.Dispatch(func() {
+		diff, err = c.TurnCheckpointDiff(context.Background(), 1, turnID, "")
+	})
+	if err != nil {
+		t.Fatalf("TurnCheckpointDiff: %v", err)
+	}
+	if diff.Total != 1 || diff.Files[0].Path != "main.go" {
+		t.Fatalf("unexpected diff: %+v", diff)
+	}
+
+	// While Thread 2 is busy, RestoreCheckpoint on Thread 1 must be blocked, while preview still succeeds.
+	var preview checkpoints.RestorePreview
+	c.Dispatch(func() {
+		c.Update(2, func(th *model.Thread) { th.Busy = true })
+		preview, err = c.PreviewRestoreCheckpoint(context.Background(), 1, turnID, "main.go")
+	})
+	if err != nil {
+		t.Fatalf("PreviewRestoreCheckpoint: %v", err)
+	}
+	if len(preview.Files) != 1 || preview.BlockedReason == "" {
+		t.Fatalf("unexpected preview while peer busy: %+v", preview)
+	}
+	c.Dispatch(func() {
+		_, err = c.RestoreCheckpoint(context.Background(), 1, turnID, nil)
+	})
+	if !errors.Is(err, checkpoints.ErrRepoBusy) {
+		t.Fatalf("RestoreCheckpoint while peer busy = %v, want ErrRepoBusy", err)
+	}
+
+	// Once Thread 2 finishes, RestoreCheckpoint succeeds and restores main.go.
+	var res checkpoints.RestoreResult
+	c.Dispatch(func() {
+		c.Update(2, func(th *model.Thread) { th.Busy = false })
+		res, err = c.RestoreCheckpoint(context.Background(), 1, turnID, nil)
+	})
+	if err != nil {
+		t.Fatalf("RestoreCheckpoint: %v", err)
+	}
+	if len(res.Files) != 1 || res.SavedRef == "" {
+		t.Fatalf("unexpected RestoreResult: %+v", res)
+	}
+	got, _ := os.ReadFile(filepath.Join(repo, "main.go"))
+	if string(got) != "package main\n" {
+		t.Fatalf("main.go not restored: %q", string(got))
+	}
+}

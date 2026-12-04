@@ -51,6 +51,8 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 									kind = tr("Loop")
 								} else if task.Kind == "follow_up" {
 									kind = tr("Follow-up")
+								} else if task.Kind == "auto_resume" {
+									kind = tr("Auto-resume")
 								}
 								ui.Text(c, kind+" · "+label).FontSize(12).FontWeight(600).TextColor(p.Ink).Shrink(0)
 								ui.Text(c, msgfmt.NativeText(task.Title)).FontSize(12).TextColor(p.Ink).SingleLine().Ellipsis("…").Tooltip(task.Title).Grow(1).MinWidth(0)
@@ -79,6 +81,8 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 							} else {
 								button(tr("Cancel follow-up"), "cancel", "x")
 							}
+						} else if task.Kind == "auto_resume" {
+							button(tr("Cancel auto-resume"), "cancel", "x")
 						} else if task.Kind == "goal" {
 							switch task.Status {
 							case "active":

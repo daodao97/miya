@@ -18,6 +18,8 @@ type Input struct {
 	// charter is the charter of the Bot whose conversation takes the message.
 	// It goes with the message whether or not memory does.
 	charter string
+	// note is a host-generated per-turn context note (e.g. concurrent edit alert).
+	note string
 }
 
 // Only command-shaped first tokens bypass memory. A leading absolute path is
@@ -42,6 +44,7 @@ func (mg *Manager) PrepareInput(t model.Thread, req model.SendRequest, project, 
 		return base
 	}
 	base.charter = req.Charter
+	base.note = req.TurnNote
 	if mg.Store == nil || req.KeepSessionSettings {
 		return base
 	}
@@ -73,6 +76,9 @@ func (mg *Manager) PrepareInput(t model.Thread, req model.SendRequest, project, 
 
 func (m Input) Text(raw string) string {
 	raw += m.charter
+	if m.note != "" {
+		raw += "\n\n" + m.note
+	}
 	if m.store == nil || m.prepared.Block == "" {
 		return raw
 	}

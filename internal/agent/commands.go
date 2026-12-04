@@ -19,7 +19,7 @@ type CommandCatalog struct {
 	LoadingMessage string
 }
 
-var hostCommands = map[string]bool{"new": true, "model": true, "permissions": true, "mention": true, "diff": true, "status": true}
+var hostCommands = map[string]bool{"new": true, "model": true, "permissions": true, "mention": true, "diff": true, "status": true, "fork": true, "btw": true}
 
 func (c CommandCatalog) TakesCommand(command string) bool {
 	name, _, _ := strings.Cut(strings.TrimSpace(command), " ")

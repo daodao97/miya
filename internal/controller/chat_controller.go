@@ -181,6 +181,9 @@ type Controller struct {
 	connectionCancel context.CancelFunc
 
 	DesktopReadPending map[string]int64 // window acknowledgements awaiting a service snapshot
+	idleCompaction     idleCompactionState
+	checkpoints        checkpointControllerState
+	autoResume         autoResumeState
 
 	SetRevision func(int)
 }
@@ -336,7 +339,13 @@ func (c *Controller) RenameProject(path, name string) {
 // project cache. The Codex archive call is intentionally separate so the UI
 // can also remove locally-created threads that have no server ID yet.
 func (c *Controller) removeThreadLocal(id int, serverID string) {
+	c.cancelIdleCompaction(id)
+	c.cancelAutoResume(id)
+	if serverID != "" {
+		c.clearActiveTurn(serverID)
+	}
 	project := c.ThreadWorkspace(id)
+	c.checkpointRemoveThread(id, serverID, project)
 	withoutThread := func(items []model.Thread) []model.Thread {
 		filtered := make([]model.Thread, 0, len(items))
 		for _, item := range items {
@@ -529,6 +538,9 @@ func (c *Controller) Update(id int, fn func(*model.Thread)) {
 				done := items[i].ID
 				c.Dispatch(func() { c.drainQueue(done) })
 			}
+			c.idleCompactionOnThreadUpdate(old, items[i])
+			c.checkpointOnThreadUpdate(old, items[i], c.Cwd)
+			c.autoResumeOnThreadUpdate(old, items[i], c.Cwd)
 			if len(c.Handoffs) > 0 {
 				c.refreshHandoffs(id)
 			}
@@ -582,6 +594,9 @@ func (c *Controller) Update(id int, fn func(*model.Thread)) {
 			if old.Busy && !items[i].Busy && len(items[i].Queue) > 0 {
 				c.Dispatch(func() { c.drainQueue(id) })
 			}
+			c.idleCompactionOnThreadUpdate(old, items[i])
+			c.checkpointOnThreadUpdate(old, items[i], path)
+			c.autoResumeOnThreadUpdate(old, items[i], path)
 			return
 		}
 	}

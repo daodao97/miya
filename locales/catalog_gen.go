@@ -23699,3 +23699,243 @@ func RepoClickToReview() string { return In(i18n.Locale()).RepoClickToReview() }
 func (msgs Messages) RepoClickToReview() string {
 	return Catalog.Format(msgs.locale, "repoClickToReview", nil)
 }
+
+// RelayOnly says "Relay only"
+// in the language the app shows.
+func RelayOnly() string { return In(i18n.Locale()).RelayOnly() }
+
+// RelayOnly says "Relay only"
+// in the language of msgs.
+func (msgs Messages) RelayOnly() string {
+	return Catalog.Format(msgs.locale, "relayOnly", nil)
+}
+
+// RelayOnlyAccessibility says "Always use relay for remote connections"
+// in the language the app shows.
+func RelayOnlyAccessibility() string { return In(i18n.Locale()).RelayOnlyAccessibility() }
+
+// RelayOnlyAccessibility says "Always use relay for remote connections"
+// in the language of msgs.
+func (msgs Messages) RelayOnlyAccessibility() string {
+	return Catalog.Format(msgs.locale, "relayOnlyAccessibility", nil)
+}
+
+// RelayOnlyAutoFooter says "Using relay automatically after packet loss on direct connection."
+// in the language the app shows.
+func RelayOnlyAutoFooter() string { return In(i18n.Locale()).RelayOnlyAutoFooter() }
+
+// RelayOnlyAutoFooter says "Using relay automatically after packet loss on direct connection."
+// in the language of msgs.
+func (msgs Messages) RelayOnlyAutoFooter() string {
+	return Catalog.Format(msgs.locale, "relayOnlyAutoFooter", nil)
+}
+
+// RelayOnlyHelpFooter says "Turn on Relay only if a proxy or firewall drops direct connections."
+// in the language the app shows.
+func RelayOnlyHelpFooter() string { return In(i18n.Locale()).RelayOnlyHelpFooter() }
+
+// RelayOnlyHelpFooter says "Turn on Relay only if a proxy or firewall drops direct connections."
+// in the language of msgs.
+func (msgs Messages) RelayOnlyHelpFooter() string {
+	return Catalog.Format(msgs.locale, "relayOnlyHelpFooter", nil)
+}
+
+// CompactingConversation says "Compacting conversation…"
+// in the language the app shows.
+func CompactingConversation() string { return In(i18n.Locale()).CompactingConversation() }
+
+// CompactingConversation says "Compacting conversation…"
+// in the language of msgs.
+func (msgs Messages) CompactingConversation() string {
+	return Catalog.Format(msgs.locale, "compactingConversation", nil)
+}
+
+// AutoResume says "Auto-resume"
+// in the language the app shows.
+func AutoResume() string { return In(i18n.Locale()).AutoResume() }
+
+// AutoResume says "Auto-resume"
+// in the language of msgs.
+func (msgs Messages) AutoResume() string {
+	return Catalog.Format(msgs.locale, "autoResume", nil)
+}
+
+// CancelAutoResume says "Cancel auto-resume"
+// in the language the app shows.
+func CancelAutoResume() string { return In(i18n.Locale()).CancelAutoResume() }
+
+// CancelAutoResume says "Cancel auto-resume"
+// in the language of msgs.
+func (msgs Messages) CancelAutoResume() string {
+	return Catalog.Format(msgs.locale, "cancelAutoResume", nil)
+}
+
+// ContinueAfterQuotaResets says "Continue after quota resets"
+// in the language the app shows.
+func ContinueAfterQuotaResets() string { return In(i18n.Locale()).ContinueAfterQuotaResets() }
+
+// ContinueAfterQuotaResets says "Continue after quota resets"
+// in the language of msgs.
+func (msgs Messages) ContinueAfterQuotaResets() string {
+	return Catalog.Format(msgs.locale, "continueAfterQuotaResets", nil)
+}
+
+// ContinueAfterRestart says "Continue interrupted turn after restart"
+// in the language the app shows.
+func ContinueAfterRestart() string { return In(i18n.Locale()).ContinueAfterRestart() }
+
+// ContinueAfterRestart says "Continue interrupted turn after restart"
+// in the language of msgs.
+func (msgs Messages) ContinueAfterRestart() string {
+	return Catalog.Format(msgs.locale, "continueAfterRestart", nil)
+}
+
+// QuotaResetSource says "Quota reset"
+// in the language the app shows.
+func QuotaResetSource() string { return In(i18n.Locale()).QuotaResetSource() }
+
+// QuotaResetSource says "Quota reset"
+// in the language of msgs.
+func (msgs Messages) QuotaResetSource() string {
+	return Catalog.Format(msgs.locale, "quotaResetSource", nil)
+}
+
+// RestartRecoverySource says "Restart recovery"
+// in the language the app shows.
+func RestartRecoverySource() string { return In(i18n.Locale()).RestartRecoverySource() }
+
+// RestartRecoverySource says "Restart recovery"
+// in the language of msgs.
+func (msgs Messages) RestartRecoverySource() string {
+	return Catalog.Format(msgs.locale, "restartRecoverySource", nil)
+}
+
+// UnableToRestoreFiles says "Unable to restore files: "
+// in the language the app shows.
+func UnableToRestoreFiles() string { return In(i18n.Locale()).UnableToRestoreFiles() }
+
+// UnableToRestoreFiles says "Unable to restore files: "
+// in the language of msgs.
+func (msgs Messages) UnableToRestoreFiles() string {
+	return Catalog.Format(msgs.locale, "unableToRestoreFiles", nil)
+}
+
+// AlsoRestoreManyFiles says "Also restore %d modified files to before this message"
+// in the language the app shows.
+func AlsoRestoreManyFiles() string { return In(i18n.Locale()).AlsoRestoreManyFiles() }
+
+// AlsoRestoreManyFiles says "Also restore %d modified files to before this message"
+// in the language of msgs.
+func (msgs Messages) AlsoRestoreManyFiles() string {
+	return Catalog.Format(msgs.locale, "alsoRestoreManyFiles", nil)
+}
+
+// AlsoRestoreOneFile says "Also restore %s to before this message"
+// in the language the app shows.
+func AlsoRestoreOneFile() string { return In(i18n.Locale()).AlsoRestoreOneFile() }
+
+// AlsoRestoreOneFile says "Also restore %s to before this message"
+// in the language of msgs.
+func (msgs Messages) AlsoRestoreOneFile() string {
+	return Catalog.Format(msgs.locale, "alsoRestoreOneFile", nil)
+}
+
+// RestoreBlockedBusyPeer says "Another conversation in this repository is running; files cannot be restored right now."
+// in the language the app shows.
+func RestoreBlockedBusyPeer() string { return In(i18n.Locale()).RestoreBlockedBusyPeer() }
+
+// RestoreBlockedBusyPeer says "Another conversation in this repository is running; files cannot be restored right now."
+// in the language of msgs.
+func (msgs Messages) RestoreBlockedBusyPeer() string {
+	return Catalog.Format(msgs.locale, "restoreBlockedBusyPeer", nil)
+}
+
+// ForkConversation says "Fork conversation"
+// in the language the app shows.
+func ForkConversation() string { return In(i18n.Locale()).ForkConversation() }
+
+// ForkConversation says "Fork conversation"
+// in the language of msgs.
+func (msgs Messages) ForkConversation() string {
+	return Catalog.Format(msgs.locale, "forkConversation", nil)
+}
+
+// ForkConversationFromHere says "Fork conversation from here"
+// in the language the app shows.
+func ForkConversationFromHere() string { return In(i18n.Locale()).ForkConversationFromHere() }
+
+// ForkConversationFromHere says "Fork conversation from here"
+// in the language of msgs.
+func (msgs Messages) ForkConversationFromHere() string {
+	return Catalog.Format(msgs.locale, "forkConversationFromHere", nil)
+}
+
+// BranchSuffix says "Branch"
+// in the language the app shows.
+func BranchSuffix() string { return In(i18n.Locale()).BranchSuffix() }
+
+// BranchSuffix says "Branch"
+// in the language of msgs.
+func (msgs Messages) BranchSuffix() string {
+	return Catalog.Format(msgs.locale, "branchSuffix", nil)
+}
+
+// AsideTitle says "Aside"
+// in the language the app shows.
+func AsideTitle() string { return In(i18n.Locale()).AsideTitle() }
+
+// AsideTitle says "Aside"
+// in the language of msgs.
+func (msgs Messages) AsideTitle() string {
+	return Catalog.Format(msgs.locale, "asideTitle", nil)
+}
+
+// AsideTitlePrefix says "Aside: "
+// in the language the app shows.
+func AsideTitlePrefix() string { return In(i18n.Locale()).AsideTitlePrefix() }
+
+// AsideTitlePrefix says "Aside: "
+// in the language of msgs.
+func (msgs Messages) AsideTitlePrefix() string {
+	return Catalog.Format(msgs.locale, "asideTitlePrefix", nil)
+}
+
+// BtwUsage says "Usage: /btw <question>"
+// in the language the app shows.
+func BtwUsage() string { return In(i18n.Locale()).BtwUsage() }
+
+// BtwUsage says "Usage: /btw <question>"
+// in the language of msgs.
+func (msgs Messages) BtwUsage() string {
+	return Catalog.Format(msgs.locale, "btwUsage", nil)
+}
+
+// BtwEnterQuestion says "Enter a question after /btw."
+// in the language the app shows.
+func BtwEnterQuestion() string { return In(i18n.Locale()).BtwEnterQuestion() }
+
+// BtwEnterQuestion says "Enter a question after /btw."
+// in the language of msgs.
+func (msgs Messages) BtwEnterQuestion() string {
+	return Catalog.Format(msgs.locale, "btwEnterQuestion", nil)
+}
+
+// WaitBeforeForking says "Wait for the conversation to finish loading before forking."
+// in the language the app shows.
+func WaitBeforeForking() string { return In(i18n.Locale()).WaitBeforeForking() }
+
+// WaitBeforeForking says "Wait for the conversation to finish loading before forking."
+// in the language of msgs.
+func (msgs Messages) WaitBeforeForking() string {
+	return Catalog.Format(msgs.locale, "waitBeforeForking", nil)
+}
+
+// UnableToSendAside says "Unable to send side question. Check that the agent is ready."
+// in the language the app shows.
+func UnableToSendAside() string { return In(i18n.Locale()).UnableToSendAside() }
+
+// UnableToSendAside says "Unable to send side question. Check that the agent is ready."
+// in the language of msgs.
+func (msgs Messages) UnableToSendAside() string {
+	return Catalog.Format(msgs.locale, "unableToSendAside", nil)
+}

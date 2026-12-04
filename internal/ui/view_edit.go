@@ -1,6 +1,8 @@
 package desktopui
 
 import (
+	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -8,6 +10,8 @@ import (
 
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	svcproto "miya/internal/service/protocol"
+	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
@@ -16,7 +20,9 @@ import (
 func (app *App) userGroupView(c *ui.Context, g msgfmt.MessageGroup) {
 	m := g.Messages[0]
 	// The phone holds no agent to rewind with.
-	editable := !app.Mobile && app.C.CanRewind(app.C.Current(), m)
+	cur := app.C.Current()
+	editable := !app.Mobile && app.C.CanRewind(cur, m)
+	forkable := !app.Mobile && cur.ID != 0 && !cur.Loading
 	col := ui.Column(c).FillWidth().Gap(4)
 	hovered := col.Hovered()
 	col.Children(func() {
@@ -28,17 +34,30 @@ func (app *App) userGroupView(c *ui.Context, g msgfmt.MessageGroup) {
 			return
 		}
 		app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, false)
-		if !editable {
+		if !editable && !forkable {
 			return
 		}
-		ui.Row(c).Height(24).Justify(ui.End).Children(func() {
+		ui.Row(c).Height(24).Gap(4).Justify(ui.End).Children(func() {
 			if !hovered {
 				return
 			}
-			b := widgets.Quiet(c.Key("edit-message")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Edit message")).Tooltip(tr("Edit and resend"))
-			b.Children(func() { widgets.Icon(c, "edit", 14, widgets.Muted) })
-			if b.Clicked() {
-				app.StartEdit(m)
+			if forkable {
+				fb := widgets.Quiet(c.Key("fork-message")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Fork conversation")).Tooltip(tr("Fork conversation from here"))
+				fb.Children(func() { widgets.Icon(c, "git-branch", 14, widgets.Muted) })
+				if fb.Clicked() {
+					if id, err := app.C.ForkThread(cur.ID, m.ID); err != nil {
+						app.Notice = err.Error()
+					} else if id != 0 {
+						app.ListFor(id).ScrollToEnd()
+					}
+				}
+			}
+			if editable {
+				b := widgets.Quiet(c.Key("edit-message")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Edit message")).Tooltip(tr("Edit and resend"))
+				b.Children(func() { widgets.Icon(c, "edit", 14, widgets.Muted) })
+				if b.Clicked() {
+					app.StartEdit(m)
+				}
 			}
 		})
 	})
@@ -48,6 +67,20 @@ func (app *App) userGroupView(c *ui.Context, g msgfmt.MessageGroup) {
 // composer added to it.
 func (app *App) StartEdit(m model.Message) {
 	app.Editing, app.EditText = m.ID, app.draftOf(m)
+	app.EditRestoreFiles = false
+	app.editRestorePreview = svcproto.RestorePreview{}
+	threadID, messageID := app.C.Current().ID, m.ID
+	if threadID == 0 || messageID == 0 {
+		return
+	}
+	go func() {
+		preview := app.C.PreviewRestoreForMessage(threadID, messageID)
+		uiruntime.RunOnMain(func() {
+			if app.Editing == messageID && app.C.Current().ID == threadID {
+				app.editRestorePreview = preview
+			}
+		})
+	}()
 }
 
 // draftOf is a user message's text as the person wrote it in the composer.
@@ -67,8 +100,11 @@ func (app *App) submitEdit(m model.Message) {
 	if strings.TrimSpace(app.EditText) == "" {
 		return
 	}
+	restore := app.EditRestoreFiles && app.editRestorePreview.Available && app.editRestorePreview.BlockedReason == ""
 	app.Editing = 0
-	app.C.Rewind(app.C.Current().ID, m.ID, app.EditText)
+	app.EditRestoreFiles = false
+	app.editRestorePreview = svcproto.RestorePreview{}
+	app.C.RewindWithRestore(app.C.Current().ID, m.ID, app.EditText, restore)
 }
 
 func (app *App) editMessageView(c *ui.Context, m model.Message) {
@@ -80,7 +116,33 @@ func (app *App) editMessageView(c *ui.Context, m model.Message) {
 		if in.Shortcut(0, ui.KeyEscape) {
 			app.Editing = 0
 		}
-		ui.Text(c, tr("Restart from this message. Later messages will be deleted. Miya will not undo file changes already made.")).FontSize(11).TextColor(widgets.Muted)
+		preview := app.editRestorePreview
+		if preview.Available && len(preview.Files) > 0 {
+			blocked := preview.BlockedReason != ""
+			restoreLabel := fmt.Sprintf(tr("Also restore %d modified files to before this message"), len(preview.Files))
+			if len(preview.Files) == 1 {
+				restoreLabel = fmt.Sprintf(tr("Also restore %s to before this message"), filepath.Base(preview.Files[0]))
+			}
+			cb := ui.Checkbox(c.Key("restore-files"), &app.EditRestoreFiles, restoreLabel).Disabled(blocked)
+			if blocked {
+				cb.Tooltip(preview.BlockedReason)
+			}
+			if blocked {
+				ui.Text(c, tr("Another conversation in this repository is running; files cannot be restored right now.")).FontSize(11).TextColor(widgets.WarnInk).Wrap()
+			} else if len(preview.Files) > 1 {
+				shown := make([]string, 0, min(4, len(preview.Files)))
+				for _, p := range preview.Files[:min(4, len(preview.Files))] {
+					shown = append(shown, filepath.Base(p))
+				}
+				summary := strings.Join(shown, ", ")
+				if len(preview.Files) > 4 {
+					summary += fmt.Sprintf(" +%d", len(preview.Files)-4)
+				}
+				ui.Text(c, summary).FontSize(11).TextColor(widgets.Muted).Wrap()
+			}
+		} else {
+			ui.Text(c, tr("Restart from this message. Later messages will be deleted. Miya will not undo file changes already made.")).FontSize(11).TextColor(widgets.Muted)
+		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			if ui.Button(c.Key("cancel"), tr("Cancel")).Clicked() {
 				app.Editing = 0

@@ -36,6 +36,7 @@ type Service struct {
 	exeTime       time.Time
 	Updates       UpdateBackend
 	updateWorking bool
+	awake         *keepAwake
 
 	// Owned by the executor.
 	IdleSince    time.Time
@@ -269,6 +270,7 @@ func (s *Service) PublishLoop() {
 }
 
 func (s *Service) publish() {
+	s.updateKeepAwake()
 	st := s.host.SnapshotState()
 	data, err := json.Marshal(svcproto.Envelope{Event: "state", State: &st})
 	if err != nil {
@@ -351,6 +353,7 @@ func (s *Service) watchIdle(every time.Duration) {
 }
 
 func (s *Service) CheckIdle() {
+	s.updateKeepAwake()
 	busy := s.Busy()
 	if s.QuitWhenIdle && !busy {
 		s.Stop()
@@ -367,13 +370,32 @@ func (s *Service) CheckIdle() {
 	}
 }
 
+func (s *Service) updateKeepAwake() {
+	if s.awake == nil {
+		return
+	}
+	needed := s.Busy()
+	if !needed {
+		if ka, ok := s.host.(interface{ ServiceKeepAwake() bool }); ok {
+			needed = ka.ServiceKeepAwake()
+		}
+	}
+	s.awake.Set(needed)
+}
+
 // snapshotState is the state windows show, without messages.
 
 func New(host Host, ex *async.Executor) *Service {
-	return &Service{host: host, exec: ex, peers: map[*Peer]bool{}, Dirty: make(chan struct{}, 1), Quit: make(chan struct{}), IdleTimeout: serviceIdleTimeout}
+	return &Service{host: host, exec: ex, peers: map[*Peer]bool{}, Dirty: make(chan struct{}, 1), Quit: make(chan struct{}), IdleTimeout: serviceIdleTimeout, awake: newKeepAwake()}
 }
 func (s *Service) SetExecutable(path string, at time.Time) { s.exe, s.exeTime = path, at }
-func (s *Service) Stop()                                   { s.quitOnce.Do(func() { s.host.ServiceStop(); close(s.Quit) }) }
+func (s *Service) Stop() {
+	s.quitOnce.Do(func() {
+		s.awake.Release()
+		s.host.ServiceStop()
+		close(s.Quit)
+	})
+}
 func (s *Service) Busy() bool {
 	return s.updateWorking || s.Updates != nil && s.Updates.Busy() || s.host.ServiceBusy()
 }

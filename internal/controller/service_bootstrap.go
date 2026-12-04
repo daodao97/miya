@@ -28,6 +28,7 @@ func runServiceWithOptions(options serverOptions) error {
 		s.Persistent = options.Persistent
 		s.Updates = selfupdate.New(exe, options.Persistent, svcproto.Version)
 		c.StartAutomations(automation.Path(), true)
+		c.RestoreInterruptedTurns()
 		s.SetExecutable(exe, at)
 		uiruntime.SetInvalidateHook(s.MarkDirty)
 		DesktopPhone = NewPhoneHost(c, func(p *phoneHost) {

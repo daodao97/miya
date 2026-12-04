@@ -24,6 +24,8 @@ var ComposerCommands = []model.ComposerChoice{
 	{Name: "mention", Detail: "Reference a project file"},
 	{Name: "review", Detail: "Review uncommitted changes"},
 	{Name: "compact", Detail: "Compact this conversation"},
+	{Name: "fork", Detail: "Fork a new conversation from here"},
+	{Name: "btw", Detail: "Ask a read-only side question without adding to this conversation", ArgumentHint: "Ask a quick question"},
 	{Name: "diff", Detail: "Show changes"},
 	{Name: "status", Detail: "Show model, permissions and token usage"},
 }

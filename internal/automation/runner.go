@@ -192,6 +192,33 @@ func (rn *Runner) Enabled() bool {
 	return rn != nil && (rn.Store.AnyEnabled() || rn.listen && !rn.Store.WebhookDisabled)
 }
 
+// HasDueWithin reports whether an automation is running now or scheduled to
+// fire within window, so the host can prevent idle sleep before it runs.
+func (rn *Runner) HasDueWithin(window time.Duration) bool {
+	if rn == nil {
+		return false
+	}
+	if len(rn.Active) > 0 {
+		return true
+	}
+	now := rn.Now()
+	horizon := now.Add(window)
+	for _, a := range rn.Store.Automations {
+		if !a.Enabled {
+			continue
+		}
+		base := a.Due
+		if base.IsZero() {
+			base = a.Created
+		}
+		next := a.Next(base)
+		if !next.IsZero() && !next.After(horizon) {
+			return true
+		}
+	}
+	return false
+}
+
 // due is the latest scheduled time of a that has come and has no run yet,
 // zero when none has. Times missed while asleep make one run.
 func due(a Automation, now time.Time) time.Time {
