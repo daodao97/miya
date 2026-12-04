@@ -101,9 +101,9 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 		t.Fatalf("expanded folder has no main.go in %q: %v", tt.Texts(), err)
 	}
 	p := app.Panel()
-	ed := p.Editors["src/main.go"]
-	if p.Selected != "src/main.go" || ed == nil || ed.State == nil {
-		t.Fatalf("file not opened: %q %+v", p.Selected, ed)
+	ed := p.Project.Editors["src/main.go"]
+	if p.Project.Selected != "src/main.go" || ed == nil || ed.State == nil {
+		t.Fatalf("file not opened: %q %+v", p.Project.Selected, ed)
 	}
 	ed.State.Buffer.Set("package main\n\n// edited\n")
 	tt.Frame()
@@ -120,7 +120,7 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 	if err := tt.Click("Back to file list"); err != nil {
 		t.Fatal(err)
 	}
-	if p.Selected != "" || !tt.HasText("README.md") {
+	if p.Project.Selected != "" || !tt.HasText("README.md") {
 		t.Fatal("did not return to the tree")
 	}
 	if err := tt.Click("Hide right panel"); err != nil {
@@ -142,24 +142,24 @@ func TestPanelReviewsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := app.Panel()
-	if p.Diff == nil || len(p.Diff.Files) != 2 {
-		t.Fatalf("review not read: %+v %s", p.Diff, p.DiffErr)
+	if p.Project.Diff == nil || len(p.Project.Diff.Files) != 2 {
+		t.Fatalf("review not read: %+v %s", p.Project.Diff, p.Project.DiffErr)
 	}
 	if !tt.HasText("a.txt") || !tt.HasText("c.txt") || !tt.HasText("New file") || !tt.HasText("2 files") {
 		t.Fatalf("changed files missing: %q", tt.Texts())
 	}
-	if p.DiffView == nil || p.DiffViewPath != "a.txt" || p.DiffView.New.String() != "one\ntwo\nthree\n" {
-		t.Fatalf("first file's diff not shown: %q", p.DiffViewPath)
+	if p.Project.DiffView == nil || p.Project.DiffViewPath != "a.txt" || p.Project.DiffView.New.String() != "one\ntwo\nthree\n" {
+		t.Fatalf("first file's diff not shown: %q", p.Project.DiffViewPath)
 	}
 	if err := tt.Click("c.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if p.DiffViewPath != "c.txt" || p.DiffView.Old.String() != "" {
+	if p.Project.DiffViewPath != "c.txt" || p.Project.DiffView.Old.String() != "" {
 		t.Fatal("untracked file's diff not shown")
 	}
 }
 
-func TestPanelBelongsToItsConversation(t *testing.T) {
+func TestPanelIsSharedAcrossConversations(t *testing.T) {
 	syncPanel(t)
 	app, tt := testApp(t)
 	c := app.C.(*controller.Controller)
@@ -173,11 +173,14 @@ func TestPanelBelongsToItsConversation(t *testing.T) {
 	if err := tt.Click("Files"); err != nil {
 		t.Fatal(err)
 	}
+	panel := app.Panel()
+	tab := panel.Surfaces[0]
 	if err := tt.Click("Second thread"); err != nil {
 		t.Fatal(err)
 	}
-	if p := app.Panel(); len(p.Surfaces) != 0 || !p.Visible || !tt.HasText("Open a panel") {
-		t.Fatalf("second conversation shares the first's tabs: %+v", p.Surfaces)
+	if p := app.Panel(); c.Active() != 2 || p != panel || !p.Visible || p.Active != 0 ||
+		len(p.Surfaces) != 1 || p.Surfaces[0] != tab {
+		t.Fatal("switching conversations lost the selected files tab")
 	}
 	if err := tt.Click("First thread"); err != nil {
 		t.Fatal(err)
@@ -186,6 +189,7 @@ func TestPanelBelongsToItsConversation(t *testing.T) {
 		t.Fatal("first conversation lost its tab")
 	}
 	// Closing the last tab shows the chooser again.
+	tt.Advance(time.Second)
 	if err := tt.Click("CloseFiles"); err != nil {
 		t.Fatal(err)
 	}

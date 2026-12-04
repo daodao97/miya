@@ -177,7 +177,7 @@ func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
 	if b.Clicked() {
 		p := app.Panel()
 		app.openSurface(p, surfaceDiff)
-		if root := app.repoRootFor(t); root != p.project.Cwd {
+		if root := app.repoRootFor(t); root != p.Project.Cwd {
 			app.forceRefreshRepoStatus(root)
 		}
 	}

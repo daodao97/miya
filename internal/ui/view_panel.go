@@ -121,7 +121,7 @@ type panelState struct {
 	Visible  bool
 	Surfaces []*PanelSurface
 	Active   int
-	project  *panelProject
+	Project  *panelProject
 	projects map[string]*panelProject
 }
 
@@ -179,18 +179,18 @@ func (app *App) Panel() *panelState {
 	}
 	p := app.panel
 	cwd := app.C.State().Cwd
-	if p.project != nil && p.project.Cwd == cwd {
+	if p.Project != nil && p.Project.Cwd == cwd {
 		return p
 	}
-	if p.project != nil {
-		p.project.closeFilePreviews()
+	if p.Project != nil {
+		p.Project.closeFilePreviews()
 	}
 	project := p.projects[cwd]
 	if project == nil {
 		project = newPanelProject(cwd)
 		p.projects[cwd] = project
 	}
-	p.project = project
+	p.Project = project
 	if p.find(SurfaceFiles) != nil {
 		app.loadDir(project, "")
 		for rel := range project.dirs {
@@ -265,7 +265,7 @@ func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus boo
 			if s.Kind == k {
 				p.Active = i
 				if k == surfaceDiff {
-					app.refreshDiff(p.project)
+					app.refreshDiff(p.Project)
 				}
 				return
 			}
@@ -277,16 +277,16 @@ func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus boo
 	p.Active = len(p.Surfaces) - 1
 	switch k {
 	case surfaceBrowser, SurfaceTerminal:
-		s.ownerThread, s.openedIn = app.C.State().Active(), p.project.Cwd
+		s.ownerThread, s.openedIn = app.C.State().Active(), p.Project.Cwd
 		if k == surfaceBrowser {
 			app.startBrowser(s)
 		} else {
 			app.startTerminal(s, s.openedIn)
 		}
 	case SurfaceFiles:
-		app.loadDir(p.project, "")
+		app.loadDir(p.Project, "")
 	case surfaceDiff:
-		app.refreshDiff(p.project)
+		app.refreshDiff(p.Project)
 	}
 }
 
@@ -295,7 +295,7 @@ func (app *App) closeSurface(p *panelState, i int) {
 		return
 	}
 	if p.Surfaces[i].Kind == SurfaceFiles {
-		p.project.closeFilePreviews()
+		p.Project.closeFilePreviews()
 	}
 	closeSurfaceResources(p.Surfaces[i])
 	p.Surfaces = append(p.Surfaces[:i:i], p.Surfaces[i+1:]...)
@@ -311,8 +311,8 @@ func (app *App) surfaceLabel(p *panelState, s *PanelSurface) (label, symbol stri
 	label, symbol = s.Kind.label(), s.Kind.icon()
 	switch s.Kind {
 	case SurfaceFiles:
-		if p.project.Selected != "" {
-			label, symbol = path.Base(p.project.Selected), "file"
+		if p.Project.Selected != "" {
+			label, symbol = path.Base(p.Project.Selected), "file"
 		}
 	case SurfaceTerminal:
 		if s.openedIn != "" {
@@ -330,7 +330,7 @@ func (p *panelState) Dirty(s *PanelSurface) bool {
 	if s.Kind != SurfaceFiles {
 		return false
 	}
-	for _, ed := range p.project.Editors {
+	for _, ed := range p.Project.Editors {
 		if ed.State != nil && ed.State.Buffer.Modified() {
 			return true
 		}
@@ -345,11 +345,11 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 		app.panelWidth = 460
 	}
 	// Any turn in the project may have changed its files.
-	busy := app.C.ProjectBusy(p.project.Cwd)
-	if p.project.lastBusy && !busy {
+	busy := app.C.ProjectBusy(p.Project.Cwd)
+	if p.Project.lastBusy && !busy {
 		app.workspaceChanged(p)
 	}
-	p.project.lastBusy = busy
+	p.Project.lastBusy = busy
 
 	// The panel fades in as it opens; its place and width follow the
 	// divider at once, so nothing of it lags a drag.
@@ -388,9 +388,9 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 			case SurfaceTerminal:
 				app.terminalView(c, s)
 			case SurfaceFiles:
-				app.filesView(c.Key(p.project.Cwd), p.project)
+				app.filesView(c.Key(p.Project.Cwd), p.Project)
 			case surfaceDiff:
-				app.diffSurface(c.Key(p.project.Cwd), p.project)
+				app.diffSurface(c.Key(p.Project.Cwd), p.Project)
 			case SurfaceRuntime:
 				app.runtimeSurface(c, p, s)
 			}
@@ -399,12 +399,12 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 }
 
 func (app *App) workspaceChanged(p *panelState) {
-	app.forceRefreshRepoStatus(p.project.Cwd)
+	app.forceRefreshRepoStatus(p.Project.Cwd)
 	if p.find(surfaceDiff) != nil {
-		app.refreshDiff(p.project)
+		app.refreshDiff(p.Project)
 	}
-	for rel := range p.project.dirs {
-		app.loadDir(p.project, rel)
+	for rel := range p.Project.dirs {
+		app.loadDir(p.Project, rel)
 	}
 }
 

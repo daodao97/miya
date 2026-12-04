@@ -110,7 +110,7 @@ func TestDesktopWorkspaceSwitchPreservesDraftsAndPanels(t *testing.T) {
 	local.C.(*controller.Controller).RememberDraft("local draft")
 	local.C.(*controller.Controller).SetAttachments([]string{"/local/photo.png"})
 	localPanel := local.Panel()
-	localPanel.Selected = "unsaved-local.txt"
+	localPanel.Project.Selected = "unsaved-local.txt"
 	link := testDesktopLink()
 	next := hub.Store.Clone()
 	item, err := next.Remember(link, "prod-us")
@@ -136,7 +136,7 @@ func TestDesktopWorkspaceSwitchPreservesDraftsAndPanels(t *testing.T) {
 	remoteApp.C.(*controller.Controller).RememberDraft("remote draft")
 	remoteApp.C.(*controller.Controller).SetAttachments([]string{"miya-server:/remote/photo.png"})
 	remotePanel := remoteApp.Panel()
-	remotePanel.Selected = "remote-edit.txt"
+	remotePanel.Project.Selected = "remote-edit.txt"
 	hub.SelectWorkspace(workspaces.Local)
 	if hub.Active != local || local.C.(*controller.Controller).Active() != 7 || local.C.(*controller.Controller).Draft() != "local draft" || local.Panel() != localPanel || len(local.C.(*controller.Controller).Attachments()) != 1 {
 		t.Fatal("returning to local lost draft, attachments or panel")
@@ -149,7 +149,7 @@ func TestDesktopWorkspaceSwitchPreservesDraftsAndPanels(t *testing.T) {
 		t.Fatal("inactive server changed active workspace language")
 	}
 	hub.SelectWorkspace(item.ID)
-	if hub.Active != remoteApp || remoteApp.C.(*controller.Controller).Active() != 7 || remoteApp.C.(*controller.Controller).Draft() != "remote draft" || remoteApp.Panel() != remotePanel || remotePanel.Selected != "remote-edit.txt" || calls != 1 {
+	if hub.Active != remoteApp || remoteApp.C.(*controller.Controller).Active() != 7 || remoteApp.C.(*controller.Controller).Draft() != "remote draft" || remoteApp.Panel() != remotePanel || remotePanel.Project.Selected != "remote-edit.txt" || calls != 1 {
 		t.Fatal("server state was rebuilt instead of retained")
 	}
 	local.Section = "Settings"

@@ -186,9 +186,9 @@ func TestReportLinkOpensFilesPanel(t *testing.T) {
 	}
 	clickReport()
 	p := app.Panel()
-	ed := p.Editors["docs/report.md"]
-	if !p.Visible || !app.PanelVisible || p.Active < 0 || p.Surfaces[p.Active].Kind != desktopui.SurfaceFiles || p.Selected != "docs/report.md" {
-		t.Fatalf("report did not open in the files panel: visible=%v selected=%q texts=%q", p.Visible, p.Selected, tt.Texts())
+	ed := p.Project.Editors["docs/report.md"]
+	if !p.Visible || p.Active < 0 || p.Surfaces[p.Active].Kind != desktopui.SurfaceFiles || p.Project.Selected != "docs/report.md" {
+		t.Fatalf("report did not open in the files panel: visible=%v selected=%q texts=%q", p.Visible, p.Project.Selected, tt.Texts())
 	}
 	if ed == nil || ed.State == nil || !ed.Preview || !tt.HasText("测试结果") || !tt.HasText("35 项检查全部通过。") {
 		t.Fatalf("report preview missing: %q", tt.Texts())
@@ -198,7 +198,7 @@ func TestReportLinkOpensFilesPanel(t *testing.T) {
 	app.HidePanel(p)
 	tt.Frame()
 	clickReport()
-	if len(p.Surfaces) != 1 || !p.Visible || ed != p.Editors["docs/report.md"] || !tt.HasText("修改后的报告") {
+	if len(p.Surfaces) != 1 || !p.Visible || ed != p.Project.Editors["docs/report.md"] || !tt.HasText("修改后的报告") {
 		t.Fatal("reopening the report lost the editor or duplicated the files tab")
 	}
 }

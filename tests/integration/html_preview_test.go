@@ -112,7 +112,7 @@ func TestPanelHTMLPreviewSwitchesToEditableSource(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			ed := app.Panel().Editors[name]
+			ed := app.Panel().Project.Editors[name]
 			if ed == nil || !ed.Preview || ed.State == nil || ed.State.Buffer.String() != source {
 				t.Fatal("HTML did not open in preview with its source retained")
 			}
@@ -131,7 +131,7 @@ func TestPanelHTMLPreviewSwitchesToEditableSource(t *testing.T) {
 			if err := tt.Click("Back to file list"); err != nil {
 				t.Fatal(err)
 			}
-			if app.Panel().Selected != "" {
+			if app.Panel().Project.Selected != "" {
 				t.Fatal("preview did not return to the file list")
 			}
 		})

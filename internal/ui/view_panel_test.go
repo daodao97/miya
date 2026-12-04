@@ -34,7 +34,7 @@ func TestRightPanelSharesTabsAndKeepsProjectEdits(t *testing.T) {
 	const file = "notes.md"
 	buf := editor.NewBuffer("original")
 	buf.Edit(editor.Edit{Start: 0, End: 8, Text: "unsaved"})
-	project := p.project
+	project := p.Project
 	project.Selected = file
 	project.Editors[file] = &fileEditor{State: &editor.State{Buffer: buf}}
 
@@ -45,13 +45,13 @@ func TestRightPanelSharesTabsAndKeepsProjectEdits(t *testing.T) {
 		}
 	}
 	host.state.Cwd = filepath.Join(t.TempDir(), "second")
-	if got := app.Panel(); got != p || got.Surfaces[0] != terminal || got.project == project || got.project.Selected != "" {
+	if got := app.Panel(); got != p || got.Surfaces[0] != terminal || got.Project == project || got.Project.Selected != "" {
 		t.Fatal("switching projects should keep the terminal and switch the file view")
 	}
 	app.HidePanel(p)
 	host.state.Cwd = firstRoot
-	if got := app.Panel(); got.Visible || got.project != project || got.project.Selected != file ||
-		got.project.Editors[file].State.Buffer != buf || !buf.Modified() {
+	if got := app.Panel(); got.Visible || got.Project != project || got.Project.Selected != file ||
+		got.Project.Editors[file].State.Buffer != buf || !buf.Modified() {
 		t.Fatal("returning to the project should restore the unsaved editor and keep the panel hidden")
 	}
 	if terminal.closed || terminal.openedIn != firstRoot {

@@ -68,7 +68,7 @@ func TestDesktopTerminalShortcut(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		tt.Key(ui.Cmd|ui.Shift, ui.KeyT)
 		p := app.Panel()
-		if app.Section != "" || !p.Visible || p.Cwd != app.C.(*controller.Controller).Cwd || len(p.Surfaces) != i || p.Active != i-1 {
+		if app.Section != "" || !p.Visible || p.Project.Cwd != app.C.(*controller.Controller).Cwd || len(p.Surfaces) != i || p.Active != i-1 {
 			t.Fatal("terminal shortcut did not open a new tab in the current workspace")
 		}
 		if s := p.Surfaces[p.Active]; s.Kind != desktopui.SurfaceTerminal || !s.Starting || starts != i {
