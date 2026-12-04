@@ -57,6 +57,7 @@ type previewRequest struct {
 
 // phoneRequests answer a phone's requests by their Op; unknown ones are ignored.
 var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
+	"ping":                 (*phoneSession).onPing,
 	"desktop-preview":      (*phoneSession).onDesktopPreview,
 	"desktop-action":       (*phoneSession).onDesktopPreview,
 	"desktop-open":         (*phoneSession).onDesktopOpen,
@@ -90,6 +91,12 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"drain-queue":          (*phoneSession).onQueueAction,
 	"respond":              (*phoneSession).onRespond,
 	"commands":             (*phoneSession).onCommands,
+}
+
+// onPing replies immediately with a ping frame so a phone returning from the
+// background or changing networks can verify a kept connection within seconds.
+func (ps *phoneSession) onPing(remote.Request) bool {
+	return ps.send(remote.Frame{Type: "ping"})
 }
 
 // onDesktopPreview answers a phone's "desktop-preview", "desktop-action" request; false ends the connection.

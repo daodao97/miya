@@ -220,9 +220,12 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 		lastSent.Store(time.Now().UnixNano())
 		return true
 	}
-	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host}
+	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host, PingReply: true, EchoUDP: true}
 	if transport, ok := conn.(interface{ AttachmentToken() string }); ok {
 		hello.AttachmentToken = transport.AttachmentToken()
+	}
+	if transport, ok := conn.(interface{ LANAddrs() []string }); ok {
+		hello.LANAddrs = transport.LANAddrs()
 	}
 	if !send(hello) {
 		return

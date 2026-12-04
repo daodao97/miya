@@ -28,6 +28,7 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	conversation "miya/internal/chat/view"
 	"miya/internal/desktop/control"
+	"miya/internal/icloudsync"
 	"miya/internal/interaction"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
@@ -133,6 +134,7 @@ type App struct {
 	lastNavLocation   string
 
 	Loaded             bool
+	RelayOnly          bool
 	Link, Host         string
 	State              phoneproto.State
 	Memories           MobileMemory
@@ -219,9 +221,17 @@ type App struct {
 	Cancel     context.CancelFunc
 	Generation int
 	Connected  bool
-	Status     string
-	RetryAt    time.Time
-	RetryError string
+	// offline is true after an attempt fails or an explicit disconnect, and
+	// false during initial launch or a brief silent reconnect after a drop.
+	offline           bool
+	pingReply         bool
+	lanProbeCancel    context.CancelFunc
+	icloudSyncing     bool
+	icloudWatchCancel context.CancelFunc
+	route             mobileRouteState
+	Status         string
+	RetryAt        time.Time
+	RetryError     string
 	// wake cuts the current connection's reconnect wait short; nil when
 	// no connection is running.
 	Wake     chan struct{}
@@ -272,7 +282,8 @@ func (m *App) ApplyPalette(dark bool) {
 }
 
 func NewMobileApp() *App {
-	m := &App{badgeApplied: -1, VoiceAutoSend: prefs.Load(voiceAutoSendPreference) != "off"}
+	m := &App{badgeApplied: -1, VoiceAutoSend: prefs.Load(voiceAutoSendPreference) != "off", RelayOnly: prefs.Load(relayOnlyPreference) == "on"}
+	remote.SetRelayOnly(m.RelayOnly)
 	m.Viewer = newMobileViewer()
 	m.View = conversation.NewConversationView(m.Viewer)
 	m.View.Mobile = true
@@ -325,8 +336,9 @@ func mobileMain() {
 		m.checkMobileUpdate()
 
 	})
-	// iOS ends a suspended app's sockets; reconnect on return instead.
-	// Write the conversations before iOS suspends the app, which may end it.
+	// Write cached conversations before iOS suspends the app, which may end it.
+	// Keep the paired connection and Tailcat tunnel open across backgrounding;
+	// enterForeground probes liveness and silently reconnects only if needed.
 	mygo.App.OnDidEnterBackground(func() {
 		uiruntime.RunOnMain(func() {
 			m.enterBackground(runtime.GOOS == "android")
@@ -384,7 +396,8 @@ func (m *App) loadSaved() {
 			phonecache.MigrateOptions(dataDir, item.Link)
 		}
 	}
-	uiruntime.RunOnMain(func() { m.finishLoad(saved, pushID, dataDir, desktopErr) })
+	synced, _ := icloudsync.Load()
+	uiruntime.RunOnMain(func() { m.finishLoadWithSynced(saved, synced, pushID, dataDir, desktopErr) })
 }
 
 // finishLoad applies what loadSaved read, on the main thread, and connects to
@@ -392,6 +405,10 @@ func (m *App) loadSaved() {
 // app) opens once connected: connecting resets the desktop state, and only the
 // saved desktops tell which desktop the notification names.
 func (m *App) finishLoad(saved MobileDesktops, pushID, dataDir string, desktopErr error) {
+	m.finishLoadWithSynced(saved, icloudsync.Registry{}, pushID, dataDir, desktopErr)
+}
+
+func (m *App) finishLoadWithSynced(saved MobileDesktops, synced icloudsync.Registry, pushID, dataDir string, desktopErr error) {
 	m.Loaded = true
 	m.pushID = pushID
 	m.DataDir = dataDir
@@ -404,8 +421,12 @@ func (m *App) finishLoad(saved MobileDesktops, pushID, dataDir string, desktopEr
 	}
 	m.desktopError = ""
 	m.restoreDesktops(saved)
+	m.applySyncedDesktops(synced)
 	if item, ok := m.Desktops.find(m.Desktops.Active); ok && m.Link == "" {
 		m.Connect(item.Link)
+	}
+	if m.Link == "" {
+		m.watchICloudWhileUnpaired()
 	}
 	m.SaveDesktops()
 	if pending != nil {
@@ -450,7 +471,11 @@ func (m *App) Connect(link string) {
 		m.ResetDesktopState()
 	}
 	m.Desktops.Active = item.ID
+	m.stopICloudWatch()
 	m.Link, m.err, m.Status = link, "", tr("Connecting to desktop…")
+	m.offline, m.pingReply = false, false
+	m.cancelLANProbe()
+	m.route.reset(m.Desktops.LANAddrsFor(link), false)
 	m.OpenDiskCache(link)
 	if m.Host != "" {
 		_, _ = m.Desktops.Remember(link, m.Host)
@@ -471,9 +496,21 @@ func (m *App) Connect(link string) {
 	go m.Run(ctx, m.Generation, link, m.Wake)
 }
 
-// Background releases live control and its sensitive state, retaining only
-// the target needed to reopen the view when the paired connection returns.
-func (m *App) enterBackground(preserveBrowser bool) {
+// ForceReconnect tears down any pooled tunnel and re-warms network routes
+// before reconnecting to the current desktop (used by Settings -> Reconnect).
+func (m *App) ForceReconnect() {
+	if m.Link == "" {
+		return
+	}
+	remote.ReleaseTunnel(m.Link)
+	remote.NetworkChanged()
+	m.Connect(m.Link)
+}
+
+// Background flushes caches and releases live desktop control and its
+// sensitive state, while keeping the paired connection and Tailcat tunnel open
+// so returning to the app can reuse them without a visible reconnect.
+func (m *App) enterBackground(_ bool) {
 	m.background = true
 	// Pushes set the icon's badge while the app is away: the next unread
 	// state the desktop sends sets it again, even if the count is unchanged.
@@ -481,21 +518,22 @@ func (m *App) enterBackground(preserveBrowser bool) {
 	m.cancelVoice()
 	m.FlushCache(true)
 	m.suspendDesktopPage()
-	// Android keeps the connection while a foreground service keeps the
-	// process running: notifications arrive over it.
-	if preserveBrowser && (m.FilesCancel != nil || m.keepRunning != nil) {
-		return
-	}
-	m.disconnectDesktop(false, true)
-	m.interruptPendingSend(true)
 }
 
 func (m *App) enterForeground() {
 	m.background = false
 	m.updateKeepRunning()
-	if m.Link != "" && m.Cancel == nil {
+	m.syncFromICloud()
+	switch {
+	case m.Link != "" && m.Cancel == nil:
 		m.Connect(m.Link)
-	} else {
+	case m.Cancel != nil && !m.Connected:
+		m.retryNow()
+	case m.Cancel != nil && m.Connected && m.Conn != nil:
+		m.probeConnection()
+		m.maybeProbeLAN()
+		m.resumeDesktopPage()
+	default:
 		m.resumeDesktopPage()
 	}
 }
@@ -505,12 +543,19 @@ func (m *App) Disconnect() {
 }
 
 func (m *App) DisconnectDesktop(unregister bool) {
+	m.offline = true
+	link := m.Link
 	m.disconnectDesktop(unregister, false)
 	m.interruptPendingSend(false)
+	if unregister && link != "" {
+		remote.ReleaseTunnel(link)
+	}
 }
 
 func (m *App) disconnectDesktop(unregister, preserveDesktop bool) {
 	defer m.updateKeepRunning()
+	m.cancelLANProbe()
+	m.pingReply = false
 	m.cancelVoice()
 	if !preserveDesktop {
 		m.DesktopApproval = MobileDesktopApproval{}
@@ -570,6 +615,7 @@ func (m *App) Forget() {
 }
 
 func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{}) {
+	rapidDrops := 0
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			m.onMain(gen, func() {
@@ -579,24 +625,54 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 		}
 		dial := m.DialDesktop
 		if dial == nil {
-			dial = remote.Connect
+			opts := m.route.options()
+			dial = func(dctx context.Context, raw string) (*remote.Conn, error) {
+				return remote.ConnectWithOptions(dctx, raw, opts)
+			}
 		}
 		conn, err := dial(ctx, link)
+		greeted := false
+		connectedAt := time.Now()
 		if err == nil {
 			if ctx.Err() != nil {
 				conn.Close()
 				return
 			}
-			var greeted bool
 			greeted, err = m.read(gen, conn)
 			conn.Close()
 			if greeted {
 				attempt = 0
+				if time.Since(connectedAt) >= 5*time.Second {
+					rapidDrops = 0
+				}
 			}
 		}
 		if ctx.Err() != nil {
 			return
 		}
+		// A live connection that dropped (e.g. socket ended while suspended,
+		// network switched, or LAN upgrade) reconnects immediately and silently
+		// before falling back to visible exponential backoff.
+		if greeted && !errors.Is(err, ErrIncompatible) && rapidDrops == 0 {
+			rapidDrops++
+			m.onMain(gen, func() {
+				m.cancelLANProbe()
+				m.suspendDesktopPage()
+				m.stopDesktopOpen()
+				m.Conn, m.Connected, m.pingReply = nil, false, false
+				m.Status = tr("Reconnecting to desktop…")
+				m.RetryAt, m.RetryError = time.Time{}, ""
+				m.DesktopPreviews = nil
+				m.interruptAutomationRequest()
+				m.interruptTranslations()
+				if m.filesProxy != nil {
+					m.filesProxy.SetConn(nil)
+				}
+				m.interruptPendingSend(true)
+			})
+			continue
+		}
+		rapidDrops = 0
 		delay := min(time.Second<<min(attempt, 4), 15*time.Second)
 		if errors.Is(err, ErrIncompatible) {
 			delay = 15 * time.Second
@@ -611,9 +687,10 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 			retryError = err.Error()
 		}
 		m.onMain(gen, func() {
+			m.cancelLANProbe()
 			m.suspendDesktopPage()
 			m.stopDesktopOpen()
-			m.Conn, m.Connected, m.Status = nil, false, message
+			m.Conn, m.Connected, m.offline, m.pingReply, m.Status = nil, false, true, false, message
 			m.DesktopPreviews = nil
 			m.interruptAutomationRequest()
 			m.interruptTranslations()
@@ -622,6 +699,9 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 				m.filesProxy.SetConn(nil)
 			}
 			m.interruptPendingSend(true)
+			if m.sending != nil && m.sending.waitingForConnection {
+				m.sending.stage = tr("Will send when the desktop reconnects…")
+			}
 		})
 		timer := time.NewTimer(delay)
 		select {
@@ -658,11 +738,23 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			// The desktop compresses everything after hello.
 			conn.DecompressReceives()
 			host := f.Host
+			pingReply := f.PingReply
+			echoUDP := f.EchoUDP
+			lanAddrs := remote.NormalizeLANAddrs(f.LANAddrs)
+			m.route.recordConnected(conn.Transport(), lanAddrs)
+			conn.StartPathHealthMonitor(echoUDP, func() { go conn.Close() })
 			m.onMain(gen, func() {
-				m.Host, m.Connected, m.Status, m.err = host, true, "", ""
+				m.Host, m.Connected, m.offline, m.pingReply, m.Status, m.err = host, true, false, pingReply, "", ""
 				m.RetryAt, m.RetryError = time.Time{}, ""
 				m.clearDisconnectedSendError()
 				_, _ = m.Desktops.Remember(m.Link, host)
+				lanChanged := len(lanAddrs) > 0 && m.Desktops.SetLANAddrs(m.Link, lanAddrs)
+				if lanChanged || len(lanAddrs) > 0 {
+					linkCopy, nameCopy, addrsCopy := m.Link, m.DesktopName(), append([]string(nil), lanAddrs...)
+					go func() {
+						_ = icloudsync.PublishDesktop(linkCopy, nameCopy, addrsCopy)
+					}()
+				}
 				m.Conn = conn
 				m.CompletionRead = appmodel.DesktopRead{}
 				m.CompletionReceived = appmodel.DesktopRead{}
@@ -680,6 +772,7 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				m.BadgeRevision = 0
 				m.syncPush()
 				m.SaveDesktops()
+				m.startLANUpgradeWatch(gen, conn)
 			})
 		case "desktop-open":
 			data, message := f.Data, f.Error
@@ -1190,6 +1283,23 @@ func (m *App) ConnectionLine() string {
 	return ""
 }
 
+// isSilentReconnect reports whether the phone is actively connecting or
+// recovering from a brief drop before any attempt has failed, while cached
+// desktop content is already available to display.
+func (m *App) isSilentReconnect() bool {
+	return !m.Connected && !m.offline && m.Cancel != nil && m.err == "" && m.RetryAt.IsZero() && (len(m.State.Projects) > 0 || m.Host != "")
+}
+
+// HeaderConnectionLine returns the status shown in the home and conversation
+// headers. During a brief silent reconnect it stays empty so the header does
+// not flicker; Settings continues to show ConnectionLine.
+func (m *App) HeaderConnectionLine() string {
+	if m.isSilentReconnect() {
+		return ""
+	}
+	return m.ConnectionLine()
+}
+
 func (m *App) ViewRoot(c *ui.Context) {
 	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu) {
 		m.cancelVoice()
@@ -1399,7 +1509,7 @@ func (m *App) listView(c *ui.Context) {
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(3).Children(func() {
 			ui.Text(c, "Miya").FontSize(m.Font(16)).FontWeight(600).SingleLine().Ellipsis("…")
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				dot, label := p.muted, m.ConnectionLine()
+				dot, label := p.muted, m.HeaderConnectionLine()
 				if label == "" {
 					dot, label = p.ok, m.DesktopName()
 					if label == "" {
@@ -1495,7 +1605,7 @@ func (m *App) listPage(c *ui.Context, path string) {
 		}
 		m.quotaDrawerShown = quotaShown
 		row.Children(func() {
-			ui.Column(c.Key("drawer")).Width(w).FillHeight().Background(p.Drawer).Padding(safe.Top+12, 24, safe.Bottom+16, safe.Left+24).Gap(12).Children(func() {
+			ui.Column(c.Key("drawer")).Width(w).FillHeight().Background(p.Drawer).Padding(safe.Top+12, 14, safe.Bottom+16, safe.Left+14).Gap(12).Children(func() {
 				if m.DrawerVisible || m.Menu || m.DrawerDragging {
 					m.drawerContent(c)
 				}
@@ -1577,7 +1687,7 @@ func (m *App) listPage(c *ui.Context, path string) {
 // projects to show, and the connection's actions.
 func (m *App) drawerContent(c *ui.Context) {
 	p := m.Pal
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 		m.drawerDesktopSwitcher(c)
 		label := tr("Search conversations")
 		if m.DrawerSearch {
@@ -1591,15 +1701,17 @@ func (m *App) drawerContent(c *ui.Context) {
 	if m.DrawerSearch {
 		// The field opens down from the switcher, as a search bar does; it
 		// takes the focus as it starts to show.
-		search := ui.TextInput(c.Key("drawer-query"), &m.DrawerQuery).FillWidth().MinHeight(44).Padding(10, 12).Radius(12).
-			Background(p.surface).Border(0, p.surface).FontSize(m.Font(16)).Label(tr("Search conversations")).Placeholder(tr("Search conversation titles")).AutoFocus().
-			ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone).KeyboardDismiss(ui.KeyboardDismissInteractive).Transition(widgets.Disclosure)
-		if search.Submitted() {
-			c.Blur()
-		}
+		ui.Box(c.Key("drawer-query-wrap")).FillWidth().PaddingX(10).Transition(widgets.Disclosure).Children(func() {
+			search := ui.TextInput(c.Key("drawer-query"), &m.DrawerQuery).FillWidth().MinHeight(44).Padding(10, 12).Radius(12).
+				Background(p.surface).Border(0, p.surface).FontSize(m.Font(16)).Label(tr("Search conversations")).Placeholder(tr("Search conversation titles")).AutoFocus().
+				ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone).KeyboardDismiss(ui.KeyboardDismissInteractive)
+			if search.Submitted() {
+				c.Blur()
+			}
+		})
 	}
 	if m.err != "" {
-		ui.Text(c.Key("drawer-error"), m.err).FontSize(m.Font(13)).TextColor(widgets.Danger).LineHeight(1.4).Transition(widgets.Disclosure)
+		ui.Text(c.Key("drawer-error"), m.err).PaddingX(10).FontSize(m.Font(13)).TextColor(widgets.Danger).LineHeight(1.4).Transition(widgets.Disclosure)
 	}
 	m.drawerQuotas(c.Key("drawer-quotas"))
 
@@ -1626,14 +1738,14 @@ func (m *App) drawerContent(c *ui.Context) {
 			if m.DrawerSearch {
 				matches := appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(m.DrawerQuery))
 				if len(matches) == 0 {
-					ui.Text(c.Key("no-matches"), tr("No matching conversations")).Padding(12, 0).FontSize(m.Font(14)).TextColor(p.muted).Transition(widgets.CrossFade)
+					ui.Text(c.Key("no-matches"), tr("No matching conversations")).Padding(12, 10).FontSize(m.Font(14)).TextColor(p.muted).Transition(widgets.CrossFade)
 				}
 				for _, match := range matches {
 					m.drawerThread(c.Key(match.ID), match.Thread)
 				}
 				return
 			}
-			automations := m.phoneButton(c.Key("automations")).FillWidth().MinHeight(48).Padding(0).Gap(12).Radius(12).Label(tr("Automations"))
+			automations := m.phoneButton(c.Key("automations")).FillWidth().MinHeight(48).Padding(0, 10).Gap(12).Radius(12).Label(tr("Automations"))
 			automations.Children(func() {
 				widgets.Icon(c, "clock", 21, p.ink)
 				ui.Text(c, tr("Automations")).FontSize(m.Font(17)).FontWeight(400)
@@ -1642,9 +1754,11 @@ func (m *App) drawerContent(c *ui.Context) {
 				m.Autos.RequestedAt = time.Time{}
 				m.OpenDrawerPage("/automations")
 			}
-			ui.Box(c.Key("navigation-separator")).FillWidth().Height(1).Margin(16, 0, 12, 0).Background(p.line)
+			ui.Box(c.Key("navigation-separator")).FillWidth().Padding(16, 10, 12, 10).Children(func() {
+				ui.Box(c).FillWidth().Height(1).Background(p.line)
+			})
 			m.drawerActivity(c.Key("activity"))
-			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).TextColor(p.muted).Margin(0, 0, 6, 0).Transition(widgets.Follow)
+			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).TextColor(p.muted).Padding(0, 10).Margin(0, 0, 6, 0).Transition(widgets.Follow)
 			if !m.projectsExpanded && len(m.State.Projects) > 0 {
 				m.ExpandedProject, m.projectsExpanded = m.selectedProject().Path, true
 			}
@@ -1653,7 +1767,7 @@ func (m *App) drawerContent(c *ui.Context) {
 			}
 		})
 	})
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().PaddingX(10).Gap(12).AlignItems(ui.Center).Children(func() {
 		newThread := m.phoneButton(c.Key("new-thread")).MinWidth(0).Shrink(1).MinHeight(48).Padding(0, 20).Gap(10).Radius(24).Background(p.ink).TextColor(p.Bg).Label(tr("New thread"))
 		newThread.Children(func() {
 			widgets.Icon(c, "edit", 21, p.Bg)
@@ -1718,7 +1832,7 @@ func (m *App) threadView(c *ui.Context) {
 			if proj.Name != "" {
 				sub += " · " + proj.Name
 			}
-			if line := m.ConnectionLine(); line != "" {
+			if line := m.HeaderConnectionLine(); line != "" {
 				sub = line
 			}
 			ui.Text(c, sub).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})

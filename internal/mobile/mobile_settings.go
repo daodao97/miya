@@ -8,9 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/prefs"
+	"miya/internal/remote"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
+
+const relayOnlyPreference = "tailcat-relay-only"
 
 func mobileSettingsPage(path string) bool {
 	return path == "/settings" || strings.HasPrefix(path, "/settings/") || path == "/options" || strings.HasPrefix(path, "/options/")
@@ -115,13 +118,21 @@ func (m *App) settingsView(c *ui.Context) {
 				m.Router().Push("/settings/voice")
 			}
 		})
-		m.settingsGroup(c.Key("desktops"), tr("Desktop connections"), m.ConnectionLine(), func() {
+		m.settingsGroup(c.Key("desktops"), tr("Desktop connections"), m.desktopConnectionsFooter(), func() {
 			if m.settingsNavigation(c.Key("manage-desktops"), tr("Manage desktops"), textutil.FirstNonEmpty(m.DesktopName(), tr("Desktop"))).Clicked() {
 				m.openDesktopManager()
 			}
 			m.settingsSeparator(c)
+			ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, tr("Relay only")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
+				relayOnly := m.RelayOnly
+				if m.PhoneSwitch(c.Key("relay-only-toggle"), &relayOnly, tr("Always use relay for remote connections")).Changed() {
+					m.setRelayOnly(relayOnly)
+				}
+			})
+			m.settingsSeparator(c)
 			if m.settingsAction(c.Key("reconnect"), tr("Reconnect")).Clicked() {
-				m.Connect(m.Link)
+				m.ForceReconnect()
 			}
 			m.settingsSeparator(c)
 			if m.settingsAction(c.Key("add-desktop"), tr("Add desktop")).Clicked() {
@@ -208,6 +219,35 @@ func (m *App) languageSettings(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func (m *App) desktopConnectionsFooter() string {
+	if line := m.ConnectionLine(); line != "" {
+		return line
+	}
+	if remote.AutoRelayed() {
+		return tr("Using relay automatically after packet loss on direct connection.")
+	}
+	return tr("Turn on Relay only if a proxy or firewall drops direct connections.")
+}
+
+func (m *App) setRelayOnly(enabled bool) {
+	m.RelayOnly = enabled
+	value := "off"
+	if enabled {
+		value = "on"
+	}
+	prefs.Save(relayOnlyPreference, value)
+	changed := remote.SetRelayOnly(enabled)
+	if !changed || m.Link == "" {
+		return
+	}
+	// Do not disturb a working local LAN connection; reconnect when on Tailcat
+	// or while waiting to connect.
+	if m.Connected && m.Conn != nil && m.Conn.Transport() == "lan" {
+		return
+	}
+	m.ForceReconnect()
 }
 
 func (m *App) setPushEnabled(enabled bool) {

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +18,7 @@ import (
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
 	"miya/internal/fsutil"
+	"miya/internal/icloudsync"
 	phonecache "miya/internal/phone/cache"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
@@ -62,7 +65,57 @@ func (d *MobileDesktops) restore(item phonecache.Desktop) error {
 	if err == nil && item.Renamed {
 		d.Rename(saved.ID, item.Name)
 	}
+	if err == nil && len(item.LANAddrs) > 0 {
+		d.SetLANAddrs(saved.Link, item.LANAddrs)
+	}
 	return err
+}
+
+// SetLANAddrs remembers the desktop's advertised private LAN addresses,
+// returning true when the saved list changed.
+func (d *MobileDesktops) SetLANAddrs(link string, addrs []string) bool {
+	id, err := workspaces.IDFromLink(link)
+	if err != nil {
+		return false
+	}
+	clean := remote.NormalizeLANAddrs(addrs)
+	for i := range d.Items {
+		if d.Items[i].ID != id {
+			continue
+		}
+		if sameStringSlice(d.Items[i].LANAddrs, clean) {
+			return false
+		}
+		d.Items[i].LANAddrs = clean
+		return true
+	}
+	return false
+}
+
+// LANAddrsFor returns a copy of the saved LAN addresses for link.
+func (d MobileDesktops) LANAddrsFor(link string) []string {
+	id, err := workspaces.IDFromLink(link)
+	if err != nil {
+		return nil
+	}
+	for _, item := range d.Items {
+		if item.ID == id && len(item.LANAddrs) > 0 {
+			return append([]string(nil), item.LANAddrs...)
+		}
+	}
+	return nil
+}
+
+func sameStringSlice(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Rename sets a person-chosen name. An empty name hands the entry back to the
@@ -246,6 +299,8 @@ func (m *App) RemoveDesktop(id string) {
 		m.DropDiskCache()
 		m.ResetDesktopState()
 		m.Link, m.Host, m.Status, m.err = "", "", "", ""
+	} else if found {
+		remote.ReleaseTunnel(item.Link)
 	}
 	for i, saved := range m.Desktops.Items {
 		if saved.ID == id {
@@ -286,7 +341,160 @@ func (m *App) RemoveDesktop(id string) {
 			}
 		}()
 	}
+	go func(removedID string) {
+		_ = icloudsync.RetireDesktop(removedID)
+	}(id)
 	m.SaveDesktops()
+}
+
+// applySyncedDesktops merges desktops synced via iCloud Keychain into the
+// phone's saved desktop list: newly discovered desktops are added with their
+// LAN routes, retired desktops are removed, and if no desktop is currently
+// connected, the phone connects automatically without scanning a QR code.
+func (m *App) applySyncedDesktops(reg icloudsync.Registry) bool {
+	if len(reg.Items) == 0 {
+		return false
+	}
+	changed := false
+	for _, entry := range reg.Items {
+		if entry.RemovedAt > 0 {
+			if _, exists := m.Desktops.find(entry.ID); exists {
+				m.removeSyncedDesktop(entry.ID)
+				changed = true
+			}
+			continue
+		}
+		if !entry.Active() {
+			continue
+		}
+		_, existed := m.Desktops.find(entry.ID)
+		saved, err := m.Desktops.Remember(entry.Link, entry.Name)
+		if err != nil {
+			continue
+		}
+		if !existed {
+			changed = true
+		}
+		if len(entry.LANAddrs) > 0 && m.Desktops.SetLANAddrs(saved.Link, entry.LANAddrs) {
+			changed = true
+			if saved.Link == m.Link {
+				m.route.setLANAddrs(m.Desktops.LANAddrsFor(saved.Link))
+			}
+		}
+	}
+	if m.Desktops.Active == "" && len(m.Desktops.Items) > 0 {
+		m.Desktops.Active = m.Desktops.Items[0].ID
+		changed = true
+	}
+	if changed {
+		m.SaveDesktops()
+	}
+	if m.Loaded && m.Link == "" {
+		if item, ok := m.Desktops.find(m.Desktops.Active); ok {
+			m.Connect(item.Link)
+		}
+	}
+	return changed
+}
+
+// removeSyncedDesktop removes a desktop retired via iCloud Keychain without
+// writing another tombstone back to iCloud.
+func (m *App) removeSyncedDesktop(id string) {
+	item, found := m.Desktops.find(id)
+	if !found {
+		return
+	}
+	current := item.Link == m.Link || id == m.CurrentDesktopID()
+	if current {
+		m.DisconnectDesktop(true)
+		m.DropDiskCache()
+		m.ResetDesktopState()
+		m.Link, m.Host, m.Status, m.err = "", "", "", ""
+	} else {
+		remote.ReleaseTunnel(item.Link)
+	}
+	for i, saved := range m.Desktops.Items {
+		if saved.ID == id {
+			m.Desktops.Items = append(m.Desktops.Items[:i:i], m.Desktops.Items[i+1:]...)
+			break
+		}
+	}
+	if current {
+		m.Desktops.Active = ""
+		if len(m.Desktops.Items) > 0 {
+			m.Desktops.Active = m.Desktops.Items[0].ID
+		} else {
+			m.Home()
+			m.updateBadge()
+		}
+	}
+}
+
+// syncFromICloud reads the shared iCloud Keychain registry off the main thread
+// and merges any newly added or updated desktops.
+func (m *App) syncFromICloud() {
+	if !m.Loaded || m.icloudSyncing {
+		return
+	}
+	m.icloudSyncing = true
+	runOnMain := uiruntime.RunOnMain
+	go func() {
+		reg, err := icloudsync.Load()
+		runOnMain(func() {
+			m.icloudSyncing = false
+			if err != nil {
+				return
+			}
+			m.applySyncedDesktops(reg)
+			uiruntime.Invalidate()
+		})
+	}()
+}
+
+// watchICloudWhileUnpaired polls iCloud Keychain briefly while the phone is on
+// the initial pairing screen, so turning on mobile pairing on a Mac under the
+// same Apple ID connects automatically without scanning a QR code.
+func (m *App) watchICloudWhileUnpaired() {
+	if m.Link != "" || m.icloudWatchCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.icloudWatchCancel = cancel
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				reg, err := icloudsync.Load()
+				if err != nil {
+					if errors.Is(err, icloudsync.ErrUnavailable) {
+						return
+					}
+					continue
+				}
+				uiruntime.RunOnMain(func() {
+					if m.Link != "" {
+						m.stopICloudWatch()
+						return
+					}
+					if m.applySyncedDesktops(reg) && m.Link != "" {
+						m.stopICloudWatch()
+						uiruntime.Invalidate()
+					}
+				})
+			}
+		}
+	}()
+}
+
+func (m *App) stopICloudWatch() {
+	if m.icloudWatchCancel != nil {
+		m.icloudWatchCancel()
+		m.icloudWatchCancel = nil
+	}
 }
 
 func (m *App) ResetDesktopState() {

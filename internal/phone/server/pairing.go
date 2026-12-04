@@ -2,14 +2,19 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"miya/internal/icloudsync"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/service/workspaces"
 )
 
 // Host is what Pairing needs from the controller that answers phones.
@@ -125,6 +130,13 @@ func (p *Pairing) Start() {
 				}
 			} else {
 				p.bridge, p.link, p.qr = b, link, qr
+				hostName, _ := os.Hostname()
+				lanAddrs := b.LANAddrs()
+				go func(link, name string, addrs []string) {
+					if err := icloudsync.PublishDesktop(link, strings.TrimSuffix(name, ".local"), addrs); err != nil && !errors.Is(err, icloudsync.ErrUnavailable) {
+						log.Printf("miya: iCloud Keychain publish: %v", err)
+					}
+				}(link, hostName, lanAddrs)
 				if p.Service != nil && p.SaveLink != nil {
 					if path, err := p.SaveLink(link); err != nil {
 						p.message = err.Error()
@@ -159,10 +171,18 @@ func (p *Pairing) Reset() {
 	}
 	p.generation++
 	b := p.bridge
+	oldLink := p.link
 	p.bridge, p.link, p.qr, p.peers, p.busy, p.message = nil, "", nil, 0, true, ""
 	dir := Dir()
 	host := p.host
 	go func() {
+		if oldLink != "" {
+			if oldID, err := workspaces.IDFromLink(oldLink); err == nil {
+				if err := icloudsync.RetireDesktop(oldID); err != nil && !errors.Is(err, icloudsync.ErrUnavailable) {
+					log.Printf("miya: iCloud Keychain retire: %v", err)
+				}
+			}
+		}
 		if b != nil {
 			b.Close()
 		}

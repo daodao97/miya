@@ -32,6 +32,9 @@ type Desktop struct {
 	// Renamed marks a name the person chose; the host name the desktop
 	// reports no longer replaces it.
 	Renamed bool `json:"renamed,omitempty"`
+	// LANAddrs are private LAN host:port addresses advertised by the desktop
+	// on its last connection, used for fast local TLS direct reconnects.
+	LANAddrs []string `json:"lanAddrs,omitempty"`
 }
 
 // Retain the phone's in-progress composer when switching workspaces, keeping

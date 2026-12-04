@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import UIKit
 import WebKit
 import QuickLook
@@ -37,6 +38,27 @@ final class MiyaPlugin: MyGoPlugin {
         case "closeFiles":
             MiyaFiles.sessions[id]?.close()
             reply(.success(nil))
+        case "icloudRead":
+            guard let service = args["service"] as? String, let account = args["account"] as? String else {
+                reply(.failure(PluginFailure("Invalid", "Missing service or account")))
+                return
+            }
+            let group = args["accessGroup"] as? String ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                MiyaICloudKeychain.read(service: service, account: account, accessGroup: group, reply: reply)
+            }
+        case "icloudWrite":
+            guard let service = args["service"] as? String,
+                  let account = args["account"] as? String,
+                  let encoded = args["data"] as? String,
+                  let data = Data(base64Encoded: encoded) else {
+                reply(.failure(PluginFailure("Invalid", "Missing keychain arguments")))
+                return
+            }
+            let group = args["accessGroup"] as? String ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                MiyaICloudKeychain.write(service: service, account: account, accessGroup: group, data: data, reply: reply)
+            }
         default:
             reply(.failure(PluginFailure("NoMethod", method)))
         }
@@ -199,5 +221,66 @@ private final class MiyaFiles: UIViewController, WKNavigationDelegate, WKUIDeleg
         sessions[id] = viewer
         navigation.presentationController?.delegate = viewer
         PluginHost.present(navigation)
+    }
+}
+
+private enum MiyaICloudKeychain {
+    private static func baseQuery(service: String, account: String, accessGroup: String) -> [String: Any] {
+        var q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: true,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        if !accessGroup.isEmpty {
+            q[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return q
+    }
+
+    static func read(service: String, account: String, accessGroup: String, reply: @escaping PluginReply) {
+        var query = baseQuery(service: service, account: account, accessGroup: accessGroup)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data else {
+                reply(.failure(PluginFailure("NotFound", "Empty keychain data")))
+                return
+            }
+            reply(.success(["data": data.base64EncodedString()]))
+        case errSecItemNotFound:
+            reply(.failure(PluginFailure("NotFound", "Item not found")))
+        case errSecMissingEntitlement:
+            reply(.failure(PluginFailure("MissingEntitlement", "Keychain access group not entitled")))
+        default:
+            reply(.failure(PluginFailure("KeychainError", "SecItemCopyMatching failed (\(status))")))
+        }
+    }
+
+    static func write(service: String, account: String, accessGroup: String, data: Data, reply: @escaping PluginReply) {
+        let query = baseQuery(service: service, account: account, accessGroup: accessGroup)
+        let update: [String: Any] = [kSecValueData as String: data]
+        var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = query
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            status = SecItemAdd(add as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+            }
+        }
+        switch status {
+        case errSecSuccess:
+            reply(.success(nil))
+        case errSecMissingEntitlement:
+            reply(.failure(PluginFailure("MissingEntitlement", "Keychain access group not entitled")))
+        default:
+            reply(.failure(PluginFailure("KeychainError", "SecItemWrite failed (\(status))")))
+        }
     }
 }

@@ -30,6 +30,16 @@ type Frame struct {
 	// AttachmentToken advertises binary attachments in hello. Older peers
 	// ignore it and keep sending inline images; the control version is unchanged.
 	AttachmentToken string `json:"attachmentToken,omitempty"`
+	// PingReply in hello advertises that the desktop immediately replies to
+	// client Op:"ping" requests with a Frame{Type:"ping"} for fast foreground
+	// liveness probes. Older peers ignore it.
+	PingReply bool `json:"pingReply,omitempty"`
+	// EchoUDP in hello advertises that the desktop serves UDP echo probes on
+	// EchoPort for client-side direct-path packet loss detection.
+	EchoUDP bool `json:"echoUDP,omitempty"`
+	// LANAddrs in hello advertises the desktop's private LAN host:port
+	// addresses for authenticated TLS 1.3 direct connections on the same Wi-Fi.
+	LANAddrs []string `json:"lanAddrs,omitempty"`
 	// Attachment identifies a single-use thumbnail on the private HTTP stream.
 	Attachment string          `json:"attachment,omitempty"`
 	Type       string          `json:"type"`

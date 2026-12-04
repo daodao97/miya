@@ -4,7 +4,7 @@
     "ios": {
       "sources": ["ios/*.swift"],
       "class": "MiyaPlugin",
-      "frameworks": ["WebKit", "QuickLook"],
+      "frameworks": ["WebKit", "QuickLook", "Security"],
       "entitlements": {
         "keychain-access-groups": ["XNDA84PBM3.*", "com.apple.token"]
       }

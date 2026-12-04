@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -30,17 +31,22 @@ type Options struct {
 	OnPeers func(int)
 }
 
-// Bridge serves the desktop to phones over its Tailcat overlay.
+// Bridge serves the desktop to phones over its Tailcat overlay and, when
+// reachable on the same local network, over a mutually authenticated TLS 1.3
+// LAN listener bound to the same pairing capability.
 type Bridge struct {
-	attachments attachmentHub
-	server      *tailcat.Server
-	listener    net.Listener
-	listeners   []net.Listener
-	files       *http.Server
-	lock        *os.File
-	ctx         context.Context
-	cancel      context.CancelFunc
-	options     Options
+	attachments  attachmentHub
+	server       *tailcat.Server
+	listener     net.Listener
+	listeners    []net.Listener
+	lanListener  net.Listener
+	filesTailcat net.Listener
+	filesMux     *muxListener
+	files        *http.Server
+	lock         *os.File
+	ctx          context.Context
+	cancel       context.CancelFunc
+	options      Options
 
 	mu     sync.Mutex
 	conns  map[*Conn]bool
@@ -48,7 +54,19 @@ type Bridge struct {
 }
 
 func Start(ctx context.Context, options Options) (*Bridge, error) {
-	b := &Bridge{server: &tailcat.Server{Logf: quiet}, conns: map[*Conn]bool{}, options: options}
+	b := &Bridge{
+		server: &tailcat.Server{
+			Logf: quiet,
+			OnUDP: func(port uint16) func(tailcat.ConnPacketConn) {
+				if port == EchoPort {
+					return serveEchoUDP
+				}
+				return nil
+			},
+		},
+		conns:   map[*Conn]bool{},
+		options: options,
+	}
 	if options.StateDir != "" {
 		identity, lock, err := loadIdentity(ctx, options.StateDir)
 		if err != nil {
@@ -92,16 +110,122 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 			b.Close()
 			return nil, err
 		}
+		b.filesTailcat = files
+		b.filesMux = newMuxListener(files.Addr())
+		go b.filesMux.forward(files)
 		b.files = &http.Server{Handler: b.attachments.handler(options.Files), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10}
-		go b.files.Serve(files)
+		go b.files.Serve(b.filesMux)
 	}
+	b.startLAN()
 	go b.attachments.reap(b.ctx)
 	go b.acceptStream(b.listener, b.options.Serve, true)
 	return b, nil
 }
 
+// serveEchoUDP reflects full-size UDP datagrams so Tailcat clients can detect
+// lossy direct paths (such as transparent proxies that pass small disco pings
+// but drop full WireGuard payloads) and switch to DERP relay.
+func serveEchoUDP(c tailcat.ConnPacketConn) {
+	defer c.Close()
+	buf := make([]byte, tailcat.MaxUDPPayload)
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+		n, err := c.Read(buf)
+		if err != nil {
+			return
+		}
+		if _, err := c.Write(buf[:n]); err != nil {
+			return
+		}
+	}
+}
+
 // Link is the miya:// link the QR code shows.
 func (b *Bridge) Link() string { return Link(b.server.TailcatAddr()) }
+
+// LANPort returns the local TCP port accepting authenticated LAN TLS
+// connections, or 0 when the LAN listener is unavailable.
+func (b *Bridge) LANPort() int {
+	if b.lanListener == nil {
+		return 0
+	}
+	if addr, ok := b.lanListener.Addr().(*net.TCPAddr); ok {
+		return addr.Port
+	}
+	return 0
+}
+
+// LANAddrs returns the desktop's current private IPv4 LAN host:port addresses.
+func (b *Bridge) LANAddrs() []string {
+	return localLANAddrs(b.LANPort())
+}
+
+func (b *Bridge) startLAN() {
+	serverPub, psk, err := lanCredentials(b.server.TailcatAddr())
+	if err != nil {
+		return
+	}
+	cert, err := generateLANCertificate()
+	if err != nil {
+		return
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", DefaultLANPort))
+	if err != nil {
+		ln, err = net.Listen("tcp", ":0")
+	}
+	if err != nil {
+		return
+	}
+	b.lanListener = ln
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		MaxVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+	}
+	go b.acceptLANLoop(ln, tlsCfg, serverPub, psk)
+}
+
+func (b *Bridge) acceptLANLoop(ln net.Listener, tlsCfg *tls.Config, serverPub, psk []byte) {
+	for {
+		raw, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func(c net.Conn) {
+			if tc, ok := c.(*net.TCPConn); ok {
+				_ = tc.SetNoDelay(true)
+			}
+			nc, stream, err := acceptLAN(c, tlsCfg, serverPub, psk)
+			if err != nil {
+				return
+			}
+			switch stream {
+			case lanStreamPhone:
+				b.handleConn(nc, b.options.Serve, true, "lan")
+			case lanStreamFiles:
+				if b.filesMux == nil || !b.filesMux.push(nc) {
+					nc.Close()
+				}
+			case lanStreamService:
+				if b.options.Service != nil {
+					b.handleConn(nc, b.options.Service, false, "lan")
+				} else {
+					nc.Close()
+				}
+			case lanStreamTerminal:
+				if b.options.Terminal != nil {
+					b.handleConn(nc, b.options.Terminal, false, "lan")
+				} else {
+					nc.Close()
+				}
+			case lanStreamProbe:
+				nc.Close()
+			default:
+				nc.Close()
+			}
+		}(raw)
+	}
+}
 
 func (b *Bridge) acceptStream(listener net.Listener, serve func(context.Context, *Conn), attachments bool) {
 	for {
@@ -109,42 +233,48 @@ func (b *Bridge) acceptStream(listener net.Listener, serve func(context.Context,
 		if err != nil {
 			return
 		}
-		conn := newConn(nc, nil)
-		if attachments {
-			session, err := b.attachments.newSession()
-			if err != nil {
-				conn.Close()
-				continue
-			}
-			conn.localAttachments = session
-		}
-		b.mu.Lock()
-		if b.closed {
-			b.mu.Unlock()
+		b.handleConn(nc, serve, attachments, "tailcat")
+	}
+}
+
+func (b *Bridge) handleConn(nc net.Conn, serve func(context.Context, *Conn), attachments bool, transport string) {
+	conn := newConn(nc, nil)
+	conn.transport = transport
+	conn.lanAddrs = b.LANAddrs
+	if attachments {
+		session, err := b.attachments.newSession()
+		if err != nil {
 			conn.Close()
 			return
 		}
-		b.conns[conn] = true
-		n := len(b.conns)
+		conn.localAttachments = session
+	}
+	b.mu.Lock()
+	if b.closed {
 		b.mu.Unlock()
-		b.peers(n)
-		go func() {
-			defer func() {
-				conn.Close()
-				b.mu.Lock()
-				delete(b.conns, conn)
-				n := len(b.conns)
-				closed := b.closed
-				b.mu.Unlock()
-				if !closed {
-					b.peers(n)
-				}
-			}()
-			if serve != nil {
-				serve(b.ctx, conn)
+		conn.Close()
+		return
+	}
+	b.conns[conn] = true
+	n := len(b.conns)
+	b.mu.Unlock()
+	b.peers(n)
+	go func() {
+		defer func() {
+			conn.Close()
+			b.mu.Lock()
+			delete(b.conns, conn)
+			n := len(b.conns)
+			closed := b.closed
+			b.mu.Unlock()
+			if !closed {
+				b.peers(n)
 			}
 		}()
-	}
+		if serve != nil {
+			serve(b.ctx, conn)
+		}
+	}()
 }
 
 func (b *Bridge) peers(n int) {
@@ -168,10 +298,21 @@ func (b *Bridge) Close() {
 	if b.cancel != nil {
 		b.cancel()
 	}
+	if b.lanListener != nil {
+		b.lanListener.Close()
+	}
+	if b.filesTailcat != nil {
+		b.filesTailcat.Close()
+	}
+	if b.filesMux != nil {
+		b.filesMux.Close()
+	}
 	if b.files != nil {
 		b.files.Close()
 	}
-	b.listener.Close()
+	if b.listener != nil {
+		b.listener.Close()
+	}
 	for _, listener := range b.listeners {
 		listener.Close()
 	}
