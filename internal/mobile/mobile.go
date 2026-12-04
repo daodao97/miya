@@ -1911,14 +1911,6 @@ func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 					}
 				}
 			})
-			ui.Row(c).FillWidth().Wrap().Justify(ui.Center).Gap(8).Children(func() {
-				for _, descriptor := range m.agentDescriptors() {
-					a := descriptor.ID
-					if m.pill(c, "agent:"+a, descriptor.Name, agent == a).Clicked() {
-						m.NewAgent = a
-					}
-				}
-			})
 		})
 	})
 }
