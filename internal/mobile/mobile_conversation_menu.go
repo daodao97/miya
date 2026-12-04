@@ -2,7 +2,6 @@ package mobile
 
 import (
 	"miya/internal/appmodel"
-	"miya/internal/textutil"
 	"miya/internal/widgets"
 
 	"github.com/egoist/mygo/ui"
@@ -49,13 +48,6 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 					}
 					m.conversationActionDivider(c.Key("clear-waiting-divider"))
 				}
-				// The composer's panel chooses the model and the permission
-				// mode in place; all of the settings are here.
-				if m.conversationAction(c.Key("settings"), tr("Conversation settings"), false).Clicked() {
-					m.ConversationMenu = false
-					m.openOptions(textutil.FirstNonEmpty(m.conversationMenuAgent, m.composerAgent()))
-				}
-				m.conversationActionDivider(c.Key("settings-divider"))
 				files := m.conversationAction(c.Key("files"), tr("Project files"), !m.Connected || m.conversationMenuProject == "")
 				if files.Clicked() {
 					m.ConversationMenu = false
@@ -78,12 +70,6 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 						m.OpenWebServices(m.conversationMenuProject)
 						m.WebDetails = true
 					}
-				}
-				m.conversationActionDivider(c.Key("new-divider"))
-				newThread := m.conversationAction(c.Key("new"), tr("New conversation"), m.conversationMenuProject == "")
-				if newThread.Clicked() {
-					m.ConversationMenu = false
-					m.StartConversation(m.conversationMenuProject, m.conversationMenuAgent)
 				}
 			})
 		})

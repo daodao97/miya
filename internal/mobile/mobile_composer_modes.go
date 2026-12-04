@@ -459,8 +459,8 @@ func (m *App) panelTools(c *ui.Context, agent string) {
 	})
 }
 
-// stripModels are the models the wheel offers: the inherited default once,
-// as the settings page lists them.
+// stripModels shows a single entry when the inherited and explicit models
+// have the same label.
 func stripModels(models []phoneproto.ModelOption, current string) []phoneproto.ModelOption {
 	if len(models) == 0 {
 		return nil

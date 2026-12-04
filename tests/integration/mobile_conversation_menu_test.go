@@ -55,10 +55,10 @@ func TestMobileConversationActionsSheet(t *testing.T) {
 				open()
 				files, filesOK := tt.Find("Project files")
 				web, webOK := tt.Find("Web services")
-				newThread, newOK := tt.Find("New conversation")
+				tasks, tasksOK := tt.Find("Background tasks")
 				cancel, cancelOK := tt.Find("Cancel")
-				if !filesOK || !webOK || !newOK || !cancelOK || files.Y < 71 || files.H < 58 || web.H < 58 || web.Y+0.1 < files.Y+files.H || newThread.Y+0.1 < web.Y+web.H || cancel.Y+0.1 < newThread.Y+newThread.H || cancel.Y+cancel.H > 810 || cancel.X < 12 || cancel.X+cancel.W > float32(width)-12 {
-					t.Fatalf("sheet actions overlap or leave the bottom safe area: files=%v web=%v new=%v cancel=%v", files, web, newThread, cancel)
+				if !filesOK || !webOK || !tasksOK || !cancelOK || files.Y < 71 || files.H < 58 || web.H < 58 || web.Y+0.1 < files.Y+files.H || tasks.Y+0.1 < web.Y+web.H || cancel.Y+0.1 < tasks.Y+tasks.H || cancel.Y+cancel.H > 810 || cancel.X < 12 || cancel.X+cancel.W > float32(width)-12 {
+					t.Fatalf("sheet actions overlap or leave the bottom safe area: files=%v web=%v tasks=%v cancel=%v", files, web, tasks, cancel)
 				}
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("conversation-actions-%d-dark-%v", width, dark))
 				tt.SetPreferences(ui.Preferences{TextScale: 1})
@@ -82,14 +82,6 @@ func TestMobileConversationActionsSheet(t *testing.T) {
 				tt.Advance(time.Second)
 				if tt.HasText("Project files") || m.Draft != "保留草稿" {
 					t.Fatal("backdrop should dismiss without changing the draft")
-				}
-				open()
-				if err := tt.Click("New conversation"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Advance(time.Second)
-				if m.Router().Path() != "/" || m.Open != 0 || m.ComposerProject() != "/a" || m.Draft != "" || tt.HasText("Project files") {
-					t.Fatal("new conversation should dismiss the sheet and compose in the same project")
 				}
 			})
 		}

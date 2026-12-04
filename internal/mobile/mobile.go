@@ -57,7 +57,6 @@ type App struct {
 	DesktopApproval         MobileDesktopApproval
 	ConversationMenu        bool
 	conversationMenuProject string
-	conversationMenuAgent   string
 	filesProxy              *phoneproxy.PhoneFileProxy
 	FilesCancel             context.CancelFunc
 	DesktopPage             *MobileDesktopPage
@@ -75,7 +74,6 @@ type App struct {
 	FileRefs                     *MobileFileReferences
 	approvalID                   json.RawMessage
 	Options                      map[string]remote.SendOptions
-	optionsAgent                 string
 	ApprovalPending              map[string]bool
 	ApprovalFields               map[string]map[string]string
 	readPending                  map[string]uint64
@@ -1376,14 +1374,6 @@ func (m *App) ViewRoot(c *ui.Context) {
 					m.automationsPage(c, true)
 				case "/automation/new":
 					m.automationCreatePage(c)
-				case "/options":
-					m.optionsView(c)
-				case "/options/model":
-					m.modelOptionsView(c)
-				case "/options/effort":
-					m.effortOptionsView(c)
-				case "/options/permissions":
-					m.permissionOptionsView(c)
 				case "/web":
 					m.webPage(c)
 				case "/approval":
@@ -1522,7 +1512,7 @@ func (m *App) listView(c *ui.Context) {
 			})
 		})
 		more := m.homeAction(c, "more", tr("More"), "dots")
-		m.conversationActions(c, more, m.selectedProject().Path, m.composerAgent())
+		m.conversationActions(c, more, m.selectedProject().Path)
 	})
 	if len(m.State.Projects) == 0 {
 		ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -1838,7 +1828,7 @@ func (m *App) threadView(c *ui.Context) {
 			ui.Text(c, sub).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 		})
 		more := m.circle(c, "more", tr("More"), func() { widgets.Icon(c, "dots", 20, p.ink) })
-		m.conversationActions(c, more, proj.Path, agent)
+		m.conversationActions(c, more, proj.Path)
 	})
 	// In a conversation the messages scroll under the composer, which
 	// floats over their bottom; a new or pending one keeps it below them.

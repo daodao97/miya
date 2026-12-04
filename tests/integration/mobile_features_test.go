@@ -2,7 +2,6 @@ package integration
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,41 +39,20 @@ func TestMobileShowsInheritedModelAndEffortByName(t *testing.T) {
 	if !slices.Contains(tt.Texts(), "Medium") || tt.HasText("DEFAULT") {
 		t.Fatalf("composer effort was not resolved: %q", tt.Texts())
 	}
-	// The composer's panel chooses in place; all the settings are under More.
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if err := tt.Click("Conversation settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if texts := tt.Texts(); !slices.Contains(texts, "gpt-test") || !slices.Contains(texts, "Medium") {
-		t.Fatalf("settings did not show the inherited values: %q", texts)
-	}
 	m.State.Agents[0].Models[0].Label = "默认 · gpt-test" // Sent by older desktops running in Chinese.
-	if err := tt.Click("Model"); err != nil {
+	if err := tt.Click("Model settings"); err != nil {
 		t.Fatal(err)
 	}
-	texts := tt.Texts()
-	if i := slices.Index(texts, "Model gpt-test"); i < 0 || slices.Contains(texts[i+1:], "Model gpt-test") || tt.HasText("Default model") {
-		t.Fatalf("picker should show one row for the inherited model: %q", texts)
+	tt.Advance(time.Second)
+	// Each wheel entry contributes its button label and its visible text.
+	entries := 0
+	for _, text := range tt.Texts() {
+		if text == "gpt-test" {
+			entries++
+		}
 	}
-	if err := tt.Click("Back"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Reasoning effort"); err != nil {
-		t.Fatal(err)
-	}
-	if tt.HasText("Model default") {
-		t.Fatalf("picker showed a placeholder effort: %q", tt.Texts())
-	}
-	texts = tt.Texts()
-	if i := slices.Index(texts, "Effort Medium"); i < 0 || slices.Contains(texts[i+1:], "Effort Medium") {
-		t.Fatalf("picker should show one row for the inherited effort: %q", texts)
-	}
-	if err := tt.Click("Back"); err != nil {
-		t.Fatal(err)
+	if entries != 2 || tt.HasText("默认 · ") || tt.HasText("Default model") {
+		t.Fatalf("model wheel should show one entry for the inherited model: %q", tt.Texts())
 	}
 	if got := m.SendOptions(appmodel.AgentCodex); got != m.State.Agents[0].Current || len(m.Options) != 0 {
 		t.Fatalf("displaying inherited values changed the send settings: %+v", got)
@@ -92,86 +70,50 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 	}}}
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	// The composer's panel chooses in place; all the settings are under More.
-	if err := tt.Click("More"); err != nil {
+	if err := tt.Click("Model settings"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if err := tt.Click("Conversation settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if m.Router().Path() != "/options" {
-		t.Fatal("settings page did not open")
-	}
-	saveMobileNativeSnapshot(t, tt, "conversation-settings")
-	if err := tt.Click("Model"); err != nil {
-		t.Fatal(err)
-	}
-	if m.Router().Path() != "/options/model" {
-		t.Fatal("model picker did not open")
-	}
-	saveMobileNativeSnapshot(t, tt, "conversation-settings-models")
-	if err := tt.Click("Back"); err != nil {
-		t.Fatal(err)
-	}
 	if _, customized := m.Options[appmodel.AgentCodex]; customized {
-		t.Fatal("opening and dismissing a picker changed the phone settings")
+		t.Fatal("opening the model wheel changed the phone settings")
 	}
-	if err := tt.Click("Model"); err != nil {
+	if err := tt.Click("Second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Model Second"); err != nil {
-		t.Fatal(err)
-	}
-	if m.Router().Path() != "/options" || m.SendOptions(appmodel.AgentCodex).Effort != "medium" {
-		t.Fatal("model choice did not restore its default effort and return")
+	tt.Advance(2 * time.Second)
+	if got := m.SendOptions(appmodel.AgentCodex); got.Model != "second" || got.Effort != "medium" {
+		t.Fatalf("model choice did not use its default effort: %+v", got)
 	}
 	if err := tt.Click("Reasoning effort"); err != nil {
 		t.Fatal(err)
 	}
-	saveMobileNativeSnapshot(t, tt, "conversation-settings-efforts")
-	if err := tt.Click("Effort High"); err != nil {
+	tt.Advance(time.Second)
+	track, ok := tt.Find("Reasoning effort")
+	if !ok {
+		t.Fatal("composer did not show the effort track")
+	}
+	tt.ClickAt(track.X+track.W*0.95, track.Y+track.H/2)
+	tt.Advance(time.Second)
+	if err := tt.Click("Model settings"); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.SendOptions(appmodel.AgentCodex); got.Model != "second" || got.Effort != "high" {
-		t.Fatalf("choices not applied: %+v", got)
-	}
-	if m.State.Agents[0].Current.Model != "first" {
-		t.Fatal("phone changed desktop defaults")
-	}
+	tt.Advance(time.Second)
 	if err := tt.Click("Permission mode"); err != nil {
 		t.Fatal(err)
 	}
-	saveMobileNativeSnapshot(t, tt, "conversation-settings-permissions")
+	tt.Advance(time.Second)
 	if err := tt.Click("Automatic approval"); err != nil {
 		t.Fatal(err)
 	}
-	if m.Router().Path() != "/options" || m.SendOptions(appmodel.AgentCodex).Policy != "on-failure" {
-		t.Fatal("permission choice did not apply locally and return")
+	tt.Advance(2 * time.Second)
+	if got := m.SendOptions(appmodel.AgentCodex); got.Model != "second" || got.Effort != "high" || got.Policy != "on-failure" {
+		t.Fatalf("composer choices not applied: %+v", got)
 	}
-	for _, width := range []int{320, 390} {
-		tt.SetSize(width, 844)
-		tt.SetPreferences(ui.Preferences{TextScale: 2})
-		value, ok := tt.Find("Second")
-		if !ok || value.X < 16 || value.X+value.W > float32(width)-16 {
-			t.Fatalf("large model value overflows at width %d: %v", width, value)
-		}
-		saveMobileNativeSnapshot(t, tt, fmt.Sprintf("conversation-settings-large-%d", width))
+	if m.Router().Path() != "/" || m.Draft != "未发送的内容" {
+		t.Fatal("composer choices navigated away or lost the draft")
 	}
-	tt.SetSize(390, 750)
-	tt.SetPreferences(ui.Preferences{TextScale: 1})
-	tt.SetLocale("zh-Hans")
-	saveMobileNativeSnapshot(t, tt, "conversation-settings-zh")
-	tt.SetDark(true)
-	saveMobileNativeSnapshot(t, tt, "conversation-settings-zh-dark")
-	tt.SetDark(false)
-	tt.SetLocale("en")
-	if err := tt.Click("Back"); err != nil {
-		t.Fatal(err)
-	}
-	if m.Draft != "未发送的内容" {
-		t.Fatal("settings navigation lost the draft")
+	if m.State.Agents[0].Current != (remote.SendOptions{Model: "first", Effort: "low", Policy: "on-request"}) {
+		t.Fatal("phone changed desktop defaults")
 	}
 	data, err := os.ReadFile(filepath.Join(m.DataDir, "message-options.json"))
 	if err != nil {
@@ -180,29 +122,6 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 	var saved map[string]remote.SendOptions
 	if json.Unmarshal(data, &saved) != nil || saved[appmodel.AgentCodex] != (remote.SendOptions{Model: "second", Effort: "high", Policy: "on-failure"}) {
 		t.Fatal("choice was not persisted")
-	}
-	// The composer's panel chooses in place; all the settings are under More.
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if err := tt.Click("Conversation settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	if err := tt.Click("Use desktop defaults"); err != nil {
-		t.Fatal(err)
-	}
-	if got := m.SendOptions(appmodel.AgentCodex); got != m.State.Agents[0].Current || m.Draft != "未发送的内容" {
-		t.Fatalf("restore defaults changed the draft or failed to remove overrides: %+v", got)
-	}
-	data, err = os.ReadFile(filepath.Join(m.DataDir, "message-options.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored map[string]remote.SendOptions
-	if json.Unmarshal(data, &restored) != nil || len(restored) != 0 {
-		t.Fatal("restore defaults did not clear the saved phone overrides")
 	}
 }
 

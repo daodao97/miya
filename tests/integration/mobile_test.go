@@ -53,6 +53,17 @@ func TestMobileHomeStartsNewConversation(t *testing.T) {
 			t.Fatalf("conversation navigation belongs in the drawer: %s", label)
 		}
 	}
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText("Project files") || tt.HasText("New conversation") || tt.HasText("Conversation settings") {
+		t.Fatal("the home more menu should offer project files without the removed actions")
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	m.Draft = "未发送的消息"
 	openMobileDrawer(t, tt)
 	if err := tt.Click("New thread"); err != nil {
@@ -88,8 +99,8 @@ func TestMobileOpensConversationAndDrawer(t *testing.T) {
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Project files") || !tt.HasText("New conversation") {
-		t.Fatal("the conversation's more menu should offer files and a new conversation")
+	if !tt.HasText("Project files") || tt.HasText("New conversation") || tt.HasText("Conversation settings") {
+		t.Fatal("the conversation's more menu should offer project files without the removed actions")
 	}
 	tt.Key(0, ui.KeyEscape)
 	openMobileDrawer(t, tt)

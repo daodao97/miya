@@ -16,7 +16,7 @@ import (
 const relayOnlyPreference = "tailcat-relay-only"
 
 func mobileSettingsPage(path string) bool {
-	return path == "/settings" || strings.HasPrefix(path, "/settings/") || path == "/options" || strings.HasPrefix(path, "/options/")
+	return path == "/settings" || strings.HasPrefix(path, "/settings/")
 }
 
 func (m *App) settingsBackground() ui.Color {
@@ -140,10 +140,6 @@ func (m *App) settingsView(c *ui.Context) {
 			}
 		})
 		m.settingsGroup(c.Key("conversations"), tr("Conversations"), "", func() {
-			if m.settingsNavigation(c.Key("message-options"), tr("Model and permissions"), "").Clicked() {
-				m.openOptions(m.composerAgent())
-			}
-			m.settingsSeparator(c)
 			if m.settingsNavigation(c.Key("translation"), tr("Reply translation"), translationSettingValue()).Clicked() {
 				m.Router().Push("/settings/translation")
 			}

@@ -82,10 +82,11 @@ func TestComposerChoosesModelAndEffortInPlace(t *testing.T) {
 	m := composerApp(t)
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
+	path := m.Router().Path()
 	if err := tt.Click(tr("Model settings")); err != nil {
 		t.Fatal(err)
 	}
-	if m.compose != composeModels || m.Router().Path() == "/options" {
+	if m.compose != composeModels || m.Router().Path() != path {
 		t.Fatalf("the agent did not open the panel in place: mode %v, page %q", m.compose, m.Router().Path())
 	}
 	// The panel fades in.

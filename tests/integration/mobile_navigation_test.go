@@ -58,7 +58,7 @@ func TestMobileDrawerDestinationsReturnToDrawer(t *testing.T) {
 
 func TestMobileDrawerChildPagesReturnToTheirParent(t *testing.T) {
 	for _, destination := range []struct{ label, path, child, childPath string }{
-		{"Settings", "/settings", "Model and permissions", "/options"},
+		{"Settings", "/settings", "Reply translation", "/settings/translation"},
 		{"Settings", "/settings", "Language", "/settings/language"},
 		{"Settings", "/settings", "Voice input", "/settings/voice"},
 		{"Automations", "/automations", "仓库日报", "/automation"},
@@ -73,6 +73,9 @@ func TestMobileDrawerChildPagesReturnToTheirParent(t *testing.T) {
 			openMobileDrawer(t, tt)
 			if err := tt.Click(destination.label); err != nil {
 				t.Fatal(err)
+			}
+			if destination.path == "/settings" && tt.HasText("Model and permissions") {
+				t.Fatal("settings still links to the removed conversation settings")
 			}
 			if err := tt.Click(destination.child); err != nil {
 				t.Fatal(err)

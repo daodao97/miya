@@ -37,11 +37,11 @@ func (m *App) homeAction(c *ui.Context, key, label, glyph string) ui.Element {
 	return b
 }
 
-func (m *App) conversationActions(c *ui.Context, button ui.Element, project, agent string) {
+func (m *App) conversationActions(c *ui.Context, button ui.Element, project string) {
 	if button.Clicked() {
 		c.Blur()
 		m.ConversationMenu = true
-		m.conversationMenuProject, m.conversationMenuAgent = project, agent
+		m.conversationMenuProject = project
 	}
 }
 

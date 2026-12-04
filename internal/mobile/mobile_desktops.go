@@ -508,7 +508,7 @@ func (m *App) ResetDesktopState() {
 	m.State, m.Host, m.Selected = phoneproto.State{}, "", ""
 	m.Autos = mobileAutomations{}
 	m.Memories = MobileMemory{}
-	m.Options, m.optionsAgent, m.NewAgent = nil, "", ""
+	m.Options, m.NewAgent = nil, ""
 	m.DesktopNotice = ""
 	m.Commands, m.Asked, m.PreviewPaths = nil, nil, nil
 	m.approvalID, m.ApprovalFields, m.ApprovalPending, m.readPending = nil, nil, nil, nil
