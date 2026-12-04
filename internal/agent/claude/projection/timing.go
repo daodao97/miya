@@ -31,9 +31,28 @@ func RecordClaudeOutput(t *model.Thread, messageID string, raw json.RawMessage) 
 		return
 	}
 	var usage struct {
-		OutputTokens *int `json:"output_tokens"`
+		InputTokens              *int `json:"input_tokens"`
+		CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
+		CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
+		OutputTokens             *int `json:"output_tokens"`
 	}
-	if json.Unmarshal(raw, &usage) != nil || usage.OutputTokens == nil || *usage.OutputTokens < 0 {
+	if json.Unmarshal(raw, &usage) != nil {
+		return
+	}
+	contextTokens := 0
+	if usage.InputTokens != nil && *usage.InputTokens > 0 {
+		contextTokens += *usage.InputTokens
+	}
+	if usage.CacheCreationInputTokens != nil && *usage.CacheCreationInputTokens > 0 {
+		contextTokens += *usage.CacheCreationInputTokens
+	}
+	if usage.CacheReadInputTokens != nil && *usage.CacheReadInputTokens > 0 {
+		contextTokens += *usage.CacheReadInputTokens
+	}
+	if contextTokens > 0 {
+		t.Tokens = contextTokens
+	}
+	if usage.OutputTokens == nil || *usage.OutputTokens < 0 {
 		return
 	}
 	// Claude reports cumulative usage for each message, sometimes more than

@@ -16,6 +16,18 @@ import (
 // prompt-th user prompt (from 0) as a new session beside it, with new IDs,
 // and returns the new session's ID.
 func ForkBefore(path string, prompt int) (string, error) {
+	return forkAt(path, prompt, false)
+}
+
+// ForkThrough writes the active branch of a session keeping the first
+// promptCount user turns (inclusive, or the entire active branch when
+// promptCount <= 0 or >= total user turns) as a new session beside it, leaving
+// the original session intact.
+func ForkThrough(path string, promptCount int) (string, error) {
+	return forkAt(path, promptCount, true)
+}
+
+func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -64,27 +76,34 @@ func ForkBefore(path string, prompt int) (string, error) {
 		chain[i], chain[j] = chain[j], chain[i]
 	}
 	cut, n := -1, 0
-	for i, l := range chain {
-		if l.e.Type != "user" || l.e.IsMeta {
-			continue
+	if allowWhole && prompt <= 0 {
+		cut = len(chain)
+	} else {
+		for i, l := range chain {
+			if l.e.Type != "user" || l.e.IsMeta {
+				continue
+			}
+			var m struct {
+				Content json.RawMessage `json:"content"`
+			}
+			_ = json.Unmarshal(l.e.Message, &m)
+			blocks := Blocks(m.Content)
+			result := false
+			for _, b := range blocks {
+				result = result || b.Type == "tool_result"
+			}
+			if result || VisibleText(blocks) == "" && !HasImage(blocks) {
+				continue
+			}
+			if n == prompt {
+				cut = i
+				break
+			}
+			n++
 		}
-		var m struct {
-			Content json.RawMessage `json:"content"`
+		if cut < 0 && allowWhole && len(chain) > 0 {
+			cut = len(chain)
 		}
-		_ = json.Unmarshal(l.e.Message, &m)
-		blocks := Blocks(m.Content)
-		result := false
-		for _, b := range blocks {
-			result = result || b.Type == "tool_result"
-		}
-		if result || VisibleText(blocks) == "" && !HasImage(blocks) {
-			continue
-		}
-		if n == prompt {
-			cut = i
-			break
-		}
-		n++
 	}
 	if cut <= 0 {
 		return "", errors.New("This message was not found in Claude Code conversation history")

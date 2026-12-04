@@ -107,6 +107,19 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			transcript.TaskFrame(t, f)
 			return
 		}
+		if f.ParentToolUseID == "" && f.Type == "system" {
+			if f.Subtype == "status" && claude.FrameStatusString(f.Status) == "compacting" {
+				t.Status = "Compacting conversation…"
+				return
+			}
+			if f.Subtype == "compact_boundary" {
+				t.Tokens = 0
+				if t.Status == "Compacting conversation…" {
+					t.Status = "Claude Code is running…"
+				}
+				return
+			}
+		}
 		// A sub-agent's own frames are steps of its Task call, not messages
 		// of the conversation.
 		if f.ParentToolUseID != "" {

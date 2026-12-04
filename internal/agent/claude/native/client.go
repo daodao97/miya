@@ -82,13 +82,42 @@ type Frame struct {
 	Errors  []string        `json:"errors"`
 	// Task frames (system task_started, task_progress, task_updated and
 	// task_notification) report a sub-agent's state.
-	TaskID      string          `json:"task_id"`
-	ToolUseID   string          `json:"tool_use_id"`
-	Description string          `json:"description"`
-	Summary     string          `json:"summary"`
-	Status      json.RawMessage `json:"status"`
-	Usage       json.RawMessage `json:"usage"`
-	Patch       json.RawMessage `json:"patch"`
+	TaskID        string          `json:"task_id"`
+	ToolUseID     string          `json:"tool_use_id"`
+	Description   string          `json:"description"`
+	Summary       string          `json:"summary"`
+	Status        json.RawMessage `json:"status"`
+	CompactResult string          `json:"compact_result"`
+	CompactError  string          `json:"compact_error"`
+	Usage         json.RawMessage `json:"usage"`
+	Patch         json.RawMessage `json:"patch"`
+}
+
+// FrameStatusString extracts a JSON string value from Frame.Status (for example
+// "compacting" on system/status frames), returning "" for objects or empty.
+func FrameStatusString(raw json.RawMessage) string {
+	var s string
+	if len(raw) == 0 || json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+// IsCompactCommand reports whether text invokes Claude Code's /compact command.
+func IsCompactCommand(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")
+}
+
+func contentIsCompactCommand(content []map[string]any) bool {
+	for _, block := range content {
+		if typ, _ := block["type"].(string); typ == "text" {
+			if text, _ := block["text"].(string); IsCompactCommand(text) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Message is a frame's message. Claude Code mostly sends an object whose
@@ -138,6 +167,11 @@ type Block struct {
 	Content                        json.RawMessage `json:"content"`
 	IsError                        bool            `json:"is_error"`
 }
+type heldSteer struct {
+	sessionID string
+	content   []map[string]any
+}
+
 type Client struct {
 	binary          string
 	pid             int
@@ -150,6 +184,9 @@ type Client struct {
 	open                          bool
 	idle                          bool
 	stopping                      bool
+	compacting                    bool
+	compactTurn                   bool
+	held                          []heldSteer
 	model, effort, permissionMode string
 	controls                      map[string]chan error
 	nextControl                   int
@@ -187,6 +224,7 @@ func (c *Client) Send(sessionID string, content []map[string]any) error {
 		return err
 	}
 	c.idle, c.open = false, true
+	c.compactTurn = contentIsCompactCommand(content)
 	return nil
 }
 
@@ -256,14 +294,40 @@ func (c *Client) Steerable() bool {
 }
 
 // Steer writes a user message into the running turn, which Claude Code folds
-// into it rather than starting another.
+// into it rather than starting another. While Claude Code is compacting (or
+// running a /compact turn), messages are buffered and flushed as soon as
+// compaction finishes so they do not abort an in-progress compaction.
 func (c *Client) Steer(sessionID string, content []map[string]any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.open {
+	if !c.open || c.stopping {
 		return ErrNotSteerable
 	}
+	if c.compacting || c.compactTurn {
+		c.held = append(c.held, heldSteer{sessionID: sessionID, content: content})
+		return nil
+	}
+	return c.writeUserLocked(sessionID, content)
+}
+
+func (c *Client) writeUserLocked(sessionID string, content []map[string]any) error {
 	return processenv.WriteJSON(c.in, map[string]any{"type": "user", "session_id": sessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": content}}, c.binary)
+}
+
+func (c *Client) flushHeldLocked() bool {
+	if len(c.held) == 0 || c.stopping {
+		c.held = nil
+		return false
+	}
+	queued := c.held
+	c.held = nil
+	flushed := false
+	for _, msg := range queued {
+		if c.writeUserLocked(msg.sessionID, msg.content) == nil {
+			flushed = true
+		}
+	}
+	return flushed
 }
 
 func (c *Client) Reply(id string, response any) error {
@@ -272,6 +336,7 @@ func (c *Client) Reply(id string, response any) error {
 func (c *Client) Stop() {
 	c.mu.Lock()
 	c.stopping, c.idle, c.open = true, false, false
+	c.compacting, c.compactTurn, c.held = false, false, nil
 	c.mu.Unlock()
 	_ = c.Write(map[string]any{"type": "control_request", "request_id": "interrupt", "request": map[string]any{"subtype": "interrupt"}})
 	go func() {
@@ -453,6 +518,7 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 				}
 				c.mu.Lock()
 				c.open = true
+				c.compactTurn = contentIsCompactCommand(o.Content)
 				c.mu.Unlock()
 				continue
 			}
@@ -470,6 +536,31 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 				}
 			}
 			c.mu.Unlock()
+			if f.ParentToolUseID == "" && f.Type == "system" {
+				if f.Subtype == "status" {
+					if FrameStatusString(f.Status) == "compacting" {
+						c.mu.Lock()
+						c.compacting = true
+						c.mu.Unlock()
+					} else if f.CompactResult == "failed" {
+						c.mu.Lock()
+						c.compacting = false
+						c.compactTurn = false
+						if c.open && !c.stopping {
+							c.flushHeldLocked()
+						}
+						c.mu.Unlock()
+					}
+				} else if f.Subtype == "compact_boundary" {
+					c.mu.Lock()
+					c.compacting = false
+					c.compactTurn = false
+					if c.open && !c.stopping {
+						c.flushHeldLocked()
+					}
+					c.mu.Unlock()
+				}
+			}
 			if f.ParentToolUseID == "" && (f.Type == "command_lifecycle" && f.CommandState == "started" || f.Type == "assistant" || f.Type == "stream_event") {
 				awaitingResumeTurn = false
 				pendingResult, resumeDeadline = nil, nil
@@ -499,8 +590,18 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 				}
 				pendingResult, resumeDeadline = nil, nil
 				resumeTimer.Stop()
-				finished = true
 				c.mu.Lock()
+				c.compacting = false
+				c.compactTurn = false
+				continued := !c.stopping && c.open && c.flushHeldLocked()
+				if continued {
+					c.open, c.idle = true, false
+					c.mu.Unlock()
+					// A /compact turn ended while user messages were buffered:
+					// flush them into the same live session before ending the turn.
+					continue
+				}
+				finished = true
 				f.KeepingAlive = keep
 				c.open, c.idle = false, keep
 				c.mu.Unlock()
