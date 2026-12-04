@@ -18,7 +18,7 @@ func (app *App) OpenMessageLink(link string) {
 	if rel, ok := msgfmt.LocalFileLink(app.C.State().Cwd, link); ok {
 		p := app.Panel()
 		app.openSurface(p, SurfaceFiles)
-		app.openFile(p, rel)
+		app.openFile(p.project, rel)
 		return
 	}
 	if ui.SafeToOpen(link) {

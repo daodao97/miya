@@ -18,15 +18,16 @@ import (
 
 func (app *App) runtimeSurface(c *ui.Context, p *panelState, s *PanelSurface) {
 	ref := app.C.ThreadRef(app.C.Current())
-	if !ref.Valid() {
-		panelMessage(c, tr("Background tasks"), tr("Send a message to start a conversation and view runtime information"))
-		return
-	}
 	if s.RuntimeRef != ref {
 		s.RuntimeRef = ref
 		s.RuntimeData = nil
 		s.RuntimeAt = time.Time{}
 		s.runtimeLoading = false
+		s.runtimeErr = ""
+	}
+	if !ref.Valid() {
+		panelMessage(c, tr("Background tasks"), tr("Send a message to start a conversation and view runtime information"))
+		return
 	}
 	if !s.runtimeLoading && time.Since(s.RuntimeAt) > 5*time.Second {
 		app.loadRuntimeSurface(s, ref)
@@ -94,14 +95,15 @@ func (app *App) runtimeSurface(c *ui.Context, p *panelState, s *PanelSurface) {
 
 func (app *App) loadRuntimeSurface(s *PanelSurface, ref model.ThreadRef) {
 	s.runtimeLoading = true
-	s.RuntimeAt = time.Now()
+	started := time.Now()
+	s.RuntimeAt = started
 	project := app.C.ThreadWorkspace(app.C.Current().ID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		result, err := app.C.ReadRuntime(ctx, ref, project)
 		uiruntime.RunOnMain(func() {
-			if s.closed || s.RuntimeRef != ref {
+			if s.closed || s.RuntimeRef != ref || s.RuntimeAt != started {
 				return
 			}
 			s.runtimeLoading = false
@@ -128,7 +130,7 @@ func (app *App) openRuntimeService(p *panelState, s *PanelSurface, ref model.Thr
 			err = app.C.Runtimes().ValidateToken(context.Background(), service.RuntimeToken, service.Host, service.Port)
 		}
 		uiruntime.RunOnMain(func() {
-			if s.closed || s.RuntimeRef != ref {
+			if s.closed || s.RuntimeRef != ref || app.C.ThreadRef(app.C.Current()) != ref {
 				return
 			}
 			if err != nil {

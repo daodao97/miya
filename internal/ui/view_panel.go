@@ -28,9 +28,7 @@ import (
 	"miya/internal/widgets"
 )
 
-// The right panel follows Waku's: each conversation keeps its own tabs of
-// surfaces (a browser, terminals, the workspace's files and a review of its
-// changes), chosen from cards while none is open.
+// The desktop workspace shares one tab strip across its conversations.
 type surfaceKind int
 
 const (
@@ -61,6 +59,10 @@ func (k surfaceKind) single() bool {
 	return k == SurfaceFiles || k == surfaceDiff || k == SurfaceRuntime
 }
 
+func (k surfaceKind) conversationOwned() bool {
+	return k == surfaceBrowser || k == SurfaceTerminal
+}
+
 type PanelSurface struct {
 	RuntimeData    *tracker.ConversationRuntime
 	runtimeLoading bool
@@ -78,6 +80,11 @@ type PanelSurface struct {
 	webErr        string
 	webProxy      *phoneproxy.PhoneFileProxy
 	webGeneration int
+
+	// Terminal and browser tabs are visible throughout the workspace, but
+	// panel tools can only access tabs belonging to their conversation.
+	ownerThread int
+	openedIn    string
 
 	Term     *panelTerminal
 	termErr  string
@@ -114,6 +121,13 @@ type panelState struct {
 	Visible  bool
 	Surfaces []*PanelSurface
 	Active   int
+	project  *panelProject
+	projects map[string]*panelProject
+}
+
+// A project keeps its file tree, unsaved buffers and review selection when
+// the conversation switches to a different project.
+type panelProject struct {
 	Cwd      string
 	lastBusy bool
 
@@ -137,26 +151,16 @@ type panelState struct {
 	sideNote     string
 }
 
-func newPanelState(cwd string, visible bool) *panelState {
-	p := &panelState{Visible: visible, Active: -1, sourceName: projectgit.DiffSourceNames()[0]}
-	p.resetWorkspace(cwd)
-	return p
-}
-
-// resetWorkspace forgets what the files and the review read of the old
-// workspace; terminals and browsers keep running.
-func (p *panelState) resetWorkspace(cwd string) {
-	p.closeFilePreviews()
-	p.Cwd = cwd
-	p.Selected = ""
-	p.expanded = map[string]bool{}
-	p.dirs = map[string][]projectfiles.FileEntry{}
-	p.dirErr = map[string]string{}
-	p.loading = map[string]bool{}
-	p.Editors = map[string]*fileEditor{}
-	p.Diff, p.DiffView, p.DiffErr, p.DiffViewPath, p.sideNote = nil, nil, "", "", ""
-	p.diffBusy = false
-	p.diffGen++
+func newPanelProject(cwd string) *panelProject {
+	return &panelProject{
+		Cwd:        cwd,
+		expanded:   map[string]bool{},
+		dirs:       map[string][]projectfiles.FileEntry{},
+		dirErr:     map[string]string{},
+		loading:    map[string]bool{},
+		Editors:    map[string]*fileEditor{},
+		sourceName: projectgit.DiffSourceNames()[0],
+	}
 }
 
 func (p *panelState) find(kind surfaceKind) *PanelSurface {
@@ -168,56 +172,68 @@ func (p *panelState) find(kind surfaceKind) *PanelSurface {
 	return nil
 }
 
-// panel is the right panel of the open conversation.
+// Panel returns the workspace's right panel with the current project's views.
 func (app *App) Panel() *panelState {
-	if app.panels == nil {
-		app.panels = map[int]*panelState{}
+	if app.panel == nil {
+		app.panel = &panelState{Active: -1, projects: map[string]*panelProject{}}
 	}
-	id := app.C.State().Active()
-	p := app.panels[id]
-	if p == nil {
-		p = newPanelState(app.C.State().Cwd, app.PanelVisible)
-		app.panels[id] = p
+	p := app.panel
+	cwd := app.C.State().Cwd
+	if p.project != nil && p.project.Cwd == cwd {
+		return p
 	}
-	if p.Cwd != app.C.State().Cwd {
-		p.resetWorkspace(app.C.State().Cwd)
-		// Open files and review views follow the new workspace; otherwise
-		// they stay empty until reopened.
-		if p.find(SurfaceFiles) != nil {
-			app.loadDir(p, "")
+	if p.project != nil {
+		p.project.closeFilePreviews()
+	}
+	project := p.projects[cwd]
+	if project == nil {
+		project = newPanelProject(cwd)
+		p.projects[cwd] = project
+	}
+	p.project = project
+	if p.find(SurfaceFiles) != nil {
+		app.loadDir(project, "")
+		for rel := range project.dirs {
+			if rel != "" {
+				app.loadDir(project, rel)
+			}
 		}
-		if p.find(surfaceDiff) != nil {
-			app.refreshDiff(p)
-		}
+	}
+	if p.find(surfaceDiff) != nil {
+		app.refreshDiff(project)
 	}
 	return p
 }
 
-// adoptDraftPanel gives the panel of a new conversation's draft to the
-// conversation its first message started.
-func (app *App) adoptDraftPanel(id int) {
-	if p := app.panels[0]; p != nil && app.panels[id] == nil {
-		app.panels[id] = p
-		delete(app.panels, 0)
+// adoptDraftPanel gives tabs opened in this project's draft to the conversation it starts.
+func (app *App) adoptDraftPanel(cwd string, id int) {
+	if app.panel == nil {
+		return
+	}
+	for _, s := range app.panel.Surfaces {
+		if s.ownerThread == 0 && s.openedIn == cwd && s.Kind.conversationOwned() {
+			s.ownerThread = id
+		}
 	}
 }
 
 func (app *App) openPanel(p *panelState) {
 	p.Visible = true
-	app.PanelVisible = true
 }
 
 func (app *App) HidePanel(p *panelState) {
 	p.Visible = false
-	app.PanelVisible = false
 }
 
 func (app *App) closePanels() {
-	for _, p := range app.panels {
-		p.closeFilePreviews()
+	if p := app.panel; p != nil {
+		for _, project := range p.projects {
+			project.closeFilePreviews()
+		}
 		for _, s := range p.Surfaces {
 			closeSurfaceResources(s)
 		}
+		app.panel = nil
 	}
 }
 
@@ -249,7 +265,7 @@ func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus boo
 			if s.Kind == k {
 				p.Active = i
 				if k == surfaceDiff {
-					app.refreshDiff(p)
+					app.refreshDiff(p.project)
 				}
 				return
 			}
@@ -260,14 +276,17 @@ func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus boo
 	p.Surfaces = append(p.Surfaces, s)
 	p.Active = len(p.Surfaces) - 1
 	switch k {
-	case surfaceBrowser:
-		app.startBrowser(s)
-	case SurfaceTerminal:
-		app.startTerminal(s, p.Cwd)
+	case surfaceBrowser, SurfaceTerminal:
+		s.ownerThread, s.openedIn = app.C.State().Active(), p.project.Cwd
+		if k == surfaceBrowser {
+			app.startBrowser(s)
+		} else {
+			app.startTerminal(s, s.openedIn)
+		}
 	case SurfaceFiles:
-		app.loadDir(p, "")
+		app.loadDir(p.project, "")
 	case surfaceDiff:
-		app.refreshDiff(p)
+		app.refreshDiff(p.project)
 	}
 }
 
@@ -276,7 +295,7 @@ func (app *App) closeSurface(p *panelState, i int) {
 		return
 	}
 	if p.Surfaces[i].Kind == SurfaceFiles {
-		p.closeFilePreviews()
+		p.project.closeFilePreviews()
 	}
 	closeSurfaceResources(p.Surfaces[i])
 	p.Surfaces = append(p.Surfaces[:i:i], p.Surfaces[i+1:]...)
@@ -292,8 +311,12 @@ func (app *App) surfaceLabel(p *panelState, s *PanelSurface) (label, symbol stri
 	label, symbol = s.Kind.label(), s.Kind.icon()
 	switch s.Kind {
 	case SurfaceFiles:
-		if p.Selected != "" {
-			label, symbol = path.Base(p.Selected), "file"
+		if p.project.Selected != "" {
+			label, symbol = path.Base(p.project.Selected), "file"
+		}
+	case SurfaceTerminal:
+		if s.openedIn != "" {
+			label = filepath.Base(s.openedIn)
 		}
 	case surfaceBrowser:
 		if u, err := url.Parse(s.loaded); err == nil && u.Host != "" {
@@ -307,7 +330,7 @@ func (p *panelState) Dirty(s *PanelSurface) bool {
 	if s.Kind != SurfaceFiles {
 		return false
 	}
-	for _, ed := range p.Editors {
+	for _, ed := range p.project.Editors {
 		if ed.State != nil && ed.State.Buffer.Modified() {
 			return true
 		}
@@ -321,11 +344,12 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 	if app.panelWidth <= 0 {
 		app.panelWidth = 460
 	}
-	// A turn that ends may have changed the workspace: read it again.
-	if cur := app.C.Current(); p.lastBusy && !cur.Busy {
+	// Any turn in the project may have changed its files.
+	busy := app.C.ProjectBusy(p.project.Cwd)
+	if p.project.lastBusy && !busy {
 		app.workspaceChanged(p)
 	}
-	p.lastBusy = app.C.Current().Busy
+	p.project.lastBusy = busy
 
 	// The panel fades in as it opens; its place and width follow the
 	// divider at once, so nothing of it lags a drag.
@@ -362,11 +386,11 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 			case surfaceBrowser:
 				app.browserView(c, s)
 			case SurfaceTerminal:
-				app.terminalView(c, p, s)
+				app.terminalView(c, s)
 			case SurfaceFiles:
-				app.filesView(c, p)
+				app.filesView(c.Key(p.project.Cwd), p.project)
 			case surfaceDiff:
-				app.diffSurface(c, p)
+				app.diffSurface(c.Key(p.project.Cwd), p.project)
 			case SurfaceRuntime:
 				app.runtimeSurface(c, p, s)
 			}
@@ -375,12 +399,12 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 }
 
 func (app *App) workspaceChanged(p *panelState) {
-	app.forceRefreshRepoStatus(p.Cwd)
+	app.forceRefreshRepoStatus(p.project.Cwd)
 	if p.find(surfaceDiff) != nil {
-		app.refreshDiff(p)
+		app.refreshDiff(p.project)
 	}
-	for rel := range p.dirs {
-		app.loadDir(p, rel)
+	for rel := range p.project.dirs {
+		app.loadDir(p.project, rel)
 	}
 }
 
@@ -421,6 +445,9 @@ func (app *App) panelTab(c *ui.Context, p *panelState, i int, s *PanelSurface) {
 	active := i == p.Active
 	label, symbol := app.surfaceLabel(p, s)
 	tab := ui.ButtonBase(c).Row().AlignItems(ui.Center).Gap(6).Height(28).MinWidth(100).MaxWidth(176).PaddingX(8).Radius(6).Label(label)
+	if s.Kind == SurfaceTerminal && s.openedIn != "" {
+		tab.Label(s.Kind.label() + " · " + s.openedIn).Tooltip(s.openedIn)
+	}
 	if active {
 		tab.Background(widgets.Chosen)
 	} else if tab.Hovered() {
@@ -557,7 +584,7 @@ func (app *App) browserView(c *ui.Context, s *PanelSurface) {
 	})
 }
 
-func (app *App) terminalView(c *ui.Context, p *panelState, s *PanelSurface) {
+func (app *App) terminalView(c *ui.Context, s *PanelSurface) {
 	restart := func(title, detail string) {
 		ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Padding(24).Children(func() {
 			ui.Text(c, title).FontWeight(500)
@@ -569,7 +596,7 @@ func (app *App) terminalView(c *ui.Context, p *panelState, s *PanelSurface) {
 					go s.Term.Close()
 					s.Term = nil
 				}
-				app.startTerminal(s, p.Cwd)
+				app.startTerminal(s, s.openedIn)
 			}
 		})
 	}
@@ -599,7 +626,7 @@ type treeRow struct {
 	depth int
 }
 
-func (p *panelState) treeRows() []treeRow {
+func (p *panelProject) treeRows() []treeRow {
 	var rows []treeRow
 	var visit func(rel string, depth int)
 	visit = func(rel string, depth int) {
@@ -614,7 +641,7 @@ func (p *panelState) treeRows() []treeRow {
 	return rows
 }
 
-func (app *App) loadDir(p *panelState, rel string) {
+func (app *App) loadDir(p *panelProject, rel string) {
 	if p.loading[rel] {
 		return
 	}
@@ -626,9 +653,6 @@ func (app *App) loadDir(p *panelState, rel string) {
 		var err error
 		entries, err = files.ReadDir(root, rel)
 		app.C.Dispatch(func() {
-			if p.Cwd != root {
-				return
-			}
 			delete(p.loading, rel)
 			if err != nil {
 				p.dirErr[rel] = err.Error()
@@ -641,7 +665,7 @@ func (app *App) loadDir(p *panelState, rel string) {
 	})
 }
 
-func (app *App) openFile(p *panelState, rel string) {
+func (app *App) openFile(p *panelProject, rel string) {
 	if p.Selected != rel {
 		p.closeFilePreviews()
 	}
@@ -690,7 +714,7 @@ func (app *App) openFile(p *panelState, rel string) {
 	})
 }
 
-func (app *App) saveFile(p *panelState, rel string, ed *fileEditor) {
+func (app *App) saveFile(p *panelProject, rel string, ed *fileEditor) {
 	if ed.State == nil || !ed.State.Buffer.Modified() || ed.saving {
 		return
 	}
@@ -702,9 +726,6 @@ func (app *App) saveFile(p *panelState, rel string, ed *fileEditor) {
 			err := cl.Call("host", svcproto.HostRequest{Action: "write", Project: root, Path: rel, Text: text}, nil)
 			app.C.Dispatch(func() {
 				ed.saving = false
-				if p.Cwd != root {
-					return
-				}
 				if err != nil {
 					ed.saveErr = tr("Unable to save: ") + err.Error()
 					return
@@ -713,7 +734,7 @@ func (app *App) saveFile(p *panelState, rel string, ed *fileEditor) {
 				if buf.String() == text {
 					buf.MarkSaved()
 				}
-				if p.find(surfaceDiff) != nil {
+				if app.panel != nil && app.panel.find(surfaceDiff) != nil {
 					app.refreshDiff(p)
 				}
 			})
@@ -730,12 +751,12 @@ func (app *App) saveFile(p *panelState, rel string, ed *fileEditor) {
 	}
 	ed.saveErr = ""
 	buf.MarkSaved()
-	if p.find(surfaceDiff) != nil {
+	if app.panel != nil && app.panel.find(surfaceDiff) != nil {
 		app.refreshDiff(p)
 	}
 }
 
-func (app *App) filesView(c *ui.Context, p *panelState) {
+func (app *App) filesView(c *ui.Context, p *panelProject) {
 	if p.Selected != "" {
 		app.fileEditorView(c.Key("file:"+p.Selected), p, p.Selected)
 		return
@@ -762,7 +783,7 @@ func (app *App) filesView(c *ui.Context, p *panelState) {
 	})
 }
 
-func (app *App) treeRowView(c *ui.Context, p *panelState, r treeRow) {
+func (app *App) treeRowView(c *ui.Context, p *panelProject, r treeRow) {
 	e := r.entry
 	row := widgets.Quiet(c).FillWidth().Height(26).Gap(6).PaddingX(0).PaddingStart(6 + float32(r.depth)*14).Label(e.Name)
 	row.Children(func() {
@@ -791,7 +812,7 @@ func (app *App) treeRowView(c *ui.Context, p *panelState, r treeRow) {
 	}
 }
 
-func (app *App) fileEditorView(c *ui.Context, p *panelState, rel string) {
+func (app *App) fileEditorView(c *ui.Context, p *panelProject, rel string) {
 	ed := p.Editors[rel]
 	if ed == nil {
 		p.Selected = ""
@@ -875,8 +896,10 @@ func (app *App) fileEditorView(c *ui.Context, p *panelState, rel string) {
 	})
 }
 
-func (app *App) refreshDiff(p *panelState) {
-	app.forceRefreshRepoStatus(p.Cwd)
+func (app *App) refreshDiff(p *panelProject) {
+	if app.C.State().Cwd == p.Cwd {
+		app.forceRefreshRepoStatus(p.Cwd)
+	}
 	p.diffGen++
 	gen, root, src := p.diffGen, p.Cwd, p.source
 	previous := p.DiffViewPath
@@ -893,7 +916,7 @@ func (app *App) refreshDiff(p *panelState) {
 		var err error
 		snap, err = files.Diff(ctx, root, src)
 		app.C.Dispatch(func() {
-			if p.diffGen != gen || p.Cwd != root {
+			if p.diffGen != gen {
 				return
 			}
 			p.diffBusy = false
@@ -921,7 +944,7 @@ func (app *App) refreshDiff(p *panelState) {
 	})
 }
 
-func (app *App) loadDiffFile(p *panelState, i int) {
+func (app *App) loadDiffFile(p *panelProject, i int) {
 	if p.Diff == nil || i < 0 || i >= len(p.Diff.Files) {
 		return
 	}
@@ -961,7 +984,7 @@ func (app *App) loadDiffFile(p *panelState, i int) {
 	})
 }
 
-func (app *App) diffSurface(c *ui.Context, p *panelState) {
+func (app *App) diffSurface(c *ui.Context, p *panelProject) {
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		panelBar(c, func() {
 			// The source, not its name, is the selection: names change with the
@@ -1026,7 +1049,7 @@ func (app *App) diffSurface(c *ui.Context, p *panelState) {
 	})
 }
 
-func (app *App) changedFileRow(c *ui.Context, p *panelState, i int, f projectgit.ChangedFile) {
+func (app *App) changedFileRow(c *ui.Context, p *panelProject, i int, f projectgit.ChangedFile) {
 	row := widgets.Quiet(c).FillWidth().Height(26).Gap(6).PaddingX(6).Label(f.Path)
 	if i == p.diffFile {
 		row.Background(widgets.Chosen)

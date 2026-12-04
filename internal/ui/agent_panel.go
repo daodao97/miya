@@ -27,7 +27,9 @@ func (app *App) handlePanelRequest(req svcproto.PanelRequest) svcproto.PanelResu
 	case "list":
 		panels := make([]svcproto.PanelInfo, 0, len(p.Surfaces))
 		for i, s := range p.Surfaces {
-			panels = append(panels, app.agentPanelInfo(s, i == p.Active))
+			if s.availableTo(req.Thread) {
+				panels = append(panels, app.agentPanelInfo(s, i == p.Active))
+			}
 		}
 		return svcproto.PanelResult{Panels: panels}
 	case "open":
@@ -39,11 +41,15 @@ func (app *App) handlePanelRequest(req svcproto.PanelRequest) svcproto.PanelResu
 		return panelFailure("Choose a panel kind from the tool schema")
 	}
 	for i, s := range p.Surfaces {
-		if app.agentPanelID(s) == req.Panel && !s.closed {
+		if s.availableTo(req.Thread) && app.agentPanelID(s) == req.Panel {
 			return app.agentPanelAction(p, s, i, req)
 		}
 	}
 	return panelFailure("Panel is unavailable in this conversation. List the panels again.")
+}
+
+func (s *PanelSurface) availableTo(thread int) bool {
+	return !s.closed && (!s.Kind.conversationOwned() || s.ownerThread == thread)
 }
 
 func panelFailure(reason string) svcproto.PanelResult { return svcproto.PanelResult{Error: reason} }

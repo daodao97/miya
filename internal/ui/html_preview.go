@@ -38,13 +38,13 @@ func (ed *fileEditor) closeHTMLPreview() {
 	}
 }
 
-func (p *panelState) closeFilePreviews() {
+func (p *panelProject) closeFilePreviews() {
 	for _, ed := range p.Editors {
 		ed.closeHTMLPreview()
 	}
 }
 
-func (app *App) startHTMLPreview(p *panelState, rel string, ed *fileEditor) *PanelSurface {
+func (app *App) startHTMLPreview(p *panelProject, rel string, ed *fileEditor) *PanelSurface {
 	s := &PanelSurface{}
 	w := app.hostWindow()
 	if w == nil {
@@ -102,7 +102,7 @@ func (app *App) startHTMLPreview(p *panelState, rel string, ed *fileEditor) *Pan
 	return s
 }
 
-func (app *App) htmlPreviewView(c *ui.Context, p *panelState, rel string, ed *fileEditor) {
+func (app *App) htmlPreviewView(c *ui.Context, p *panelProject, rel string, ed *fileEditor) {
 	if ed.html == nil {
 		ed.html = app.startHTMLPreview(p, rel, ed)
 	}

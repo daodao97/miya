@@ -98,11 +98,10 @@ type App struct {
 	openWindow         func()
 	quitting           bool
 
-	panels       map[int]*panelState
-	PanelVisible bool
-	panelWidth   float32
-	nextSurface  int
-	repoStatus   repoStatusState
+	panel       *panelState
+	panelWidth  float32
+	nextSurface int
+	repoStatus  repoStatusState
 
 	chromeCookieSyncNote string
 	panelNamespace       string
@@ -388,15 +387,15 @@ func (app *App) SendDraft(steer bool) {
 		return
 	}
 	app.Notice = ""
-	before := c.State().Active()
+	before, cwd := c.State().Active(), c.State().Cwd
 	if id := c.SendDraft(steer); id != 0 {
 		app.ListFor(id).ScrollToEnd()
+		if before == 0 {
+			app.adoptDraftPanel(cwd, id)
+		}
 	}
 	if c.State().LastSubmitError != "" {
 		app.Notice = c.State().LastSubmitError
-	}
-	if before == 0 && c.State().Active() != 0 {
-		app.adoptDraftPanel(c.State().Active())
 	}
 	// A message sent on the Bots page keeps the chat there.
 	if app.Section != "Bots" {
