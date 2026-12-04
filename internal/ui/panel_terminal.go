@@ -13,9 +13,10 @@ import (
 // libghostty-vt (panel_terminal_phone.go).
 type panelTerminal = terminal.Terminal
 
-func panelTerminalView(c *ui.Context, t *panelTerminal, autoFocus bool) {
-	view := terminal.View(c, t).Fill()
-	if autoFocus {
+func panelTerminalView(c *ui.Context, s *PanelSurface, input *terminalInputSession) {
+	input.surface = s
+	view := terminal.View(c, s.Term).Fill().Bind(&input.view)
+	if !s.suppressFocus {
 		view.AutoFocus()
 	}
 }

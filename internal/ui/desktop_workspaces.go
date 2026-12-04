@@ -293,6 +293,7 @@ func (m *DesktopWorkspaces) activate(app *App) {
 		return
 	}
 	old := m.Active
+	old.terminalInput.leave()
 	if old.Usage != nil {
 		old.stopUsage()
 		old.Usage = nil

@@ -113,6 +113,11 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 			}
 		})
 	})
+	w.OnBlur(func() {
+		if app := m.Sessions[ww.id]; app != nil {
+			app.terminalInput.leave()
+		}
+	})
 	w.OnClosed(func() {
 		remove()
 		if app := m.Sessions[ww.id]; app != nil {

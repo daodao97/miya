@@ -226,6 +226,7 @@ func (app *App) HidePanel(p *panelState) {
 }
 
 func (app *App) closePanels() {
+	app.terminalInput.leave()
 	if p := app.panel; p != nil {
 		for _, project := range p.projects {
 			project.closeFilePreviews()
@@ -616,7 +617,7 @@ func (app *App) terminalView(c *ui.Context, s *PanelSurface) {
 		ui.Box(c).Grow(1).MinHeight(0).Background(widgets.Canvas).Padding(6, 4, 4, 8).Children(func() {
 			// Keep the terminal distinct from the loading state's children so
 			// AutoFocus runs when the asynchronously created terminal appears.
-			panelTerminalView(c.Key("terminal"), s.Term, !s.suppressFocus)
+			panelTerminalView(c.Key("terminal"), s, &app.terminalInput)
 		})
 	}
 }

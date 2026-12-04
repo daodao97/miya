@@ -103,11 +103,13 @@ type App struct {
 	nextSurface int
 	repoStatus  repoStatusState
 
-	chromeCookieSyncNote  string
-	chromeProfiles        []chromeProfileOption
-	chromeDefaultProfile  string
-	chromeProfilesLoaded  bool
-	panelNamespace        string
+	terminalInput terminalInputSession
+
+	chromeCookieSyncNote string
+	chromeProfiles       []chromeProfileOption
+	chromeDefaultProfile string
+	chromeProfilesLoaded bool
+	panelNamespace       string
 }
 
 func newChatApp() *App {
@@ -238,8 +240,10 @@ func DesktopMain() {
 				}
 			})
 		})
+		w.OnBlur(func() { app.activeWorkspaceApp().terminalInput.leave() })
 		w.OnClose(func(e *mygo.CloseEvent) {
 			active := app.activeWorkspaceApp()
+			active.terminalInput.leave()
 			if !app.quitting && runtime.GOOS == "darwin" && active.Usage != nil && active.Usage.tray != nil {
 				e.PreventDefault()
 				w.Hide()
@@ -560,6 +564,7 @@ func (app *App) Render(ctx *ui.Context) {
 // renderWorkspace draws this workspace's window: the main window, or one of
 // its own.
 func (app *App) renderWorkspace(ctx *ui.Context) {
+	app.terminalInput.surface = nil
 	widgets.UseInterfaceLanguage(ctx)
 	app.Md.LinkMenu = widgets.MessageLinkMenu(ctx, app.C.State().Cwd)
 	app.MarkVisibleThreadRead()
@@ -609,6 +614,7 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 	app.shortcutHelpView(ctx)
 	app.commandPaletteView(ctx)
 	app.registerDesktopShortcuts(ctx)
+	app.terminalInput.update(ctx, selectTerminalInputSource)
 }
 
 // The account view and composer quota read through the controller's client.
