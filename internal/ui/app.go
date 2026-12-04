@@ -103,8 +103,11 @@ type App struct {
 	nextSurface int
 	repoStatus  repoStatusState
 
-	chromeCookieSyncNote string
-	panelNamespace       string
+	chromeCookieSyncNote  string
+	chromeProfiles        []chromeProfileOption
+	chromeDefaultProfile  string
+	chromeProfilesLoaded  bool
+	panelNamespace        string
 }
 
 func newChatApp() *App {

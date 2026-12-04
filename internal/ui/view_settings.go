@@ -113,6 +113,8 @@ func (app *App) settingsToolbar(c *ui.Context) {
 				app.SettingsTab = i
 				if i == remoteControlSettingsTab {
 					app.refreshRemotePermissions()
+				} else if i == BrowserSettingsTab {
+					app.refreshChromeProfiles()
 				}
 			}
 		}

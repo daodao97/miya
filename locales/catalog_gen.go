@@ -23456,6 +23456,16 @@ func (msgs Messages) ChromeCookiesSwitch() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesSwitch", nil)
 }
 
+// ChromeCookiesSwitchHelp says "Import cookies directly from Chrome on this Mac without installing an extension. On first sync, macOS prompts for Key…"
+// in the language the app shows.
+func ChromeCookiesSwitchHelp() string { return In(i18n.Locale()).ChromeCookiesSwitchHelp() }
+
+// ChromeCookiesSwitchHelp says "Import cookies directly from Chrome on this Mac without installing an extension. On first sync, macOS prompts for Key…"
+// in the language of msgs.
+func (msgs Messages) ChromeCookiesSwitchHelp() string {
+	return Catalog.Format(msgs.locale, "chromeCookiesSwitchHelp", nil)
+}
+
 // ChromeCookiesScheduled says "Scheduled sync"
 // in the language the app shows.
 func ChromeCookiesScheduled() string { return In(i18n.Locale()).ChromeCookiesScheduled() }
@@ -23476,6 +23486,16 @@ func (msgs Messages) ChromeCookiesInterval() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesInterval", nil)
 }
 
+// ChromeCookiesSyncNow says "Sync now"
+// in the language the app shows.
+func ChromeCookiesSyncNow() string { return In(i18n.Locale()).ChromeCookiesSyncNow() }
+
+// ChromeCookiesSyncNow says "Sync now"
+// in the language of msgs.
+func (msgs Messages) ChromeCookiesSyncNow() string {
+	return Catalog.Format(msgs.locale, "chromeCookiesSyncNow", nil)
+}
+
 // ChromeCookiesProfile says "Chrome profile"
 // in the language the app shows.
 func ChromeCookiesProfile() string { return In(i18n.Locale()).ChromeCookiesProfile() }
@@ -23486,44 +23506,44 @@ func (msgs Messages) ChromeCookiesProfile() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesProfile", nil)
 }
 
-// ChromeCookiesProfileHelp says "To use a different profile, disconnect this one and authorize the extension in the other profile."
+// ChromeCookiesProfileHelp says "Choose which local Chrome profile to import cookies from."
 // in the language the app shows.
 func ChromeCookiesProfileHelp() string { return In(i18n.Locale()).ChromeCookiesProfileHelp() }
 
-// ChromeCookiesProfileHelp says "To use a different profile, disconnect this one and authorize the extension in the other profile."
+// ChromeCookiesProfileHelp says "Choose which local Chrome profile to import cookies from."
 // in the language of msgs.
 func (msgs Messages) ChromeCookiesProfileHelp() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesProfileHelp", nil)
 }
 
-// ChromeCookiesDisconnect says "Disconnect"
+// ChromeCookiesNoProfiles says "No local Chrome profiles with cookies were found on this Mac."
 // in the language the app shows.
-func ChromeCookiesDisconnect() string { return In(i18n.Locale()).ChromeCookiesDisconnect() }
+func ChromeCookiesNoProfiles() string { return In(i18n.Locale()).ChromeCookiesNoProfiles() }
 
-// ChromeCookiesDisconnect says "Disconnect"
+// ChromeCookiesNoProfiles says "No local Chrome profiles with cookies were found on this Mac."
 // in the language of msgs.
-func (msgs Messages) ChromeCookiesDisconnect() string {
-	return Catalog.Format(msgs.locale, "chromeCookiesDisconnect", nil)
+func (msgs Messages) ChromeCookiesNoProfiles() string {
+	return Catalog.Format(msgs.locale, "chromeCookiesNoProfiles", nil)
 }
 
-// ChromeCookiesStartHelp says "Sync cookies from Chrome while Chrome and Miya are open."
+// ChromeCookiesStartHelp says "Read cookies directly from Chrome on this Mac without an extension."
 // in the language the app shows.
 func ChromeCookiesStartHelp() string { return In(i18n.Locale()).ChromeCookiesStartHelp() }
 
-// ChromeCookiesStartHelp says "Sync cookies from Chrome while Chrome and Miya are open."
+// ChromeCookiesStartHelp says "Read cookies directly from Chrome on this Mac without an extension."
 // in the language of msgs.
 func (msgs Messages) ChromeCookiesStartHelp() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesStartHelp", nil)
 }
 
-// ChromeCookiesAuthHelp says "Open the Miya Cookie Sync extension in Chrome and authorize scheduled sync."
+// ChromeCookiesAuthDenied says "Keychain access for Chrome Safe Storage was denied. Allow access and click Sync now to retry."
 // in the language the app shows.
-func ChromeCookiesAuthHelp() string { return In(i18n.Locale()).ChromeCookiesAuthHelp() }
+func ChromeCookiesAuthDenied() string { return In(i18n.Locale()).ChromeCookiesAuthDenied() }
 
-// ChromeCookiesAuthHelp says "Open the Miya Cookie Sync extension in Chrome and authorize scheduled sync."
+// ChromeCookiesAuthDenied says "Keychain access for Chrome Safe Storage was denied. Allow access and click Sync now to retry."
 // in the language of msgs.
-func (msgs Messages) ChromeCookiesAuthHelp() string {
-	return Catalog.Format(msgs.locale, "chromeCookiesAuthHelp", nil)
+func (msgs Messages) ChromeCookiesAuthDenied() string {
+	return Catalog.Format(msgs.locale, "chromeCookiesAuthDenied", nil)
 }
 
 // ChromeCookiesSyncing says "Syncing Chrome cookies…"
@@ -23536,11 +23556,11 @@ func (msgs Messages) ChromeCookiesSyncing() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesSyncing", nil)
 }
 
-// ChromeCookiesWaiting says "Waiting for Chrome to sync."
+// ChromeCookiesWaiting says "Waiting for the next Chrome cookie sync."
 // in the language the app shows.
 func ChromeCookiesWaiting() string { return In(i18n.Locale()).ChromeCookiesWaiting() }
 
-// ChromeCookiesWaiting says "Waiting for Chrome to sync."
+// ChromeCookiesWaiting says "Waiting for the next Chrome cookie sync."
 // in the language of msgs.
 func (msgs Messages) ChromeCookiesWaiting() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesWaiting", nil)
@@ -23564,30 +23584,6 @@ func ChromeCookiesLastSync() string { return In(i18n.Locale()).ChromeCookiesLast
 // in the language of msgs.
 func (msgs Messages) ChromeCookiesLastSync() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesLastSync", nil)
-}
-
-// ChromeCookiesRegistrationProblem says "Could not register Miya with Chrome. Open the installed Mac app and try again."
-// in the language the app shows.
-func ChromeCookiesRegistrationProblem() string {
-	return In(i18n.Locale()).ChromeCookiesRegistrationProblem()
-}
-
-// ChromeCookiesRegistrationProblem says "Could not register Miya with Chrome. Open the installed Mac app and try again."
-// in the language of msgs.
-func (msgs Messages) ChromeCookiesRegistrationProblem() string {
-	return Catalog.Format(msgs.locale, "chromeCookiesRegistrationProblem", nil)
-}
-
-// ChromeCookiesConnectionProblem says "Could not start the local Chrome sync connection."
-// in the language the app shows.
-func ChromeCookiesConnectionProblem() string {
-	return In(i18n.Locale()).ChromeCookiesConnectionProblem()
-}
-
-// ChromeCookiesConnectionProblem says "Could not start the local Chrome sync connection."
-// in the language of msgs.
-func (msgs Messages) ChromeCookiesConnectionProblem() string {
-	return Catalog.Format(msgs.locale, "chromeCookiesConnectionProblem", nil)
 }
 
 // ChromeCookiesSaveProblem says "Could not save Chrome cookie settings."
