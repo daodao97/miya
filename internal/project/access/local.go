@@ -33,4 +33,8 @@ func (Local) Sides(ctx context.Context, root string, snap projectgit.DiffSnapsho
 	return oldText, newText, nil
 }
 
+func (Local) RepoStatus(ctx context.Context, root string) (projectgit.RepoStatus, error) {
+	return projectgit.CollectRepoStatus(ctx, root)
+}
+
 func (Local) Terminal(string) (io.ReadWriteCloser, error) { return nil, nil }

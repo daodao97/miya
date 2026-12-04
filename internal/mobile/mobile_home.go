@@ -99,7 +99,7 @@ func (m *App) drawerActivity(c *ui.Context) {
 	// Activity opens above the projects as a conversation starts waiting or
 	// running, and closes as the last settles; its rows come and go.
 	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Transition(widgets.Disclosure).Children(func() {
-		widgets.SidebarActivity(c, waiting, running, completed, m.Font(13), 0, m.Pal.muted, m.drawerThread)
+		widgets.SidebarActivity(c, waiting, running, completed, m.Font(13), 10, m.Pal.muted, m.drawerThread)
 	})
 }
 
@@ -110,7 +110,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 	// view's rows do.
 	ui.Column(c).FillWidth().Transition(widgets.Follow).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			row := m.phoneButtonBase(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0).Gap(10).Radius(10).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name).
+			row := m.phoneButtonBase(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0, 10).Gap(10).Radius(10).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name).
 				Transition(widgets.HoverColors)
 			if row.Pressed() {
 				row.Background(p.surface)
@@ -131,7 +131,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 					case waiting:
 						widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, project.Name)
 					case running:
-						ui.Spinner(c.Key("running")).FontSize(m.Font(12)).Label(tr("Project activity: ") + project.Name)
+						ui.Spinner(c.Key("running")).Size(16, 16).Label(tr("Project activity: ") + project.Name)
 					case unread:
 						widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, project.Name)
 					default:
@@ -149,7 +149,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 		// Its conversations open down from the project and close back up.
 		ui.Column(c.Key("threads")).FillWidth().Transition(widgets.Disclosure).Children(func() {
 			if len(project.Threads) == 0 {
-				ui.Text(c, tr("No conversations yet")).Padding(8, 0).FontSize(m.Font(14)).TextColor(p.muted)
+				ui.Text(c, tr("No conversations yet")).Padding(8, 10).FontSize(m.Font(14)).TextColor(p.muted)
 			}
 			// Settled automation runs wait behind one row, as on the desktop.
 			threads, runs := msgfmt.SplitAutomationThreads(project.Threads, func(t model.Thread) bool {
@@ -165,7 +165,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 				if more {
 					label = tr("Collapse")
 				}
-				button := m.phoneButton(c.Key("more-threads")).FillWidth().MinHeight(44).Padding(0).Radius(10).Role(ui.RoleDisclosure).Expanded(more).Label(label).Transition(widgets.Follow)
+				button := m.phoneButton(c.Key("more-threads")).FillWidth().MinHeight(44).Padding(0, 10).Radius(10).Role(ui.RoleDisclosure).Expanded(more).Label(label).Transition(widgets.Follow)
 				button.Children(func() { ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted) })
 				if button.Clicked() {
 					if m.ThreadListExpanded == nil {
@@ -187,7 +187,7 @@ func (m *App) drawerAutomationRuns(c *ui.Context, project string, runs []model.T
 	p := m.Pal
 	shown := m.AutomationRunsShown[project]
 	label := fmt.Sprintf(tr("Automation runs (%d)"), len(runs))
-	button := m.phoneButton(c.Key("automation-runs")).FillWidth().MinHeight(44).Padding(0).Gap(8).Radius(10).Role(ui.RoleDisclosure).Expanded(shown).Label(label).Transition(widgets.Follow)
+	button := m.phoneButton(c.Key("automation-runs")).FillWidth().MinHeight(44).Padding(0, 10).Gap(8).Radius(10).Role(ui.RoleDisclosure).Expanded(shown).Label(label).Transition(widgets.Follow)
 	button.Children(func() {
 		widgets.Icon(c, "clock", 16, p.muted)
 		ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
@@ -214,7 +214,7 @@ func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 	// touch and the open conversation, fading as they change.
 	motion := widgets.RowMotion
 	motion.Colors = true
-	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0).Gap(10).Radius(10).Background(ui.Transparent).Label(title).Transition(motion)
+	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0, 10).Gap(10).Radius(10).Background(ui.Transparent).Label(title).Transition(motion)
 	if thread.ID == m.Open || row.Pressed() {
 		row.Background(p.surface)
 	}
@@ -222,7 +222,7 @@ func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 		widgets.AgentIcon(c, model.ThreadAgent(thread), 18)
 		label := ui.Text(c, title).FontSize(m.Font(16)).FontWeight(400).Grow(1).MinWidth(0).Ellipsis("…")
 		if m.textScale > 1.3 {
-			row.Padding(8, 0)
+			row.Padding(8, 10)
 			label.MaxLines(3)
 		} else {
 			label.SingleLine()
@@ -232,7 +232,7 @@ func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 			case m.waitingForReply(thread):
 				widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, title)
 			case thread.Busy && !thread.Loading:
-				ui.Spinner(c.Key("running")).FontSize(m.Font(13)).Label(tr("Working…"))
+				ui.Spinner(c.Key("running")).Size(16, 16).Label(tr("Working…"))
 			case !thread.Busy && !thread.Loading && m.completionUnread(thread):
 				widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, title)
 			}

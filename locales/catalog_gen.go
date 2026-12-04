@@ -23599,3 +23599,103 @@ func ChromeCookiesSaveProblem() string { return In(i18n.Locale()).ChromeCookiesS
 func (msgs Messages) ChromeCookiesSaveProblem() string {
 	return Catalog.Format(msgs.locale, "chromeCookiesSaveProblem", nil)
 }
+
+// RepoDetachedHead says "Detached HEAD: %s"
+// in the language the app shows.
+func RepoDetachedHead() string { return In(i18n.Locale()).RepoDetachedHead() }
+
+// RepoDetachedHead says "Detached HEAD: %s"
+// in the language of msgs.
+func (msgs Messages) RepoDetachedHead() string {
+	return Catalog.Format(msgs.locale, "repoDetachedHead", nil)
+}
+
+// RepoBranch says "Branch: %s"
+// in the language the app shows.
+func RepoBranch() string { return In(i18n.Locale()).RepoBranch() }
+
+// RepoBranch says "Branch: %s"
+// in the language of msgs.
+func (msgs Messages) RepoBranch() string {
+	return Catalog.Format(msgs.locale, "repoBranch", nil)
+}
+
+// RepoAhead says "Ahead %d"
+// in the language the app shows.
+func RepoAhead() string { return In(i18n.Locale()).RepoAhead() }
+
+// RepoAhead says "Ahead %d"
+// in the language of msgs.
+func (msgs Messages) RepoAhead() string {
+	return Catalog.Format(msgs.locale, "repoAhead", nil)
+}
+
+// RepoBehind says "Behind %d"
+// in the language the app shows.
+func RepoBehind() string { return In(i18n.Locale()).RepoBehind() }
+
+// RepoBehind says "Behind %d"
+// in the language of msgs.
+func (msgs Messages) RepoBehind() string {
+	return Catalog.Format(msgs.locale, "repoBehind", nil)
+}
+
+// RepoConflicted says "Conflicted %d"
+// in the language the app shows.
+func RepoConflicted() string { return In(i18n.Locale()).RepoConflicted() }
+
+// RepoConflicted says "Conflicted %d"
+// in the language of msgs.
+func (msgs Messages) RepoConflicted() string {
+	return Catalog.Format(msgs.locale, "repoConflicted", nil)
+}
+
+// RepoStaged says "Staged %d"
+// in the language the app shows.
+func RepoStaged() string { return In(i18n.Locale()).RepoStaged() }
+
+// RepoStaged says "Staged %d"
+// in the language of msgs.
+func (msgs Messages) RepoStaged() string {
+	return Catalog.Format(msgs.locale, "repoStaged", nil)
+}
+
+// RepoModified says "Modified %d"
+// in the language the app shows.
+func RepoModified() string { return In(i18n.Locale()).RepoModified() }
+
+// RepoModified says "Modified %d"
+// in the language of msgs.
+func (msgs Messages) RepoModified() string {
+	return Catalog.Format(msgs.locale, "repoModified", nil)
+}
+
+// RepoUntracked says "Untracked %d"
+// in the language the app shows.
+func RepoUntracked() string { return In(i18n.Locale()).RepoUntracked() }
+
+// RepoUntracked says "Untracked %d"
+// in the language of msgs.
+func (msgs Messages) RepoUntracked() string {
+	return Catalog.Format(msgs.locale, "repoUntracked", nil)
+}
+
+// RepoClean says "Working tree clean"
+// in the language the app shows.
+func RepoClean() string { return In(i18n.Locale()).RepoClean() }
+
+// RepoClean says "Working tree clean"
+// in the language of msgs.
+func (msgs Messages) RepoClean() string {
+	return Catalog.Format(msgs.locale, "repoClean", nil)
+}
+
+// RepoClickToReview says "Click to review changes"
+// in the language the app shows.
+func RepoClickToReview() string { return In(i18n.Locale()).RepoClickToReview() }
+
+// RepoClickToReview says "Click to review changes"
+// in the language of msgs.
+func (msgs Messages) RepoClickToReview() string {
+	return Catalog.Format(msgs.locale, "repoClickToReview", nil)
+}

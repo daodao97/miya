@@ -80,6 +80,8 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 				return nil, errors.New("Invalid diff source")
 			}
 			return projectgit.CollectDiff(ctx, r.Project, r.Source)
+		case "git-status":
+			return projectgit.CollectRepoStatus(ctx, r.Project)
 		case "sides":
 			if _, err := projectfiles.ProjectPath(r.Project, r.File.Path); err != nil {
 				return nil, err

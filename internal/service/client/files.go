@@ -47,6 +47,12 @@ func (s Files) Sides(_ context.Context, root string, snap projectgit.DiffSnapsho
 	return sides.Old, sides.New, err
 }
 
+func (s Files) RepoStatus(_ context.Context, root string) (projectgit.RepoStatus, error) {
+	var st projectgit.RepoStatus
+	err := s.Client.Call("host", svcproto.HostRequest{Action: "git-status", Project: root}, &st)
+	return st, err
+}
+
 func (s Files) Terminal(dir string) (io.ReadWriteCloser, error) {
 	return OpenTerminal(s.Client, dir)
 }

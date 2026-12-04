@@ -95,7 +95,7 @@ func (m *App) drawerQuotas(c *ui.Context) {
 	p := m.Pal
 	// When quotas arrive, the row opens under the desktop switcher and the
 	// projects slide down with it (drawerContent).
-	ui.Row(c).FillWidth().Wrap().Gap(4).Margin(0, 0, 0, -4).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
+	ui.Row(c).FillWidth().Wrap().Gap(4).Padding(0, 10, 0, 6).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
 		for _, q := range quotas {
 			name := m.agentDescriptor(q.Agent).Name
 			cc := c.Key(q.Agent)

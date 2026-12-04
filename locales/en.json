@@ -2210,5 +2210,15 @@
   "chromeCookiesLastSync": "Last sync at %s. %d cookies matched, %d skipped.",
   "chromeCookiesRegistrationProblem": "Could not register Miya with Chrome. Open the installed Mac app and try again.",
   "chromeCookiesConnectionProblem": "Could not start the local Chrome sync connection.",
-  "chromeCookiesSaveProblem": "Could not save Chrome cookie settings."
+  "chromeCookiesSaveProblem": "Could not save Chrome cookie settings.",
+  "repoDetachedHead": "Detached HEAD: %s",
+  "repoBranch": "Branch: %s",
+  "repoAhead": "Ahead %d",
+  "repoBehind": "Behind %d",
+  "repoConflicted": "Conflicted %d",
+  "repoStaged": "Staged %d",
+  "repoModified": "Modified %d",
+  "repoUntracked": "Untracked %d",
+  "repoClean": "Working tree clean",
+  "repoClickToReview": "Click to review changes"
 }

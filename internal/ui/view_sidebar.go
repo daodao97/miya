@@ -376,15 +376,8 @@ func (app *App) header(c *ui.Context) {
 			title = tr(app.Section)
 		}
 		ui.Text(c, title).FontSize(12).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-		open := widgets.Quiet(c.Key("open"))
-		open.Children(func() {
-			widgets.Icon(c, "terminal-2", 14, widgets.Ink)
-			ui.Text(c, tr("Open"))
-			widgets.Icon(c, "chevron-down", 12, widgets.Muted)
-		})
-		if open.Clicked() {
-			app.Section = ""
-			app.openWorkspace()
+		if app.Section == "" {
+			app.headerRepoStatus(c, app.C.Current())
 		}
 		if p := app.Panel(); !p.Visible {
 			if widgets.ToolButton(c.Key("show-panel"), "layout-sidebar-right", tr("Show right panel")).Tooltip(tr("Show right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).Clicked() {

@@ -170,11 +170,13 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 				name := fmt.Sprintf("activity-%d-dark-%v-scale-%v", width, dark, scale)
 				t.Run(name, func(t *testing.T) {
 					m := testMobileApp()
-					first, _, done := mobileActivityFixture()
+					first, running, done := mobileActivityFixture()
 					first.Title = "正在处理其他项目的长标题任务，点击即可查看执行进度"
+					running.Title = "正在运行的超长对话标题，用于检查右侧加载图标边距"
 					done.Title = "其他项目已经完成的长标题会话，点击即可查看完整结果"
-					m.State.Projects[0].Threads = []model.Thread{first}
+					m.State.Projects[0].Threads = []model.Thread{first, running}
 					m.State.Projects[1].Threads = []model.Thread{done}
+					m.OpenThread(running)
 					m.State.Waiting = map[string]string{appmodel.DesktopUnreadKey(first): ""}
 					m.State.CompletionUnread = map[string]int64{appmodel.DesktopUnreadKey(done): 100}
 					tt := ui.NewTester(m.ViewRoot, width, 852)
@@ -182,11 +184,17 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 					setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 					tt.SetPreferences(ui.Preferences{TextScale: scale})
 					openMobileDrawer(t, tt)
-					for _, title := range []string{first.Title, done.Title} {
+					for _, title := range []string{first.Title, running.Title, done.Title} {
 						row, ok := tt.Find(title)
 						if !ok || row.H < 44 || row.X < 0 || row.X+row.W > m.DrawerW+1 {
 							t.Fatalf("activity row is missing, too small or outside the drawer: %v", row)
 						}
+					}
+					runningRow, _ := tt.Find(running.Title)
+					spinner, ok := tt.Find("Working…")
+					trailingGap := runningRow.X + runningRow.W - (spinner.X + spinner.W)
+					if !ok || spinner.W != 16 || spinner.H != 16 || trailingGap < 9 || trailingGap > 11 || spinner.Y < runningRow.Y || spinner.Y+spinner.H > runningRow.Y+runningRow.H {
+						t.Fatalf("running spinner must fit inside the padded row trailing slot: spinner=%v row=%v", spinner, runningRow)
 					}
 					orange, green := color.RGBA{217, 119, 6, 255}, color.RGBA{48, 164, 108, 255}
 					if dark {
@@ -203,8 +211,9 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 					} {
 						row, _ := tt.Find(status.title)
 						dot, ok := tt.Find(status.label)
-						if !ok || dot.W != 8 || dot.H != 8 || row.X+row.W-(dot.X+dot.W) > 5 || dot.Y < row.Y || dot.Y+dot.H > row.Y+row.H {
-							t.Fatalf("status %q must sit at the trailing edge: dot=%v row=%v", status.label, dot, row)
+						dotGap := row.X + row.W - (dot.X + dot.W)
+						if !ok || dot.W != 8 || dot.H != 8 || dotGap < 13 || dotGap > 15 || dot.Y < row.Y || dot.Y+dot.H > row.Y+row.H {
+							t.Fatalf("status %q must sit centered in the padded trailing slot: dot=%v row=%v", status.label, dot, row)
 						}
 						if got := image.RGBAAt(int(dot.X+4), int(dot.Y+4)); got != status.color {
 							t.Fatalf("status %q color: got %v, want %v", status.label, got, status.color)
@@ -241,6 +250,11 @@ func TestMobileDrawerCollapsedProjectStatus(t *testing.T) {
 	check(orange)
 	m.State.Waiting = nil
 	check(spinner)
+	projectRow, _ := tt.Find("Project proj-b")
+	projectSpinner, ok := tt.Find(spinner)
+	if gap := projectRow.X + projectRow.W - (projectSpinner.X + projectSpinner.W); !ok || projectSpinner.W != 16 || projectSpinner.H != 16 || gap < 9 || gap > 11 {
+		t.Fatalf("collapsed project spinner must fit inside the padded trailing slot: spinner=%v row=%v", projectSpinner, projectRow)
+	}
 	m.State.Projects[1].Threads[0].Busy = false
 	m.State.Projects[1].Threads[1].Busy = false
 	check(green)

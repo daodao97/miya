@@ -2210,5 +2210,15 @@
   "chromeCookiesLastSync": "上次同步 %s，对齐 %d 个 Cookie，跳过 %d 个。",
   "chromeCookiesRegistrationProblem": "无法向 Chrome 注册 Miya。请打开已安装的 Mac 应用后重试。",
   "chromeCookiesConnectionProblem": "无法启动本机 Chrome 同步连接。",
-  "chromeCookiesSaveProblem": "无法保存 Chrome Cookie 设置。"
+  "chromeCookiesSaveProblem": "无法保存 Chrome Cookie 设置。",
+  "repoDetachedHead": "游离 HEAD：%s",
+  "repoBranch": "分支：%s",
+  "repoAhead": "领先 %d 个提交",
+  "repoBehind": "落后 %d 个提交",
+  "repoConflicted": "冲突 %d",
+  "repoStaged": "已暂存 %d",
+  "repoModified": "已修改 %d",
+  "repoUntracked": "未跟踪 %d",
+  "repoClean": "工作区干净",
+  "repoClickToReview": "点击查看变更"
 }

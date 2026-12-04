@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -101,6 +100,7 @@ type App struct {
 	PanelVisible bool
 	panelWidth   float32
 	nextSurface  int
+	repoStatus   repoStatusState
 
 	chromeCookieSyncNote string
 	panelNamespace       string
@@ -228,6 +228,9 @@ func DesktopMain() {
 				if active.inConversation() {
 					active.RequestDesktopRead(active.C.Current())
 					active.MarkVisibleThreadRead()
+				}
+				if active.Section == "" {
+					active.forceRefreshRepoStatus(active.repoRootFor(active.C.Current()))
 				}
 			})
 		})
@@ -431,28 +434,6 @@ func (app *App) OpenProjectDialog() {
 	app.ProjectDialog = true
 	app.projectBrowse, app.projectDirectories = false, nil
 	app.closeMenus()
-}
-
-func (app *App) openWorkspace() {
-	if app.C.RemoteHost() {
-		app.openSurface(app.Panel(), SurfaceFiles)
-		return
-	}
-	path := app.Workspace
-	go func() {
-		for _, name := range []string{"code", "zed"} {
-			bin, err := exec.LookPath(name)
-			if err != nil {
-				continue
-			}
-			if err := exec.Command(bin, path).Start(); err == nil {
-				return
-			}
-		}
-		if err := mygo.Shell.OpenPath(path); err != nil {
-			app.C.Dispatch(func() { app.C.State().SetStatus("Unable to open workspace: " + err.Error()) })
-		}
-	}()
 }
 
 func (app *App) browseProject() {

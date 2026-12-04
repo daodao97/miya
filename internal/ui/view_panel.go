@@ -375,6 +375,7 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 }
 
 func (app *App) workspaceChanged(p *panelState) {
+	app.forceRefreshRepoStatus(p.Cwd)
 	if p.find(surfaceDiff) != nil {
 		app.refreshDiff(p)
 	}
@@ -875,6 +876,7 @@ func (app *App) fileEditorView(c *ui.Context, p *panelState, rel string) {
 }
 
 func (app *App) refreshDiff(p *panelState) {
+	app.forceRefreshRepoStatus(p.Cwd)
 	p.diffGen++
 	gen, root, src := p.diffGen, p.Cwd, p.source
 	previous := p.DiffViewPath

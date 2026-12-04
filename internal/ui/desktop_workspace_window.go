@@ -102,9 +102,14 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
 		w.Update(func() {
-			if app := m.Sessions[ww.id]; app != nil && app.inConversation() {
-				app.RequestDesktopRead(app.C.Current())
-				app.MarkVisibleThreadRead()
+			if app := m.Sessions[ww.id]; app != nil {
+				if app.inConversation() {
+					app.RequestDesktopRead(app.C.Current())
+					app.MarkVisibleThreadRead()
+				}
+				if app.Section == "" {
+					app.forceRefreshRepoStatus(app.repoRootFor(app.C.Current()))
+				}
 			}
 		})
 	})
