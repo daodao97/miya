@@ -39,6 +39,9 @@ type DesktopUsage struct {
 	themeOff                         func()
 	tray                             *mygo.Tray
 	trayKey                          string
+	rotationAgent                    string
+	rotationAt                       time.Time
+	rotationTimer                    *time.Timer
 	panel                            *mygo.Window
 	PanelAgent                       string
 	panelHeight                      int
@@ -75,6 +78,9 @@ func (app *App) stopUsage() {
 	}
 	if d.timer != nil {
 		d.timer.Stop()
+	}
+	if d.rotationTimer != nil {
+		d.rotationTimer.Stop()
 	}
 	if d.themeOff != nil {
 		d.themeOff()
@@ -156,6 +162,11 @@ func (app *App) syncUsageTray() {
 	if d == nil || d.closed || !mygo.App.IsReady() {
 		return
 	}
+	previousRotation := d.rotationAt
+	r := d.updateTrayReading(time.Now())
+	if d.rotationAt != previousRotation {
+		app.scheduleUsageRotation(d)
+	}
 	if d.Prefs.Hidden {
 		app.closeUsagePanel()
 		if d.tray != nil {
@@ -165,15 +176,11 @@ func (app *App) syncUsageTray() {
 		d.trayKey = ""
 		return
 	}
-	r := agentusage.SelectedUsage(d.Readings, d.Prefs.Agent)
 	agent := ""
 	if d.Prefs.AgentIcon {
 		agent = d.Prefs.Agent
 		if agent == "" && r != nil {
 			agent = r.Agent
-		}
-		if agent == "" {
-			agent = agentmeta.Usage()[0].UsageID
 		}
 	}
 	tip, title := usageTrayTip(r), agentusage.TrayTitle(r)

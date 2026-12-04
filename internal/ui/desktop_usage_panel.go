@@ -65,7 +65,9 @@ func (app *App) toggleUsagePanel() {
 		app.closeUsagePanel()
 		return
 	}
-	if d.PanelAgent == "" {
+	if d.rotationAgent != "" {
+		d.PanelAgent = d.rotationAgent
+	} else if d.PanelAgent == "" {
 		d.PanelAgent = d.Prefs.Agent
 		if r := agentusage.SelectedUsage(d.Readings, d.Prefs.Agent); r != nil {
 			d.PanelAgent = r.Agent

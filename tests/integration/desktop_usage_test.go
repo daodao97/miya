@@ -199,8 +199,13 @@ func TestUsageTraySelectionAndNativeTitle(t *testing.T) {
 	if agentusage.SelectedUsage(readings, "codex") != nil || agentusage.TrayTitle(nil) != "—" || agentusage.SelectedUsage(readings, "").Agent != "claude" {
 		t.Fatal("missing fixed account fell back or was shown as zero")
 	}
-	for _, agent := range []string{"", "codex", "claude"} {
-		img, err := png.Decode(bytes.NewReader(desktopui.UsageTrayIconFor(agent)))
+	miyaIcon := desktopui.UsageTrayIconFor("")
+	for _, agent := range []string{"", "codex", "claude", "antigravity"} {
+		icon := desktopui.UsageTrayIconFor(agent)
+		if agent != "" && bytes.Equal(icon, miyaIcon) {
+			t.Fatalf("%q tray icon fell back to Miya", agent)
+		}
+		img, err := png.Decode(bytes.NewReader(icon))
 		if err != nil || img.Bounds().Dx() != 36 || img.Bounds().Dy() != 36 {
 			t.Fatalf("invalid %q tray icon: %v", agent, err)
 		}

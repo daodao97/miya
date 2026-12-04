@@ -13720,6 +13720,18 @@ func (msgs Messages) ShowSubscriptionQuotaInTheMenuBar234ae5() string {
 	return Catalog.Format(msgs.locale, "showSubscriptionQuotaInTheMenuBar_234ae5", nil)
 }
 
+// WithAutomaticAndAgentSelectedTheMenu6ba5fb says "With Automatic and Agent selected, the menu bar rotates through agents with quota data every 5 minutes."
+// in the language the app shows.
+func WithAutomaticAndAgentSelectedTheMenu6ba5fb() string {
+	return In(i18n.Locale()).WithAutomaticAndAgentSelectedTheMenu6ba5fb()
+}
+
+// WithAutomaticAndAgentSelectedTheMenu6ba5fb says "With Automatic and Agent selected, the menu bar rotates through agents with quota data every 5 minutes."
+// in the language of msgs.
+func (msgs Messages) WithAutomaticAndAgentSelectedTheMenu6ba5fb() string {
+	return Catalog.Format(msgs.locale, "withAutomaticAndAgentSelectedTheMenu_6ba5fb", nil)
+}
+
 // SignInToCodexCliFirst08f3b9 says "Sign in to Codex CLI first"
 // in the language the app shows.
 func SignInToCodexCliFirst08f3b9() string { return In(i18n.Locale()).SignInToCodexCliFirst08f3b9() }

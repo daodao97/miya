@@ -47,7 +47,7 @@ func (s *accountView) subscriptionSettings(c *ui.Context) {
 func (app *App) usageMenuBarSettings(c *ui.Context) {
 	d := app.EnsureUsage()
 	ui.Column(c).FillWidth().Gap(20).Children(func() {
-		widgets.SettingsGroup(c, tr("Menu bar"), "",
+		widgets.SettingsGroup(c, tr("Menu bar"), tr("With Automatic and Agent selected, the menu bar rotates through agents with quota data every 5 minutes."),
 			func() {
 				widgets.SettingRow(c, tr("Menu bar usage"), tr("Show subscription quota in the menu bar."), func() {
 					show := !d.Prefs.Hidden

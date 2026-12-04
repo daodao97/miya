@@ -1279,6 +1279,7 @@
   "showShortcuts_88b662": "查看快捷键",
   "showSidebar_5982a2": "显示侧边栏",
   "showSubscriptionQuotaInTheMenuBar_234ae5": "在菜单栏显示订阅额度。",
+  "withAutomaticAndAgentSelectedTheMenu_6ba5fb": "显示账号选「自动」、图标选「智能体」时，菜单栏每 5 分钟在有额度数据的智能体之间轮换。",
   "signInToCodexCliFirst_08f3b9": "请先在 Codex CLI 登录",
   "signInToTheCodexCliThen_c34183": "请先在 Codex CLI 中登录，再刷新此页面。",
   "singleTurn_f2fcd6": "单轮",
