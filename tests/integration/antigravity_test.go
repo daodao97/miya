@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"miya/internal/agent"
 	"miya/internal/agent/catalog"
 	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
 	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/remote"
@@ -155,6 +157,81 @@ func TestAntigravityACPThroughController(t *testing.T) {
 			t.Fatalf("transcript after pre-submission stop=%v: %+v", stop, got)
 		}
 	}
+}
+
+func TestAntigravityDelegationDrainsQueuedMessageAfterCompletion(t *testing.T) {
+	mcpEnabled := mcpconfig.Enabled
+	mcpconfig.Enabled = true
+	t.Cleanup(func() { mcpconfig.Enabled = mcpEnabled })
+	tools := t.TempDir()
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MIYA_TEST_AGY_NEON", "0")
+	if err := os.WriteFile(filepath.Join(tools, "agy"), []byte(fakeACP), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f := newServiceFixture(t)
+	f.serv.Do(func() { f.C.SetAgentEnabled(catalog.Antigravity, true) })
+	caller := collaborationCaller(t, f, catalog.Claude, "initiator")
+	started, err := collaborationMCPCall(t, f, caller, "start_task", map[string]any{
+		"request_id": "antigravity-queue", "agent": catalog.Antigravity, "task": "Inspect", "notify": "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := started["task_id"].(string)
+	wait := func(description string, check func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var ready bool
+			f.serv.Do(func() { ready = check() })
+			if ready {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		task, _ := f.C.Collaboration.Manager.Read(taskID)
+		t.Fatalf("timed out waiting for %s: task state = %s, error = %q", description, task.State, task.Result.Error)
+	}
+	answer := func() {
+		t.Helper()
+		request := f.C.Approvals()[0]
+		if err := f.C.PhoneApprovalResponse(remote.Request{Approval: request.ID, Allow: true}); err != nil {
+			t.Error(err)
+		}
+	}
+	var threadID int
+	wait("the delegated prompt's approval", func() bool {
+		run := f.C.Collaboration.Execution(taskID)
+		if run == nil || len(f.C.Approvals()) != 1 {
+			return false
+		}
+		threadID = run.Thread
+		return true
+	})
+	const followUp = "Use the newly configured tool"
+	f.serv.Do(func() {
+		f.C.Submit(model.SendRequest{ThreadID: threadID, Text: followUp})
+		if len(f.C.ThreadWithID(threadID).Queue) != 1 {
+			t.Error("the follow-up was not queued during delegation")
+		}
+		answer()
+	})
+	wait("the queued prompt to start after the delegation released the thread", func() bool {
+		thread := f.C.ThreadWithID(threadID)
+		return thread.Busy && len(thread.Queue) == 0 && thread.ExecutionID == "" && len(f.C.Approvals()) == 1
+	})
+	f.serv.Do(answer)
+	wait("the queued prompt to finish", func() bool { return !f.C.ThreadWithID(threadID).Busy })
+	if task, err := f.C.Collaboration.Manager.Read(taskID); err != nil || task.State != dg.Completed || task.Result.Text != "ACP OK" {
+		t.Fatalf("delegated result = %+v, error = %v", task, err)
+	}
+	f.serv.Do(func() {
+		messages := f.C.ThreadWithID(threadID).Messages
+		if len(messages) != 4 || messages[2].Content != followUp || messages[3].Content != "ACP OK" {
+			t.Errorf("unexpected follow-up transcript: %+v", messages)
+		}
+	})
 }
 
 // This peer uses stdio only and exercises both initial session establishment and

@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -114,7 +115,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		m.Presentation = &view
 		if name, ok := mcpTool(view.Title); ok && len(u.RawInput) > 0 && string(u.RawInput) != "null" {
 			m.Kind = "mcpToolCall"
-			m.Item = &model.Activity{Server: "miya", Tool: name, Arguments: u.RawInput}
+			m.Item = &model.Activity{Server: "miya", Tool: name, Arguments: mcpArguments(u.RawInput)}
 		}
 		m.Content = view.Content
 		switch u.Status {
@@ -136,6 +137,17 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		}
 		m.Presentation = &view
 	}
+}
+
+// AGY includes toolSummary in the ACP activity and strips it before tools/call.
+func mcpArguments(raw json.RawMessage) json.RawMessage {
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &args); err != nil || args["toolSummary"] == nil {
+		return raw
+	}
+	delete(args, "toolSummary")
+	encoded, _ := json.Marshal(args)
+	return encoded
 }
 
 func (p *projection) completeChunk(messages []model.Message, now int64) {

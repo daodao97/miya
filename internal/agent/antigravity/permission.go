@@ -19,8 +19,8 @@ type pendingApproval struct {
 }
 
 func mcpTool(title string) (string, bool) {
-	// agy exposes the qualified invocation as a tool title.
-	for _, prefix := range []string{"MCP tool: miya/", "mcp_miya_", "mcp__miya__"} {
+	// agy may prefix the qualified MCP tool name with "Run ".
+	for _, prefix := range []string{"MCP tool: miya/", "Run mcp_miya_", "mcp_miya_", "mcp__miya__"} {
 		if tool, found := strings.CutPrefix(title, prefix); found && tool != "" && !strings.ContainsAny(tool, " \r\n\t/") {
 			return tool, true
 		}

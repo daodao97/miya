@@ -56,6 +56,36 @@ func TestProjectionMergesACPUpdates(t *testing.T) {
 	}
 }
 
+func TestProjectionRecognizesRunMCPToolTitles(t *testing.T) {
+	for _, tc := range []struct {
+		tool, rawInput, arguments string
+	}{
+		{"list_threads", `{"toolSummary":"List threads"}`, `{}`},
+		{"read_thread", `{"id":"probe-id","toolSummary":"Read thread"}`, `{"id":"probe-id"}`},
+		{"search_memory", `{"query":"project"}`, `{"query":"project"}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			var messages []model.Message
+			p := projection{prefix: "turn"}
+			title := "Run mcp_miya_" + tc.tool
+			p.apply(&messages, native.Update{
+				Type: "tool_call",
+				ToolCall: native.ToolCall{
+					ID: "call", Title: title, Status: "in_progress", RawInput: json.RawMessage(tc.rawInput),
+				},
+			}, 1, func() int { return 1 })
+			message := messages[0]
+			call, ok := presentation.ToolCall(message)
+			if !ok || call.Server != "miya" || call.Name != tc.tool || string(call.Arguments) != tc.arguments {
+				t.Fatalf("MCP caller evidence = %+v, ok = %v", call, ok)
+			}
+			if message.Status != "inProgress" || message.Presentation.Title != title || message.Presentation.Content != tc.rawInput {
+				t.Fatalf("tool activity = %+v", message)
+			}
+		})
+	}
+}
+
 func TestProjectionCompletesChunksAtStreamBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name, firstID, secondID, replyID string

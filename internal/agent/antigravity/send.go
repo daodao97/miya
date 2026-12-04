@@ -323,7 +323,8 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		if !sent && state != dg.Interrupted {
 			c.ManagedEvent(req.ExecutionID, dg.Event{State: dg.Failed, Result: dg.Result{Error: status}})
 		} else {
-			c.ManagedResult(id, state, run.epoch)
+			// ACP returns a stop reason without a native result ID.
+			c.ManagedResult(id, state, "")
 		}
 	}
 	c.DrainQueue(id)
