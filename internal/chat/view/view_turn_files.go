@@ -23,10 +23,7 @@ func (app *View) turnFilesView(c *ui.Context, g msgfmt.MessageGroup) {
 	}
 	key := strconv.Itoa(g.ID)
 	open := app.filesOpen[key]
-	height := float32(28)
-	if app.Mobile {
-		height = 44
-	}
+	height := app.activityRowHeight()
 	label := fmt.Sprintf(tr("%d files changed"), len(g.Files))
 	if len(g.Files) == 1 {
 		label = filepath.Base(g.Files[0].Path)

@@ -268,10 +268,7 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 			ui.Row(c).FillWidth().Justify(ui.Center).Padding(0, app.listPadding()).Children(func() {
 				// Match the response actions so finishing a turn does not move
 				// the label. Phone actions retain their full touch target.
-				height := float32(28)
-				if app.Mobile {
-					height = 44
-				}
+				height := app.activityRowHeight()
 				// Keyed by the conversation: another one's shows at once, its
 				// label crossing over only as its own turn changes.
 				row := ui.Row(c.Key(fmt.Sprint("turn-status:", t.ID))).FillWidth().MaxWidth(app.ContentWidth()).MinHeight(height).Gap(8).AlignItems(ui.Center)
@@ -444,12 +441,16 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 		app.bubbleGroup(c, g, inlineFooter)
 		return
 	}
-	const replyGap = 12
-	group := ui.Column(c).FillWidth().Gap(replyGap)
+	const (
+		replyGap    = 12
+		activityGap = 4
+	)
+	group := ui.Column(c).FillWidth().Gap(activityGap)
 	hovered := group.Hovered()
 	group.Children(func() {
 		if g.ShowTimestamp {
-			ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.Start).TextColor(widgets.Muted).FontSize(11)
+			ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.Start).TextColor(widgets.Muted).FontSize(11).
+				MarginBottom(replyGap - activityGap)
 		}
 		ui.Column(c.Key("runs")).FillWidth().Children(func() {
 			runs := msgfmt.ActivityRuns(g.Messages)
@@ -460,7 +461,7 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 					previous := runs[i-1]
 					if (previous.Activity && run.Messages[0].Role == "assistant") ||
 						(run.Activity && previous.Messages[0].Role == "assistant") {
-						gap = 4
+						gap = activityGap
 					}
 				}
 				ui.Column(c.Key(msgfmt.MessageViewKey(run.Messages[0]))).FillWidth().MarginTop(gap).Children(func() {
@@ -479,17 +480,20 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 	})
 }
 
+func (app *View) activityRowHeight() float32 {
+	if app.Mobile {
+		return 44
+	}
+	return 28
+}
+
 // groupFooter is the row under a finished reply: how long it took, what it
 // changed and, on hover, its actions.
 func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool) {
-	size := float32(28)
-	if app.Mobile {
-		size = 44
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Height(size).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Height(app.activityRowHeight()).Children(func() {
 		elapsed := msgfmt.TurnElapsedLabel(g.Messages, false)
 		if elapsed != "" {
-			ui.Text(c, elapsed).TextColor(widgets.Muted).FontSize(11).Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
+			widgets.MutedText(c, elapsed).Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
 		}
 		// A reply that lists its files counts their lines there.
 		if stats := g.DiffStats; len(g.Files) == 0 && (stats.Added > 0 || stats.Deleted > 0) {
@@ -599,12 +603,8 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		label += " · " + s
 	}
 	expanded := app.Open[-run.ID]
-	height := float32(28)
-	if app.Mobile {
-		height = 44
-	}
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		header := widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors).FillWidth().Height(0).MinHeight(height).PaddingX(0).Gap(6).
+		header := widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors).FillWidth().Height(0).MinHeight(app.activityRowHeight()).PaddingX(0).Gap(6).
 			Role(ui.RoleDisclosure).Expanded(expanded).Label(label)
 		header.Children(func() {
 			if summary.Running || subagent.AnyActive(agents) {

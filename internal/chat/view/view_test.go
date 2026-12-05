@@ -144,12 +144,18 @@ func TestActivitySummaryFitsNarrowConversation(t *testing.T) {
 }
 
 func TestActivitySpacingNextToAssistantText(t *testing.T) {
+	var edits model.Activity
+	if err := json.Unmarshal([]byte(`{"changes":[{"path":"a.go","diff":"+new"},{"path":"b.go","diff":"-old"}]}`), &edits); err != nil {
+		t.Fatal(err)
+	}
 	messages := []model.Message{
-		{ID: 1, Role: "assistant", Content: "Checking the files."},
+		{ID: 1, Role: "assistant", Content: "Checking the files.", StartedAtMs: 1000, CompletedAtMs: 4000},
 		{ID: 2, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "go test"}},
 		{ID: 3, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "git status"}},
 		{ID: 4, Role: "assistant", Content: "Tests passed."},
 		{ID: 5, Role: "assistant", Content: "The changes are ready."},
+		{ID: 6, Role: "tool", Kind: "fileChange", Status: "completed", Item: &edits},
+		{ID: 7, Role: "tool", Kind: "fileChange", Status: "completed", Item: &edits},
 	}
 	group := msgfmt.GroupMessages(messages)[0]
 	for _, device := range []struct {
@@ -176,16 +182,28 @@ func TestActivitySpacingNextToAssistantText(t *testing.T) {
 			header := bounds("Ran 2 commands")
 			after := bounds("Tests passed.")
 			next := bounds("The changes are ready.")
-			for _, gap := range []float32{header.Y - (before.Y + before.H), after.Y - (header.Y + header.H)} {
-				if gap < 0 || gap > 6 {
-					t.Errorf("gap between command summary and text = %g, want 0–6", gap)
+			edited := bounds("Edited 2 files")
+			files := bounds("2 files changed")
+			elapsed := bounds("Worked for 3s")
+			activityGap := header.Y - (before.Y + before.H)
+			for _, gap := range []float32{
+				after.Y - (header.Y + header.H),
+				edited.Y - (next.Y + next.H),
+				files.Y - (edited.Y + edited.H),
+				elapsed.Y + elapsed.H/2 - (files.Y + 1.5*files.H),
+			} {
+				if gap < activityGap-1 || gap > activityGap+1 {
+					t.Errorf("summary spacing = %g, want %g (spacing around command activity)", gap, activityGap)
 				}
+			}
+			if activityGap < 0 || activityGap > 6 {
+				t.Errorf("gap between command summary and text = %g, want 0–6", activityGap)
 			}
 			if gap := next.Y - (after.Y + after.H); gap < 10 {
 				t.Errorf("gap between text blocks = %g, want at least 10", gap)
 			}
-			if device.mobile && header.H < 44 {
-				t.Errorf("phone summary touch target is %g high, want at least 44", header.H)
+			if device.mobile && min(header.H, edited.H, files.H) < 44 {
+				t.Errorf("phone summary touch targets are %g, %g, %g high, want at least 44", header.H, edited.H, files.H)
 			}
 		})
 	}
