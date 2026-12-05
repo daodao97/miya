@@ -102,13 +102,21 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	app.Section = ""
 	tt.Frame()
 
-	// Clicking the repo status opens the Review/Diff surface in the right panel.
+	// The header opens the combined Git and worktrees page, which still
+	// offers the Review/Diff surface for the current checkout.
 	if err := tt.Click("main ↑2 ↓1 +1 !1 ?1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if app.Section != "Git" || !tt.HasText("Worktrees") {
+		t.Fatalf("repo status did not open the combined Git page: %v", tt.Texts())
+	}
+	if err := tt.Click("Open review"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !app.Panel().Visible {
-		t.Fatal("clicking repo status did not open right panel")
+		t.Fatal("Git page did not open review in the right panel")
 	}
 
 	// Long branch names truncate cleanly without displacing Show right panel.
