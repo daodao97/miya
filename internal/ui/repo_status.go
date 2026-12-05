@@ -34,8 +34,7 @@ func (app *App) repoRootFor(t model.Thread) string {
 	return app.C.State().Cwd
 }
 
-func (app *App) currentRepoStatus(t model.Thread) projectgit.RepoStatus {
-	root := app.repoRootFor(t)
+func (app *App) currentRepoStatus(root string, turnBusy bool) projectgit.RepoStatus {
 	s := &app.repoStatus
 	s.mu.Lock()
 	if root == "" {
@@ -43,7 +42,7 @@ func (app *App) currentRepoStatus(t model.Thread) projectgit.RepoStatus {
 		s.status = projectgit.RepoStatus{}
 		s.busy = false
 		s.loadedAt = time.Time{}
-		s.lastTurnBusy = t.Busy
+		s.lastTurnBusy = turnBusy
 		s.gen++
 		s.mu.Unlock()
 		return projectgit.RepoStatus{}
@@ -54,24 +53,24 @@ func (app *App) currentRepoStatus(t model.Thread) projectgit.RepoStatus {
 		s.status = projectgit.RepoStatus{}
 		s.busy = false
 		s.loadedAt = time.Time{}
-		s.lastTurnBusy = t.Busy
+		s.lastTurnBusy = turnBusy
 		s.gen++
 		refresh = true
 	} else {
-		if s.lastTurnBusy && !t.Busy {
+		if s.lastTurnBusy && !turnBusy {
 			s.busy = false
 			s.gen++
 			refresh = true
 		} else if !s.busy {
 			ttl := 5 * time.Second
-			if t.Busy {
+			if turnBusy {
 				ttl = 3 * time.Second
 			}
 			if s.loadedAt.IsZero() || time.Since(s.loadedAt) >= ttl {
 				refresh = true
 			}
 		}
-		s.lastTurnBusy = t.Busy
+		s.lastTurnBusy = turnBusy
 	}
 	st := s.status
 	if !refresh {
@@ -132,7 +131,7 @@ func (app *App) fetchRepoStatus(root string, gen int) {
 }
 
 func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
-	st := app.currentRepoStatus(t)
+	st := app.currentRepoStatus(app.repoRootFor(t), t.Busy)
 	if !st.IsRepo || st.HeadLabel() == "" {
 		return
 	}
@@ -175,11 +174,7 @@ func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
 		}
 	})
 	if b.Clicked() {
-		if app.C.RemoteHost() {
-			app.openSurface(app.Panel(), surfaceDiff)
-		} else {
-			app.showWorktrees()
-		}
+		app.openSurface(app.Panel(), surfaceDiff)
 	}
 }
 

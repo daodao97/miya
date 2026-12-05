@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -16,8 +15,6 @@ import (
 	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
-
-const worktreesSection = "Git"
 
 type worktreesViewState struct {
 	busy    bool
@@ -34,111 +31,62 @@ type worktreeActionState struct {
 	truncated bool
 }
 
-func (app *App) showWorktrees() {
-	app.Section = worktreesSection
-	app.refreshWorktrees()
-}
-
-func (app *App) refreshWorktrees() {
-	if app.worktrees.busy || app.C.RemoteHost() {
+func (app *App) refreshWorktrees(p *panelProject) {
+	if p.worktrees.busy || p.Cwd == "" || app.C.RemoteHost() {
 		return
 	}
-	state := app.C.State()
-	roots := []string{state.Cwd}
-	for _, project := range state.Projects() {
-		roots = append(roots, project.Path)
-	}
-
-	app.worktrees.busy = true
-	app.worktrees.err = ""
-	parent := state.Ctx
+	p.worktrees.busy = true
+	p.worktrees.err = ""
+	parent := app.C.State().Ctx
 	if parent == nil {
 		parent = context.Background()
 	}
 	uiruntime.GoAsync(func() {
 		ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 		defer cancel()
-		seen := make(map[string]bool)
-		seenRows := make(map[string]bool)
-		var rows []worktree.Integration
-		var problems []string
-		for _, root := range roots {
-			if ctx.Err() != nil {
-				break
-			}
-			if root == "" || seen[root] {
-				continue
-			}
-			seen[root] = true
-			found, err := worktree.InspectIntegration(ctx, root)
-			if errors.Is(err, worktree.ErrNotRepository) {
-				continue
-			}
-			if err != nil {
-				problems = append(problems, root+": "+err.Error())
-				continue
-			}
-			for _, row := range found {
-				if !seenRows[row.Directory] {
-					rows = append(rows, row)
-					seenRows[row.Directory] = true
-				}
-				seen[row.Directory] = true
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			problems = append(problems, err.Error())
+		rows, err := worktree.InspectIntegration(ctx, p.Cwd)
+		var problem string
+		if err != nil && !errors.Is(err, worktree.ErrNotRepository) {
+			problem = err.Error()
 		}
 		app.C.Dispatch(func() {
-			app.worktrees = worktreesViewState{rows: rows, err: strings.Join(problems, "\n"), scanned: time.Now()}
+			p.worktrees = worktreesViewState{rows: rows, err: problem, scanned: time.Now()}
 		})
 	})
 }
 
-func (app *App) worktreesView(c *ui.Context) {
-	if app.C.RemoteHost() {
-		ui.Text(c, tr("Open the local workspace to inspect its worktrees.")).TextColor(widgets.Muted)
-		return
-	}
-	s := &app.worktrees
-	current := app.C.Current()
-	if status := app.currentRepoStatus(current); status.IsRepo {
-		ui.Text(c, widgets.GitSummary(status)).FillWidth().Wrap().Selectable()
-		if widgets.Quiet(c.Key("review-current")).AlignSelf(ui.Start).Children(func() {
-			ui.Text(c, tr("Open review"))
-		}).Clicked() {
-			app.Section = ""
-			app.openSurface(app.Panel(), surfaceDiff)
-		}
-	}
+func (app *App) worktreesView(c *ui.Context, p *panelProject) {
+	s := &p.worktrees
 	if !s.busy {
 		if until := time.Until(s.scanned.Add(30 * time.Second)); until > 0 {
 			c.After(until)
 		} else {
-			app.refreshWorktrees()
+			app.refreshWorktrees(p)
 		}
 	}
-	if widgets.Quiet(c.Key("refresh")).AlignSelf(ui.Start).Disabled(s.busy).Children(func() {
-		ui.Text(c, tr("Refresh"))
-	}).Clicked() {
-		app.refreshWorktrees()
-		app.forceRefreshRepoStatus(app.repoRootFor(current))
-	}
+	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Children(func() {
+			app.worktreeList(c, p)
+		})
+	})
+}
+
+func (app *App) worktreeList(c *ui.Context, p *panelProject) {
+	s := &p.worktrees
 	if s.busy {
-		ui.Text(c, tr("Scanning worktrees…")).TextColor(widgets.Muted)
+		widgets.MutedText(c, tr("Scanning worktrees…"))
 	}
 	if s.err != "" {
 		ui.Text(c, s.err).TextColor(widgets.Danger).Wrap()
 	}
-	if message := app.worktreeAction.message; message != "" {
+	if message := p.worktreeAction.message; message != "" {
 		ui.Text(c, message).FillWidth().Wrap()
 	}
-	if len(s.rows) == 0 && !s.busy && s.err == "" {
-		ui.Text(c, tr("No Git worktrees in this workspace.")).TextColor(widgets.Muted)
+	if len(s.rows) == 0 {
+		if !s.busy && s.err == "" {
+			widgets.MutedText(c, tr("No Git worktrees in this workspace.")).Wrap()
+		}
 		return
-	}
-	if len(s.rows) != 0 {
-		ui.Text(c, tr("Worktrees")).FontSize(18).FontWeight(600)
 	}
 
 	recent := make(map[string]model.Thread)
@@ -162,16 +110,16 @@ func (app *App) worktreesView(c *ui.Context) {
 				if pending {
 					label = tr("Pending integration")
 				}
-				ui.Text(c, label).FontSize(15).FontWeight(600)
+				ui.Text(c.Key(label), label).FontSize(12).FontWeight(600).TextColor(widgets.Muted)
 				heading = true
 			}
-			app.integrationWorktreeRow(c.Key(row.Directory), row, recent[row.Directory])
+			app.integrationWorktreeRow(c.Key(row.Directory), p, row, recent[row.Directory])
 		}
 	}
 }
 
-func (app *App) integrationWorktreeRow(c *ui.Context, row worktree.Integration, recent model.Thread) {
-	ui.Column(c).Padding(12).Gap(5).Border(1, widgets.Line).Radius(8).Children(func() {
+func (app *App) integrationWorktreeRow(c *ui.Context, p *panelProject, row worktree.Integration, recent model.Thread) {
+	ui.Column(c).FillWidth().Padding(6, 0).Gap(3).BorderWidth(1, 0, 0, 0).BorderColor(widgets.Line).Children(func() {
 		head := row.Head
 		if len(head) > 8 {
 			head = head[:8]
@@ -182,19 +130,22 @@ func (app *App) integrationWorktreeRow(c *ui.Context, row worktree.Integration, 
 		} else {
 			label += " · " + head
 		}
-		ui.Text(c, label).FontWeight(600).Wrap()
-		ui.Text(c, row.Directory).FontSize(11).TextColor(widgets.Muted).Wrap()
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			widgets.Icon(c, "git-branch", 13, widgets.Muted)
+			ui.Text(c, label).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(label)
+		})
+		ui.Text(c, row.Directory).FontSize(11).TextColor(widgets.Muted).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(row.Directory)
 		if row.Error != "" {
 			ui.Text(c, row.Error).TextColor(widgets.Danger).Wrap()
 		} else {
-			ui.Text(c, widgets.WorktreeIntegrationLabel(row)).TextColor(widgets.Muted).Wrap()
+			ui.Text(c, widgets.WorktreeIntegrationLabel(row)).FontSize(11).TextColor(widgets.Muted).Wrap()
 		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+		ui.Row(c).FillWidth().Gap(4).Wrap().Children(func() {
 			if widgets.Quiet(c.Key("open-folder")).Children(func() {
 				ui.Text(c, tr("Open folder"))
 			}).Clicked() {
 				if err := mygo.Shell.OpenPath(row.Directory); err != nil {
-					app.worktrees.err = err.Error()
+					p.worktrees.err = err.Error()
 				}
 			}
 			if recent.ID != 0 && widgets.Quiet(c.Key("conversation")).Children(func() {
@@ -202,23 +153,23 @@ func (app *App) integrationWorktreeRow(c *ui.Context, row worktree.Integration, 
 			}).Clicked() {
 				app.SelectThread(recent)
 			}
-			if row.Error == "" && widgets.Quiet(c.Key("diff")).Disabled(app.worktreeAction.busy).Children(func() {
+			if row.Error == "" && widgets.Quiet(c.Key("diff")).Disabled(p.worktreeAction.busy).Children(func() {
 				ui.Text(c, tr("Worktree changes"))
 			}).Clicked() {
-				app.reviewWorktree(row)
+				app.reviewWorktree(p, row)
 			}
-			if row.Error == "" && row.State == worktree.NeedsMerge && !row.Dirty && widgets.Quiet(c.Key("merge")).Disabled(app.worktreeAction.busy).Children(func() {
+			if row.Error == "" && row.State == worktree.NeedsMerge && !row.Dirty && widgets.Quiet(c.Key("merge")).Disabled(p.worktreeAction.busy).Children(func() {
 				ui.Text(c, tr("Merge worktree"))
 			}).Clicked() {
-				app.confirmWorktreeAction(row, false)
+				app.confirmWorktreeAction(p, row, false)
 			}
-			if row.Error == "" && row.State == worktree.NeedsPush && row.Branch == row.Target && widgets.Quiet(c.Key("push")).Disabled(app.worktreeAction.busy).Children(func() {
+			if row.Error == "" && row.State == worktree.NeedsPush && row.Branch == row.Target && widgets.Quiet(c.Key("push")).Disabled(p.worktreeAction.busy).Children(func() {
 				ui.Text(c, tr("Push target branch"))
 			}).Clicked() {
-				app.confirmWorktreeAction(row, true)
+				app.confirmWorktreeAction(p, row, true)
 			}
 		})
-		if action := app.worktreeAction; action.directory == row.Directory {
+		if action := p.worktreeAction; action.directory == row.Directory {
 			if action.busy {
 				ui.Text(c, tr("Loading…")).TextColor(widgets.Muted)
 			} else if action.patch != "" {
@@ -233,12 +184,12 @@ func (app *App) integrationWorktreeRow(c *ui.Context, row worktree.Integration, 
 	})
 }
 
-func (app *App) reviewWorktree(row worktree.Integration) {
-	if app.worktreeAction.directory == row.Directory {
-		app.worktreeAction = worktreeActionState{}
+func (app *App) reviewWorktree(p *panelProject, row worktree.Integration) {
+	if p.worktreeAction.directory == row.Directory {
+		p.worktreeAction = worktreeActionState{}
 		return
 	}
-	app.worktreeAction = worktreeActionState{directory: row.Directory, busy: true}
+	p.worktreeAction = worktreeActionState{directory: row.Directory, busy: true}
 	uiruntime.GoAsync(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -250,18 +201,18 @@ func (app *App) reviewWorktree(row worktree.Integration) {
 			} else if patch == "" {
 				result.message = tr("No tracked changes to show.")
 			}
-			app.worktreeAction = result
+			p.worktreeAction = result
 		})
 	})
 }
 
-func (app *App) confirmWorktreeAction(row worktree.Integration, push bool) {
+func (app *App) confirmWorktreeAction(p *panelProject, row worktree.Integration, push bool) {
 	title, message := tr("Merge worktree"), fmt.Sprintf(tr("Fast-forward %s to %s? This will update its checkout."), row.Target, row.Head)
 	if push {
 		title, message = tr("Push target branch"), fmt.Sprintf(tr("Push %s to %s?"), row.Target, row.Upstream)
 	}
 	parent := app.hostWindow()
-	app.worktreeAction = worktreeActionState{directory: row.Directory, busy: true}
+	p.worktreeAction = worktreeActionState{directory: row.Directory, busy: true}
 	uiruntime.GoAsync(func() {
 		choice, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: title, Message: message,
 			Buttons: []string{tr("Cancel"), title}})
@@ -272,15 +223,17 @@ func (app *App) confirmWorktreeAction(row worktree.Integration, push bool) {
 			err = worktree.ApplyIntegration(ctx, row, push)
 		}
 		app.C.Dispatch(func() {
-			app.worktreeAction = worktreeActionState{}
+			p.worktreeAction = worktreeActionState{}
 			if err != nil {
-				app.worktreeAction.message = tr(err.Error())
+				p.worktreeAction.message = tr(err.Error())
 			} else if confirmed {
-				app.worktreeAction.message = tr("Git action completed.")
+				p.worktreeAction.message = tr("Git action completed.")
 			}
 			if confirmed {
-				app.refreshWorktrees()
-				app.forceRefreshRepoStatus(app.repoRootFor(app.C.Current()))
+				app.refreshWorktrees(p)
+				if app.C.State().Cwd == p.Cwd {
+					app.refreshDiff(p)
+				}
 			}
 		})
 	})

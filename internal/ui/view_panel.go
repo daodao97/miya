@@ -42,11 +42,11 @@ const (
 var surfaceKinds = []surfaceKind{surfaceBrowser, SurfaceTerminal, SurfaceFiles, surfaceDiff, SurfaceRuntime}
 
 func (k surfaceKind) label() string {
-	return [...]string{tr("Browser"), tr("Terminal"), tr("Files"), tr("Review"), tr("Background tasks")}[k]
+	return [...]string{tr("Browser"), tr("Terminal"), tr("Files"), tr("Git"), tr("Background tasks")}[k]
 }
 
 func (k surfaceKind) icon() string {
-	return [...]string{"globe", "terminal-2", "folder", "file-diff", "stack-2"}[k]
+	return [...]string{"globe", "terminal-2", "folder", "git-branch", "stack-2"}[k]
 }
 
 func (k surfaceKind) description() string {
@@ -73,6 +73,7 @@ type PanelSurface struct {
 	Kind           surfaceKind
 	closed         bool
 	suppressFocus  bool
+	gitView        int
 
 	web           *mygo.WebView
 	address       string
@@ -139,16 +140,18 @@ type panelProject struct {
 	Editors  map[string]*fileEditor
 	tree     ui.ListState
 
-	source       projectgit.DiffSource
-	sourceName   string
-	Diff         *projectgit.DiffSnapshot
-	DiffErr      string
-	diffBusy     bool
-	diffGen      int
-	diffFile     int
-	DiffView     *editor.DiffState
-	DiffViewPath string
-	sideNote     string
+	source         projectgit.DiffSource
+	sourceName     string
+	Diff           *projectgit.DiffSnapshot
+	DiffErr        string
+	diffBusy       bool
+	diffGen        int
+	diffFile       int
+	DiffView       *editor.DiffState
+	DiffViewPath   string
+	sideNote       string
+	worktrees      worktreesViewState
+	worktreeAction worktreeActionState
 }
 
 func newPanelProject(cwd string) *panelProject {
@@ -266,6 +269,7 @@ func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus boo
 			if s.Kind == k {
 				p.Active = i
 				if k == surfaceDiff {
+					s.gitView = 0
 					app.refreshDiff(p.Project)
 				}
 				return
@@ -391,7 +395,7 @@ func (app *App) rightPanel(c *ui.Context, p *panelState) {
 			case SurfaceFiles:
 				app.filesView(c.Key(p.Project.Cwd), p.Project)
 			case surfaceDiff:
-				app.diffSurface(c.Key(p.Project.Cwd), p.Project)
+				app.gitSurface(c.Key(p.Project.Cwd), p.Project, s)
 			case SurfaceRuntime:
 				app.runtimeSurface(c, p, s)
 			}
@@ -952,8 +956,9 @@ func (app *App) loadDiffFile(p *panelProject, i int) {
 	p.diffFile = i
 	f, snap, gen, root := p.Diff.Files[i], *p.Diff, p.diffGen, p.Cwd
 	p.DiffViewPath = f.Path
+	p.DiffView = nil
 	if f.Binary {
-		p.DiffView, p.sideNote = nil, tr("Binary file; no diff available")
+		p.sideNote = tr("Binary file; no diff available")
 		return
 	}
 	p.sideNote = ""
@@ -982,6 +987,52 @@ func (app *App) loadDiffFile(p *panelProject, i int) {
 			after.SetLanguage(lang)
 			p.DiffView = &editor.DiffState{Old: before, New: after, Layout: editor.DiffUnified}
 		})
+	})
+}
+
+func (app *App) gitSurface(c *ui.Context, p *panelProject, s *PanelSurface) {
+	status := app.currentRepoStatus(p.Cwd, app.C.Current().Busy)
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+		if status.IsRepo {
+			panelBar(c, func() {
+				ui.Text(c, filepath.Base(p.Cwd)).FontSize(12).FontWeight(600).MinWidth(0).MaxWidthPercent(45).
+					SingleLine().Ellipsis("…").Tooltip(p.Cwd)
+				ui.Box(c).Width(1).Height(14).Shrink(0).MarginX(3).Background(widgets.Line)
+				icon := "git-branch"
+				if status.Detached && status.Tag == "" {
+					icon = "git-commit"
+				}
+				widgets.Icon(c, icon, 14, widgets.Muted).Shrink(0)
+				ui.Text(c, status.HeadLabel()).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(widgets.GitSummary(status))
+				if status.Upstream != "" {
+					ui.Text(c, status.Upstream).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(widgets.Muted)
+				}
+				ui.Spacer(c)
+				if status.Ahead > 0 {
+					ui.Text(c, fmt.Sprintf("↑%d", status.Ahead)).FontSize(11).TextColor(widgets.Success).Shrink(0)
+				}
+				if status.Behind > 0 {
+					ui.Text(c, fmt.Sprintf("↓%d", status.Behind)).FontSize(11).TextColor(widgets.WarnInk).Shrink(0)
+				}
+			})
+		}
+		if !app.C.RemoteHost() {
+			panelBar(c, func() {
+				ui.Segmented(c.Key("git-view"), &s.gitView, tr("Changes"), tr("Worktrees")).Label(tr("Git"))
+				if s.gitView == 1 {
+					ui.Spacer(c)
+					if widgets.ToolButton(c.Key("refresh-worktrees"), "refresh", tr("Refresh")).Disabled(p.worktrees.busy).Clicked() {
+						app.refreshWorktrees(p)
+						app.forceRefreshRepoStatus(p.Cwd)
+					}
+				}
+			})
+		}
+		if s.gitView == 1 && !app.C.RemoteHost() {
+			app.worktreesView(c.Key("worktrees"), p)
+		} else {
+			app.diffSurface(c.Key("changes"), p)
+		}
 	})
 }
 
@@ -1058,7 +1109,7 @@ func (app *App) changedFileRow(c *ui.Context, p *panelProject, i int, f projectg
 	row.Children(func() {
 		widgets.Icon(c, "file", 13, widgets.Muted)
 		dir, name := path.Split(f.Path)
-		ui.Text(c, name).Shrink(0).FontSize(12)
+		ui.Text(c, name).MinWidth(0).MaxWidthPercent(60).SingleLine().Ellipsis("…").FontSize(12)
 		ui.Text(c, strings.TrimSuffix(dir, "/")).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(widgets.Muted)
 		switch {
 		case f.Binary:

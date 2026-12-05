@@ -2,11 +2,13 @@ package integration
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	projectmodel "miya/internal/project/model"
 )
 
 func TestHeaderShowsRepoStatus(t *testing.T) {
@@ -102,21 +104,13 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	app.Section = ""
 	tt.Frame()
 
-	// The header opens the combined Git and worktrees page, which still
-	// offers the Review/Diff surface for the current checkout.
+	// The header opens Git beside the current conversation.
 	if err := tt.Click("main ↑2 ↓1 +1 !1 ?1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.Section != "Git" || !tt.HasText("Worktrees") {
-		t.Fatalf("repo status did not open the combined Git page: %v", tt.Texts())
-	}
-	if err := tt.Click("Open review"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !app.Panel().Visible {
-		t.Fatal("Git page did not open review in the right panel")
+	if app.Section != "" || !app.Panel().Visible || !tt.HasText("check") || !tt.HasText("a.txt") || !tt.HasText("Worktrees") {
+		t.Fatalf("Git did not open beside the conversation: %v", tt.Texts())
 	}
 
 	// Long branch names truncate cleanly without displacing Show right panel.
@@ -140,4 +134,42 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	if longRect.W <= 100 || longRect.W > 320 || longRect.X+longRect.W > panelAfter.X || panelAfter != panelBtn {
 		t.Fatalf("long branch overflowed or moved Show right panel: long=%v panel=%v->%v", longRect, panelBtn, panelAfter)
 	}
+}
+
+func TestGitPanelFollowsTheCurrentProject(t *testing.T) {
+	syncPanel(t)
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	first, second := c.Cwd, t.TempDir()
+	for _, project := range []struct{ root, name string }{{first, "alpha"}, {second, "beta"}} {
+		testRepo(t, project.root)
+		runGit(t, project.root, "worktree", "add", "-q", "-b", project.name+"-linked", filepath.Join(t.TempDir(), project.name))
+		writeFile(t, filepath.Join(project.root, project.name+"-only.txt"), project.name)
+	}
+	c.SetProjects([]projectmodel.Project{{Name: "Alpha", Path: first}, {Name: "Beta", Path: second}})
+	if err := tt.Click("Show right panel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Git"); err != nil {
+		t.Fatal(err)
+	}
+	assertScoped := func(want, exclude string) {
+		t.Helper()
+		text := strings.Join(tt.Texts(), "\n")
+		if !strings.Contains(text, want) || strings.Contains(text, exclude) {
+			t.Fatalf("want %q and no %q in Git panel: %s", want, exclude, text)
+		}
+	}
+	assertScoped("alpha-only.txt", "beta-only.txt")
+	if err := tt.Click("Worktrees"); err != nil {
+		t.Fatal(err)
+	}
+	assertScoped("alpha-linked", "beta-linked")
+	c.Cwd = second
+	tt.Frame()
+	assertScoped("beta-linked", "alpha-linked")
+	if err := tt.Click("Changes"); err != nil {
+		t.Fatal(err)
+	}
+	assertScoped("beta-only.txt", "alpha-only.txt")
 }

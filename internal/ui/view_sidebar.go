@@ -400,8 +400,6 @@ func (app *App) sectionView(c *ui.Context) {
 			switch app.Section {
 			case "Automations":
 				app.automationsView(c)
-			case worktreesSection:
-				app.worktreesView(c)
 			case "Skills":
 				ui.Text(c, tr("Reusable instructions for the way you work.")).TextColor(widgets.Muted)
 			case "Settings":

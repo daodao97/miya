@@ -98,12 +98,10 @@ type App struct {
 	openWindow         func()
 	quitting           bool
 
-	panel          *panelState
-	panelWidth     float32
-	nextSurface    int
-	repoStatus     repoStatusState
-	worktrees      worktreesViewState
-	worktreeAction worktreeActionState
+	panel       *panelState
+	panelWidth  float32
+	nextSurface int
+	repoStatus  repoStatusState
 
 	terminalInput terminalInputSession
 

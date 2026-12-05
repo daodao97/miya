@@ -138,7 +138,7 @@ func TestPanelReviewsChanges(t *testing.T) {
 	if err := tt.Click("Show right panel"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Review"); err != nil {
+	if err := tt.Click("Git"); err != nil {
 		t.Fatal(err)
 	}
 	p := app.Panel()

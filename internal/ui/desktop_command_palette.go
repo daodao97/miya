@@ -164,9 +164,9 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 	clear(p.items)
 	p.items = p.items[:0]
 	add := func(item desktopPaletteItem) {
-		item.search = strings.ToLower(item.title + " " + item.detail)
+		item.search = strings.ToLower(item.title + " " + item.detail + " " + item.search)
 		item.title, item.detail = item.displayTitle(), item.displayDetail()
-		item.localizedSearch = strings.ToLower(item.title + " " + item.detail)
+		item.localizedSearch = strings.ToLower(item.title + " " + item.detail + " " + item.localizedSearch)
 		p.items = append(p.items, item)
 	}
 	for _, binding := range app.desktopShortcuts() {
@@ -186,16 +186,17 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 		})
 	}
 	add(desktopPaletteItem{id: "automations", title: "Open automations", detail: "Command", icon: "clock", run: app.ShowAutomations})
-	if !app.C.RemoteHost() {
-		add(desktopPaletteItem{id: "worktrees", title: worktreesSection, detail: "Command", icon: "git-branch", run: app.showWorktrees})
-	}
 	add(desktopPaletteItem{id: "skills", title: "Open skills", detail: "Command", icon: "stack-2", run: func() { app.Section = "Skills" }})
 	add(desktopPaletteItem{id: "add-project", title: "Add project…", detail: "Command", icon: "folder-plus", run: app.OpenProjectDialog})
 	for _, kind := range []surfaceKind{SurfaceFiles, surfaceDiff, surfaceBrowser, SurfaceRuntime} {
-		title := map[surfaceKind]string{SurfaceFiles: "Open files", surfaceDiff: "Open review", surfaceBrowser: "Open browser", SurfaceRuntime: "Open background tasks"}[kind]
-		add(desktopPaletteItem{id: fmt.Sprintf("panel:%d", kind), title: title, detail: "Panel", icon: kind.icon(), run: func() {
+		title := map[surfaceKind]string{SurfaceFiles: "Open files", surfaceDiff: "Git", surfaceBrowser: "Open browser", SurfaceRuntime: "Open background tasks"}[kind]
+		item := desktopPaletteItem{id: fmt.Sprintf("panel:%d", kind), title: title, detail: "Panel", icon: kind.icon(), run: func() {
 			app.openSurface(app.Panel(), kind)
-		}})
+		}}
+		if kind == surfaceDiff {
+			item.search, item.localizedSearch = "Open review Worktrees", tr("Open review")+" "+tr("Worktrees")
+		}
+		add(item)
 	}
 	if p.source.addWorkspace {
 		add(desktopPaletteItem{id: "add-workspace", title: "Add remote workspace…", detail: "Workspace", icon: "server", run: func() {
