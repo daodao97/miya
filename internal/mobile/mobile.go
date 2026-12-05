@@ -1941,6 +1941,8 @@ func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 						}
 					}
 				}
+			}, ui.PopoverMenuButtonOptions{
+				Panel: func(panel ui.Element) { panel.NoShadow() },
 			})
 		})
 	})
