@@ -444,16 +444,30 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 		app.bubbleGroup(c, g, inlineFooter)
 		return
 	}
-	group := ui.Column(c).FillWidth().Gap(12)
+	const replyGap = 12
+	group := ui.Column(c).FillWidth().Gap(replyGap)
 	hovered := group.Hovered()
 	group.Children(func() {
 		if g.ShowTimestamp {
 			ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.Start).TextColor(widgets.Muted).FontSize(11)
 		}
-		runs := msgfmt.ActivityRuns(g.Messages)
-		for i, run := range runs {
-			app.activityRunView(c.Key(msgfmt.MessageViewKey(run.Messages[0])), run, g.Streaming && i == len(runs)-1)
-		}
+		ui.Column(c.Key("runs")).FillWidth().Children(func() {
+			runs := msgfmt.ActivityRuns(g.Messages)
+			for i, run := range runs {
+				gap := float32(0)
+				if i > 0 {
+					gap = replyGap
+					previous := runs[i-1]
+					if (previous.Activity && run.Messages[0].Role == "assistant") ||
+						(run.Activity && previous.Messages[0].Role == "assistant") {
+						gap = 4
+					}
+				}
+				ui.Column(c.Key(msgfmt.MessageViewKey(run.Messages[0]))).FillWidth().MarginTop(gap).Children(func() {
+					app.activityRunView(c, run, g.Streaming && i == len(runs)-1)
+				})
+			}
+		})
 		if g.Streaming {
 			return
 		}

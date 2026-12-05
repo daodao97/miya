@@ -143,6 +143,54 @@ func TestActivitySummaryFitsNarrowConversation(t *testing.T) {
 	}
 }
 
+func TestActivitySpacingNextToAssistantText(t *testing.T) {
+	messages := []model.Message{
+		{ID: 1, Role: "assistant", Content: "Checking the files."},
+		{ID: 2, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "go test"}},
+		{ID: 3, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "git status"}},
+		{ID: 4, Role: "assistant", Content: "Tests passed."},
+		{ID: 5, Role: "assistant", Content: "The changes are ready."},
+	}
+	group := msgfmt.GroupMessages(messages)[0]
+	for _, device := range []struct {
+		name   string
+		width  int
+		mobile bool
+	}{
+		{name: "desktop", width: 744},
+		{name: "phone", width: 390, mobile: true},
+	} {
+		t.Run(device.name, func(t *testing.T) {
+			v := NewConversationView(&snapshotHost{})
+			v.Mobile = device.mobile
+			tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, group) }, device.width, 400)
+			bounds := func(label string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing %q", label)
+				}
+				return r
+			}
+			before := bounds("Checking the files.")
+			header := bounds("Ran 2 commands")
+			after := bounds("Tests passed.")
+			next := bounds("The changes are ready.")
+			for _, gap := range []float32{header.Y - (before.Y + before.H), after.Y - (header.Y + header.H)} {
+				if gap < 0 || gap > 6 {
+					t.Errorf("gap between command summary and text = %g, want 0–6", gap)
+				}
+			}
+			if gap := next.Y - (after.Y + after.H); gap < 10 {
+				t.Errorf("gap between text blocks = %g, want at least 10", gap)
+			}
+			if device.mobile && header.H < 44 {
+				t.Errorf("phone summary touch target is %g high, want at least 44", header.H)
+			}
+		})
+	}
+}
+
 func TestAntigravityActivityHistoryExpands(t *testing.T) {
 	for _, activity := range []struct {
 		kind, title, icon string
