@@ -26,7 +26,7 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	repo := t.TempDir()
 	testRepo(t, repo)
 	remote := t.TempDir()
-	runGit(t, remote, "init", "--bare", "-q")
+	runGit(t, remote, "init", "--bare", "-q", "-b", "main")
 	runGit(t, repo, "remote", "add", "origin", remote)
 	runGit(t, repo, "push", "-q", "-u", "origin", "main")
 	// Add a commit on another clone and fetch it so main is behind by 1.

@@ -9,22 +9,54 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/controller"
 	"miya/internal/remote"
-	"miya/internal/uiruntime"
+	svcclient "miya/internal/service/client"
+	svcproto "miya/internal/service/protocol"
 )
 
 func TestPhoneCompletionReadUpdatesDesktopWithoutPush(t *testing.T) {
 	t.Setenv("MIYA_DIR", t.TempDir())
-	c := serverController(t.TempDir(), "")
-	c.LoadDesktopUnread()
+	f := newServiceFixture(t)
 	thread := model.Thread{ID: 7, ServerID: "session", Agent: appmodel.AgentClaude, CompletedAtMs: 200, HistoryLoaded: true}
-	c.ProjectCache["/background"] = []model.Thread{thread}
 	key := appmodel.DesktopUnreadKey(thread)
-	c.DesktopUnread[key] = 200
-	oldHook := uiruntime.CurrentInvalidateHook()
-	var updates int
-	uiruntime.SetInvalidateHook(func() { updates++ })
-	t.Cleanup(func() { uiruntime.SetInvalidateHook(oldHook) })
-	conn, ex := serveTestPhone(t, c)
+	f.serv.Do(func() {
+		f.C.Push = nil
+		f.C.LoadDesktopUnread()
+		f.C.ProjectCache["/background"] = []model.Thread{thread}
+		f.C.DesktopUnread[key] = 200
+	})
+	desktop, err := svcclient.Dial(f.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { desktop.Close() })
+	conn := connectTestPhone(t, f.C)
+	desktopUnread := make(chan int64, 8)
+	desktop.SetEvents(func(event svcproto.Envelope) {
+		if event.State != nil {
+			select {
+			case desktopUnread <- event.State.DesktopUnread[key]:
+			case <-conn.ctx.Done():
+			}
+		}
+	})
+	if err := desktop.Call("subscribe", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopUnread := func(want int64) {
+		t.Helper()
+		for {
+			select {
+			case got := <-desktopUnread:
+				if got == want {
+					return
+				}
+			case <-conn.ctx.Done():
+				t.Fatalf("desktop did not receive unread version %d", want)
+			}
+		}
+	}
+	waitDesktopUnread(200)
+
 	request := remote.Request{Op: "read", Thread: 999, ServerID: thread.ServerID, Agent: appmodel.AgentClaude, Project: "/background"}
 	for _, version := range []int64{0, 100, 300, 200} {
 		request.ReadCompletedAtMs = version
@@ -40,19 +72,13 @@ func TestPhoneCompletionReadUpdatesDesktopWithoutPush(t *testing.T) {
 			}
 			break
 		}
-		ex.Do(func() {
-			if got := c.DesktopThreadUnread(thread); got != (version != 200) {
+		f.serv.Do(func() {
+			if got := f.C.DesktopThreadUnread(thread); got != (version != 200) {
 				t.Errorf("version %d: desktop unread = %v", version, got)
-			}
-			wantUpdates := 0
-			if version == 200 {
-				wantUpdates = 1
-			}
-			if updates != wantUpdates {
-				t.Errorf("version %d: published %d desktop updates, want %d", version, updates, wantUpdates)
 			}
 		})
 	}
+	waitDesktopUnread(0)
 	restored := &controller.Controller{}
 	restored.LoadDesktopUnread()
 	if restored.DesktopThreadUnread(thread) {

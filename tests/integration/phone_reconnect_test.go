@@ -51,20 +51,28 @@ func (c *testPhoneConnection) Receive(v any) error {
 
 func serveTestPhone(t *testing.T, c *controller.Controller) (*testPhoneConnection, *async.Executor) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	conn := &testPhoneConnection{ctx: ctx, requests: make(chan remote.Request, 8), frames: make(chan remote.Frame, 32)}
 	ex := async.NewExecutor()
-	quit, done, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	quit, exited := make(chan struct{}), make(chan struct{})
 	c.Run = ex.Push
 	go func() { defer close(exited); ex.Loop(quit) }()
+	t.Cleanup(func() {
+		close(quit)
+		<-exited
+	})
+	return connectTestPhone(t, c), ex
+}
+
+func connectTestPhone(t *testing.T, c *controller.Controller) *testPhoneConnection {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn := &testPhoneConnection{ctx: ctx, requests: make(chan remote.Request, 8), frames: make(chan remote.Frame, 32)}
+	done := make(chan struct{})
 	go func() { defer close(done); c.ServePhoneConnection(ctx, conn) }()
 	t.Cleanup(func() {
 		cancel()
 		<-done
-		close(quit)
-		<-exited
 	})
-	return conn, ex
+	return conn
 }
 
 func (c *testPhoneConnection) nextThread(t *testing.T) phoneproto.ThreadDelta {
