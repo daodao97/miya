@@ -43,7 +43,7 @@
 | 协作与上下文 | [Agent 协作](docs/agent-collaboration.md) · [Agent 操作 Miya](docs/agent-app-tools.md) · [会话引用](docs/thread-references.md) · [共享记忆](docs/memory.md) |
 | 自动化与通知 | [自动化](docs/automations.md) · [动作审查](docs/action-review.md) · [通知](docs/notifications.md) |
 | 日常使用 | [菜单栏用量](docs/tray-usage.md) · [键盘快捷键](docs/keyboard-shortcuts.md) · [同步 Chrome Cookie](docs/browser-cookies.md) |
-| 架构与扩展 | [开发指南](docs/development.md) · [Agent 适配契约](docs/agent-adapters.md) · [领域边界](docs/domain-scopes.md) · [MCP 边界](docs/mcp-boundaries.md) · [国际化](docs/i18n.md) |
+| 架构与扩展 | [开发指南](docs/development.md) · [国际化](docs/i18n.md) |
 
 ## 参与开发
 

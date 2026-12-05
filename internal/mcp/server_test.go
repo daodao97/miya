@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"miya/internal/mcp"
+	mcpconfig "miya/internal/mcp/config"
 )
 
 // The public MCP catalog must be complete without importing the Controller.
@@ -58,5 +59,77 @@ func TestStandaloneCatalogPreservesToolContract(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("tools/list response missing")
+	}
+}
+
+// Auto-approved MCP tools must stay aligned with the registered catalog; any
+// tool without readOnlyHint=true requires an explicit allowlist entry.
+func TestReadOnlyToolsMatchRegisteredCatalog(t *testing.T) {
+	var output bytes.Buffer
+	input := strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n")
+	if err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error { return errors.New("unexpected rpc") }, func(time.Duration) {}); err != nil {
+		t.Fatal(err)
+	}
+	registered := map[string]bool{}
+	decoder := json.NewDecoder(&output)
+	for decoder.More() {
+		var response struct {
+			ID     int `json:"id"`
+			Result struct {
+				Tools []struct {
+					Name        string         `json:"name"`
+					Annotations map[string]any `json:"annotations"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		if err := decoder.Decode(&response); err != nil {
+			t.Fatal(err)
+		}
+		if response.ID == 2 {
+			for _, tool := range response.Result.Tools {
+				ro, _ := tool.Annotations["readOnlyHint"].(bool)
+				registered[tool.Name] = ro
+			}
+		}
+	}
+	nonReadOnlyAllowlist := map[string]bool{
+		"report_result":           true,
+		"request_desktop_control": true,
+		"update_status":           true,
+		"follow_up":               true,
+	}
+	for _, name := range mcpconfig.ReadOnlyTools {
+		ro, ok := registered[name]
+		if !ok {
+			t.Errorf("mcp/config.ReadOnlyTools contains unregistered tool %q", name)
+			continue
+		}
+		if !ro && !nonReadOnlyAllowlist[name] {
+			t.Errorf("mcp/config.ReadOnlyTools auto-approves non-readonly tool %q outside allowlist", name)
+		}
+	}
+}
+
+// Tools declaring additionalProperties: false must reject unknown arguments at
+// runtime without requiring each handler to duplicate unknown-key checks.
+func TestAdditionalPropertiesFalseEnforcedAtRuntime(t *testing.T) {
+	called := false
+	var output bytes.Buffer
+	input := strings.NewReader(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"agent_config_read\",\"arguments\":{\"unexpected\":true}}}\n",
+	)
+	err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error {
+		called = true
+		return nil
+	}, func(time.Duration) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("service was called despite unexpected argument on additionalProperties=false tool")
+	}
+	if !strings.Contains(output.String(), "Unknown argument: unexpected") {
+		t.Fatalf("expected unknown argument rejection, got: %s", output.String())
 	}
 }

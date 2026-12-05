@@ -60,71 +60,10 @@ Agent 发起的授权窗口接管不提供解锁、保存或使用登录密码�
 
 此功能用于已经登录的 macOS 会话锁屏，不支持开机 FileVault 解锁，也不能代替要求在 Mac 本机完成的 Touch ID 或系统确认。手机需处于前台；每次使用保存的密码仍需设备身份验证。
 
-## 传输和控制会话
+## 为什么不用系统屏幕共享（VNC 5900）
 
-- 复用原有 Tailcat 配对和端到端加密。控制连接继续传递聊天、审批以及新增的 `desktop-open` / `desktop-close`，画面与输入通过私有 FilesPort 的独立 HTTP 请求传输；Mac 不开放公网端口。
-- v5 协议增加可选 `state.desktopControl` 和 `state.desktopWindows` 能力标志，旧端忽略。新手机连接旧桌面显示更新说明，不改变原协议消息含义。
-- `desktop-open` 必须带有效的稳定会话 ID，返回与当前连接绑定的随机 256 位令牌；每次仅允许一个操作界面；全屏查看、浮窗画面刷新和操作请求都会续期，持续使用不因累计时长结束。连续三十分钟没有请求才空闲到期，关闭或断线即撤销。正在使用远程桌面时，后台服务视为忙碌，等待结束后才执行空闲升级。
-- `desktop-preview` 仅在精确匹配的待处理审批及会话内允许；预览缩略图只驻留手机内存，不写附件缓存、聊天记录或磁盘。断线、审批处理及内容版本改变时移除。`desktop-action` 重新读取原生按钮状态，拒绝已禁用、重复名称、过期审批或其他会话的操作。预览不创建独占控制租约、不请求新的系统权限；缺权限时给出本机授权提示。
-- Mac 私有 HTTP 路径为 `/.miya-desktop/v1/{session,windows,select,displays,display,apps,launch,privacy,start,frame,input,unlock,actions,action,stop}`，请求经 Authorization 携带令牌。`privacy` 的 GET 读取状态、POST 切换，仅菜单租约允许；开启还要求已开始控制且十秒内取得成功画面。`actions` 只返回当前授权窗口的按钮元数据，`action` 再读取原生按钮状态并核验请求中的窗口 ID/PID；主屏幕会话不提供这两项操作。手机原生页面经已配对 Tailcat 通道的独立文件流直接请求这些路径，令牌只保存在手机进程内存中，作为本次控制租约的凭证；手机不再开放本机回环端口，不经过 WebView、Cookie 或网页。
-- 控制租约的 `/start` 之前拒绝实时采集及输入；授权卡另有受待处理审批约束的只读单窗口缩略图通道。切换窗口撤销输入状态，须收到该窗口的新画面才能输入。原生采集使用 ScreenCaptureKit，单帧最多 2 MiB，常规 `/frame` 采集最多四次／秒。手机从菜单进入全屏控制时，后台支持 `/stream` 就通过 WebSocket 持续接收画面和按顺序发送输入，收起为浮窗后改用轮询。审批接管、旧后台及串流失败时使用 `/frame`，手机根据画面实际占用的像素和缩放倍率请求画质，Mac 按目标原生像素采集，最长边最多 4096 像素。连续慢帧时降低尺寸及 JPEG 质量，取帧恢复稳定后逐档回升。旧客户端和用于确定画面比例的首帧沿用最长边 1600 像素、JPEG 质量 0.65。触屏的点击／滚动模式通过触摸滚动事件持续发送位移，含系统键盘容器转发及惯性滚动，不等待松手才滚动；拖动和移动画面模式分别保留原语义。全屏轮询以发起请求的时间为起点，正常情况下每 300 ms 至多发起一次，同一时刻只有一帧在请求中。慢帧不会阻塞输入、聊天或审批。
-- 输入校验归一化坐标、操作枚举、修饰键和正文大小；文字每次最多 4096 UTF-8 字节，Unicode 事件分块且不拆开代理对，不借用系统剪贴板。输入之前须有十秒以内的成功画面。服务串行发送输入，拒绝过快的操作。
-- 截图仅驻留内存，使用 `no-store`，不进入聊天记录或图片缓存。App 进入后台时断开连接并暂停控制，保留目标身份，回前台重连后恢复查看；结束、暂停或关闭时清空输入及画面。旧连接、过期会话和撤销后的在途画面不能继续操作或交付。
+此前曾验证过通过已配对通道将 WebSocket 转发到 macOS 系统屏幕共享（`127.0.0.1:5900`）并使用 noVNC-ARD 认证，但 Retina 原尺寸画面与触控体验远逊于原生控制界面，且熄屏唤醒和锁屏解锁已在原生链路中解决，因此已移除该方案。留存的三条系统级结论，避免重复踩坑：
 
-## 验证
-
-```sh
-go test ./...
-MIYA_DESKTOP_APPS_PROBE=1 go test ./internal/desktop -run TestApplicationsNative -count=1 -v
-MIYA_DESKTOP_DISPLAYS_PROBE=1 go test ./internal/desktop -run TestDisplaysNative -count=1 -v
-go test -race ./tests/integration ./internal/remote ./internal/desktop -run 'TestDesktop|TestInputValidation|TestPhoneSubscription|TestBinary|TestPhoneWebProxy|TestServiceRestartWhenIdle'
-mkdir -p /tmp/miya-desktop-snapshots
-MIYA_SNAPSHOT=/tmp/miya-desktop-snapshots go test ./tests/integration -run 'TestDesktopMobileTakeoverEntry|TestMobileConversationActionsSheet'
-./scripts/build-macos.sh -platform darwin/arm64
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer MIYA_IOS_PLATFORM=ios/simulator ./scripts/build-ios.sh -o /tmp/miya-desktop-ios-build
-```
-
-自动测试覆盖未确认拒绝采集、权限失败、连接隔离、稳定会话校验、EOF 立即撤销、持续查看续期和空闲到期、慢采集时输入及停止仍可用、撤销后丢弃在途画面、无 Cookie / 跨 Origin 拒绝、Agent 等待明确完成，以及 320 / 390 点手机菜单和接管卡片布局。
-
-2026-11-05 防窥验证：本机两块显示器的 gamma 峰值从 1.0 降至 0.0，恢复后原表总和与峰值一致。最终签名 Mac 包的辅助进程在黑屏期间仍能由 ScreenCaptureKit 取得正常画面，截图平均亮度在开启前后均为 245.56 / 255；通过合成的 Control–Option–Command–P 验证 Carbon 快捷键恢复。另以隔离辅助进程分别测试 SIGTERM、SIGKILL 和管道 EOF，均确认两块显示器恢复；未终止 Miya 后台。自动测试覆盖审批租约拒绝、陈旧画面拒绝、开启幂等、请求结束后保持、撤销和启动中取消、状态不确定时恢复、单一辅助进程所有权，以及 320 / 390 点和 440 点高度配合 1.6 倍字体的面板布局。完整回归、相关竞态检查、静态检查、macOS 构建验签与 iOS 模拟器构建通过。尚未安装本次改动，未完成真实 iPhone 开关操作、显示器热插拔或 HDR 组合验证。
-
-2026-11-05 多屏验证：本机读到 Built-in Retina Display（1512×982，主屏幕）及 DELL P2725QE（2560×1440），分别采集到 1512×982 和 1600×900 画面。对两屏仅发送鼠标移动事件，实际全局位置分别为 (755.5, 490.5) 和 (1118.5, -720.5)，均与所选屏幕中心一致；结束后恢复原鼠标位置，未点击或输入。伪造/替换的显示器 UUID 被原生层拒绝。自动测试覆盖多屏初始选择、名称及大字体布局、切换后的新画面门槛、迟到旧画面丢弃、带屏幕身份的输入、拔屏返回选择、审批隔离、旧手机兼容及切屏保持防窥。完整回归 1166 项通过，macOS 和 iOS 模拟器构建通过；尚未安装，未做真实 iPhone 的多屏选择和物理热插拔验证。
-
-应用启动新增检查覆盖目录扫描范围、Finder、同名及已删除应用、应用 ID 校验、审批租约隔离、锁屏与解锁冲突、关闭取消、按 bundle ID 和窗口身份选择目标、等待在途截图、客户端到手机页面的启动链路，以及 320 / 390 点三列网格与搜索。原生应用列表探针在本机读到 118 个应用及 118 个有效的 48×48 PNG 图标；启动链路测试使用替身，尚未从真实 iPhone 验证本次入口。
-
-原生交互测试 `TestDesktopNativeQA` 默认跳过。将测试二进制封装为独立 `.app`，注册 LaunchServices 并在 Info.plist 的 `LSEnvironment.MIYA_DESKTOP_QA_DIR` 指定临时目录，再通过 CUA 打开。它只启动专用 QA 窗口和本机测试代理，不连接运行中的 Miya 后台。目录中的 `url` 提供本机入口，`status` 记录成功帧数和输入数，创建 `done` 文件结束测试。改动签名后应重新授权测试应用，不能借用旧签名的权限记录。
-
-2026-11-03 完整回归 792 项通过，最后的关键路径竞态检查 42 项通过。
-
-在本机实际完成录屏与辅助功能授权，验证了持续采集（442 帧）、远程点击、中文与跨分块 emoji、回车、Command+A、退格及画面缩放。结束控制后，真实 `/frame` 和 `/input` 均返回 HTTP 410，界面移除画面与输入控件。macOS 和 iOS 模拟器完整构建均成功。未进行真实 iPhone 弱网带宽测试。
-
-2026-11-04 单窗口原生验证：仅采集独立合成授权框（480×272），在另一窗口遮挡时采集目标，随后准确激活目标并完成中文、emoji 合成密码输入及原生按钮操作。窗口元数据不包含密码字段内容；禁用按钮、稳定窗口身份、窗口切换后的输入失效、跨会话审批隔离及手机授权卡布局均有自动检查。
-
-该版本完整回归 799 项通过，窗口控制、协议及后台切换的关键竞态检查 63 项通过，`go vet ./...`、macOS 及真实 iPhone 构建与验签通过。
-
-手机界面修复：审批说明默认折叠到三行，表单确认与拒绝固定在底部；窗口操作页按剩余高度适配画面，密码输入固定在底部，更多按键折叠。原生容器避开导航栏安全区、移除目录按钮，并为加载失败提供重试状态。连接中、操作中、连接失败和结束后的返回入口均在真实 iOS WebKit 中使用隔离数据验证。
-
-预览刷新故障回归：失败保留可见图像及窗口按钮，自动刷新暂停直到用户重试；重复回复和过期超时不能覆盖新请求，同一帧数据不替换正在显示的图像。手机审批、窗口控制等完整回归 803 项通过。
-
-2026-11-04 真实管理员授权复测未通过：本机 macOS 26.5.2，系统采集日志显示 TCC Allow，但 replayd 在单窗口截图阶段报 Error in creating screenshot。尚未确认更细原因，不作为真实授权流程验收通过。采集桥接现区分系统版本不支持、窗口列表失败、目标不在可共享列表、截图失败、超时及编码失败，并仅保留 NSError 域和错误码；不读取密码或错误描述，不自动改为共享完整桌面。
-
-2026-11-04 熄屏唤醒：本机在显示器熄灭且锁屏（`CGSSessionScreenIsLocked`）时调用 `desktop.WakeDisplay()`，0.5 秒内 `CGDisplayIsAsleep` 由真变假，Mac 保持锁屏；默认跳过的 `TestWakeDisplayNative`（`MIYA_DESKTOP_WAKE_PROBE=1`）用于复测。自动测试覆盖确认前不唤醒、`/start` 唤醒、轮询间隔刷新及结束后不再唤醒。尚待手机从熄屏状态实测解锁。
-
-2026-11-04 保存密码与解锁验证：当前工作区完整回归 935 项通过，解锁、手机页面、控制租约及相关协议的竞态检查 51 项通过，`go vet ./...` 通过。覆盖身份验证取消、页面关闭、仅成功解锁后保存、错误密码删除、Mac 间凭据隔离、忘记密码及移除配对、锁屏无截图、唤醒期间已解锁、并发输入和控制撤销。320／390 点宽度，以及键盘占用后 440 点内容高度配合 1.6 倍文字的布局检查与截图通过。macOS cgo 构建及严格验签通过，iOS 模拟器完整构建通过，产物包含 Face ID 用途声明。身份验证及锁屏输入在自动测试中使用替身；尚未安装本次产物，也未完成真实 iPhone 的 Face ID、钥匙串持久化及真实 Mac 登录密码解锁的端到端实测。
-
-
-2026-11-04 真机身份验证失败修复：此前 iOS 配置仅声明 `camera`，虽然已有 Face ID 用途说明，MyGo 仍会以 `MYGO_IOS_BIOMETRICS=0` 编译，认证调用直接返回不支持；通用错误提示掩盖了该原因。现补上 `ios.capabilities: biometrics`，分别提示构建缺能力、设备未设密码、应用非前台、系统弹窗占用、验证失败及超时。新增配置契约及错误分类回归；修复前手机产物没有 `LAContext` 导入，修复后手机产物严格验签通过并包含该原生认证类，已覆盖安装。用户随后在真实 iPhone 完成认证并反馈解锁成功，本机 `desktop.ScreenLocked()` 从验证前的 `true` 变为 `false`，确认身份验证到远程解锁的真实链路跑通；后续再次锁屏后的自动触发周期未另行实测。
-
-## 系统远程登录（已移除）
-
-2026-11-04 曾试验「更多 → 远程桌面 → 系统远程登录（实验）」：经已配对加密通道把 WebSocket 字节转发到本机系统屏幕共享 `127.0.0.1:5900`，手机使用 noVNC-ARD 客户端完成 Apple 账号认证，目标是在显示器熄灭或锁屏时进入 Mac。链路和认证（类型 33/30）均已打通，但画面按 Retina 原尺寸传输、触控与键盘交互明显不如上述操作界面；熄屏问题已由开始控制时唤醒显示器解决，锁屏可在原界面中输入密码解锁。因此已移除入口、`/rfb` 隧道、页面及随附的客户端代码。
-
-留存结论：
-
-- Mac 开启「远程管理」时，5900 的认证由远程管理的用户权限决定，admin 组的屏幕共享 ACL 不起作用；账号未获观察/控制权限时，密码正确也返回 `SecurityResult=1`。
-- Apple 服务端认证失败后不发送 RFB 3.8 的失败原因直接断开，noVNC 只报告断开而不触发 `securityfailure`。
-- noVNC-ARD 在服务端提供类型 33 时总是选择 33，不调用 `_isSupportedSecurityType`。
-
-2026-11-04 原生化：删除 `desktop-control.html`、手机回环代理的桌面分支、`/.miya-desktop-prefs` 及 iOS WebView 容器中的桌面代码，改为 `mobile_desktop_page.go` 的 MyGo 页面和 `mobile_desktop_client.go`（现为 `internal/desktop/control/client.go`）的直连客户端；Mac 后台接口不变。自动测试覆盖客户端授权前拒绝采集、开始后采集与输入、停止后 410、错误令牌、输入排队合并与上限、触控与触控板手势映射、403/410 状态、授权完成后自动返回，以及实时、连接中、已结束三种状态的渲染。上文较早的验收记录描述的是网页版，仅作历史保留。尚待真机验证手势手感、键盘弹出时的布局及弱网表现。
-
-2026-11-08 原生能力下沉：`internal/desktop` 改为 MyGo `plugins/desktopcontrol` 的适配层，移除 4 个 Objective-C 文件，macOS 打包使用 `CGO_ENABLED=0`。完整 Go 回归和静态检查通过，桌面控制及插件竞态检查通过，Linux/Windows 的 MyGo 全量构建及 Intel macOS 插件交叉构建通过。解锁的 Mac 上验证了 2 台显示器、109 个应用及图标、主屏/指定显示器/指定窗口 JPEG、过期显示器 UUID 和窗口 PID 拒绝；独立 QA 窗口验证点击、多分块中文/emoji、Command+A、可编辑内容排除和 AX 按钮操作。真实遮屏 helper 就绪后关闭 stdin，正常退出，2 台显示器的 gamma 表与运行前完全一致。隔离 Miya 窗口的项目列表和设置页可用，独立后台 hello/state 正常；本次未替换已安装应用，也未验证真实 iPhone 端到端连接。
+- 开启「远程管理」时，5900 认证由远程管理权限决定，admin 组屏幕共享 ACL 不生效。
+- Apple VNC 服务端认证失败不发送 RFB 3.8 失败原因而直接断开连接。
+- noVNC-ARD 在服务端提供安全类型 33 时总是优先选 33，不会调用 `_isSupportedSecurityType`。

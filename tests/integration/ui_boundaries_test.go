@@ -3,6 +3,7 @@ package integration
 import (
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,29 +19,35 @@ func TestUIPackageBoundaries(t *testing.T) {
 		"chat/view":  {"controller", "ui", "mobile"},
 		"controller": {"ui", "mobile", "chat/view", "widgets"},
 	} {
-		files, err := filepath.Glob(filepath.Join("internal", dir, "*.go"))
-		if err != nil || len(files) == 0 {
-			t.Fatalf("missing package %s: %v", dir, err)
-		}
-		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") {
-				continue
+		count := 0
+		err := filepath.WalkDir(filepath.Join("internal", dir), func(file string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
 			}
+			if entry.IsDir() || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+				return nil
+			}
+			count++
 			f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
 			if err != nil {
-				t.Fatal(err)
+				return err
 			}
 			for _, imp := range f.Imports {
 				path, err := strconv.Unquote(imp.Path.Value)
 				if err != nil {
-					t.Fatal(err)
+					return err
 				}
 				for _, blocked := range forbidden {
-					if path == "miya/internal/"+blocked {
+					prefix := "miya/internal/" + blocked
+					if path == prefix || strings.HasPrefix(path, prefix+"/") {
 						t.Errorf("%s imports %s across the Host boundary", file, path)
 					}
 				}
 			}
+			return nil
+		})
+		if err != nil || count == 0 {
+			t.Fatalf("missing package %s: %v", dir, err)
 		}
 	}
 }

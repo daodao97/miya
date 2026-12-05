@@ -199,6 +199,115 @@ func TestVoiceHoldOnlyBeforeComposerFocus(t *testing.T) {
 	}
 }
 
+func TestVoiceHoldWorksAcrossExpandedComposerWithImages(t *testing.T) {
+	m := composerApp(t)
+	f := &fakeVoice{results: make(chan speech.Result)}
+	defer close(f.results)
+	starts := 0
+	m.voiceStart = func(context.Context) (mobileVoiceSession, error) {
+		starts++
+		return f, nil
+	}
+	imgPath := filepath.Join(t.TempDir(), "photo.png")
+	if err := os.WriteFile(imgPath, []byte("fake"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.Images = []string{imgPath}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.UsePointer(ui.PointerTouch, 1)
+	tt.Frame()
+
+	msg, ok := tt.Find("Message")
+	if !ok {
+		t.Fatal("missing composer")
+	}
+	agent, ok := tt.Find(tr("Model settings"))
+	if !ok {
+		t.Fatal("missing agent button")
+	}
+	effort, ok := tt.Find(tr("Reasoning effort"))
+	if !ok {
+		t.Fatal("missing effort button")
+	}
+	stack, ok := tt.Find("1 attachments")
+	if !ok {
+		t.Fatal("missing attachment stack")
+	}
+
+	holdAt := func(x, y float32) bool {
+		t.Helper()
+		f.stopped, f.canceled = false, false
+		m.cancelVoice()
+		tt.Frame()
+		before := starts
+		tt.FingerDown(x, y)
+		tt.Advance(600 * time.Millisecond)
+		tt.FingerUp(x, y)
+		return starts > before && m.voice != nil && f.stopped
+	}
+
+	// Holding the message line, the bottom row between tools (where the compact
+	// input sits before images are attached), and the empty space beside the
+	// attachment stack must all start voice input.
+	bottomX, bottomY := (agent.X+agent.W+effort.X)/2, agent.Y+agent.H/2
+	besideX, besideY := stack.X+stack.W+40, stack.Y+stack.H/2
+	for _, tc := range []struct {
+		name string
+		x, y float32
+	}{
+		{"message", msg.X + msg.W/2, msg.Y + msg.H/2},
+		{"bottom-padding", bottomX, bottomY},
+		{"beside-attachments", besideX, besideY},
+	} {
+		if !holdAt(tc.x, tc.y) {
+			t.Fatalf("holding %s at (%.1f, %.1f) did not start voice capture", tc.name, tc.x, tc.y)
+		}
+	}
+
+	// Holding on buttons inside the composer must not trigger voice input.
+	for _, label := range []string{"1 attachments", tr("Model settings"), tr("Reasoning effort"), tr("Send")} {
+		b, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing button %q", label)
+		}
+		if holdAt(b.X+b.W/2, b.Y+b.H/2) {
+			t.Fatalf("holding button %q must not start voice capture", label)
+		}
+		// Reset mode if holding/releasing a button opened a composer mode.
+		m.compose = composeText
+		tt.Advance(time.Second)
+	}
+
+	// Once the editor is focused, holding anywhere in the composer must not
+	// start voice input.
+	for _, pt := range [][2]float32{
+		{msg.X + msg.W/2, msg.Y + msg.H/2},
+		{bottomX, bottomY},
+		{besideX, besideY},
+	} {
+		m.cancelVoice()
+		tt.Frame()
+		if err := tt.Click("Message"); err != nil {
+			t.Fatal(err)
+		}
+		if _, active := tt.TextCaret(); !active {
+			t.Fatal("tapping Message did not focus the editor")
+		}
+		if holdAt(pt[0], pt[1]) {
+			t.Fatalf("holding at (%.1f, %.1f) while focused must not start voice capture", pt[0], pt[1])
+		}
+	}
+
+	// After leaving focus, holding the expanded composer works again.
+	tt.ClickAt(195, 200)
+	if _, active := tt.TextCaret(); active {
+		t.Fatal("tapping outside must leave editing")
+	}
+	if !holdAt(bottomX, bottomY) {
+		t.Fatal("holding the bottom composer area did not start voice capture after blur")
+	}
+}
+
 func TestVoiceCloudFinalWaitsForFingerRelease(t *testing.T) {
 	m, _, _, _ := voiceFixture(t)
 	m.cancelVoice()

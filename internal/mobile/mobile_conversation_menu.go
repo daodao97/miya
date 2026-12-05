@@ -54,6 +54,11 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 					m.openProjectFiles(m.conversationMenuProject)
 				}
 				m.conversationActionDivider(c.Key("files-divider"))
+				if m.conversationAction(c.Key("git"), tr("Git"), !m.Connected || m.conversationMenuProject == "").Clicked() {
+					m.ConversationMenu = false
+					m.openProjectGit(m.conversationMenuProject)
+				}
+				m.conversationActionDivider(c.Key("git-divider"))
 				if m.conversationAction(c.Key("web"), tr("Web services"), !m.Connected).Clicked() {
 					m.ConversationMenu = false
 					m.OpenWebServices(m.conversationMenuProject)

@@ -5,11 +5,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"miya/internal/agent/catalog"
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
@@ -19,43 +21,71 @@ import (
 // All presentation packages consume shared contracts, including phone and shared
 // widgets. Inspect Go syntax rather than an incomplete filename/text convention.
 func TestViewsDoNotKnowAgents(t *testing.T) {
-	for _, dir := range []string{"internal/ui", "internal/mobile", "internal/chat/view", "internal/widgets", "internal/agent"} {
-		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	forbiddenStrings := map[string]bool{
+		"codex": true, "claude": true, "claude-code": true, "pi": true, "antigravity": true,
+	}
+	for _, a := range catalog.All() {
+		forbiddenStrings[a.ID] = true
+		for _, alias := range a.Aliases {
+			forbiddenStrings[strings.ToLower(alias)] = true
+		}
+	}
+	forbiddenSelectors := map[string]bool{
+		"AgentCodex": true, "AgentClaude": true, "AgentPi": true,
+		"Antigravity": true, "AgentAntigravity": true,
+	}
+	checkFile := func(path string) {
+		fs := token.NewFileSet()
+		file, err := parser.ParseFile(fs, path, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range files {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			fs := token.NewFileSet()
-			file, err := parser.ParseFile(fs, path, nil, 0)
+		for _, imp := range file.Imports {
+			name, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, imp := range file.Imports {
-				name, err := strconv.Unquote(imp.Path.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, native := range []string{"miya/internal/controller", "miya/internal/agent/codex", "miya/internal/agent/claude", "miya/internal/agent/pi", "miya/internal/agent/antigravity"} {
-					if name == native || strings.HasPrefix(name, native+"/") {
-						t.Errorf("%s: imports implementation %s", path, name)
-					}
+			for _, native := range []string{"miya/internal/controller", "miya/internal/agent/codex", "miya/internal/agent/claude", "miya/internal/agent/pi", "miya/internal/agent/antigravity", "miya/internal/agent/integrations"} {
+				if name == native || strings.HasPrefix(name, native+"/") {
+					t.Errorf("%s: imports implementation %s", path, name)
 				}
 			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				if selector, ok := node.(*ast.SelectorExpr); ok && (selector.Sel.Name == "AgentCodex" || selector.Sel.Name == "AgentClaude" || selector.Sel.Name == "Antigravity" || selector.Sel.Name == "AgentAntigravity") {
-					t.Errorf("%s: selects a concrete agent", fs.Position(node.Pos()))
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr); ok && forbiddenSelectors[selector.Sel.Name] {
+				t.Errorf("%s: selects a concrete agent %s", fs.Position(node.Pos()), selector.Sel.Name)
+			}
+			if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+				value, _ := strconv.Unquote(literal.Value)
+				if forbiddenStrings[value] || strings.HasPrefix(value, "item/") || strings.HasPrefix(value, "mcpServer/") {
+					t.Errorf("%s: contains native routing value %q", fs.Position(node.Pos()), value)
 				}
-				if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
-					value, _ := strconv.Unquote(literal.Value)
-					if value == "codex" || value == "claude" || value == "claude-code" || value == "antigravity" || strings.HasPrefix(value, "item/") || strings.HasPrefix(value, "mcpServer/") {
-						t.Errorf("%s: contains native routing value %q", fs.Position(node.Pos()), value)
-					}
-				}
-				return true
-			})
+			}
+			return true
+		})
+	}
+	for _, dir := range []string{"internal/ui", "internal/mobile", "internal/chat/view", "internal/widgets"} {
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			checkFile(path)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join("internal/agent", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if !strings.HasSuffix(path, "_test.go") {
+			checkFile(path)
 		}
 	}
 }
@@ -103,25 +133,32 @@ func TestModelBackendsMatchAgentBackends(t *testing.T) {
 }
 
 func TestAgentImplementationsDoNotImportControllerOrViews(t *testing.T) {
-	for _, dir := range []string{"internal/agent/codex", "internal/agent/claude", "internal/agent/pi", "internal/agent/antigravity", "internal/agent/antigravity/native"} {
-		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, path := range files {
-			fs := token.NewFileSet()
-			file, err := parser.ParseFile(fs, path, nil, 0)
+	forbidden := []string{"miya/internal/controller", "miya/internal/ui", "miya/internal/mobile", "miya/internal/appmodel", "miya/internal/chat/view", "miya/internal/widgets"}
+	for _, dir := range []string{"internal/agent/codex", "internal/agent/claude", "internal/agent/pi", "internal/agent/antigravity"} {
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
-				t.Fatal(err)
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
 			}
 			for _, imp := range file.Imports {
 				name, _ := strconv.Unquote(imp.Path.Value)
-				for _, forbidden := range []string{"miya/internal/controller", "miya/internal/ui", "miya/internal/mobile", "miya/internal/appmodel"} {
-					if name == forbidden {
+				for _, blocked := range forbidden {
+					if name == blocked || strings.HasPrefix(name, blocked+"/") {
 						t.Errorf("%s: imports host implementation %s", path, name)
 					}
 				}
 			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

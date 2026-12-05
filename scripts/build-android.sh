@@ -22,6 +22,7 @@ fi
 mkdir -p "$ROOT/.mygo"
 STAGE=$(mktemp -d "$ROOT/.mygo/android-config-XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
+bash "$ROOT/scripts/stage-mobile-mygo.sh" "$STAGE"
 python3 - "$ROOT" "$STAGE" "$APP_ID" <<'PY'
 import json, os, re, sys
 from pathlib import Path
@@ -51,7 +52,7 @@ if config.get('i18n'):
 (stage / 'identifier').write_text(config['identifier'])
 PY
 IDENTIFIER=$(cat "$STAGE/identifier")
-go tool mygo build -platform android/arm64 "$STAGE"
+GOWORK="$STAGE/go.work" go tool mygo build -platform android/arm64 "$STAGE"
 APK=$(ls -t "$ROOT"/build/android*/*.apk 2>/dev/null | head -1)
 test -n "$APK" || { echo "No APK found under build/" >&2; exit 1; }
 echo "Built: $APK"

@@ -137,6 +137,7 @@ type App struct {
 	State              phoneproto.State
 	Memories           MobileMemory
 	Autos              mobileAutomations
+	Git                mobileGitState
 	Collaborations     widgets.CollaborationUI
 	CollaborationCalls map[string]*MobileCollaborationCall
 	// TranslateCalls wait for the desktop to translate a reply, by request ID;
@@ -811,6 +812,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.Autos.Webhook = &v
 				}
 			})
+		case "project-git":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.receiveProjectGit(conn, data, message) })
 		case "automations":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveAutomations(data, message) })
@@ -1374,6 +1378,8 @@ func (m *App) ViewRoot(c *ui.Context) {
 					m.automationsPage(c, true)
 				case "/automation/new":
 					m.automationCreatePage(c)
+				case "/git":
+					m.projectGitPage(c)
 				case "/web":
 					m.webPage(c)
 				case "/approval":
@@ -2010,13 +2016,18 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 					expanded = true
 				}
 			}
+			var voiceSpacer ui.Element
 			if len(m.Images) > 0 {
-				m.attachmentStack(c, agent)
+				ui.Row(c.Key("attachments-row")).FillWidth().AlignItems(ui.Stretch).Children(func() {
+					m.attachmentStack(c, agent)
+					voiceSpacer = ui.Box(c.Key("attachments-voice")).Grow(1).MinWidth(0)
+				})
 			}
 			area := ui.Column(c.Key("input-area")).FillWidth().MinHeight(44).Justify(ui.Center).Padding(0, right, 0, 48).Transition(m.crossFade())
 			if expanded {
 				area.MinHeight(0).Justify(ui.Start).Padding(4, 8, 54, 4)
 			}
+			var editor ui.Element
 			area.Children(func() {
 				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
 				if asking {
@@ -2031,11 +2042,22 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 				ui.Column(c.Key("editor-clip")).FillWidth().Clip().Children(func() {
 					m.InlineInput.InputHook = m.voiceInput
 					input := m.View.ThreadInput(c.Key("composer"), &m.InlineInput, m.Draft, owner, tr("Message"), placeholder, m.Font(16), inputWidth, 1, 6, func(text string) { m.Draft = text })
+					editor = input
 					// EditorBase padding does not inset its text. Center it
 					// using the enclosing column instead.
 					input.MinHeight(0).Padding(0)
 				})
 			})
+			// When expanded (e.g. with attached images), the single-line text
+			// editor leaves empty padding below it and beside the attachment
+			// stack. Accept long-press voice input across those non-button
+			// composer areas while the editor is unfocused.
+			if !editor.Focused() {
+				area.HandleInput(m.voiceInput).TouchSelection()
+				if len(m.Images) > 0 {
+					voiceSpacer.HandleInput(m.voiceInput).TouchSelection()
+				}
+			}
 			ui.Row(c.Key("left-tools")).Absolute().Left(4).Bottom(6).Width(44).MinHeight(44).AlignItems(ui.Center).Children(func() {
 				// The agent opens the panel in place, where it stays as the
 				// rest changes; adding images is there too.
@@ -2127,7 +2149,11 @@ func (m *App) addPhotos() {
 			case err != nil:
 				m.SendErr = tr("Unable to open photos: ") + err.Error()
 			}
+			before := len(m.Images)
 			m.attachPicked(paths)
+			if len(m.Images) > before && (m.compose == composeModels || m.compose == composePermissions) {
+				m.compose = composeText
+			}
 		})
 	}()
 }

@@ -193,7 +193,13 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 	// Keep the current message in place while selecting text or viewing an
 	// image. Latest can still explicitly scroll to the end.
 	state.FollowEnd = app.previewImage == nil && !list.FocusWithin()
-	widgets.ScrollbarsWhileScrolling(c, list)
+	remaining, towardEnd := widgets.ScrollbarsWhileScrolling(c, list)
+	// Scrolling back down only needs to get close to the bottom to resume
+	// following. An upward scroll can still stop anywhere.
+	const followEndDistance = 48
+	if state.FollowEnd && towardEnd && remaining > 0 && remaining <= followEndDistance {
+		state.ScrollToEnd()
+	}
 	if app.Mobile {
 		// Claim whitespace before the drawer's Draggable ancestor, but keep
 		// child buttons as the innermost click targets. A blanket HandleInput

@@ -671,7 +671,11 @@ func (m *App) addFiles() {
 				m.SendErr = tr("Unable to open files: ") + err.Error()
 				return
 			}
+			before := len(m.Images)
 			m.attachPicked(paths)
+			if len(m.Images) > before && (m.compose == composeModels || m.compose == composePermissions) {
+				m.compose = composeText
+			}
 		})
 	}()
 }

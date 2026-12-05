@@ -63,6 +63,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"desktop-open":         (*phoneSession).onDesktopOpen,
 	"desktop-close":        (*phoneSession).onDesktopClose,
 	"image":                (*phoneSession).onImage,
+	"project-git":          (*phoneSession).onProjectGit,
 	"memory":               (*phoneSession).onMemory,
 	"collaboration":        (*phoneSession).onCollaboration,
 	"automation-draft":     (*phoneSession).onAutomationDraft,

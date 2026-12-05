@@ -22,8 +22,9 @@ import (
 // These are input patterns, never interface copy.
 func TestProductSourceCopyUsesEnglishCatalog(t *testing.T) {
 	inputPatterns := map[string][]string{
-		"internal/notification/text.go": {"继续", "继续吧", "实现吧", "干吧", "好的", "好", "可以", "嗯", "claude code 对话", "新对话"},
-		"internal/memory/jobs.go":       {"忘记", "请忘记", "帮我忘记", "不要再记", "删除这条记忆"},
+		"internal/notification/text.go":     {"继续", "继续吧", "实现吧", "干吧", "好的", "好", "可以", "嗯", "claude code 对话", "新对话"},
+		"internal/memory/jobs.go":           {"忘记", "请忘记", "帮我忘记", "不要再记", "删除这条记忆"},
+		"internal/controller/auto_resume.go": {"额度已用尽", "额度不足", "达到限额", "触发限流"},
 	}
 	containsHan := func(s string) bool {
 		return strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) })
@@ -48,7 +49,15 @@ func TestProductSourceCopyUsesEnglishCatalog(t *testing.T) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 1 {
+				isTr := false
 				if name, ok := call.Fun.(*ast.Ident); ok && name.Name == "tr" {
+					isTr = true
+				} else if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "T" {
+					if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "locales" {
+						isTr = true
+					}
+				}
+				if isTr {
 					if source, ok := call.Args[0].(*ast.BasicLit); ok && source.Kind == token.STRING {
 						value, _ := strconv.Unquote(source.Value)
 						if !locales.HasMessage(value) {

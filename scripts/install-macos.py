@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Build, codesign-verify, atomically install, reopen window, and verify Miya.app on macOS.
+
+Never terminates Miya -server or deletes socket/lock files; the reopened window
+coordinates idle background service upgrades through connectService.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import install_provenance as provenance
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def default_arch() -> str:
+    machine = platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else "amd64"
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_codesign(app: Path) -> None:
+    subprocess.run(
+        ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
+        check=True,
+    )
+
+
+def designated_requirement(app: Path) -> str:
+    if not app.exists():
+        return ""
+    proc = subprocess.run(
+        ["/usr/bin/codesign", "-d", "-r-", str(app)],
+        capture_output=True,
+        text=True,
+    )
+    return next(
+        (line for line in (proc.stdout + proc.stderr).splitlines() if line.startswith("designated =>")),
+        "",
+    )
+
+
+def miya_processes() -> list[str]:
+    proc = subprocess.run(
+        ["/bin/ps", "-axo", "pid,lstart,command"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    lines = []
+    for line in proc.stdout.splitlines():
+        if "/Miya.app/Contents/MacOS/Miya" in line and " -mcp " not in line:
+            lines.append(line.strip())
+    return lines
+
+
+def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    stage = target.parent / f".Miya-install-{stamp}.app"
+    backup = target.parent / f".Miya-backup-{stamp}"
+
+    subprocess.run(["/usr/bin/ditto", str(source), str(stage)], check=True)
+    verify_codesign(stage)
+
+    old_moved = False
+    try:
+        if target.exists():
+            os.rename(target, backup)
+            old_moved = True
+        os.rename(stage, target)
+    except BaseException:
+        if old_moved and not target.exists():
+            os.rename(backup, target)
+        raise
+
+    rel_bin = Path("Contents/MacOS/Miya")
+    expected = sha256_file(source / rel_bin)
+    actual = sha256_file(target / rel_bin)
+    if actual != expected:
+        raise RuntimeError(
+            f"installed binary hash differs from build; keep backup {backup} and investigate"
+        )
+    verify_codesign(target)
+    return (backup if old_moved else None), actual
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", default=default_arch(), choices=["arm64", "amd64"])
+    parser.add_argument("--no-build", action="store_true", help="Skip ./scripts/build-macos.sh")
+    parser.add_argument("--target", default="/Applications/Miya.app")
+    parser.add_argument("--no-reopen", action="store_true", help="Install only; skip quit/open")
+    parser.add_argument("--allow-regression", action="store_true", help="Proceed after reviewing build-input differences")
+    args = parser.parse_args()
+
+    root = repo_root()
+    source = root / f"build/darwin-{args.arch}/Miya.app"
+    target = Path(args.target).resolve()
+    manifest = provenance.prepare(root, "macos", str(target), args.allow_regression)
+    binary = source / "Contents/MacOS/Miya"
+    sidecar = source.with_suffix(".provenance.json")
+
+    if not args.no_build:
+        subprocess.run(
+            [str(root / "scripts/build-macos.sh"), "-platform", f"darwin/{args.arch}"],
+            cwd=root,
+            check=True,
+        )
+
+    if not source.exists():
+        raise SystemExit(f"built app missing: {source}")
+
+    provenance.unchanged(root, manifest)
+    artifact = {**manifest, "artifact_sha256": provenance.file_digest(binary)}
+    if args.no_build:
+        if not sidecar.is_file() or json.loads(sidecar.read_text()) != artifact:
+            raise SystemExit("Build provenance is missing or does not match the checkout and binary.")
+    verify_codesign(source)
+    if not args.no_build:
+        sidecar.write_text(json.dumps(artifact, ensure_ascii=False))
+    old_req = designated_requirement(target)
+    new_req = designated_requirement(source)
+    if old_req and old_req != new_req:
+        print("WARNING: designated requirement changed; macOS TCC grants may require re-approval.", file=sys.stderr)
+
+    status_script = root / "scripts/service-status.py"
+    print("=== Before install ===")
+    subprocess.run([sys.executable, str(status_script), "--app", str(target)], check=False)
+
+    backup, digest = atomic_install(source, target)
+    provenance.record("macos", str(target), manifest, target / "Contents/MacOS/Miya")
+    print(json.dumps({
+        "installed": str(target),
+        "backup": str(backup) if backup else None,
+        "sha256": digest,
+    }, ensure_ascii=False))
+
+    if not args.no_reopen:
+        # Quit desktop window cleanly; background -server continues running and
+        # switches when idle via connectService.
+        subprocess.run(
+            ["/usr/bin/osascript", "-e", f'tell application "{target}" to quit'],
+            check=False,
+            timeout=15,
+        )
+        time.sleep(0.5)
+        subprocess.run(["/usr/bin/open", "-g", "-n", str(target)], check=True)
+        time.sleep(1.5)
+
+    print("=== Running Miya processes ===")
+    for line in miya_processes():
+        print(line)
+
+    print("=== After install ===")
+    subprocess.run([sys.executable, str(status_script), "--app", str(target)], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

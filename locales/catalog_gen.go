@@ -34,6 +34,266 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// GitDiffTruncated says "Diff preview truncated."
+// in the language the app shows.
+func GitDiffTruncated() string { return In(i18n.Locale()).GitDiffTruncated() }
+
+// GitDiffTruncated says "Diff preview truncated."
+// in the language of msgs.
+func (msgs Messages) GitDiffTruncated() string {
+	return Catalog.Format(msgs.locale, "gitDiffTruncated", nil)
+}
+
+// GitTitle says "Git"
+// in the language the app shows.
+func GitTitle() string { return In(i18n.Locale()).GitTitle() }
+
+// GitTitle says "Git"
+// in the language of msgs.
+func (msgs Messages) GitTitle() string {
+	return Catalog.Format(msgs.locale, "gitTitle", nil)
+}
+
+// GitNoRepository says "This project has no Git repository."
+// in the language the app shows.
+func GitNoRepository() string { return In(i18n.Locale()).GitNoRepository() }
+
+// GitNoRepository says "This project has no Git repository."
+// in the language of msgs.
+func (msgs Messages) GitNoRepository() string {
+	return Catalog.Format(msgs.locale, "gitNoRepository", nil)
+}
+
+// GitReadFailed says "Could not read Git information. Try again."
+// in the language the app shows.
+func GitReadFailed() string { return In(i18n.Locale()).GitReadFailed() }
+
+// GitReadFailed says "Could not read Git information. Try again."
+// in the language of msgs.
+func (msgs Messages) GitReadFailed() string {
+	return Catalog.Format(msgs.locale, "gitReadFailed", nil)
+}
+
+// GitProjectUnavailable says "Project is no longer on the desktop."
+// in the language the app shows.
+func GitProjectUnavailable() string { return In(i18n.Locale()).GitProjectUnavailable() }
+
+// GitProjectUnavailable says "Project is no longer on the desktop."
+// in the language of msgs.
+func (msgs Messages) GitProjectUnavailable() string {
+	return Catalog.Format(msgs.locale, "gitProjectUnavailable", nil)
+}
+
+// GitWorktreeChanges says "Worktree changes"
+// in the language the app shows.
+func GitWorktreeChanges() string { return In(i18n.Locale()).GitWorktreeChanges() }
+
+// GitWorktreeChanges says "Worktree changes"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeChanges() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeChanges", nil)
+}
+
+// GitMergeWorktree says "Merge worktree"
+// in the language the app shows.
+func GitMergeWorktree() string { return In(i18n.Locale()).GitMergeWorktree() }
+
+// GitMergeWorktree says "Merge worktree"
+// in the language of msgs.
+func (msgs Messages) GitMergeWorktree() string {
+	return Catalog.Format(msgs.locale, "gitMergeWorktree", nil)
+}
+
+// GitPushTarget says "Push target branch"
+// in the language the app shows.
+func GitPushTarget() string { return In(i18n.Locale()).GitPushTarget() }
+
+// GitPushTarget says "Push target branch"
+// in the language of msgs.
+func (msgs Messages) GitPushTarget() string {
+	return Catalog.Format(msgs.locale, "gitPushTarget", nil)
+}
+
+// GitConfirmMerge says "Fast-forward %s to %s? This will update its checkout."
+// in the language the app shows.
+func GitConfirmMerge() string { return In(i18n.Locale()).GitConfirmMerge() }
+
+// GitConfirmMerge says "Fast-forward %s to %s? This will update its checkout."
+// in the language of msgs.
+func (msgs Messages) GitConfirmMerge() string {
+	return Catalog.Format(msgs.locale, "gitConfirmMerge", nil)
+}
+
+// GitConfirmPush says "Push %s to %s?"
+// in the language the app shows.
+func GitConfirmPush() string { return In(i18n.Locale()).GitConfirmPush() }
+
+// GitConfirmPush says "Push %s to %s?"
+// in the language of msgs.
+func (msgs Messages) GitConfirmPush() string {
+	return Catalog.Format(msgs.locale, "gitConfirmPush", nil)
+}
+
+// GitNoPatch says "No tracked changes to show."
+// in the language the app shows.
+func GitNoPatch() string { return In(i18n.Locale()).GitNoPatch() }
+
+// GitNoPatch says "No tracked changes to show."
+// in the language of msgs.
+func (msgs Messages) GitNoPatch() string {
+	return Catalog.Format(msgs.locale, "gitNoPatch", nil)
+}
+
+// GitActionFinished says "Git action completed."
+// in the language the app shows.
+func GitActionFinished() string { return In(i18n.Locale()).GitActionFinished() }
+
+// GitActionFinished says "Git action completed."
+// in the language of msgs.
+func (msgs Messages) GitActionFinished() string {
+	return Catalog.Format(msgs.locale, "gitActionFinished", nil)
+}
+
+// WorktreesInLocalTarget says "Included in local %s (remote status unknown)"
+// in the language the app shows.
+func WorktreesInLocalTarget() string { return In(i18n.Locale()).WorktreesInLocalTarget() }
+
+// WorktreesInLocalTarget says "Included in local %s (remote status unknown)"
+// in the language of msgs.
+func (msgs Messages) WorktreesInLocalTarget() string {
+	return Catalog.Format(msgs.locale, "worktreesInLocalTarget", nil)
+}
+
+// WorktreesPage says "Worktrees"
+// in the language the app shows.
+func WorktreesPage() string { return In(i18n.Locale()).WorktreesPage() }
+
+// WorktreesPage says "Worktrees"
+// in the language of msgs.
+func (msgs Messages) WorktreesPage() string {
+	return Catalog.Format(msgs.locale, "worktreesPage", nil)
+}
+
+// WorktreesLocalOnly says "Open the local workspace to inspect its worktrees."
+// in the language the app shows.
+func WorktreesLocalOnly() string { return In(i18n.Locale()).WorktreesLocalOnly() }
+
+// WorktreesLocalOnly says "Open the local workspace to inspect its worktrees."
+// in the language of msgs.
+func (msgs Messages) WorktreesLocalOnly() string {
+	return Catalog.Format(msgs.locale, "worktreesLocalOnly", nil)
+}
+
+// WorktreesScanning says "Scanning worktrees…"
+// in the language the app shows.
+func WorktreesScanning() string { return In(i18n.Locale()).WorktreesScanning() }
+
+// WorktreesScanning says "Scanning worktrees…"
+// in the language of msgs.
+func (msgs Messages) WorktreesScanning() string {
+	return Catalog.Format(msgs.locale, "worktreesScanning", nil)
+}
+
+// WorktreesEmpty says "No Git worktrees in this workspace."
+// in the language the app shows.
+func WorktreesEmpty() string { return In(i18n.Locale()).WorktreesEmpty() }
+
+// WorktreesEmpty says "No Git worktrees in this workspace."
+// in the language of msgs.
+func (msgs Messages) WorktreesEmpty() string {
+	return Catalog.Format(msgs.locale, "worktreesEmpty", nil)
+}
+
+// WorktreesIntegrated says "Integrated"
+// in the language the app shows.
+func WorktreesIntegrated() string { return In(i18n.Locale()).WorktreesIntegrated() }
+
+// WorktreesIntegrated says "Integrated"
+// in the language of msgs.
+func (msgs Messages) WorktreesIntegrated() string {
+	return Catalog.Format(msgs.locale, "worktreesIntegrated", nil)
+}
+
+// WorktreesPending says "Pending integration"
+// in the language the app shows.
+func WorktreesPending() string { return In(i18n.Locale()).WorktreesPending() }
+
+// WorktreesPending says "Pending integration"
+// in the language of msgs.
+func (msgs Messages) WorktreesPending() string {
+	return Catalog.Format(msgs.locale, "worktreesPending", nil)
+}
+
+// WorktreesOpenFolder says "Open folder"
+// in the language the app shows.
+func WorktreesOpenFolder() string { return In(i18n.Locale()).WorktreesOpenFolder() }
+
+// WorktreesOpenFolder says "Open folder"
+// in the language of msgs.
+func (msgs Messages) WorktreesOpenFolder() string {
+	return Catalog.Format(msgs.locale, "worktreesOpenFolder", nil)
+}
+
+// WorktreesRecentConversation says "Recent conversation"
+// in the language the app shows.
+func WorktreesRecentConversation() string { return In(i18n.Locale()).WorktreesRecentConversation() }
+
+// WorktreesRecentConversation says "Recent conversation"
+// in the language of msgs.
+func (msgs Messages) WorktreesRecentConversation() string {
+	return Catalog.Format(msgs.locale, "worktreesRecentConversation", nil)
+}
+
+// WorktreesNeedsMerge says "Commits missing from %s"
+// in the language the app shows.
+func WorktreesNeedsMerge() string { return In(i18n.Locale()).WorktreesNeedsMerge() }
+
+// WorktreesNeedsMerge says "Commits missing from %s"
+// in the language of msgs.
+func (msgs Messages) WorktreesNeedsMerge() string {
+	return Catalog.Format(msgs.locale, "worktreesNeedsMerge", nil)
+}
+
+// WorktreesNeedsPush says "Commits missing from the last known %s"
+// in the language the app shows.
+func WorktreesNeedsPush() string { return In(i18n.Locale()).WorktreesNeedsPush() }
+
+// WorktreesNeedsPush says "Commits missing from the last known %s"
+// in the language of msgs.
+func (msgs Messages) WorktreesNeedsPush() string {
+	return Catalog.Format(msgs.locale, "worktreesNeedsPush", nil)
+}
+
+// WorktreesNeedsSync says "Local %s is missing commits already in the last known %s"
+// in the language the app shows.
+func WorktreesNeedsSync() string { return In(i18n.Locale()).WorktreesNeedsSync() }
+
+// WorktreesNeedsSync says "Local %s is missing commits already in the last known %s"
+// in the language of msgs.
+func (msgs Messages) WorktreesNeedsSync() string {
+	return Catalog.Format(msgs.locale, "worktreesNeedsSync", nil)
+}
+
+// WorktreesInTargetAndRemote says "Included in %s and the last known %s"
+// in the language the app shows.
+func WorktreesInTargetAndRemote() string { return In(i18n.Locale()).WorktreesInTargetAndRemote() }
+
+// WorktreesInTargetAndRemote says "Included in %s and the last known %s"
+// in the language of msgs.
+func (msgs Messages) WorktreesInTargetAndRemote() string {
+	return Catalog.Format(msgs.locale, "worktreesInTargetAndRemote", nil)
+}
+
+// WorktreesNeedsReview says "Integration status needs review"
+// in the language the app shows.
+func WorktreesNeedsReview() string { return In(i18n.Locale()).WorktreesNeedsReview() }
+
+// WorktreesNeedsReview says "Integration status needs review"
+// in the language of msgs.
+func (msgs Messages) WorktreesNeedsReview() string {
+	return Catalog.Format(msgs.locale, "worktreesNeedsReview", nil)
+}
+
 // AntigravityCLInotFound says "Antigravity CLI was not found."
 // in the language the app shows.
 func AntigravityCLInotFound() string { return In(i18n.Locale()).AntigravityCLInotFound() }
@@ -23936,6 +24196,16 @@ func WaitBeforeForking() string { return In(i18n.Locale()).WaitBeforeForking() }
 // in the language of msgs.
 func (msgs Messages) WaitBeforeForking() string {
 	return Catalog.Format(msgs.locale, "waitBeforeForking", nil)
+}
+
+// ConversationNotFound says "Conversation not found."
+// in the language the app shows.
+func ConversationNotFound() string { return In(i18n.Locale()).ConversationNotFound() }
+
+// ConversationNotFound says "Conversation not found."
+// in the language of msgs.
+func (msgs Messages) ConversationNotFound() string {
+	return Catalog.Format(msgs.locale, "conversationNotFound", nil)
 }
 
 // UnableToSendAside says "Unable to send side question. Check that the agent is ready."

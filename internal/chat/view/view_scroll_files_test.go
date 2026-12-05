@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -118,6 +119,74 @@ func TestOpeningAFoldKeepsTheLineClicked(t *testing.T) {
 	after, _ := tt.Find(header)
 	if after.Y != before.Y {
 		t.Fatalf("the line clicked moved from %v to %v", before.Y, after.Y)
+	}
+}
+
+func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		width  int
+		mobile bool
+	}{
+		{name: "desktop", width: 744},
+		{name: "phone", width: 390, mobile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			thread := longReplyThread()
+			thread.Busy = true
+			thread.TurnID = "live"
+			host := &snapshotHost{thread: thread}
+			v := NewConversationView(host)
+			v.Mobile = tc.mobile
+			if tc.mobile {
+				v.BottomInset = 100
+			}
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Fill().Children(func() {
+					v.MessageList(c, host.thread)
+					v.Footer()
+				})
+			}, tc.width, 400)
+			tt.Advance(time.Second)
+			state := v.ListFor(thread.ID)
+			scroll := func(dy float32) {
+				x, y := float32(tc.width)/2, float32(170)
+				if tc.mobile {
+					start := y - 12
+					if dy < 0 {
+						start = y + 12
+					}
+					tt.FingerDown(x, y)
+					tt.FingerMove(x, start)
+					tt.FingerMove(x, start-dy)
+					tt.Advance(300 * time.Millisecond)
+					tt.FingerUp(x, start-dy)
+				} else {
+					tt.Scroll(x, y, 0, dy)
+				}
+				tt.Advance(time.Second)
+			}
+			scroll(-32)
+			if state.AtEnd() {
+				t.Fatal("a short upward scroll should leave the end")
+			}
+			scroll(-96)
+			scroll(48)
+			if state.AtEnd() {
+				t.Fatal("scrolling down while still far from the bottom should preserve the reading position")
+			}
+			scroll(48)
+			host.thread.Messages = append(host.thread.Messages,
+				model.Message{ID: 3, Role: "assistant", TurnID: "live", Kind: "agentMessage", Content: strings.Repeat("More output.\n\n", 20)},
+				model.Message{ID: 4, Role: "tool", TurnID: "live", Kind: "commandExecution", Status: "inProgress", Item: &model.Activity{Command: "latest step"}},
+			)
+			tt.Frame()
+			tt.Advance(time.Second)
+			r, ok := tt.Find("Running latest step")
+			if !ok || r.H == 0 || r.Y < 0 || r.Y+r.H > 400-v.BottomInset || !state.AtEnd() {
+				t.Fatalf("list did not follow the new activity: header %v, found %v, at end %v", r, ok, state.AtEnd())
+			}
+		})
 	}
 }
 

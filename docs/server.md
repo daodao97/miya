@@ -4,7 +4,7 @@ Linux 服务器运行 `miya -serve`，电脑端和手机端通过 Tailcat 配对
 
 ## 构建与安装
 
-从 Miya 源码目录构建 Linux amd64 或 arm64 安装目录。需要仓库 `go.mod` 指定的 Go 版本和 Python 3（读取应用版本；生成升级包需 Python 3.11 及以上），开发检出仍按仓库约定使用相邻的 `../mygo` 模块。
+从 Miya 源码目录构建 Linux amd64 或 arm64 安装目录。需要仓库 `go.mod` 指定的 Go 版本和 Python 3（读取应用版本；生成升级包需 Python 3.11 及以上）。
 
 ```sh
 ./scripts/build-server.sh amd64
@@ -94,15 +94,3 @@ journalctl --user -u miya.service -n 100 --no-pager
 ```
 
 回滚时将 `miya.previous` 复制为临时文件后重命名覆盖 `miya`，再运行 `-restart-when-idle`。`systemctl --user stop miya.service` 是主动停止整个服务，会结束该实例的运行进程。
-
-## 验证
-
-```sh
-go test ./...
-go test -race ./tests/integration ./internal/remote -run 'TestServer|TestRemoteHost|TestRemoteBrowser|TestServiceRestartWhenIdle'
-MIYA_SERVER_E2E=1 go test ./tests/integration -run TestServerTailcatEndToEnd -count=1 -timeout=180s
-```
-
-端到端测试需要联网，使用临时配对身份和合成项目，不连接生产 Miya 后台。真实服务器安装、真实手机网络及系统登录环境须分别验收，构建成功不代表已安装或远端已切换。
-
-2026-11-04 验证：完整回归 890 项通过；含真实 Tailcat 中继的关键路径竞态检查 16 项通过，覆盖耗时请求期间同连接心跳仍可响应。macOS 电脑端和 iOS 模拟器构建通过，Linux amd64 / arm64 安装包均已生成。Linux arm64 临时容器无需 GTK 或显示服务即可启动；本机客户端经 Tailcat 完成该容器的文件读写、下载、PTY 命令和手机协议连接。安装器的 unit 生成及文件权限经过隔离检查；未在生产服务器上安装，未验证真实 systemd 用户管理器或真实手机弱网。

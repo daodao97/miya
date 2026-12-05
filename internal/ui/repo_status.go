@@ -175,10 +175,10 @@ func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
 		}
 	})
 	if b.Clicked() {
-		p := app.Panel()
-		app.openSurface(p, surfaceDiff)
-		if root := app.repoRootFor(t); root != p.Project.Cwd {
-			app.forceRefreshRepoStatus(root)
+		if app.C.RemoteHost() {
+			app.openSurface(app.Panel(), surfaceDiff)
+		} else {
+			app.showWorktrees()
 		}
 	}
 }
@@ -207,45 +207,5 @@ func repoStatusLabel(st projectgit.RepoStatus) string {
 }
 
 func repoStatusTooltip(st projectgit.RepoStatus) string {
-	var lines []string
-	head := st.HeadLabel()
-	if st.Detached {
-		lines = append(lines, fmt.Sprintf(tr("Detached HEAD: %s"), head))
-	} else {
-		line := fmt.Sprintf(tr("Branch: %s"), head)
-		if st.Upstream != "" {
-			line += " (" + st.Upstream + ")"
-		}
-		lines = append(lines, line)
-	}
-	if st.Ahead > 0 || st.Behind > 0 {
-		var ab []string
-		if st.Ahead > 0 {
-			ab = append(ab, fmt.Sprintf(tr("Ahead %d"), st.Ahead))
-		}
-		if st.Behind > 0 {
-			ab = append(ab, fmt.Sprintf(tr("Behind %d"), st.Behind))
-		}
-		lines = append(lines, strings.Join(ab, " · "))
-	}
-	if st.TotalChanges() > 0 {
-		var ch []string
-		if st.Conflicted > 0 {
-			ch = append(ch, fmt.Sprintf(tr("Conflicted %d"), st.Conflicted))
-		}
-		if st.Staged > 0 {
-			ch = append(ch, fmt.Sprintf(tr("Staged %d"), st.Staged))
-		}
-		if st.Unstaged > 0 {
-			ch = append(ch, fmt.Sprintf(tr("Modified %d"), st.Unstaged))
-		}
-		if st.Untracked > 0 {
-			ch = append(ch, fmt.Sprintf(tr("Untracked %d"), st.Untracked))
-		}
-		lines = append(lines, strings.Join(ch, " · "))
-	} else {
-		lines = append(lines, tr("Working tree clean"))
-	}
-	lines = append(lines, tr("Click to review changes"))
-	return strings.Join(lines, "\n")
+	return widgets.GitSummary(st)
 }

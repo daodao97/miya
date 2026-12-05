@@ -18,7 +18,7 @@ func TestMCPModuleBoundaries(t *testing.T) {
 			t.Errorf("MCP scope still split at %s: %v", legacy, err)
 		}
 	}
-	for _, root := range []string{"internal/mcp", "internal/memory/manager", "internal/delegation/coordinator", "internal/automation", "internal/controller"} {
+	for _, root := range []string{"internal/mcp", "internal/memory/manager", "internal/delegation/coordinator", "internal/automation", "internal/bot", "internal/statecard", "internal/approval", "internal/runtime", "internal/controller"} {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -34,7 +34,7 @@ func TestMCPModuleBoundaries(t *testing.T) {
 			for _, imp := range file.Imports {
 				name, _ := strconv.Unquote(imp.Path.Value)
 				if root == "internal/mcp" {
-					for _, forbidden := range []string{"miya/internal/controller", "miya/internal/ui", "miya/internal/mobile", "miya/internal/chat/view", "miya/internal/widgets", "miya/internal/appmodel", "miya/internal/agent/claude/native", "miya/internal/agent/codex/native"} {
+					for _, forbidden := range []string{"miya/internal/controller", "miya/internal/ui", "miya/internal/mobile", "miya/internal/chat/view", "miya/internal/widgets", "miya/internal/appmodel", "miya/internal/agent/claude", "miya/internal/agent/codex", "miya/internal/agent/pi", "miya/internal/agent/antigravity", "miya/internal/agent/integrations"} {
 						if name == forbidden || strings.HasPrefix(name, forbidden+"/") {
 							t.Errorf("%s: MCP depends on implementation %s", path, name)
 						}

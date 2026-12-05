@@ -38,7 +38,7 @@ type App struct {
 	*conversation.View
 
 	Sidebar   bool
-	Section   string // "", "Settings", "Automations", "Bots" or "Skills"
+	Section   string // empty in chat, otherwise the page title
 	menu      string // the composer's or header's open menu
 	modelOpen bool
 	effortOpen,
@@ -98,10 +98,12 @@ type App struct {
 	openWindow         func()
 	quitting           bool
 
-	panel       *panelState
-	panelWidth  float32
-	nextSurface int
-	repoStatus  repoStatusState
+	panel          *panelState
+	panelWidth     float32
+	nextSurface    int
+	repoStatus     repoStatusState
+	worktrees      worktreesViewState
+	worktreeAction worktreeActionState
 
 	terminalInput terminalInputSession
 

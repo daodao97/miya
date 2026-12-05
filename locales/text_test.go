@@ -2,8 +2,10 @@ package locales
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +45,29 @@ func TestCatalogsCoverTheSameMessagesAndFormatArguments(t *testing.T) {
 	}
 	if TextIn("zh-Hans", "Unrecognized user content") != "Unrecognized user content" {
 		t.Fatal("unknown text changed")
+	}
+}
+
+func TestCatalogGenCoversAllCatalogKeys(t *testing.T) {
+	var en map[string]json.RawMessage
+	data, err := files.ReadFile("en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &en); err != nil {
+		t.Fatal(err)
+	}
+	gen, err := os.ReadFile("catalog_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(gen)
+	for key := range en {
+		if strings.HasPrefix(key, "@") {
+			continue
+		}
+		if !strings.Contains(text, `"`+key+`"`) {
+			t.Errorf("locales/catalog_gen.go is out of date: missing key %q (run `go tool mygo generate`)", key)
+		}
 	}
 }

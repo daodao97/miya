@@ -253,7 +253,46 @@ func Register(h Handler, ownArgs bool, tools ...mcpproto.Tool) {
 	}
 }
 
+// ToolNames returns the registered MCP tool names in catalog order.
+func ToolNames() []string {
+	names := make([]string, len(allTools))
+	for i, t := range allTools {
+		names[i] = t.Name
+	}
+	return names
+}
+
+func validateStrictArguments(name string, raw json.RawMessage) error {
+	for _, t := range allTools {
+		if t.Name != name {
+			continue
+		}
+		ap, ok := t.InputSchema["additionalProperties"].(bool)
+		if !ok || ap {
+			return nil
+		}
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return nil
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			return errors.New("Invalid arguments")
+		}
+		props, _ := t.InputSchema["properties"].(map[string]any)
+		for k := range obj {
+			if _, allowed := props[k]; !allowed {
+				return fmt.Errorf("Unknown argument: %s", k)
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
 func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
+	if err := validateStrictArguments(name, raw); err != nil {
+		return "", err
+	}
 	if h := selfChecked[name]; h != nil {
 		return h(s, name, raw)
 	}

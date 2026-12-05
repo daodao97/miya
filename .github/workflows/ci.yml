@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, Boundaries, i18n, and Tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: i18n catalog check
+        run: go tool mygo i18n check
+
+      - name: Architecture, boundary, and i18n tests
+        run: |
+          go test -v ./locales/...
+          go test -v ./tests/integration -run 'TestViewsDoNotKnowAgents|TestAgentRegistry|TestModelBackendsMatchAgentBackends|TestAgentImplementationsDoNotImportControllerOrViews|TestUITransitiveDependenciesStayProviderNeutral|TestSharedDomainPackagesDoNotImportAgentImplementations|TestUIPackageBoundaries|TestMCPModuleBoundaries|TestMCPServerHandshakeAndTools|TestPhonePackageBoundaries|TestProductSourceCopyUsesEnglishCatalog|TestServiceStatusScriptReadsHelloAndRedactsState|TestInstallMacOSScriptNeverForceKillsMiya'
+
+      - name: Full Go test suite
+        run: go test ./...

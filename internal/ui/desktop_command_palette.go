@@ -186,6 +186,9 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 		})
 	}
 	add(desktopPaletteItem{id: "automations", title: "Open automations", detail: "Command", icon: "clock", run: app.ShowAutomations})
+	if !app.C.RemoteHost() {
+		add(desktopPaletteItem{id: "worktrees", title: worktreesSection, detail: "Command", icon: "git-branch", run: app.showWorktrees})
+	}
 	add(desktopPaletteItem{id: "skills", title: "Open skills", detail: "Command", icon: "stack-2", run: func() { app.Section = "Skills" }})
 	add(desktopPaletteItem{id: "add-project", title: "Add project…", detail: "Command", icon: "folder-plus", run: app.OpenProjectDialog})
 	for _, kind := range []surfaceKind{SurfaceFiles, surfaceDiff, surfaceBrowser, SurfaceRuntime} {
