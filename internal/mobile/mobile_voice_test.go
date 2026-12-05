@@ -189,9 +189,18 @@ func TestVoiceHoldOnlyBeforeComposerFocus(t *testing.T) {
 	if !strings.Contains(m.Draft, " typed") {
 		t.Fatal("focused editor no longer accepts text")
 	}
-	tt.ClickAt(195, 200)
+	// Opening the project picker dismisses the editor. Close the sheet before
+	// holding the composer again.
+	if err := tt.Click(tr("Select project")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click(tr("Close")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if tt.Focused("Message") {
-		t.Fatal("tapping outside must leave editing")
+		t.Fatal("returning from the project picker must leave the editor unfocused")
 	}
 	hold()
 	if starts != 2 || m.voice == nil {
