@@ -38,7 +38,7 @@ func (p Provider) Start(ctx context.Context, _ speech.Options, emit func(speech.
 	// round trips that follow.
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	r := &recording{audio: make(chan []byte, 640), cancel: cancel}
-	mic, err := microphone.Start(ctx, r.capture)
+	mic, err := microphone.StartWithOptions(ctx, microphone.Options{IOSBuiltInMic: true}, r.capture)
 	if err != nil {
 		cancel()
 		return nil, err
