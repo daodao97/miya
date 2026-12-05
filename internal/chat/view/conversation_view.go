@@ -606,7 +606,7 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		}
 		// Collapsed activity details are not built at all.
 		if expanded {
-			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(4).Transition(widgets.FoldReveal).Children(func() {
+			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(2).Transition(widgets.FoldReveal).Children(func() {
 				for _, m := range run.Messages {
 					app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, streaming)
 				}
@@ -711,11 +711,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		} else {
 			header = ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(8)
 		}
-		rowHeight := float32(28)
-		if app.Mobile && hasDetails {
-			rowHeight = 44
-		}
-		header.FillWidth().Height(rowHeight).PaddingX(0).Label(title)
+		header.FillWidth().Height(28).PaddingX(0).Label(title)
 		header.Children(func() {
 			widgets.Icon(c, presented.Icon, 14, widgets.Muted)
 			color := widgets.Muted
