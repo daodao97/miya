@@ -75,10 +75,7 @@ func (mg *Manager) PrepareInput(t model.Thread, req model.SendRequest, project, 
 }
 
 func (m Input) Text(raw string) string {
-	raw += m.charter
-	if m.note != "" {
-		raw += "\n\n" + m.note
-	}
+	raw = memory.AppendTurnNote(raw+m.charter, m.note)
 	if m.store == nil || m.prepared.Block == "" {
 		return raw
 	}

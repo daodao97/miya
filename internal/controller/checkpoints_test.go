@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -11,7 +12,10 @@ import (
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
+	codex "miya/internal/agent/codex/native"
+	"miya/internal/agent/codex/projection"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/checkpoints"
 	"miya/internal/memory/manager"
 )
@@ -77,6 +81,20 @@ func TestControllerCheckpointsOverlapAlertDiffAndSafeRestore(t *testing.T) {
 	}
 	if strings.Contains(req2.Text, "Refactor API") {
 		t.Fatal("TurnNote leaked into visible req.Text")
+	}
+	for _, input := range []string{rendered, req2.Text + "\n\n" + req2.TurnNote} {
+		content, err := json.Marshal([]map[string]string{{"type": "text", "text": input}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		message, ok := projection.ItemMessage(codex.Item{Type: "userMessage", Content: content})
+		if !ok || message.Content != req2.Text {
+			t.Fatalf("Codex history showed the turn note: %q", message.Content)
+		}
+		cached := model.Message{Role: "user", Content: input}
+		if display := msgfmt.Message(cached).Content; display != req2.Text {
+			t.Fatalf("cached message showed the turn note: %q", display)
+		}
 	}
 
 	// Mark Thread 1 finished -> triggers async EndTurn snapshot and appends diff message.

@@ -12,6 +12,28 @@ import (
 	"unicode/utf8"
 )
 
+func TestStripContextHidesWorkspaceNotes(t *testing.T) {
+	const prompt = "安装电脑/手机"
+	legacyNote := legacyOverlapPrefix + "/workspace):\n- A peer left these files uncommitted: main.go." + legacyOverlapSuffix
+	wrapped := AppendTurnNote(prompt, strings.TrimPrefix(legacyNote, "\n\n"))
+	for name, input := range map[string]string{
+		"legacy":                        prompt + legacyNote,
+		"marked":                        wrapped,
+		"marked with memory":            wrapped + contextPrefix + "[]" + contextSuffix,
+		"legacy with collaboration tag": prompt + legacyNote + "\n\n<miya_collaboration_v1>\n- codex\n</miya_collaboration_v1>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := StripContext(input); got != prompt {
+				t.Errorf("StripContext = %q, want %q", got, prompt)
+			}
+		})
+	}
+	quoted := prompt + "\n\n```text" + legacyNote + "\n```"
+	if got := StripContext(quoted); got != quoted {
+		t.Errorf("removed a workspace note quoted by the user: %q", got)
+	}
+}
+
 func TestAutomaticRecallDeltaCorrectionForgetAndRestart(t *testing.T) {
 	s, scope := fixture(t)
 	e := save(t, s, scope, mutation(s, "手机协议暂缓升级"))

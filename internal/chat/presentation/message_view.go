@@ -6,6 +6,7 @@ import (
 
 	"miya/internal/chat/model"
 	chattext "miya/internal/chat/text"
+	"miya/internal/memory"
 	"miya/internal/textutil"
 	"miya/locales"
 )
@@ -16,6 +17,9 @@ import (
 func Message(m model.Message) model.MessagePresentation {
 	if m.Presentation != nil {
 		out := *m.Presentation
+		if m.Role == "user" {
+			out.Content = memory.StripContext(out.Content)
+		}
 		// Older Antigravity history and cached messages can carry these names.
 		switch out.Icon {
 		case "terminal":
@@ -32,7 +36,7 @@ func Message(m model.Message) model.MessagePresentation {
 	}
 	out := model.MessagePresentation{Content: m.Content, Title: legacyActivityTitle(m), Icon: ActivityIcon(m), Format: "text"}
 	if m.Role == "user" {
-		out.Content = chattext.CommandText(m.Content)
+		out.Content = chattext.CommandText(memory.StripContext(m.Content))
 	}
 	switch strings.ToLower(m.Kind) {
 	case "reasoning":
