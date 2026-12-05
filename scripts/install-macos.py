@@ -73,6 +73,64 @@ def miya_processes() -> list[str]:
     return lines
 
 
+def desktop_pids(target: Path) -> set[int]:
+    binary = str(target / "Contents/MacOS/Miya")
+    output = subprocess.check_output(["/bin/ps", "-ww", "-axo", "pid=,command="], text=True)
+    pids = set()
+    for line in output.splitlines():
+        fields = line.split(maxsplit=1)
+        if len(fields) == 2 and fields[1] == binary:
+            pids.add(int(fields[0]))
+    return pids
+
+
+def request_desktop_quit(pids: set[int]) -> str:
+    # Address the running apps by PID. The install may already have moved
+    # their original bundle, so resolving the app by path can miss them.
+    script = """
+ObjC.import('AppKit');
+function run(args) {
+    const pids = args.map(Number);
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!front.isNil() && pids.includes(Number(front.processIdentifier))) {
+        return 'foreground';
+    }
+    for (const pid of pids) {
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+        if (!app.isNil() && !app.terminated) app.terminate();
+    }
+    return 'requested';
+}
+"""
+    result = subprocess.check_output(
+        ["/usr/bin/osascript", "-l", "JavaScript", "-e", script, *map(str, sorted(pids))],
+        text=True,
+        timeout=10,
+    )
+    return result.strip()
+
+
+def reopen_desktop(target: Path, old_pids: set[int]) -> str:
+    old_pids &= desktop_pids(target)
+    if old_pids:
+        if request_desktop_quit(old_pids) == "foreground":
+            return "deferred: Miya is the foreground app"
+        deadline = time.monotonic() + 8
+        while old_pids & desktop_pids(target):
+            if time.monotonic() >= deadline:
+                return "deferred: the previous Miya window has not exited"
+            time.sleep(0.2)
+
+    if not desktop_pids(target):
+        subprocess.run(["/usr/bin/open", "-g", "-n", str(target)], check=True)
+    deadline = time.monotonic() + 5
+    while not desktop_pids(target):
+        if time.monotonic() >= deadline:
+            return "unverified: no Miya window process appeared"
+        time.sleep(0.2)
+    return "reopened"
+
+
 def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     stage = target.parent / f".Miya-install-{stamp}.app"
@@ -146,6 +204,7 @@ def main() -> int:
     print("=== Before install ===")
     subprocess.run([sys.executable, str(status_script), "--app", str(target)], check=False)
 
+    old_pids = desktop_pids(target) if not args.no_reopen else set()
     backup, digest = atomic_install(source, target)
     provenance.record("macos", str(target), manifest, target / "Contents/MacOS/Miya")
     print(json.dumps({
@@ -155,16 +214,11 @@ def main() -> int:
     }, ensure_ascii=False))
 
     if not args.no_reopen:
-        # Quit desktop window cleanly; background -server continues running and
-        # switches when idle via connectService.
-        subprocess.run(
-            ["/usr/bin/osascript", "-e", f'tell application "{target}" to quit'],
-            check=False,
-            timeout=15,
-        )
-        time.sleep(0.5)
-        subprocess.run(["/usr/bin/open", "-g", "-n", str(target)], check=True)
-        time.sleep(1.5)
+        try:
+            window_status = reopen_desktop(target, old_pids)
+        except (OSError, subprocess.SubprocessError) as err:
+            window_status = f"unverified: {err}"
+        print(json.dumps({"window": window_status}, ensure_ascii=False), flush=True)
 
     print("=== Running Miya processes ===")
     for line in miya_processes():

@@ -20,7 +20,7 @@
 1. `./scripts/build-macos.sh -platform darwin/<arch>`（`CGO_ENABLED=0`）并严格验签；若 designated requirement 变更会发出 TCC 重授权警告。
 2. 调用 `./scripts/service-status.py` 记录安装前后台状态（仅输出版本、PID、忙碌项目与计数，不转储对话/草稿/配置）。
 3. 复制到 `/Applications/.Miya-install-*` 验签，再原子重命名旧版为 `.Miya-backup-*` 并切入新版，校验二进制 SHA-256。保留备份用于回滚。
-4. 通过 AppleScript 退出桌面窗口并用 `open -n` 重开，随后列出运行中进程并再次运行 `./scripts/service-status.py`。
+4. 按进程 ID 请求旧桌面窗口正常退出，确认退出后在后台打开新版，再次运行 `./scripts/service-status.py` 核验。若旧窗口正在前台，或未在退出请求后关闭，脚本会保留该窗口并报告重开延期。
 
 验收报告须分别说明三项实际状态：已安装二进制（验签与 SHA-256）、新窗口进程是否已运行、后台 `hello` 是否已切到新版（若旧后台仍忙碌，如实说明延期生效）。
 
