@@ -86,7 +86,7 @@ func (m *App) requestPanel(c *ui.Context, a interaction.Request, more int) {
 			}
 			// The line starts where the options' words do.
 			ui.Row(c.Key("rule")).FillWidth().Padding(0, 0, 0, 34).Children(func() {
-				ui.Box(c).Grow(1).Height(1).Background(p.line)
+				ui.Box(c).Grow(1).Height(0.5).Background(p.sep)
 			})
 			if option("deny", "x", tr("Deny")) {
 				m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
@@ -96,7 +96,7 @@ func (m *App) requestPanel(c *ui.Context, a interaction.Request, more int) {
 		if more > 0 {
 			ui.Text(c, fmt.Sprintf(tr("%d more requests after this one"), more)).FontSize(m.Font(13)).TextColor(p.muted)
 		}
-		ui.Box(c.Key("divider")).FillWidth().Height(1).Background(p.line)
+		m.hairline(c.Key("divider"))
 	})
 }
 
@@ -234,15 +234,15 @@ func (m *App) attachmentFace(c *ui.Context, path string, size float32) {
 }
 
 // tileMark is the mark at a tile's corner: an empty ring to choose it,
-// its number once chosen.
+// an iOS blue numbered badge once chosen.
 func (m *App) tileMark(c *ui.Context, number int) {
 	mark := ui.Row(c.Key("mark")).Absolute().Top(8).Right(8).Size(26, 26).Radius(13).Justify(ui.Center).AlignItems(ui.Center)
 	if number <= 0 {
 		mark.Border(2, ui.RGBA(255, 255, 255, 0.92)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
 		return
 	}
-	mark.Background(ui.RGBA(142, 142, 147, 0.95)).Children(func() {
-		ui.Text(c, fmt.Sprint(number)).FontSize(14).FontWeight(700).TextColor(ui.Hex("#111111"))
+	mark.Background(m.Pal.link).Border(1.5, ui.RGB(255, 255, 255)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		ui.Text(c, fmt.Sprint(number)).FontSize(min(m.Font(13), 16)).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
 	})
 }
 
@@ -702,9 +702,10 @@ func (m *App) attachmentStack(c *ui.Context, agent string) {
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() { m.attachmentFace(c, path, card) })
 		}
 		if n > 1 {
-			ui.Row(c.Key("count")).Absolute().Top(0).Left(card-6).Size(26, 26).Radius(13).Background(ui.RGBA(142, 142, 147, 0.95)).
+			ui.Row(c.Key("count")).Absolute().Top(0).Left(card-6).Size(26, 26).Radius(13).Background(m.Pal.link).
+				Border(1.5, ui.RGB(255, 255, 255)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.25)).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprint(n)).FontSize(14).FontWeight(700).TextColor(ui.Hex("#111111"))
+				ui.Text(c, fmt.Sprint(n)).FontSize(min(m.Font(13), 16)).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
 			})
 		}
 	})

@@ -42,35 +42,35 @@ func (m *App) queueView(c *ui.Context) {
 	p := m.Pal
 	// The queue rises into place over the composer as a message waits;
 	// its messages come and go as table rows, the count rolling.
-	queue := ui.Column(c.Key("queue")).FillWidth().Background(p.surface).Radius(16).Padding(10).Gap(6).Transition(widgets.Reveal)
+	queue := ui.Column(c.Key("queue")).FillWidth().Background(p.surface).Border(0.5, p.sep).Radius(mobileRadiusCard).Padding(10, 12).Gap(6).Transition(widgets.Reveal)
 	count := ui.Local(queue, "count", func() int { return len(t.Queue) })
 	down := len(t.Queue) < *count
 	*count = len(t.Queue)
 	queue.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, fmt.Sprintf(tr("%d messages queued"), len(t.Queue))).FontSize(m.Font(13)).Grow(1).ContentTransition(ui.ContentTransition{Numeric: true, Down: down})
+			ui.Text(c, fmt.Sprintf(tr("%d messages queued"), len(t.Queue))).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Grow(1).ContentTransition(ui.ContentTransition{Numeric: true, Down: down})
 			if !t.Busy && t.StopRequested && m.pill(c, "resume", tr("Continue sending"), false).Clicked() {
 				m.queueAction("drain-queue", 0)
 			}
 		})
 		ui.Scroll(c).FillWidth().MaxHeight(150).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				for _, q := range t.Queue {
-					ui.Row(c.Key(q.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Transition(widgets.RowMotion).Children(func() {
+					ui.Row(c.Key(q.ID)).FillWidth().Gap(4).AlignItems(ui.Center).Transition(widgets.RowMotion).Children(func() {
 						text := strings.Join(strings.Fields(appmodel.ThreadContextDisplay(q.Text)), " ")
 						if len(q.Attachments) > 0 {
 							text += fmt.Sprintf(tr(" · %d attachments"), len(q.Attachments))
 						}
-						ui.Text(c, text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(m.Font(13))
+						ui.Text(c, text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(m.Font(14))
 						if t.Busy {
-							b := m.phoneButton(c.Key("steer")).Size(36, 36).Justify(ui.Center).Label(tr("Steer queued message now"))
-							b.Children(func() { widgets.Icon(c, "arrow-up", 16, p.ink) })
+							b := m.phoneButton(c.Key("steer")).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).Label(tr("Steer queued message now"))
+							b.Children(func() { widgets.Icon(c, "arrow-up", 17, p.link) })
 							if b.Clicked() {
 								m.queueAction("steer-queued", q.ID)
 							}
 						}
-						b := m.phoneButton(c.Key("remove")).Size(36, 36).Justify(ui.Center).Label(tr("Delete queued message"))
-						b.Children(func() { widgets.Icon(c, "x", 16, p.muted) })
+						b := m.phoneButton(c.Key("remove")).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).Label(tr("Delete queued message"))
+						b.Children(func() { widgets.Icon(c, "x", 17, p.muted) })
 						if b.Clicked() {
 							m.queueAction("dequeue", q.ID)
 						}

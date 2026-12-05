@@ -11,7 +11,6 @@ import (
 	phoneproxy "miya/internal/phone/proxy"
 	webservice "miya/internal/runtime/web"
 	"miya/internal/textutil"
-	"miya/internal/widgets"
 )
 
 func (m *App) openWebPort(port int) {
@@ -63,50 +62,64 @@ func (m *App) webPage(c *ui.Context) {
 	if state.ref.SessionID != "" {
 		c.After(time.Second)
 	}
-	ui.Row(c).FillWidth().MinHeight(64).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		m.navigationBack(c, "/web")
-		ui.Text(c, map[bool]string{true: tr("Background tasks"), false: tr("Web services")}[m.WebDetails]).Grow(1).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600)
-		if m.homeAction(c, "refresh-web", tr("Refresh web services"), "refresh").Disabled(!m.Connected || !state.supported || state.Loading).Clicked() {
-			m.clearWebServices()
-		}
+	title := tr("Web services")
+	if m.WebDetails {
+		title = tr("Background tasks")
+	}
+	m.navBar(c, navBarOptions{
+		Path:          "/web",
+		Title:         title,
+		TrailingCount: 1,
+		Trailing: func() {
+			if m.navAction(c, "refresh-web", tr("Refresh web services"), "refresh").Disabled(!m.Connected || !state.supported || state.Loading).Clicked() {
+				m.clearWebServices()
+			}
+		},
 	})
-	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(20).Gap(16).Children(func() {
-			project := m.project(state.Project)
-			ui.Text(c, textutil.FirstNonEmpty(project.Name, tr("Current project"))+map[bool]string{true: tr(" · This conversation"), false: tr(" · Project overview")}[state.ref.SessionID != ""]).FontSize(m.Font(22)).FontWeight(600)
-			if m.WebDetails && state.Runtime != nil {
-				m.runtimeDetails(c, state.Runtime.View)
-			}
-			m.webServicesList(c, state)
-			if state.ref.SessionID != "" && state.runtimeSupported && !m.WebDetails {
-				if m.pill(c, "runtime-details", tr("Background tasks"), false).Clicked() {
-					m.WebDetails = true
-				}
-			}
+	m.settingsBody(c, func() {
+		project := m.project(state.Project)
+		projectHeading := textutil.FirstNonEmpty(project.Name, tr("Current project")) + map[bool]string{true: tr(" · This conversation"), false: tr(" · Project overview")}[state.ref.SessionID != ""]
+		ui.Text(c, projectHeading).FontSize(m.Font(20)).FontWeight(600).PaddingX(4).Wrap()
+		if state.ref.SessionID != "" && state.runtimeSupported {
+			tab := 0
 			if m.WebDetails {
-				return
+				tab = 1
 			}
-			if !m.WebManual && state.supported {
-				if m.pill(c, "manual-port", tr("Enter port manually"), false).Clicked() {
-					m.WebManual = true
+			if next, changed := m.mobileSegmented(c, "web-tab", tr("Web services"), tab, false, tr("Web services"), tr("Background tasks")); changed {
+				m.WebDetails = next == 1
+			}
+		}
+		if m.WebDetails && state.Runtime != nil {
+			m.runtimeDetails(c, state.Runtime.View)
+		}
+		m.webServicesList(c, state)
+		if m.WebDetails {
+			return
+		}
+		if !m.WebManual && state.supported {
+			if m.secondaryActionButton(c, "manual-port", tr("Enter port manually"), false).Clicked() {
+				m.WebManual = true
+			}
+			return
+		}
+		m.settingsGroup(c.Key("manual-group"), tr("Enter port manually"), tr("Enter the port of an HTTP service running on your computer, such as 3000, 5173, or 8080."), func() {
+			ui.Column(c).FillWidth().Padding(12, 16).Gap(12).Children(func() {
+				input := m.mobileInput(c, "port", &m.WebPort, tr("Web port"), tr("For example, 3000"), true).
+					MinHeight(48).Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
+				port, err := webservice.ParsePort(strings.TrimSpace(m.WebPort))
+				if m.WebPort != "" && err != nil {
+					ui.Text(c, err.Error()).FontSize(m.Font(13)).TextColor(p.danger)
 				}
-				return
-			}
-			ui.Text(c, tr("Enter the port of an HTTP service running on your computer, such as 3000, 5173, or 8080.")).FontSize(m.Font(15)).TextColor(p.muted).LineHeight(1.5)
-			ui.TextInput(c.Key("port"), &m.WebPort).Label(tr("Web port")).Placeholder(tr("For example, 3000")).FillWidth().MinHeight(52).Padding(14).Background(p.surface).Radius(14).
-				Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
-			port, err := webservice.ParsePort(strings.TrimSpace(m.WebPort))
-			if m.WebPort != "" && err != nil {
-				ui.Text(c, err.Error()).FontSize(m.Font(14)).TextColor(widgets.Danger)
-			}
-			if !m.Connected {
-				ui.Text(c, tr("Connect to your desktop to open web services.")).FontSize(m.Font(14)).TextColor(p.muted)
-			} else if !m.State.WebPorts {
-				ui.Text(c, tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")).FontSize(m.Font(14)).TextColor(p.muted).LineHeight(1.5)
-			}
-			if m.pill(c, "open-web", tr("Open web service"), true).FillWidth().Disabled(err != nil || !m.Connected || !m.State.WebPorts || m.FilesCancel != nil).Clicked() {
-				m.openWebPort(port)
-			}
+				if !m.Connected {
+					ui.Text(c, tr("Connect to your desktop to open web services.")).FontSize(m.Font(13)).TextColor(p.muted)
+				} else if !m.State.WebPorts {
+					ui.Text(c, tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.45)
+				}
+				canOpen := err == nil && m.Connected && m.State.WebPorts && m.FilesCancel == nil
+				if (m.primaryActionButton(c, "open-web", tr("Open web service"), !canOpen).Clicked() || input.Submitted()) && canOpen {
+					m.openWebPort(port)
+				}
+			})
 		})
 	})
 }

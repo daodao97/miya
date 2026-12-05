@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/widgets"
@@ -66,18 +67,28 @@ func pressDim(b ui.Element) {
 	st.pressed = pressed
 }
 
-// The switch track stays compact inside a full-height finger target.
+// The switch track stays compact inside a full-height finger target, matching
+// UISwitch proportions, knob elevation, and haptics.
 func (m *App) PhoneSwitch(c *ui.Context, on *bool, label string) ui.Element {
 	sw := ui.SwitchBase(c, on).Size(51, 44).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	if sw.Changed() {
+		mobileFeedback(mygo.Haptics.Light)
+	}
 	target := float32(0)
 	if *on {
 		target = 1
 	}
-	pos := sw.Animate("knob", target, 140*time.Millisecond)
-	background := m.Pal.line.Mix(m.Pal.ok, pos)
+	pos := sw.Animate("knob", target, 160*time.Millisecond)
+	offTrack := ui.RGBA(120, 120, 128, 0.16)
+	if m.Dark {
+		offTrack = ui.RGBA(120, 120, 128, 0.32)
+	}
+	background := offTrack.Mix(m.Pal.ok, pos)
 	sw.Children(func() {
 		ui.Box(c).Size(51, 31).Radius(16).Background(background).Children(func() {
-			ui.Box(c).Absolute().Top(2).Left(2+20*pos).Size(27, 27).Radius(14).Background(ui.RGB(255, 255, 255))
+			ui.Box(c).Absolute().Top(2).Left(2+20*pos).Size(27, 27).Radius(14).
+				Background(ui.RGB(255, 255, 255)).
+				Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.24))
 		})
 	})
 	return sw
@@ -87,19 +98,19 @@ func (m *App) PhoneSwitch(c *ui.Context, on *bool, label string) ui.Element {
 // disabled native buttons, including in dark appearance.
 func (m *App) ApprovalButton(c *ui.Context, key, label string, primary, disabled bool) ui.Element {
 	p := m.Pal
-	bg, fg := p.Bg, p.ink
+	bg, fg := m.groupedSurface(), p.ink
 	if primary {
-		bg, fg = p.link, p.Bg
+		bg, fg = p.link, ui.RGB(255, 255, 255)
 	}
 	if disabled {
 		bg, fg = p.line, p.muted
 	}
-	b := m.phoneButton(c.Key(key)).Disabled(disabled).MinHeight(44).Padding(10, 16).Radius(22).
-		Background(bg).Border(1, p.line).Justify(ui.Center).Label(label)
-	if primary && !disabled {
-		b.Border(1, bg)
+	b := m.phoneButton(c.Key(key)).Disabled(disabled).MinHeight(46).Padding(11, 16).Radius(mobileRadiusCard).
+		Background(bg).Justify(ui.Center).Label(label)
+	if !primary && !disabled {
+		b.Border(0.5, p.sep)
 	}
-	b.Children(func() { ui.Text(c, label).FontSize(m.Font(14)).FontWeight(600).TextColor(fg) })
+	b.Children(func() { ui.Text(c, label).FontSize(m.Font(15)).FontWeight(600).TextColor(fg) })
 	return b
 }
 

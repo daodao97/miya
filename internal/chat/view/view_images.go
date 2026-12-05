@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	mobileui "github.com/egoist/mygo/ui/mobile"
 
 	"miya/internal/widgets"
 )
@@ -22,6 +23,7 @@ func (app *View) imageThumbnail(c *ui.Context, src string) {
 		})
 		if button.Clicked() {
 			app.previewImage = img
+			app.previewZoom.Reset()
 		}
 		return
 	}
@@ -49,20 +51,27 @@ func (app *View) imageDialog(c *ui.Context) {
 		// The picture settles in from a little smaller as the backdrop
 		// darkens, and both fade away as it closes.
 		widgets.DialogMotion(c, backdrop, panel)
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.78)).Padding(top+margin, right+margin, bottom+margin, left+margin)
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.85)).Padding(top+margin, right+margin, bottom+margin, left+margin)
 		panel.Column().AlignItems(ui.End).Gap(gap).Label(tr("Image preview"))
 		label := tr("Close")
 		closeButton := widgets.Quiet(c.Key("close")).Size(closeSize, closeSize).PaddingX(0).Justify(ui.Center).
-			Radius(closeSize / 2).Background(widgets.Panel).Role(ui.RoleButton).Label(label).Tooltip(label).AutoFocus()
-		closeButton.Children(func() { widgets.Icon(c, "x", 20, widgets.Ink) })
+			Radius(closeSize / 2).Background(ui.RGBA(255, 255, 255, 0.18)).Role(ui.RoleButton).Label(label).Tooltip(label).AutoFocus()
+		closeButton.Children(func() { widgets.Icon(c, "x", 20, ui.RGB(255, 255, 255)) })
 		if closeButton.Clicked() {
 			open = false
 			c.After(0)
 		}
-		ui.Image(c.Key("image"), img).Size(w*scale, h*scale).Fit(ui.Contain).Label(tr("Image preview"))
+		if app.Mobile {
+			mobileui.Zoomable(c.Key("zoom"), &app.previewZoom, mobileui.ZoomOptions{Min: 1, Max: 4, DoubleTap: 2.5}, func() {
+				ui.Image(c.Key("image"), img).Size(w*scale, h*scale).Fit(ui.Contain).Label(tr("Image preview"))
+			}).Size(w*scale, h*scale)
+		} else {
+			ui.Image(c.Key("image"), img).Size(w*scale, h*scale).Fit(ui.Contain).Label(tr("Image preview"))
+		}
 	})
 	if !open {
 		app.previewImage = nil
+		app.previewZoom.Reset()
 	}
 }
 

@@ -76,8 +76,8 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 			note = new(string)
 			a.reviewNotes[r.ID] = note
 		}
-		ui.Column(c.Key("review:"+r.ID)).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Children(func() {
-			ui.Text(c, tr("Waiting for your review")).FontSize(m.Font(15)).FontWeight(600)
+		ui.Column(c.Key("review:"+r.ID)).FillWidth().Padding(14, 16).Gap(10).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Children(func() {
+			ui.Text(c, tr("Waiting for your review")).FontSize(m.Font(16)).FontWeight(600)
 			ui.Text(c, r.Action).FontSize(m.Font(14)).Font(widgets.MonoFont).Selectable().Wrap()
 			if r.Dir != "" {
 				ui.Text(c, fmt.Sprintf(tr("Runs in %s"), r.Dir)).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
@@ -85,20 +85,20 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 			if r.Instructions != "" {
 				ui.Text(c, fmt.Sprintf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300))).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
 			}
-			ui.TextInput(c.Key("note"), note).Label(tr("Note to the automation (optional)")).FillWidth().FontSize(m.Font(15))
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				if m.pill(c, "deny", tr("Deny"), false).Disabled(!can).Clicked() {
+			m.mobileInput(c, "note", note, tr("Note to the automation (optional)"), tr("Note to the automation (optional)"), true)
+			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				if m.ApprovalButton(c, "deny", tr("Deny"), false, !can).Grow(1).Clicked() {
 					m.sendPhoneReview(r.ID, "deny", "", *note)
 				}
-				if m.pill(c, "once", tr("Approve once"), true).Disabled(!can).Clicked() {
+				if m.ApprovalButton(c, "once", tr("Approve once"), true, !can).Grow(1).Clicked() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeOnce, *note)
 				}
 			})
 			if r.Key != "" && r.Key != r.Action {
-				if m.pill(c, "kind", fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key), false).Disabled(!can).Clicked() {
+				if m.secondaryActionButton(c, "kind", fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key), !can).Clicked() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeKind, *note)
 				}
-				if r.Project != "" && m.pill(c, "project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), false).Disabled(!can).Clicked() {
+				if r.Project != "" && m.secondaryActionButton(c, "project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).Clicked() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeProject, *note)
 				}
 			}
@@ -107,9 +107,11 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 	if len(v.Grants) == 0 {
 		return
 	}
-	ui.Column(c.Key("grants")).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Children(func() {
-		ui.Text(c, tr("Allowed actions")).FontSize(m.Font(13)).TextColor(p.muted)
-		for _, g := range v.Grants {
+	m.settingsGroup(c.Key("grants"), tr("Allowed actions"), "", func() {
+		for i, g := range v.Grants {
+			if i > 0 {
+				m.settingsSeparator(c.Key(i))
+			}
 			text := fmt.Sprintf(tr("Allowed %s until %s"), g.Key, automation.FormatTime(g.Expires))
 			if g.Scope == automation.ScopeOnce {
 				text = fmt.Sprintf(tr("Allowed once until %s: %s"), automation.FormatTime(g.Expires), g.Action)
@@ -117,9 +119,17 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 			if g.Scope == automation.ScopeProject {
 				text = fmt.Sprintf(tr("Allowed %s in %s until %s"), g.Key, g.Project, automation.FormatTime(g.Expires))
 			}
-			ui.Row(c.Key("grant:" + g.Review)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("grant:" + g.Review)).FillWidth().Padding(12, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, text).Grow(1).MinWidth(0).FontSize(m.Font(14)).Wrap()
-				if m.pill(c, "revoke", tr("Revoke"), false).Disabled(!can).Clicked() {
+				revoke := m.phoneButton(c.Key("revoke")).PaddingX(10).Justify(ui.Center).Label(tr("Revoke")).Disabled(!can)
+				revokeColor := p.danger
+				if !can {
+					revokeColor = p.muted
+				}
+				revoke.Children(func() {
+					ui.Text(c, tr("Revoke")).FontSize(m.Font(15)).FontWeight(500).TextColor(revokeColor)
+				})
+				if revoke.Clicked() {
 					m.sendPhoneReview(g.Review, "revoke", "", "")
 				}
 			})

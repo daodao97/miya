@@ -98,10 +98,11 @@ type App struct {
 	Desktops            MobileDesktops
 	desktopSessions     map[string]phonecache.Session
 	DesktopWrites       desktopPersistence
-	desktopError        string
-	renamingDesktop     string
-	desktopNameDraft    string
-	DesktopNotice       string
+	desktopError         string
+	renamingDesktop      string
+	desktopNameDraft     string
+	confirmRemoveDesktop string
+	DesktopNotice        string
 	desktopLoadFailed   bool
 	DialDesktop         func(context.Context, string) (*remote.Conn, error)
 	// view renders a conversation with the desktop's own message views, over
@@ -242,25 +243,29 @@ type App struct {
 
 var ErrIncompatible = errors.New(tr("Incompatible desktop version. Update both the mobile and desktop apps."))
 
-// mobilePalette holds the phone's colors for one appearance.
+// mobilePalette holds the phone's colors for one appearance, aligned with
+// iOS system semantic colors (systemBackground, systemGroupedBackground,
+// systemBlue, systemGreen, systemOrange, systemRed, opaqueSeparator).
 type mobilePalette struct {
-	Bg, surface, ink, muted, line, bubble, ok, warn ui.Color
-	// link colors links in messages, as the accent is ink.
+	Bg, surface, ink, muted, line, sep, bubble, ok, warn, danger ui.Color
+	// link colors links and iOS tint actions, unified with UIKit chrome.
 	link ui.Color
 	// drawer stands out from the page behind its scrim.
 	Drawer ui.Color
 }
 
 var LightPalette = mobilePalette{
-	Bg: ui.Hex("#ffffff"), surface: ui.Hex("#f2f2f4"), ink: ui.Hex("#141414"), muted: ui.Hex("#8a8a8f"),
-	line: ui.Hex("#e3e3e6"), bubble: ui.Hex("#f2f2f4"), ok: ui.Hex("#30a46c"), warn: ui.Hex("#c27c0e"), Drawer: ui.Hex("#ffffff"),
-	link: ui.Hex("#2563eb"),
+	Bg: ui.Hex("#ffffff"), surface: ui.Hex("#f2f2f7"), ink: ui.Hex("#141416"), muted: ui.Hex("#8e8e93"),
+	line: ui.Hex("#e5e5ea"), sep: ui.Hex("#c6c6c8"), bubble: ui.Hex("#f2f2f7"),
+	ok: ui.Hex("#34c759"), warn: ui.Hex("#ff9500"), danger: ui.Hex("#ff3b30"), Drawer: ui.Hex("#ffffff"),
+	link: ui.Hex("#007aff"),
 }
 
 var DarkPalette = mobilePalette{
-	Bg: ui.Hex("#000000"), surface: ui.Hex("#1c1c1e"), ink: ui.Hex("#f2f2f2"), muted: ui.Hex("#8e8e93"),
-	line: ui.Hex("#2c2c2e"), bubble: ui.Hex("#1c1c1e"), ok: ui.Hex("#3dd68c"), warn: ui.Hex("#f5a524"), Drawer: ui.Hex("#000000"),
-	link: ui.Hex("#6ba4ff"),
+	Bg: ui.Hex("#000000"), surface: ui.Hex("#1c1c1e"), ink: ui.Hex("#f5f5f7"), muted: ui.Hex("#8e8e93"),
+	line: ui.Hex("#2c2c2e"), sep: ui.Hex("#38383a"), bubble: ui.Hex("#1c1c1e"),
+	ok: ui.Hex("#30d158"), warn: ui.Hex("#ff9f0a"), danger: ui.Hex("#ff453a"), Drawer: ui.Hex("#000000"),
+	link: ui.Hex("#0a84ff"),
 }
 
 // applyPalette follows the system appearance. The phone runs only this
@@ -272,9 +277,10 @@ func (m *App) ApplyPalette(dark bool) {
 	}
 	m.Pal, m.Dark, m.themed = p, dark, true
 	widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = p.Bg, p.Bg, p.Bg, p.ink, p.muted, p.line
-	widgets.Hover, widgets.Chosen, widgets.Bubble = p.surface, p.surface, p.bubble
+	widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = p.surface, p.surface, p.bubble, p.danger
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Bg, p.surface, p.line, p.line
 	t.Text, t.TextMuted, t.Accent, t.AccentText = p.ink, p.muted, p.ink, p.Bg
+	t.Danger, t.Success, t.Warning = p.danger, p.ok, p.warn
 	t.FontSize = m.Font(17)
 	m.View.Theme = t
 	m.View.Md.Theme = &markdown.Theme{Link: p.link}
@@ -1324,7 +1330,7 @@ func (m *App) ViewRoot(c *ui.Context) {
 	if m.Loaded && m.Link != "" {
 		if m.Router().Path() == "/" {
 			pageColor = m.HomeBackground()
-		} else if mobileSettingsPage(m.Router().Path()) {
+		} else if mobileGroupedPage(m.Router().Path()) {
 			pageColor = m.settingsBackground()
 		}
 		// Keep the router's bounds fixed throughout navigation. Each page
@@ -1357,7 +1363,7 @@ func (m *App) ViewRoot(c *ui.Context) {
 			m.lastNavLocation, m.instantNavigation = location, false
 			nav.View(c, func(page *ui.Route) {
 				page.Page().Background(p.Bg).Padding(safe.Top, safe.Right, safe.Bottom, safe.Left)
-				if mobileSettingsPage(page.Path()) {
+				if mobileGroupedPage(page.Path()) {
 					page.Page().Background(m.settingsBackground())
 				}
 				if mobilePageHasDrawer(page.Path()) {
@@ -1458,67 +1464,85 @@ func (m *App) menuIcon(c *ui.Context) {
 
 func (m *App) pairView(c *ui.Context) {
 	p := m.Pal
-	ui.Column(c).Grow(1).Justify(ui.Center).Gap(14).Padding(32).Children(func() {
-		ui.Row(c).Size(64, 64).Radius(18).Background(p.surface).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, "terminal-2", 30, p.ink)
+	ui.Scroll(c.Key("pair-scroll")).FillWidth().Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c).FillWidth().MinHeight(460).Justify(ui.Center).Gap(16).Padding(28, 24, 32, 24).Children(func() {
+			ui.Row(c).Size(64, 64).Radius(16).Background(p.surface).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				widgets.Icon(c, "terminal-2", 30, p.ink)
+			})
+			ui.Text(c, tr("Connect to Miya")).FontSize(m.Font(26)).FontWeight(700).Margin(6, 0, 0, 0)
+			ui.Text(c, tr("Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code.")).FontSize(m.Font(15)).TextColor(p.muted).LineHeight(1.5)
+			scan := m.phoneButton(c.Key("scan")).FillWidth().MinHeight(50).Radius(mobileRadiusCard).Background(p.link).Justify(ui.Center).Gap(8).Label(tr("Scan to connect"))
+			scan.Children(func() {
+				if m.scanning {
+					ui.Spinner(c).TextColor(ui.RGB(255, 255, 255))
+				}
+				ui.Text(c, tr("Scan to connect")).FontSize(m.Font(16)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+			})
+			if scan.Clicked() {
+				m.scan()
+			}
+			ui.Column(c).FillWidth().Gap(10).Padding(12).Background(p.surface).Radius(mobileRadiusCard).Children(func() {
+				input := ui.TextInput(c.Key("paste"), &m.Paste).Label(tr("Desktop connection code")).Placeholder(tr("Or paste a connection code")).
+					FillWidth().MinHeight(44).Padding(10, 12).FontSize(m.Font(16)).Background(m.groupedSurface()).Border(0.5, p.line).Radius(mobileRadiusControl).
+					Keyboard(ui.KeyboardASCII).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
+				m.pairInput.restore(input)
+				if input.Submitted() && strings.TrimSpace(m.Paste) != "" {
+					m.pair(m.Paste)
+				}
+				ui.Row(c).FillWidth().Gap(8).Children(func() {
+					pasteBtn := m.phoneButton(c.Key("paste-code")).Grow(1).Basis(0).MinWidth(0).MinHeight(44).Radius(mobileRadiusControl).Background(m.groupedSurface()).Justify(ui.Center).KeepFocus().Label(tr("Paste"))
+					pasteBtn.Children(func() { ui.Text(c, tr("Paste")).FontSize(m.Font(15)).FontWeight(500).TextColor(p.link) })
+					if pasteBtn.Clicked() {
+						m.pairInput.paste(c, input, &m.Paste, false)
+					}
+					connectBtn := m.phoneButton(c.Key("paste-connect")).Grow(1).Basis(0).MinWidth(0).MinHeight(44).Radius(mobileRadiusControl).Background(p.ink).Justify(ui.Center).Label(tr("Connect"))
+					connectBtn.Children(func() { ui.Text(c, tr("Connect")).FontSize(m.Font(15)).FontWeight(600).TextColor(p.Bg) })
+					if connectBtn.Clicked() {
+						m.pair(m.Paste)
+					}
+				})
+			})
+			if m.err != "" {
+				ui.Text(c.Key("pair-error"), m.err).TextColor(p.danger).FontSize(m.Font(14)).LineHeight(1.4).Transition(widgets.Reveal)
+			}
+			if m.desktopLoadFailed {
+				if m.secondaryActionButton(c, "reload-desktops", tr("Reload desktops"), false).Clicked() {
+					go m.loadSaved()
+				}
+			}
 		})
-		ui.Text(c, tr("Connect to Miya")).FontSize(m.Font(26)).FontWeight(700).Margin(10, 0, 0, 0)
-		ui.Text(c, tr("Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code.")).FontSize(m.Font(15)).TextColor(p.muted).LineHeight(1.5)
-		scan := m.phoneButton(c.Key("scan")).FillWidth().MinHeight(52).Radius(16).Background(p.ink).Justify(ui.Center).Gap(8).Label(tr("Scan to connect"))
-		scan.Children(func() {
-			if m.scanning {
-				ui.Spinner(c).TextColor(p.Bg)
-			}
-			ui.Text(c, tr("Scan to connect")).FontSize(m.Font(16)).FontWeight(600).TextColor(p.Bg)
-		})
-		if scan.Clicked() {
-			m.scan()
-		}
-		ui.Row(c).FillWidth().MinHeight(52).Padding(0, 6, 0, 16).Gap(8).AlignItems(ui.Center).Background(p.surface).Radius(16).Children(func() {
-			input := ui.TextInput(c.Key("paste"), &m.Paste).Label(tr("Desktop connection code")).Placeholder(tr("Or paste a connection code")).Grow(1).MinWidth(0).Background(p.surface).Border(0, p.surface).
-				Keyboard(ui.KeyboardASCII).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
-			m.pairInput.restore(input)
-			if m.pill(c, "paste-code", tr("Paste"), false).KeepFocus().Clicked() {
-				m.pairInput.paste(c, input, &m.Paste, false)
-			}
-			if m.pill(c, "paste-connect", tr("Connect"), false).Background(p.Bg).Clicked() {
-				m.pair(m.Paste)
-			}
-		})
-		if m.err != "" {
-			ui.Text(c.Key("pair-error"), m.err).TextColor(widgets.Danger).FontSize(m.Font(14)).Transition(widgets.Reveal)
-		}
-		if m.desktopLoadFailed {
-			if m.pill(c, "reload-desktops", tr("Reload desktops"), false).Clicked() {
-				go m.loadSaved()
-			}
-		}
 	})
 }
 
 func (m *App) listView(c *ui.Context) {
 	p := m.Pal
-	ui.Row(c).FillWidth().MinHeight(52).Padding(0, 12).Gap(12).AlignItems(ui.Center).Children(func() {
-		if m.homeAction(c, "menu", tr("Desktop connections"), "layout-sidebar").Clicked() {
-			m.Menu = !m.DrawerVisible
-		}
-		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(3).Children(func() {
-			ui.Text(c, "Miya").FontSize(m.Font(16)).FontWeight(600).SingleLine().Ellipsis("…")
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				dot, label := p.muted, m.HeaderConnectionLine()
-				if label == "" {
-					dot, label = p.ok, m.DesktopName()
-					if label == "" {
-						label = tr("Connected")
-					}
+	ui.Column(c.Key("home-nav")).FillWidth().Shrink(0).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(mobileNavHeight).Padding(0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("nav-leading")).MinWidth(44).AlignItems(ui.Center).Justify(ui.Start).Children(func() {
+				if m.navAction(c, "menu", tr("Desktop connections"), "layout-sidebar").Clicked() {
+					m.Menu = !m.DrawerVisible
 				}
-				// Connecting, connected and retrying cross over in place.
-				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dot).Transition(widgets.HoverColors)
-				ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(m.Font(11)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
+			})
+			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
+				ui.Text(c, "Miya").FontSize(min(m.Font(17), 24)).FontWeight(600).SingleLine().Ellipsis("…")
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					dot, label := p.muted, m.HeaderConnectionLine()
+					if label == "" {
+						dot, label = p.ok, m.DesktopName()
+						if label == "" {
+							label = tr("Connected")
+						}
+					}
+					// Connecting, connected and retrying cross over in place.
+					ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dot).Transition(widgets.HoverColors)
+					ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(min(m.Font(12), 16)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
+				})
+			})
+			ui.Row(c.Key("nav-trailing")).MinWidth(44).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+				more := m.navAction(c, "more", tr("More"), "dots")
+				m.conversationActions(c, more, m.selectedProject().Path)
 			})
 		})
-		more := m.homeAction(c, "more", tr("More"), "dots")
-		m.conversationActions(c, more, m.selectedProject().Path)
 	})
 	if len(m.State.Projects) == 0 {
 		ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -1610,7 +1634,7 @@ func (m *App) listPage(c *ui.Context, path string) {
 			if path != "/" {
 				background = p.Bg
 			}
-			if mobileSettingsPage(path) {
+			if mobileGroupedPage(path) {
 				background = m.settingsBackground()
 			}
 			if m.Dark {
@@ -1750,11 +1774,11 @@ func (m *App) drawerContent(c *ui.Context) {
 				m.Autos.RequestedAt = time.Time{}
 				m.OpenDrawerPage("/automations")
 			}
-			ui.Box(c.Key("navigation-separator")).FillWidth().Padding(16, 10, 12, 10).Children(func() {
-				ui.Box(c).FillWidth().Height(1).Background(p.line)
+			ui.Box(c.Key("navigation-separator")).FillWidth().Padding(14, 10, 10, 10).Children(func() {
+				m.hairline(c)
 			})
 			m.drawerActivity(c.Key("activity"))
-			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).TextColor(p.muted).Padding(0, 10).Margin(0, 0, 6, 0).Transition(widgets.Follow)
+			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Padding(0, 10).Margin(0, 0, 6, 0).Transition(widgets.Follow)
 			if !m.projectsExpanded && len(m.State.Projects) > 0 {
 				m.ExpandedProject, m.projectsExpanded = m.selectedProject().Path, true
 			}
@@ -1763,24 +1787,27 @@ func (m *App) drawerContent(c *ui.Context) {
 			}
 		})
 	})
-	ui.Row(c).FillWidth().PaddingX(10).Gap(12).AlignItems(ui.Center).Children(func() {
-		newThread := m.phoneButton(c.Key("new-thread")).MinWidth(0).Shrink(1).MinHeight(48).Padding(0, 20).Gap(10).Radius(24).Background(p.ink).TextColor(p.Bg).Label(tr("New thread"))
-		newThread.Children(func() {
-			widgets.Icon(c, "edit", 21, p.Bg)
-			label := ui.Text(c, tr("New thread")).FontSize(m.Font(16)).FontWeight(600).MinWidth(0).Shrink(1).Ellipsis("…")
-			if m.textScale > 1.3 {
-				label.MaxLines(2)
-			} else {
-				label.SingleLine()
+	ui.Column(c.Key("drawer-footer")).FillWidth().Gap(10).Children(func() {
+		ui.Box(c).FillWidth().PaddingX(10).Children(func() { m.hairline(c) })
+		ui.Row(c).FillWidth().PaddingX(10).Gap(12).AlignItems(ui.Center).Children(func() {
+			newThread := m.phoneButton(c.Key("new-thread")).MinWidth(0).Shrink(1).MinHeight(46).Padding(0, 18).Gap(10).Radius(23).Background(p.ink).TextColor(p.Bg).Label(tr("New thread"))
+			newThread.Children(func() {
+				widgets.Icon(c, "edit", 20, p.Bg)
+				label := ui.Text(c, tr("New thread")).FontSize(m.Font(16)).FontWeight(600).MinWidth(0).Shrink(1).Ellipsis("…")
+				if m.textScale > 1.3 {
+					label.MaxLines(2)
+				} else {
+					label.SingleLine()
+				}
+			})
+			if newThread.Clicked() {
+				m.StartConversation(m.selectedProject().Path, m.composerAgent())
+			}
+			ui.Spacer(c)
+			if m.circle(c, "settings", tr("Settings"), func() { widgets.Icon(c, "settings", 21, p.ink) }).Size(46, 46).Radius(23).Clicked() {
+				m.OpenDrawerPage("/settings")
 			}
 		})
-		if newThread.Clicked() {
-			m.StartConversation(m.selectedProject().Path, m.composerAgent())
-		}
-		ui.Spacer(c)
-		if m.circle(c, "settings", tr("Settings"), func() { widgets.Icon(c, "settings", 22, p.ink) }).Size(48, 48).Radius(24).Clicked() {
-			m.OpenDrawerPage("/settings")
-		}
 	})
 }
 
@@ -1818,23 +1845,23 @@ func (m *App) threadView(c *ui.Context) {
 	if title == "" {
 		title = tr("Conversations")
 	}
-	ui.Row(c).FillWidth().MinHeight(64).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		m.navigationBack(c, "/thread")
-		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-			// A conversation's title and its connection's state cross over
-			// as they change, as a navigation bar's do.
-			ui.Text(c, msgfmt.NativeText(title)).FontSize(m.Font(16)).FontWeight(600).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
-			sub := appmodel.AgentName(agent)
-			if proj.Name != "" {
-				sub += " · " + proj.Name
-			}
-			if line := m.HeaderConnectionLine(); line != "" {
-				sub = line
-			}
-			ui.Text(c, sub).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
-		})
-		more := m.circle(c, "more", tr("More"), func() { widgets.Icon(c, "dots", 20, p.ink) })
-		m.conversationActions(c, more, proj.Path)
+	sub := appmodel.AgentName(agent)
+	if proj.Name != "" {
+		sub += " · " + proj.Name
+	}
+	if line := m.HeaderConnectionLine(); line != "" {
+		sub = line
+	}
+	m.navBar(c, navBarOptions{
+		Path:          "/thread",
+		Title:         msgfmt.NativeText(title),
+		Subtitle:      sub,
+		TrailingCount: 1,
+		Divider:       true,
+		Trailing: func() {
+			more := m.navAction(c, "more", tr("More"), "dots")
+			m.conversationActions(c, more, proj.Path)
+		},
 	})
 	// In a conversation the messages scroll under the composer, which
 	// floats over their bottom; a new or pending one keeps it below them.
@@ -1901,10 +1928,10 @@ func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 		ui.Column(c).FillWidth().MinHeight(220).AlignItems(ui.Center).Justify(ui.Center).Gap(14).Padding(24).Children(func() {
 			widgets.AgentIcon(c, agent, 46)
 			ui.Text(c, tr("Let’s build")).FontSize(m.Font(28)).FontWeight(600)
-			pick := m.phoneButton(c.Key("pick-project")).MinHeight(44).Gap(8).Label(tr("Select project"))
+			pick := m.phoneButton(c.Key("pick-project")).MinHeight(44).Padding(8, 16).Gap(6).Radius(22).Background(p.surface).Label(tr("Select project"))
 			pick.Children(func() {
-				ui.Text(c, proj.Name).FontSize(m.Font(24)).TextColor(p.muted).SingleLine().Ellipsis("…")
-				widgets.Icon(c, "chevron-down", 16, p.muted)
+				ui.Text(c, proj.Name).FontSize(m.Font(17)).FontWeight(500).TextColor(p.ink).SingleLine().Ellipsis("…")
+				widgets.Icon(c, "chevron-down", 15, p.muted)
 			})
 			pick.PopoverMenuButton(func(menu *ui.Menu) {
 				for _, project := range m.State.Projects {
@@ -2083,14 +2110,13 @@ func (m *App) composer(c *ui.Context, agent string, busy bool) {
 					}
 				}
 				canSend := (m.Connected || m.Cancel != nil) && !m.Sending && m.voice == nil && hasDraft
-				// Quiet when there is nothing to send, a mid gray with a dark
-				// arrow when there is: never a bright disc on a dark bar.
-				on := m.composerSurface().Mix(p.ink, 0.62)
+				// Crisp contrast when ready to send, quiet surface when empty.
+				on := p.ink
 				bg, fg, name, label := m.raised(), p.ink.Alpha(0.35), "arrow-up", tr("Send")
 				if busy && !hasDraft {
 					bg, fg, name, label = on, p.Bg, "x", tr("Stop")
 				} else if asking {
-					bg, fg, label = on, p.Bg, tr("Deny and reply")
+					bg, fg, label = p.link, ui.RGB(255, 255, 255), tr("Deny and reply")
 				} else if busy {
 					bg, fg, label = on, p.Bg, tr("Add to queue")
 				} else if canSend {

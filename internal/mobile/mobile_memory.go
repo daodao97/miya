@@ -85,50 +85,55 @@ func (m *App) memoryPage(c *ui.Context) {
 	}
 	c.After(time.Second)
 	p := m.Pal
-	ui.Row(c).FillWidth().MinHeight(52).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		m.navigationBack(c, "/memory")
-		ui.Text(c, tr("Shared memory")).Grow(1).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600)
-		if m.homeAction(c, "refresh", tr("Refresh memory"), "refresh").Disabled(!m.Connected || !m.State.Memory || state.loading).Clicked() {
-			m.loadPhoneMemory()
-		}
+	m.navBar(c, navBarOptions{
+		Path:          "/memory",
+		Title:         tr("Shared memory"),
+		TrailingCount: 1,
+		Trailing: func() {
+			if m.navAction(c, "refresh", tr("Refresh memory"), "refresh").Disabled(!m.Connected || !m.State.Memory || state.loading).Clicked() {
+				m.loadPhoneMemory()
+			}
+		},
 	})
-	ui.Scroll(c.Key("memories-content")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 20, 24, 20).Gap(14).Children(func() {
-			ui.Text(c, tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5)
-			ui.Row(c).FillWidth().Wrap().Gap(8).Role(ui.RoleRadioGroup).Label(tr("Shared memory")).Children(func() {
-				for _, scope := range []string{"project", "user"} {
-					label := tr("Current project")
-					if scope == "user" {
-						label = tr("User preferences")
-					}
-					if m.pill(c, scope, label, state.Scope == scope).Role(ui.RoleRadio).Checked(state.Scope == scope).Clicked() {
-						state.Scope = scope
-						state.List = manager.List{}
-						state.loading = false
-						state.RequestedAt = time.Time{}
-					}
-				}
+	m.settingsBody(c, func() {
+		ui.Text(c, tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5).PaddingX(4)
+		scopes := []string{"project", "user"}
+		selectedScope := 0
+		if state.Scope == "user" {
+			selectedScope = 1
+		}
+		if next, changed := m.mobileSegmented(c, "memory-scope", tr("Shared memory"), selectedScope, false, tr("Current project"), tr("User preferences")); changed {
+			state.Scope = scopes[next]
+			state.List = manager.List{}
+			state.loading = false
+			state.RequestedAt = time.Time{}
+		}
+		if !m.Connected {
+			ui.Text(c, tr("Connect to your desktop to view memory.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+			return
+		}
+		if !m.State.Memory {
+			ui.Text(c, tr("Update the desktop app to view memory.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+			return
+		}
+		if state.err != "" {
+			ui.Text(c, state.err).FontSize(m.Font(14)).TextColor(p.danger).PaddingX(4)
+			return
+		}
+		if state.loading && len(state.List.Entries) == 0 {
+			ui.Row(c).FillWidth().Gap(10).Padding(8, 4).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, tr("Loading…")).FontSize(m.Font(15)).TextColor(p.muted)
 			})
-			if !m.Connected {
-				ui.Text(c, tr("Connect to your desktop to view memory.")).TextColor(p.muted)
-				return
-			}
-			if !m.State.Memory {
-				ui.Text(c, tr("Update the desktop app to view memory.")).TextColor(p.muted)
-				return
-			}
-			if state.err != "" {
-				ui.Text(c, state.err).TextColor(widgets.Danger)
-				return
-			}
-			if len(state.List.Entries) == 0 {
-				ui.Text(c, tr("No memories yet.")).TextColor(p.muted)
-			}
-			// The project's and the user's memories cross over as the scope
-			// changes; within one, memories come and go as table rows.
-			ui.Column(c.Key("memories:" + state.Scope)).FillWidth().Gap(14).Transition(widgets.CrossFade).Children(func() {
-				m.memoryEntries(c, state)
-			})
+			return
+		}
+		if len(state.List.Entries) == 0 {
+			ui.Text(c, tr("No memories yet.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+		}
+		// The project's and the user's memories cross over as the scope
+		// changes; within one, memories come and go as table rows.
+		ui.Column(c.Key("memories:" + state.Scope)).FillWidth().Gap(12).Transition(widgets.CrossFade).Children(func() {
+			m.memoryEntries(c, state)
 		})
 	})
 }
@@ -137,7 +142,7 @@ func (m *App) memoryPage(c *ui.Context) {
 func (m *App) memoryEntries(c *ui.Context, state *MobileMemory) {
 	p := m.Pal
 	for _, e := range state.List.Entries {
-		ui.Column(c.Key(e.ID)).FillWidth().Padding(16).Gap(8).Radius(14).Background(p.surface).Transition(widgets.RowMotion).Children(func() {
+		ui.Column(c.Key(e.ID)).FillWidth().Padding(16).Gap(8).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Transition(widgets.RowMotion).Children(func() {
 			ui.Text(c, widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).FontSize(m.Font(13)).TextColor(p.muted)
 			if e.Content != "" {
 				ui.Text(c, e.Content).FontSize(m.Font(15)).LineHeight(1.5).Selectable()
@@ -157,7 +162,7 @@ func (m *App) memoryEntries(c *ui.Context, state *MobileMemory) {
 							if (model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(thread), SessionID: thread.ServerID}) != ref {
 								continue
 							}
-							if m.phoneButton(c.Key("source")).MinHeight(44).Label(tr("Source conversation")).Children(func() { ui.Text(c, tr("Source conversation")).FontSize(m.Font(14)) }).Clicked() {
+							if m.phoneButton(c.Key("source")).MinHeight(44).Padding(0).Label(tr("Source conversation")).Children(func() { ui.Text(c, tr("Source conversation")).FontSize(m.Font(14)).FontWeight(500).TextColor(p.link) }).Clicked() {
 								m.OpenThread(thread)
 							}
 						}

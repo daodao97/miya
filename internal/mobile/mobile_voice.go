@@ -231,7 +231,7 @@ func (m *App) voiceStatus(c *ui.Context) {
 			Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24).
 			Background(scrim).PassThrough().Opacity(max(0, min(shown, 1))).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			card := ui.Column(c.Key("voice-card")).FillWidth().MaxWidth(440).Padding(18, 20, 14, 20).Gap(14).
-				Background(p.Bg).Border(1, p.line).Radius(26).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.25))
+				Background(m.groupedSurface()).Border(0.5, p.sep).Radius(24).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.28))
 			widgets.EnterPose(c, card, ui.Pose{Scale: 0.96, Y: 6}, widgets.SpringSheet)
 			card.Children(func() {
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
@@ -243,6 +243,9 @@ func (m *App) voiceStatus(c *ui.Context) {
 						widgets.Icon(c, "microphone", 16, badge)
 					})
 					ui.Text(c, label).FontSize(m.Font(13)).TextColor(p.muted).Grow(1).MinWidth(0).Wrap()
+					if !v.released {
+						ui.Spinner(c.Key("listening")).FontSize(m.Font(12)).TextColor(p.link)
+					}
 				})
 				// The newest words stay in view: a long dictation overflows
 				// upward and is clipped at the top.
@@ -269,11 +272,7 @@ func (m *App) voiceStatus(c *ui.Context) {
 }
 
 func (m *App) voiceSettings(c *ui.Context) {
-	help := tr("Hold the input to speak. Release to insert the recognized text without sending.")
-	if m.VoiceAutoSend {
-		help = tr("Hold the input to speak. Release to recognize and send automatically.")
-	}
-	m.settingsGroup(c, "", help, func() {
+	m.settingsGroup(c.Key("voice-provider"), tr("Voice input"), m.voicePermission, func() {
 		ui.Row(c).FillWidth().MinHeight(52).Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tr("WeChat cloud recognition")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
 			widgets.Icon(c, "check", 18, m.Pal.link)
@@ -291,17 +290,16 @@ func (m *App) voiceSettings(c *ui.Context) {
 				})
 			}()
 		}
-		m.settingsSeparator(c)
-		ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr("Send when done speaking")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
-			if m.PhoneSwitch(c.Key("voice-auto-send"), &m.VoiceAutoSend, tr("Enable sending after voice recognition")).Changed() {
-				m.setVoiceAutoSend(m.VoiceAutoSend)
-			}
-		})
 	})
-	if m.voicePermission != "" {
-		ui.Text(c, m.voicePermission).FontSize(m.Font(13)).Wrap().TextColor(m.Pal.muted).PaddingX(16)
+	help := tr("Hold the input to speak. Release to insert the recognized text without sending.")
+	if m.VoiceAutoSend {
+		help = tr("Hold the input to speak. Release to recognize and send automatically.")
 	}
+	m.settingsGroup(c.Key("voice-behavior"), "", help, func() {
+		if m.settingsSwitchRow(c, "voice-auto-send", tr("Send when done speaking"), &m.VoiceAutoSend, tr("Enable sending after voice recognition"), false) {
+			m.setVoiceAutoSend(m.VoiceAutoSend)
+		}
+	})
 }
 
 func (m *App) setVoiceAutoSend(enabled bool) {

@@ -243,17 +243,18 @@ func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
 		return
 	}
 	// The card rises in as the Mac locks, and fades once it is unlocked.
-	ui.Column(c.Key("desktop-unlock")).FillWidth().Padding(12).Gap(10).Background(pal.surface).Radius(16).Transition(widgets.Reveal).Children(func() {
+	ui.Column(c.Key("desktop-unlock")).FillWidth().Padding(14).Gap(10).Background(pal.surface).Border(0.5, pal.sep).Radius(mobileRadiusCard).Transition(widgets.Reveal).Children(func() {
 		if p.Unlock.Locked {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				widgets.Icon(c, "lock", 18, pal.ink)
 				ui.Text(c, tr("Mac is locked")).FontSize(m.Font(15)).FontWeight(600)
 			})
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				field := ui.TextInput(c.Key("desktop-unlock-text"), &p.Unlock.Text).Grow(1).MinWidth(0).MinHeight(44).Padding(10, 16).Background(pal.Bg).Radius(22).
+				field := ui.TextInput(c.Key("desktop-unlock-text"), &p.Unlock.Text).Grow(1).MinWidth(0).MinHeight(44).Padding(10, 14).Background(m.groupedSurface()).Border(0.5, pal.line).Radius(mobileRadiusControl).
 					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 				field.Password().Label(tr("Mac login password")).Placeholder(tr("Enter Mac login password")).Disabled(p.Unlock.Busy)
-				if m.pill(c, "desktop-unlock", tr("Unlock"), true).Disabled(p.Unlock.Busy || !control.ValidUnlockPassword(p.Unlock.Text)).Clicked() {
+				canUnlock := !p.Unlock.Busy && control.ValidUnlockPassword(p.Unlock.Text)
+				if (m.ApprovalButton(c, "desktop-unlock", tr("Unlock"), true, !canUnlock).Clicked() || field.Submitted()) && canUnlock {
 					m.DesktopUnlock(p)
 				}
 			})
@@ -263,8 +264,12 @@ func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
 						m.desktopBeginUnlock(p, true)
 					}
 					forget := m.phoneButton(c.Key("desktop-unlock-forget")).PaddingX(10).Justify(ui.Center).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
+					forgetColor := pal.danger
+					if p.Unlock.Busy {
+						forgetColor = pal.muted
+					}
 					forget.Children(func() {
-						ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(pal.link)
+						ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(forgetColor)
 					})
 					if forget.Clicked() {
 						m.DesktopForgetUnlock(p)
@@ -272,7 +277,10 @@ func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
 				})
 			}
 			if m.Store != nil && p.Unlock.Key != "" {
-				ui.Checkbox(c.Key("desktop-unlock-save"), &p.Unlock.Remember, tr("Save password for automatic unlock after identity verification")).Disabled(p.Unlock.Busy)
+				ui.Row(c.Key("desktop-unlock-save-row")).FillWidth().MinHeight(44).Gap(12).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, tr("Save password for automatic unlock after identity verification")).FontSize(m.Font(13)).TextColor(pal.muted).Grow(1).MinWidth(0).Wrap()
+					m.PhoneSwitch(c.Key("desktop-unlock-save"), &p.Unlock.Remember, tr("Save password for automatic unlock after identity verification")).Disabled(p.Unlock.Busy)
+				})
 			}
 		}
 		if p.Unlock.Status != "" {

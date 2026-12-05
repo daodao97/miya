@@ -49,7 +49,7 @@ func (m *App) ReceiveBriefing(data json.RawMessage, message string) {
 // automationPhoneBriefing turns the daily briefing on or off and sets its
 // time, under the list of automations.
 func (m *App) automationPhoneBriefing(c *ui.Context) {
-	p, a := m.Pal, &m.Autos
+	a := &m.Autos
 	m.loadPhoneBriefing()
 	if a.Briefing == nil {
 		return
@@ -58,23 +58,26 @@ func (m *App) automationPhoneBriefing(c *ui.Context) {
 	// sliding as they come and go; its time opens under the switch.
 	card := widgets.Reveal
 	card.Position = true
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Transition(card).Children(func() {
-		on := a.Briefing.Time != ""
-		if ui.Switch(c.Key("on"), &on).Label(tr("Daily briefing")).Disabled(!m.Connected).Changed() {
-			at := ""
-			if on {
-				at = textutil.FirstNonEmpty(a.BriefingTime, "09:00")
-			}
-			m.setPhoneBriefing(at)
-		}
-		if on {
-			ui.Row(c.Key("briefing-time")).FillWidth().Gap(10).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
-				ui.TextInput(c.Key("time"), &a.BriefingTime).Label(tr("Briefing time")).Placeholder("09:00").Grow(1).FontSize(m.Font(15))
-				if m.pill(c, "save", tr("Save"), true).Disabled(!m.Connected || a.BriefingTime == a.Briefing.Time).Clicked() {
-					m.setPhoneBriefing(a.BriefingTime)
+	ui.Column(c).FillWidth().Transition(card).Children(func() {
+		m.settingsGroup(c.Key("briefing-group"), "", tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say"), func() {
+			on := a.Briefing.Time != ""
+			if m.settingsSwitchRow(c, "on", tr("Daily briefing"), &on, tr("Daily briefing"), !m.Connected) {
+				at := ""
+				if on {
+					at = textutil.FirstNonEmpty(a.BriefingTime, "09:00")
 				}
-			})
-		}
-		ui.Text(c.Key("briefing-help"), tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say")).FontSize(m.Font(13)).TextColor(p.muted).Wrap().Transition(widgets.Follow)
+				m.setPhoneBriefing(at)
+			}
+			if on {
+				m.settingsSeparator(c)
+				ui.Row(c.Key("briefing-time")).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
+					input := m.mobileInput(c, "time", &a.BriefingTime, tr("Briefing time"), "09:00", true).Grow(1).MinWidth(0).ReturnKey(ui.ReturnDone)
+					canSave := m.Connected && a.BriefingTime != a.Briefing.Time
+					if (m.ApprovalButton(c, "save", tr("Save"), true, !canSave).Clicked() || input.Submitted()) && canSave {
+						m.setPhoneBriefing(a.BriefingTime)
+					}
+				})
+			}
+		})
 	})
 }

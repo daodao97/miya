@@ -74,8 +74,9 @@ func (m *App) webhookSettingsPage(c *ui.Context) {
 			})
 			m.settingsSeparator(c)
 			label := tr("Copy webhook URL")
-			if time.Since(a.webhookCopiedAt) < 2*time.Second {
+			if remaining := 2*time.Second - time.Since(a.webhookCopiedAt); remaining > 0 {
 				label = tr("Copied")
+				c.After(remaining)
 			}
 			if m.settingsAction(c.Key("copy"), label).Clicked() {
 				c.WriteClipboard(v.URL)

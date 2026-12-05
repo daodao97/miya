@@ -107,9 +107,10 @@ private final class MiyaFiles: UIViewController, WKNavigationDelegate, WKUIDeleg
         view.addSubview(web)
         NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor), web.topAnchor.constraint(equalTo: view.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
         navigationItem.title = viewerTitle
-        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         if !isSingleFile {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(title: miyaText(isWebService ? "Home" : "Folder"), style: .plain, target: self, action: #selector(home))
+            navigationItem.leftBarButtonItem = UIBarButtonItem(title: miyaText(isWebService ? "Home" : "Folder"), style: .plain, target: self, action: #selector(home))
         }
         back = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(goBack))
         back.accessibilityLabel = miyaText("Back")

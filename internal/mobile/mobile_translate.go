@@ -133,25 +133,19 @@ func (m *App) translationSettingsPage(c *ui.Context) {
 	m.settingsBody(c, func() {
 		choice := widgets.Translation()
 		m.settingsGroup(c.Key("enabled"), "", widgets.TranslationFootnote(), func() {
-			ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("Translate replies")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
-				on := choice.On
-				if m.PhoneSwitch(c.Key("toggle"), &on, tr("Translate replies")).Changed() {
-					widgets.SetTranslationEnabled(on)
-				}
-			})
+			on := choice.On
+			if m.settingsSwitchRow(c, "toggle", tr("Translate replies"), &on, tr("Translate replies"), false) {
+				widgets.SetTranslationEnabled(on)
+			}
 		})
 		if !choice.On {
 			return
 		}
 		m.settingsGroup(c.Key("auto"), "", tr("Translates replies in another language as they show, without a click."), func() {
-			ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("Translate automatically")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
-				on := choice.Auto
-				if m.PhoneSwitch(c.Key("toggle"), &on, tr("Translate automatically")).Changed() {
-					widgets.SetTranslationAuto(on)
-				}
-			})
+			on := choice.Auto
+			if m.settingsSwitchRow(c, "toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false) {
+				widgets.SetTranslationAuto(on)
+			}
 		})
 		targets := make([]translationOption, len(translate.Targets))
 		for i, t := range translate.Targets {

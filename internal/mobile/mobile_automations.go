@@ -145,26 +145,25 @@ func (m *App) automationsPage(c *ui.Context, detail bool) {
 	if m.Connected && m.State.Automations {
 		c.After(time.Second)
 	}
-	ui.Row(c).FillWidth().MinHeight(52).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		path := "/automations"
-		if detail {
-			path = "/automation"
-		}
-		m.navigationBack(c, path)
-		title := tr("Automations")
-		if detail {
-			title = tr("Automation details")
-		}
-		ui.Text(c, title).Grow(1).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600)
-		if m.homeAction(c, "refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).Clicked() {
-			m.loadPhoneAutomations()
-		}
-		if !detail && m.homeAction(c, "create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).Clicked() {
-			m.OpenAutomationCreate()
-		}
+	path, title, trailingCount := "/automations", tr("Automations"), 2
+	if detail {
+		path, title, trailingCount = "/automation", tr("Automation details"), 1
+	}
+	m.navBar(c, navBarOptions{
+		Path:          path,
+		Title:         title,
+		TrailingCount: trailingCount,
+		Trailing: func() {
+			if m.navAction(c, "refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).Clicked() {
+				m.loadPhoneAutomations()
+			}
+			if !detail && m.navAction(c, "create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).Clicked() {
+				m.OpenAutomationCreate()
+			}
+		},
 	})
 	ui.Scroll(c.Key("automations-content")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 20, 24, 20).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(16, 16, 28, 16).Gap(16).Children(func() {
 			switch {
 			case !m.Connected:
 				message := tr("Connect to your desktop to view automations.")
@@ -235,7 +234,7 @@ func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
 	p := m.Pal
 	// A card: it shrinks under a finger, and comes, goes and makes room as
 	// a table's row.
-	b := m.phoneCard(c).FillWidth().Column().AlignItems(ui.Start).Padding(16).Gap(14).Radius(18).Background(p.surface).Label(v.Name).Transition(widgets.RowMotion)
+	b := m.phoneCard(c).FillWidth().Column().AlignItems(ui.Start).Padding(16).Gap(12).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Label(v.Name).Transition(widgets.RowMotion)
 	label, color := tr("Not run yet"), p.muted
 	last, has := widgets.LastAutomationRun(v)
 	switch {
@@ -248,11 +247,11 @@ func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
 	}
 	b.Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			tile := ui.Box(c).Size(42, 42).Shrink(0).Radius(12).Background(p.Bg).AlignItems(ui.Center).Justify(ui.Center)
+			tile := ui.Box(c).Size(40, 40).Shrink(0).Radius(mobileRadiusControl).Background(m.settingsBackground()).AlignItems(ui.Center).Justify(ui.Center)
 			if !v.Enabled {
 				tile.Opacity(0.5)
 			}
-			tile.Children(func() { widgets.AgentIcon(c, v.Agent, 22) })
+			tile.Children(func() { widgets.AgentIcon(c, v.Agent, 21) })
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				name := ui.Text(c, v.Name).FontSize(m.Font(17)).FontWeight(600).MaxLines(2)
 				if !v.Enabled {
@@ -260,20 +259,20 @@ func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
 				}
 				ui.Text(c, m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).FontSize(m.Font(13)).TextColor(p.muted).MaxLines(1)
 			})
-			widgets.Icon(c, "chevron-right", 13, p.muted)
+			widgets.Icon(c, "chevron-right", 14, p.muted)
 		})
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-			widgets.Icon(c, "clock", 14, p.muted).Margin(2, 0, 0, 0)
+			widgets.Icon(c, "clock", 14, p.muted).Margin(3, 0, 0, 0)
 			ui.Text(c, automationPhoneWhen(v)).FontSize(m.Font(14)).LineHeight(1.4).Grow(1).MinWidth(0).MaxLines(3)
 		})
-		ui.Box(c).FillWidth().Height(0.5).Background(p.line)
+		m.hairline(c)
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 			next := ""
 			if v.Enabled {
 				next = automationPhoneNext(v)
 			}
 			ui.Text(c, next).FontSize(m.Font(13)).TextColor(p.muted).Grow(1).MinWidth(0).MaxLines(2)
-			ui.Row(c).Shrink(0).Gap(6).Padding(5, 10).Radius(999).Background(p.Bg).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Shrink(0).Gap(6).Padding(4, 10).Radius(999).Background(m.settingsBackground()).AlignItems(ui.Center).Children(func() {
 				if v.Running {
 					ui.Spinner(c).FontSize(m.Font(10))
 				} else {
@@ -299,7 +298,7 @@ func automationPhoneNext(v automation.View) string {
 	if v.Next.IsZero() {
 		return tr("Next run not scheduled")
 	}
-	return tr("Next ") + v.Next.Format("Jan 2, 15:04")
+	return tr("Next ") + v.Next.Format("01/02 15:04")
 }
 
 func (m *App) automationPhoneProject(v automation.View) string {
@@ -313,101 +312,106 @@ func (m *App) automationPhoneProject(v automation.View) string {
 
 func (m *App) automationPhoneDetail(c *ui.Context, v automation.View) {
 	p := m.Pal
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, v.Name).FontSize(m.Font(26)).FontWeight(600)
+	ui.Column(c).FillWidth().PaddingX(4).Gap(6).Children(func() {
+		ui.Text(c, v.Name).FontSize(m.Font(26)).FontWeight(700)
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			widgets.AgentIcon(c, v.Agent, 16)
-			ui.Text(c, m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).FontSize(m.Font(13)).TextColor(p.muted)
+			ui.Text(c, m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).FontSize(m.Font(14)).TextColor(p.muted)
 		})
 	})
-	ui.Column(c).FillWidth().Padding(12, 0, 20, 0).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr("Next run")).Grow(1).FontSize(m.Font(13)).TextColor(p.muted)
-			status := tr("Enabled")
-			if !v.Enabled {
-				status = tr("Paused")
+	m.settingsGroup(c.Key("schedule"), "", "", func() {
+		ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Children(func() {
+			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, tr("Next run")).Grow(1).FontSize(m.Font(13)).TextColor(p.muted)
+				status := tr("Enabled")
+				if !v.Enabled {
+					status = tr("Paused")
+				}
+				if v.Running {
+					status = tr("Running")
+					ui.Spinner(c).FontSize(m.Font(12))
+				}
+				ui.Text(c, status).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted)
+			})
+			if v.Enabled && !v.Next.IsZero() {
+				ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Baseline).Children(func() {
+					ui.Text(c, v.Next.Format("15:04")).FontSize(m.Font(32)).FontWeight(600)
+					ui.Text(c, fmt.Sprintf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()]))).FontSize(m.Font(14)).TextColor(p.muted)
+				})
 			}
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				widgets.Icon(c, "clock", 14, p.muted)
+				ui.Text(c, automationPhoneWhen(v)).FontSize(m.Font(14)).TextColor(p.muted).Wrap()
+			})
+			label := tr("Run now")
 			if v.Running {
-				status = tr("Running")
-				ui.Spinner(c).FontSize(m.Font(12))
+				label = tr("Running")
+			} else if m.Autos.RunRequest != "" && m.Autos.RunID == v.ID {
+				label = tr("Starting…")
 			}
-			ui.Text(c, status).FontSize(m.Font(13)).TextColor(p.muted)
+			if m.primaryActionButton(c, "run", label, !m.Connected || !m.State.AutomationRun || v.Running || m.Autos.RunRequest != "").Clicked() {
+				m.runPhoneAutomation(v.ID)
+			}
+			if m.Connected && !m.State.AutomationRun {
+				ui.Text(c, tr("Update the desktop app to run now")).FontSize(m.Font(13)).TextColor(p.muted)
+			}
+			if m.Autos.RunID == v.ID && m.Autos.runErr != "" {
+				ui.Text(c, m.Autos.runErr).FontSize(m.Font(13)).TextColor(p.danger)
+			}
 		})
-		if v.Enabled && !v.Next.IsZero() {
-			ui.Row(c).FillWidth().Wrap().Gap(12).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, v.Next.Format("15:04")).FontSize(m.Font(32)).FontWeight(600)
-				ui.Text(c, fmt.Sprintf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()]))).FontSize(m.Font(14)).TextColor(p.muted)
-			})
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, "clock", 14, p.muted)
-			ui.Text(c, automationPhoneWhen(v)).FontSize(m.Font(14)).TextColor(p.muted)
+	})
+	m.settingsGroup(c.Key("instructions-group"), "", "", func() {
+		ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Children(func() {
+			long := len([]rune(v.Instructions)) > 100 || strings.Count(v.Instructions, "\n") > 2
+			if long {
+				label := tr("Expand instructions")
+				if m.Autos.InstructionsOpen {
+					label = tr("Collapse instructions")
+				}
+				b := m.phoneButton(c.Key("instructions")).FillWidth().Padding(0).Background(ui.Transparent).Label(label)
+				b.Children(func() {
+					ui.Text(c, tr("Task instructions")).Grow(1).FontSize(m.Font(16)).FontWeight(600)
+					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, p.muted), m.Autos.InstructionsOpen, 180)
+				})
+				if b.Clicked() {
+					m.Autos.InstructionsOpen = !m.Autos.InstructionsOpen
+				}
+			} else {
+				ui.Text(c, tr("Task instructions")).FontSize(m.Font(16)).FontWeight(600)
+			}
+			body := ui.Text(c, msgfmt.NativeText(v.Instructions)).FontSize(m.Font(15)).LineHeight(1.55).Selectable()
+			if long && !m.Autos.InstructionsOpen {
+				body.MaxLines(3)
+			}
+			if v.Check != "" {
+				ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(mobileRadiusControl).Background(m.groupedFieldBackground(true)).Children(func() {
+					ui.Text(c, fmt.Sprintf(tr("Completion criteria · Up to %d turns"), v.Rounds)).FontSize(m.Font(12)).TextColor(p.muted)
+					ui.Text(c, v.Check).FontSize(m.Font(13)).Font(widgets.MonoFont).Selectable()
+				})
+			}
 		})
-		label := tr("Run now")
-		if v.Running {
-			label = tr("Running")
-		} else if m.Autos.RunRequest != "" && m.Autos.RunID == v.ID {
-			label = tr("Starting…")
-		}
-		if m.pill(c, "run", label, true).Disabled(!m.Connected || !m.State.AutomationRun || v.Running || m.Autos.RunRequest != "").Clicked() {
-			m.runPhoneAutomation(v.ID)
-		}
-		if m.Connected && !m.State.AutomationRun {
-			ui.Text(c, tr("Update the desktop app to run now")).FontSize(m.Font(13)).TextColor(p.muted)
-		}
-		if m.Autos.RunID == v.ID && m.Autos.runErr != "" {
-			ui.Text(c, m.Autos.runErr).FontSize(m.Font(13)).TextColor(widgets.Danger)
-		}
 	})
-	ui.Box(c).FillWidth().Height(0.5).Background(p.line)
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		long := len([]rune(v.Instructions)) > 100 || strings.Count(v.Instructions, "\n") > 2
-		if long {
-			label := tr("Expand instructions")
-			if m.Autos.InstructionsOpen {
-				label = tr("Collapse instructions")
-			}
-			b := m.phoneButton(c.Key("instructions")).FillWidth().Padding(0).Background(ui.Transparent).Label(label)
-			b.Children(func() {
-				ui.Text(c, tr("Task instructions")).Grow(1).FontSize(m.Font(16)).FontWeight(600)
-				widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, p.muted), m.Autos.InstructionsOpen, 180)
-			})
-			if b.Clicked() {
-				m.Autos.InstructionsOpen = !m.Autos.InstructionsOpen
-			}
-		} else {
-			ui.Text(c, tr("Task instructions")).FontSize(m.Font(16)).FontWeight(600).Margin(8, 0, 0, 0)
-		}
-		body := ui.Text(c, msgfmt.NativeText(v.Instructions)).FontSize(m.Font(15)).LineHeight(1.6).Selectable()
-		if long && !m.Autos.InstructionsOpen {
-			body.MaxLines(3)
-		}
-		if v.Check != "" {
-			ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(8).Background(p.surface).Children(func() {
-				ui.Text(c, fmt.Sprintf(tr("Completion criteria · Up to %d turns"), v.Rounds)).FontSize(m.Font(12)).TextColor(p.muted)
-				ui.Text(c, v.Check).FontSize(m.Font(13)).Font(widgets.MonoFont).Selectable()
-			})
-		}
-	})
-	ui.Box(c).FillWidth().Height(0.5).Margin(8, 0, 0, 0).Background(p.line)
 
 	m.automationPhoneReviews(c.Key("reviews"), v)
-	ui.Row(c).FillWidth().Gap(8).Margin(8, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tr("Run history")).Grow(1).FontSize(m.Font(16)).FontWeight(600)
-		if len(v.Runs) > 0 {
-			ui.Text(c, fmt.Sprintf(tr("%d runs"), len(v.Runs))).FontSize(m.Font(12)).TextColor(p.muted)
-		}
-	})
-	if len(v.Runs) == 0 {
-		ui.Text(c, tr("No runs yet")).FontSize(m.Font(14)).TextColor(p.muted)
+	runsTitle := tr("Run history")
+	if len(v.Runs) > 0 {
+		runsTitle += " · " + fmt.Sprintf(tr("%d runs"), len(v.Runs))
 	}
-	ui.Column(c).FillWidth().Children(func() {
-		for i := len(v.Runs) - 1; i >= 0; i-- {
-			m.automationPhoneRun(c.Key(i), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
-			if i > 0 {
-				ui.Box(c.Key(i)).FillWidth().Height(0.5).Background(p.line).Transition(widgets.Follow)
-			}
+	m.settingsGroup(c.Key("runs-group"), runsTitle, "", func() {
+		if len(v.Runs) == 0 {
+			ui.Row(c).FillWidth().MinHeight(52).Padding(12, 16).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, tr("No runs yet")).FontSize(m.Font(15)).TextColor(p.muted)
+			})
+			return
 		}
+		ui.Column(c).FillWidth().Children(func() {
+			for i := len(v.Runs) - 1; i >= 0; i-- {
+				m.automationPhoneRun(c.Key(i), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
+				if i > 0 {
+					m.settingsSeparator(c.Key(i))
+				}
+			}
+		})
 	})
 }
 
@@ -437,9 +441,9 @@ func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.
 	}
 	expandable := hasDetails || len([]rune(summary)) > 60 || strings.Contains(summary, "\n")
 	// Runs slide as one above them opens or closes its report.
-	ui.Column(c).FillWidth().Padding(12, 0).Gap(10).Transition(widgets.Follow).Children(func() {
+	ui.Column(c).FillWidth().Padding(12, 16).Gap(8).Transition(widgets.Follow).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			meta := r.Started.Format("Jan 2, 15:04")
+			meta := r.Started.Format("01/02 15:04")
 			if r.Rounds > 1 {
 				meta += fmt.Sprintf(tr(" · Turn %d/%d"), max(r.Round, 1), r.Rounds)
 			}
@@ -563,7 +567,7 @@ func (m *App) automationPhoneAttention(c *ui.Context, list []automation.View) {
 		return
 	}
 	p := m.Pal
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(18).Background(p.surface).Transition(widgets.Reveal).Children(func() {
+	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Transition(widgets.Reveal).Children(func() {
 		ui.Text(c, tr("Needs you")+" · "+fmt.Sprint(len(items))).FontSize(m.Font(13)).FontWeight(600).TextColor(p.warn)
 		for i, it := range items {
 			b := m.phoneButton(c.Key(fmt.Sprint(i, it.ID, it.Kind))).FillWidth().Column().AlignItems(ui.Start).Padding(0).Gap(2).Background(ui.Transparent).Label(it.Name)

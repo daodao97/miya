@@ -32,9 +32,9 @@ func (m *App) conversationActionsSheet(c *ui.Context) {
 		}
 		panel.Column().FillWidth().MaxWidth(520).MaxHeight(height).MinHeight(0).Gap(8).Translate(0, hidden*(1-shown)).Disabled(!m.ConversationMenu).Label(tr("Conversation actions"))
 		// Keep Cancel visible while long actions scroll within the safe area.
-		ui.Scroll(c.Key("actions-list")).FillWidth().MinHeight(0).Shrink(1).Radius(14).Clip().Background(m.settingsSurface()).Children(func() {
+		ui.Scroll(c.Key("actions-list")).FillWidth().MinHeight(0).Shrink(1).Radius(mobileRadiusCard).Clip().Background(m.groupedSurface()).Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
-				ui.Text(c, tr("Conversation actions")).FillWidth().Wrap().TextAlign(ui.Center).FontSize(m.Font(13)).TextColor(p.muted).Padding(16)
+				ui.Text(c, tr("Conversation actions")).FillWidth().Wrap().TextAlign(ui.Center).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Padding(14, 16)
 				m.conversationActionDivider(c.Key("title-divider"))
 				thread := m.Viewer.Current()
 				version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
@@ -106,5 +106,5 @@ func (m *App) conversationAction(c *ui.Context, label string, disabled bool) ui.
 }
 
 func (m *App) conversationActionDivider(c *ui.Context) {
-	ui.Box(c).FillWidth().Height(1).Background(m.Pal.line)
+	m.hairline(c)
 }

@@ -108,10 +108,10 @@ func (m *App) desktopFloatView(c *ui.Context) {
 			},
 		})
 		window.Children(func() {
-			card := ui.Column(c.Key("desktop-float-card")).Fill().Radius(12).Clip().
-				Background(pal.surface).Border(1, pal.line)
+			card := ui.Column(c.Key("desktop-float-card")).Fill().Radius(mobileRadiusCard).Clip().
+				Background(pal.surface).Border(0.5, pal.sep)
 			if !window.Dragging() {
-				card.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.3))
+				card.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.32))
 			}
 			// It settles into its corner from a little larger as it fades
 			// in, as a picture in picture does; the finger moves the window
@@ -138,12 +138,12 @@ func (m *App) desktopFloatView(c *ui.Context) {
 				})
 			})
 			// A separate hit target keeps a close-button press from dragging. It
-			// shares the parent transform, including while the edge spring settles.
-			close := m.phoneButton(c.Key("desktop-float-close")).Absolute().Left(w-34).Top(-10).Size(44, 44).Padding(0).
+			// sits neatly inside the top-right corner like iOS Picture in Picture.
+			close := m.phoneButton(c.Key("desktop-float-close")).Absolute().Left(w-44).Top(0).Size(44, 44).Padding(0).
 				Justify(ui.Center).AlignItems(ui.Center).ZIndex(1).Label(tr("End remote desktop"))
 			close.Children(func() {
-				ui.Row(c).Size(26, 26).Radius(13).Background(pal.ink).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, "x", 16, pal.Bg)
+				ui.Row(c).Size(24, 24).Radius(12).Background(ui.RGBA(0, 0, 0, 0.58)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					widgets.Icon(c, "x", 14, ui.RGB(255, 255, 255))
 				})
 			})
 			if close.Clicked() {

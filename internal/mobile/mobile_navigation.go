@@ -7,7 +7,6 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	webservice "miya/internal/runtime/web"
-	"miya/internal/widgets"
 )
 
 // Primary destinations belong to the drawer; only their child pages pop
@@ -27,11 +26,11 @@ func (m *App) OpenDrawerPage(path string) {
 }
 
 func (m *App) navigationBack(c *ui.Context, path string) {
-	label, glyph := tr("Back"), "arrow-left"
+	label, glyph, size := tr("Back"), "chevron-left", float32(22)
 	if mobilePageHasDrawer(path) {
-		label, glyph = tr("Open sidebar"), "layout-sidebar"
+		label, glyph, size = tr("Open sidebar"), "layout-sidebar", 21
 	}
-	if m.circle(c, "back", label, func() { widgets.Icon(c, glyph, 20, m.Pal.ink) }).Expanded(m.DrawerVisible).Clicked() {
+	if m.navActionTinted(c, "back", label, glyph, size, m.Pal.ink).Expanded(m.DrawerVisible).Clicked() {
 		if mobilePageHasDrawer(path) {
 			m.Menu = true
 		} else {

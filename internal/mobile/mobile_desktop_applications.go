@@ -149,7 +149,18 @@ func desktopAppWindows(ctx context.Context, client *control.Client) ([]desktop.W
 
 func (m *App) desktopApplicationList(c *ui.Context, p *MobileDesktopPage) {
 	pal := m.Pal
-	ui.TextInput(c.Key("desktop-app-search"), &p.AppSearch).Label(tr("Search apps")).Placeholder(tr("Search apps")).FillWidth().MinHeight(44).Padding(10).FontSize(m.Font(16)).Background(pal.surface).Radius(12).Disabled(p.Busy)
+	ui.Row(c.Key("desktop-app-search-bar")).FillWidth().MinHeight(44).Padding(0, 4, 0, 12).Gap(8).AlignItems(ui.Center).Background(pal.surface).Radius(mobileRadiusControl).Children(func() {
+		widgets.Icon(c, "search", 18, pal.muted)
+		search := ui.TextInput(c.Key("desktop-app-search"), &p.AppSearch).Label(tr("Search apps")).Placeholder(tr("Search apps")).Grow(1).MinWidth(0).MinHeight(44).Padding(8, 0).FontSize(m.Font(16)).Background(pal.surface).Border(0, pal.surface).ReturnKey(ui.ReturnSearch).Disabled(p.Busy)
+		if search.Submitted() {
+			c.Blur()
+		}
+		if p.AppSearch != "" && !p.Busy {
+			if m.navActionTinted(c, "clear-app-search", tr("Close search"), "x", 16, pal.muted).Clicked() {
+				p.AppSearch = ""
+			}
+		}
+	})
 	if p.appStatus != "" {
 		ui.Text(c, p.appStatus).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
 	}
@@ -171,12 +182,15 @@ func (m *App) desktopApplicationList(c *ui.Context, p *MobileDesktopPage) {
 		row := apps[i:min(i+3, len(apps))]
 		ui.Row(c.Key(fmt.Sprintf("desktop-app-row-%d", i))).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
 			for _, app := range row {
-				button := m.phoneCard(c.Key("desktop-app-" + app.ID)).Column().Grow(1).Basis(0).MinWidth(0).Padding(8).Gap(6).Radius(12).Background(pal.surface).AlignItems(ui.Center).Label(fmt.Sprintf(tr("Open %s"), app.Name))
+				button := m.phoneCard(c.Key("desktop-app-" + app.ID)).Column().Grow(1).Basis(0).MinWidth(0).Padding(8, 4).Gap(6).Radius(mobileRadiusGroup).Background(ui.Transparent).AlignItems(ui.Center).Label(fmt.Sprintf(tr("Open %s"), app.Name))
+				if button.Pressed() {
+					button.Background(pal.surface)
+				}
 				button.Children(func() {
 					if image := p.appIcons[app.ID]; image != nil {
-						ui.Image(c, image).Size(48, 48).Fit(ui.Contain)
+						ui.Image(c, image).Size(54, 54).Fit(ui.Contain)
 					} else {
-						ui.Box(c).Size(48, 48).AlignItems(ui.Center).Justify(ui.Center).Children(func() { widgets.Icon(c, "apps", 28, pal.muted) })
+						ui.Box(c).Size(54, 54).Radius(13).Background(pal.surface).AlignItems(ui.Center).Justify(ui.Center).Children(func() { widgets.Icon(c, "apps", 28, pal.muted) })
 					}
 					ui.Text(c, app.Name).FontSize(m.Font(13)).MinHeight(m.Font(13) * 2.6).TextAlign(ui.Center).MaxLines(2).LineHeight(1.3)
 				})

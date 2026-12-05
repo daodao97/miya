@@ -50,22 +50,22 @@ func (m *App) quotaRingColors(remaining float64) (track, fill string) {
 		track, fill = "#3a3a40", "#dedee3"
 		switch {
 		case remaining <= 0:
-			return "#5a2e2e", "#ef5b5b"
+			return "#5a2e2e", "#ff453a"
 		case remaining <= 5:
-			return track, "#ef5b5b"
+			return track, "#ff453a"
 		case remaining <= 20:
-			return track, "#e8a948"
+			return track, "#ff9f0a"
 		}
 		return track, fill
 	}
-	track, fill = "#e2e2e7", "#505058"
+	track, fill = "#e5e5ea", "#505058"
 	switch {
 	case remaining <= 0:
-		return "#f0c4c4", "#d94848"
+		return "#f8d0ce", "#ff3b30"
 	case remaining <= 5:
-		return track, "#d94848"
+		return track, "#ff3b30"
 	case remaining <= 20:
-		return track, "#d99026"
+		return track, "#ff9500"
 	}
 	return track, fill
 }
@@ -119,10 +119,11 @@ func (m *App) drawerQuotas(c *ui.Context) {
 				continue
 			}
 			ui.PopoverBase(cc, button, &m.QuotaOpen, func(tip ui.Element) {
+				popW := min(float32(280), max(float32(200), c.Root().Bounds().W-32))
 				tip.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 8, 0).
 					AttachedOrigin().Transition(widgets.PopoverMotion).
-					Width(280).Padding(14, 16).Gap(12).Radius(22).Background(p.surface).Border(1, p.line).
-					Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.2)).TextColor(p.ink)
+					Width(popW).Padding(14, 16).Gap(12).Radius(mobileRadiusCard).Background(m.groupedSurface()).Border(0.5, p.sep).
+					Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.22)).TextColor(p.ink)
 				ui.Row(cc.Key("head")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 					widgets.AgentIcon(cc, q.Agent, 16)
 					ui.Text(cc, name).FontSize(m.Font(14)).FontWeight(600).TextColor(p.ink)

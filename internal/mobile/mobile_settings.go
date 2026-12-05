@@ -34,10 +34,9 @@ func (m *App) settingsSurface() ui.Color {
 }
 
 func (m *App) settingsHeader(c *ui.Context, path, title string) {
-	ui.Row(c).FillWidth().MinHeight(56).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		m.navigationBack(c, path)
-		ui.Text(c, title).Grow(1).MinWidth(0).Wrap().TextAlign(ui.Center).FontSize(min(m.Font(17), 24)).FontWeight(600)
-		ui.Box(c.Key("balance")).Size(44, 44)
+	m.navBar(c, navBarOptions{
+		Path:  path,
+		Title: title,
 	})
 }
 
@@ -63,7 +62,7 @@ func (m *App) settingsGroup(c *ui.Context, title, footer string, body func()) {
 }
 
 func (m *App) settingsSeparator(c *ui.Context) {
-	ui.Box(c).FillWidth().Height(1).MarginX(16).Background(m.Pal.line)
+	m.insetSeparator(c)
 }
 
 func (m *App) settingsButton(c *ui.Context, label string) ui.Element {
@@ -123,13 +122,10 @@ func (m *App) settingsView(c *ui.Context) {
 				m.openDesktopManager()
 			}
 			m.settingsSeparator(c)
-			ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("Relay only")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
-				relayOnly := m.RelayOnly
-				if m.PhoneSwitch(c.Key("relay-only-toggle"), &relayOnly, tr("Always use relay for remote connections")).Changed() {
-					m.setRelayOnly(relayOnly)
-				}
-			})
+			relayOnly := m.RelayOnly
+			if m.settingsSwitchRow(c, "relay-only", tr("Relay only"), &relayOnly, tr("Always use relay for remote connections"), false) {
+				m.setRelayOnly(relayOnly)
+			}
 			m.settingsSeparator(c)
 			if m.settingsAction(c.Key("reconnect"), tr("Reconnect")).Clicked() {
 				m.ForceReconnect()
@@ -154,17 +150,19 @@ func (m *App) settingsView(c *ui.Context) {
 		}
 		footer := tr("Get alerts when tasks finish or need confirmation") + "\n" + tr("Also allow Miya notifications in Settings.")
 		m.settingsGroup(c.Key("notifications"), tr("Notifications"), footer, func() {
-			ui.Row(c).FillWidth().MinHeight(52).Padding(4, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("Mobile notifications")).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
-				enabled := !m.PushDisabled
-				if m.PhoneSwitch(c.Key("push-toggle"), &enabled, tr("Enable mobile notifications")).Changed() {
-					m.setPushEnabled(enabled)
-				}
-			})
+			enabled := !m.PushDisabled
+			if m.settingsSwitchRow(c, "push", tr("Mobile notifications"), &enabled, tr("Enable mobile notifications"), false) {
+				m.setPushEnabled(enabled)
+			}
 			m.settingsSeparator(c)
-			row := m.settingsButton(c.Key("read-all"), tr("Mark all as read")).Disabled(len(m.State.Notifications.Unread) == 0 || !m.Connected)
+			readAllDisabled := len(m.State.Notifications.Unread) == 0 || !m.Connected
+			row := m.settingsButton(c.Key("read-all"), tr("Mark all as read")).Disabled(readAllDisabled)
+			readAllColor := m.Pal.link
+			if readAllDisabled {
+				readAllColor = m.Pal.muted
+			}
 			row.Children(func() {
-				ui.Text(c, tr("Mark all as read")).FontSize(m.Font(17)).TextColor(m.Pal.link).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, tr("Mark all as read")).FontSize(m.Font(17)).TextColor(readAllColor).Grow(1).MinWidth(0).Wrap()
 				ui.Text(c, fmt.Sprintf("%d", len(m.State.Notifications.Unread))).Label(fmt.Sprintf(tr("%d unread conversations"), len(m.State.Notifications.Unread))).FontSize(m.Font(16)).TextColor(m.Pal.muted).Shrink(0)
 			})
 			if row.Clicked() {

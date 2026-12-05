@@ -64,10 +64,10 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 						// glyph turns the button into a square icon button; name stays
 						// its accessible label and tooltip.
 						button := func(name, command, glyph string) {
-							b := ui.ButtonBase(c.Key(command)).MinHeight(36).Padding(4, 8).Radius(8).Label(name).Disabled(t.ReadOnly || t.TaskPending || t.TaskStopping).Shrink(0)
+							b := ui.ButtonBase(c.Key(command)).MinHeight(44).Padding(4, 10).Radius(10).Label(name).Disabled(t.ReadOnly || t.TaskPending || t.TaskStopping).Shrink(0)
 							if glyph != "" {
-								b.Width(36).Padding(0, 0).Row().AlignItems(ui.Center).Justify(ui.Center).Tooltip(name)
-								b.Children(func() { Icon(c, glyph, 16, p.Muted) })
+								b.Width(44).Padding(0, 0).Row().AlignItems(ui.Center).Justify(ui.Center).Tooltip(name)
+								b.Children(func() { Icon(c, glyph, 17, p.Muted) })
 							} else {
 								b.Children(func() { ui.Text(c, name).FontSize(12).TextColor(p.Muted) })
 							}

@@ -905,65 +905,75 @@ func (m *App) DesktopPageView(c *ui.Context) {
 		return
 	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().MinHeight(56).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			m.navigationBack(c, "/desktop")
-			title := tr("Remote desktop")
-			if p.WindowOnly {
-				title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
+		title := tr("Remote desktop")
+		if p.WindowOnly {
+			title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
+		}
+		if !p.WindowOnly && p.Display.ID != 0 {
+			title = p.displayTitle()
+		}
+		if p.Phase == "picker" {
+			title = tr("Select window")
+			if p.PickerTab == 1 {
+				title = tr("Apps")
 			}
-			if !p.WindowOnly && p.Display.ID != 0 {
-				title = p.displayTitle()
+			if p.PickerTab == 2 {
+				title = tr("Full desktop")
 			}
-			if p.Phase == "picker" {
-				title = tr("Select window")
-				if p.PickerTab == 1 {
-					title = tr("Apps")
-				}
-				if p.PickerTab == 2 {
-					title = tr("Full desktop")
-				}
-			}
-			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-				// The title and the session's state cross over as they change.
-				ui.Text(c, title).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600).MaxLines(1).ContentTransition(ui.ContentTransition{})
-				if p.Phase == "live" && p.Status != "" {
-					ui.Text(c.Key("status"), p.Status).TextAlign(ui.Center).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(1).
-						ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
-				}
-			})
-			if p.Phase == "picker" && !p.Busy {
-				if m.circle(c, "desktop-refresh-windows", tr("Refresh list"), func() { widgets.Icon(c, "refresh", 20, pal.ink) }).Clicked() {
-					if p.PickerTab == 1 {
-						m.DesktopChooseApps(p)
-					} else if p.PickerTab == 2 {
-						m.desktopChooseDisplays(p)
-					} else {
-						m.desktopChoose(p)
+		}
+		subtitle := ""
+		if p.Phase == "live" {
+			subtitle = p.Status
+		}
+		showRefresh := p.Phase == "picker" && !p.Busy
+		showMinimize := p.Phase == "live"
+		showChoose := !showRefresh && (p.WindowOnly || p.Pickable) && (p.Phase == "live" || p.Phase == "error")
+		trailingCount := 0
+		if showRefresh {
+			trailingCount++
+		}
+		if showMinimize {
+			trailingCount++
+		}
+		if showChoose {
+			trailingCount++
+		}
+		m.navBar(c, navBarOptions{
+			Path:          "/desktop",
+			Title:         title,
+			Subtitle:      subtitle,
+			TrailingCount: trailingCount,
+			Divider:       true,
+			Trailing: func() {
+				if showRefresh {
+					if m.navAction(c, "desktop-refresh-windows", tr("Refresh list"), "refresh").Clicked() {
+						if p.PickerTab == 1 {
+							m.DesktopChooseApps(p)
+						} else if p.PickerTab == 2 {
+							m.desktopChooseDisplays(p)
+						} else {
+							m.desktopChoose(p)
+						}
 					}
 				}
-			}
-			if p.Phase == "live" && m.circle(c, "desktop-minimize", tr("Show as floating window"), func() { widgets.Icon(c, "picture-in-picture", 20, pal.ink) }).Clicked() {
-				c.Blur()
-				m.DesktopMinimize(p)
-			}
-			if p.Phase == "picker" && !p.Busy {
-				// The refresh button above takes the trailing slot.
-			} else if (p.WindowOnly || p.Pickable) && (p.Phase == "live" || p.Phase == "error") {
-				label := tr("Switch window")
-				if !p.WindowOnly && p.DisplaysAvailable {
-					label = tr("Switch desktop")
+				if showMinimize && m.navAction(c, "desktop-minimize", tr("Show as floating window"), "picture-in-picture").Clicked() {
+					c.Blur()
+					m.DesktopMinimize(p)
 				}
-				if m.circle(c, "desktop-choose", label, func() { widgets.Icon(c, "stack-2", 20, pal.ink) }).Clicked() {
+				if showChoose {
+					label := tr("Switch window")
 					if !p.WindowOnly && p.DisplaysAvailable {
-						m.desktopChooseDisplays(p)
-					} else {
-						m.desktopChoose(p)
+						label = tr("Switch desktop")
+					}
+					if m.navAction(c, "desktop-choose", label, "stack-2").Clicked() {
+						if !p.WindowOnly && p.DisplaysAvailable {
+							m.desktopChooseDisplays(p)
+						} else {
+							m.desktopChoose(p)
+						}
 					}
 				}
-			} else if p.Phase != "live" {
-				// Balance the back button so the title stays centered.
-				ui.Box(c).Size(44, 44).Shrink(0)
-			}
+			},
 		})
 		// Connecting, choosing a window and the live screen take each
 		// other's place in one slot, crossing over.
@@ -1015,17 +1025,35 @@ func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
 	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
 			if p.Pickable && (p.AppsAvailable || p.DisplaysAvailable) {
-				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					if p.DisplaysAvailable && m.pill(c, "desktop-tab-displays", tr("Desktops"), p.PickerTab == 2).Grow(1).Basis(0).MinWidth(0).Disabled(p.Busy).Clicked() {
+				var tabLabels []string
+				var tabIDs []int
+				if p.DisplaysAvailable {
+					tabLabels = append(tabLabels, tr("Desktops"))
+					tabIDs = append(tabIDs, 2)
+				}
+				tabLabels = append(tabLabels, tr("Windows"))
+				tabIDs = append(tabIDs, 0)
+				if p.AppsAvailable {
+					tabLabels = append(tabLabels, tr("Apps"))
+					tabIDs = append(tabIDs, 1)
+				}
+				selectedIdx := 0
+				for i, id := range tabIDs {
+					if id == p.PickerTab {
+						selectedIdx = i
+						break
+					}
+				}
+				if next, changed := m.mobileSegmented(c, "desktop-picker-tabs", tr("Remote desktop"), selectedIdx, p.Busy, tabLabels...); changed {
+					switch tabIDs[next] {
+					case 2:
 						m.desktopChooseDisplays(p)
-					}
-					if m.pill(c, "desktop-tab-windows", tr("Windows"), p.PickerTab == 0).Grow(1).Basis(0).MinWidth(0).Disabled(p.Busy).Clicked() {
+					case 0:
 						m.desktopChoose(p)
-					}
-					if p.AppsAvailable && m.pill(c, "desktop-tab-apps", tr("Apps"), p.PickerTab == 1).Grow(1).Basis(0).MinWidth(0).Disabled(p.Busy).Clicked() {
+					case 1:
 						m.DesktopChooseApps(p)
 					}
-				})
+				}
 			}
 			// Desktops, windows and apps cross over as the tabs change.
 			ui.Column(c.Key(fmt.Sprint("picker-tab-", p.PickerTab))).FillWidth().Gap(10).Transition(widgets.CrossFade).Children(func() {
@@ -1193,7 +1221,7 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 		m.desktopMorePanel(c, p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
 	ui.Row(c.Key("desktop-controls")).Absolute().Left(x).Top(y).Width(w).Height(h).Padding(pad).Gap(gap).AlignItems(ui.Center).
-		Radius(h/2).Background(pal.surface).Border(1, pal.line).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.22)).Children(func() {
+		Radius(h/2).Background(m.groupedSurface().Alpha(0.92)).Border(0.5, pal.sep).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).Children(func() {
 		if p.Pickable && p.AppsAvailable && m.desktopControl(c, "desktop-apps", "apps", tr("Open app"), false).Clicked() {
 			c.Blur()
 			m.DesktopChooseApps(p)
@@ -1237,8 +1265,8 @@ func (m *App) desktopControl(c *ui.Context, key, glyph, label string, on bool) u
 // mode and the saved login password.
 func (m *App) desktopMorePanel(c *ui.Context, p *MobileDesktopPage, left, bottom, width float32) {
 	pal := m.Pal
-	panel := ui.Column(c.Key("desktop-more-panel")).Absolute().Left(left).Bottom(bottom).Width(width).Padding(12).Gap(12).
-		Radius(18).Background(pal.surface).Border(1, pal.line).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.22))
+	panel := ui.Column(c.Key("desktop-more-panel")).Absolute().Left(left).Bottom(bottom).Width(width).Padding(14).Gap(12).
+		Radius(mobileRadiusCard).Background(m.groupedSurface().Alpha(0.95)).Border(0.5, pal.sep).Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.26))
 	if b := panel.Bounds(); b.H > 0 {
 		p.overlays = append(p.overlays, ui.Rect{X: left, Y: p.View.H - bottom - b.H, W: width, H: b.H})
 	}
@@ -1247,7 +1275,9 @@ func (m *App) desktopMorePanel(c *ui.Context, p *MobileDesktopPage, left, bottom
 			ui.Column(c).FillWidth().Gap(12).Children(func() {
 				m.desktopPrivacyView(c, p)
 				if !p.Trackpad {
-					ui.Segmented(c.Key("desktop-touch-mode"), &p.TouchMode, tr("Click / Scroll"), tr("Drag"), tr("Move screen")).FillWidth()
+					if next, changed := m.mobileSegmented(c, "desktop-touch-mode", tr("Touch"), p.TouchMode, false, tr("Click / Scroll"), tr("Drag"), tr("Move screen")); changed {
+						p.TouchMode = next
+					}
 				}
 				if p.canUnlock() && p.Unlock.Saved {
 					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -1255,7 +1285,7 @@ func (m *App) desktopMorePanel(c *ui.Context, p *MobileDesktopPage, left, bottom
 						ui.Text(c, tr("Password saved for this Mac")).Grow(1).MinWidth(0).FontSize(m.Font(14)).MaxLines(1)
 						forget := m.phoneButton(c.Key("desktop-forget-saved")).PaddingX(8).Justify(ui.Center).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
 						forget.Children(func() {
-							ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(pal.warn)
+							ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(pal.danger)
 						})
 						if forget.Clicked() {
 							p.More = false

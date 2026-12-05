@@ -13,28 +13,16 @@ import (
 )
 
 func (m *App) HomeBackground() ui.Color {
-	if m.Dark {
-		return ui.Hex("#0c0c0d")
-	}
-	return ui.Hex("#f6f6f4")
+	return m.Pal.Bg
 }
 
 func (m *App) homeAccent() ui.Color {
-	if m.Dark {
-		return ui.Hex("#f2f2f2")
-	}
-	return ui.Hex("#1a1a1a")
+	return m.Pal.ink
 }
 
-// Navigation actions keep a full touch target without a filled button disc.
+// Navigation actions keep a full touch target with unified iOS bar chrome.
 func (m *App) homeAction(c *ui.Context, key, label, glyph string) ui.Element {
-	// The fill shows the touch, fading as it comes and goes.
-	b := m.phoneButtonBase(c.Key(key)).Size(44, 44).Padding(0).Radius(12).Background(ui.Transparent).Justify(ui.Center).Label(label).Transition(widgets.HoverColors)
-	if b.Pressed() && !b.IsDisabled() {
-		b.Background(m.Pal.surface)
-	}
-	b.Children(func() { widgets.Icon(c, glyph, 23, m.homeAccent()) })
-	return b
+	return m.navAction(c, key, label, glyph)
 }
 
 func (m *App) conversationActions(c *ui.Context, button ui.Element, project string) {
@@ -117,7 +105,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 			}
 			row.Children(func() {
 				widgets.Icon(c, "folder", 18, p.muted)
-				ui.Text(c, project.Name).FontSize(m.Font(15)).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				ui.Text(c, project.Name).FontSize(m.Font(15)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 				ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					var waiting, running, unread bool
 					if !expanded {
@@ -146,8 +134,9 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 		if !expanded {
 			return
 		}
-		// Its conversations open down from the project and close back up.
-		ui.Column(c.Key("threads")).FillWidth().Transition(widgets.Disclosure).Children(func() {
+		// Its conversations open down from the project and close back up,
+		// indented slightly to express the iOS/macOS outline hierarchy.
+		ui.Column(c.Key("threads")).FillWidth().Padding(0, 0, 0, 14).Transition(widgets.Disclosure).Children(func() {
 			if len(project.Threads) == 0 {
 				ui.Text(c, tr("No conversations yet")).Padding(8, 10).FontSize(m.Font(14)).TextColor(p.muted)
 			}

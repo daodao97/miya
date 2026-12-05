@@ -119,9 +119,9 @@ func (m *App) desktopDisplayList(c *ui.Context, p *MobileDesktopPage) {
 	}
 	for i, display := range p.Displays {
 		title := desktopDisplayTitle(display, i+1)
-		button := m.phoneCard(c.Key("desktop-display-" + display.UUID)).FillWidth().Padding(14).Gap(12).Background(pal.surface).Radius(14).Label(title)
+		button := m.phoneCard(c.Key("desktop-display-" + display.UUID)).FillWidth().Padding(14).Gap(12).Background(pal.surface).Radius(mobileRadiusGroup).Label(title)
 		button.Children(func() {
-			widgets.Icon(c, "device-desktop", 32, pal.muted)
+			widgets.Icon(c, "device-desktop", 30, pal.link)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 				ui.Text(c, title).FontSize(m.Font(16)).FontWeight(600).LineHeight(1.3)
 				detail := fmt.Sprintf("%d × %d", display.Width, display.Height)
@@ -130,7 +130,7 @@ func (m *App) desktopDisplayList(c *ui.Context, p *MobileDesktopPage) {
 				}
 				ui.Text(c, detail).FontSize(m.Font(13)).TextColor(pal.muted)
 			})
-			widgets.Icon(c, "chevron-right", 18, pal.muted)
+			widgets.Icon(c, "chevron-right", 14, pal.muted)
 		})
 		if button.Clicked() {
 			c.Blur()

@@ -177,23 +177,27 @@ func (m *App) webServicesList(c *ui.Context, state *mobileWebServices) {
 		ui.Text(c, map[bool]string{true: tr("No verified HTTP service for this conversation. Refresh or enter a port manually."), false: tr("No project HTTP services found. These candidates may belong to other conversations.")}[state.ref.SessionID != ""]).FontSize(m.Font(15)).TextColor(p.muted).LineHeight(1.5)
 		return
 	}
-	for _, service := range state.Services {
-		label := "http://" + net.JoinHostPort(textutil.FirstNonEmpty(service.Host, "localhost"), strconv.Itoa(service.Port))
-		if m.phoneCard(c.Key(service.Port)).FillWidth().MinHeight(64).Padding(14).Gap(12).Radius(14).Background(p.surface).
-			Label(tr("Open ") + label).Disabled(m.FilesCancel != nil).Children(func() {
-			widgets.Icon(c, "globe", 22, p.ink)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, tr("Port ")+strconv.Itoa(service.Port)).FontSize(m.Font(17)).FontWeight(600)
-				ui.Text(c, textutil.FirstNonEmpty(service.Process, tr("Web services"))+" · HTTP").FontSize(m.Font(13)).TextColor(p.muted).SingleLine().Ellipsis("…")
-				if state.ref.SessionID == "" {
-					ui.Text(c, m.runtimeServiceOwner(service)).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…")
-				}
-			})
-			widgets.Icon(c, "chevron-right", 16, p.muted)
-		}).Clicked() {
-			m.openWebService(service)
+	m.settingsGroup(c.Key("services-group"), "", "", func() {
+		for i, service := range state.Services {
+			if i > 0 {
+				m.settingsSeparator(c.Key(i))
+			}
+			label := "http://" + net.JoinHostPort(textutil.FirstNonEmpty(service.Host, "localhost"), strconv.Itoa(service.Port))
+			if m.settingsButton(c.Key(service.Port), tr("Open ")+label).MinHeight(64).Gap(12).Disabled(m.FilesCancel != nil).Children(func() {
+				widgets.Icon(c, "globe", 21, p.link)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, tr("Port ")+strconv.Itoa(service.Port)).FontSize(m.Font(17)).FontWeight(600)
+					ui.Text(c, textutil.FirstNonEmpty(service.Process, tr("Web services"))+" · HTTP").FontSize(m.Font(13)).TextColor(p.muted).SingleLine().Ellipsis("…")
+					if state.ref.SessionID == "" {
+						ui.Text(c, m.runtimeServiceOwner(service)).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…")
+					}
+				})
+				widgets.Icon(c, "chevron-right", 14, p.muted)
+			}).Clicked() {
+				m.openWebService(service)
+			}
 		}
-	}
+	})
 }
 
 func (m *App) webServicesSupported() bool {
@@ -250,29 +254,52 @@ func (m *App) runtimeServiceOwner(service webservice.Service) string {
 
 func (m *App) runtimeDetails(c *ui.Context, view rt.View) {
 	p := m.Pal
-	ui.Text(c, tr("Background tasks")).FontSize(m.Font(15)).FontWeight(600)
-	if len(view.Tasks) == 0 {
-		ui.Text(c, map[bool]string{true: tr("No native background tasks"), false: tr("Native task list unconfirmed")}[view.TasksKnown]).FontSize(m.Font(14)).TextColor(p.muted)
-	}
-	for _, task := range view.Tasks {
-		ui.Column(c.Key("task-" + task.ID)).FillWidth().Padding(14).Gap(6).Radius(14).Background(p.surface).Children(func() {
-			ui.Text(c, textutil.FirstNonEmpty(task.Description, tr("Background tasks"))).FontSize(m.Font(15)).LineHeight(1.4)
-			ui.Text(c, widgets.RuntimeStatus(task.Status)+" · "+widgets.RuntimeKind(task.Kind)).FontSize(m.Font(13)).TextColor(p.muted)
-		})
-	}
-	ui.Text(c, tr("System process")).FontSize(m.Font(15)).FontWeight(600)
-	if len(view.Processes) == 0 {
-		ui.Text(c, tr("No process identity available for verification")).FontSize(m.Font(14)).TextColor(p.muted)
-	}
-	for _, process := range view.Processes {
-		ui.Text(c, fmt.Sprintf("%s · PID %d · %s", process.Name, process.Identity.PID, widgets.RuntimeStatus(process.Status))).FontSize(m.Font(14)).TextColor(p.muted).LineHeight(1.5)
-	}
-	for _, endpoint := range view.Endpoints {
-		if endpoint.Protocol != "http" {
-			ui.Text(c, fmt.Sprintf("%s:%d · TCP", endpoint.Host, endpoint.Port)).FontSize(m.Font(13)).TextColor(p.muted)
+	m.settingsGroup(c.Key("runtime-tasks"), tr("Background tasks"), "", func() {
+		if len(view.Tasks) == 0 {
+			ui.Row(c).FillWidth().MinHeight(52).Padding(12, 16).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, map[bool]string{true: tr("No native background tasks"), false: tr("Native task list unconfirmed")}[view.TasksKnown]).FontSize(m.Font(15)).TextColor(p.muted)
+			})
+			return
 		}
-	}
+		for i, task := range view.Tasks {
+			if i > 0 {
+				m.settingsSeparator(c.Key(i))
+			}
+			ui.Column(c.Key("task-"+task.ID)).FillWidth().Padding(12, 16).Gap(4).Children(func() {
+				ui.Text(c, textutil.FirstNonEmpty(task.Description, tr("Background tasks"))).FontSize(m.Font(16)).LineHeight(1.4)
+				ui.Text(c, widgets.RuntimeStatus(task.Status)+" · "+widgets.RuntimeKind(task.Kind)).FontSize(m.Font(13)).TextColor(p.muted)
+			})
+		}
+	})
+	footer := ""
 	if view.ObservedAt > 0 {
-		ui.Text(c, tr("Last verified ")+time.UnixMilli(view.ObservedAt).Local().Format("15:04:05")).FontSize(m.Font(12)).TextColor(p.muted)
+		footer = tr("Last verified ") + time.UnixMilli(view.ObservedAt).Local().Format("15:04:05")
 	}
+	m.settingsGroup(c.Key("runtime-processes"), tr("System process"), footer, func() {
+		if len(view.Processes) == 0 {
+			ui.Row(c).FillWidth().MinHeight(52).Padding(12, 16).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, tr("No process identity available for verification")).FontSize(m.Font(15)).TextColor(p.muted)
+			})
+		}
+		for i, process := range view.Processes {
+			if i > 0 {
+				m.settingsSeparator(c.Key(i))
+			}
+			ui.Row(c.Key(fmt.Sprintf("proc-%d", i))).FillWidth().MinHeight(48).Padding(10, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprintf("%s · PID %d", process.Name, process.Identity.PID)).FontSize(m.Font(15)).Grow(1).MinWidth(0).Wrap()
+				ui.Text(c, widgets.RuntimeStatus(process.Status)).FontSize(m.Font(13)).TextColor(p.muted).Shrink(0)
+			})
+		}
+		for i, endpoint := range view.Endpoints {
+			if endpoint.Protocol == "http" {
+				continue
+			}
+			if len(view.Processes) > 0 || i > 0 {
+				m.settingsSeparator(c.Key(fmt.Sprintf("ep-sep-%d", i)))
+			}
+			ui.Row(c.Key(fmt.Sprintf("ep-%d", i))).FillWidth().MinHeight(44).Padding(10, 16).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprintf("%s:%d · TCP", endpoint.Host, endpoint.Port)).FontSize(m.Font(14)).Font(widgets.MonoFont).TextColor(p.muted)
+			})
+		}
+	})
 }

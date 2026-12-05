@@ -177,7 +177,7 @@ func (m *App) approvalCard(c *ui.Context, a interaction.Request) {
 	p := m.Pal
 	id := string(a.ID)
 	l := m.lookOf(a)
-	ui.Column(c).Margin(0, 12, 8, 12).Padding(16).Gap(12).Background(p.surface).Radius(20).Children(func() {
+	ui.Column(c).Margin(0, 12, 8, 12).Padding(16).Gap(12).Background(p.surface).Border(0.5, p.sep).Radius(mobileRadiusCard).Children(func() {
 		m.requestHeader(c, l, p.surface)
 		m.desktopControlAction(c, a)
 		switch a.Kind() {
@@ -282,10 +282,9 @@ func (m *App) approvalPage(c *ui.Context) {
 	if approval != nil && approval.Kind() == interaction.Questions {
 		title = tr("Enter your answer")
 	}
-	ui.Row(c).FillWidth().MinHeight(64).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		m.navigationBack(c, "/approval")
-		ui.Text(c, title).Grow(1).TextAlign(ui.Center).FontSize(m.Font(16)).FontWeight(600)
-		ui.Box(c).Size(44, 44)
+	m.navBar(c, navBarOptions{
+		Path:  "/approval",
+		Title: title,
 	})
 	if approval == nil {
 		ui.Text(c, tr("Request already handled or expired")).Margin(ui.Auto).TextColor(p.muted)
@@ -295,7 +294,7 @@ func (m *App) approvalPage(c *ui.Context) {
 	l := m.lookOf(a)
 	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(12, 16, 24, 16).Gap(20).Children(func() {
-			m.requestHeader(c, l, p.Bg)
+			m.requestHeader(c, l, m.settingsBackground())
 			m.desktopControlAction(c, a)
 			switch {
 			case a.Kind() == interaction.Questions:
@@ -303,11 +302,11 @@ func (m *App) approvalPage(c *ui.Context) {
 			case a.Kind() == interaction.Form:
 				m.elicitationFields(c, a)
 			case !m.State.DesktopWindows:
-				m.approvalBody(c, l.view, p.surface, false)
+				m.approvalBody(c, l.view, m.groupedSurface(), false)
 			}
 		})
 	})
-	ui.Column(c).FillWidth().Padding(12, 16).Gap(10).Background(p.Bg).Children(func() {
+	m.bottomActionBar(c, m.settingsBackground(), func() {
 		m.requestError(c, string(a.ID))
 		if m.ApprovalPending[string(a.ID)] {
 			ui.Row(c.Key("submitting")).Gap(8).AlignItems(ui.Center).Transition(widgets.Reveal).Children(func() {
@@ -337,14 +336,12 @@ type mobileChoice struct {
 func (m *App) choiceList(c *ui.Context, choices []mobileChoice) int {
 	p := m.Pal
 	tapped := -1
-	ui.Column(c).FillWidth().Radius(14).Clip().Background(p.surface).Children(func() {
+	ui.Column(c).FillWidth().Radius(mobileRadiusGroup).Clip().Background(m.groupedSurface()).Children(func() {
 		for i, choice := range choices {
 			if i > 0 {
-				ui.Row(c.Key(fmt.Sprintf("divider-%d", i))).FillWidth().Padding(0, 0, 0, 16).Children(func() {
-					ui.Box(c).FillWidth().Height(1).Background(p.line)
-				})
+				m.insetSeparator(c.Key(fmt.Sprintf("divider-%d", i)))
 			}
-			b := m.phoneButton(c.Key(i)).FillWidth().MinHeight(50).Padding(11, 16).Radius(0).Gap(12).Label(choice.label)
+			b := m.phoneButtonBase(c.Key(i)).FillWidth().MinHeight(52).Padding(11, 16).Radius(0).Gap(12).Label(choice.label).Transition(widgets.HoverColors)
 			if b.Pressed() {
 				b.Background(p.line)
 			}
@@ -403,7 +400,7 @@ func (m *App) questionFields(c *ui.Context, a interaction.Request) {
 			if len(q.Options) > 0 {
 				placeholder = tr("You can also enter your own answer")
 			}
-			input := ui.TextInput(c.Key("answer"), &value).FillWidth().MinHeight(48).FontSize(m.Font(16)).Placeholder(placeholder).Label(textutil.FirstNonEmpty(q.Header, q.Question))
+			input := m.mobileInput(c, "answer", &value, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false).MinHeight(48)
 			if q.IsSecret {
 				input.Password()
 			}
@@ -500,7 +497,7 @@ func (m *App) elicitationFields(c *ui.Context, a interaction.Request) {
 				}
 			default:
 				value := fields[key]
-				if ui.TextInput(c.Key("value"), &value).FillWidth().MinHeight(48).FontSize(m.Font(16)).Label(name).Changed() {
+				if m.mobileInput(c, "value", &value, name, "", false).MinHeight(48).Changed() {
 					fields[key] = value
 				}
 			}

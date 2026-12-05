@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	mobileui "github.com/egoist/mygo/ui/mobile"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"miya/internal/appmodel"
@@ -89,6 +90,7 @@ type View struct {
 	footer        func()
 	previewThread int
 	previewImage  ui.ImageSource
+	previewZoom   mobileui.ZoomState
 	// jumpTask is the task whose call card a receipt asked to show.
 	jumpTask string
 	// filesOpen are the replies whose changed files show, by group ID, and
@@ -236,7 +238,10 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 			}
 			row.Children(func() {
 				ui.Row(c).TranslatePercent(0, -100).Translate(0, -8).Children(func() {
-					jump := widgets.Quiet(c.Key("latest")).Transition(widgets.HoverColors).Background(widgets.Canvas).Border(1, widgets.Line).Radius(16).Shadow(0, 2, 8, 0, widgets.Shadow)
+					jump := widgets.Quiet(c.Key("latest")).Transition(widgets.HoverColors).Background(widgets.Canvas).Border(0.5, widgets.Line).Radius(18).Shadow(0, 2, 10, 0, widgets.Shadow)
+					if app.Mobile {
+						jump.Height(40).PaddingX(14).Radius(20)
+					}
 					jump.Children(func() { widgets.MutedText(c, tr("↓ Latest")) })
 					if jump.Clicked() {
 						state.ScrollToEnd()
@@ -706,7 +711,11 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		} else {
 			header = ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(8)
 		}
-		header.FillWidth().Height(28).PaddingX(0).Label(title)
+		rowHeight := float32(28)
+		if app.Mobile && hasDetails {
+			rowHeight = 44
+		}
+		header.FillWidth().Height(rowHeight).PaddingX(0).Label(title)
 		header.Children(func() {
 			widgets.Icon(c, presented.Icon, 14, widgets.Muted)
 			color := widgets.Muted
