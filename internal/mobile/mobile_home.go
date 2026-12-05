@@ -231,3 +231,68 @@ func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 		m.OpenThread(thread)
 	}
 }
+
+type homeActivityItem struct {
+	thread model.Thread
+	kind   string
+	status string
+}
+
+// homeActivityCards surfaces conversations needing attention (approvals, live
+// runs, and unread completions) directly on the phone's home screen so users
+// checking in away from their desk do not have to hunt through the drawer.
+func (m *App) homeActivityCards(c *ui.Context, waiting, running, completed []model.Thread) {
+	const maxHomeItems = 4
+	items := make([]homeActivityItem, 0, maxHomeItems)
+	appendItems := func(list []model.Thread, kind, status string) {
+		for _, t := range list {
+			if len(items) >= maxHomeItems {
+				return
+			}
+			items = append(items, homeActivityItem{thread: t, kind: kind, status: status})
+		}
+	}
+	appendItems(waiting, "waiting", tr("Waiting for you"))
+	appendItems(running, "running", tr("In progress"))
+	appendItems(completed, "completed", tr("Completed"))
+	if len(items) == 0 {
+		return
+	}
+	p := m.Pal
+	ui.Column(c).FillWidth().MaxWidth(480).Margin(14, 0, 0, 0).Gap(8).Transition(widgets.Reveal).Children(func() {
+		ui.Column(c.Key("card")).FillWidth().Background(m.groupedSurface()).Border(0.5, m.composerEdge()).Radius(mobileRadiusCard).Clip().Children(func() {
+			for i, item := range items {
+				if i > 0 {
+					m.insetSeparator(c.Key(fmt.Sprintf("sep-%d", i)))
+				}
+				thread := item.thread
+				title := msgfmt.NativeText(textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation")))
+				row := m.phoneButtonBase(c.Key(thread.ID)).FillWidth().MinHeight(56).Padding(10, 14).Gap(10).Radius(0).Background(ui.Transparent).Label(title).Transition(widgets.HoverColors)
+				if row.Pressed() {
+					row.Background(p.line)
+				}
+				row.Children(func() {
+					widgets.AgentIcon(c, model.ThreadAgent(thread), 20)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, title).FontSize(m.Font(15)).FontWeight(500).TextColor(p.ink).SingleLine().Ellipsis("…")
+						ui.Text(c, item.status).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…")
+					})
+					ui.Row(c.Key("trailing")).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+						switch item.kind {
+						case "waiting":
+							widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, title)
+						case "running":
+							ui.Spinner(c.Key("running")).Size(15, 15).Label(tr("Working…"))
+						case "completed":
+							widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, title)
+						}
+						widgets.Icon(c, "chevron-right", 14, p.muted)
+					})
+				})
+				if row.Clicked() {
+					m.OpenThread(thread)
+				}
+			}
+		})
+	})
+}

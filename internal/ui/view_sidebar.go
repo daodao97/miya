@@ -15,7 +15,11 @@ import (
 
 func (app *App) SidebarView(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Column(c.Key("sidebar")).Width(260).Shrink(0).FillHeight().Background(widgets.Side).Clip().Transition(widgets.PaneFadeIn).Children(func() {
+	width := app.sidebarWidth
+	if width <= 0 {
+		width = 260
+	}
+	ui.Column(c.Key("sidebar")).Width(width).Shrink(0).FillHeight().Background(widgets.Side).Clip().Transition(widgets.PaneFadeIn).Children(func() {
 		ui.Row(c).Height(56).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
 			if bar.Left > 0 {
 				ui.Box(c).Width(bar.Left)
@@ -29,13 +33,13 @@ func (app *App) SidebarView(c *ui.Context) {
 		list := ui.Scroll(c).Grow(1).MinHeight(0)
 		list.Children(func() {
 			ui.Column(c).PaddingX(12).Gap(3).Children(func() {
-				if app.nav(c.Key("nav-new"), "edit", tr("New thread")).Clicked() {
+				if app.nav(c.Key("nav-new"), "edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0).Clicked() {
 					app.newThread()
 				}
-				if app.nav(c.Key("nav-automations"), "clock", tr("Automations")).Clicked() {
+				if app.nav(c.Key("nav-automations"), "clock", tr("Automations"), app.Section == "Automations").Clicked() {
 					app.ShowAutomations()
 				}
-				if app.nav(c.Key("nav-bots"), "message-circle", tr("Bots")).Clicked() {
+				if app.nav(c.Key("nav-bots"), "message-circle", tr("Bots"), app.Section == "Bots").Clicked() {
 					app.ShowBots()
 				}
 			})
@@ -118,11 +122,36 @@ func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Th
 	return msgfmt.SidebarActivityThreads(projects, app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
 }
 
-func (app *App) nav(c *ui.Context, symbol, label string) ui.Element {
-	b := widgets.Quiet(c).Height(34).Gap(10).FontSize(13)
+// sidebarDivider draws the subtle hairline between the sidebar and main
+// canvas, widening its hit target for smooth horizontal resizing.
+func (app *App) sidebarDivider(c *ui.Context) {
+	if app.sidebarWidth <= 0 {
+		app.sidebarWidth = 260
+	}
+	divider := ui.Box(c.Key("sidebar-divider")).Width(5).Margin(0, -4, 0, 0).FillHeight().Shrink(0).
+		Cursor(ui.CursorResizeEW).Label(tr("Resize sidebar")).Transition(widgets.PaneFadeIn)
+	if dx, _, ok := divider.Dragged(); ok {
+		app.sidebarWidth = min(max(app.sidebarWidth+dx, 210), 380)
+	}
+	divider.Children(func() {
+		color := widgets.Line
+		if divider.Hovered() || divider.Dragging() {
+			color = widgets.Muted
+		}
+		ui.Box(c).Width(1).FillHeight().Background(color)
+	})
+}
+
+func (app *App) nav(c *ui.Context, symbol, label string, active bool) ui.Element {
+	b := widgets.Quiet(c).Height(34).Gap(10).FontSize(13).Transition(widgets.HoverColors)
+	iconColor, weight := widgets.Muted, 400
+	if active {
+		b.Background(widgets.Chosen)
+		iconColor, weight = widgets.Ink, 500
+	}
 	b.Children(func() {
-		widgets.Icon(c, symbol, 16, widgets.Muted)
-		ui.Text(c, tr(label)).Grow(1).TextColor(widgets.Ink)
+		widgets.Icon(c, symbol, 16, iconColor)
+		ui.Text(c, tr(label)).Grow(1).TextColor(widgets.Ink).FontWeight(weight).SingleLine().Ellipsis("…")
 	})
 	return b
 }
@@ -211,7 +240,7 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 		row.Children(func() {
 			app.sidebarProjectIcon(c.Key("icon"), p)
 			ui.Box(c).Grow(1).MinWidth(0).Clip().Children(func() {
-				ui.Text(c, p.Name).NoWrap()
+				ui.Text(c, p.Name).SingleLine().Ellipsis("…")
 			})
 			if !showActions {
 				// A folded project tells what its conversations would: one
@@ -261,7 +290,7 @@ func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 		app.C.ArchiveProject(p.Path)
 	}
 	m.Separator()
-	if m.Item(tr("Delete project")).Chosen() {
+	if m.Item(tr("Delete project")).Danger().Chosen() {
 		app.C.DeleteProject(p.Path)
 	}
 }
@@ -276,7 +305,7 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 	if m.Item(tr("Archive conversation")).Chosen() {
 		app.C.ArchiveThread(t)
 	}
-	if m.Item(tr("Delete conversation")).Chosen() {
+	if m.Item(tr("Delete conversation")).Danger().Chosen() {
 		app.C.DeleteThread(t)
 	}
 }
@@ -307,7 +336,7 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 				title.Margin(0, 24, 0, 0)
 			}
 			title.Children(func() {
-				ui.Text(c, t.Title).NoWrap().TextColor(widgets.Ink)
+				ui.Text(c, t.Title).SingleLine().Ellipsis("…").TextColor(widgets.Ink)
 			})
 		})
 		if row.Clicked() {
@@ -375,7 +404,7 @@ func (app *App) header(c *ui.Context) {
 		if app.Section != "" {
 			title = tr(app.Section)
 		}
-		ui.Text(c, title).FontSize(12).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Text(c, title).FontSize(14).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if app.Section == "" {
 			app.headerRepoStatus(c, app.C.Current())
 		}

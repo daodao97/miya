@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -43,13 +44,20 @@ var Added = ui.Hex("#8bc7a1")
 
 var Hunk = ui.Hex("#8eb6e8")
 
-var CodeBg = ui.Hex("#202124")
+var CodeBg = ui.Hex("#f6f7f9")
 
-var CodeInk = ui.Hex("#c7cad1")
+var CodeInk = ui.Hex("#24292f")
 
-var Shadow = ui.RGBA(0, 0, 0, 0.16)
+var Shadow = ui.RGBA(0, 0, 0, 0.12)
 
-const MonoFont = "Menlo"
+var MonoFont = defaultMonoFont()
+
+func defaultMonoFont() string {
+	if runtime.GOOS == "darwin" {
+		return "SF Mono"
+	}
+	return "Menlo"
+}
 
 func AppTheme() *ui.Theme { return ApplyDesktopPalette(false) }
 
@@ -101,12 +109,16 @@ func AgentIcon(c *ui.Context, agent string, size float32) {
 	ui.Image(c, src.(ui.ImageSource)).Size(size, size).Shrink(0)
 }
 
-// quiet is the app's borderless button: transparent until hovered.
+// Quiet is the app's borderless button: transparent until hovered or pressed.
 func Quiet(c *ui.Context) ui.Element {
 	b := ui.ButtonBase(c).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(8).Height(32).PaddingX(9).Radius(7).
 		TextColor(Ink).FontSize(12).Cursor(ui.CursorPointer)
-	if b.Hovered() && !b.IsDisabled() {
-		b.Background(Hover)
+	if !b.IsDisabled() {
+		if b.Pressed() {
+			b.Background(Pressed)
+		} else if b.Hovered() {
+			b.Background(Hover)
+		}
 	}
 	return b
 }
@@ -201,15 +213,31 @@ func CachedImage(src string) ui.ImageSource {
 	return nil
 }
 
-// workingLabel shows a running label with its icon, still. A wave once
+// WorkingLabel shows a turn status label with its icon, still. A wave once
 // flowed through it, and an animated label keeps the whole window building
 // frames while a conversation runs: a third of a core at the display's
-// rate, a fifth at 24 frames a second. The label changes once a second.
+// rate, a fifth at 24 frames a second. The label changes once a second,
+// using tabular numerals so elapsed counters do not jitter horizontally.
 func WorkingLabel(c *ui.Context, symbol, s string) ui.Element {
 	row := ui.Row(c).AlignItems(ui.Center).Gap(8).Label(s)
 	row.Children(func() {
 		Icon(c, symbol, 15, Muted).Shrink(0)
 		ui.Text(c, s).MinWidth(0).MaxLines(2).FontSize(12).TextColor(Muted)
+	})
+	return row
+}
+
+// RunningLabel shows an in-progress turn status with a crisp accent indicator
+// dot so live work reads distinctly from completed timestamps without adding
+// continuous frame redraws or shifting layout geometry on completion.
+func RunningLabel(c *ui.Context, s string) ui.Element {
+	row := ui.Row(c).AlignItems(ui.Center).Gap(8).Label(s)
+	row.Children(func() {
+		ui.Row(c).Size(15, 15).Shrink(0).Radius(7.5).Background(Accent.Alpha(0.16)).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(Accent)
+		})
+		ui.Text(c, s).MinWidth(0).MaxLines(2).FontSize(12).TextColor(Ink).FontFeatures("tnum")
 	})
 	return row
 }

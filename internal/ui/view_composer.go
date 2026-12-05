@@ -30,12 +30,19 @@ func (app *App) composerArea(c *ui.Context) {
 			// ideas, the requests, the queue. Each is keyed, so that one
 			// leaving does not make another look new.
 			if cur.ID == 0 && !app.Bubbles { // a Bot introduces itself instead
-				ui.Column(c.Key("suggestions")).FillWidth().Gap(10).Transition(widgets.Reveal).Children(func() {
-					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.End).FontSize(11).TextColor(widgets.Muted)
+				st := app.currentRepoStatus(app.repoRootFor(cur), false)
+				ui.Column(c.Key("suggestions")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
+					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.Start).FontSize(11).TextColor(widgets.Faint).PaddingX(2)
 					ui.Row(c).Gap(10).Children(func() {
-						app.suggestion(c.Key("snake"), "device-gamepad-2", tr("Create a classic snake game"), tr("Create a classic snake game in this project."))
-						app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
-						app.suggestion(c.Key("pdf"), "file-text", tr("Summarize this app in a PDF"), tr("Summarize this app in a one-page PDF."))
+						if st.IsRepo && st.TotalChanges() > 0 {
+							app.suggestion(c.Key("review-diff"), "file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
+							app.suggestion(c.Key("commit-msg"), "git-commit", tr("Draft a commit message"), tr("Inspect my current git changes and draft a concise commit message."))
+							app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+						} else {
+							app.suggestion(c.Key("codebase"), "code", tr("Explain this codebase"), tr("Give me a concise architectural overview of this project and its key files."))
+							app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+							app.suggestion(c.Key("tests"), "file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
+						}
 					})
 				})
 			}
@@ -77,28 +84,39 @@ func (app *App) composerArea(c *ui.Context) {
 }
 
 func (app *App) suggestion(c *ui.Context, symbol, text, prompt string) {
-	b := widgets.Quiet(c).Column().AlignItems(ui.Start).Justify(ui.SpaceBetween).Grow(1).Basis(0).MinWidth(0).Height(82).Padding(14).
-		Background(widgets.Subtle).Radius(14)
-	if b.Hovered() {
-		b.Background(widgets.Hover)
+	b := widgets.Quiet(c).Column().AlignItems(ui.Start).Justify(ui.SpaceBetween).Grow(1).Basis(0).MinWidth(0).Height(84).Padding(13, 14).
+		Background(widgets.Subtle).Border(1, widgets.Line).Radius(12)
+	switch {
+	case b.Pressed():
+		b.Background(widgets.Pressed).BorderColor(widgets.Border)
+	case b.Hovered():
+		b.Background(widgets.Hover).BorderColor(widgets.Border)
 	}
 	b.Transition(widgets.HoverColors)
 	b.Children(func() {
-		widgets.Icon(c, symbol, 20, widgets.Faint)
-		ui.Text(c, text).FontSize(11)
+		widgets.Icon(c, symbol, 17, widgets.Muted)
+		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(widgets.Ink).MaxLines(2).LineHeight(1.35)
 	})
 	if b.Clicked() {
 		app.C.RememberDraft(prompt)
+		app.focusComposer = true
 	}
 }
 
 func (app *App) composerBox(c *ui.Context) {
 	cc := app.C
 	cur := cc.Current()
-	box := ui.Column(c).Background(widgets.Panel).Border(1, widgets.Line).Radius(16).Padding(12).Gap(10)
+	box := ui.Column(c).Background(widgets.Panel).Border(1, widgets.Line).Radius(16).Padding(12, 14, 10, 14).Gap(8).
+		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.04)).Transition(widgets.HoverColors)
 	if !cur.ReadOnly && !cur.Loading {
 		if box.FileDragOver() {
-			box.Border(1, widgets.LinkInk).Background(widgets.Subtle)
+			box.Border(1, widgets.Accent).Background(widgets.Subtle).Shadow(0, 2, 10, 0, widgets.FocusShadow)
+		} else if box.FocusWithin() {
+			shadow := ui.RGBA(0, 0, 0, 0.07)
+			if app.Dark {
+				shadow = ui.RGBA(0, 0, 0, 0.32)
+			}
+			box.BorderColor(widgets.Border.Mix(widgets.Ink, 0.18)).Shadow(0, 3, 12, 0, shadow)
 		}
 		if paths := box.DroppedFiles(); len(paths) > 0 {
 			cc.AddAttachments(paths)
@@ -149,14 +167,29 @@ func (app *App) composerBox(c *ui.Context) {
 				}
 			}
 			send := ui.ButtonBase(c.Key("send")).Size(30, 30).Radius(15).Justify(ui.Center).AlignItems(ui.Center).
-				Background(widgets.Chosen).Label(label).Tooltip(label).Disabled(disabled)
+				Cursor(ui.CursorPointer).Label(label).Tooltip(label).Disabled(disabled)
 			if disabled {
-				send.Opacity(0.35)
-			} else if send.Hovered() {
-				send.Background(widgets.SendHover)
+				send.Background(widgets.Chosen).Opacity(0.5)
+			} else {
+				send.Background(widgets.Ink)
+				if send.Pressed() {
+					send.Background(widgets.SendHover)
+				} else if send.Hovered() {
+					send.Background(widgets.SendHover)
+				}
 			}
 			send.Transition(widgets.HoverColors)
-			send.Children(func() { widgets.Icon(c, symbol, 18, widgets.Ink) })
+			send.Children(func() {
+				fg := widgets.Canvas
+				if disabled {
+					fg = widgets.Muted
+				}
+				if stopping {
+					ui.Box(c).Size(10, 10).Radius(2.5).Background(fg)
+				} else {
+					widgets.Icon(c, symbol, 16, fg)
+				}
+			})
 			if send.Clicked() {
 				if stopping {
 					cc.Stop()
@@ -438,16 +471,13 @@ func (app *App) composerInput(c *ui.Context) {
 		if in.Clicked() {
 			m.Close()
 		}
-		if app.Notice != "" {
-			ui.Text(c.Key("notice"), app.Notice).FontSize(11).TextColor(widgets.Muted).Transition(widgets.Reveal)
-		}
 		if hint := m.Input.CommandHint(); hint != "" {
 			ui.Text(c, hint).FontSize(11).TextColor(widgets.Muted).Wrap().FillWidth()
 		}
 		open := m.visible(app)
 		ui.PopoverBase(c, in, &open, func(panel ui.Element) {
 			panel.AttachTo(in, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 20, 0).
-				Width(420).Padding(8).Gap(4).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+				Width(440).Padding(8).Gap(4).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 10, 28, 0, widgets.Shadow).
 				AttachedOrigin().Transition(widgets.PopoverMotion)
 			title := tr("Commands")
 			if m.Token.Kind == '#' {
@@ -465,50 +495,74 @@ func (app *App) composerInput(c *ui.Context) {
 					}
 				}
 			}
-			ui.Text(c, title).FontSize(11).TextColor(widgets.Muted).Padding(6)
+			ui.Text(c, title).FontSize(11).FontWeight(600).TextColor(widgets.Faint).Padding(4, 8, 2, 8)
 			if len(m.Choices) == 0 {
 				ui.Text(c, tr(m.state)).FontSize(12).TextColor(widgets.Muted).Padding(8)
 			} else {
-				start := m.selected / 6 * 6
-				end := min(start+6, len(m.Choices))
-				for i := start; i < end; i++ {
-					item := m.Choices[i]
-					text, detail := "/"+item.Name, item.Detail
-					if m.Token.Kind == '#' {
-						text = "#" + item.Name
-					}
-					if m.Token.Kind == '@' {
-						text, detail = item.Name, ""
-						if item.Agent != "" {
-							text = "@" + item.Name
-						}
-						if item.Ref != nil || item.Agent != "" {
-							detail = item.Detail
-						}
-					}
-					key := item.Name
-					if item.Agent != "" {
-						key = item.Agent
-					}
-					if item.Ref != nil {
-						key = item.Ref.URL()
-					}
-					row := widgets.Quiet(c.Key("choice:" + key)).FillWidth().Column().AlignItems(ui.Start).Height(0).MinHeight(40).Padding(8).Gap(2).Label(text)
-					if i == m.selected {
-						row.Background(widgets.SelectedBg)
-					}
-					row.Children(func() {
-						ui.Text(c, text).FontSize(13)
-						if detail != "" {
-							ui.Text(c, detail).FontSize(11).TextColor(widgets.Muted)
-						}
-					})
-					if row.Clicked() {
-						m.choose(app, i)
-					}
+				const maxVisible = 7
+				start := 0
+				if m.selected >= maxVisible {
+					start = m.selected - maxVisible + 1
 				}
+				end := min(start+maxVisible, len(m.Choices))
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for i := start; i < end; i++ {
+						item := m.Choices[i]
+						text, detail := "/"+item.Name, item.Detail
+						if m.Token.Kind == '#' {
+							text = "#" + item.Name
+						}
+						if m.Token.Kind == '@' {
+							text, detail = item.Name, ""
+							if item.Agent != "" {
+								text = "@" + item.Name
+							}
+							if item.Ref != nil || item.Agent != "" {
+								detail = item.Detail
+							}
+						}
+						key := item.Name
+						if item.Agent != "" {
+							key = item.Agent
+						}
+						if item.Ref != nil {
+							key = item.Ref.URL()
+						}
+						selected := i == m.selected
+						row := widgets.Quiet(c.Key("choice:" + key)).FillWidth().Row().AlignItems(ui.Center).Height(0).MinHeight(38).Padding(6, 8).Gap(10).Label(text).Transition(widgets.HoverColors)
+						if selected {
+							row.Background(widgets.SelectedBg)
+						}
+						row.Children(func() {
+							switch {
+							case item.Agent != "":
+								widgets.AgentIcon(c, item.Agent, 16)
+							case item.Ref != nil:
+								widgets.Icon(c, "message-circle", 15, widgets.Muted)
+							case m.Token.Kind == '@':
+								widgets.Icon(c, "file", 15, widgets.Muted)
+							default:
+								widgets.Icon(c, "terminal-2", 15, widgets.Muted)
+							}
+							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+								ui.Text(c, text).FontSize(13).FontWeight(map[bool]int{true: 500, false: 400}[selected]).SingleLine().Ellipsis("…")
+								if detail != "" {
+									ui.Text(c, detail).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+								}
+							})
+						})
+						if row.Clicked() {
+							m.choose(app, i)
+						}
+					}
+				})
 			}
-			ui.Text(c, fmt.Sprintf(tr("↑ ↓ select · Enter / Tab confirm · Esc close    %d results"), len(m.Choices))).FontSize(10).TextColor(widgets.Muted).Padding(6)
+			ui.Box(c).FillWidth().Height(1).Margin(2, 4).Background(widgets.Line)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(3, 8, 2, 8).Children(func() {
+				ui.Text(c, tr("↑ ↓ select · Enter / Tab confirm · Esc close")).FontSize(10).TextColor(widgets.Faint)
+				ui.Spacer(c)
+				ui.Text(c, fmt.Sprintf(tr("%d results"), len(m.Choices))).FontSize(10).TextColor(widgets.Faint).FontFeatures("tnum")
+			})
 		})
 		if !open && m.Open {
 			m.Close()
@@ -550,7 +604,8 @@ func (app *App) modelPicker(c *ui.Context) {
 	cc := app.C
 	b := cc.CurrentAgentControls()
 	app.picker(c.Key("model"), &app.modelOpen, 280, func() {
-		ui.Text(c, b.ModelLabel(b.Model())).FontSize(11)
+		ui.Text(c, b.ModelLabel(b.Model())).FontSize(12).FontWeight(500)
+		widgets.Icon(c, "chevron-down", 12, widgets.Faint)
 	}, func() {
 		ui.Text(c, tr("Model")).FontWeight(600)
 		app.choiceList(c, b.ModelChoices(), b.Model(), func(v string) string { return b.ModelLabel(v) }, func(v string) { b.SetModel(v); app.modelOpen = false })
@@ -561,8 +616,8 @@ func (app *App) effortPicker(c *ui.Context) {
 	cc := app.C
 	b := cc.CurrentAgentControls()
 	app.picker(c.Key("effort"), &app.effortOpen, 220, func() {
-		ui.Text(c, tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))).TextColor(widgets.Muted).FontSize(11)
-		widgets.Icon(c, "chevron-down", 12, widgets.Muted)
+		ui.Text(c, tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))).TextColor(widgets.Muted).FontSize(12)
+		widgets.Icon(c, "chevron-down", 12, widgets.Faint)
 	}, func() {
 		ui.Text(c, tr("Thinking")).FontWeight(600)
 		app.choiceList(c, b.EffortChoices(), b.Effort(), func(v string) string { return tr(textutil.FirstNonEmpty(v, "Default")) }, func(v string) { b.SetEffort(v); app.effortOpen = false })
@@ -624,7 +679,7 @@ func (app *App) permissionsPicker(c *ui.Context) {
 	c = c.Key("permissions")
 	selected := cc.CurrentPermissionPolicy()
 	choice := permissionChoiceFor(selected)
-	b := widgets.Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(choice.title).Tooltip(choice.title)
+	b := widgets.Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(choice.title).Tooltip(choice.title).Transition(widgets.HoverColors)
 	b.Children(func() {
 		widgets.Icon(c, choice.icon, 15, choice.color)
 	})
@@ -634,7 +689,7 @@ func (app *App) permissionsPicker(c *ui.Context) {
 	}
 	ui.PopoverBase(c, b, &app.permissionsOpen, func(p ui.Element) {
 		p.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 10, 0).
-			Width(390).Padding(16).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
+			Width(390).Padding(16).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 10, 28, 0, widgets.Shadow).
 			AttachedOrigin().Transition(widgets.PopoverMotion)
 		title := cc.CurrentAgentControls().Name() + tr(" permissions")
 		ui.Text(c, title).FontWeight(600)
@@ -654,7 +709,7 @@ func permissionChoices() []permissionChoice {
 	return []permissionChoice{
 		{value: "on-request", title: tr("Ask when needed"), detail: tr("Always ask before editing external files or accessing the internet"), icon: "hand-stop", color: widgets.Muted},
 		{value: "on-failure", title: tr("Automatic approval"), detail: tr("Request approval only for detected risky actions"), icon: "shield-check", color: widgets.Muted},
-		{value: "never", title: tr("Full access"), detail: tr("Unrestricted access to the internet and any file on your computer"), icon: "shield-exclamation", color: ui.Hex("#db6b3d")},
+		{value: "never", title: tr("Full access"), detail: tr("Unrestricted access to the internet and any file on your computer"), icon: "shield-exclamation", color: widgets.RiskInk},
 	}
 }
 

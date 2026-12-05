@@ -1926,8 +1926,16 @@ func (m *App) threadView(c *ui.Context) {
 func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 	p := m.Pal
 	agent := m.composerAgent()
+	waiting, running, completed := m.SidebarActivityThreads()
+	hasActivity := !m.DrawerVisible && !m.Menu && len(waiting)+len(running)+len(completed) > 0
 	ui.Scroll(c.Key("draft-intro")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().MinHeight(220).AlignItems(ui.Center).Justify(ui.Center).Gap(14).Padding(24).Children(func() {
+		intro := ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(14)
+		if hasActivity {
+			intro.Padding(28, 16, 20, 16)
+		} else {
+			intro.MinHeight(220).Justify(ui.Center).Padding(24)
+		}
+		intro.Children(func() {
 			widgets.AgentIcon(c, agent, 46)
 			ui.Text(c, tr("Let’s build")).FontSize(m.Font(28)).FontWeight(600)
 			pick := m.phoneButton(c.Key("pick-project")).MaxWidthPercent(100).Padding(4, 8).Gap(6).Background(ui.Transparent).Label(tr("Select project"))
@@ -1938,6 +1946,9 @@ func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 			if pick.Clicked() {
 				c.Blur()
 				m.projectPickerOpen, m.projectPickerQuery = true, ""
+			}
+			if hasActivity {
+				m.homeActivityCards(c.Key("home-activity"), waiting, running, completed)
 			}
 		})
 	})

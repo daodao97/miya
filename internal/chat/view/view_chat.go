@@ -70,18 +70,27 @@ func diffStatsView(c *ui.Context, stats model.DiffLineStats, showZero bool) {
 func ActivityTitle(m model.Message) string { return msgfmt.Message(m).Title }
 
 func diffView(c *ui.Context, diff string) {
-	ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Radius(8).Padding(10).Selectable().Children(func() {
+	ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Border(1, widgets.CodeBorder).Radius(8).Clip().Padding(6, 0).Selectable().Children(func() {
 		for i, l := range strings.Split(textutil.Bounded(diff), "\n") {
-			color := widgets.Muted
+			color := widgets.CodeInk
+			var bg ui.Color
 			switch {
+			case strings.HasPrefix(l, "+++") || strings.HasPrefix(l, "---"):
+				color = widgets.Muted
 			case strings.HasPrefix(l, "+"):
-				color = widgets.Added
+				color, bg = widgets.Added, widgets.AddedBg
 			case strings.HasPrefix(l, "-"):
-				color = widgets.Failed
+				color, bg = widgets.Failed, widgets.FailedBg
 			case strings.HasPrefix(l, "@@"):
-				color = widgets.Hunk
+				color, bg = widgets.Hunk, widgets.HunkBg
 			}
-			ui.Text(c.Key(i), l).Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(color)
+			line := ui.Row(c.Key(i)).FillWidth().Padding(1, 12)
+			if bg.A > 0 {
+				line.Background(bg)
+			}
+			line.Children(func() {
+				ui.Text(c, l).Grow(1).MinWidth(0).Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(color)
+			})
 		}
 	})
 }

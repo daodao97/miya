@@ -2280,5 +2280,17 @@
   "unableToSendAside": "Unable to send side question. Check that the agent is ready.",
   "projectPickerSearch": "Search projects",
   "projectPickerNoMatches": "No matching projects",
-  "projectPickerClearSearch": "Clear search"
+  "projectPickerClearSearch": "Clear search",
+  "reviewUncommittedChanges": "Review uncommitted changes",
+  "reviewUncommittedChangesPrompt": "Review my uncommitted changes for bugs, edge cases, and regressions.",
+  "draftCommitMessage": "Draft a commit message",
+  "draftCommitMessagePrompt": "Inspect my current git changes and draft a concise commit message.",
+  "explainThisCodebase": "Explain this codebase",
+  "explainThisCodebasePrompt": "Give me a concise architectural overview of this project and its key files.",
+  "writeTestsForRecentChanges": "Write tests for recent changes",
+  "writeTestsForRecentChangesPrompt": "Inspect recent changes in this project and write focused tests covering key edge cases.",
+  "completionHints": "↑ ↓ select · Enter / Tab confirm · Esc close",
+  "completionResultsCount": "%d results",
+  "resizeSidebar": "Resize sidebar",
+  "dismissNotice": "Dismiss"
 }

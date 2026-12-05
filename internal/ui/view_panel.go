@@ -486,32 +486,52 @@ func (app *App) panelTab(c *ui.Context, p *panelState, i int, s *PanelSurface) {
 }
 
 func (app *App) panelChooser(c *ui.Context, p *panelState) {
-	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Padding(0, 20, 32, 20).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(420).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr("Open a panel")).FontSize(13).FontWeight(500)
-			ui.Text(c, tr("Choose what to show in the right panel")).FontSize(12).TextColor(widgets.Muted).Margin(5, 0, 0, 0)
-			for row, kinds := range [][]surfaceKind{{surfaceBrowser, SurfaceTerminal}, {SurfaceFiles, surfaceDiff}, {SurfaceRuntime}} {
-				ui.Row(c.Key(row)).FillWidth().Gap(8).Margin(map[bool]float32{true: 18, false: 8}[row == 0], 0, 0, 0).Children(func() {
-					for _, k := range kinds {
-						app.surfaceCard(c.Key(k), p, k)
-					}
-				})
-			}
+	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Padding(20, 20, 32, 20).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(360).Gap(16).Children(func() {
+			ui.Column(c).FillWidth().Gap(4).PaddingX(4).Children(func() {
+				ui.Text(c, tr("Open a panel")).FontSize(15).FontWeight(600)
+				ui.Text(c, tr("Choose what to show in the right panel")).FontSize(12).TextColor(widgets.Muted)
+			})
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				for _, k := range surfaceKinds {
+					app.surfaceCard(c.Key(k), p, k)
+				}
+			})
 		})
 	})
 }
 
+func (k surfaceKind) shortcutHint() string {
+	if k == SurfaceTerminal {
+		return ShortcutKeys(ui.Cmd|ui.Shift, "T")
+	}
+	return ""
+}
+
 func (app *App) surfaceCard(c *ui.Context, p *panelState, k surfaceKind) {
-	card := ui.ButtonBase(c).Column().AlignItems(ui.Start).Height(112).Grow(1).Basis(0).MinWidth(0).Padding(14).Radius(8).
-		Border(1, widgets.Border).Background(widgets.Panel).Label(k.label())
-	if card.Hovered() {
-		card.Background(widgets.Canvas).BorderColor(widgets.Muted)
+	card := ui.ButtonBase(c).Row().FillWidth().AlignItems(ui.Center).Gap(12).Padding(11, 12).Radius(10).
+		Border(1, widgets.Line).Background(widgets.Panel).Cursor(ui.CursorPointer).Label(k.label())
+	switch {
+	case card.Pressed():
+		card.Background(widgets.Pressed).BorderColor(widgets.Border)
+	case card.Hovered():
+		card.Background(widgets.Canvas).BorderColor(widgets.Border)
 	}
 	card.Transition(widgets.HoverColors)
 	card.Children(func() {
-		widgets.Icon(c, k.icon(), 18, widgets.Muted)
-		ui.Text(c, k.label()).FontSize(12).FontWeight(500).Margin(12, 0, 0, 0)
-		ui.Text(c, k.description()).FontSize(12).TextColor(widgets.Muted).MaxLines(2).Margin(4, 0, 0, 0)
+		ui.Row(c).Size(34, 34).Shrink(0).Radius(8).Background(widgets.Subtle).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			widgets.Icon(c, k.icon(), 17, widgets.Ink)
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, k.label()).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…")
+			ui.Text(c, k.description()).FontSize(11).TextColor(widgets.Muted).MaxLines(2)
+		})
+		if hint := k.shortcutHint(); hint != "" {
+			ui.Text(c, hint).FontSize(11).TextColor(widgets.Faint).FontFeatures("tnum").Shrink(0)
+		} else {
+			widgets.Icon(c, "chevron-right", 14, widgets.Faint)
+		}
 	})
 	if card.Clicked() {
 		app.openSurface(p, k)

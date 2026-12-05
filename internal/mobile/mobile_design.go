@@ -98,6 +98,9 @@ func (m *App) navCircle(c *ui.Context, key, label, glyph string, size float32, p
 	b := m.phoneCard(c.Key(key)).Size(44, 44).Padding(0).Radius(22).
 		Background(m.navCircleSurface(path)).Border(0.5, m.composerEdge()).
 		Justify(ui.Center).Label(label)
+	if !m.Dark {
+		b.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.06))
+	}
 	b.Children(func() { widgets.Icon(c, glyph, size, m.Pal.ink) })
 	return b
 }

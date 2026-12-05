@@ -149,26 +149,26 @@ func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
 		if st.Ahead > 0 || st.Behind > 0 {
 			ui.Row(c.Key("commits")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
 				if st.Ahead > 0 {
-					ui.Text(c, fmt.Sprintf("↑%d", st.Ahead)).FontSize(11).TextColor(widgets.Success).Shrink(0)
+					ui.Text(c, fmt.Sprintf("↑%d", st.Ahead)).FontSize(11).TextColor(widgets.Success).FontFeatures("tnum").Shrink(0)
 				}
 				if st.Behind > 0 {
-					ui.Text(c, fmt.Sprintf("↓%d", st.Behind)).FontSize(11).TextColor(widgets.WarnInk).Shrink(0)
+					ui.Text(c, fmt.Sprintf("↓%d", st.Behind)).FontSize(11).TextColor(widgets.WarnInk).FontFeatures("tnum").Shrink(0)
 				}
 			})
 		}
 		if st.TotalChanges() > 0 {
 			ui.Row(c.Key("changes")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
 				if st.Conflicted > 0 {
-					ui.Text(c, fmt.Sprintf("~%d", st.Conflicted)).FontSize(11).TextColor(widgets.Danger).Shrink(0)
+					ui.Text(c, fmt.Sprintf("~%d", st.Conflicted)).FontSize(11).TextColor(widgets.Danger).FontFeatures("tnum").Shrink(0)
 				}
 				if st.Staged > 0 {
-					ui.Text(c, fmt.Sprintf("+%d", st.Staged)).FontSize(11).TextColor(widgets.Success).Shrink(0)
+					ui.Text(c, fmt.Sprintf("+%d", st.Staged)).FontSize(11).TextColor(widgets.Success).FontFeatures("tnum").Shrink(0)
 				}
 				if st.Unstaged > 0 {
-					ui.Text(c, fmt.Sprintf("!%d", st.Unstaged)).FontSize(11).TextColor(widgets.WarnInk).Shrink(0)
+					ui.Text(c, fmt.Sprintf("!%d", st.Unstaged)).FontSize(11).TextColor(widgets.WarnInk).FontFeatures("tnum").Shrink(0)
 				}
 				if st.Untracked > 0 {
-					ui.Text(c, fmt.Sprintf("?%d", st.Untracked)).FontSize(11).TextColor(widgets.LinkInk).Shrink(0)
+					ui.Text(c, fmt.Sprintf("?%d", st.Untracked)).FontSize(11).TextColor(widgets.LinkInk).FontFeatures("tnum").Shrink(0)
 				}
 			})
 		}

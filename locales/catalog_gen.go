@@ -24297,3 +24297,127 @@ func ProjectPickerClearSearch() string { return In(i18n.Locale()).ProjectPickerC
 func (msgs Messages) ProjectPickerClearSearch() string {
 	return Catalog.Format(msgs.locale, "projectPickerClearSearch", nil)
 }
+
+// ReviewUncommittedChanges says "Review uncommitted changes"
+// in the language the app shows.
+func ReviewUncommittedChanges() string { return In(i18n.Locale()).ReviewUncommittedChanges() }
+
+// ReviewUncommittedChanges says "Review uncommitted changes"
+// in the language of msgs.
+func (msgs Messages) ReviewUncommittedChanges() string {
+	return Catalog.Format(msgs.locale, "reviewUncommittedChanges", nil)
+}
+
+// ReviewUncommittedChangesPrompt says "Review my uncommitted changes for bugs, edge cases, and regressions."
+// in the language the app shows.
+func ReviewUncommittedChangesPrompt() string {
+	return In(i18n.Locale()).ReviewUncommittedChangesPrompt()
+}
+
+// ReviewUncommittedChangesPrompt says "Review my uncommitted changes for bugs, edge cases, and regressions."
+// in the language of msgs.
+func (msgs Messages) ReviewUncommittedChangesPrompt() string {
+	return Catalog.Format(msgs.locale, "reviewUncommittedChangesPrompt", nil)
+}
+
+// DraftCommitMessage says "Draft a commit message"
+// in the language the app shows.
+func DraftCommitMessage() string { return In(i18n.Locale()).DraftCommitMessage() }
+
+// DraftCommitMessage says "Draft a commit message"
+// in the language of msgs.
+func (msgs Messages) DraftCommitMessage() string {
+	return Catalog.Format(msgs.locale, "draftCommitMessage", nil)
+}
+
+// DraftCommitMessagePrompt says "Inspect my current git changes and draft a concise commit message."
+// in the language the app shows.
+func DraftCommitMessagePrompt() string { return In(i18n.Locale()).DraftCommitMessagePrompt() }
+
+// DraftCommitMessagePrompt says "Inspect my current git changes and draft a concise commit message."
+// in the language of msgs.
+func (msgs Messages) DraftCommitMessagePrompt() string {
+	return Catalog.Format(msgs.locale, "draftCommitMessagePrompt", nil)
+}
+
+// ExplainThisCodebase says "Explain this codebase"
+// in the language the app shows.
+func ExplainThisCodebase() string { return In(i18n.Locale()).ExplainThisCodebase() }
+
+// ExplainThisCodebase says "Explain this codebase"
+// in the language of msgs.
+func (msgs Messages) ExplainThisCodebase() string {
+	return Catalog.Format(msgs.locale, "explainThisCodebase", nil)
+}
+
+// ExplainThisCodebasePrompt says "Give me a concise architectural overview of this project and its key files."
+// in the language the app shows.
+func ExplainThisCodebasePrompt() string { return In(i18n.Locale()).ExplainThisCodebasePrompt() }
+
+// ExplainThisCodebasePrompt says "Give me a concise architectural overview of this project and its key files."
+// in the language of msgs.
+func (msgs Messages) ExplainThisCodebasePrompt() string {
+	return Catalog.Format(msgs.locale, "explainThisCodebasePrompt", nil)
+}
+
+// WriteTestsForRecentChanges says "Write tests for recent changes"
+// in the language the app shows.
+func WriteTestsForRecentChanges() string { return In(i18n.Locale()).WriteTestsForRecentChanges() }
+
+// WriteTestsForRecentChanges says "Write tests for recent changes"
+// in the language of msgs.
+func (msgs Messages) WriteTestsForRecentChanges() string {
+	return Catalog.Format(msgs.locale, "writeTestsForRecentChanges", nil)
+}
+
+// WriteTestsForRecentChangesPrompt says "Inspect recent changes in this project and write focused tests covering key edge cases."
+// in the language the app shows.
+func WriteTestsForRecentChangesPrompt() string {
+	return In(i18n.Locale()).WriteTestsForRecentChangesPrompt()
+}
+
+// WriteTestsForRecentChangesPrompt says "Inspect recent changes in this project and write focused tests covering key edge cases."
+// in the language of msgs.
+func (msgs Messages) WriteTestsForRecentChangesPrompt() string {
+	return Catalog.Format(msgs.locale, "writeTestsForRecentChangesPrompt", nil)
+}
+
+// CompletionHints says "↑ ↓ select · Enter / Tab confirm · Esc close"
+// in the language the app shows.
+func CompletionHints() string { return In(i18n.Locale()).CompletionHints() }
+
+// CompletionHints says "↑ ↓ select · Enter / Tab confirm · Esc close"
+// in the language of msgs.
+func (msgs Messages) CompletionHints() string {
+	return Catalog.Format(msgs.locale, "completionHints", nil)
+}
+
+// CompletionResultsCount says "%d results"
+// in the language the app shows.
+func CompletionResultsCount() string { return In(i18n.Locale()).CompletionResultsCount() }
+
+// CompletionResultsCount says "%d results"
+// in the language of msgs.
+func (msgs Messages) CompletionResultsCount() string {
+	return Catalog.Format(msgs.locale, "completionResultsCount", nil)
+}
+
+// ResizeSidebar says "Resize sidebar"
+// in the language the app shows.
+func ResizeSidebar() string { return In(i18n.Locale()).ResizeSidebar() }
+
+// ResizeSidebar says "Resize sidebar"
+// in the language of msgs.
+func (msgs Messages) ResizeSidebar() string {
+	return Catalog.Format(msgs.locale, "resizeSidebar", nil)
+}
+
+// DismissNotice says "Dismiss"
+// in the language the app shows.
+func DismissNotice() string { return In(i18n.Locale()).DismissNotice() }
+
+// DismissNotice says "Dismiss"
+// in the language of msgs.
+func (msgs Messages) DismissNotice() string {
+	return Catalog.Format(msgs.locale, "dismissNotice", nil)
+}

@@ -37,15 +37,19 @@ type App struct {
 	C Host
 	*conversation.View
 
-	Sidebar   bool
-	Section   string // empty in chat, otherwise the page title
-	menu      string // the composer's or header's open menu
-	modelOpen bool
-	effortOpen,
-	agentOpen,
+	Sidebar         bool
+	sidebarWidth    float32
+	Section         string // empty in chat, otherwise the page title
+	menu            string // the composer's or header's open menu
+	modelOpen       bool
+	effortOpen      bool
+	agentOpen       bool
 	permissionsOpen bool
-	Notice         string
-	focusComposer  bool
+	projectMenuOpen bool
+	Notice          string
+	noticeText      string
+	noticeAt        time.Time
+	focusComposer   bool
 	ShortcutsOpen  bool
 	Switcher       conversationSwitcher
 	CommandPalette desktopCommandPalette
@@ -219,7 +223,7 @@ func DesktopMain() {
 			return
 		}
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:                "Codex Chat",
+			Title:                "Miya",
 			Width:                1180,
 			Height:               820,
 			MinWidth:             780,
@@ -295,7 +299,7 @@ func (app *App) project() string { return app.ProjectName }
 
 func (app *App) closeMenus() {
 	app.menu = ""
-	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen = false, false, false, false
+	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false
 }
 
 func (app *App) newThread() {
@@ -585,6 +589,7 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 	ui.Row(ctx).Fill().AlignItems(ui.Stretch).Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
 		if app.Sidebar {
 			app.SidebarView(ctx)
+			app.sidebarDivider(ctx)
 		}
 		ui.Column(ctx).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			app.header(ctx)
@@ -603,6 +608,7 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 					app.chatView(ctx)
 				}
 			})
+			app.toastOverlay(ctx)
 		})
 		if p := app.Panel(); p.Visible {
 			app.rightPanel(ctx, p)

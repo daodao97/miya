@@ -2280,5 +2280,17 @@
   "unableToSendAside": "无法发送旁问，请检查智能体是否就绪。",
   "projectPickerSearch": "搜索项目",
   "projectPickerNoMatches": "没有匹配的项目",
-  "projectPickerClearSearch": "清除搜索"
+  "projectPickerClearSearch": "清除搜索",
+  "reviewUncommittedChanges": "审阅未提交的改动",
+  "reviewUncommittedChangesPrompt": "请审阅我当前未提交的改动，检查潜在 Bug、边界情况和回归风险。",
+  "draftCommitMessage": "生成提交说明",
+  "draftCommitMessagePrompt": "查看我当前的 Git 改动，起草一条简洁准确的提交说明。",
+  "explainThisCodebase": "梳理项目架构",
+  "explainThisCodebasePrompt": "请简洁介绍这个项目的整体架构和关键文件。",
+  "writeTestsForRecentChanges": "为近期改动补充测试",
+  "writeTestsForRecentChangesPrompt": "检查这个项目近期的改动，并编写覆盖关键边界条件的针对性测试。",
+  "completionHints": "↑ ↓ 选择 · Enter / Tab 确认 · Esc 关闭",
+  "completionResultsCount": "%d 条结果",
+  "resizeSidebar": "调整侧边栏宽度",
+  "dismissNotice": "关闭"
 }

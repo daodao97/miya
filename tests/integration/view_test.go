@@ -62,7 +62,7 @@ func testApp(t *testing.T) (*desktopui.App, *ui.Tester) {
 
 func TestHomeShowsProjectAndSuggestions(t *testing.T) {
 	app, tt := testApp(t)
-	for _, want := range []string{"Let’s build", "demo", "Create a classic snake game", "New thread", "Projects"} {
+	for _, want := range []string{"Let’s build", "demo", "Explain this codebase", "Find and fix a bug in my code", "Write tests for recent changes", "New thread", "Projects"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}

@@ -44,10 +44,10 @@ func (app *App) approvalView(c *ui.Context, a interaction.Request) {
 			allow, deny = tr("Done, continue"), tr("Cancel takeover")
 		}
 		ui.Box(c).Grow(1)
-		if ui.Button(c.Key("decline"), deny).Clicked() {
+		if ui.Button(c.Key("decline"), deny).Tooltip(deny + " · Esc").Clicked() {
 			app.C.Answer(a, interaction.Response{Action: interaction.Decline})
 		}
-		if ui.PrimaryButton(c.Key("allow"), allow).Clicked() {
+		if ui.PrimaryButton(c.Key("allow"), allow).Tooltip(allow + " · " + ShortcutKeys(ui.Cmd, "↵")).Clicked() {
 			app.C.Answer(a, interaction.Response{Action: interaction.Allow})
 		}
 	})
@@ -80,7 +80,7 @@ func approvalBody(c *ui.Context, v appmodel.ApprovalView) {
 func requestCard(c *ui.Context, icon string, tint ui.Color, title, subtitle string, body, footer func()) {
 	// Callers key each card by its request: one arriving rises in, and one
 	// answered fades where it stood.
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(12).
+	ui.Column(c).FillWidth().Padding(14, 16).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(16).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.06)).Transition(widgets.Reveal).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Size(28, 28).Shrink(0).Radius(7).Background(tint.Mix(widgets.Panel, 0.86)).
@@ -100,9 +100,9 @@ func requestCard(c *ui.Context, icon string, tint ui.Color, title, subtitle stri
 }
 
 func codeBlock(c *ui.Context, text string, maxHeight float32) {
-	ui.Scroll(c).FillWidth().MaxHeight(maxHeight).Background(widgets.Subtle).Border(1, widgets.Line).Radius(8).Children(func() {
-		ui.Column(c).FillWidth().Padding(8, 10).Children(func() {
-			ui.Text(c, text).FillWidth().Wrap().Font(widgets.MonoFont).FontSize(12).LineHeight(1.45).Selectable()
+	ui.Scroll(c).FillWidth().MaxHeight(maxHeight).Background(widgets.CodeBg).Border(1, widgets.CodeBorder).Radius(8).Children(func() {
+		ui.Column(c).FillWidth().Padding(9, 11).Children(func() {
+			ui.Text(c, text).FillWidth().Wrap().Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(widgets.CodeInk).Selectable()
 		})
 	})
 }
@@ -110,11 +110,17 @@ func codeBlock(c *ui.Context, text string, maxHeight float32) {
 // choiceRow is one answer of a question or form: a radio mark, the label
 // and its description, the whole row the target.
 func choiceRow(c *ui.Context, label, detail string, chosen bool) ui.Element {
+	return numberedChoiceRow(c, 0, label, detail, chosen)
+}
+
+func numberedChoiceRow(c *ui.Context, index int, label, detail string, chosen bool) ui.Element {
 	b := ui.ButtonBase(c).Row().FillWidth().AlignItems(ui.Start).Gap(10).Padding(8, 10).Radius(8).
 		Border(1, widgets.Line).Cursor(ui.CursorPointer).Label(label)
 	switch {
 	case chosen:
 		b.Border(1, widgets.LinkInk).Background(widgets.LinkInk.Mix(widgets.Panel, 0.92))
+	case b.Pressed():
+		b.Background(widgets.Pressed)
 	case b.Hovered():
 		b.Background(widgets.Hover)
 	}
@@ -136,6 +142,12 @@ func choiceRow(c *ui.Context, label, detail string, chosen bool) ui.Element {
 				ui.Text(c, detail).FontSize(12).TextColor(widgets.Muted).LineHeight(1.4).FillWidth().Wrap()
 			}
 		})
+		if index > 0 && index <= 9 {
+			ui.Row(c).Size(18, 18).Shrink(0).Radius(4).Background(widgets.Subtle).Border(1, widgets.Line).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprint(index)).FontSize(10).FontWeight(600).TextColor(widgets.Faint).FontFeatures("tnum")
+			})
+		}
 	})
 	return b
 }
@@ -194,7 +206,7 @@ func (app *App) questionField(c *ui.Context, q interaction.Question, answers map
 		if len(q.Options) > 0 {
 			ui.Column(c.Key("options")).FillWidth().Gap(6).Children(func() {
 				for i, o := range q.Options {
-					if choiceRow(c.Key(i), o.Label, o.Description, answers[q.ID] == o.Label).Clicked() {
+					if numberedChoiceRow(c.Key(i), i+1, o.Label, o.Description, answers[q.ID] == o.Label).Clicked() {
 						answers[q.ID] = o.Label
 					}
 				}

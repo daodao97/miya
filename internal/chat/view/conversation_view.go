@@ -81,6 +81,7 @@ type View struct {
 	Lists           map[int]*ui.ListState
 	Groups          GroupCache
 	Copied, Open    map[int]bool
+	copiedAt        map[int]time.Time
 	// BottomInset is the height of what floats over the bottom of the
 	// messages, as the phone's composer: the list scrolls under it and
 	// keeps that much room after its last message. The rows under the list
@@ -285,15 +286,15 @@ func (app *View) MessageList(c *ui.Context, t model.Thread) {
 							ui.Text(c, label).FontSize(12).TextColor(widgets.WarnInk).Tooltip(t.Status)
 						})
 					} else if status != "" {
-						key := "done"
+						var label ui.Element
 						if t.Busy {
-							key = "working"
-						}
-						label := widgets.WorkingLabel(c.Key(key), "clock", status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
-						if t.Busy {
+							label = widgets.RunningLabel(c.Key("working"), status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
 							label.Tooltip(tr("Average output speed for this turn, including wait time."))
-						} else if completedGroup >= 0 {
-							label.Tooltip(msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp))
+						} else {
+							label = widgets.WorkingLabel(c.Key("done"), "clock", status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
+							if completedGroup >= 0 {
+								label.Tooltip(msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp))
+							}
 						}
 						if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); t.Busy && hint != "" {
 							if app.Mobile {
@@ -493,7 +494,7 @@ func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool)
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Height(app.activityRowHeight()).Children(func() {
 		elapsed := msgfmt.TurnElapsedLabel(g.Messages, false)
 		if elapsed != "" {
-			widgets.MutedText(c, elapsed).Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
+			widgets.MutedText(c, elapsed).FontFeatures("tnum").Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
 		}
 		// A reply that lists its files counts their lines there.
 		if stats := g.DiffStats; len(g.Files) == 0 && (stats.Added > 0 || stats.Deleted > 0) {
@@ -504,7 +505,7 @@ func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool)
 				diffStatsView(c, stats, true)
 			})
 		}
-		copied := app.Copied[g.ID]
+		copied := app.isCopied(c, g.ID)
 		if !app.Mobile && !hovered && !copied {
 			return
 		}
@@ -539,7 +540,7 @@ func (app *View) bubbleGroup(c *ui.Context, g msgfmt.MessageGroup, inlineFooter 
 			// The footer floats under the bubble from a row of no height, so
 			// showing it on hover moves nothing and the chat stays compact.
 			float := ui.Row(c.Key("footer")).Height(0)
-			show := hovered || app.Copied[g.ID]
+			show := hovered || app.isCopied(c, g.ID)
 			fade := widgets.HoverFade
 			if show {
 				fade = widgets.FadeIn
@@ -556,25 +557,51 @@ func (app *View) bubbleGroup(c *ui.Context, g msgfmt.MessageGroup, inlineFooter 
 	})
 }
 
+const copiedFeedbackTTL = 1600 * time.Millisecond
+
+func (app *View) isCopied(c *ui.Context, id int) bool {
+	if !app.Copied[id] {
+		return false
+	}
+	if ts, ok := app.copiedAt[id]; ok {
+		remaining := copiedFeedbackTTL - time.Since(ts)
+		if remaining <= 0 {
+			delete(app.Copied, id)
+			delete(app.copiedAt, id)
+			return false
+		}
+		c.After(remaining)
+	}
+	return true
+}
+
 func (app *View) responseActions(c *ui.Context, g msgfmt.MessageGroup) {
 	size, gap := float32(28), float32(8)
 	copyAlign, handoffAlign := ui.Center, ui.Center
 	if app.Mobile {
 		size, gap, copyAlign, handoffAlign = 44, 0, ui.End, ui.Start
 	}
+	copied := app.isCopied(c, g.ID)
 	// Shown on hover, the actions fade in and out.
 	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(gap).Transition(widgets.CrossFade).Children(func() {
-		name := "copy"
-		if app.Copied[g.ID] {
-			name = "check"
+		name, tint := "copy", widgets.Muted
+		if copied {
+			name, tint = "check", widgets.Success
 		}
 		b := widgets.Quiet(c.Key("copy")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(copyAlign).Label(tr("Copy response")).Tooltip(tr("Copy response"))
 		b.Children(func() {
-			widgets.Icon(c, name, 15, widgets.Muted).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+			widgets.Icon(c, name, 15, tint).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
 		})
 		if b.Clicked() {
 			c.WriteClipboard(msgfmt.MessageGroupText(g))
+			if app.Copied == nil {
+				app.Copied = map[int]bool{}
+			}
+			if app.copiedAt == nil {
+				app.copiedAt = map[int]time.Time{}
+			}
 			app.Copied[g.ID] = true
+			app.copiedAt[g.ID] = time.Now()
 		}
 		h := widgets.Quiet(c.Key("handoff")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(handoffAlign).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
 		h.Children(func() { widgets.Icon(c, "arrow-right", 15, widgets.Muted) })
@@ -620,7 +647,9 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		}
 		// Collapsed activity details are not built at all.
 		if expanded {
-			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(2).Transition(widgets.FoldReveal).Children(func() {
+			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(2).
+				Margin(0, 0, 0, 6).Padding(2, 0, 2, 12).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).
+				Transition(widgets.FoldReveal).Children(func() {
 				for _, m := range run.Messages {
 					app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, streaming)
 				}
@@ -745,7 +774,9 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 			app.holdPlace()
 		}
 		if expanded {
-			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).Padding(0, 0, 0, 20).Transition(widgets.FoldReveal).Children(func() {
+			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).
+				Margin(0, 0, 0, 6).Padding(2, 0, 2, 14).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).
+				Transition(widgets.FoldReveal).Children(func() {
 				app.activityDetail(c, m)
 			})
 		}
@@ -812,7 +843,7 @@ func (app *View) activityBody(c *ui.Context, m model.Message) {
 	case "diff":
 		diffView(c, presentation.Content)
 	default:
-		ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Radius(8).Padding(12).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Border(1, widgets.CodeBorder).Radius(8).Padding(11, 13).Children(func() {
 			ui.Text(c, msgfmt.NativeText(presentation.Content)).Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(widgets.CodeInk).Selectable()
 		})
 	}
