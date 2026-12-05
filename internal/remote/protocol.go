@@ -123,9 +123,10 @@ type Request struct {
 	// (translate.Key).
 	Keys []string `json:"keys,omitempty"`
 	// Translation is the settings a translation-settings request keeps.
-	Translation json.RawMessage `json:"translation,omitempty"`
-	Approval    json.RawMessage `json:"approval,omitempty"`
-	Allow       bool            `json:"allow,omitempty"`
+	Translation       json.RawMessage `json:"translation,omitempty"`
+	ProjectIconsShown *bool           `json:"projectIconsShown,omitempty"`
+	Approval          json.RawMessage `json:"approval,omitempty"`
+	Allow             bool            `json:"allow,omitempty"`
 	// Images go with a send, as attachments of the message.
 	Images []Image `json:"images,omitempty"`
 	// Have is what the phone holds of Thread as it subscribes.

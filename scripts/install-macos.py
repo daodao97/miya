@@ -95,11 +95,13 @@ function run(args) {
     if (!front.isNil() && pids.includes(Number(front.processIdentifier))) {
         return 'foreground';
     }
+    let requested = true;
     for (const pid of pids) {
         const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
-        if (!app.isNil() && !app.terminated) app.terminate();
+        // JXA invokes Objective-C selectors without arguments on property access.
+        if (!app.isNil() && !app.terminated && !app.terminate) requested = false;
     }
-    return 'requested';
+    return requested ? 'requested' : 'refused';
 }
 """
     result = subprocess.check_output(
@@ -113,8 +115,11 @@ function run(args) {
 def reopen_desktop(target: Path, old_pids: set[int]) -> str:
     old_pids &= desktop_pids(target)
     if old_pids:
-        if request_desktop_quit(old_pids) == "foreground":
+        result = request_desktop_quit(old_pids)
+        if result == "foreground":
             return "deferred: Miya is the foreground app"
+        if result == "refused":
+            return "deferred: the previous Miya window refused to quit"
         deadline = time.monotonic() + 8
         while old_pids & desktop_pids(target):
             if time.monotonic() >= deadline:

@@ -104,7 +104,7 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 				row.Background(p.surface)
 			}
 			row.Children(func() {
-				widgets.Icon(c, "folder", 18, p.muted)
+				m.drawProjectIcon(c.Key("project-icon"), project)
 				ui.Text(c, project.Name).FontSize(m.Font(15)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 				ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					var waiting, running, unread bool

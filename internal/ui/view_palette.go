@@ -67,3 +67,13 @@ func (app *App) appearanceSettings(c *ui.Context) {
 		}
 	})
 }
+
+func (app *App) projectIconSettings(c *ui.Context) {
+	title := tr("Show project icons")
+	widgets.SettingRow(c.Key("project-icons-setting"), title, "", func() {
+		show := app.projectIconsShown()
+		if ui.Switch(c.Key("project-icons"), &show).Label(title).Changed() {
+			app.setProjectIconsShown(show)
+		}
+	})
+}

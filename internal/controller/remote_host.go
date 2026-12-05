@@ -57,6 +57,8 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	s.Waiting, s.WaitingVersions = c.waitingSnapshot()
 	s.Collaboration = c.CollaborationCapabilities()
 	s.ProjectGit = true
+	shown := c.projectIconsVisible()
+	s.ProjectIcons, s.ProjectIconsShown = shown, &shown
 	s.DesktopWindows = s.DesktopControl
 	s.AutomationRun = c.Auto != nil
 	s.AutomationCreate = c.Auto != nil

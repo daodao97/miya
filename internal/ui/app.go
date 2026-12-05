@@ -58,7 +58,9 @@ type App struct {
 	projectBrowseLoading                bool
 	projectDirectories                  []svcproto.HostEntry
 	threadListExpanded                  map[string]bool
-	automationRunsShown                 map[string]bool      // projects whose settled automation runs are listed
+	automationRunsShown                 map[string]bool // projects whose settled automation runs are listed
+	projectIcons                        map[string]*projectIconEntry
+	showProjectIcons                    bool
 	desktopReadIntent                   appmodel.DesktopRead // a completed result the user chose to view
 
 	answers        map[string]map[string]string // question answers, by approval ID
@@ -135,6 +137,7 @@ func NewChatAppWithController(c Host) *App {
 		formErrors:          map[string]string{},
 		settingDrafts:       map[string]string{},
 		Appearance:          prefs.NormalizeAppearance(prefs.Load("appearance")),
+		showProjectIcons:    prefs.ProjectIconsShown(),
 	}
 	c.SetPanelHandler(app.handlePanelRequest)
 	app.ResolveTitle = app.desktopReferenceTitle

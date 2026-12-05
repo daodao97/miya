@@ -215,6 +215,7 @@ func newChatController() *Controller {
 	c.loadPiSettings()
 	c.loadAntigravitySettings()
 	c.Translation = translate.LoadSettings(prefs.Load)
+	c.loadProjectIconPreference()
 	c.loadProviders()
 	c.agents = loadAgentSwitches()
 	c.Draft, c.SetDraft = uiruntime.CreateSignal("")

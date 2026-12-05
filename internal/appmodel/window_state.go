@@ -37,13 +37,14 @@ type WindowState struct {
 	// Translation is how replies translate, kept where the agents run and
 	// shared by windows and phones; Translating are the keys
 	// (translate.Key) of the translations under way there.
-	Translation     translate.Settings
-	Translating     []string
-	Model           func() string
-	ProjectCache    map[string][]model.Thread
-	Projects        func() []projectmodel.Project
-	Ready           func() bool
-	ReferenceSource string
+	Translation       translate.Settings
+	Translating       []string
+	Model             func() string
+	ProjectCache      map[string][]model.Thread
+	ProjectIconsShown *bool // nil when the service does not share this preference
+	Projects          func() []projectmodel.Project
+	Ready             func() bool
+	ReferenceSource   string
 	// Remote is the mirrored service, nil for a controller running agents locally.
 	Remote          *svcclient.Client
 	RevealWorkspace func()

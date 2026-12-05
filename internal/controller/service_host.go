@@ -222,6 +222,16 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		}
 		c.applyTranslationSettings(s)
 		return nil, nil
+	case "projectIconsShown":
+		var shown *bool
+		if err := arg(&shown); err != nil {
+			return nil, err
+		}
+		if shown == nil {
+			return nil, fmt.Errorf("missing project icon preference")
+		}
+		c.SetProjectIconsShown(*shown)
+		return nil, nil
 	case "translationLookup":
 		var r translate.Lookup
 		if err := arg(&r); err != nil {
@@ -572,6 +582,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 		MemoryRevision:      c.MemoryRevision,
 		TranslationRevision: c.TranslationRevision,
 		Translation:         &translation,
+		ProjectIconsShown:   c.ProjectIconsShown,
 		Translating:         translatingKeys(),
 		FastMode:            c.fastMode,
 		ProjectBusy:         busy,

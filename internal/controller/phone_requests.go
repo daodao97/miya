@@ -70,6 +70,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"translate":            (*phoneSession).onTranslate,
 	"translation-lookup":   (*phoneSession).onTranslationLookup,
 	"translation-settings": (*phoneSession).onTranslationSettings,
+	"project-icons":        (*phoneSession).onProjectIcons,
 	"automation-create":    (*phoneSession).onAutomationCreate,
 	"automation-run":       (*phoneSession).onAutomationRun,
 	"automations":          (*phoneSession).onAutomations,

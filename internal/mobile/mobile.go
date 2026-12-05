@@ -57,6 +57,8 @@ type App struct {
 	DesktopApproval         MobileDesktopApproval
 	ConversationMenu        bool
 	conversationMenuProject string
+	projectPickerOpen       bool
+	projectPickerQuery      string
 	filesProxy              *phoneproxy.PhoneFileProxy
 	FilesCancel             context.CancelFunc
 	DesktopPage             *MobileDesktopPage
@@ -72,6 +74,7 @@ type App struct {
 	WebManual                    bool
 	WebServices                  *mobileWebServices
 	FileRefs                     *MobileFileReferences
+	projectIcons                 *mobileProjectIcons
 	approvalID                   json.RawMessage
 	Options                      map[string]remote.SendOptions
 	ApprovalPending              map[string]bool
@@ -1310,7 +1313,7 @@ func (m *App) HeaderConnectionLine() string {
 }
 
 func (m *App) ViewRoot(c *ui.Context) {
-	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu) {
+	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu || m.projectPickerOpen) {
 		m.cancelVoice()
 	}
 	widgets.UseInterfaceLanguage(c)
@@ -1410,6 +1413,7 @@ func (m *App) ViewRoot(c *ui.Context) {
 		}
 	})
 	m.conversationActionsSheet(c)
+	m.projectPickerSheet(c)
 	m.desktopFloatView(c)
 	// Release the conversation after navigation reaches the new-conversation page.
 	if m.Nav != nil && m.Nav.Path() == "/" && !m.Nav.Transitioning() && (m.Open != 0 || m.NewProject != "") {
@@ -1926,24 +1930,15 @@ func (m *App) newConversationView(c *ui.Context, proj model.ProjectSnapshot) {
 		ui.Column(c).FillWidth().MinHeight(220).AlignItems(ui.Center).Justify(ui.Center).Gap(14).Padding(24).Children(func() {
 			widgets.AgentIcon(c, agent, 46)
 			ui.Text(c, tr("Let’s build")).FontSize(m.Font(28)).FontWeight(600)
-			pick := m.phoneButton(c.Key("pick-project")).MinHeight(44).Padding(8, 16).Gap(6).Radius(22).Background(p.surface).Label(tr("Select project"))
+			pick := m.phoneButton(c.Key("pick-project")).MaxWidthPercent(100).Padding(4, 8).Gap(6).Background(ui.Transparent).Label(tr("Select project"))
 			pick.Children(func() {
-				ui.Text(c, proj.Name).FontSize(m.Font(17)).FontWeight(500).TextColor(p.ink).SingleLine().Ellipsis("…")
+				ui.Text(c, proj.Name).MinWidth(0).FontSize(m.Font(17)).FontWeight(500).TextColor(p.ink).SingleLine().Ellipsis("…")
 				widgets.Icon(c, "chevron-down", 15, p.muted)
 			})
-			pick.PopoverMenuButton(func(menu *ui.Menu) {
-				for _, project := range m.State.Projects {
-					if menu.Item(project.Name).Radio(project.Path == proj.Path).Chosen() {
-						m.Selected = project.Path
-						m.ExpandedProject, m.projectsExpanded = project.Path, true
-						if m.NewProject != "" {
-							m.NewProject = project.Path
-						}
-					}
-				}
-			}, ui.PopoverMenuButtonOptions{
-				Panel: func(panel ui.Element) { panel.NoShadow() },
-			})
+			if pick.Clicked() {
+				c.Blur()
+				m.projectPickerOpen, m.projectPickerQuery = true, ""
+			}
 		})
 	})
 }

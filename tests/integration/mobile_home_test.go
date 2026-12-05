@@ -79,18 +79,91 @@ func TestMobileHomeProjectSelectionKeepsDraft(t *testing.T) {
 	if err := tt.Click("Select project"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
 	if err := tt.Click("proj-a"); err != nil {
 		t.Fatal(err)
 	}
 	if m.ComposerProject() != "/a" || m.Draft != "保留这条草稿" || m.Router().Path() != "/" {
 		t.Fatal("changing the draft's project lost the draft or left the composer")
 	}
+	tt.Advance(time.Second)
 	openMobileDrawer(t, tt)
 	if err := tt.Click("Project proj-b"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("No conversations yet") || m.Draft != "保留这条草稿" {
 		t.Fatal("an empty project should show its state in the drawer and keep the draft")
+	}
+}
+
+func TestMobileProjectPickerSearchesLongLists(t *testing.T) {
+	m := testMobileApp()
+	m.ShowProject("/b")
+	m.Draft = "保留首页草稿"
+	for i := range 24 {
+		name := fmt.Sprintf("workspace-%02d", i)
+		m.State.Projects = append(m.State.Projects, model.ProjectSnapshot{Name: name, Path: "/" + name})
+	}
+	const target = "chatgpt-share-server-deploy"
+	m.State.Projects = append(m.State.Projects, model.ProjectSnapshot{Name: target, Path: "/shared"})
+	tt := ui.NewTester(m.ViewRoot, 320, 568)
+	setSafeInsets(tt, safeInsets{Top: 44, Bottom: 34})
+	open := func() {
+		t.Helper()
+		if err := tt.Click("Select project"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	open()
+	search, found := tt.Find("Search projects")
+	row, rowFound := tt.Find("proj-a")
+	if !found || !rowFound || search.Y < 44 || row.Y+row.H > 534 || row.H < 44 || tt.Focused("Search projects") {
+		t.Fatalf("project picker leaves the safe area or takes search focus on open: search=%v row=%v", search, row)
+	}
+	saveMobileNativeSnapshot(t, tt, "project-picker-light")
+	tt.SetDark(true)
+	tt.Frame()
+	saveMobileNativeSnapshot(t, tt, "project-picker-dark")
+	tt.Scroll(row.X+row.W/2, row.Y+row.H/2, 0, 1800)
+	tt.Advance(time.Second)
+	if last, ok := tt.Find(target); !ok || last.Y+last.H > 534 {
+		t.Fatalf("project list did not scroll to its last row: %v", last)
+	}
+	if err := tt.Click("Search projects"); err != nil {
+		t.Fatal(err)
+	}
+	setSafeInsets(tt, safeInsets{Top: 44, Bottom: 250})
+	tt.Type("missing")
+	if !tt.HasText("No matching projects") || m.ComposerProject() != "/b" {
+		t.Fatal("no-match search changed the selected project or hid its empty state")
+	}
+	if err := tt.Click("Clear search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("SHARE-SERVER")
+	match, ok := tt.Find(target)
+	if !ok || tt.HasText("proj-a") || match.Y+match.H > 318 {
+		t.Fatalf("search did not present the matching project above the keyboard: match=%v", match)
+	}
+	if err := tt.Click(target); err != nil {
+		t.Fatal(err)
+	}
+	setSafeInsets(tt, safeInsets{Top: 44, Bottom: 34})
+	tt.Advance(time.Second)
+	if m.ComposerProject() != "/shared" || m.Draft != "保留首页草稿" || tt.HasText("Search projects") {
+		t.Fatal("selecting a search result did not dismiss the picker and keep the draft")
+	}
+	open()
+	if !tt.HasText("proj-a") || tt.HasText("SHARE-SERVER") {
+		t.Fatal("reopening the picker retained its previous search")
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if tt.HasText("Search projects") || m.ComposerProject() != "/shared" {
+		t.Fatal("closing the picker changed the selected project or left the sheet open")
 	}
 }
 

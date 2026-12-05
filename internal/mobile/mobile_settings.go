@@ -116,6 +116,8 @@ func (m *App) settingsView(c *ui.Context) {
 			if m.settingsNavigation(c.Key("voice"), tr("Voice input"), tr("WeChat")).Clicked() {
 				m.Router().Push("/settings/voice")
 			}
+			m.settingsSeparator(c)
+			m.projectIconSetting(c)
 		})
 		m.settingsGroup(c.Key("desktops"), tr("Desktop connections"), m.desktopConnectionsFooter(), func() {
 			if m.settingsNavigation(c.Key("manage-desktops"), tr("Manage desktops"), textutil.FirstNonEmpty(m.DesktopName(), tr("Desktop"))).Clicked() {

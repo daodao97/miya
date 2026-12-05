@@ -40,5 +40,8 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 		return r, errors.New("Failed to read Antigravity usage. Check CLI sign-in.")
 	}
 	r.Windows, err = parseUsage(out)
+	if err == nil {
+		r.Plan = readPlan(ctx, binary)
+	}
 	return r, err
 }

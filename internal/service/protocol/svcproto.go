@@ -69,6 +69,7 @@ type State struct {
 	FastMode           bool                   `json:"fastMode"`
 	Cwd                string                 `json:"cwd"`
 	Projects           []projectmodel.Project `json:"projects"`
+	ProjectIconsShown  *bool                  `json:"projectIconsShown,omitempty"`
 	ProjectBusy        map[string]bool        `json:"projectBusy,omitempty"`
 	Threads            []model.Thread         `json:"threads"`
 	Approvals          []interaction.Request  `json:"approvals"`

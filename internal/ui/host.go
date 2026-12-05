@@ -65,6 +65,7 @@ type Host interface {
 	// SetTranslationSettings keeps a change of how replies translate where
 	// the agents run, on the main thread.
 	SetTranslationSettings(s translate.Settings)
+	SetProjectIconsShown(bool)
 	BackendReady() bool
 	// Bots are the named assistants. BotThread is a Bot's standing
 	// conversation among the loaded ones; CurrentBot is the Bot whose

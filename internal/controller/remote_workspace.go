@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +18,7 @@ import (
 	phoneserver "miya/internal/phone/server"
 	projectfiles "miya/internal/project/files"
 	projectgit "miya/internal/project/git"
+	projecticon "miya/internal/project/icon"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/thumbnail"
 )
@@ -73,6 +77,26 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return nil, errors.New("Server project not specified")
 		}
 		switch r.Action {
+		case "project-icon":
+			var pixels image.Image
+			var template bool
+			if graphic := projecticon.Load(ctx, r.Project, r.ProjectName); graphic != nil {
+				if r.ProjectIconColor {
+					pixels, template = graphic.Image, graphic.Template
+				} else if mask := graphic.Mask(); mask != nil {
+					pixels = mask
+				}
+			}
+			var output bytes.Buffer
+			if pixels != nil {
+				if err := png.Encode(&output, pixels); err != nil {
+					return nil, err
+				}
+			}
+			if r.ProjectIconColor {
+				return svcproto.HostProjectIcon{PNG: output.Bytes(), Template: template}, ctx.Err()
+			}
+			return output.Bytes(), ctx.Err()
 		case "index":
 			return projectfiles.IndexProjectFiles(ctx, r.Project)
 		case "diff":

@@ -30,9 +30,10 @@ func (c *Controller) FileServer() http.Handler {
 				projects = append(projects, projectmodel.Project{Name: filepath.Base(c.Cwd), Path: c.Cwd})
 			}
 			var out []phoneserver.FileProject
+			hideIcons := !c.projectIconsVisible()
 			for _, p := range projects {
 				if p.Path != "" {
-					out = append(out, phoneserver.FileProject{ID: phoneproto.ProjectFileID(p.Path), Name: p.Name, Path: p.Path})
+					out = append(out, phoneserver.FileProject{ID: phoneproto.ProjectFileID(p.Path), Name: p.Name, Path: p.Path, HideIcon: hideIcons})
 				}
 			}
 			reply <- out

@@ -28,18 +28,21 @@ type State struct {
 	// Translation is how replies translate, the desktop's, which the phone
 	// shows and changes (translation-settings); Translating the keys of
 	// the translations under way on the desktop.
-	Translation       *translate.Settings `json:"translation,omitempty"`
-	Translating       []string            `json:"translating,omitempty"`
-	Memory            bool                `json:"memory,omitempty"`
-	ReferenceSource   string              `json:"referenceSource"`
-	Files             bool                `json:"files,omitempty"`
-	ProjectGit        bool                `json:"projectGit,omitempty"`
-	RemoteFiles       bool                `json:"remoteFiles,omitempty"`
-	WebPorts          bool                `json:"webPorts,omitempty"`
-	Runtime           bool                `json:"runtime,omitempty"`
-	WebServices       bool                `json:"webServices,omitempty"`
-	FileReferences    bool                `json:"fileReferences,omitempty"`
-	AutomationWebhook bool                `json:"automationWebhook,omitempty"`
+	Translation     *translate.Settings `json:"translation,omitempty"`
+	Translating     []string            `json:"translating,omitempty"`
+	Memory          bool                `json:"memory,omitempty"`
+	ReferenceSource string              `json:"referenceSource"`
+	Files           bool                `json:"files,omitempty"`
+	ProjectIcons    bool                `json:"projectIcons,omitempty"`
+	// New hosts send the shared setting even when icons are turned off.
+	ProjectIconsShown *bool `json:"projectIconsShown,omitempty"`
+	ProjectGit        bool  `json:"projectGit,omitempty"`
+	RemoteFiles       bool  `json:"remoteFiles,omitempty"`
+	WebPorts          bool  `json:"webPorts,omitempty"`
+	Runtime           bool  `json:"runtime,omitempty"`
+	WebServices       bool  `json:"webServices,omitempty"`
+	FileReferences    bool  `json:"fileReferences,omitempty"`
+	AutomationWebhook bool  `json:"automationWebhook,omitempty"`
 	// AutomationBriefing says the desktop reads and sets the daily briefing
 	// through automation-briefing.
 	AutomationBriefing bool `json:"automationBriefing,omitempty"`

@@ -250,6 +250,7 @@
   "answerAQuestionToContinueTheTask_13d021": "Answer a question to continue the task.",
   "answerAllQuestions_102bcd": "Answer all questions",
   "appearance_41def7": "Appearance",
+  "showProjectIcons": "Show project icons",
   "appliesToNewMessagesSentFromYour_9cd520": "Applies to new messages sent from your phone. Desktop defaults are unchanged.",
   "approvalAlerts_ab5073": "Approval alerts",
   "archiveConversation_b387b0": "Archive conversation",
@@ -2272,5 +2273,8 @@
   "btwEnterQuestion": "Enter a question after /btw.",
   "waitBeforeForking": "Wait for the conversation to finish loading before forking.",
   "conversationNotFound": "Conversation not found.",
-  "unableToSendAside": "Unable to send side question. Check that the agent is ready."
+  "unableToSendAside": "Unable to send side question. Check that the agent is ready.",
+  "projectPickerSearch": "Search projects",
+  "projectPickerNoMatches": "No matching projects",
+  "projectPickerClearSearch": "Clear search"
 }

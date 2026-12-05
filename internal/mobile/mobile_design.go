@@ -291,6 +291,33 @@ func (m *App) bottomActionBar(c *ui.Context, bg ui.Color, content func()) {
 	})
 }
 
+// mobileBottomSheet shares the safe-area anchoring and motion of phone sheets.
+func (m *App) mobileBottomSheet(c *ui.Context, key string, open *bool, title string, content func(ui.Element)) {
+	target := float32(0)
+	if *open {
+		target = 1
+	}
+	shown := c.Root().AnimateTo(key, target, widgets.SpringSheet)
+	visible := *open || shown > 0.001
+	safe := safeAreaOf(c)
+	_, height := c.Size()
+	ui.DialogBase(c.Key(key), &visible, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.35*max(0, min(shown, 1)))).AlignItems(ui.Center).Justify(ui.End).
+			Padding(safe.Top+12, safe.Right+12, safe.Bottom+8, safe.Left+12)
+		// The previous height carries the whole sheet past the bottom on exit.
+		hidden := height
+		if h := panel.Bounds().H; h > 0 {
+			hidden = h + safe.Bottom + 8
+		}
+		panel.Column().FillWidth().MaxWidth(520).MaxHeight(max(0, height-safe.Top-safe.Bottom-20)).MinHeight(0).
+			Translate(0, hidden*(1-shown)).Disabled(!*open).Label(title)
+		content(panel)
+	})
+	if !visible {
+		*open = false
+	}
+}
+
 // mobileAlertConfirm shows an iOS-style centered confirmation dialog for
 // destructive actions (such as removing a paired desktop).
 func (m *App) mobileAlertConfirm(c *ui.Context, key string, open *bool, title, message, confirmLabel string, destructive bool, onConfirm func()) {

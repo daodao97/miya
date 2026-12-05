@@ -2654,6 +2654,16 @@ func (msgs Messages) Appearance41def7() string {
 	return Catalog.Format(msgs.locale, "appearance_41def7", nil)
 }
 
+// ShowProjectIcons says "Show project icons"
+// in the language the app shows.
+func ShowProjectIcons() string { return In(i18n.Locale()).ShowProjectIcons() }
+
+// ShowProjectIcons says "Show project icons"
+// in the language of msgs.
+func (msgs Messages) ShowProjectIcons() string {
+	return Catalog.Format(msgs.locale, "showProjectIcons", nil)
+}
+
 // AppliesToNewMessagesSentFromYour9cd520 says "Applies to new messages sent from your phone. Desktop defaults are unchanged."
 // in the language the app shows.
 func AppliesToNewMessagesSentFromYour9cd520() string {
@@ -24216,4 +24226,34 @@ func UnableToSendAside() string { return In(i18n.Locale()).UnableToSendAside() }
 // in the language of msgs.
 func (msgs Messages) UnableToSendAside() string {
 	return Catalog.Format(msgs.locale, "unableToSendAside", nil)
+}
+
+// ProjectPickerSearch says "Search projects"
+// in the language the app shows.
+func ProjectPickerSearch() string { return In(i18n.Locale()).ProjectPickerSearch() }
+
+// ProjectPickerSearch says "Search projects"
+// in the language of msgs.
+func (msgs Messages) ProjectPickerSearch() string {
+	return Catalog.Format(msgs.locale, "projectPickerSearch", nil)
+}
+
+// ProjectPickerNoMatches says "No matching projects"
+// in the language the app shows.
+func ProjectPickerNoMatches() string { return In(i18n.Locale()).ProjectPickerNoMatches() }
+
+// ProjectPickerNoMatches says "No matching projects"
+// in the language of msgs.
+func (msgs Messages) ProjectPickerNoMatches() string {
+	return Catalog.Format(msgs.locale, "projectPickerNoMatches", nil)
+}
+
+// ProjectPickerClearSearch says "Clear search"
+// in the language the app shows.
+func ProjectPickerClearSearch() string { return In(i18n.Locale()).ProjectPickerClearSearch() }
+
+// ProjectPickerClearSearch says "Clear search"
+// in the language of msgs.
+func (msgs Messages) ProjectPickerClearSearch() string {
+	return Catalog.Format(msgs.locale, "projectPickerClearSearch", nil)
 }

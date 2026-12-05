@@ -128,7 +128,10 @@ func (app *App) generalSettings(c *ui.Context) {
 		func() { app.appearanceSettings(c) },
 	}
 	if !app.Mobile {
-		rows = append(rows, func() { workspaceWindowSettings(c) })
+		rows = append(rows,
+			func() { app.projectIconSettings(c) },
+			func() { workspaceWindowSettings(c) },
+		)
 	}
 	widgets.SettingsGroup(c, tr("General"), "", rows...)
 	widgets.NotificationSettings(c, false)

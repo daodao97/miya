@@ -132,6 +132,20 @@ func Save(key, value string) {
 	_ = os.WriteFile(path, data, 0o600)
 }
 
+const projectIconsKey = "sidebarProjectIcons"
+
+func ProjectIconsShown() bool {
+	return Load(projectIconsKey) == "on"
+}
+
+func SaveProjectIconsShown(shown bool) {
+	value := "off"
+	if shown {
+		value = "on"
+	}
+	Save(projectIconsKey, value)
+}
+
 // Interface language belongs to this device, independently of the service
 // or workspace it connects to. MyGo owns matching, persistence and updates.
 func NormalizeInterfaceLanguage(value string) string {

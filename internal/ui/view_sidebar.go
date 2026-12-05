@@ -209,7 +209,7 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 	wrap.Children(func() {
 		row := widgets.Quiet(c.Key("open")).FillWidth().Height(34).FontSize(13).Clip()
 		row.Children(func() {
-			widgets.Icon(c, "folder", 16, widgets.Faint)
+			app.sidebarProjectIcon(c.Key("icon"), p)
 			ui.Box(c).Grow(1).MinWidth(0).Clip().Children(func() {
 				ui.Text(c, p.Name).NoWrap()
 			})

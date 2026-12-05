@@ -301,6 +301,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.ReferenceSource = s.ReferenceSource
 	c.MemoryRevision = s.MemoryRevision
 	c.TranslationRevision = s.TranslationRevision
+	c.ProjectIconsShown = s.ProjectIconsShown
 	if s.Translation != nil {
 		c.Translation = *s.Translation
 	}

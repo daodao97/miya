@@ -22,7 +22,7 @@ func usageFixture() *desktopui.App {
 	return &desktopui.App{Usage: &desktopui.DesktopUsage{Prefs: desktopui.UsagePreferences{Agent: "codex"}, PanelAgent: "codex", Readings: []agentusage.Reading{
 		{Agent: "codex", Account: "test@example.com", AccountKey: "test", Home: "/test/codex", Plan: "pro", At: time.Now(), Windows: []agentusage.Window{{Name: "5 hours", Used: 17, Reset: "11-01 19:00"}, {Name: "7 days", Used: 92, Reset: "11-07 09:00"}}},
 		{Agent: "claude", At: time.Now(), Error: "Sign in to Claude CLI first"},
-		{Agent: "antigravity", At: time.Now(), Windows: []agentusage.Window{{Name: "Gemini Models · 7 days", Used: 24, Reset: "11-07 09:00"}, {Name: "Gemini Models · 5 hours", Used: 8}}},
+		{Agent: "antigravity", Plan: "Google AI Pro", At: time.Now(), Windows: []agentusage.Window{{Name: "Gemini Models · 7 days", Used: 24, Reset: "11-07 09:00"}, {Name: "Gemini Models · 5 hours", Used: 8}}},
 	}}}
 }
 
@@ -79,7 +79,7 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
-	for _, text := range []string{"Gemini Models · 7 days", "Gemini Models · 5 hours", "24% used", "8% used"} {
+	for _, text := range []string{"Gemini Models · 7 days", "Gemini Models · 5 hours", "24% used", "8% used", "Google AI Pro"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing Antigravity usage %q in %q", text, tt.Texts())
 		}
