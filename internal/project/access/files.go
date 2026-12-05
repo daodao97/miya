@@ -10,6 +10,7 @@ import (
 
 type Files interface {
 	ReadDir(root, rel string) ([]projectfiles.FileEntry, error)
+	CreateFile(root, dir, name string) error
 	ReadImage(root, rel string) ([]byte, error)
 	ReadText(root, rel string) (string, error)
 	Diff(ctx context.Context, root string, src projectgit.DiffSource) (projectgit.DiffSnapshot, error)

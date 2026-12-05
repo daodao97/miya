@@ -16,6 +16,10 @@ func (Local) ReadDir(root, rel string) ([]projectfiles.FileEntry, error) {
 	return projectfiles.ReadDirEntries(root, rel)
 }
 
+func (Local) CreateFile(root, dir, name string) error {
+	return projectfiles.CreateFile(root, dir, name)
+}
+
 func (Local) ReadImage(root, rel string) ([]byte, error) {
 	return projectfiles.ReadImageFile(filepath.Join(root, rel))
 }

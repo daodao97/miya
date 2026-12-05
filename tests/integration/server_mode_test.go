@@ -123,6 +123,22 @@ func TestRemoteHostWorkspaceRPC(t *testing.T) {
 	if info.Mode().Perm() != 0640 {
 		t.Fatal("remote save lost permissions")
 	}
+	workspace := svcclient.Files{Client: cl}
+	if err := os.Mkdir(filepath.Join(root, "docs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.CreateFile(root, "docs", "new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := workspace.ReadText(root, "docs/new.txt"); err != nil || text != "" {
+		t.Fatalf("new remote file should be empty: %q, %v", text, err)
+	}
+	if err := workspace.CreateFile(root, "", "hello.txt"); err == nil {
+		t.Fatal("remote creation accepted a duplicate name")
+	}
+	if text, err := workspace.ReadText(root, "hello.txt"); err != nil || text != "saved remotely" {
+		t.Fatalf("remote creation changed the existing file: %q, %v", text, err)
+	}
 	var files []string
 	if err := cl.Call("host", svcproto.HostRequest{Action: "index", Project: root}, &files); err != nil || !strings.Contains(strings.Join(files, "\n"), "hello.txt") {
 		t.Fatal(files, err)
@@ -131,6 +147,9 @@ func TestRemoteHostWorkspaceRPC(t *testing.T) {
 		{Action: "read", Project: root, Path: "../secret"},
 		{Action: "read", Project: "/unregistered", Path: "hello.txt"},
 		{Action: "write", Project: root, Path: "hello.txt", Text: strings.Repeat("x", projectfiles.MaxEditableFile+1)},
+		{Action: "create-file", Project: "/unregistered", FileName: "new.txt"},
+		{Action: "create-file", Project: root, FileName: "../new.txt"},
+		{Action: "create-file", Project: root, Path: "..", FileName: "new.txt"},
 	} {
 		if err := cl.Call("host", r, nil); err == nil {
 			t.Fatalf("invalid host request accepted: %s", r.Action)
@@ -145,6 +164,12 @@ func TestRemoteHostWorkspaceRPC(t *testing.T) {
 	}
 	if err := cl.Call("host", svcproto.HostRequest{Action: "read", Project: root, Path: "escape"}, nil); err == nil {
 		t.Fatal("project traversal through symlink accepted")
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(root, "escape-dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.CreateFile(root, "escape-dir", "new.txt"); err == nil {
+		t.Fatal("remote creation followed a symlink outside the workspace")
 	}
 }
 

@@ -19,6 +19,7 @@ type HostEntry struct {
 
 type HostRequest struct {
 	Action, Project, Path, Text string
+	FileName                    string `json:",omitempty"`
 	ProjectName                 string `json:",omitempty"`
 	ProjectIconColor            bool   `json:",omitempty"`
 	Source                      projectgit.DiffSource

@@ -5,7 +5,7 @@ import (
 	svcclient "miya/internal/service/client"
 )
 
-// workspaceFiles reads a project's files and changes and opens its
+// workspaceFiles accesses a project's files and changes and opens its
 // terminals: on this Mac, or on the server for a remote server workspace.
 // Its methods may run off the controller's thread.
 type workspaceFiles = projectaccess.Files

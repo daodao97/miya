@@ -18,6 +18,31 @@ type FileEntry struct {
 	Dir       bool
 }
 
+// CreateFile creates an empty file in an existing workspace directory.
+func CreateFile(root, dir, name string) error {
+	if !filepath.IsLocal(name) || name == "." || strings.TrimSpace(name) == "" ||
+		strings.ContainsAny(name, "/\\\x00") || name == ".git" || name == ".DS_Store" {
+		return errors.New(tr("Enter a valid file name"))
+	}
+	dir = filepath.FromSlash(dir)
+	if root == "" || (dir != "" && !filepath.IsLocal(dir)) {
+		return errors.New(tr("Invalid project path"))
+	}
+	workspace, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer workspace.Close()
+	f, err := workspace.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
+	if errors.Is(err, os.ErrExist) {
+		return errors.New(tr("An item with this name already exists"))
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // ReadDirEntries lists a directory of the workspace, folders first.
 func ReadDirEntries(root, rel string) ([]FileEntry, error) {
 	entries, err := os.ReadDir(filepath.Join(root, rel))

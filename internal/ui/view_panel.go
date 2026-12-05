@@ -19,6 +19,7 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/fsutil"
 	phoneproxy "miya/internal/phone/proxy"
+	projectaccess "miya/internal/project/access"
 	projectfiles "miya/internal/project/files"
 	projectgit "miya/internal/project/git"
 	"miya/internal/runtime/tracker"
@@ -136,7 +137,9 @@ type panelProject struct {
 	expanded map[string]bool
 	dirs     map[string][]projectfiles.FileEntry
 	dirErr   map[string]string
-	loading  map[string]bool
+	loading  map[string]int
+	dirLoad  int
+	newFile  *newFileDraft
 	Editors  map[string]*fileEditor
 	tree     ui.ListState
 
@@ -160,7 +163,7 @@ func newPanelProject(cwd string) *panelProject {
 		expanded:   map[string]bool{},
 		dirs:       map[string][]projectfiles.FileEntry{},
 		dirErr:     map[string]string{},
-		loading:    map[string]bool{},
+		loading:    map[string]int{},
 		Editors:    map[string]*fileEditor{},
 		sourceName: projectgit.DiffSourceNames()[0],
 	}
@@ -647,17 +650,24 @@ func (p *panelProject) treeRows() []treeRow {
 }
 
 func (app *App) loadDir(p *panelProject, rel string) {
-	if p.loading[rel] {
+	if p.loading[rel] != 0 {
 		return
 	}
-	p.loading[rel] = true
+	app.reloadDir(p, rel, app.C.WorkspaceFiles())
+}
+
+func (app *App) reloadDir(p *panelProject, rel string, files projectaccess.Files) {
+	p.dirLoad++
+	load := p.dirLoad
+	p.loading[rel] = load
 	root := p.Cwd
-	files := app.C.WorkspaceFiles()
 	uiruntime.GoAsync(func() {
-		var entries []projectfiles.FileEntry
-		var err error
-		entries, err = files.ReadDir(root, rel)
+		entries, err := files.ReadDir(root, rel)
 		app.C.Dispatch(func() {
+			// A refresh after creation supersedes any earlier read.
+			if p.loading[rel] != load {
+				return
+			}
 			delete(p.loading, rel)
 			if err != nil {
 				p.dirErr[rel] = err.Error()
@@ -766,6 +776,13 @@ func (app *App) filesView(c *ui.Context, p *panelProject) {
 		app.fileEditorView(c.Key("file:"+p.Selected), p, p.Selected)
 		return
 	}
+	panelBar(c.Key("files-toolbar"), func() {
+		ui.Box(c).Grow(1)
+		p.newFileButton(c.Key("new-file"), "")
+	})
+	if p.newFile != nil {
+		app.newFileView(c.Key("new-file-form"), p)
+	}
 	rows := p.treeRows()
 	p.tree.Key = func(i int) any { return rows[i].entry.Rel }
 	// Rows below a folder opened or closed glide to their places.
@@ -777,7 +794,7 @@ func (app *App) filesView(c *ui.Context, p *panelProject) {
 		switch {
 		case p.dirErr[""] != "":
 			panelMessage(c, tr("Unable to read workspace"), p.dirErr[""])
-		case p.loading[""] && len(rows) == 0:
+		case p.loading[""] != 0 && len(rows) == 0:
 			ui.Row(c).Gap(8).Margin(ui.Auto).Children(func() {
 				ui.Spinner(c)
 				widgets.MutedText(c, tr("Loading files…"))
@@ -791,6 +808,14 @@ func (app *App) filesView(c *ui.Context, p *panelProject) {
 func (app *App) treeRowView(c *ui.Context, p *panelProject, r treeRow) {
 	e := r.entry
 	row := widgets.Quiet(c).FillWidth().Height(26).Gap(6).PaddingX(0).PaddingStart(6 + float32(r.depth)*14).Label(e.Name)
+	if e.Dir {
+		row.ContextMenu(func(m *ui.Menu) {
+			item := m.Item(tr("Create file")).Disabled(p.newFile != nil && p.newFile.busy)
+			if item.Chosen() {
+				p.startNewFile(e.Rel)
+			}
+		})
+	}
 	row.Children(func() {
 		if e.Dir {
 			widgets.Turn(widgets.Icon(c, "chevron-right", 12, widgets.Muted), p.expanded[e.Rel], 90)
@@ -800,8 +825,11 @@ func (app *App) treeRowView(c *ui.Context, p *panelProject, r treeRow) {
 			widgets.Icon(c, "file", 14, widgets.Muted)
 		}
 		ui.Text(c, e.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12)
-		if e.Dir && p.loading[e.Rel] {
+		if e.Dir && p.loading[e.Rel] != 0 {
 			ui.Spinner(c).FontSize(11)
+		}
+		if e.Dir && row.Hovered() {
+			p.newFileButton(c.Key("new-file"), e.Rel)
 		}
 	})
 	if !row.Clicked() {

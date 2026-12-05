@@ -1,13 +1,16 @@
 package desktopui
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"miya/internal/appmodel"
+	projectaccess "miya/internal/project/access"
 	svcproto "miya/internal/service/protocol"
 )
 
@@ -18,6 +21,81 @@ type panelTestHost struct {
 }
 
 func (h *panelTestHost) State() *appmodel.WindowState { return &h.state }
+
+type panelFilesTestHost struct {
+	panelTestHost
+	dispatched chan func()
+}
+
+func (h *panelFilesTestHost) WorkspaceFiles() projectaccess.Files { return projectaccess.Local{} }
+func (h *panelFilesTestHost) Dispatch(f func())                   { h.dispatched <- f }
+
+func TestFilesPanelCreatesFileFromToolbarAndFolderMenu(t *testing.T) {
+	host := &panelFilesTestHost{dispatched: make(chan func(), 16)}
+	root := t.TempDir()
+	host.state.Cwd = root
+	if err := os.Mkdir(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{C: host}
+	panel := app.Panel()
+	app.openSurface(panel, SurfaceFiles)
+	p := panel.Project
+	waitFor := func(ready func() bool) {
+		t.Helper()
+		timeout := time.NewTimer(5 * time.Second)
+		defer timeout.Stop()
+		for !ready() {
+			select {
+			case f := <-host.dispatched:
+				f()
+			case <-timeout.C:
+				t.Fatal("file panel operation did not finish")
+			}
+		}
+	}
+	waitFor(func() bool { return p.loading[""] == 0 })
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { app.filesView(c, p) })
+	}, 430, 420)
+
+	if err := view.Click(tr("Create file")); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("notes.md")
+	view.Key(0, ui.KeyEnter)
+	waitFor(func() bool {
+		ed := p.Editors["notes.md"]
+		return ed != nil && ed.State != nil && p.loading[""] == 0
+	})
+	if p.Selected != "notes.md" || p.Editors["notes.md"].Preview || p.Editors["notes.md"].State.Buffer.Modified() {
+		t.Fatal("the new Markdown file should open in the editor with a clean buffer")
+	}
+	view.Frame()
+	if err := view.Click(tr("Back to file list")); err != nil {
+		t.Fatal(err)
+	}
+	if err := view.RightClick("docs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := view.ChooseMenuItem(tr("Create file")); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("guide.txt")
+	if err := view.Click(tr("Create")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func() bool { return p.newFile == nil && p.loading["docs"] == 0 })
+	for _, rel := range []string{"notes.md", "docs/guide.txt"} {
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil || len(data) != 0 {
+			t.Fatalf("%s should exist as an empty file: %q, %v", rel, data, err)
+		}
+	}
+	if rows := p.dirs["docs"]; !p.expanded["docs"] || len(rows) != 1 || rows[0].Rel != "docs/guide.txt" {
+		t.Fatalf("new file missing from the expanded folder: %+v", rows)
+	}
+}
 
 func TestRightPanelSharesTabsAndKeepsProjectEdits(t *testing.T) {
 	host := &panelTestHost{thread: 1}

@@ -5710,6 +5710,46 @@ func (msgs Messages) Create6e157c() string {
 	return Catalog.Format(msgs.locale, "create_6e157c", nil)
 }
 
+// CreateFile says "Create file"
+// in the language the app shows.
+func CreateFile() string { return In(i18n.Locale()).CreateFile() }
+
+// CreateFile says "Create file"
+// in the language of msgs.
+func (msgs Messages) CreateFile() string {
+	return Catalog.Format(msgs.locale, "createFile", nil)
+}
+
+// FileName says "File name"
+// in the language the app shows.
+func FileName() string { return In(i18n.Locale()).FileName() }
+
+// FileName says "File name"
+// in the language of msgs.
+func (msgs Messages) FileName() string {
+	return Catalog.Format(msgs.locale, "fileName", nil)
+}
+
+// InvalidFileName says "Enter a valid file name"
+// in the language the app shows.
+func InvalidFileName() string { return In(i18n.Locale()).InvalidFileName() }
+
+// InvalidFileName says "Enter a valid file name"
+// in the language of msgs.
+func (msgs Messages) InvalidFileName() string {
+	return Catalog.Format(msgs.locale, "invalidFileName", nil)
+}
+
+// FileNameExists says "An item with this name already exists"
+// in the language the app shows.
+func FileNameExists() string { return In(i18n.Locale()).FileNameExists() }
+
+// FileNameExists says "An item with this name already exists"
+// in the language of msgs.
+func (msgs Messages) FileNameExists() string {
+	return Catalog.Format(msgs.locale, "fileNameExists", nil)
+}
+
 // CreateAClassicSnakeGameA0a7da says "Create a classic snake game"
 // in the language the app shows.
 func CreateAClassicSnakeGameA0a7da() string { return In(i18n.Locale()).CreateAClassicSnakeGameA0a7da() }

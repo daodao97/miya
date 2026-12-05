@@ -23,6 +23,10 @@ func (s Files) ReadDir(root, rel string) ([]projectfiles.FileEntry, error) {
 	return entries, err
 }
 
+func (s Files) CreateFile(root, dir, name string) error {
+	return s.Client.Call("host", svcproto.HostRequest{Action: "create-file", Project: root, Path: dir, FileName: name}, nil)
+}
+
 func (s Files) ReadImage(root, rel string) ([]byte, error) {
 	var data []byte
 	err := s.Client.Call("host", svcproto.HostRequest{Action: "image", Project: root, Path: rel}, &data)

@@ -77,6 +77,8 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return nil, errors.New("Server project not specified")
 		}
 		switch r.Action {
+		case "create-file":
+			return nil, projectfiles.CreateFile(r.Project, r.Path, r.FileName)
 		case "project-icon":
 			var pixels image.Image
 			var template bool
