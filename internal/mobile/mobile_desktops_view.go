@@ -185,9 +185,8 @@ func (m *App) desktopRenameRow(c *ui.Context, desktop phonecache.Desktop) {
 
 func (m *App) addDesktopView(c *ui.Context) {
 	m.navBar(c, navBarOptions{
-		Path:    "/desktop/add",
-		Title:   tr("Add desktop"),
-		Divider: true,
+		Path:  "/desktop/add",
+		Title: tr("Add desktop"),
 	})
 	m.pairView(c)
 }

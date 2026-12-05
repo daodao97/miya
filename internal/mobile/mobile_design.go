@@ -12,7 +12,7 @@ const (
 	mobileRadiusControl float32 = 10
 	mobileRadiusGroup   float32 = 12
 	mobileRadiusCard    float32 = 14
-	mobileNavHeight     float32 = 56
+	mobileNavHeight     float32 = 64
 )
 
 // mobileGroupedPage reports whether path uses iOS Inset Grouped List styling
@@ -43,15 +43,18 @@ type navBarOptions struct {
 
 func (m *App) navBar(c *ui.Context, o navBarOptions) {
 	p := m.Pal
+	prevPath := m.activeNavPath
+	m.activeNavPath = o.Path
+	defer func() { m.activeNavPath = prevPath }()
 	trailingSlots := max(1, o.TrailingCount)
-	slotWidth := float32(trailingSlots)*44 + float32(max(0, trailingSlots-1))*4
+	slotWidth := float32(trailingSlots)*44 + float32(max(0, trailingSlots-1))*8
 	ui.Column(c.Key("nav-bar")).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().MinHeight(mobileNavHeight).Padding(0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(mobileNavHeight).Padding(0, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c.Key("nav-leading")).MinWidth(slotWidth).AlignItems(ui.Center).Justify(ui.Start).Children(func() {
 				m.navigationBack(c, o.Path)
 			})
 			ui.Column(c.Key("nav-title")).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-				title := ui.Text(c, o.Title).FontSize(min(m.Font(17), 24)).FontWeight(600).TextAlign(ui.Center).Ellipsis("…").ContentTransition(ui.ContentTransition{})
+				title := ui.Text(c, o.Title).FontSize(min(m.Font(16), 22)).FontWeight(600).TextAlign(ui.Center).Ellipsis("…").ContentTransition(ui.ContentTransition{})
 				if o.Subtitle != "" || o.SubtitleView != nil {
 					title.SingleLine()
 				} else {
@@ -60,10 +63,10 @@ func (m *App) navBar(c *ui.Context, o navBarOptions) {
 				if o.SubtitleView != nil {
 					o.SubtitleView()
 				} else if o.Subtitle != "" {
-					ui.Text(c, o.Subtitle).FontSize(min(m.Font(12), 16)).TextColor(p.muted).TextAlign(ui.Center).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
+					ui.Text(c, o.Subtitle).FontSize(min(m.Font(12), 15)).TextColor(p.muted).TextAlign(ui.Center).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 				}
 			})
-			ui.Row(c.Key("nav-trailing")).MinWidth(slotWidth).Gap(4).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			ui.Row(c.Key("nav-trailing")).MinWidth(slotWidth).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 				if o.Trailing != nil {
 					o.Trailing()
 				}
@@ -75,12 +78,32 @@ func (m *App) navBar(c *ui.Context, o navBarOptions) {
 	})
 }
 
-// navAction is a consistent iOS navigation bar icon button: full 44×44 touch
-// target, clean transparent chrome at rest, subtle pill fill while pressed.
-func (m *App) navAction(c *ui.Context, key, label, glyph string) ui.Element {
-	return m.navActionTinted(c, key, label, glyph, 21, m.Pal.ink)
+func (m *App) navCircleSurface(path string) ui.Color {
+	if path == "" {
+		path = m.activeNavPath
+	}
+	if mobileGroupedPage(path) {
+		return m.groupedSurface()
+	}
+	return m.composerSurface()
 }
 
+// navAction is an iOS-style floating circular navigation bar button (44×44,
+// tactile spring press, matching the bottom floating composer chrome).
+func (m *App) navAction(c *ui.Context, key, label, glyph string) ui.Element {
+	return m.navCircle(c, key, label, glyph, 20, m.activeNavPath)
+}
+
+func (m *App) navCircle(c *ui.Context, key, label, glyph string, size float32, path string) ui.Element {
+	b := m.phoneCard(c.Key(key)).Size(44, 44).Padding(0).Radius(22).
+		Background(m.navCircleSurface(path)).Border(0.5, m.composerEdge()).
+		Justify(ui.Center).Label(label)
+	b.Children(func() { widgets.Icon(c, glyph, size, m.Pal.ink) })
+	return b
+}
+
+// navActionTinted is a transparent inline 44×44 icon button for rows, search
+// fields, and drawer headers where a floating circle would compete with chrome.
 func (m *App) navActionTinted(c *ui.Context, key, label, glyph string, size float32, color ui.Color) ui.Element {
 	b := m.phoneButtonBase(c.Key(key)).Size(44, 44).Padding(0).Radius(22).Background(ui.Transparent).Justify(ui.Center).Label(label).Transition(widgets.HoverColors)
 	if b.Pressed() && !b.IsDisabled() {

@@ -26,11 +26,11 @@ func (m *App) OpenDrawerPage(path string) {
 }
 
 func (m *App) navigationBack(c *ui.Context, path string) {
-	label, glyph, size := tr("Back"), "chevron-left", float32(22)
+	label, glyph := tr("Back"), "chevron-left"
 	if mobilePageHasDrawer(path) {
-		label, glyph, size = tr("Open sidebar"), "layout-sidebar", 21
+		label, glyph = tr("Open sidebar"), "layout-sidebar"
 	}
-	if m.navActionTinted(c, "back", label, glyph, size, m.Pal.ink).Expanded(m.DrawerVisible).Clicked() {
+	if m.navCircle(c, "back", label, glyph, 20, path).Expanded(m.DrawerVisible).Clicked() {
 		if mobilePageHasDrawer(path) {
 			m.Menu = true
 		} else {

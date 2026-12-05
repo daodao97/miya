@@ -102,6 +102,7 @@ type App struct {
 	renamingDesktop      string
 	desktopNameDraft     string
 	confirmRemoveDesktop string
+	activeNavPath        string
 	DesktopNotice        string
 	desktopLoadFailed   bool
 	DialDesktop         func(context.Context, string) (*remote.Conn, error)
@@ -1516,15 +1517,18 @@ func (m *App) pairView(c *ui.Context) {
 
 func (m *App) listView(c *ui.Context) {
 	p := m.Pal
+	prevPath := m.activeNavPath
+	m.activeNavPath = "/"
+	defer func() { m.activeNavPath = prevPath }()
 	ui.Column(c.Key("home-nav")).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().MinHeight(mobileNavHeight).Padding(0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(56).Padding(0, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c.Key("nav-leading")).MinWidth(44).AlignItems(ui.Center).Justify(ui.Start).Children(func() {
 				if m.navAction(c, "menu", tr("Desktop connections"), "layout-sidebar").Clicked() {
 					m.Menu = !m.DrawerVisible
 				}
 			})
 			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
-				ui.Text(c, "Miya").FontSize(min(m.Font(17), 24)).FontWeight(600).SingleLine().Ellipsis("…")
+				ui.Text(c, "Miya").FontSize(min(m.Font(16), 22)).FontWeight(600).SingleLine().Ellipsis("…")
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					dot, label := p.muted, m.HeaderConnectionLine()
 					if label == "" {
@@ -1535,7 +1539,7 @@ func (m *App) listView(c *ui.Context) {
 					}
 					// Connecting, connected and retrying cross over in place.
 					ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dot).Transition(widgets.HoverColors)
-					ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(min(m.Font(12), 16)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
+					ui.Text(c, strings.TrimSuffix(label, ".local")).FontSize(min(m.Font(12), 15)).TextColor(p.muted).SingleLine().Ellipsis("…").ContentTransition(ui.ContentTransition{})
 				})
 			})
 			ui.Row(c.Key("nav-trailing")).MinWidth(44).AlignItems(ui.Center).Justify(ui.End).Children(func() {
@@ -1774,9 +1778,7 @@ func (m *App) drawerContent(c *ui.Context) {
 				m.Autos.RequestedAt = time.Time{}
 				m.OpenDrawerPage("/automations")
 			}
-			ui.Box(c.Key("navigation-separator")).FillWidth().Padding(14, 10, 10, 10).Children(func() {
-				m.hairline(c)
-			})
+			ui.Box(c.Key("navigation-separator")).Height(16)
 			m.drawerActivity(c.Key("activity"))
 			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Padding(0, 10).Margin(0, 0, 6, 0).Transition(widgets.Follow)
 			if !m.projectsExpanded && len(m.State.Projects) > 0 {
@@ -1787,27 +1789,24 @@ func (m *App) drawerContent(c *ui.Context) {
 			}
 		})
 	})
-	ui.Column(c.Key("drawer-footer")).FillWidth().Gap(10).Children(func() {
-		ui.Box(c).FillWidth().PaddingX(10).Children(func() { m.hairline(c) })
-		ui.Row(c).FillWidth().PaddingX(10).Gap(12).AlignItems(ui.Center).Children(func() {
-			newThread := m.phoneButton(c.Key("new-thread")).MinWidth(0).Shrink(1).MinHeight(46).Padding(0, 18).Gap(10).Radius(23).Background(p.ink).TextColor(p.Bg).Label(tr("New thread"))
-			newThread.Children(func() {
-				widgets.Icon(c, "edit", 20, p.Bg)
-				label := ui.Text(c, tr("New thread")).FontSize(m.Font(16)).FontWeight(600).MinWidth(0).Shrink(1).Ellipsis("…")
-				if m.textScale > 1.3 {
-					label.MaxLines(2)
-				} else {
-					label.SingleLine()
-				}
-			})
-			if newThread.Clicked() {
-				m.StartConversation(m.selectedProject().Path, m.composerAgent())
-			}
-			ui.Spacer(c)
-			if m.circle(c, "settings", tr("Settings"), func() { widgets.Icon(c, "settings", 21, p.ink) }).Size(46, 46).Radius(23).Clicked() {
-				m.OpenDrawerPage("/settings")
+	ui.Row(c.Key("drawer-footer")).FillWidth().PaddingX(10).Gap(12).AlignItems(ui.Center).Children(func() {
+		newThread := m.phoneButton(c.Key("new-thread")).MinWidth(0).Shrink(1).MinHeight(46).Padding(0, 18).Gap(10).Radius(23).Background(p.ink).TextColor(p.Bg).Label(tr("New thread"))
+		newThread.Children(func() {
+			widgets.Icon(c, "edit", 20, p.Bg)
+			label := ui.Text(c, tr("New thread")).FontSize(m.Font(16)).FontWeight(600).MinWidth(0).Shrink(1).Ellipsis("…")
+			if m.textScale > 1.3 {
+				label.MaxLines(2)
+			} else {
+				label.SingleLine()
 			}
 		})
+		if newThread.Clicked() {
+			m.StartConversation(m.selectedProject().Path, m.composerAgent())
+		}
+		ui.Spacer(c)
+		if m.circle(c, "settings", tr("Settings"), func() { widgets.Icon(c, "settings", 21, p.ink) }).Size(46, 46).Radius(23).Clicked() {
+			m.OpenDrawerPage("/settings")
+		}
 	})
 }
 
@@ -1857,7 +1856,6 @@ func (m *App) threadView(c *ui.Context) {
 		Title:         msgfmt.NativeText(title),
 		Subtitle:      sub,
 		TrailingCount: 1,
-		Divider:       true,
 		Trailing: func() {
 			more := m.navAction(c, "more", tr("More"), "dots")
 			m.conversationActions(c, more, proj.Path)
