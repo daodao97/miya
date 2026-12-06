@@ -196,8 +196,10 @@ func NewChatAppWithController(c Host) *App {
 }
 
 func DesktopMain() {
+	showFirstLaunch := FirstLaunchDue()
 	app := newChatApp()
 	var updateMenuItem *mygo.MenuItem
+	var firstLaunch *FirstLaunch
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		mygo.Updater.SetKeepPreviousBundles(true)
 		mygo.Use(nativeupdater.Plugin)
@@ -208,6 +210,9 @@ func DesktopMain() {
 		locales.SetCurrent(tag)
 		if updateMenuItem != nil {
 			updateMenuItem.SetLabel(updater.MenuItem().Label)
+		}
+		if firstLaunch != nil {
+			firstLaunch.invalidate()
 		}
 		app.activeWorkspaceApp().syncUsageTray()
 	})
@@ -278,16 +283,36 @@ func DesktopMain() {
 				}
 			}
 		}
+		if showFirstLaunch {
+			firstLaunch = NewFirstLaunch(app, func() {
+				firstLaunch = nil
+				open()
+				app.activeWorkspaceApp().startUsage()
+			})
+			firstLaunch.openWindow()
+			return
+		}
 		open()
 		app.startUsage()
 	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if firstLaunch != nil && firstLaunch.window != nil && !firstLaunch.window.IsDestroyed() {
+			firstLaunch.window.Show()
+			firstLaunch.window.Focus()
+			return
+		}
 		active := app.activeWorkspaceApp()
 		if !app.quitting && !hasVisibleWindows && (active.Usage == nil || active.Usage.panel == nil) {
 			open()
 		}
 	})
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.quitting = true; app.activeWorkspaceApp().stopUsage() })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		app.quitting = true
+		if firstLaunch != nil {
+			firstLaunch.Cleanup()
+		}
+		app.activeWorkspaceApp().stopUsage()
+	})
 	mygo.App.OnQuit(uiruntime.RunCleanups)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

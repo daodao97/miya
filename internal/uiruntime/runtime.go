@@ -136,7 +136,21 @@ var companions []Invalidator
 func AddCompanionWindow(w Invalidator) (remove func()) {
 	WindowMu.Lock()
 	companions = append(companions, w)
+	var queued []func()
+	var cw Window
+	if appWindow == nil {
+		if win, ok := w.(Window); ok && len(Pending) > 0 {
+			cw = win
+			queued = Pending
+			Pending = nil
+		}
+	}
 	WindowMu.Unlock()
+	if cw != nil {
+		for _, f := range queued {
+			cw.Update(f)
+		}
+	}
 	return func() {
 		WindowMu.Lock()
 		defer WindowMu.Unlock()

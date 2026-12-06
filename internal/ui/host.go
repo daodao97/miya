@@ -143,11 +143,12 @@ type Host interface {
 
 // Environment supplies controller creation at the executable's composition root.
 type Environment struct {
-	Quotas          func() *quota.Service
-	NewWindow       func() Host
-	NewLocal        func() Host
-	NewMirror       func() Host
-	LocalConnection func() (*svcclient.Client, svcproto.State, error)
+	Quotas           func() *quota.Service
+	DiscoverProjects func(limit int) []string
+	NewWindow        func() Host
+	NewLocal         func() Host
+	NewMirror        func() Host
+	LocalConnection  func() (*svcclient.Client, svcproto.State, error)
 }
 
 var environment Environment

@@ -22,10 +22,11 @@ func main() {
 
 func init() {
 	desktopui.ConfigureEnvironment(desktopui.Environment{
-		Quotas:          integrations.Quotas,
-		NewWindow:       func() desktopui.Host { return controller.NewWindowController() },
-		NewLocal:        func() desktopui.Host { return controller.NewLocalWindowController() },
-		NewMirror:       func() desktopui.Host { return controller.NewMirrorController() },
-		LocalConnection: controller.LocalWindowConnection,
+		Quotas:           integrations.Quotas,
+		DiscoverProjects: integrations.DiscoverProjects,
+		NewWindow:        func() desktopui.Host { return controller.NewWindowController() },
+		NewLocal:         func() desktopui.Host { return controller.NewLocalWindowController() },
+		NewMirror:        func() desktopui.Host { return controller.NewMirrorController() },
+		LocalConnection:  controller.LocalWindowConnection,
 	})
 }

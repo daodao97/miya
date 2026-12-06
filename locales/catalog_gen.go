@@ -24471,3 +24471,371 @@ func DesktopSwitchingToApp() string { return In(i18n.Locale()).DesktopSwitchingT
 func (msgs Messages) DesktopSwitchingToApp() string {
 	return Catalog.Format(msgs.locale, "desktopSwitchingToApp", nil)
 }
+
+// FirstLaunchServiceFailed says "Could not connect to the Miya background service."
+// in the language the app shows.
+func FirstLaunchServiceFailed() string { return In(i18n.Locale()).FirstLaunchServiceFailed() }
+
+// FirstLaunchServiceFailed says "Could not connect to the Miya background service."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchServiceFailed() string {
+	return Catalog.Format(msgs.locale, "firstLaunchServiceFailed", nil)
+}
+
+// FirstLaunchPasteConnectionCode says "Paste a connection code."
+// in the language the app shows.
+func FirstLaunchPasteConnectionCode() string {
+	return In(i18n.Locale()).FirstLaunchPasteConnectionCode()
+}
+
+// FirstLaunchPasteConnectionCode says "Paste a connection code."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchPasteConnectionCode() string {
+	return Catalog.Format(msgs.locale, "firstLaunchPasteConnectionCode", nil)
+}
+
+// FirstLaunchReadyFallback says "You can install agents, sign in, or add projects anytime in Settings."
+// in the language the app shows.
+func FirstLaunchReadyFallback() string { return In(i18n.Locale()).FirstLaunchReadyFallback() }
+
+// FirstLaunchReadyFallback says "You can install agents, sign in, or add projects anytime in Settings."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchReadyFallback() string {
+	return Catalog.Format(msgs.locale, "firstLaunchReadyFallback", nil)
+}
+
+// FirstLaunchCheckingEnvironment says "Checking your environment…"
+// in the language the app shows.
+func FirstLaunchCheckingEnvironment() string {
+	return In(i18n.Locale()).FirstLaunchCheckingEnvironment()
+}
+
+// FirstLaunchCheckingEnvironment says "Checking your environment…"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchCheckingEnvironment() string {
+	return Catalog.Format(msgs.locale, "firstLaunchCheckingEnvironment", nil)
+}
+
+// FirstLaunchServiceDidNotStart says "Background service did not start"
+// in the language the app shows.
+func FirstLaunchServiceDidNotStart() string { return In(i18n.Locale()).FirstLaunchServiceDidNotStart() }
+
+// FirstLaunchServiceDidNotStart says "Background service did not start"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchServiceDidNotStart() string {
+	return Catalog.Format(msgs.locale, "firstLaunchServiceDidNotStart", nil)
+}
+
+// FirstLaunchConnectRemoteServer says "Connect to a remote server"
+// in the language the app shows.
+func FirstLaunchConnectRemoteServer() string {
+	return In(i18n.Locale()).FirstLaunchConnectRemoteServer()
+}
+
+// FirstLaunchConnectRemoteServer says "Connect to a remote server"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchConnectRemoteServer() string {
+	return Catalog.Format(msgs.locale, "firstLaunchConnectRemoteServer", nil)
+}
+
+// FirstLaunchAgentsTitle says "Agents on this computer"
+// in the language the app shows.
+func FirstLaunchAgentsTitle() string { return In(i18n.Locale()).FirstLaunchAgentsTitle() }
+
+// FirstLaunchAgentsTitle says "Agents on this computer"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchAgentsTitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchAgentsTitle", nil)
+}
+
+// FirstLaunchAgentsSubtitle says "Miya runs your installed coding agents. Install or sign in below, or continue anytime."
+// in the language the app shows.
+func FirstLaunchAgentsSubtitle() string { return In(i18n.Locale()).FirstLaunchAgentsSubtitle() }
+
+// FirstLaunchAgentsSubtitle says "Miya runs your installed coding agents. Install or sign in below, or continue anytime."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchAgentsSubtitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchAgentsSubtitle", nil)
+}
+
+// FirstLaunchInstallAgentTitle says "Install an agent to get started"
+// in the language the app shows.
+func FirstLaunchInstallAgentTitle() string { return In(i18n.Locale()).FirstLaunchInstallAgentTitle() }
+
+// FirstLaunchInstallAgentTitle says "Install an agent to get started"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchInstallAgentTitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchInstallAgentTitle", nil)
+}
+
+// FirstLaunchInstallAgentSubtitle says "Install a coding agent CLI below, or connect to a remote Miya server."
+// in the language the app shows.
+func FirstLaunchInstallAgentSubtitle() string {
+	return In(i18n.Locale()).FirstLaunchInstallAgentSubtitle()
+}
+
+// FirstLaunchInstallAgentSubtitle says "Install a coding agent CLI below, or connect to a remote Miya server."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchInstallAgentSubtitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchInstallAgentSubtitle", nil)
+}
+
+// FirstLaunchSignInAgentTitle says "Sign in to an agent"
+// in the language the app shows.
+func FirstLaunchSignInAgentTitle() string { return In(i18n.Locale()).FirstLaunchSignInAgentTitle() }
+
+// FirstLaunchSignInAgentTitle says "Sign in to an agent"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchSignInAgentTitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchSignInAgentTitle", nil)
+}
+
+// FirstLaunchSignInAgentSubtitle says "Sign in to an installed agent below so Miya can start conversations right away."
+// in the language the app shows.
+func FirstLaunchSignInAgentSubtitle() string {
+	return In(i18n.Locale()).FirstLaunchSignInAgentSubtitle()
+}
+
+// FirstLaunchSignInAgentSubtitle says "Sign in to an installed agent below so Miya can start conversations right away."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchSignInAgentSubtitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchSignInAgentSubtitle", nil)
+}
+
+// FirstLaunchCodingAgents says "Coding agents"
+// in the language the app shows.
+func FirstLaunchCodingAgents() string { return In(i18n.Locale()).FirstLaunchCodingAgents() }
+
+// FirstLaunchCodingAgents says "Coding agents"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchCodingAgents() string {
+	return Catalog.Format(msgs.locale, "firstLaunchCodingAgents", nil)
+}
+
+// FirstLaunchShowMoreAgents says "Show more agents"
+// in the language the app shows.
+func FirstLaunchShowMoreAgents() string { return In(i18n.Locale()).FirstLaunchShowMoreAgents() }
+
+// FirstLaunchShowMoreAgents says "Show more agents"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchShowMoreAgents() string {
+	return Catalog.Format(msgs.locale, "firstLaunchShowMoreAgents", nil)
+}
+
+// FirstLaunchContinue says "Continue"
+// in the language the app shows.
+func FirstLaunchContinue() string { return In(i18n.Locale()).FirstLaunchContinue() }
+
+// FirstLaunchContinue says "Continue"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchContinue() string {
+	return Catalog.Format(msgs.locale, "firstLaunchContinue", nil)
+}
+
+// FirstLaunchSkipForNow says "Skip for now"
+// in the language the app shows.
+func FirstLaunchSkipForNow() string { return In(i18n.Locale()).FirstLaunchSkipForNow() }
+
+// FirstLaunchSkipForNow says "Skip for now"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchSkipForNow() string {
+	return Catalog.Format(msgs.locale, "firstLaunchSkipForNow", nil)
+}
+
+// FirstLaunchWindowsWSLHint says "Switch if your agent CLIs are installed inside WSL."
+// in the language the app shows.
+func FirstLaunchWindowsWSLHint() string { return In(i18n.Locale()).FirstLaunchWindowsWSLHint() }
+
+// FirstLaunchWindowsWSLHint says "Switch if your agent CLIs are installed inside WSL."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchWindowsWSLHint() string {
+	return Catalog.Format(msgs.locale, "firstLaunchWindowsWSLHint", nil)
+}
+
+// FirstLaunchInstalled says "Installed"
+// in the language the app shows.
+func FirstLaunchInstalled() string { return In(i18n.Locale()).FirstLaunchInstalled() }
+
+// FirstLaunchInstalled says "Installed"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchInstalled() string {
+	return Catalog.Format(msgs.locale, "firstLaunchInstalled", nil)
+}
+
+// FirstLaunchInstallAgent says "Install %s"
+// in the language the app shows.
+func FirstLaunchInstallAgent() string { return In(i18n.Locale()).FirstLaunchInstallAgent() }
+
+// FirstLaunchInstallAgent says "Install %s"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchInstallAgent() string {
+	return Catalog.Format(msgs.locale, "firstLaunchInstallAgent", nil)
+}
+
+// FirstLaunchSignIn says "Sign in"
+// in the language the app shows.
+func FirstLaunchSignIn() string { return In(i18n.Locale()).FirstLaunchSignIn() }
+
+// FirstLaunchSignIn says "Sign in"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchSignIn() string {
+	return Catalog.Format(msgs.locale, "firstLaunchSignIn", nil)
+}
+
+// FirstLaunchGeneratingDeviceCode says "Generating device code…"
+// in the language the app shows.
+func FirstLaunchGeneratingDeviceCode() string {
+	return In(i18n.Locale()).FirstLaunchGeneratingDeviceCode()
+}
+
+// FirstLaunchGeneratingDeviceCode says "Generating device code…"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchGeneratingDeviceCode() string {
+	return Catalog.Format(msgs.locale, "firstLaunchGeneratingDeviceCode", nil)
+}
+
+// FirstLaunchTryAgain says "Try again"
+// in the language the app shows.
+func FirstLaunchTryAgain() string { return In(i18n.Locale()).FirstLaunchTryAgain() }
+
+// FirstLaunchTryAgain says "Try again"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchTryAgain() string {
+	return Catalog.Format(msgs.locale, "firstLaunchTryAgain", nil)
+}
+
+// FirstLaunchRemoteTitle says "Connect to a remote workspace"
+// in the language the app shows.
+func FirstLaunchRemoteTitle() string { return In(i18n.Locale()).FirstLaunchRemoteTitle() }
+
+// FirstLaunchRemoteTitle says "Connect to a remote workspace"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchRemoteTitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchRemoteTitle", nil)
+}
+
+// FirstLaunchRemoteSubtitle says "Paste a connection code from your Miya server or another Mac."
+// in the language the app shows.
+func FirstLaunchRemoteSubtitle() string { return In(i18n.Locale()).FirstLaunchRemoteSubtitle() }
+
+// FirstLaunchRemoteSubtitle says "Paste a connection code from your Miya server or another Mac."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchRemoteSubtitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchRemoteSubtitle", nil)
+}
+
+// FirstLaunchRemoteHint says "Run miya -connection on your server, or copy the code from Settings on another Mac."
+// in the language the app shows.
+func FirstLaunchRemoteHint() string { return In(i18n.Locale()).FirstLaunchRemoteHint() }
+
+// FirstLaunchRemoteHint says "Run miya -connection on your server, or copy the code from Settings on another Mac."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchRemoteHint() string {
+	return Catalog.Format(msgs.locale, "firstLaunchRemoteHint", nil)
+}
+
+// FirstLaunchProjectTitle says "Choose a project"
+// in the language the app shows.
+func FirstLaunchProjectTitle() string { return In(i18n.Locale()).FirstLaunchProjectTitle() }
+
+// FirstLaunchProjectTitle says "Choose a project"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchProjectTitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchProjectTitle", nil)
+}
+
+// FirstLaunchProjectSubtitle says "Pick a folder to start working in. You can add more projects anytime."
+// in the language the app shows.
+func FirstLaunchProjectSubtitle() string { return In(i18n.Locale()).FirstLaunchProjectSubtitle() }
+
+// FirstLaunchProjectSubtitle says "Pick a folder to start working in. You can add more projects anytime."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchProjectSubtitle() string {
+	return Catalog.Format(msgs.locale, "firstLaunchProjectSubtitle", nil)
+}
+
+// FirstLaunchChooseAnotherFolder says "Choose another folder…"
+// in the language the app shows.
+func FirstLaunchChooseAnotherFolder() string {
+	return In(i18n.Locale()).FirstLaunchChooseAnotherFolder()
+}
+
+// FirstLaunchChooseAnotherFolder says "Choose another folder…"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchChooseAnotherFolder() string {
+	return Catalog.Format(msgs.locale, "firstLaunchChooseAnotherFolder", nil)
+}
+
+// FirstLaunchPickProjectPrompt says "Pick a project folder to get started"
+// in the language the app shows.
+func FirstLaunchPickProjectPrompt() string { return In(i18n.Locale()).FirstLaunchPickProjectPrompt() }
+
+// FirstLaunchPickProjectPrompt says "Pick a project folder to get started"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchPickProjectPrompt() string {
+	return Catalog.Format(msgs.locale, "firstLaunchPickProjectPrompt", nil)
+}
+
+// FirstLaunchChooseProjectFolder says "Choose project folder…"
+// in the language the app shows.
+func FirstLaunchChooseProjectFolder() string {
+	return In(i18n.Locale()).FirstLaunchChooseProjectFolder()
+}
+
+// FirstLaunchChooseProjectFolder says "Choose project folder…"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchChooseProjectFolder() string {
+	return Catalog.Format(msgs.locale, "firstLaunchChooseProjectFolder", nil)
+}
+
+// FirstLaunchPhoneHelp says "Continue conversations and approve actions from Miya on your phone."
+// in the language the app shows.
+func FirstLaunchPhoneHelp() string { return In(i18n.Locale()).FirstLaunchPhoneHelp() }
+
+// FirstLaunchPhoneHelp says "Continue conversations and approve actions from Miya on your phone."
+// in the language of msgs.
+func (msgs Messages) FirstLaunchPhoneHelp() string {
+	return Catalog.Format(msgs.locale, "firstLaunchPhoneHelp", nil)
+}
+
+// FirstLaunchSkip says "Skip"
+// in the language the app shows.
+func FirstLaunchSkip() string { return In(i18n.Locale()).FirstLaunchSkip() }
+
+// FirstLaunchSkip says "Skip"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchSkip() string {
+	return Catalog.Format(msgs.locale, "firstLaunchSkip", nil)
+}
+
+// FirstLaunchAllSet says "You are all set"
+// in the language the app shows.
+func FirstLaunchAllSet() string { return In(i18n.Locale()).FirstLaunchAllSet() }
+
+// FirstLaunchAllSet says "You are all set"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchAllSet() string {
+	return Catalog.Format(msgs.locale, "firstLaunchAllSet", nil)
+}
+
+// FirstLaunchGetStarted says "Get started"
+// in the language the app shows.
+func FirstLaunchGetStarted() string { return In(i18n.Locale()).FirstLaunchGetStarted() }
+
+// FirstLaunchGetStarted says "Get started"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchGetStarted() string {
+	return Catalog.Format(msgs.locale, "firstLaunchGetStarted", nil)
+}
+
+// FirstLaunchInstallingBackground says "Installing %s in the background…"
+// in the language the app shows.
+func FirstLaunchInstallingBackground() string {
+	return In(i18n.Locale()).FirstLaunchInstallingBackground()
+}
+
+// FirstLaunchInstallingBackground says "Installing %s in the background…"
+// in the language of msgs.
+func (msgs Messages) FirstLaunchInstallingBackground() string {
+	return Catalog.Format(msgs.locale, "firstLaunchInstallingBackground", nil)
+}
