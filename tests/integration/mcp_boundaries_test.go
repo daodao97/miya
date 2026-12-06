@@ -18,7 +18,7 @@ func TestMCPModuleBoundaries(t *testing.T) {
 			t.Errorf("MCP scope still split at %s: %v", legacy, err)
 		}
 	}
-	for _, root := range []string{"internal/mcp", "internal/memory/manager", "internal/delegation/coordinator", "internal/automation", "internal/bot", "internal/statecard", "internal/approval", "internal/runtime", "internal/controller"} {
+	for _, root := range []string{"internal/mcp", "internal/memory/manager", "internal/delegation/coordinator", "internal/automation", "internal/statecard", "internal/approval", "internal/runtime", "internal/controller"} {
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err

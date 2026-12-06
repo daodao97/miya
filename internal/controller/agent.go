@@ -9,7 +9,6 @@ import (
 	codex "miya/internal/agent/codex/native"
 	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
-	"miya/internal/bot"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -63,8 +62,8 @@ func modelEffortChoices(b agent.Adapter, modelID string) []string {
 }
 
 // agentList is list_agents' result: each agent, whether it is ready, and its
-// model and thinking choices, then the Bots of the caller's project.
-func (c *Controller) agentList(project string) map[string]any {
+// model and thinking choices.
+func (c *Controller) agentList(_ string) map[string]any {
 	var agents []map[string]any
 	for _, b := range c.Adapters() {
 		st := c.agentStatus(b.ID())
@@ -87,11 +86,7 @@ func (c *Controller) agentList(project string) map[string]any {
 		}
 		agents = append(agents, entry)
 	}
-	out := map[string]any{"agents": agents}
-	if bots := c.botList(project); len(bots) > 0 {
-		out["bots"] = bots
-	}
-	return out
+	return map[string]any{"agents": agents}
 }
 
 // stopAgentRun asks a conversation's agent to stop its turn.
@@ -104,12 +99,6 @@ func (c *Controller) ApprovalOwner(a codex.Approval) agent.Adapter { return c.Ba
 func (c *Controller) CurrentAgent() string {
 	if t := c.Current(); t.ID != 0 {
 		return model.ThreadAgent(t)
-	}
-	// An empty conversation opened from a Bot is for the Bot's agent.
-	if c.bots.draft != "" {
-		if b, ok := c.CurrentBot(); ok {
-			return b.Agent
-		}
 	}
 	if c.Agent != nil {
 		if id := c.BackendFor(c.Agent()).ID(); c.AgentEnabled(id) {
@@ -296,19 +285,6 @@ func (c *Controller) Submit(req model.SendRequest) int {
 		}
 		return id
 	}
-	// A message for a Bot goes to the conversation the person talks to it in.
-	// The first one starts it, with the Bot's agent, project and settings.
-	startBot := ""
-	if req.Bot != "" && req.ThreadID == 0 {
-		var err error
-		if req, startBot, err = c.botRequest(req); err != nil {
-			c.LastSubmitError = err.Error()
-			if c.SetStatus != nil {
-				c.SetStatus(c.LastSubmitError)
-			}
-			return 0
-		}
-	}
 	_, existingSnapshots := model.SplitReferenceContext(req.Text)
 	if len(req.Parts) > 0 && len(existingSnapshots) == 0 {
 		var err error
@@ -359,9 +335,6 @@ func (c *Controller) Submit(req model.SendRequest) int {
 		c.SetStatus(err.Error())
 		return 0
 	}
-	if startBot != "" {
-		return c.startBotThread(startBot, req, false)
-	}
 	return c.SubmitExpanded(req)
 }
 
@@ -411,21 +384,6 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	}
 	if req.Effort == "" && !req.ExplicitSettings {
 		req.Effort = b.Effort()
-	}
-	// Every message to a Bot's conversation carries the Bot's charter, worked
-	// out here so that no window supplies another.
-	req.Charter, req.BotID, req.BotHome, req.Dirs = "", "", "", nil
-	if owner, ok := c.botOf(t, req.Bot); ok {
-		req.Charter, req.BotID, req.BotHome = bot.Charter(owner), owner.ID, owner.Project
-		here := req.Project
-		if t.ID != 0 {
-			here = c.ThreadWorkspace(t.ID)
-		}
-		for _, p := range owner.AllProjects() {
-			if p != here {
-				req.Dirs = append(req.Dirs, p)
-			}
-		}
 	}
 	cwd := c.Cwd
 	if t.ID != 0 {

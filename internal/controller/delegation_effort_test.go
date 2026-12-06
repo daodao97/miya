@@ -19,7 +19,7 @@ func TestDelegationValidatesEffortAgainstTargetModel(t *testing.T) {
 	c := &Controller{
 		WindowState: appmodel.WindowState{
 			Cwd:             project,
-			ReferenceSource: botTestSource,
+			ReferenceSource: "0123456789abcdef0123456789abcdef",
 			Remote:          &svcclient.Client{},
 		},
 		agents: agentSwitches{agentmeta.Antigravity: true},

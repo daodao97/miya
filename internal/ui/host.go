@@ -10,7 +10,6 @@ import (
 	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
 	"miya/internal/interaction"
@@ -67,16 +66,6 @@ type Host interface {
 	SetTranslationSettings(s translate.Settings)
 	SetProjectIconsShown(bool)
 	BackendReady() bool
-	// Bots are the named assistants. BotThread is a Bot's standing
-	// conversation among the loaded ones; CurrentBot is the Bot whose
-	// conversation is open, or the one the empty conversation is for.
-	Bots() []bot.Bot
-	BotOp(op string, r bot.Request) (bot.Bot, error)
-	BotThread(b bot.Bot) model.Thread
-	// BotReportThread is the conversation of a Bot's report, if loaded.
-	BotReportThread(r bot.Report) model.Thread
-	CurrentBot() (bot.Bot, bool)
-	SetDraftBot(id string)
 	CanRewind(t model.Thread, m model.Message) bool
 	CancelAccountReset()
 	ChangeWorkspace(path string) error

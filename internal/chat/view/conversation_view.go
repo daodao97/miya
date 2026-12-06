@@ -45,10 +45,6 @@ type View struct {
 	WorkingAccessory func(*ui.Context)
 	DesktopAccessory func(*ui.Context, model.Thread)
 	UserGroup        func(*ui.Context, msgfmt.MessageGroup)
-	// Bubbles shows replies as an instant-messaging chat: each in a bubble
-	// after Avatar, with its activity folded into one line per run.
-	Bubbles          bool
-	Avatar           func(*ui.Context)
 	MemoryNotice     func(*ui.Context, *model.MemoryNotice)
 	NeedsReadFrame   func(model.Thread, *ui.ListState, int) bool
 	PasteAttachments func(transfer.Data) bool
@@ -393,14 +389,8 @@ func latestReply(groups []msgfmt.MessageGroup) int {
 	return -1
 }
 
-// ContentWidth is how wide the messages, and what lines up with them, grow: a
-// chat gives replies room for tables and code.
-func (app *View) ContentWidth() float32 {
-	if app.Bubbles {
-		return 880
-	}
-	return 744
-}
+// ContentWidth is how wide the messages, and what lines up with them, grow.
+func (app *View) ContentWidth() float32 { return 744 }
 
 func (app *View) TurnStatusVisible(t model.Thread) bool {
 	label, completedGroup := currentTurnStatus(t, app.Groups.ofThread(t, app.C.ViewRevision()))
@@ -436,10 +426,6 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 				app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, false)
 			})
 		}
-		return
-	}
-	if app.Bubbles {
-		app.bubbleGroup(c, g, inlineFooter)
 		return
 	}
 	const (
@@ -513,50 +499,6 @@ func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool)
 	})
 }
 
-// bubbleGroup shows a reply as a chat message: the avatar, then a bubble
-// holding the reply with its activity folded, then the reply's footer.
-func (app *View) bubbleGroup(c *ui.Context, g msgfmt.MessageGroup, inlineFooter bool) {
-	row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start)
-	hovered := row.Hovered()
-	row.Children(func() {
-		if app.Avatar != nil {
-			app.Avatar(c.Key("avatar"))
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			if g.ShowTimestamp {
-				ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.Start).TextColor(widgets.Muted).FontSize(11)
-			}
-			// Wide enough for tables and code, so they are not cut off.
-			bubble := ui.Column(c.Key("bubble")).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).Background(widgets.Bubble).Radius(18).Padding(10, 14, 10, 14).Gap(6)
-			bubble.Children(func() {
-				runs := msgfmt.ActivityRuns(g.Messages)
-				for i, run := range runs {
-					app.activityRunView(c.Key(msgfmt.MessageViewKey(run.Messages[0])), run, g.Streaming && i == len(runs)-1)
-				}
-			})
-			if g.Streaming || !inlineFooter {
-				return
-			}
-			// The footer floats under the bubble from a row of no height, so
-			// showing it on hover moves nothing and the chat stays compact.
-			float := ui.Row(c.Key("footer")).Height(0)
-			show := hovered || app.isCopied(c, g.ID)
-			fade := widgets.HoverFade
-			if show {
-				fade = widgets.FadeIn
-			}
-			if o := float.AnimateTo("shown", map[bool]float32{false: 0, true: 1}[show], ui.Animation{Duration: fade, NonMotion: true}); o <= 0 {
-				float.Invisible()
-			} else if o < 1 {
-				float.Opacity(o)
-			}
-			float.Children(func() {
-				ui.Row(c).Translate(0, -2).Children(func() { app.groupFooter(c, g, true) })
-			})
-		})
-	})
-}
-
 const copiedFeedbackTTL = 1600 * time.Millisecond
 
 func (app *View) isCopied(c *ui.Context, id int) bool {
@@ -618,8 +560,7 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 		app.MessageView(c, run.Messages[0], streaming)
 		return
 	}
-	// A chat folds even a single step.
-	if len(run.Messages) == 1 && !app.Bubbles {
+	if len(run.Messages) == 1 {
 		app.MessageView(c.Key(msgfmt.MessageViewKey(run.Messages[0])), run.Messages[0], streaming)
 		return
 	}
@@ -726,9 +667,6 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 			}
 			// Short prompts stay compact; long ones wrap within a bounded bubble.
 			prompt := ui.Column(c).AlignSelf(ui.End).MaxWidth(560).MinWidth(0).Background(widgets.Bubble).Radius(16).Padding(14).Gap(8)
-			if app.Bubbles {
-				prompt.Background(widgets.UserBubble).Radius(18).Padding(10, 14, 10, 14)
-			}
 			if app.Mobile {
 				prompt.MaxWidthPercent(100)
 			}

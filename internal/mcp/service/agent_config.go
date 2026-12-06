@@ -40,8 +40,7 @@ func (api *Service) agentConfig(r mcpproto.Request) (any, error) {
 		change.Reset == (change.Model != nil || change.Effort != nil) {
 		return nil, errors.New("Specify a model and/or effort, or reset alone")
 	}
-	bot, _ := api.host.ThreadBot(caller)
-	if caller.ReadOnly || caller.StopRequested || caller.Automation != "" || bot != "" {
+	if caller.ReadOnly || caller.StopRequested || caller.Automation != "" {
 		return nil, errors.New("Conversation configuration updates are available in interactive conversations")
 	}
 	return api.host.AgentConfig(caller, &change)

@@ -122,29 +122,3 @@ func (api *Service) wakeAutomation(r mcpproto.Request, args mcpproto.AutomationA
 		return automation.OutcomeLabel(w.Outcome) + ": " + textutil.FirstNonEmpty(w.Detail, w.Outcome), nil
 	}), nil
 }
-
-// applyBot gives an automation to the Bot a tool call names, by the name
-// list_agents gave, in the caller's project; an empty name takes it back.
-func (api *Service) applyBot(a *automation.Automation, r mcpproto.Request, args mcpproto.AutomationArgs) error {
-	if args.Bot == nil {
-		return nil
-	}
-	name := strings.TrimSpace(*args.Bot)
-	if name == "" {
-		a.Bot = ""
-		return nil
-	}
-	if args.Agent != "" {
-		return errors.New("A Bot has its own agent; send bot without agent")
-	}
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return errors.New(mcpproto.CallerUnknown)
-	}
-	id, agent, err := api.host.BotOf(caller, name)
-	if err != nil {
-		return err
-	}
-	a.Bot, a.Agent = id, agent
-	return nil
-}

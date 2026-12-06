@@ -96,7 +96,6 @@ type App struct {
 	Autos              automationsUI
 	NotifPolicy        notificationPolicyUI
 	Webhook            webhookUI
-	Bots               botsUI
 	Collaborations     widgets.CollaborationUI
 	account            accountView
 	Usage              *DesktopUsage
@@ -321,6 +320,8 @@ func DesktopMain() {
 
 func (app *App) project() string { return app.ProjectName }
 
+func (app *App) inConversation() bool { return app.Section == "" }
+
 func (app *App) closeMenus() {
 	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false
 }
@@ -463,10 +464,7 @@ func (app *App) SendDraft(steer bool) {
 	if c.State().LastSubmitError != "" {
 		app.Notice = c.State().LastSubmitError
 	}
-	// A message sent on the Bots page keeps the chat there.
-	if app.Section != "Bots" {
-		app.Section = ""
-	}
+	app.Section = ""
 }
 
 func (app *App) attachFiles() {
@@ -644,15 +642,13 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 		ui.Column(ctx).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			app.header(ctx)
 			// The page crosses to another, keyed by what it shows: the
-			// conversation, the Bots, or a section such as Settings.
+			// conversation, or a section such as Settings.
 			page := "chat"
 			if app.Section != "" {
 				page = "section:" + app.Section
 			}
 			ui.Column(ctx.Key("page:" + page)).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
-				if app.Section == "Bots" {
-					app.botsPage(ctx)
-				} else if app.Section != "" {
+				if app.Section != "" {
 					app.sectionView(ctx)
 				} else {
 					app.chatView(ctx)
@@ -665,7 +661,6 @@ func (app *App) renderWorkspace(ctx *ui.Context) {
 		}
 	})
 	app.projectDialogView(ctx)
-	app.botDialogView(ctx.Key("bot-dialog"))
 	if hub := app.WorkspaceHub; hub != nil && hub.dialogHost() == app {
 		hub.dialog(ctx)
 	}

@@ -82,7 +82,7 @@ func TestSharedDomainPackagesDoNotImportAgentImplementations(t *testing.T) {
 		"agent/account", "agent/quota", "agent/catalog", "agent/policy",
 		"service/server", "service/client", "service/protocol", "service/process", "service/workspaces",
 		"project/model", "project/files", "project/git", "project/registry", "project/access",
-		"runtime", "approval", "automation", "bot", "checkpoints", "chromecookiesync",
+		"runtime", "approval", "automation", "checkpoints", "chromecookiesync",
 		"desktop", "interaction", "memory/manager", "notification", "selfupdate",
 		"statecard", "translate", "voiceinput",
 	}

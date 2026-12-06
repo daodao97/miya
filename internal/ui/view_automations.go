@@ -39,9 +39,7 @@ type automationsUI struct {
 
 	// The form: what the person wrote, where it runs, and what the agent
 	// made of it.
-	editID string
-	// forBot is the Bot a new automation is a duty of, given from its profile.
-	forBot      string
+	editID      string
 	Request     string
 	project     string
 	Agent       string
@@ -564,20 +562,6 @@ func (app *App) automationDetail(c *ui.Context) {
 		}
 		ui.Text(c, tr("A run that passes with nothing new stays in the history quietly. With Never no run notifies; one that fails or needs you still waits for you here")).FontSize(12).TextColor(widgets.Muted)
 	})
-	if bots := app.projectBots(v.Project); len(bots) > 0 || v.Bot != "" {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			opts := make([]widgets.Option[string], 0, len(bots)+1)
-			opts = append(opts, widgets.Option[string]{Value: "", Label: tr("No Bot")})
-			for _, b := range bots {
-				opts = append(opts, widgets.Option[string]{Value: b.ID, Label: b.Name})
-			}
-			ui.Text(c, tr("Bot")).Shrink(0)
-			if next, changed := widgets.SelectOption(c.Key("bot"), v.Bot, opts, func(el ui.Element) { el.Label(tr("Bot")).Shrink(0) }); changed {
-				save(func(a *automation.Automation) { a.Bot = next })
-			}
-			ui.Text(c, tr("Each run is a new conversation of the Bot, under its charter, with its agent")).FontSize(12).TextColor(widgets.Muted)
-		})
-	}
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		values := []automation.Access{"", automation.AccessRead, automation.AccessEdit, automation.AccessExternal, automation.AccessFull}
 		opts := make([]widgets.Option[automation.Access], len(values))
@@ -738,7 +722,6 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 	a := &app.Autos
 	c := app.C
 	a.Page, a.editID, a.Request, a.Draft, a.DraftErr, a.Drafting, a.editing, a.editErr = "form", "", "", nil, "", false, "", ""
-	a.forBot = ""
 	a.enable, a.project, a.Agent, a.projectOpen = true, c.State().Cwd, model.Backends[0], false
 	if c.State().Agent != nil {
 		a.Agent = c.State().Agent()
@@ -1110,9 +1093,6 @@ func (app *App) saveAutomationForm(runNow bool) {
 	}
 	d := a.Draft.Automation
 	d.ID, d.Enabled, d.Request, d.Project, d.Agent = a.editID, a.enable, strings.TrimSpace(a.Request), a.project, a.Agent
-	if a.editID == "" && a.forBot != "" {
-		d.Bot = a.forBot
-	}
 	a.Saving = true
 	app.autoCall("automationSave", automation.Request{Automation: &d}, func(raw json.RawMessage, err error) {
 		a.Saving = false
@@ -1122,7 +1102,7 @@ func (app *App) saveAutomationForm(runNow bool) {
 		}
 		var v automation.View
 		_ = json.Unmarshal(raw, &v)
-		a.Page, a.Detail, a.forBot = "detail", v.ID, ""
+		a.Page, a.Detail = "detail", v.ID
 		replaced := false
 		for i := range a.list {
 			if a.list[i].ID == v.ID {

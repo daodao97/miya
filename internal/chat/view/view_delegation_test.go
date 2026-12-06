@@ -30,7 +30,6 @@ func TestDelegationCardsInConversation(t *testing.T) {
 			}}}
 			v := NewConversationView(host)
 			v.Mobile = width == 320
-			v.Bubbles = v.Mobile
 			v.UserGroup = func(*ui.Context, msgfmt.MessageGroup) {
 				t.Error("automation receipt reached the editable user bubble")
 			}

@@ -39,9 +39,6 @@ func (app *App) SidebarView(c *ui.Context) {
 				if app.nav(c.Key("nav-automations"), "clock", tr("Automations"), app.Section == "Automations").Clicked() {
 					app.ShowAutomations()
 				}
-				if app.nav(c.Key("nav-bots"), "message-circle", tr("Bots"), app.Section == "Bots").Clicked() {
-					app.ShowBots()
-				}
 			})
 			app.sidebarActivity(c.Key("activity"))
 			// The heading and the projects slide as activity above them
@@ -398,9 +395,6 @@ func (app *App) header(c *ui.Context) {
 			}
 		}
 		title := strings.Join(strings.Fields(app.C.Current().Title), " ")
-		if b, ok := app.C.CurrentBot(); ok {
-			title = b.Name
-		}
 		if app.Section != "" {
 			title = tr(app.Section)
 		}

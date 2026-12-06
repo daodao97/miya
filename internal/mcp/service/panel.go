@@ -39,8 +39,7 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 	if err != nil {
 		return nil, err
 	}
-	bot, _ := api.host.ThreadBot(caller)
-	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || bot != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
 		return nil, errors.New("Panel tools are available in interactive conversations")
 	}
 	dispatch := svcproto.PanelDispatch{Request: svcproto.PanelRequest{Thread: caller.ID, PanelAction: action}}

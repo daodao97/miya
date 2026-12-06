@@ -17,7 +17,6 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/async"
 	"miya/internal/automation"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/desktop"
 	"miya/internal/interaction"
@@ -55,7 +54,6 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.OnDraftReturned = s.DraftReturned
 	c.Memories().Engine = NewMemoryEngine(c)
 	c.Collaboration = NewCollaboration(c, filepath.Join(appdir.Dir(), "delegations"))
-	c.StartBots(bot.Path())
 	c.StartStateCards(statecard.Dir())
 	return s
 }
@@ -238,12 +236,6 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		return translationCache().Lookup(r.Keys), nil
-	case "botSave", "botDelete", "botReset", "botRead":
-		var r bot.Request
-		if err := arg(&r); err != nil {
-			return nil, err
-		}
-		return c.BotOp(req.Op, r)
 	case "prefetch":
 		var ref model.ThreadRef
 		if err := arg(&ref); err != nil {
@@ -590,7 +582,6 @@ func (c *Controller) SnapshotState() svcproto.State {
 		DesktopUnread:       c.DesktopUnread,
 		Waiting:             waiting,
 		WaitingVersions:     waitingVersions,
-		Bots:                c.Bots(),
 		Cwd:                 c.Cwd, Projects: c.Projects(), Threads: threads, Approvals: c.Approvals(),
 		Status: c.Status(), HistoryStatus: c.HistoryStatus(), Ready: c.Ready(),
 		Models: snapshotModels(c.Models()), Model: c.Model(), Effort: c.Effort(), PermissionPolicy: c.PermissionPolicy(), Locale: c.Locale(),
@@ -601,6 +592,20 @@ func (c *Controller) SnapshotState() svcproto.State {
 		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}
+}
+
+func (c *Controller) knownProject(path string) bool {
+	if path == c.Cwd {
+		return true
+	}
+	if c.Projects != nil {
+		for _, p := range c.Projects() {
+			if p.Path == path {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var _ serviceserver.Host = (*Controller)(nil)

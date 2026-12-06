@@ -60,10 +60,6 @@ type Controller struct {
 	runtime         *tracker.Manager
 	mem             manager.Manager // memory state; reach it through memories
 
-	// bots are the Bots: the store in the service, the service's list in a
-	// window. See bots.go.
-	bots botState
-
 	// cards are the conversations' state cards, in the process that keeps
 	// them: nil in a window of the service. See statecards.go.
 	cards *statecard.Store
@@ -514,7 +510,6 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 		c.stopFollowUps(old)
 		c.rememberForkedReference(old, path)
 	}
-	c.botThreadUpdated(old, *next, path)
 	c.stateCardThreadUpdated(old, *next)
 	if active {
 		c.SetThreads(items)
@@ -927,7 +922,6 @@ func (c *Controller) SelectModel(value string) {
 }
 
 func (c *Controller) NewThread() {
-	c.bots.draft = ""
 	if c.SetDraftPermission != nil {
 		c.SetDraftPermission("")
 	}
@@ -996,7 +990,6 @@ func (c *Controller) SelectThread(t model.Thread) {
 	if latest := c.ThreadWithID(t.ID); latest.ID != 0 {
 		t = latest
 	}
-	c.bots.draft = ""
 	c.SetActive(t.ID)
 	draft := t.Draft
 	if c.Mirror != nil {
@@ -1038,15 +1031,8 @@ func (c *Controller) Send() { c.SendDraft(false) }
 func (c *Controller) SendDraft(steer bool) int {
 	controls := c.CurrentAgentControls()
 	req := model.SendRequest{Steer: steer, ThreadID: c.Current().ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: c.CurrentAgent(), Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
-	// An empty conversation opened from a Bot starts or continues the
-	// conversation the person talks to the Bot in; the service applies the
-	// Bot's settings.
-	if b, ok := c.CurrentBot(); ok && req.ThreadID == 0 {
-		req.Bot = b.ID
-	}
 	id := c.Submit(req)
 	if id != 0 {
-		c.bots.draft = ""
 		c.SetActive(id)
 		c.RememberDraft("")
 		c.SetAttachments(nil)

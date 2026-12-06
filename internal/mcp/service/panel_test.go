@@ -14,8 +14,6 @@ import (
 
 type panelCallerHost struct{ snapshotHost }
 
-func (*panelCallerHost) ThreadBot(model.Thread) (string, string) { return "", "" }
-
 func TestPanelUsesVerifiedCallerAndRequiresCurrentBrowserURL(t *testing.T) {
 	h := &panelCallerHost{}
 	h.threads = []model.Thread{{ID: 8, PermissionPolicy: "never"}}

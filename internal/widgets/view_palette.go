@@ -45,10 +45,8 @@ var HunkBg = ui.Hex("#edf5ff")
 
 var FocusShadow = ui.RGBA(0, 122, 255, 0.14)
 
-// Accent is the system blue; UserBubble the tint of it that the person's
-// messages sit on in a chat.
+// Accent is the system blue.
 var Accent = ui.Hex("#007aff")
-var UserBubble = ui.Hex("#e5f0ff")
 
 // DesktopPalette holds the desktop's colors for one appearance.
 type DesktopPalette struct {
@@ -97,10 +95,7 @@ func ApplyDesktopPalette(dark bool) *ui.Theme {
 	CodeBg, CodeInk, CodeBorder = p.codeBg, p.codeInk, p.codeBorder
 	Added, AddedBg, FailedBg, Hunk, HunkBg = p.added, p.addedBg, p.failedBg, p.hunk, p.hunkBg
 	LinkInk, FocusShadow = p.link, p.focusShadow
-	Accent, UserBubble = p.accent, p.accent.Mix(p.Canvas, 0.88)
-	if dark {
-		UserBubble = p.accent.Mix(p.Canvas, 0.72)
-	}
+	Accent = p.accent
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Canvas, p.bubble, p.Hover, p.Line
 	t.Text, t.TextMuted, t.Danger = p.Ink, p.Muted, p.Danger
 	t.Accent, t.AccentHover, t.AccentText = p.Ink, p.Ink.Mix(p.Canvas, 0.15), p.Canvas

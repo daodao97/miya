@@ -130,7 +130,7 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 	if err != nil {
 		return "", err
 	}
-	params, err := sessionParams(caps, binary, cwd, t.ServerID, req.Dirs, true)
+	params, err := sessionParams(caps, binary, cwd, t.ServerID, nil, true)
 	if err != nil {
 		return "", err
 	}

@@ -15,13 +15,11 @@ import (
 
 type configHost struct {
 	snapshotHost
-	botID     string
 	appConfig any
 	lastAgent *mcpproto.AgentConfigChange
 }
 
 func (h *configHost) Collaboration() *coordinator.Coordinator { return nil }
-func (h *configHost) ThreadBot(model.Thread) (string, string) { return h.botID, "" }
 func (h *configHost) ApplicationConfig() any                  { return h.appConfig }
 func (h *configHost) AgentConfig(_ model.Thread, change *mcpproto.AgentConfigChange) (any, error) {
 	h.lastAgent = change
@@ -66,18 +64,16 @@ func TestAgentConfigReadAndUpdateBoundaries(t *testing.T) {
 		t.Fatalf("valid update failed: %v %+v", err, h.lastAgent)
 	}
 
-	// Non-interactive conversations (read-only, stopping, automation, bot) are rejected.
+	// Non-interactive conversations (read-only, stopping, automation) are rejected.
 	rejectCases := []struct {
 		name  string
-		setup func(*model.Thread, *configHost)
+		setup func(*model.Thread)
 	}{
-		{"read_only", func(th *model.Thread, _ *configHost) { th.ReadOnly = true }},
-		{"stop_requested", func(th *model.Thread, _ *configHost) { th.StopRequested = true }},
-		{"automation", func(th *model.Thread, _ *configHost) { th.Automation = "auto-1" }},
-		{"bot", func(_ *model.Thread, ch *configHost) { ch.botID = "bot-1" }},
+		{"read_only", func(th *model.Thread) { th.ReadOnly = true }},
+		{"stop_requested", func(th *model.Thread) { th.StopRequested = true }},
+		{"automation", func(th *model.Thread) { th.Automation = "auto-1" }},
 	}
 	for _, tc := range rejectCases {
-		h.botID = ""
 		raw := json.RawMessage(`{"reset":true}`)
 		th := model.Thread{
 			ID: 9,
@@ -86,7 +82,7 @@ func TestAgentConfigReadAndUpdateBoundaries(t *testing.T) {
 				Content: "mcp__miya__agent_config_update\n" + string(raw),
 			}},
 		}
-		tc.setup(&th, h)
+		tc.setup(&th)
 		h.threads = []model.Thread{th}
 		if _, err := api.Handle(mcpproto.AgentConfigOp, mcpproto.Request{Tool: "agent_config_update", Arguments: raw}); err == nil || !strings.Contains(err.Error(), "interactive") {
 			t.Fatalf("%s: expected interactive-only rejection, got %v", tc.name, err)
@@ -102,15 +98,13 @@ func TestPanelRejectsNonInteractiveAndGatesTerminalSend(t *testing.T) {
 	// Non-interactive callers cannot use panel tools.
 	for _, tc := range []struct {
 		name  string
-		setup func(*model.Thread, *configHost)
+		setup func(*model.Thread)
 	}{
-		{"read_only", func(th *model.Thread, _ *configHost) { th.ReadOnly = true }},
-		{"stop_requested", func(th *model.Thread, _ *configHost) { th.StopRequested = true }},
-		{"automation", func(th *model.Thread, _ *configHost) { th.Automation = "auto-1" }},
-		{"bot", func(_ *model.Thread, ch *configHost) { ch.botID = "bot-1" }},
-		{"unattended_edit", func(th *model.Thread, _ *configHost) { th.PermissionPolicy = "edit" }},
+		{"read_only", func(th *model.Thread) { th.ReadOnly = true }},
+		{"stop_requested", func(th *model.Thread) { th.StopRequested = true }},
+		{"automation", func(th *model.Thread) { th.Automation = "auto-1" }},
+		{"unattended_edit", func(th *model.Thread) { th.PermissionPolicy = "edit" }},
 	} {
-		h.botID = ""
 		th := model.Thread{
 			ID: 11, PermissionPolicy: "never",
 			Messages: []model.Message{{
@@ -118,7 +112,7 @@ func TestPanelRejectsNonInteractiveAndGatesTerminalSend(t *testing.T) {
 				Content: "mcp__miya__panel_control\n" + string(raw),
 			}},
 		}
-		tc.setup(&th, h)
+		tc.setup(&th)
 		h.threads = []model.Thread{th}
 		if _, err := api.Panel(context.Background(), mcpproto.PanelControlOp, mcpproto.Request{Tool: "panel_control", Arguments: raw}); err == nil || !strings.Contains(err.Error(), "interactive") {
 			t.Fatalf("%s: expected interactive-only panel rejection, got %v", tc.name, err)
@@ -126,7 +120,6 @@ func TestPanelRejectsNonInteractiveAndGatesTerminalSend(t *testing.T) {
 	}
 
 	// Interactive terminal_send requires user approval unless permissionPolicy is "never".
-	h.botID = ""
 	h.threads = []model.Thread{{
 		ID: 12, PermissionPolicy: "on-request",
 		Messages: []model.Message{{

@@ -17,7 +17,6 @@ import (
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/provider"
 	"miya/internal/appdir"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	projectmodel "miya/internal/project/model"
@@ -121,10 +120,6 @@ type State struct {
 	// P1.5).
 	Waiting         map[string]string `json:"waiting,omitempty"`
 	WaitingVersions map[string]int64  `json:"waitingVersions,omitempty"`
-
-	// Bots are the named assistants (docs/personal-agent.md, P4), each with
-	// its standing conversation's session.
-	Bots []bot.Bot `json:"bots,omitempty"`
 }
 
 // ThreadMessages updates a conversation's messages: Order lists them all by

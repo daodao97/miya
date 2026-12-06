@@ -45,19 +45,15 @@ func DelegationCall(m model.Message) (requestID string, card model.DelegationCar
 		Title     string `json:"title"`
 		Task      string `json:"task"`
 		Agent     string `json:"agent"`
-		Bot       string `json:"bot"`
 		Thread    string `json:"thread_id"`
 	}
 	_ = json.Unmarshal(call.Arguments, &args)
 	card.Title = textutil.ClipRunes(textutil.FirstNonEmpty(args.Title, textutil.FirstLine(args.Task)), 120)
 	card.Request = textutil.ClipRunes(strings.TrimSpace(args.Task), 1600)
-	card.Agent = textutil.ClipRunes(args.Bot, 80)
-	if card.Agent == "" {
-		if ref, valid := model.ParseThreadURL(args.Thread); valid {
-			card.Agent = model.AgentName(ref.Backend)
-		} else if agent := model.NormalizeAgentID(args.Agent); agent != "" {
-			card.Agent = model.AgentName(agent)
-		}
+	if ref, valid := model.ParseThreadURL(args.Thread); valid {
+		card.Agent = model.AgentName(ref.Backend)
+	} else if agent := model.NormalizeAgentID(args.Agent); agent != "" {
+		card.Agent = model.AgentName(agent)
 	}
 	switch m.Status {
 	case "inProgress", "in_progress", "running":

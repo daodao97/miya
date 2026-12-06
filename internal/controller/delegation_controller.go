@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"miya/internal/appmodel"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
@@ -33,15 +32,6 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	from := c.ThreadRef(caller).URL()
 	if from == "" {
 		return dg.StartInput{}, errors.New("CALLER_UNAVAILABLE: The initiating session is not created yet")
-	}
-	var standing bot.Bot
-	if a.Bot != "" {
-		// The task starts a new conversation of the Bot.
-		b, ref, err := c.delegationBot(caller, a)
-		if err != nil {
-			return dg.StartInput{}, err
-		}
-		standing, a.Agent, a.Thread = b, b.Agent, ref
 	}
 	agent := a.Agent
 	if agent == "" {
@@ -84,9 +74,6 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Model is unavailable")
 	}
 	effectiveModel := a.Model
-	if standing.ID != "" {
-		effectiveModel = standing.Model
-	}
 	if effectiveModel == "" {
 		effectiveModel = b.Model
 	}
@@ -115,9 +102,6 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		return dg.StartInput{}, err
 	}
 	model, effort := a.Model, a.Effort
-	if standing.ID != "" {
-		model, effort = standing.Model, standing.Effort
-	}
 	if model == "" {
 		model = b.Model
 	}
@@ -129,11 +113,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		workspace = c.ThreadWorkspace(target.ID)
 	}
 	policy := textutil.FirstNonEmpty(a.Access, c.permissionForThread(target))
-	if own := botPolicy(standing); own != "" && target.ID == 0 && a.Access == "" {
-		// The conversation a Bot's first task starts gets the Bot's access.
-		policy = own
-	}
-	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Bot: botKey(a.Bot), BotID: standing.ID, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
 	if caller.ExecutionID != "" && strings.HasPrefix(caller.ExecutionID, "task-") {
 		in.ParentTaskID = caller.ExecutionID
 	}

@@ -29,7 +29,7 @@ func (app *App) composerArea(c *ui.Context) {
 			// What shows above the composer comes and goes in place: the
 			// ideas, the requests, the queue. Each is keyed, so that one
 			// leaving does not make another look new.
-			if cur.ID == 0 && !app.Bubbles { // a Bot introduces itself instead
+			if cur.ID == 0 {
 				st := app.currentRepoStatus(app.repoRootFor(cur), false)
 				ui.Column(c.Key("suggestions")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
 					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.Start).FontSize(11).TextColor(widgets.Faint).PaddingX(2)
@@ -397,13 +397,6 @@ func (app *App) composerInput(c *ui.Context) {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
-	if b, ok := cc.CurrentBot(); ok {
-		// A Bot's conversation is addressed to the Bot, not to its agent.
-		label = tr("Message ") + b.Name
-		if !cur.Busy {
-			placeholder = fmt.Sprintf(tr("Message %s… / Commands · @ Files"), b.Name)
-		}
-	}
 	ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
 		width := min(float32(744), max(200, c.Root().Bounds().W-340))
 		in := app.ThreadInput(c.Key("composer"), &m.Input, cc.State().Draft(), fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent()), label, placeholder, 13, width, 2, 10, func(text string) {

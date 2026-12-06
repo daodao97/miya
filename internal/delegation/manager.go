@@ -189,7 +189,6 @@ func taskEqual(a, b Task) bool {
 		a.RequestHash == b.RequestHash &&
 		a.From == b.From &&
 		a.Target == b.Target &&
-		a.Bot == b.Bot &&
 		a.NewSession == b.NewSession &&
 		a.ParentTaskID == b.ParentTaskID &&
 		a.PreviousTaskID == b.PreviousTaskID &&
@@ -640,7 +639,6 @@ func requestHash(in StartInput) string {
 	in.Effective = Config{}
 	in.Snapshot = ""
 	in.ParentTaskID = ""
-	in.BotID = ""
 	data, _ := json.Marshal(in)
 	return digest(data)
 }
@@ -755,7 +753,7 @@ func (m *Manager) Create(in StartInput) (Task, error) {
 		if len(runes) > 120 {
 			title = string(runes[:120])
 		}
-		t := Task{ID: id, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, Bot: in.BotID, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
+		t := Task{ID: id, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
 		s.Tasks[id] = t
 		if in.Notify {
 			s.Watches[watchKey(id, in.From)] = Watch{id, in.From, NotifyWatching}

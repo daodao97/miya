@@ -535,12 +535,13 @@ func ActivityIcon(m model.Message) string {
 
 func tr(s string) string { return locales.T(s) }
 
-// WithoutBotIntro drops the introduction early Bots added, once, after the
-// message that started their conversation; Bots now carry their charter
-// outside the conversation.
+// WithoutBotIntro drops legacy Bot intro/charter blocks appended to user
+// messages in conversations written before the Bot feature was removed.
 func WithoutBotIntro(text string) string {
-	if i := strings.Index(text, "\n\n[Miya, sent once] "); i >= 0 {
-		return text[:i]
+	for _, marker := range []string{"\n\n[Miya, sent once] ", "\n\n[Miya] In this conversation you are the Bot named "} {
+		if i := strings.Index(text, marker); i >= 0 {
+			text = text[:i]
+		}
 	}
 	return text
 }
