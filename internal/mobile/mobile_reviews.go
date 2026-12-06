@@ -13,8 +13,8 @@ import (
 	"miya/internal/widgets"
 )
 
-// sendPhoneReview approves, denies or revokes on the desktop
-// (docs/action-review.md); the reply brings the automations back.
+// sendPhoneReview approves, denies or revokes on the desktop;
+// the reply brings the automations back.
 func (m *App) sendPhoneReview(review, action, scope, note string) {
 	m.sendPhoneAutomation(automation.Request{Review: review, Action: action, Scope: scope, Note: note})
 }

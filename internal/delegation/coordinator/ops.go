@@ -40,7 +40,7 @@ type Args struct {
 	Notify  string `json:"notify,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`
-	// Access is read or edit for a new conversation (docs/delegation-access.md).
+	// Access is read or edit for a new conversation (narrowing only).
 	Access      string   `json:"access,omitempty"`
 	WaitSeconds *int     `json:"wait_seconds,omitempty"`
 	Action      string   `json:"action,omitempty"`

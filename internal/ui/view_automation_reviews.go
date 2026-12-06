@@ -12,8 +12,7 @@ import (
 )
 
 // automationReviews lists the actions an automation sent for review, to
-// approve or deny, and what the person allowed it, to revoke
-// (docs/action-review.md).
+// approve or deny, and what the person allowed it, to revoke.
 func (app *App) automationReviews(c *ui.Context, v automation.View) {
 	if len(v.Reviews) == 0 && len(v.Grants) == 0 {
 		return

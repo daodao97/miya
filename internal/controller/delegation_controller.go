@@ -150,7 +150,7 @@ func (c *Controller) managedEventWithOutcome(id string, event dg.Event, saveOutc
 
 // checkDelegationAccess validates the access level a task asks for. It only
 // narrows what the delegating conversation may do: edit needs a caller that
-// takes edits without asking the person (docs/delegation-access.md).
+// takes edits without asking the person.
 func (c *Controller) checkDelegationAccess(caller model.Thread, a coordinator.Args) error {
 	switch a.Access {
 	case "":

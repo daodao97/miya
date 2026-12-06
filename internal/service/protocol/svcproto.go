@@ -116,8 +116,7 @@ type State struct {
 	DesktopUnread  map[string]int64          `json:"desktopUnread,omitempty"`
 
 	// Waiting are the conversations that wait for the person, by the key of
-	// DesktopUnread, each with what it waits for (docs/personal-agent.md,
-	// P1.5).
+	// DesktopUnread, each with what it waits for.
 	Waiting         map[string]string `json:"waiting,omitempty"`
 	WaitingVersions map[string]int64  `json:"waitingVersions,omitempty"`
 }

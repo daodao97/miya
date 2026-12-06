@@ -13,7 +13,7 @@ import (
 // started by triggers that bring no data of their own back off after a
 // few of those in a row, and an automation with StallAfter stops its
 // triggered runs once that many runs in a row found nothing new, until a
-// person edits it or runs it now. docs/automations.md has the rules.
+// person edits it or runs it now.
 
 const (
 	// backoffAfter is how many triggered runs in a row must find nothing

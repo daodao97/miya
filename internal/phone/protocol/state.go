@@ -48,7 +48,7 @@ type State struct {
 	// through automation-briefing.
 	AutomationBriefing bool `json:"automationBriefing,omitempty"`
 	// AutomationReview says the desktop decides on reviews and revokes
-	// grants from a phone (docs/action-review.md).
+	// grants from a phone.
 	AutomationReview bool `json:"automationReview,omitempty"`
 	Automations      bool `json:"automations,omitempty"`
 	AutomationRun    bool `json:"automationRun,omitempty"`

@@ -17,8 +17,12 @@ func FirstNonEmpty(values ...string) string {
 	return ""
 }
 
-// ClipRunes shortens s to n runes, marking the cut with an ellipsis.
+// ClipRunes shortens s to n runes, marking the cut with an ellipsis, and
+// guarantees valid UTF-8 output.
 func ClipRunes(s string, n int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\ufffd")
+	}
 	if n <= 0 {
 		if s == "" {
 			return ""

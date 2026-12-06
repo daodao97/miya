@@ -166,6 +166,68 @@ def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
     return (backup if old_moved else None), actual
 
 
+def parse_iso_timestamp(value: str) -> float | None:
+    if not value:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def classify_service_upgrade(status: dict) -> dict:
+    if not status.get("socket_exists"):
+        return {"status": "not_running", "deferred": False}
+    if "service_error" in status:
+        return {"status": "unverified", "deferred": False, "error": status["service_error"]}
+
+    hello = status.get("hello") or {}
+    state = status.get("state") or {}
+    installed_bin = status.get("installed_binary", "")
+    installed_mtime = status.get("installed_binary_mtime_unix")
+    hello_exe = hello.get("exe", "")
+    hello_time = parse_iso_timestamp(str(hello.get("exeTime", "")))
+    busy_projects = [k for k, v in (state.get("busy_projects") or {}).items() if v]
+    is_busy = bool(hello.get("busy")) or bool(busy_projects)
+
+    matches_exe = bool(installed_bin) and hello_exe == installed_bin
+    matches_mtime = (
+        installed_mtime is not None
+        and hello_time is not None
+        and abs(hello_time - float(installed_mtime)) <= 2.0
+    )
+    if matches_exe and matches_mtime:
+        return {"status": "upgraded", "deferred": False, "pid": hello.get("pid")}
+    if is_busy:
+        return {
+            "status": "deferred_busy",
+            "deferred": True,
+            "pid": hello.get("pid"),
+            "busy_projects": busy_projects,
+        }
+    return {
+        "status": "outdated_idle",
+        "deferred": True,
+        "pid": hello.get("pid"),
+        "hello_exe": hello_exe,
+    }
+
+
+def query_service_status(status_script: Path, target: Path) -> dict | None:
+    proc = subprocess.run(
+        [sys.executable, str(status_script), "--app", str(target), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", default=default_arch(), choices=["arm64", "amd64"])
@@ -218,6 +280,7 @@ def main() -> int:
         "sha256": digest,
     }, ensure_ascii=False))
 
+    window_status = "skipped (--no-reopen)"
     if not args.no_reopen:
         try:
             window_status = reopen_desktop(target, old_pids)
@@ -231,6 +294,19 @@ def main() -> int:
 
     print("=== After install ===")
     subprocess.run([sys.executable, str(status_script), "--app", str(target)], check=False)
+
+    after_status = query_service_status(status_script, target)
+    service_summary = (
+        classify_service_upgrade(after_status)
+        if after_status is not None
+        else {"status": "unverified", "deferred": False}
+    )
+    print("=== Verification summary ===")
+    print(json.dumps({
+        "installed": {"app": str(target), "sha256": digest, "backup": str(backup) if backup else None},
+        "window": window_status,
+        "service": service_summary,
+    }, ensure_ascii=False))
     return 0
 
 

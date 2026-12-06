@@ -10,15 +10,26 @@ import (
 	"time"
 
 	claude "miya/internal/agent/claude/native"
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/controller"
 	"miya/internal/uiruntime"
 )
 
 func TestClaudePermissionModes(t *testing.T) {
-	for policy, want := range map[string]string{"on-request": "manual", "on-failure": "auto", "never": "bypassPermissions", "": "manual"} {
+	for policy, want := range map[string]string{
+		"on-request":     "manual",
+		"on-failure":     "auto",
+		"never":          "bypassPermissions",
+		"":               "manual",
+		agentpolicy.Read: "manual",
+		agentpolicy.Edit: "acceptEdits",
+	} {
 		if got := claude.PermissionMode(policy); got != want {
 			t.Errorf("%q → %q, want %q", policy, got, want)
 		}
+	}
+	if got := claude.PermissionMode(agentpolicy.Read); got == "plan" {
+		t.Fatalf("read policy must never map to Claude plan mode (breaks read-only git log): got %q", got)
 	}
 }
 

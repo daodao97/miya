@@ -98,8 +98,7 @@ type Task struct {
 	RecheckError     string          `json:"recheck_error,omitempty"`
 	Result           Result          `json:"result"`
 	// Refused are actions outside the workspace Miya refused a task with an
-	// access level, for the delegating conversation to take up
-	// (docs/delegation-access.md).
+	// access level, for the delegating conversation to take up.
 	Refused      []string  `json:"refused,omitempty"`
 	Revision     uint64    `json:"revision"`
 	LastSequence uint64    `json:"last_sequence,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestClipRunes(t *testing.T) {
@@ -24,6 +25,18 @@ func TestClipRunes(t *testing.T) {
 	}
 	if got := ClipRunes("a", 0); got != "…" {
 		t.Fatalf("got %q", got)
+	}
+	for _, raw := range []string{"\xffbad", "prefix\xfe\xffsuffix", "你好\xff世界"} {
+		for _, limit := range []int{3, 10, 80} {
+			got := ClipRunes(raw, limit)
+			if !utf8.ValidString(got) {
+				t.Fatalf("ClipRunes(%q, %d) returned invalid UTF-8: %q", raw, limit, got)
+			}
+			gotCompact := CompactClip(raw, limit)
+			if !utf8.ValidString(gotCompact) {
+				t.Fatalf("CompactClip(%q, %d) returned invalid UTF-8: %q", raw, limit, gotCompact)
+			}
+		}
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 // SourceReview is a wake that brings the person's decision on an action an
-// automation sent for review (docs/action-review.md).
+// automation sent for review.
 const SourceReview = "review"
 
 // A review is in one of these states.

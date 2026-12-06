@@ -1,9 +1,5 @@
 # Miya
 
-## macOS 安装与后台服务升级
-
-用户授权安装后直接执行 `./scripts/install-macos.py`（自动完成构建、验签、原子备份替换、重开窗口与前后台核验），不要停在建议或重复确认。
-
-- `Miya` 窗口、`Miya -server` 后台、`Miya -mcp` 分别运行；不要用 `pkill`、`killall` 或强杀 `-server` 来使更新生效（会中断其他项目、手机端或当前对话）。
-- 后台忙碌时保留旧 `-server`，由新窗口通过 `connectService` 在空闲后自动切换；不要等待当前对话结束才返回。
-- 验收分别报告：已安装二进制、窗口是否重开、后台是否已切换（忙碌时明确说明延期生效）。
+- 用户授权安装后直接执行 `./scripts/install-macos.py`（不要停在建议或重复确认），验收按脚本输出的 `Verification summary` 如实报告。
+- 不要用 `pkill`、`killall`、`kill -9` 强杀 `Miya -server` 或删除 `service.sock`/`service.lock`；忙碌的旧后台通过 `connectService` 在空闲后自动切换，不要阻塞等待当前对话结束。
+- 不可由测试强制的设计取舍见 [docs/domain-decisions.md](docs/domain-decisions.md)。

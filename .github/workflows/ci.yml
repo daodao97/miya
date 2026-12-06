@@ -28,7 +28,9 @@ jobs:
       - name: Architecture, boundary, and i18n tests
         run: |
           go test -v ./locales/...
-          go test -v ./tests/integration -run 'TestViewsDoNotKnowAgents|TestAgentRegistry|TestModelBackendsMatchAgentBackends|TestAgentImplementationsDoNotImportControllerOrViews|TestUITransitiveDependenciesStayProviderNeutral|TestSharedDomainPackagesDoNotImportAgentImplementations|TestUIPackageBoundaries|TestMCPModuleBoundaries|TestMCPServerHandshakeAndTools|TestPhonePackageBoundaries|TestProductSourceCopyUsesEnglishCatalog|TestServiceStatusScriptReadsHelloAndRedactsState|TestInstallMacOSScriptNeverForceKillsMiya'
+          go test -v ./internal/service/client/... ./internal/delegation -run 'TestConnect|TestCreateDoesNotDeduplicateIdenticalPromptText'
+          go test -v ./internal/ui -run 'TestCommandPaletteBilingualSearchMatchesEnglishAndChinese'
+          go test -v ./tests/integration -run 'TestViewsDoNotKnowAgents|TestAgentRegistry|TestModelBackendsMatchAgentBackends|TestAgentImplementationsDoNotImportControllerOrViews|TestUITransitiveDependenciesStayProviderNeutral|TestSharedDomainPackagesDoNotImportAgentImplementations|TestUIPackageBoundaries|TestMCPModuleBoundaries|TestMCPServerHandshakeAndTools|TestPhonePackageBoundaries|TestProductSourceCopyUsesEnglishCatalog|TestClaudePermissionModes|TestServiceStatusScriptReadsHelloAndRedactsState|TestInstallMacOSScriptNeverForceKillsMiya|TestInstallMacOSScriptReportsVerificationStates|TestBuildMacOSScriptEnforcesNoCGO|TestDocsAndCodeDocLinksExist|TestServerBuildPackagesServerDoc|TestRootInstructionsStayConciseAndDocsAreLinked'
 
       - name: Full Go test suite
         run: go test ./...

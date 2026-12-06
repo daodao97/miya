@@ -8,6 +8,7 @@ import (
 
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	"miya/locales"
 )
 
 func TestCommandPaletteVirtualizesAndKeepsKeyboardNavigation(t *testing.T) {
@@ -78,5 +79,33 @@ func TestCommandPaletteUpdatesAndRunsAFilteredCommand(t *testing.T) {
 	}
 	if p.Open || app.Section != "Automations" {
 		t.Fatalf("click did not open Automations: palette open = %v, section = %q", p.Open, app.Section)
+	}
+}
+
+func TestCommandPaletteBilingualSearchMatchesEnglishAndChinese(t *testing.T) {
+	t.Cleanup(func() { locales.SetCurrent("en") })
+
+	app, view := motionApp(t)
+	view.SetLocale("zh-Hans")
+	hasMatch := func(query, wantID string) bool {
+		app.openCommandPalette()
+		view.Frame()
+		view.Type(query)
+		for _, item := range app.CommandPalette.matches {
+			if item.id == wantID {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !hasMatch("open automations", "automations") {
+		t.Fatal("English query failed to match automations command under zh-Hans locale")
+	}
+	if !hasMatch(tr("Open automations"), "automations") {
+		t.Fatalf("Chinese query %q failed to match automations command", tr("Open automations"))
+	}
+	if !hasMatch("open skills", "skills") || !hasMatch(tr("Open skills"), "skills") {
+		t.Fatalf("bilingual search failed for skills command (%q)", tr("Open skills"))
 	}
 }

@@ -18,7 +18,7 @@ import (
 
 // setAgentApprovals takes the requests the agents raise. A new one from the
 // conversation of an automation run with an access level is answered here
-// instead of waiting for a person (docs/action-review.md).
+// instead of waiting for a person.
 func (c *Controller) setAgentApprovals(v []interaction.Request) {
 	if c.Remote != nil || c.Approvals == nil {
 		c.SetApprovals(v)
@@ -126,7 +126,7 @@ func askOf(a interaction.Request) approval.Request {
 // delegatedAnswer answers a request from the conversation of a running
 // delegated task with an access level: local work its level allows goes on,
 // anything else is refused and noted on the task for the delegating
-// conversation (docs/delegation-access.md).
+// conversation.
 func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) automation.Answer {
 	access := t.PermissionPolicy
 	if access != agentpolicy.Read && access != agentpolicy.Edit || c.Collaboration == nil {

@@ -8,17 +8,24 @@ import (
 	svcproto "miya/internal/service/protocol"
 )
 
+var (
+	socketPath      = svcproto.Socket
+	executableInfo  = process.ExecutableInfo
+	spawnService    = process.Spawn
+	waitProcessGone = process.WaitGone
+)
+
 // connectService connects to the service, starting it when none runs, and
 // replaces one built from another executable once it is idle.
 func Connect(workspace string) (*Client, svcproto.State, error) {
-	sock := svcproto.Socket()
+	sock := socketPath()
 	cl, err := Dial(sock)
 	if err != nil {
 		if cl, err = startService(sock, workspace); err != nil {
 			return nil, svcproto.State{}, err
 		}
 	}
-	exe, exeTime := process.ExecutableInfo()
+	exe, exeTime := executableInfo()
 	var h svcproto.Hello
 	if err := cl.Call("hello", nil, &h); err != nil {
 		cl.Close()
@@ -33,7 +40,7 @@ func Connect(workspace string) (*Client, svcproto.State, error) {
 		case !h.Busy:
 			_ = cl.Call("quit", nil, nil)
 			cl.Close()
-			process.WaitGone(h.PID, 3*time.Second)
+			waitProcessGone(h.PID, 3*time.Second)
 			if cl, err = startService(sock, workspace); err != nil {
 				return nil, svcproto.State{}, err
 			}
@@ -57,7 +64,7 @@ func Connect(workspace string) (*Client, svcproto.State, error) {
 }
 
 func startService(sock, workspace string) (*Client, error) {
-	if err := process.Spawn(workspace); err != nil {
+	if err := spawnService(workspace); err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(5 * time.Second)

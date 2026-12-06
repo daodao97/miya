@@ -96,9 +96,72 @@ func TestInstallMacOSScriptNeverForceKillsMiya(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(data)
-	for _, forbidden := range []string{"pkill", "killall", "SIGKILL", "-9"} {
+	for _, forbidden := range []string{"pkill", "killall", "SIGKILL", "-9", "os.kill", "service.sock", "service.lock"} {
 		if strings.Contains(src, forbidden) {
-			t.Errorf("scripts/install-macos.py must never force-kill Miya (%q found)", forbidden)
+			t.Errorf("scripts/install-macos.py must never force-kill Miya or delete service files (%q found)", forbidden)
 		}
+	}
+}
+
+func TestInstallMacOSScriptReportsVerificationStates(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	probe := `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("install_macos", "scripts/install-macos.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+cases = {
+    "upgraded": mod.classify_service_upgrade({
+        "socket_exists": True,
+        "installed_binary": "/Applications/Miya.app/Contents/MacOS/Miya",
+        "installed_binary_mtime_unix": 1700000000,
+        "hello": {"pid": 10, "exe": "/Applications/Miya.app/Contents/MacOS/Miya", "exeTime": "2023-11-14T22:13:20Z", "busy": False},
+        "state": {"busy_projects": {}},
+    }),
+    "deferred_busy": mod.classify_service_upgrade({
+        "socket_exists": True,
+        "installed_binary": "/Applications/Miya.app/Contents/MacOS/Miya",
+        "installed_binary_mtime_unix": 1700000900,
+        "hello": {"pid": 11, "exe": "/Applications/Miya.app/Contents/MacOS/Miya", "exeTime": "2023-11-14T22:13:20Z", "busy": True},
+        "state": {"busy_projects": {"/proj": True}},
+    }),
+    "not_running": mod.classify_service_upgrade({"socket_exists": False}),
+}
+print(json.dumps(cases))
+`
+	cmd := exec.Command(py, "-c", probe)
+	cmd.Env = append(os.Environ(), "PYTHONPATH=scripts")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("classify_service_upgrade probe failed: %v\n%s", err, out)
+	}
+	var got map[string]struct {
+		Status   string `json:"status"`
+		Deferred bool   `json:"deferred"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, out)
+	}
+	if got["upgraded"].Status != "upgraded" || got["upgraded"].Deferred {
+		t.Fatalf("upgraded case: %+v", got["upgraded"])
+	}
+	if got["deferred_busy"].Status != "deferred_busy" || !got["deferred_busy"].Deferred {
+		t.Fatalf("deferred_busy case: %+v", got["deferred_busy"])
+	}
+	if got["not_running"].Status != "not_running" || got["not_running"].Deferred {
+		t.Fatalf("not_running case: %+v", got["not_running"])
+	}
+}
+
+func TestBuildMacOSScriptEnforcesNoCGO(t *testing.T) {
+	data, err := os.ReadFile("scripts/build-macos.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "export CGO_ENABLED=0") {
+		t.Fatal("scripts/build-macos.sh must enforce CGO_ENABLED=0 for purego macOS builds")
 	}
 }

@@ -6,9 +6,8 @@ import (
 	agentpolicy "miya/internal/agent/policy"
 )
 
-// Access is what an automation's runs may do without a person
-// (docs/action-review.md). Empty follows the permission picked in the
-// window, as automations did before access levels.
+// Access is what an automation's runs may do without a person.
+// Empty follows the permission picked in the window, as automations did before access levels.
 type Access string
 
 const (

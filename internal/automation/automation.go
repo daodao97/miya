@@ -25,8 +25,7 @@ import (
 // An automation starts a conversation in a project on a schedule, with the
 // same instructions each time. With a check command, a round that does not
 // pass it is followed by another in the same conversation, up to Rounds.
-// The background service runs them (automation_run.go); docs/automations.md
-// has the design.
+// The background service runs them (internal/automation/runner.go).
 type Automation struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -64,8 +63,8 @@ type Automation struct {
 	// Recheck runs Check again, for a Worktree run that passed and left
 	// changes, in a clean checkout of what a merge would bring (worktree.go).
 	Recheck bool `json:"recheck,omitempty"`
-	// Access is what its runs may do (docs/action-review.md): read, edit or
-	// external. Empty follows the permission picked in the window, as before.
+	// Access is what its runs may do: read, edit, external, or full.
+	// Empty follows the permission picked in the window, as before.
 	Access Access `json:"access,omitempty"`
 	// NotifyNever keeps every run off the phone. A run that fails or needs
 	// the person still waits in what needs them.

@@ -2,7 +2,7 @@ package approval
 
 // Package approval classifies what an agent asks to do: whether a command
 // reaches outside the computer, only reads, and what kind of action it is.
-// The automations and ordinary conversations share it (docs/action-review.md).
+// The automations and ordinary conversations share it.
 
 import (
 	"path/filepath"
