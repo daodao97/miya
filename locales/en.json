@@ -1104,6 +1104,7 @@
   "projectMemorySettingsMissing_8a8c8c": "Project memory settings missing",
   "projectPathMustBeAbsolute_26c774": "Project path must be absolute",
   "projectProgressTaskIdentityMismatch_048606": "Project progress task identity mismatch",
+  "projectSelectionFailed": "Project selection failed",
   "projectSettings_955906": "Project settings",
   "project_604452": "Project: ",
   "projects_53e890": "Projects",

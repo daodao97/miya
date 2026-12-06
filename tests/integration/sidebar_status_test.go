@@ -2,6 +2,8 @@ package integration
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -12,6 +14,28 @@ import (
 	projectmodel "miya/internal/project/model"
 	svcproto "miya/internal/service/protocol"
 )
+
+func TestUnavailableProjectKeepsCurrentHistory(t *testing.T) {
+	app, _ := testApp(t)
+	c := app.C.(*controller.Controller)
+	current := c.Cwd
+	missing := filepath.Join(t.TempDir(), "missing")
+	c.SetProjects([]projectmodel.Project{{Name: "demo", Path: current}, {Name: "missing project", Path: missing}})
+	c.SetThreads([]model.Thread{{ID: 1, Title: "Current conversation"}})
+	tt := ui.NewTester(app.Render, 1180, 820)
+
+	if err := tt.Click("missing project"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if c.Cwd != current || app.ExpandedProject != current || c.HistoryStatus() != "" ||
+		!tt.HasText("Current conversation") || tt.HasText("History unavailable") {
+		t.Fatalf("failed project selection disturbed current history: %v", tt.Texts())
+	}
+	if !strings.Contains(app.Notice, missing) || !tt.HasText("Project selection failed") {
+		t.Fatalf("missing project selection notice: %q", app.Notice)
+	}
+}
 
 func TestCollapsedProjectShowsRunningConversation(t *testing.T) {
 	app, _ := testApp(t)

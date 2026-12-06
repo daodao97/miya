@@ -19,6 +19,7 @@ import (
 )
 
 func TestGoalEventsAndClaudeSchedulesStayOnTheirThread(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	c := testController()
 	c.Cwd = "/a"
 	c.ProjectCache = map[string][]model.Thread{"/b": {{ID: 3, ServerID: "background", Agent: appmodel.AgentCodex}}}

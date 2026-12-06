@@ -337,7 +337,7 @@ func (app *App) switchWorkspace(path string) bool {
 		return true
 	}
 	if err := app.C.ChangeWorkspace(path); err != nil {
-		app.C.State().SetStatus("Project selection failed: " + err.Error())
+		app.Notice = tr("Project selection failed") + ": " + err.Error()
 		return false
 	}
 	app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
@@ -580,8 +580,7 @@ func (app *App) selectProject(p projectmodel.Project) {
 		return
 	}
 	if err := c.ChangeWorkspace(p.Path); err != nil {
-		c.State().SetStatus("Project selection failed: " + err.Error())
-		c.State().SetHistoryStatus("History unavailable: " + err.Error())
+		app.Notice = tr("Project selection failed") + ": " + err.Error()
 		return
 	}
 	app.Workspace = c.State().Cwd
@@ -595,7 +594,7 @@ func (app *App) selectProject(p projectmodel.Project) {
 func (app *App) newThreadIn(p projectmodel.Project) {
 	c := app.C
 	if err := c.ChangeWorkspace(p.Path); err != nil {
-		c.State().SetStatus(err.Error())
+		app.Notice = tr("Project selection failed") + ": " + err.Error()
 		return
 	}
 	app.Workspace = c.State().Cwd

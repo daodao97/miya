@@ -1104,6 +1104,7 @@
   "projectMemorySettingsMissing_8a8c8c": "缺少项目记忆设置",
   "projectPathMustBeAbsolute_26c774": "项目必须使用绝对路径",
   "projectProgressTaskIdentityMismatch_048606": "项目进展任务身份不匹配",
+  "projectSelectionFailed": "无法切换项目",
   "projectSettings_955906": "项目设置",
   "project_604452": "项目：",
   "projects_53e890": "项目",

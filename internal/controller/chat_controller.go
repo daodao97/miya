@@ -692,7 +692,7 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 	}
 	watchdog := time.AfterFunc(20*time.Second, func() {
 		c.Dispatch(func() {
-			if c.Client == client && c.connectionID == generation && c.HistoryStatus() == "Loading conversations…" {
+			if c.Client == client && c.connectionID == generation && c.Cwd == cwd && c.HistoryStatus() == "Loading conversations…" {
 				c.SetHistoryStatus("History request timed out. Reconnect to retry.")
 			}
 		})
@@ -704,16 +704,15 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 		err  error
 	}
 	var received int
-	var firstErr error
 	apply := func(result result) {
+		if result.cwd == cwd {
+			watchdog.Stop()
+		}
 		c.Dispatch(func() {
 			if c.Client != client || c.connectionID != generation {
 				return
 			}
 			received++
-			if result.err != nil && firstErr == nil {
-				firstErr = result.err
-			}
 			if c.ProjectCache == nil {
 				c.ProjectCache = make(map[string][]model.Thread)
 			}
@@ -758,17 +757,16 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 			c.ProjectCache[projectPath] = append([]model.Thread(nil), items...)
 			if projectPath == c.Cwd {
 				c.SetThreads(items)
+				if result.err != nil && len(items) == 0 {
+					c.SetHistoryStatus("History unavailable: " + result.err.Error())
+				} else {
+					c.SetHistoryStatus("")
+				}
 			}
 			if received == len(projectPaths) {
 				c.RefreshProjectOrder()
 			}
 			threadlist.Persist(c.ProjectCache)
-			// Any successful project means the blocking loading state is over.
-			if result.err == nil || len(result.data) > 0 {
-				c.SetHistoryStatus("")
-			} else if received == len(projectPaths) && len(c.Threads()) == 0 && firstErr != nil {
-				c.SetHistoryStatus("History unavailable: " + firstErr.Error())
-			}
 		})
 	}
 
@@ -776,8 +774,13 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 	for _, projectPath := range projectPaths {
 		projectPath := projectPath
 		go func() {
-			if info, err := os.Stat(projectPath); err != nil || !info.IsDir() {
+			info, err := os.Stat(projectPath)
+			if err != nil {
 				apply(result{cwd: projectPath, err: err})
+				return
+			}
+			if !info.IsDir() {
+				apply(result{cwd: projectPath, err: fmt.Errorf("workspace is not a directory: %s", projectPath)})
 				return
 			}
 			sem <- struct{}{}
@@ -787,7 +790,7 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 			var history struct {
 				Data []codex.Thread `json:"data"`
 			}
-			err := client.Call(callCtx, "thread/list", map[string]any{
+			err = client.Call(callCtx, "thread/list", map[string]any{
 				"cwd": projectPath, "limit": threadPageSize, "sortKey": "updated_at",
 				"modelProviders": []string{}, "sourceKinds": []string{"cli", "vscode", "exec", "appServer", "unknown"},
 			}, &history)

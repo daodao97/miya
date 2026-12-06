@@ -11818,6 +11818,16 @@ func (msgs Messages) ProjectProgressTaskIdentityMismatch048606() string {
 	return Catalog.Format(msgs.locale, "projectProgressTaskIdentityMismatch_048606", nil)
 }
 
+// ProjectSelectionFailed says "Project selection failed"
+// in the language the app shows.
+func ProjectSelectionFailed() string { return In(i18n.Locale()).ProjectSelectionFailed() }
+
+// ProjectSelectionFailed says "Project selection failed"
+// in the language of msgs.
+func (msgs Messages) ProjectSelectionFailed() string {
+	return Catalog.Format(msgs.locale, "projectSelectionFailed", nil)
+}
+
 // ProjectSettings955906 says "Project settings"
 // in the language the app shows.
 func ProjectSettings955906() string { return In(i18n.Locale()).ProjectSettings955906() }
