@@ -126,6 +126,7 @@ func TestDesktopTwoFingerViewportAndCooldown(t *testing.T) {
 	img := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 400, 300)))
 	m := &App{}
 	p := &MobileDesktopPage{
+		Ctx:    t.Context(),
 		Active: true, Sending: true, Trackpad: true,
 		Image: img, View: ui.Rect{W: 400, H: 300}, Zoom: 1,
 		Cursor: DesktopPoint{X: .5, Y: .5},
