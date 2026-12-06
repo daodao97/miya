@@ -57,6 +57,9 @@ func RecordClaudeOutput(t *model.Thread, messageID string, raw json.RawMessage) 
 	}
 	// Claude reports cumulative usage for each message, sometimes more than
 	// once. Reconcile by message ID rather than adding duplicate reports.
+	if prev, ok := t.ClaudeOutputTokens[messageID]; ok && *usage.OutputTokens <= prev && t.TurnOutputTokens != nil {
+		return
+	}
 	counts := maps.Clone(t.ClaudeOutputTokens)
 	if counts == nil {
 		counts = make(map[string]int)

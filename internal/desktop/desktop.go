@@ -5,6 +5,7 @@ package desktop
 import (
 	"errors"
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -84,6 +85,34 @@ type Input struct {
 	Modifier string  `json:"modifier,omitempty"`
 }
 
+func validDesktopModifier(m string) bool {
+	if m == "" {
+		return true
+	}
+	parts := strings.Split(m, ",")
+	if len(parts) > 4 {
+		return false
+	}
+	for _, part := range parts {
+		if part != "command" && part != "control" && part != "shift" && part != "option" {
+			return false
+		}
+	}
+	return true
+}
+
+func validDesktopKey(key string) bool {
+	switch key {
+	case "enter", "tab", "escape", "backspace", "delete", "space", "home", "end", "pageUp", "pageDown", "left", "right", "up", "down":
+		return true
+	}
+	if len(key) == 1 {
+		b := key[0]
+		return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+	}
+	return false
+}
+
 // Coordinates are relative to the captured display, independent of Retina
 // scale and the phone's zoom. Reject malformed events before native dispatch.
 func (in Input) Validate() error {
@@ -91,26 +120,25 @@ func (in Input) Validate() error {
 	if !unit(in.X) || !unit(in.Y) || !unit(in.ToX) || !unit(in.ToY) {
 		return errors.New("Invalid screen coordinates")
 	}
-	if in.Modifier != "" && in.Modifier != "command" && in.Modifier != "control" && in.Modifier != "shift" && in.Modifier != "option" {
+	if !validDesktopModifier(in.Modifier) {
 		return errors.New("Invalid modifier key")
 	}
-	if in.Modifier != "" && in.Kind != "key" {
+	hasModifier := in.Modifier != ""
+	if hasModifier && in.Kind != "key" {
 		return errors.New("Modifier keys are only supported for keyboard actions")
 	}
 	switch in.Kind {
-	case "click", "doubleClick", "rightClick", "drag", "move":
+	case "click", "doubleClick", "rightClick", "drag", "dragStart", "dragMove", "dragEnd", "move":
 	case "scroll":
 		if in.DeltaX < -1000 || in.DeltaX > 1000 || in.DeltaY < -1000 || in.DeltaY > 1000 {
 			return errors.New("Scroll distance is too large")
 		}
 	case "text":
-		if !utf8.ValidString(in.Text) || len(in.Text) == 0 || len(in.Text) > 4096 || in.Modifier != "" {
+		if !utf8.ValidString(in.Text) || len(in.Text) == 0 || len(in.Text) > 4096 || hasModifier {
 			return errors.New("Enter 1–4096 bytes of text at a time")
 		}
 	case "key":
-		switch in.Key {
-		case "enter", "tab", "escape", "backspace", "delete", "left", "right", "up", "down", "a", "c", "v", "z", "l":
-		default:
+		if !validDesktopKey(in.Key) {
 			return errors.New("Unsupported key")
 		}
 	default:

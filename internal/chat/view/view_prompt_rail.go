@@ -1,8 +1,6 @@
 package view
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	msgfmt "miya/internal/chat/presentation"
@@ -44,7 +42,7 @@ func (app *View) promptRail(c *ui.Context, state *ui.ListState, groups []msgfmt.
 	ui.Column(c.Key("prompt-rail")).Absolute().Left(6).Top(0).Bottom(0).Width(20).Justify(ui.Center).Gap(gap).PassThrough().Children(func() {
 		for k, row := range rows {
 			content := msgfmt.Message(groups[row].Messages[0]).Content
-			preview := textutil.ClipRunes(strings.Join(strings.Fields(content), " "), 90)
+			preview := textutil.CompactClip(content, 90)
 			mark := ui.ButtonBase(c.Key(row)).Size(20, height).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 				Label(preview).Tooltip(preview)
 			width, color := float32(8), widgets.Faint

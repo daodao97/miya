@@ -12,6 +12,8 @@ import (
 
 	"github.com/tailscale/tailcat"
 	"tailscale.com/types/key"
+
+	"miya/internal/fsutil"
 )
 
 // A Tailcat server keeps every node key that ever reached it as a WireGuard
@@ -96,7 +98,7 @@ func claimKey(addr tailcat.Addr) key.NodePrivate {
 			keyed.live = make(map[key.NodePublic]bool)
 		}
 		keyed.live[pub] = true
-		if keyed.path != "" && int(slot) != keyed.saved && writeFile(keyed.path, []byte{slot}) == nil {
+		if keyed.path != "" && int(slot) != keyed.saved && fsutil.WritePrivateFile(keyed.path, []byte{slot}) == nil {
 			keyed.saved = int(slot)
 		}
 		return k

@@ -22,9 +22,9 @@ const streamFrameInterval = time.Second / 30
 const streamRefreshInterval = time.Second
 
 var streamFrameOptions = [...]desktop.FrameOptions{
-	{MaxEdge: InteractiveFrameMaxEdge, Quality: 65},
-	{MaxEdge: 1024, Quality: 60},
-	{MaxEdge: 768, Quality: 55},
+	{MaxEdge: InteractiveFrameMaxEdge, Quality: 75},
+	{MaxEdge: 1280, Quality: 68},
+	{MaxEdge: 960, Quality: 60},
 }
 
 type streamQuality struct {
@@ -32,10 +32,10 @@ type streamQuality struct {
 }
 
 func (q *streamQuality) observe(wait time.Duration) {
-	if wait >= streamFrameInterval/2 {
+	if wait >= 45*time.Millisecond {
 		q.fast = 0
 		q.slow++
-		if q.slow >= 3 {
+		if q.slow >= 4 {
 			q.level = min(q.level+1, len(streamFrameOptions)-1)
 			q.slow = 0
 		}
@@ -43,7 +43,7 @@ func (q *streamQuality) observe(wait time.Duration) {
 	}
 	q.slow = 0
 	q.fast++
-	if q.fast >= 120 {
+	if q.fast >= 45 {
 		q.level = max(0, q.level-1)
 		q.fast = 0
 	}
@@ -185,6 +185,7 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 				if hash == previousHash && time.Since(lastSent) < streamRefreshInterval {
 					returnStreamCredit(credits)
 				} else {
+					writeStart := time.Now()
 					writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
 					err := conn.Write(writeCtx, websocket.MessageBinary, data)
 					stop()
@@ -192,8 +193,8 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 						return
 					}
 					previousHash, lastSent = hash, time.Now()
+					profile.observe(max(started.Sub(waiting), time.Since(writeStart)))
 				}
-				profile.observe(max(started.Sub(waiting), time.Since(started)-streamFrameInterval))
 			}
 		}
 		if remaining := time.Until(started.Add(interval)); remaining > 0 && !Wait(ctx, remaining) {
@@ -233,7 +234,7 @@ func (d *Server) readStreamInput(ctx context.Context, conn *websocket.Conn, l *d
 			return
 		}
 		failure := d.performInput(ctx, l, display, window, request)
-		if failure != nil && failure.Status == 429 && Wait(ctx, 20*time.Millisecond) {
+		if failure != nil && failure.Status == 429 && Wait(ctx, 12*time.Millisecond) {
 			failure = d.performInput(ctx, l, display, window, request)
 		}
 		if failure != nil && (!writeStreamNotice(ctx, conn, *failure, true) || failure.Status == 410) {

@@ -97,7 +97,7 @@ func (b Adapter) Handle(f codex.Frame) {
 				e.Delta = "\n"
 			}
 
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID == e.ItemID && t.Messages[i].TurnID == e.TurnID {
 					if kind == "reasoning" {
 						t.Messages[i].Content = msgfmt.ReasoningContent(t.Messages[i].Content)
@@ -116,7 +116,7 @@ func (b Adapter) Handle(f codex.Frame) {
 				t.MemoryEpoch++
 			}
 			if e.Item.Type == "userMessage" {
-				for i := range t.Messages {
+				for i := len(t.Messages) - 1; i >= 0; i-- {
 					// The server sends started and completed as separate events.
 					// Reconcile both with the optimistic composer message; otherwise
 					// every normal send is rendered twice as a user bubble.
@@ -147,7 +147,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			if m.StartedAtMs == 0 {
 				m.StartedAtMs = now
 			}
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID == m.ItemID && t.Messages[i].TurnID == m.TurnID {
 					if f.Method == "item/completed" || t.Messages[i].Content == "" {
 						// Completion may omit a summary that already arrived in deltas.

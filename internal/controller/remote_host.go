@@ -57,6 +57,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	s.Waiting, s.WaitingVersions = c.waitingSnapshot()
 	s.Collaboration = c.CollaborationCapabilities()
 	s.ProjectGit = true
+	s.ProjectGitReview = true
 	shown := c.projectIconsVisible()
 	s.ProjectIcons, s.ProjectIconsShown = shown, &shown
 	s.DesktopWindows = s.DesktopControl
@@ -339,7 +340,24 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	}()
 	ticker := time.NewTicker(phonePollInterval)
 	defer ticker.Stop()
-	ps := &phoneSession{c: c, ctx: ctx, send: send, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, lastRevision: -1}
+	gitJobs := make(chan remote.Request, 4)
+	ps := &phoneSession{c: c, ctx: ctx, send: send, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, lastRevision: -1}
+	gitDone := make(chan struct{})
+	go func() {
+		defer close(gitDone)
+		for {
+			select {
+			case request := <-gitJobs:
+				if ctx.Err() != nil || !send(ps.projectGitFrame(request)) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-gitDone }()
 	type snapshot struct {
 		state    phoneproto.State
 		revision int

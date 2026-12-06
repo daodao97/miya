@@ -140,52 +140,34 @@ func TranslationFootnote() string {
 func TranslationSettings(c *ui.Context, models func(agent string) []TranslationModel) {
 	choice := Translation()
 	rows := []func(){func() {
-		SettingRow(c, tr("Translate replies"), "", func() {
-			on := choice.On
-			ui.Switch(c.Key("translation-enabled"), &on).Label(tr("Translate replies"))
-			if on != choice.On {
-				SetTranslationEnabled(on)
-			}
-		})
+		if on, changed := SettingSwitch(c, "translation-enabled", tr("Translate replies"), "", choice.On, false); changed {
+			SetTranslationEnabled(on)
+		}
 	}}
 	if choice.On {
 		rows = append(rows, func() {
-			SettingRow(c, tr("Translate automatically"), tr("Translates replies in another language as they show, without a click."), func() {
-				on := choice.Auto
-				ui.Switch(c.Key("translation-auto"), &on).Label(tr("Translate automatically"))
-				if on != choice.Auto {
-					SetTranslationAuto(on)
-				}
-			})
+			if on, changed := SettingSwitch(c, "translation-auto", tr("Translate automatically"), tr("Translates replies in another language as they show, without a click."), choice.Auto, false); changed {
+				SetTranslationAuto(on)
+			}
 		}, func() {
 			SettingRow(c, tr("Translate into"), "", func() {
-				labels := make([]string, len(translate.Targets))
+				opts := make([]Option[string], len(translate.Targets))
 				for i, t := range translate.Targets {
-					labels[i] = i18n.Autonym(t.Tag)
+					opts[i] = Option[string]{Value: t.Tag, Label: i18n.Autonym(t.Tag)}
 				}
-				selected := i18n.Autonym(choice.Target.Tag)
-				if ui.Select(c.Key("translation-target"), &selected, labels).Label(tr("Translate into")).Changed() {
-					for _, t := range translate.Targets {
-						if i18n.Autonym(t.Tag) == selected {
-							SetTranslationTarget(t.Tag)
-						}
-					}
+				if next, changed := SelectOption(c.Key("translation-target"), choice.Target.Tag, opts, func(el ui.Element) { el.Label(tr("Translate into")) }); changed {
+					SetTranslationTarget(next)
 				}
 			})
 		}, func() {
 			SettingRow(c, tr("Translating agent"), "", func() {
 				agents := TranslationAgents()
-				labels := make([]string, len(agents))
+				opts := make([]Option[string], len(agents))
 				for i, a := range agents {
-					labels[i] = TranslationAgentName(a)
+					opts[i] = Option[string]{Value: a, Label: TranslationAgentName(a)}
 				}
-				selected := TranslationAgentName(choice.Agent)
-				if ui.Select(c.Key("translation-agent"), &selected, labels).Label(tr("Translating agent")).Changed() {
-					for _, a := range agents {
-						if TranslationAgentName(a) == selected {
-							SetTranslationAgent(a)
-						}
-					}
+				if next, changed := SelectOption(c.Key("translation-agent"), choice.Agent, opts, func(el ui.Element) { el.Label(tr("Translating agent")) }); changed {
+					SetTranslationAgent(next)
 				}
 			})
 		})
@@ -201,17 +183,12 @@ func TranslationSettings(c *ui.Context, models func(agent string) []TranslationM
 						// Chosen on another desktop, or no longer listed: still shown.
 						list = append(list, TranslationModel{choice.Model, choice.Model})
 					}
-					labels := make([]string, len(list))
+					opts := make([]Option[string], len(list))
 					for i, m := range list {
-						labels[i] = m.Label
+						opts[i] = Option[string]{Value: m.Value, Label: m.Label}
 					}
-					selected := TranslationModelName(choice.Model, list)
-					if ui.Select(c.Key("translation-model-"+choice.Agent), &selected, labels).Label(tr("Translating model")).Changed() {
-						for _, m := range list {
-							if m.Label == selected {
-								SetTranslationModel(m.Value)
-							}
-						}
+					if next, changed := SelectOption(c.Key("translation-model-"+choice.Agent), choice.Model, opts, func(el ui.Element) { el.Label(tr("Translating model")) }); changed {
+						SetTranslationModel(next)
 					}
 				})
 			})

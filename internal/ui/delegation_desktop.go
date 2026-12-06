@@ -74,21 +74,5 @@ func (app *App) openCollaborationThread(raw string) {
 		app.Notice = tr("Conversation unavailable")
 		return
 	}
-	for _, thread := range app.C.AllThreads() {
-		if app.C.ThreadRef(thread) != ref {
-			continue
-		}
-		project := app.C.ThreadWorkspace(thread.ID)
-		if project != app.C.State().Cwd {
-			if err := app.C.ChangeWorkspace(project); err != nil {
-				app.Notice = err.Error()
-				return
-			}
-		}
-		app.Collaborations.ClosePopovers()
-		app.Section = ""
-		app.C.SelectThread(thread)
-		return
-	}
-	app.Notice = tr("Conversation unavailable")
+	app.openThreadByRef(ref, tr("Conversation unavailable"), app.Collaborations.ClosePopovers)
 }

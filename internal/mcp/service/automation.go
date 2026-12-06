@@ -79,18 +79,10 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.AutomationArgs) (any, error) {
 	c := api.host
 	s := c.Automations()
-	i, ok := s.Store.Find(strings.TrimSpace(args.ID))
-	if !ok {
-		for j, a := range s.Store.Automations {
-			if a.Name == strings.TrimSpace(args.ID) {
-				i, ok = j, true
-			}
-		}
-	}
+	old, ok := findAutomation(s, args.ID)
 	if !ok {
 		return nil, fmt.Errorf("Automation %q not found. Use list_automations to see available automations.", args.ID)
 	}
-	old := s.Store.Automations[i]
 	next := old
 	if args.Name != "" {
 		next.Name = args.Name

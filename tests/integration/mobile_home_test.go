@@ -272,6 +272,7 @@ func TestMobileDrawerSearchesCollapsedProjects(t *testing.T) {
 
 func TestMobileDrawerSettingsKeepsConnectionControls(t *testing.T) {
 	m := testMobileApp()
+	m.State.AutomationWebhook = true
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
 	openMobileDrawer(t, tt)
@@ -283,6 +284,11 @@ func TestMobileDrawerSettingsKeepsConnectionControls(t *testing.T) {
 	}
 	if m.Menu || m.Router().Path() != "/settings" || !tt.HasText("Reconnect") || !tt.HasText("Manage desktops") || !tt.HasText("Add desktop") || !tt.HasText("mac") {
 		t.Fatal("settings should preserve the desktop's connection controls")
+	}
+	for _, label := range []string{"Relay only", "Turn on Relay only if a proxy or firewall drops direct connections.", "Integrations", "Miya webhook"} {
+		if tt.HasText(label) {
+			t.Errorf("settings still shows %q", label)
+		}
 	}
 }
 

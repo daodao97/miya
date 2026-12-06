@@ -159,3 +159,47 @@ func TestDesktopApplicationsCancelLaunchOnRevoke(t *testing.T) {
 		t.Fatal("revocation did not cancel launch")
 	}
 }
+
+func TestDesktopFocusWindowAndReleaseDragOnRevoke(t *testing.T) {
+	d, token, _ := applicationTestDesktop(t)
+	d.SetLeaseWindow(nil)
+	var focused desktop.Window
+	d.FocusWindow = func(w desktop.Window) error {
+		focused = w
+		return nil
+	}
+	ended := make(chan desktop.Input, 2)
+	d.Input = func(in desktop.Input) error {
+		if in.Kind == "dragEnd" {
+			ended <- in
+		}
+		return nil
+	}
+	c := testDesktopClient(t, d, token)
+	ctx := context.Background()
+	want := desktop.Window{ID: 42, PID: 777}
+	if err := c.FocusWindow(ctx, want); err != nil {
+		t.Fatalf("FocusWindow failed: %v", err)
+	}
+	if focused.ID != want.ID || focused.PID != want.PID {
+		t.Fatalf("wrong focused window: %+v", focused)
+	}
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Frame(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.InputForDisplay(ctx, desktop.Input{Kind: "dragStart", X: .2, Y: .3}, desktop.Display{}); err != nil {
+		t.Fatal(err)
+	}
+	d.Revoke(token)
+	select {
+	case in := <-ended:
+		if in.Kind != "dragEnd" || in.X != .2 || in.Y != .3 {
+			t.Fatalf("unexpected release dragEnd: %+v", in)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("revoking lease while dragging did not release mouse button")
+	}
+}

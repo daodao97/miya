@@ -29,3 +29,4 @@ func capture(context.Context, Display, Window, CaptureOptions) ([]byte, error) {
 }
 func runPrivacy(context.Context, func() error) error { return ErrUnsupported }
 func postToDisplay(Display, Input) error             { return ErrUnsupported }
+func focusWindowTarget(Window) error                 { return ErrUnsupported }

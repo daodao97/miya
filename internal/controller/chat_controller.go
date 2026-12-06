@@ -390,8 +390,6 @@ func (c *Controller) ArchiveThread(t model.Thread) {
 	c.BackendOf(t).Archive(t)
 }
 
-func (c *Controller) archiveCodexThread(t model.Thread) { c.codexAdapter().Archive(t) }
-
 func (c *Controller) DeleteThread(t model.Thread) {
 	if c.Remote != nil {
 		c.forward("delete", t.ID)
@@ -401,8 +399,6 @@ func (c *Controller) DeleteThread(t model.Thread) {
 	c.stateCardThreadDeleted(t)
 	c.BackendOf(t).Delete(t)
 }
-
-func (c *Controller) deleteCodexThread(t model.Thread) { c.codexAdapter().Delete(t) }
 
 func (c *Controller) removeProject(path string, deleteConfig bool) {
 	path, _ = filepath.Abs(path)
@@ -498,53 +494,69 @@ func (c *Controller) ProjectBusy(path string) bool {
 	return false
 }
 
+func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thread, idx int, fn func(*model.Thread)) {
+	items := append([]model.Thread(nil), src...)
+	old := items[idx]
+	before := threadlist.MetaOf(old)
+	items[idx].Messages = append([]model.Message(nil), old.Messages...)
+	items[idx].Tasks = append([]model.ThreadTask(nil), old.Tasks...)
+	fn(&items[idx])
+	next := &items[idx]
+	if next.ExecutionID != "" && len(next.Messages) >= len(old.Messages) {
+		for j := len(old.Messages); j < len(next.Messages); j++ {
+			if next.Messages[j].ExecutionID == "" {
+				next.Messages[j].ExecutionID = next.ExecutionID
+			}
+		}
+	}
+	notification.UpdateCompletionBody(old, next)
+	if old.ServerID != next.ServerID && old.ServerID != "" {
+		c.stopFollowUps(old)
+		c.rememberForkedReference(old, path)
+	}
+	c.botThreadUpdated(old, *next, path)
+	c.stateCardThreadUpdated(old, *next)
+	if active {
+		c.SetThreads(items)
+		if c.ProjectCache != nil && c.Cwd != "" {
+			c.ProjectCache[c.Cwd] = append([]model.Thread(nil), items...)
+		}
+	} else {
+		c.ProjectCache[path] = items
+		if old.Busy != next.Busy {
+			c.updateForegroundPressure(c.Threads())
+		}
+		c.RecordDesktopCompletion(old, *next)
+	}
+	// Streamed text changes no metadata: reorder and write the sidebar's
+	// cache only when what it keeps changed, not for every delta.
+	if threadlist.MetaOf(*next) != before {
+		c.RefreshProjectOrder()
+		threadlist.Persist(c.ProjectCache)
+	}
+	c.stateChanged()
+	if !active {
+		if n, ok := notification.Completion(old, *next); ok {
+			c.deliverNotice(n, "completion")
+		}
+	}
+	if old.Busy && !next.Busy && len(next.Queue) > 0 {
+		done := next.ID
+		c.Dispatch(func() { c.drainQueue(done) })
+	}
+	c.idleCompactionOnThreadUpdate(old, *next)
+	c.checkpointOnThreadUpdate(old, *next, path)
+	c.autoResumeOnThreadUpdate(old, *next, path)
+	if active && len(c.Handoffs) > 0 {
+		c.refreshHandoffs(next.ID)
+	}
+}
+
 func (c *Controller) Update(id int, fn func(*model.Thread)) {
-	items := append([]model.Thread(nil), c.Threads()...)
-	for i := range items {
-		if items[i].ID == id {
-			items[i].Messages = append([]model.Message(nil), items[i].Messages...)
-			items[i].Tasks = append([]model.ThreadTask(nil), items[i].Tasks...)
-			old := items[i]
-			before := threadlist.MetaOf(items[i])
-			wasBusy := items[i].Busy
-			fn(&items[i])
-			if items[i].ExecutionID != "" && len(items[i].Messages) >= len(old.Messages) {
-				for j := len(old.Messages); j < len(items[i].Messages); j++ {
-					if items[i].Messages[j].ExecutionID == "" {
-						items[i].Messages[j].ExecutionID = items[i].ExecutionID
-					}
-				}
-			}
-			notification.UpdateCompletionBody(old, &items[i])
-			if old.ServerID != items[i].ServerID && old.ServerID != "" {
-				c.stopFollowUps(old)
-				c.rememberForkedReference(old, c.Cwd)
-			}
-			c.botThreadUpdated(old, items[i], c.Cwd)
-			c.stateCardThreadUpdated(old, items[i])
-			c.SetThreads(items)
-			if c.ProjectCache != nil && c.Cwd != "" {
-				c.ProjectCache[c.Cwd] = append([]model.Thread(nil), items...)
-			}
-			// Streamed text changes no metadata: reorder and write the sidebar's
-			// cache only when what it keeps changed, not for every delta.
-			if threadlist.MetaOf(items[i]) != before {
-				c.RefreshProjectOrder()
-				threadlist.Persist(c.ProjectCache)
-			}
-			if c.Revision != nil {
-				c.SetRevision(c.Revision() + 1)
-			}
-			if wasBusy && !items[i].Busy && len(items[i].Queue) > 0 {
-				done := items[i].ID
-				c.Dispatch(func() { c.drainQueue(done) })
-			}
-			c.idleCompactionOnThreadUpdate(old, items[i])
-			c.checkpointOnThreadUpdate(old, items[i], c.Cwd)
-			c.autoResumeOnThreadUpdate(old, items[i], c.Cwd)
-			if len(c.Handoffs) > 0 {
-				c.refreshHandoffs(id)
-			}
+	cur := c.Threads()
+	for i := range cur {
+		if cur[i].ID == id {
+			c.applyThreadUpdate(c.Cwd, true, cur, i, fn)
 			return
 		}
 	}
@@ -555,50 +567,10 @@ func (c *Controller) Update(id int, fn func(*model.Thread)) {
 			continue
 		}
 		for i := range cached {
-			if cached[i].ID != id {
-				continue
+			if cached[i].ID == id {
+				c.applyThreadUpdate(path, false, cached, i, fn)
+				return
 			}
-			items := append([]model.Thread(nil), cached...)
-			old := items[i]
-			items[i].Messages = append([]model.Message(nil), old.Messages...)
-			items[i].Tasks = append([]model.ThreadTask(nil), old.Tasks...)
-			fn(&items[i])
-			if items[i].ExecutionID != "" && len(items[i].Messages) >= len(old.Messages) {
-				for j := len(old.Messages); j < len(items[i].Messages); j++ {
-					if items[i].Messages[j].ExecutionID == "" {
-						items[i].Messages[j].ExecutionID = items[i].ExecutionID
-					}
-				}
-			}
-			notification.UpdateCompletionBody(old, &items[i])
-			if old.ServerID != items[i].ServerID && old.ServerID != "" {
-				c.stopFollowUps(old)
-				c.rememberForkedReference(old, path)
-			}
-			c.botThreadUpdated(old, items[i], path)
-			c.stateCardThreadUpdated(old, items[i])
-			c.ProjectCache[path] = items
-			if old.Busy != items[i].Busy {
-				c.updateForegroundPressure(c.Threads())
-			}
-			c.RecordDesktopCompletion(old, items[i])
-			if threadlist.MetaOf(items[i]) != threadlist.MetaOf(old) {
-				c.RefreshProjectOrder()
-				threadlist.Persist(c.ProjectCache)
-			}
-			if c.Revision != nil {
-				c.SetRevision(c.Revision() + 1)
-			}
-			if n, ok := notification.Completion(old, items[i]); ok {
-				c.deliverNotice(n, "completion")
-			}
-			if old.Busy && !items[i].Busy && len(items[i].Queue) > 0 {
-				c.Dispatch(func() { c.drainQueue(id) })
-			}
-			c.idleCompactionOnThreadUpdate(old, items[i])
-			c.checkpointOnThreadUpdate(old, items[i], path)
-			c.autoResumeOnThreadUpdate(old, items[i], path)
-			return
 		}
 	}
 }
@@ -607,25 +579,23 @@ func (c *Controller) RefreshProjectOrder() {
 	if c.Projects == nil || c.SetProjects == nil {
 		return
 	}
-	projects := append([]projectmodel.Project(nil), c.Projects()...)
-	latest := func(path string) int64 {
+	orig := c.Projects()
+	projects := append([]projectmodel.Project(nil), orig...)
+	latest := make(map[string]int64, len(projects))
+	for _, p := range projects {
 		var result int64
-		for _, t := range c.ProjectCache[path] {
+		for _, t := range c.ProjectCache[p.Path] {
 			if t.LastActivityAt > result {
 				result = t.LastActivityAt
 			}
 		}
-		return result
+		latest[p.Path] = result
 	}
 	sort.SliceStable(projects, func(i, j int) bool {
-		li, lj := latest(projects[i].Path), latest(projects[j].Path)
-		if li != lj {
-			return li > lj
-		}
-		return false
+		return latest[projects[i].Path] > latest[projects[j].Path]
 	})
 	for i, project := range projects {
-		if project != c.Projects()[i] {
+		if project != orig[i] {
 			c.SetProjects(projects)
 			return
 		}
@@ -872,10 +842,6 @@ func (c *Controller) loadModels(ctx context.Context, client *codex.Client, gener
 	}()
 }
 
-func (c *Controller) readHistory(t model.Thread) {
-	c.Resume(t, nil)
-}
-
 // changeWorkspace changes the selected project while keeping Codex sessions
 // alive on the shared app-server. The native directory picker validates that
 // the user selected a directory, but keep this check here as well because the
@@ -1106,8 +1072,6 @@ func (c *Controller) StopThread(id int) {
 	c.Update(t.ID, func(t *model.Thread) { t.StopRequested = true; t.Status = "Stopping…" })
 	c.BackendOf(t).Stop(t)
 }
-
-func (c *Controller) interrupt(t model.Thread) { c.codexAdapter().Interrupt(t) }
 
 func (c *Controller) permissionForThread(t model.Thread) string {
 	if t.PermissionPolicy != "" {

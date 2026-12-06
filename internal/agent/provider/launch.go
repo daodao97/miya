@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"miya/internal/agent/catalog"
+	"miya/internal/fsutil"
 )
 
 // Launch is what a process gets appended, after the user's launch command,
@@ -92,7 +93,7 @@ func ClaudeArgs(t Target, args []string) ([]string, error) {
 		return nil, err
 	}
 	path := filepath.Join(Dir(), "claude-"+t.ID+".json")
-	if err := writePrivate(path, data); err != nil {
+	if err := fsutil.WritePrivateFileIfChanged(path, data); err != nil {
 		return nil, err
 	}
 	return append(out, "--settings", path), nil

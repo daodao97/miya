@@ -154,13 +154,9 @@ func (m *Manager) EndTurn(ctx context.Context, cwd, convKey, turnID string) (Tur
 	rec := list[idx]
 	m.mu.Unlock()
 
-	top := rec.RepoTop
-	if top == "" {
-		var ok bool
-		top, ok = m.RepoTop(ctx, cwd)
-		if !ok {
-			return TurnRecord{}, ErrNotGitRepo
-		}
+	top, err := m.resolveRepoTop(ctx, rec.RepoTop, cwd)
+	if err != nil {
+		return TurnRecord{}, err
 	}
 	after, err := Snapshot(ctx, top, RefName(convKey, turnID, "after"))
 	if err != nil {
@@ -319,12 +315,9 @@ func (m *Manager) TurnDiff(ctx context.Context, cwd, convKey, turnID, path strin
 	if !ok || rec.After == "" {
 		return DiffResult{}, ErrNotFound
 	}
-	top := rec.RepoTop
-	if top == "" {
-		top, ok = m.RepoTop(ctx, cwd)
-		if !ok {
-			return DiffResult{}, ErrNotGitRepo
-		}
+	top, err := m.resolveRepoTop(ctx, rec.RepoTop, cwd)
+	if err != nil {
+		return DiffResult{}, err
 	}
 	return Diff(ctx, top, rec.Before, rec.After, path)
 }
@@ -347,13 +340,9 @@ func (m *Manager) ConversationDiff(ctx context.Context, cwd, convKey, path strin
 	if last == nil {
 		return DiffResult{}, ErrNotFound
 	}
-	top := first.RepoTop
-	if top == "" {
-		var ok bool
-		top, ok = m.RepoTop(ctx, cwd)
-		if !ok {
-			return DiffResult{}, ErrNotGitRepo
-		}
+	top, err := m.resolveRepoTop(ctx, first.RepoTop, cwd)
+	if err != nil {
+		return DiffResult{}, err
 	}
 	return Diff(ctx, top, first.Before, last.After, path)
 }
@@ -442,13 +431,9 @@ func (m *Manager) ForkConversation(ctx context.Context, cwd, srcConvKey, dstConv
 		if rec.After == "" {
 			continue
 		}
-		top := rec.RepoTop
-		if top == "" {
-			var ok bool
-			top, ok = m.RepoTop(ctx, cwd)
-			if !ok {
-				continue
-			}
+		top, err := m.resolveRepoTop(ctx, rec.RepoTop, cwd)
+		if err != nil {
+			continue
 		}
 		if CommitExists(ctx, top, rec.Before, rec.After) {
 			_, _ = runGit(ctx, top, nil, "update-ref", RefName(dstConvKey, rec.TurnID, "before"), rec.Before)
@@ -479,14 +464,22 @@ func (m *Manager) DeleteConversation(ctx context.Context, cwd, convKey string) e
 	delete(m.turns, convKey)
 	delete(m.active, convKey)
 	m.mu.Unlock()
-	if top == "" {
-		var ok bool
-		top, ok = m.RepoTop(ctx, cwd)
-		if !ok {
-			return nil
-		}
+	top, err := m.resolveRepoTop(ctx, top, cwd)
+	if err != nil {
+		return nil
 	}
 	return ForgetConversation(ctx, top, convKey)
+}
+
+func (m *Manager) resolveRepoTop(ctx context.Context, top, cwd string) (string, error) {
+	if top != "" {
+		return top, nil
+	}
+	resolved, ok := m.RepoTop(ctx, cwd)
+	if !ok {
+		return "", ErrNotGitRepo
+	}
+	return resolved, nil
 }
 
 func (m *Manager) findTurn(convKey, turnID string) (TurnRecord, bool) {
@@ -513,13 +506,9 @@ func (m *Manager) restoreContext(ctx context.Context, cwd, convKey, turnID strin
 		return TurnRecord{}, nil, "", ErrNotFound
 	}
 	target := turns[idx]
-	top := target.RepoTop
-	if top == "" {
-		var ok bool
-		top, ok = m.RepoTop(ctx, cwd)
-		if !ok {
-			return TurnRecord{}, nil, "", ErrNotGitRepo
-		}
+	top, err := m.resolveRepoTop(ctx, target.RepoTop, cwd)
+	if err != nil {
+		return TurnRecord{}, nil, "", err
 	}
 	if !CommitExists(ctx, top, target.Before) {
 		return TurnRecord{}, nil, "", ErrNotFound

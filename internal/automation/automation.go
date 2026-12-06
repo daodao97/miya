@@ -16,6 +16,7 @@ import (
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 	"miya/internal/project/worktree"
 	"miya/internal/textutil"
 	"miya/locales"
@@ -364,18 +365,7 @@ func Load(path string) Store {
 }
 
 func (s Store) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.WritePrivateJSONIndent(path, s)
 }
 
 func (s *Store) Find(id string) (int, bool) {

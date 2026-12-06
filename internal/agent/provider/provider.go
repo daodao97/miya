@@ -19,6 +19,7 @@ import (
 
 	"miya/internal/agent/catalog"
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 // API is a protocol a provider's base URL speaks.
@@ -348,33 +349,5 @@ func Save(c Config) error {
 	if err != nil {
 		return err
 	}
-	return writePrivate(path(), data)
-}
-
-// writePrivate replaces path with data, mode 0600, never leaving a partial
-// file for a launch that reads it at the same moment.
-func writePrivate(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if current, err := os.ReadFile(path); err == nil && string(current) == string(data) {
-		return nil
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return err
-	}
-	_, writeErr := f.Write(data)
-	if closeErr := f.Close(); writeErr == nil {
-		writeErr = closeErr
-	}
-	if writeErr != nil {
-		return writeErr
-	}
-	return os.Rename(f.Name(), path)
+	return fsutil.WritePrivateFileIfChanged(path(), data)
 }

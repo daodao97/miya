@@ -172,14 +172,6 @@ var SwapFade = ui.ElementTransition{
 // changes them, rather than switching them at once.
 var HoverColors = ui.ElementTransition{Colors: true, Duration: HoverFade}
 
-// SlideIn returns the motion of a panel coming in from an edge of the
-// window, as an inspector or a drawer: dx and dy say where it comes from,
-// as -1 from the left or 1 from the bottom. It slides in by its own size.
-func SlideIn(dx, dy float32) ui.ElementTransition {
-	m := &ui.Motion{Opacity: 1, XPercent: dx * 100, YPercent: dy * 100}
-	return ui.ElementTransition{Animation: &SpringSmooth, Enter: m, Exit: m, Shadows: true}
-}
-
 // Turn returns the angle of a disclosure chevron, turning on a spring to
 // deg while open and back to 0, and rotates e by it.
 func Turn(e ui.Element, open bool, deg float32) ui.Element {

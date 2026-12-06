@@ -21,7 +21,6 @@ import (
 	phoneproxy "miya/internal/phone/proxy"
 	projectaccess "miya/internal/project/access"
 	projectfiles "miya/internal/project/files"
-	projectgit "miya/internal/project/git"
 	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
 	svcproto "miya/internal/service/protocol"
@@ -143,29 +142,20 @@ type panelProject struct {
 	Editors  map[string]*fileEditor
 	tree     ui.ListState
 
-	source         projectgit.DiffSource
-	sourceName     string
-	Diff           *projectgit.DiffSnapshot
-	DiffErr        string
-	diffBusy       bool
+	Changes        widgets.GitChangesState
 	diffGen        int
-	diffFile       int
-	DiffView       *editor.DiffState
-	DiffViewPath   string
-	sideNote       string
 	worktrees      worktreesViewState
-	worktreeAction worktreeActionState
+	worktreeAction widgets.GitWorktreeActionState
 }
 
 func newPanelProject(cwd string) *panelProject {
 	return &panelProject{
-		Cwd:        cwd,
-		expanded:   map[string]bool{},
-		dirs:       map[string][]projectfiles.FileEntry{},
-		dirErr:     map[string]string{},
-		loading:    map[string]int{},
-		Editors:    map[string]*fileEditor{},
-		sourceName: projectgit.DiffSourceNames()[0],
+		Cwd:      cwd,
+		expanded: map[string]bool{},
+		dirs:     map[string][]projectfiles.FileEntry{},
+		dirErr:   map[string]string{},
+		loading:  map[string]int{},
+		Editors:  map[string]*fileEditor{},
 	}
 }
 
@@ -954,9 +944,8 @@ func (app *App) refreshDiff(p *panelProject) {
 		app.forceRefreshRepoStatus(p.Cwd)
 	}
 	p.diffGen++
-	gen, root, src := p.diffGen, p.Cwd, p.source
-	previous := p.DiffViewPath
-	p.diffBusy = true
+	gen, root, src := p.diffGen, p.Cwd, p.Changes.Source
+	p.Changes.Busy = true
 	parent := app.C.State().Ctx
 	if parent == nil {
 		parent = context.Background()
@@ -965,51 +954,28 @@ func (app *App) refreshDiff(p *panelProject) {
 	uiruntime.GoAsync(func() {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
-		var snap projectgit.DiffSnapshot
-		var err error
-		snap, err = files.Diff(ctx, root, src)
+		snap, err := files.Diff(ctx, root, src)
 		app.C.Dispatch(func() {
 			if p.diffGen != gen {
 				return
 			}
-			p.diffBusy = false
+			p.Changes.Busy = false
 			if err != nil {
-				if p.Diff == nil {
-					p.DiffErr = err.Error()
-				} else {
-					p.DiffErr = tr("Refresh failed: ") + err.Error()
-				}
+				p.Changes.SetError(err.Error())
 				return
 			}
-			p.DiffErr = ""
-			p.Diff = &snap
-			p.diffFile = 0
-			for i, f := range snap.Files {
-				if f.Path == previous {
-					p.diffFile = i
-				}
-			}
-			p.DiffView, p.DiffViewPath, p.sideNote = nil, "", ""
-			if len(snap.Files) > 0 {
-				app.loadDiffFile(p, p.diffFile)
+			if i := p.Changes.SetSnapshot(snap); i >= 0 {
+				app.loadDiffFile(p, i)
 			}
 		})
 	})
 }
 
 func (app *App) loadDiffFile(p *panelProject, i int) {
-	if p.Diff == nil || i < 0 || i >= len(p.Diff.Files) {
+	if !p.Changes.SelectFile(i) {
 		return
 	}
-	p.diffFile = i
-	f, snap, gen, root := p.Diff.Files[i], *p.Diff, p.diffGen, p.Cwd
-	p.DiffViewPath = f.Path
-	p.DiffView = nil
-	if f.Binary {
-		p.sideNote = tr("Binary file; no diff available")
-		return
-	}
-	p.sideNote = ""
+	f, snap, gen, root := p.Changes.Snapshot.Files[i], *p.Changes.Snapshot, p.diffGen, p.Cwd
 	parent := app.C.State().Ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1018,22 +984,16 @@ func (app *App) loadDiffFile(p *panelProject, i int) {
 	uiruntime.GoAsync(func() {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
-		var old, new string
-		var err error
-		old, new, err = files.Sides(ctx, root, snap, f)
+		old, new, err := files.Sides(ctx, root, snap, f)
 		app.C.Dispatch(func() {
-			if p.diffGen != gen || p.DiffViewPath != f.Path {
+			if p.diffGen != gen || p.Changes.Path != f.Path {
 				return
 			}
 			if err != nil {
-				p.sideNote = err.Error()
+				p.Changes.SideNote = err.Error()
 				return
 			}
-			lang := editor.LanguageFor(f.Path)
-			before, after := editor.NewBuffer(old), editor.NewBuffer(new)
-			before.SetLanguage(lang)
-			after.SetLanguage(lang)
-			p.DiffView = &editor.DiffState{Old: before, New: after, Layout: editor.DiffUnified}
+			p.Changes.SetSides(old, new)
 		})
 	})
 }
@@ -1041,138 +1001,21 @@ func (app *App) loadDiffFile(p *panelProject, i int) {
 func (app *App) gitSurface(c *ui.Context, p *panelProject, s *PanelSurface) {
 	status := app.currentRepoStatus(p.Cwd, app.C.Current().Busy)
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		if status.IsRepo {
-			panelBar(c, func() {
-				ui.Text(c, filepath.Base(p.Cwd)).FontSize(12).FontWeight(600).MinWidth(0).MaxWidthPercent(45).
-					SingleLine().Ellipsis("…").Tooltip(p.Cwd)
-				ui.Box(c).Width(1).Height(14).Shrink(0).MarginX(3).Background(widgets.Line)
-				icon := "git-branch"
-				if status.Detached && status.Tag == "" {
-					icon = "git-commit"
-				}
-				widgets.Icon(c, icon, 14, widgets.Muted).Shrink(0)
-				ui.Text(c, status.HeadLabel()).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(widgets.GitSummary(status))
-				if status.Upstream != "" {
-					ui.Text(c, status.Upstream).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(widgets.Muted)
-				}
-				ui.Spacer(c)
-				if status.Ahead > 0 {
-					ui.Text(c, fmt.Sprintf("↑%d", status.Ahead)).FontSize(11).TextColor(widgets.Success).Shrink(0)
-				}
-				if status.Behind > 0 {
-					ui.Text(c, fmt.Sprintf("↓%d", status.Behind)).FontSize(11).TextColor(widgets.WarnInk).Shrink(0)
-				}
-			})
-		}
+		widgets.GitHeader(c.Key("repo"), p.Cwd, status, false)
 		if !app.C.RemoteHost() {
-			panelBar(c, func() {
-				ui.Segmented(c.Key("git-view"), &s.gitView, tr("Changes"), tr("Worktrees")).Label(tr("Git"))
-				if s.gitView == 1 {
-					ui.Spacer(c)
-					if widgets.ToolButton(c.Key("refresh-worktrees"), "refresh", tr("Refresh")).Disabled(p.worktrees.busy).Clicked() {
-						app.refreshWorktrees(p)
-						app.forceRefreshRepoStatus(p.Cwd)
-					}
-				}
+			widgets.GitTabs(c.Key("tabs"), &s.gitView, false, p.worktrees.busy, func() {
+				app.refreshWorktrees(p)
+				app.forceRefreshRepoStatus(p.Cwd)
 			})
 		}
 		if s.gitView == 1 && !app.C.RemoteHost() {
 			app.worktreesView(c.Key("worktrees"), p)
 		} else {
-			app.diffSurface(c.Key("changes"), p)
+			widgets.GitChanges(c.Key("changes"), &p.Changes, false,
+				func() { app.refreshDiff(p) },
+				func(i int) { app.loadDiffFile(p, i) })
 		}
 	})
-}
-
-func (app *App) diffSurface(c *ui.Context, p *panelProject) {
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		panelBar(c, func() {
-			// The source, not its name, is the selection: names change with the
-			// interface language.
-			names := projectgit.DiffSourceNames()
-			p.sourceName = names[p.source]
-			if ui.Select(c.Key("source"), &p.sourceName, names).Label(tr("Review source")).FontSize(12).Changed() {
-				for i, name := range names {
-					if name == p.sourceName {
-						p.source = projectgit.DiffSource(i)
-					}
-				}
-				p.Diff, p.DiffView, p.DiffViewPath, p.DiffErr = nil, nil, "", ""
-				app.refreshDiff(p)
-			}
-			ui.Spacer(c)
-			if p.Diff != nil {
-				ui.Text(c, fmt.Sprintf(tr("%d files"), len(p.Diff.Files))).FontSize(11).TextColor(widgets.Muted)
-				ui.Text(c, fmt.Sprintf("+%d", p.Diff.Added)).FontSize(11).TextColor(widgets.Success)
-				ui.Text(c, fmt.Sprintf("−%d", p.Diff.Deleted)).FontSize(11).TextColor(widgets.Danger)
-			}
-			if p.diffBusy {
-				ui.Spinner(c).FontSize(12)
-			}
-			if widgets.ToolButton(c.Key("refresh"), "refresh", tr("Refresh")).Clicked() {
-				app.refreshDiff(p)
-			}
-		})
-		if p.DiffErr != "" && p.Diff != nil {
-			ui.Text(c, p.DiffErr).FontSize(11).TextColor(widgets.Danger).Padding(4, 10)
-		}
-		switch {
-		case p.Diff == nil && p.DiffErr != "":
-			panelMessage(c, tr("Unable to read changes"), p.DiffErr)
-			return
-		case p.Diff == nil:
-			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Spinner(c)
-				widgets.MutedText(c, tr("Loading changes…"))
-			})
-			return
-		case len(p.Diff.Files) == 0:
-			panelMessage(c, tr("No changes"), projectgit.DiffSourceNames()[p.Diff.Source]+tr(" is empty"))
-			return
-		}
-		ui.Scroll(c.Key("changed-files")).MaxHeight(180).Shrink(0).Children(func() {
-			ui.Column(c).Padding(4, 8).Gap(1).Children(func() {
-				for i, f := range p.Diff.Files {
-					app.changedFileRow(c.Key(f.Path), p, i, f)
-				}
-			})
-		})
-		ui.Box(c).Height(1).Shrink(0).Background(widgets.Line)
-		switch {
-		case p.sideNote != "":
-			panelMessage(c, path.Base(p.DiffViewPath), p.sideNote)
-		case p.DiffView != nil:
-			editor.DiffView(c.Key("diff:"+p.DiffViewPath), p.DiffView).Grow(1).FillWidth().Background(widgets.Canvas)
-		default:
-			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() { ui.Spinner(c) })
-		}
-	})
-}
-
-func (app *App) changedFileRow(c *ui.Context, p *panelProject, i int, f projectgit.ChangedFile) {
-	row := widgets.Quiet(c).FillWidth().Height(26).Gap(6).PaddingX(6).Label(f.Path)
-	if i == p.diffFile {
-		row.Background(widgets.Chosen)
-	}
-	row.Children(func() {
-		widgets.Icon(c, "file", 13, widgets.Muted)
-		dir, name := path.Split(f.Path)
-		ui.Text(c, name).MinWidth(0).MaxWidthPercent(60).SingleLine().Ellipsis("…").FontSize(12)
-		ui.Text(c, strings.TrimSuffix(dir, "/")).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(widgets.Muted)
-		switch {
-		case f.Binary:
-			ui.Text(c, tr("Binary")).FontSize(11).TextColor(widgets.Muted)
-		default:
-			if f.Untracked {
-				ui.Text(c, tr("New file")).FontSize(11).TextColor(widgets.Muted)
-			}
-			ui.Text(c, fmt.Sprintf("+%d", f.Added)).FontSize(11).TextColor(widgets.Success)
-			ui.Text(c, fmt.Sprintf("−%d", f.Deleted)).FontSize(11).TextColor(widgets.Danger)
-		}
-	})
-	if row.Clicked() && i != p.diffFile {
-		app.loadDiffFile(p, i)
-	}
 }
 
 // browserURL turns what is typed in the address bar into a URL: a port is a

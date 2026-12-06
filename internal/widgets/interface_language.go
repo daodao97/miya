@@ -36,17 +36,13 @@ func LanguageSettings(c *ui.Context) {
 }
 
 func languageOptions(c *ui.Context) {
-	ids := []string{"", "zh-Hans", "en"}
-	selected := 0
 	saved := prefs.NormalizeInterfaceLanguage(prefs.Load("interfaceLanguage"))
-	for i, tag := range ids {
-		if tag == saved {
-			selected = i
-		}
+	opts := []Option[string]{
+		{Value: "", Label: tr("Follow system")},
+		{Value: "zh-Hans", Label: i18n.Autonym("zh-Hans")},
+		{Value: "en", Label: i18n.Autonym("en")},
 	}
-	before := selected
-	ui.Segmented(c.Key("interface-language"), &selected, tr("Follow system"), i18n.Autonym("zh-Hans"), i18n.Autonym("en")).Label(tr("Interface language"))
-	if selected != before {
-		SetInterfaceLanguage(ids[selected])
+	if next, changed := SegmentedOption(c.Key("interface-language"), saved, opts, func(el ui.Element) { el.Label(tr("Interface language")) }); changed {
+		SetInterfaceLanguage(next)
 	}
 }

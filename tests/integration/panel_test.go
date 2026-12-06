@@ -142,19 +142,19 @@ func TestPanelReviewsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := app.Panel()
-	if p.Project.Diff == nil || len(p.Project.Diff.Files) != 2 {
-		t.Fatalf("review not read: %+v %s", p.Project.Diff, p.Project.DiffErr)
+	if p.Project.Changes.Snapshot == nil || len(p.Project.Changes.Snapshot.Files) != 2 {
+		t.Fatalf("review not read: %+v %s", p.Project.Changes.Snapshot, p.Project.Changes.Error)
 	}
 	if !tt.HasText("a.txt") || !tt.HasText("c.txt") || !tt.HasText("New file") || !tt.HasText("2 files") {
 		t.Fatalf("changed files missing: %q", tt.Texts())
 	}
-	if p.Project.DiffView == nil || p.Project.DiffViewPath != "a.txt" || p.Project.DiffView.New.String() != "one\ntwo\nthree\n" {
-		t.Fatalf("first file's diff not shown: %q", p.Project.DiffViewPath)
+	if p.Project.Changes.View == nil || p.Project.Changes.Path != "a.txt" || p.Project.Changes.View.New.String() != "one\ntwo\nthree\n" {
+		t.Fatalf("first file's diff not shown: %q", p.Project.Changes.Path)
 	}
 	if err := tt.Click("c.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if p.Project.DiffViewPath != "c.txt" || p.Project.DiffView.Old.String() != "" {
+	if p.Project.Changes.Path != "c.txt" || p.Project.Changes.View.Old.String() != "" {
 		t.Fatal("untracked file's diff not shown")
 	}
 }

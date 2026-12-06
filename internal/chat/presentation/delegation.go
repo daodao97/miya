@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
-	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
 	"miya/internal/textutil"
 )
@@ -28,8 +27,8 @@ func miyaTool(m model.Message) string {
 			return m.Item.Tool
 		}
 	case "claudetool":
-		name, _ := chattext.ToolCall(m)
-		if tool, ok := strings.CutPrefix(name, "mcp__miya__"); ok {
+		name, _, _ := strings.Cut(m.Content, "\n")
+		if tool, ok := strings.CutPrefix(strings.TrimSpace(name), "mcp__miya__"); ok {
 			return tool
 		}
 	}

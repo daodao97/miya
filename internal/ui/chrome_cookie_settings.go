@@ -159,12 +159,9 @@ func (app *App) browserSettings(c *ui.Context) {
 		func() {
 			title := tr("Enable Chrome cookie sync")
 			help := tr("Import cookies directly from Chrome on this Mac without installing an extension. On first sync, macOS prompts for Keychain access to Chrome Safe Storage.")
-			widgets.SettingRow(c, title, help, func() {
-				on := enabled
-				if ui.Switch(c.Key("chrome-sync-enabled"), &on).Label(title).Disabled(state.Running || (!on && !hasProfiles)).Changed() {
-					app.setChromeCookieSync(!on, minutes, activeProfile)
-				}
-			})
+			if on, changed := widgets.SettingSwitch(c, "chrome-sync-enabled", title, help, enabled, state.Running || (!enabled && !hasProfiles)); changed {
+				app.setChromeCookieSync(!on, minutes, activeProfile)
+			}
 		}, func() {
 			title := tr("Chrome profile")
 			help := tr("Choose which local Chrome profile to import cookies from.")
@@ -179,44 +176,28 @@ func (app *App) browserSettings(c *ui.Context) {
 					}
 					return
 				}
-				labels := make([]string, len(app.chromeProfiles))
-				selected := 0
+				opts := make([]widgets.Option[string], len(app.chromeProfiles))
 				for i, p := range app.chromeProfiles {
-					labels[i] = p.Label
-					if p.Dir == activeProfile {
-						selected = i
-					}
+					opts[i] = widgets.Option[string]{Value: p.Dir, Label: p.Label}
 				}
-				value := labels[selected]
-				if ui.Select(c.Key("chrome-sync-profile"), &value, labels).Label(title).Disabled(state.Running).Changed() {
-					for i, label := range labels {
-						if value == label {
-							app.setChromeCookieSync(state.Disabled, minutes, app.chromeProfiles[i].Dir)
-							break
-						}
-					}
+				if next, changed := widgets.SelectOption(c.Key("chrome-sync-profile"), activeProfile, opts, func(el ui.Element) {
+					el.Label(title).Disabled(state.Running)
+				}); changed {
+					app.setChromeCookieSync(state.Disabled, minutes, next)
 				}
 			})
 		}, func() {
 			title := tr("Scheduled sync")
 			widgets.SettingRow(c, title, chromeSyncSummary(state, hasProfiles), func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					labels := make([]string, len(chromecookiesync.Intervals))
-					selected := 0
+					opts := make([]widgets.Option[int], len(chromecookiesync.Intervals))
 					for i, interval := range chromecookiesync.Intervals {
-						labels[i] = fmt.Sprintf(tr("Every %d minutes"), interval)
-						if interval == minutes {
-							selected = i
-						}
+						opts[i] = widgets.Option[int]{Value: interval, Label: fmt.Sprintf(tr("Every %d minutes"), interval)}
 					}
-					value := labels[selected]
-					if ui.Select(c.Key("chrome-sync-interval"), &value, labels).Label(title).Disabled(!enabled || state.Running).Changed() {
-						for i, label := range labels {
-							if value == label {
-								app.setChromeCookieSync(false, chromecookiesync.Intervals[i], activeProfile)
-								break
-							}
-						}
+					if next, changed := widgets.SelectOption(c.Key("chrome-sync-interval"), minutes, opts, func(el ui.Element) {
+						el.Label(title).Disabled(!enabled || state.Running)
+					}); changed {
+						app.setChromeCookieSync(false, next, activeProfile)
 					}
 					if widgets.SmallButton(c.Key("chrome-sync-now"), tr("Sync now"), state.Running || activeProfile == "").Clicked() {
 						app.syncChromeCookiesNow(activeProfile)

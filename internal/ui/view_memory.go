@@ -125,18 +125,19 @@ func (app *App) memoryView(c *ui.Context) {
 	if !rootProject && !m.Loading && time.Since(m.LoadedAt) > 5*time.Second {
 		app.LoadMemory()
 	}
-	c.After(time.Second)
+	if m.Loading || m.List.Extraction.Pending > 0 {
+		c.After(time.Second)
+	}
 	ui.Column(c).FillWidth().Gap(20).Children(func() {
 		widgets.SettingsHeader(c, tr("Shared memory"), tr("Saved locally and shared by Codex and Claude. Current instructions and project files take priority. Forgetting removes Miya's content, but not agent history or backups."), func() {
-			scopes := []string{"project", "user"}
-			i := 0
-			if m.Scope == "user" {
-				i = 1
+			scopeOpts := []widgets.Option[string]{
+				{Value: "project", Label: tr("Current project")},
+				{Value: "user", Label: tr("User preferences")},
 			}
-			before := i
-			ui.Segmented(c.Key("scope"), &i, tr("Current project"), tr("User preferences")).Label(tr("Memory scope")).Disabled(m.Busy || m.editing)
-			if i != before && !m.Busy && !m.editing {
-				m.Scope = scopes[i]
+			if next, changed := widgets.SegmentedOption(c.Key("scope"), m.Scope, scopeOpts, func(el ui.Element) {
+				el.Label(tr("Memory scope")).Disabled(m.Busy || m.editing)
+			}); changed && !m.Busy && !m.editing {
+				m.Scope = next
 				m.List = manager.List{}
 				m.LoadedAt = time.Time{}
 			}
@@ -178,12 +179,14 @@ func (app *App) memoryView(c *ui.Context) {
 					}
 				}
 			})
-			var visible []memory.Entry
-			for _, e := range m.List.Entries {
-				if m.filter != "" && !strings.Contains(strings.ToLower(e.Content+" "+e.Kind+" "+e.State), strings.ToLower(m.filter)) {
-					continue
+			visible := m.List.Entries
+			if filter := strings.ToLower(m.filter); filter != "" {
+				visible = nil
+				for _, e := range m.List.Entries {
+					if strings.Contains(strings.ToLower(e.Content+" "+e.Kind+" "+e.State), filter) {
+						visible = append(visible, e)
+					}
 				}
-				visible = append(visible, e)
 			}
 			switch {
 			case len(m.List.Entries) == 0:
@@ -421,25 +424,9 @@ func (app *App) memorySourceView(c *ui.Context, src memory.Source) {
 }
 
 func (app *App) openMemorySource(raw string) {
-	ref, ok := model.ParseThreadURL(raw)
-	if !ok {
-		return
+	if ref, ok := model.ParseThreadURL(raw); ok {
+		app.openThreadByRef(ref, tr("Source conversation unavailable. The memory retains its original source identity."), nil)
 	}
-	for _, t := range app.C.AllThreads() {
-		if app.C.ThreadRef(t) == ref {
-			project := app.C.ThreadWorkspace(t.ID)
-			if project != app.C.State().Cwd {
-				if err := app.C.ChangeWorkspace(project); err != nil {
-					app.Notice = err.Error()
-					return
-				}
-			}
-			app.Section = ""
-			app.C.SelectThread(t)
-			return
-		}
-	}
-	app.Notice = tr("Source conversation unavailable. The memory retains its original source identity.")
 }
 
 func (app *App) memoryForm(c *ui.Context) {
@@ -550,7 +537,7 @@ func (app *App) memoryNoticeView(c *ui.Context, n *model.MemoryNotice) {
 		state = &MemoryNoticeUI{}
 		app.MemoryNotes[key] = state
 	}
-	if !state.loading && time.Since(state.LoadedAt) > 3*time.Second {
+	if !state.loading && (state.LoadedAt.IsZero() || (state.err != "" && time.Since(state.LoadedAt) > 3*time.Second)) {
 		state.loading = true
 		app.memoryCall("memoryGet", manager.Request{Project: n.Project, Scope: n.Scope, ID: n.ID, Version: n.Version}, func(raw json.RawMessage, err error) {
 			state.loading = false
@@ -564,7 +551,9 @@ func (app *App) memoryNoticeView(c *ui.Context, n *model.MemoryNotice) {
 			_ = json.Unmarshal(raw, &state.Entry)
 		})
 	}
-	c.After(3 * time.Second)
+	if state.err != "" {
+		c.After(3 * time.Second)
+	}
 	ui.Column(c).FillWidth().Padding(12).Gap(6).Background(widgets.Bubble).Radius(10).Children(func() {
 		scope := tr("Current project")
 		if n.Scope == "user" {

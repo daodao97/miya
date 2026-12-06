@@ -18,11 +18,15 @@ func (p *MobileDesktopPage) InvalidateTarget() {
 	p.nextPoll++
 	p.targetRevision++
 	p.Active, p.Image, p.Queue, p.actionsFresh, p.More = false, nil, nil, false, false
+	p.appSwitcher, p.appSwitcherLoading, p.runningErr = false, false, ""
 	p.Polling, p.Sending, p.actionsBusy = false, false, false
+	p.streamRetryAt = time.Time{}
 	p.frameQuality = desktopFrameQuality{}
 	p.pointer = desktopPointer{}
 	p.lastTap, p.Taps = time.Time{}, nil
 	p.scrollX, p.scrollY = 0, 0
+	p.gestureActive, p.gestureCooldownUntil = false, time.Time{}
+	p.pendingLaunchApp = nil
 }
 
 func desktopDisplayTitle(display desktop.Display, number int) string {

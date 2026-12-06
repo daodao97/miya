@@ -150,10 +150,10 @@ Miya 不理解条件在测什么：一个条件就是一条命令，阈值、单
 
 1. **命令行**：`miya -wake <自动化 ID 或名称> [-trigger ID] [-data 文本|@文件|-] [-dedupe KEY]`，通过 service.sock 投递；服务没在运行时先拉起服务。系统 cron、git hook、快捷指令和脚本都可以用。自动化必须有 `ingress` 触发器才能这样唤醒。
 2. **本机 HTTP**：存在启用中的 `ingress` 触发器时，服务监听 `127.0.0.1:47321`（被占用时换一个随机端口），接受 `POST /wake/<自动化>/<触发器>`，用 `Authorization: Bearer <触发器 token>` 鉴权，请求体最多 1 MB，作为数据交给 agent。返回 202（已处理，响应体给出结果）、401（token 错误）、404（找不到）、409（运行中或已暂停）。只监听回环地址，其他电脑访问不到；所有 `ingress` 触发器都关闭后停止监听。详情页显示命令行和 curl 示例。
-3. **公网 webhook**：Miya 后台通过 Tailcat 向 [Tailcat Webhook](https://tailcat-webhook.daodao973597.workers.dev/llm.txt) 注册一个统一消息入口，与自动化任务的数量和生命周期无关。地址显示在桌面和手机的「自动化」首页「Miya Webhook」中，即使没有任何任务也能查看和复制。页面同时显示最近收到的消息及内部路由结果。
+3. **公网 webhook**：Miya 后台通过 Tailcat 向 [Tailcat Webhook](https://tailcat-webhook.daodao973597.workers.dev/llm.txt) 注册一个统一消息入口，与自动化任务的数量和生命周期无关。在桌面端的「设置 → 高级」可查看和复制地址，也可从「自动化」首页点「Webhook」进入。页面同时显示最近收到的消息及内部路由结果。
 
 ```sh
-curl --fail-with-body -X POST '<自动化首页的 Miya Webhook 地址>' \
+curl --fail-with-body -X POST '<桌面端设置中的 Miya Webhook 地址>' \
   -H 'Content-Type: application/json' \
   --data '{"topic":"deploy","event":{"status":"failed"},"payload":"部署失败"}'
 ```
@@ -172,7 +172,7 @@ curl --fail-with-body -X POST '<自动化首页的 Miya Webhook 地址>' \
 
 公网中继会提取 JSON 顶层的 `message` / `text` 字符串，丢弃其余字段。需按 JSON 字段路由时，应使用上例的 `payload` 等字段，避免顶层 `message` / `text`。其他 JSON 会作为紧凑文本传入。中继不透传 HTTP 头，不能依赖 `X-GitHub-Delivery` 去重；请求体限制 64 KiB。
 
-统一注册地址及管理凭据保存到 `automations.json.webhooks.json`（权限 `0600`）。管理凭据只供后台使用。重启会更新同一注册的 Tailcat 地址，保留 webhook URL；自动化首页的开关可暂停整个接收入口，恢复时沿用原 URL。旧版按任务注册的公网地址会在迁移时撤销，不会被悄悄改为广播入口。注册失败会显示原因并遵守 `Retry-After` 重试；中继过期或外部撤销注册后，在启动、恢复接收或每小时检查时重新注册并显示新 URL。
+统一注册地址及管理凭据保存到 `automations.json.webhooks.json`（权限 `0600`）。管理凭据只供后台使用。重启会更新同一注册的 Tailcat 地址，保留 webhook URL；桌面端 Webhook 设置中的开关可暂停整个接收入口，恢复时沿用原 URL。旧版按任务注册的公网地址会在迁移时撤销，不会被悄悄改为广播入口。注册失败会显示原因并遵守 `Retry-After` 重试；中继过期或外部撤销注册后，在启动、恢复接收或每小时检查时重新注册并显示新 URL。
 
 开启统一接收入口时，后台保持运行并设置登录自启。Miya 后台必须在线且电脑处于唤醒状态；中继不存储、不排队、不重试通知。HTTP 200 表示消息已交给接收端，不表示匹配任务已经运行或完成。内部路由结果在「最近收到的消息」中查看。
 

@@ -58,15 +58,7 @@ func saveHistory(id string, messages []model.Message) error {
 	if id == "" {
 		return nil
 	}
-	path := recordPath(id, ".json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.Marshal(messages)
-	if err != nil {
-		return err
-	}
-	return fsutil.AtomicWriteFile(path, data)
+	return fsutil.WritePrivateJSON(recordPath(id, ".json"), messages)
 }
 
 func (b *Adapter) Open(t model.Thread) {

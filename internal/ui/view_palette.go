@@ -52,28 +52,19 @@ func windowBackground(app *App) string {
 func (app *App) appearanceSettings(c *ui.Context) {
 	title := tr("Appearance")
 	widgets.SettingRow(c, title, "", func() {
-		ids := []string{"", "light", "dark"}
-		i := 0
-		for j, id := range ids {
-			if app.Appearance == id {
-				i = j
-			}
+		opts := []widgets.Option[string]{
+			{Value: "", Label: tr("System")},
+			{Value: "light", Label: tr("Light")},
+			{Value: "dark", Label: tr("Dark")},
 		}
-		before := i
-		ui.Segmented(c.Key("appearance"), &i,
-			tr("System"), tr("Light"), tr("Dark")).Label(title)
-		if i != before {
-			app.setAppearance(ids[i])
+		if next, changed := widgets.SegmentedOption(c.Key("appearance"), app.Appearance, opts, func(el ui.Element) { el.Label(title) }); changed {
+			app.setAppearance(next)
 		}
 	})
 }
 
 func (app *App) projectIconSettings(c *ui.Context) {
-	title := tr("Show project icons")
-	widgets.SettingRow(c.Key("project-icons-setting"), title, "", func() {
-		show := app.projectIconsShown()
-		if ui.Switch(c.Key("project-icons"), &show).Label(title).Changed() {
-			app.setProjectIconsShown(show)
-		}
-	})
+	if show, changed := widgets.SettingSwitch(c.Key("project-icons-setting"), "project-icons", tr("Show project icons"), "", app.projectIconsShown(), false); changed {
+		app.setProjectIconsShown(show)
+	}
 }

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"miya/internal/textutil"
 )
 
 // name is the name of an automation, for the triggers that follow one.
@@ -75,13 +77,6 @@ func PolicyText(p WakePolicy) string {
 	return strings.Join(parts, "; ")
 }
 
-func textOr(s, empty string) string {
-	if s == "" {
-		return empty
-	}
-	return s
-}
-
 // triggersText lists an automation's triggers, the ones that are off too.
 func (rn *Runner) triggersText(a Automation) string {
 	var parts []string
@@ -92,7 +87,7 @@ func (rn *Runner) triggersText(a Automation) string {
 		}
 		parts = append(parts, text)
 	}
-	return textOr(strings.Join(parts, "; "), "none")
+	return textutil.FirstNonEmpty(strings.Join(parts, "; "), "none")
 }
 
 func minutesText(m int) string {

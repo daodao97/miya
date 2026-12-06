@@ -6,7 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	"miya/internal/markdown/parser"
+	"github.com/egoist/mygo/ui/markdown/parser"
+
+	"miya/internal/textutil"
 )
 
 func ParseThreadURL(raw string) (ThreadRef, bool) {
@@ -23,7 +25,11 @@ func ParseThreadURL(raw string) (ThreadRef, bool) {
 	return r, err == nil && r.Valid() && r.URL() == raw
 }
 
-var threadMentionPattern = regexp.MustCompile(`@\[((?:\\.|[^\]\\\r\n])*)\]\((miya://[^\s<>()\[\]]+)\)`)
+var (
+	threadMentionPattern = regexp.MustCompile(`@\[((?:\\.|[^\]\\\r\n])*)\]\((miya://[^\s<>()\[\]]+)\)`)
+	escapeRefTitle       = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
+	unescapeRefTitle     = strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`)
+)
 
 type ThreadMention struct {
 	Start, End int
@@ -35,9 +41,13 @@ func ReferenceText(ref ThreadRef, title string) string {
 	if ref.URL() == "" {
 		return ""
 	}
-	title = strings.Join(strings.Fields(title), " ")
-	title = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(title)
+	title = textutil.Compact(title)
+	title = escapeRefTitle.Replace(title)
 	return "@[" + title + "](" + ref.URL() + ")"
+}
+
+func mayContainMarkdownCode(s string) bool {
+	return strings.ContainsAny(s, "`~<$\t") || strings.Contains(s, "    ")
 }
 
 // Mask code using the same Markdown parser as the message renderer. Replace
@@ -45,38 +55,41 @@ func ReferenceText(ref ThreadRef, title string) string {
 // snapshot must not change the Markdown state of the surrounding sentence.
 func ReferenceCodeMask(s string) []bool {
 	mask := make([]bool, len(s))
-	sanitized := []byte(s)
-	for _, m := range threadMentionPattern.FindAllStringSubmatchIndex(s, -1) {
-		if _, ok := ParseThreadURL(s[m[4]:m[5]]); !ok {
-			continue
+	if mayContainMarkdownCode(s) {
+		sanitized := []byte(s)
+		for _, m := range threadMentionPattern.FindAllStringSubmatchIndex(s, -1) {
+			if _, ok := ParseThreadURL(s[m[4]:m[5]]); !ok {
+				continue
+			}
+			for i := m[0]; i < m[1]; i++ {
+				sanitized[i] = 'x'
+			}
 		}
-		for i := m[0]; i < m[1]; i++ {
-			sanitized[i] = 'x'
+		for _, m := range agentMentionPattern.FindAllStringSubmatchIndex(s, -1) {
+			if _, ok := ParseAgentURL(s[m[4]:m[5]]); !ok {
+				continue
+			}
+			for i := m[0]; i < m[1]; i++ {
+				sanitized[i] = 'x'
+			}
 		}
-	}
-	for _, m := range agentMentionPattern.FindAllStringSubmatchIndex(s, -1) {
-		if _, ok := ParseAgentURL(s[m[4]:m[5]]); !ok {
-			continue
+		doc := parser.New(parser.ExtMath)
+		doc.Set(string(sanitized))
+		mark := func(start, end int) {
+			for i := max(0, start); i < min(len(mask), end); i++ {
+				mask[i] = true
+			}
 		}
-		for i := m[0]; i < m[1]; i++ {
-			sanitized[i] = 'x'
-		}
-	}
-	doc := parser.Parse(string(sanitized))
-	mark := func(start, end int) {
-		for i := max(0, start); i < min(len(mask), end); i++ {
-			mask[i] = true
-		}
-	}
-	for i := 0; i < doc.Len(); i++ {
-		block := doc.Block(i)
-		if block.Kind == parser.CodeBlock || block.Kind == parser.HTMLBlock || block.Kind == parser.MathBlock {
-			mark(block.Start, block.End)
-			continue
-		}
-		for _, inline := range doc.Inlines(i) {
-			if inline.Kind == parser.Code || inline.Kind == parser.HTML || inline.Kind == parser.Math {
-				mark(inline.Start, inline.End)
+		for i := 0; i < doc.Len(); i++ {
+			block := doc.Block(i)
+			if block.Kind == parser.CodeBlock || block.Kind == parser.HTMLBlock || block.Kind == parser.MathBlock {
+				mark(block.Start, block.End)
+				continue
+			}
+			for _, inline := range doc.Inlines(i) {
+				if inline.Kind == parser.Code || inline.Kind == parser.HTML || inline.Kind == parser.Math {
+					mark(inline.Start, inline.End)
+				}
 			}
 		}
 	}
@@ -107,7 +120,7 @@ func ThreadMentions(text string) []ThreadMention {
 		if !ok {
 			continue
 		}
-		title := strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`).Replace(text[m[2]:m[3]])
+		title := unescapeRefTitle.Replace(text[m[2]:m[3]])
 		out = append(out, ThreadMention{Start: m[0], End: m[1], Ref: ref, Title: title})
 	}
 	return out
@@ -216,7 +229,7 @@ func AgentMentions(text string) []AgentMention {
 		if !ok {
 			continue
 		}
-		title := strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`).Replace(text[m[2]:m[3]])
+		title := unescapeRefTitle.Replace(text[m[2]:m[3]])
 		out = append(out, AgentMention{m[0], m[1], agent, title})
 	}
 	return out

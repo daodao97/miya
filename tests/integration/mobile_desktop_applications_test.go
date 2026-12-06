@@ -61,7 +61,7 @@ func TestDesktopLaunchedWindowMatchesBundleAndIdentity(t *testing.T) {
 	}{
 		{"new window", []desktop.Window{old}, []desktop.Window{old, fresh, unrelated}, 2},
 		{"existing window", []desktop.Window{old}, []desktop.Window{old, unrelated}, 1},
-		{"ambiguous", nil, []desktop.Window{old, fresh}, 0},
+		{"frontmost of multiple", nil, []desktop.Window{old, fresh}, 1},
 		{"same name", nil, []desktop.Window{unrelated}, 0},
 		{"reused id different pid", []desktop.Window{old, {ID: 2, PID: 9}}, []desktop.Window{old, fresh}, 2},
 	} {
@@ -136,4 +136,95 @@ func TestDesktopApplicationEntryOnlyOnSupportedMenuLease(t *testing.T) {
 	if tt.HasText("Open app") {
 		t.Fatal("old host offered app launching")
 	}
+}
+
+func TestDesktopApplicationLaunchWhenLockedUnlocksAndResumesApp(t *testing.T) {
+	_, wait := unlockUI(t)
+	d, token, calls := controltest.Application(t)
+	locked := true
+	displays := []desktop.Display{
+		{ID: 1, UUID: "disp-main", Name: "Built-in", Main: true, Width: 1512, Height: 982},
+		{ID: 2, UUID: "disp-ext", Name: "External", Width: 2560, Height: 1440},
+	}
+	d.Displays = func() ([]desktop.Display, error) { return displays, nil }
+	d.CaptureDisplay = func(desktop.Display) ([]byte, error) { return windowJPEG(t), nil }
+	d.InputDisplay = func(desktop.Display, desktop.Input) error { return nil }
+	d.Locked = func() (bool, error) { return locked, nil }
+	d.Input = func(in desktop.Input) error {
+		if in.Kind == "key" && in.Key == "enter" {
+			locked = false
+		}
+		return nil
+	}
+	d.Windows = func() ([]desktop.Window, error) {
+		return []desktop.Window{{ID: 5, PID: 9, App: "Notes", BundleID: "com.apple.Notes", Title: "Draft"}}, nil
+	}
+	d.CaptureWindow = func(desktop.Window) ([]byte, error) { return windowJPEG(t), nil }
+
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Client, p.Pickable, p.AppsAvailable, p.DisplaysAvailable, p.Displays = controltest.Client(t, d, token), true, true, true, displays
+	p.Phase, p.Sending = "live", false
+	m.DesktopChooseApps(p)
+	wait(func() bool { return p.Phase == "picker" && !p.Busy })
+
+	tt := ui.NewTester(m.DesktopPageView, 390, 750)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Open Notes"); err != nil {
+		t.Fatal(err)
+	}
+	// On a locked multi-display Mac, launching an app must jump straight into
+	// the live unlock flow rather than dumping the user on the Desktops tab.
+	wait(func() bool { return p.Phase == "live" && p.Active && p.Unlock.Locked })
+	if p.PickerTab == 2 && p.Phase == "picker" {
+		t.Fatal("dumped user onto Desktops picker tab while locked")
+	}
+	// Unlocking the Mac must automatically resume opening Notes and show its window.
+	p.Unlock.Text = "secret"
+	m.DesktopUnlock(p)
+	wait(func() bool { return p.Phase == "live" && p.Active && p.WindowOnly && p.Window.ID == 5 })
+	if calls.Load() != 1 {
+		t.Fatalf("expected Notes to launch once after unlock, got %d", calls.Load())
+	}
+	wait(func() bool { return p.Image != nil })
+	p.Cancel()
+}
+
+func TestDesktopApplicationPickerFocusesExistingMultiWindowAppImmediately(t *testing.T) {
+	_, wait := unlockUI(t)
+	d, token, launchCalls := controltest.Application(t)
+	var focused desktop.Window
+	d.FocusWindow = func(w desktop.Window) error {
+		focused = w
+		return nil
+	}
+	d.Windows = func() ([]desktop.Window, error) {
+		return []desktop.Window{
+			{ID: 12, PID: 9, App: "Notes", BundleID: "com.apple.Notes", Title: "Front Note"},
+			{ID: 5, PID: 9, App: "Notes", BundleID: "com.apple.Notes", Title: "Back Note"},
+		}, nil
+	}
+	d.CaptureWindow = func(desktop.Window) ([]byte, error) { return windowJPEG(t), nil }
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Client, p.Pickable, p.AppsAvailable, p.Phase, p.Sending = controltest.Client(t, d, token), true, true, "live", false
+	m.DesktopChooseApps(p)
+	wait(func() bool { return p.Phase == "picker" && !p.Busy })
+
+	tt := ui.NewTester(m.DesktopPageView, 390, 750)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Open Notes"); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return p.Phase == "live" && p.Active })
+	if focused.ID != 12 || !p.WindowOnly || p.Window.ID != 12 {
+		t.Fatalf("did not immediately open frontmost existing window: focused=%+v window=%+v", focused, p.Window)
+	}
+	if launchCalls.Load() != 0 {
+		t.Fatalf("expected existing app to focus directly without LaunchApplication, got %d launches", launchCalls.Load())
+	}
+	wait(func() bool { return p.Image != nil })
+	p.Cancel()
 }

@@ -21,6 +21,28 @@ type CommandCatalog struct {
 
 var hostCommands = map[string]bool{"new": true, "model": true, "permissions": true, "mention": true, "diff": true, "status": true, "fork": true, "btw": true}
 
+var hostComposerCommands = func() []model.ComposerChoice {
+	var out []model.ComposerChoice
+	for _, cmd := range composer.ComposerCommands {
+		if hostCommands[cmd.Name] {
+			out = append(out, cmd)
+		}
+	}
+	return out
+}()
+
+// NativeCommands builds a CommandCatalog merging Miya's host commands ahead of
+// native choices reported by an agent.
+func NativeCommands(choices []model.ComposerChoice, known bool, loadingMessage string) CommandCatalog {
+	return CommandCatalog{
+		Choices:        MergeCommands(hostComposerCommands, choices),
+		PhoneChoices:   choices,
+		Known:          known,
+		Native:         true,
+		LoadingMessage: loadingMessage,
+	}
+}
+
 func (c CommandCatalog) TakesCommand(command string) bool {
 	name, _, _ := strings.Cut(strings.TrimSpace(command), " ")
 	return c.Native && !IsHostCommand(name)

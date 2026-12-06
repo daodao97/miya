@@ -34,7 +34,7 @@ func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 	}
 	type line struct {
 		e   Entry
-		raw map[string]any
+		raw []byte
 	}
 	var entries []line
 	for _, l := range bytes.Split(data, []byte("\n")) {
@@ -47,11 +47,7 @@ func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 		default:
 			continue
 		}
-		var raw map[string]any
-		if json.Unmarshal(l, &raw) != nil {
-			continue
-		}
-		entries = append(entries, line{e, raw})
+		entries = append(entries, line{e, l})
 	}
 	byUUID := make(map[string]int, len(entries))
 	for i, l := range entries {
@@ -115,8 +111,11 @@ func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 		if l.e.Type == "progress" {
 			continue
 		}
+		var raw map[string]any
+		if err := json.Unmarshal(l.raw, &raw); err != nil {
+			continue
+		}
 		uuid := claude.NewSessionID()
-		raw := l.raw
 		raw["uuid"], raw["parentUuid"], raw["sessionId"], raw["isSidechain"] = uuid, parent, id, false
 		if _, ok := raw["session_id"]; ok {
 			raw["session_id"] = id

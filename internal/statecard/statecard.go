@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 // A card holds what cannot be looked up, in a few lines.
@@ -294,28 +295,7 @@ func (s *Store) remove(key string) error {
 
 // write replaces the card's file whole, so a reader never sees half of one.
 func (s *Store) write(c Card) error {
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.dir, ".card-*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(s.dir, fileName(c.Key())))
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	return err
+	return fsutil.WritePrivateJSONIndent(filepath.Join(s.dir, fileName(c.Key())), c)
 }
 
 // Line is the card in one line, for a list of conversations.

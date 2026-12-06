@@ -28,7 +28,8 @@ func (m *App) DesktopMinimize(p *MobileDesktopPage) {
 		return
 	}
 	p.Floating = true
-	p.keyboard, p.More, p.moreKeys, p.focusText = false, false, false, false
+	p.keyboard, p.More, p.appSwitcher, p.moreKeys, p.focusText = false, false, false, false, false
+	m.desktopEndLiveDrag(p, p.pointer.dragAt)
 	p.pointer, p.text, p.modifier = desktopPointer{}, "", ""
 	p.Queue = nil
 	if p.streamCtx != nil {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	mcpproto "miya/internal/mcp/protocol"
-	svcproto "miya/internal/service/protocol"
 )
 
 func init() {
@@ -30,7 +29,7 @@ func registerPanelTool(name, description string, actions []string, annotations m
 }
 
 func panelTool(s *Server, name string, raw json.RawMessage) (string, error) {
-	var out svcproto.PanelResult
+	var out json.RawMessage
 	op := mcpproto.PanelOp
 	if name == "panel_control" {
 		op = mcpproto.PanelControlOp
@@ -38,6 +37,5 @@ func panelTool(s *Server, name string, raw json.RawMessage) (string, error) {
 	if err := s.CallService(op, mcpproto.Request{Tool: name, Arguments: raw}, &out); err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(out)
-	return string(data), err
+	return string(out), nil
 }

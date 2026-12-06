@@ -8,6 +8,7 @@ import (
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 	"miya/internal/notification"
 	"miya/internal/remote"
 	"miya/internal/uiruntime"
@@ -25,14 +26,7 @@ func (c *Controller) LoadDesktopUnread() {
 }
 
 func (c *Controller) persistDesktopUnread() {
-	data, err := json.Marshal(c.DesktopUnread)
-	if err != nil {
-		return
-	}
-	path := filepath.Join(appdir.Dir(), "desktop-unread.json")
-	if os.MkdirAll(filepath.Dir(path), 0700) == nil && os.WriteFile(path+".tmp", data, 0600) == nil {
-		_ = os.Rename(path+".tmp", path)
-	}
+	_ = fsutil.WritePrivateJSON(filepath.Join(appdir.Dir(), "desktop-unread.json"), c.DesktopUnread)
 }
 
 func (c *Controller) RecordDesktopCompletion(old, next model.Thread) {

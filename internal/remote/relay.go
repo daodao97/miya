@@ -36,16 +36,10 @@ func applyRelayEnvLocked(on bool) {
 	envknob.Setenv(relayEnvVar, strconv.FormatBool(on))
 }
 
-// SetRelayOnly controls whether Tailcat connections always use DERP relays
-// instead of attempting direct UDP hole-punching. It returns true when the
-// effective relay policy changed and cached Tailcat tunnels were evicted.
-func SetRelayOnly(on bool) bool {
+func updateRelayState(mutate func()) bool {
 	relayState.mu.Lock()
 	prevEffective := relayState.userRelay || relayState.autoRelayed
-	relayState.userRelay = on
-	if on {
-		relayState.autoRelayed = false
-	}
+	mutate()
 	nextEffective := relayState.userRelay || relayState.autoRelayed
 	applyRelayEnvLocked(nextEffective)
 	relayState.mu.Unlock()
@@ -54,6 +48,18 @@ func SetRelayOnly(on bool) bool {
 		return true
 	}
 	return false
+}
+
+// SetRelayOnly controls whether Tailcat connections always use DERP relays
+// instead of attempting direct UDP hole-punching. It returns true when the
+// effective relay policy changed and cached Tailcat tunnels were evicted.
+func SetRelayOnly(on bool) bool {
+	return updateRelayState(func() {
+		relayState.userRelay = on
+		if on {
+			relayState.autoRelayed = false
+		}
+	})
 }
 
 // RelayOnly reports whether the user explicitly enabled relay-only mode.
@@ -79,33 +85,15 @@ func EffectiveRelayOnly() bool {
 }
 
 func setAutoRelayed(on bool) bool {
-	relayState.mu.Lock()
-	prevEffective := relayState.userRelay || relayState.autoRelayed
-	relayState.autoRelayed = on
-	nextEffective := relayState.userRelay || relayState.autoRelayed
-	applyRelayEnvLocked(nextEffective)
-	relayState.mu.Unlock()
-	if prevEffective != nextEffective {
-		CloseTunnels()
-		return true
-	}
-	return false
+	return updateRelayState(func() {
+		relayState.autoRelayed = on
+	})
 }
 
 func clearAutoRelayedOnNetworkChange() {
-	relayState.mu.Lock()
-	if !relayState.autoRelayed {
-		relayState.mu.Unlock()
-		return
-	}
-	prevEffective := relayState.userRelay || relayState.autoRelayed
-	relayState.autoRelayed = false
-	nextEffective := relayState.userRelay || relayState.autoRelayed
-	applyRelayEnvLocked(nextEffective)
-	relayState.mu.Unlock()
-	if prevEffective != nextEffective {
-		CloseTunnels()
-	}
+	updateRelayState(func() {
+		relayState.autoRelayed = false
+	})
 }
 
 const (

@@ -23,7 +23,6 @@ import (
 	"miya/internal/agent"
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/appmodel"
-	"miya/internal/automation"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	conversation "miya/internal/chat/view"
@@ -137,12 +136,11 @@ type App struct {
 	lastNavLocation   string
 
 	Loaded             bool
-	RelayOnly          bool
 	Link, Host         string
 	State              phoneproto.State
 	Memories           MobileMemory
 	Autos              mobileAutomations
-	Git                mobileGitState
+	Git                *mobileGitState
 	Collaborations     widgets.CollaborationUI
 	CollaborationCalls map[string]*MobileCollaborationCall
 	// TranslateCalls wait for the desktop to translate a reply, by request ID;
@@ -291,8 +289,7 @@ func (m *App) ApplyPalette(dark bool) {
 }
 
 func NewMobileApp() *App {
-	m := &App{badgeApplied: -1, VoiceAutoSend: prefs.Load(voiceAutoSendPreference) != "off", RelayOnly: prefs.Load(relayOnlyPreference) == "on"}
-	remote.SetRelayOnly(m.RelayOnly)
+	m := &App{badgeApplied: -1, VoiceAutoSend: prefs.Load(voiceAutoSendPreference) != "off"}
 	m.Viewer = newMobileViewer()
 	m.View = conversation.NewConversationView(m.Viewer)
 	m.View.Mobile = true
@@ -811,17 +808,6 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		case "automation-briefing":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveBriefing(data, message) })
-		case "automation-webhook":
-			data, message := f.Data, f.Error
-			m.onMain(gen, func() {
-				if message != "" {
-					return
-				}
-				var v automation.WebhookView
-				if json.Unmarshal(data, &v) == nil {
-					m.Autos.Webhook = &v
-				}
-			})
 		case "project-git":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.receiveProjectGit(conn, data, message) })
@@ -1382,8 +1368,6 @@ func (m *App) ViewRoot(c *ui.Context) {
 					m.voiceSettingsPage(c)
 				case "/settings/translation":
 					m.translationSettingsPage(c)
-				case "/settings/webhook":
-					m.webhookSettingsPage(c)
 				case "/automation":
 					m.automationsPage(c, true)
 				case "/automation/new":

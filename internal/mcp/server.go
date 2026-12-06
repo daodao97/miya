@@ -235,7 +235,15 @@ var (
 	selfChecked = map[string]Handler{}
 	// handlers run once the arguments decode as the common ones.
 	handlers = map[string]Handler{}
+	// toolsByName indexes allTools by tool name for O(1) argument validation.
+	toolsByName = map[string]mcpproto.Tool{}
 )
+
+func init() {
+	for _, t := range allTools {
+		toolsByName[t.Name] = t
+	}
+}
 
 // Register lists tools in tools/list, in registration order, and has
 // h answer them; without h, callTool answers them itself. An ownArgs handler
@@ -243,6 +251,7 @@ var (
 func Register(h Handler, ownArgs bool, tools ...mcpproto.Tool) {
 	for _, t := range tools {
 		allTools = append(allTools, t)
+		toolsByName[t.Name] = t
 		switch {
 		case h == nil:
 		case ownArgs:
@@ -263,28 +272,26 @@ func ToolNames() []string {
 }
 
 func validateStrictArguments(name string, raw json.RawMessage) error {
-	for _, t := range allTools {
-		if t.Name != name {
-			continue
-		}
-		ap, ok := t.InputSchema["additionalProperties"].(bool)
-		if !ok || ap {
-			return nil
-		}
-		if len(bytes.TrimSpace(raw)) == 0 {
-			return nil
-		}
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-			return errors.New("Invalid arguments")
-		}
-		props, _ := t.InputSchema["properties"].(map[string]any)
-		for k := range obj {
-			if _, allowed := props[k]; !allowed {
-				return fmt.Errorf("Unknown argument: %s", k)
-			}
-		}
+	t, ok := toolsByName[name]
+	if !ok {
 		return nil
+	}
+	ap, ok := t.InputSchema["additionalProperties"].(bool)
+	if !ok || ap {
+		return nil
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return errors.New("Invalid arguments")
+	}
+	props, _ := t.InputSchema["properties"].(map[string]any)
+	for k := range obj {
+		if _, allowed := props[k]; !allowed {
+			return fmt.Errorf("Unknown argument: %s", k)
+		}
 	}
 	return nil
 }

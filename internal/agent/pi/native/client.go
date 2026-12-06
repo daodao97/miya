@@ -6,20 +6,19 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
+	"miya/internal/textutil"
 )
 
 // ProviderName is the provider Miya's extension registers.
@@ -153,13 +152,15 @@ func Input(text string, paths []string) (string, []Image, error) {
 	var images []Image
 	var files []string
 	for _, p := range paths {
-		typ := mime.TypeByExtension(filepath.Ext(p))
-		if strings.HasPrefix(typ, "image/") {
-			data, err := os.ReadFile(p)
+		typ, data, isImage, err := cli.ReadImageAttachment(p, 20<<20)
+		if isImage {
+			if errors.Is(err, cli.ErrImageTooLarge) {
+				return "", nil, fmt.Errorf("Image is too large: %s", filepath.Base(p))
+			}
 			if err != nil {
 				return "", nil, err
 			}
-			images = append(images, Image{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: strings.Split(typ, ";")[0]})
+			images = append(images, Image{Type: "image", Data: data, MimeType: typ})
 			continue
 		}
 		files = append(files, p)
@@ -206,24 +207,13 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 	cmd := processenv.CommandContext(ctx, o.Binary, args...)
 	cmd.Dir = o.Cwd
 	cmd.Env = processenv.Environ(o.Binary, env...)
-	configureProcess(cmd)
+	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		in.Close()
-		cancel()
-		return nil, err
-	}
-	stderr := &tail{max: 4096}
+	stderr := cli.NewTailBuffer(4096)
 	cmd.Stderr = stderr
 	processenv.Prepare(cmd)
-	if err = cmd.Start(); err != nil {
-		in.Close()
+	in, out, err := cli.StartStdio(cmd)
+	if err != nil {
 		cancel()
 		return nil, err
 	}
@@ -369,7 +359,7 @@ func (c *Client) Call(ctx context.Context, cmd map[string]any) (Event, error) {
 			return Event{}, errors.New("pi exited")
 		}
 		if !e.Success {
-			return e, errors.New("pi: " + firstNonEmpty(e.Error, "command "+e.Command+" failed"))
+			return e, errors.New("pi: " + textutil.FirstNonEmpty(e.Error, "command "+e.Command+" failed"))
 		}
 		return e, nil
 	case <-ctx.Done():
@@ -448,42 +438,10 @@ func (c *Client) Alive() bool {
 	}
 }
 
-// tail keeps the end of what a process writes.
-type tail struct {
-	mu  sync.Mutex
-	buf []byte
-	max int
-}
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > t.max {
-		t.buf = t.buf[len(t.buf)-t.max:]
-	}
-	return len(p), nil
-}
-
-func (t *tail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
-}
-
 func lastLines(s string, n int) string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

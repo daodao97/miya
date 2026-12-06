@@ -42,12 +42,16 @@ func (api *Service) CallerWithArguments(tool string, raw json.RawMessage) (model
 	}
 	var matches []candidate
 	for _, t := range c.AllThreads() {
-		for _, m := range t.Messages {
-			if (m.Status != "inProgress" && m.Status != "in_progress") || !isToolCall(m, tool) {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
+			m := t.Messages[i]
+			if m.Status != "inProgress" && m.Status != "in_progress" {
+				continue
+			}
+			invocation, ok := presentation.ToolCall(m)
+			if !ok || invocation.Server != "miya" || invocation.Name != tool {
 				continue
 			}
 			var got map[string]any
-			invocation, _ := presentation.ToolCall(m)
 			_ = json.Unmarshal(invocation.Arguments, &got)
 			if got != nil && reflect.DeepEqual(want, got) {
 				matches = append(matches, candidate{t, m})

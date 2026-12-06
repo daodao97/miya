@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
 )
 
@@ -51,23 +52,11 @@ func Start(ctx context.Context, binary, cwd string, handle Handler) (*Client, er
 	cmd.Dir = cwd
 	cmd.Env = processenv.Environ(binary)
 	processenv.Prepare(cmd)
-	configureProcess(cmd)
+	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second
-	in, err := cmd.StdinPipe()
+	in, out, err := cli.StartStdio(cmd)
 	if err != nil {
 		cancel()
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		cancel()
-		in.Close()
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		cancel()
-		in.Close()
-		out.Close()
 		return nil, err
 	}
 	c := newClient(in)
@@ -129,9 +118,15 @@ func (c *Client) read(in io.Reader, handle Handler) error {
 
 func (c *Client) write(f frame) error {
 	f.JSONRPC = "2.0"
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return json.NewEncoder(c.out).Encode(f)
+	_, err = c.out.Write(data)
+	return err
 }
 
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {

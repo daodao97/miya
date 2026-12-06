@@ -28,3 +28,4 @@ func CaptureWindow(Window) ([]byte, error)   { return nil, Authorize() }
 func SendWindowInput(Window, Input) error    { return Authorize() }
 func WindowDialog(Window) (Dialog, error)    { return Dialog{}, Authorize() }
 func PressWindowAction(Window, string) error { return Authorize() }
+func FocusWindow(Window) error               { return Authorize() }

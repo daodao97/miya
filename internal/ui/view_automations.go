@@ -515,107 +515,77 @@ func (app *App) automationDetail(c *ui.Context) {
 		}
 	})
 	app.triggersView(c, v)
+	save := func(mutate func(*automation.Automation)) {
+		next := v.Automation
+		mutate(&next)
+		app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
+			if err != nil {
+				app.Autos.err = err.Error()
+			}
+			app.loadAutomations()
+		})
+	}
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		carry := !v.NoCarryOver
 		if ui.Switch(c.Key("carry"), &carry).Label(tr("Include previous result")).Shrink(0).Changed() {
-			next := v.Automation
-			next.NoCarryOver = !carry
-			app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-				if err != nil {
-					app.Autos.err = err.Error()
-				}
-				app.loadAutomations()
-			})
+			save(func(a *automation.Automation) { a.NoCarryOver = !carry })
 		}
 		ui.Text(c, tr("Include the previous structured result with each run so the agent can compare changes")).FontSize(12).TextColor(widgets.Muted)
 	})
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		isolated := v.Worktree
 		if ui.Switch(c.Key("worktree"), &isolated).Label(tr("Run in a separate worktree")).Shrink(0).Changed() {
-			next := v.Automation
-			next.Worktree = isolated
-			app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-				if err != nil {
-					app.Autos.err = err.Error()
-				}
-				app.loadAutomations()
-			})
+			save(func(a *automation.Automation) { a.Worktree = isolated })
 		}
 		ui.Text(c, tr("Each run works on its own Git branch, so it cannot collide with your edits; merge or discard its changes afterwards")).FontSize(12).TextColor(widgets.Muted)
 	})
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		labels := []string{tr("Every run"), tr("When it needs you"), tr("Never")}
-		current := labels[1]
+		const (
+			notifyAttention = iota
+			notifyEvery
+			notifyNever
+		)
+		cur := notifyAttention
 		if v.NotifyEveryRun {
-			current = labels[0]
+			cur = notifyEvery
 		} else if v.NotifyNever {
-			current = labels[2]
+			cur = notifyNever
 		}
-		selected := current
+		opts := []widgets.Option[int]{
+			{Value: notifyEvery, Label: tr("Every run")},
+			{Value: notifyAttention, Label: tr("When it needs you")},
+			{Value: notifyNever, Label: tr("Never")},
+		}
 		ui.Text(c, tr("Notify")).Shrink(0)
-		if ui.Select(c.Key("notify"), &selected, labels).Label(tr("Notify")).Shrink(0).Changed() && selected != current {
-			next := v.Automation
-			next.NotifyEveryRun, next.NotifyNever = selected == labels[0], selected == labels[2]
-			app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-				if err != nil {
-					app.Autos.err = err.Error()
-				}
-				app.loadAutomations()
+		if next, changed := widgets.SelectOption(c.Key("notify"), cur, opts, func(el ui.Element) { el.Label(tr("Notify")).Shrink(0) }); changed {
+			save(func(a *automation.Automation) {
+				a.NotifyEveryRun, a.NotifyNever = next == notifyEvery, next == notifyNever
 			})
 		}
 		ui.Text(c, tr("A run that passes with nothing new stays in the history quietly. With Never no run notifies; one that fails or needs you still waits for you here")).FontSize(12).TextColor(widgets.Muted)
 	})
 	if bots := app.projectBots(v.Project); len(bots) > 0 || v.Bot != "" {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			labels, ids := []string{tr("No Bot")}, []string{""}
+			opts := make([]widgets.Option[string], 0, len(bots)+1)
+			opts = append(opts, widgets.Option[string]{Value: "", Label: tr("No Bot")})
 			for _, b := range bots {
-				labels, ids = append(labels, b.Name), append(ids, b.ID)
+				opts = append(opts, widgets.Option[string]{Value: b.ID, Label: b.Name})
 			}
-			current := labels[0]
-			for i, id := range ids {
-				if id == v.Bot {
-					current = labels[i]
-				}
-			}
-			selected := current
 			ui.Text(c, tr("Bot")).Shrink(0)
-			if ui.Select(c.Key("bot"), &selected, labels).Label(tr("Bot")).Shrink(0).Changed() && selected != current {
-				next := v.Automation
-				next.Bot = ids[slices.Index(labels, selected)]
-				app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-					if err != nil {
-						app.Autos.err = err.Error()
-					}
-					app.loadAutomations()
-				})
+			if next, changed := widgets.SelectOption(c.Key("bot"), v.Bot, opts, func(el ui.Element) { el.Label(tr("Bot")).Shrink(0) }); changed {
+				save(func(a *automation.Automation) { a.Bot = next })
 			}
 			ui.Text(c, tr("Each run is a new conversation of the Bot, under its charter, with its agent")).FontSize(12).TextColor(widgets.Muted)
 		})
 	}
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		values := []automation.Access{"", automation.AccessRead, automation.AccessEdit, automation.AccessExternal, automation.AccessFull}
-		names := make([]string, len(values))
-		selected := ""
+		opts := make([]widgets.Option[automation.Access], len(values))
 		for i, a := range values {
-			names[i] = automationAccessLabel(a)
-			if a == v.Access {
-				selected = names[i]
-			}
+			opts[i] = widgets.Option[automation.Access]{Value: a, Label: automationAccessLabel(a)}
 		}
-		if ui.Select(c.Key("access"), &selected, names).Label(tr("Access")).FontSize(12).Shrink(0).Changed() {
-			for i, name := range names {
-				if name != selected || values[i] == v.Access {
-					continue
-				}
-				next := v.Automation
-				next.Access = values[i]
-				app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-					if err != nil {
-						app.Autos.err = err.Error()
-					}
-					app.loadAutomations()
-				})
-			}
+		if next, changed := widgets.SelectOption(c.Key("access"), v.Access, opts, func(el ui.Element) { el.Label(tr("Access")).FontSize(12).Shrink(0) }); changed {
+			save(func(a *automation.Automation) { a.Access = next })
 		}
 		ui.Text(c, tr("What runs may do without you. Outside actions include git push, opening pull requests, sending messages and network writes")).FontSize(12).TextColor(widgets.Muted)
 	})
@@ -623,14 +593,7 @@ func (app *App) automationDetail(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			recheck := v.Recheck
 			if ui.Switch(c.Key("recheck"), &recheck).Label(tr("Recheck in a clean checkout")).Shrink(0).Changed() {
-				next := v.Automation
-				next.Recheck = recheck
-				app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
-					if err != nil {
-						app.Autos.err = err.Error()
-					}
-					app.loadAutomations()
-				})
+				save(func(a *automation.Automation) { a.Recheck = recheck })
 			}
 			ui.Text(c, tr("Before you merge, run the check again on only the changes; files git ignores, such as installed dependencies, are not there")).FontSize(12).TextColor(widgets.Muted)
 		})

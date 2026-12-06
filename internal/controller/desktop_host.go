@@ -21,6 +21,7 @@ func (c *Controller) desktopControls() *control.Server {
 		c.Desktop = &control.Server{Native: control.Native{Authorize: desktop.Authorize, Capture: desktop.Capture, Input: desktop.SendInput, Windows: desktop.Windows, Apps: desktop.Applications, OpenApp: desktop.OpenApplication, Privacy: desktop.StartPrivacy, CaptureWindow: desktop.CaptureWindow, InputWindow: desktop.SendWindowInput, Dialog: desktop.WindowDialog, PressAction: desktop.PressWindowAction, Wake: desktop.WakeDisplay, Locked: desktop.ScreenLocked}}
 		c.Desktop.Displays, c.Desktop.CaptureDisplay, c.Desktop.InputDisplay = desktop.Displays, desktop.CaptureDisplay, desktop.SendDisplayInput
 		c.Desktop.CaptureFrame = desktop.CaptureFrame
+		c.Desktop.FocusWindow = desktop.FocusWindow
 	}
 	return c.Desktop
 }

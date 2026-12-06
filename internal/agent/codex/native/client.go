@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
 )
 
@@ -118,27 +119,17 @@ func StartWithEnv(ctx context.Context, binary, cwd string, env []string, args ..
 		return nil, err
 	}
 	cmd := processenv.Command(binary, append([]string{"app-server", "--listen", "stdio://"}, args...)...)
-	configureProcess(cmd)
+	cli.IsolateGroup(cmd)
 	cmd.Dir = cwd
 	// Authentication and provider configuration remain owned by Codex.
 	cmd.Env = processenv.WithPath(env, binary)
-	input, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	stderr := &stderrTail{}
+	stderr := newStderrTail()
 	cmd.Stderr = stderr
 	// A background command Codex started can hold stderr open after Codex exits.
 	cmd.WaitDelay = 2 * time.Second
 	processenv.Prepare(cmd)
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
+	input, output, err := cli.StartStdio(cmd)
+	if err != nil {
 		return nil, err
 	}
 	c := newClient(input)
@@ -344,11 +335,11 @@ func (c *Client) Close() {
 			case <-time.After(2 * time.Second):
 			}
 			// Ask first, so Codex can flush its rollout and stop its commands.
-			interruptProcess(c.cmd)
+			cli.InterruptGroup(c.cmd)
 			select {
 			case <-c.exited:
 			case <-time.After(3 * time.Second):
-				terminateProcess(c.cmd)
+				cli.TerminateGroup(c.cmd)
 			}
 		}()
 	}

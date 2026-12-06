@@ -2,18 +2,15 @@ package antigravity
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"mime"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"miya/internal/agent"
 	"miya/internal/agent/antigravity/native"
+	"miya/internal/agent/cli"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/async"
 	"miya/internal/chat/composer"
@@ -334,24 +331,20 @@ func promptInput(binary, text string, paths []string, inlineImages bool) ([]nati
 	const imageLimit = 20 << 20
 	content := []native.Content{{Type: "text", Text: text}}
 	for _, path := range paths {
-		typ, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";")
-		if !inlineImages || !strings.HasPrefix(typ, "image/") {
-			content = append(content, native.Content{Type: "text", Text: "Attached file: " + agentPath(binary, path)})
-			continue
+		if inlineImages {
+			typ, data, isImage, err := cli.ReadImageAttachment(path, imageLimit)
+			if isImage {
+				if errors.Is(err, cli.ErrImageTooLarge) {
+					return nil, fmt.Errorf(tr("Image is too large: %s"), filepath.Base(path))
+				}
+				if err != nil {
+					return nil, err
+				}
+				content = append(content, native.Content{Type: "image", MimeType: typ, Data: data})
+				continue
+			}
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		data, err := io.ReadAll(io.LimitReader(f, imageLimit+1))
-		f.Close()
-		if err != nil {
-			return nil, err
-		}
-		if len(data) > imageLimit {
-			return nil, fmt.Errorf(tr("Image is too large: %s"), filepath.Base(path))
-		}
-		content = append(content, native.Content{Type: "image", MimeType: typ, Data: base64.StdEncoding.EncodeToString(data)})
+		content = append(content, native.Content{Type: "text", Text: "Attached file: " + agentPath(binary, path)})
 	}
 	return content, nil
 }

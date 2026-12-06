@@ -11,7 +11,6 @@ import (
 	"miya/internal/agent"
 	agentmeta "miya/internal/agent/catalog"
 	pinative "miya/internal/agent/pi/native"
-	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/interaction"
@@ -140,13 +139,7 @@ func (b Adapter) Settings() []agent.Setting {
 // as typed.
 func (b Adapter) Commands(project string, load bool) agent.CommandCatalog {
 	choices, known := b.host.Commands(project, load)
-	var host []model.ComposerChoice
-	for _, cmd := range composer.ComposerCommands {
-		if agent.IsHostCommand(cmd.Name) {
-			host = append(host, cmd)
-		}
-	}
-	return agent.CommandCatalog{Choices: agent.MergeCommands(host, choices), PhoneChoices: choices, Known: known, Native: true, LoadingMessage: tr("Loading pi commands…")}
+	return agent.NativeCommands(choices, known, tr("Loading pi commands…"))
 }
 
 // CommandChoices are the composer's entries for pi's commands.

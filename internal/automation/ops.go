@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"miya/internal/chat/model"
+	"miya/internal/textutil"
 )
 
 // View is an automation as the page shows it.
@@ -136,7 +137,7 @@ func (rn *Runner) Diff(old, next Automation) string {
 		}
 	}
 	add("Name", old.Name, next.Name)
-	add("Schedule", textOr(DescribeCron(old.Schedule), "none"), textOr(DescribeCron(next.Schedule), "none"))
+	add("Schedule", textutil.FirstNonEmpty(DescribeCron(old.Schedule), "none"), textutil.FirstNonEmpty(DescribeCron(next.Schedule), "none"))
 	add("Triggers", rn.triggersText(old), rn.triggersText(next))
 	add("Wake policy", PolicyText(old.Policy), PolicyText(next.Policy))
 	add("Agent", model.AgentName(old.Agent), model.AgentName(next.Agent))

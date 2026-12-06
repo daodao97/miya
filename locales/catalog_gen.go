@@ -154,6 +154,26 @@ func (msgs Messages) GitActionFinished() string {
 	return Catalog.Format(msgs.locale, "gitActionFinished", nil)
 }
 
+// GitActionUnconfirmed says "Git action result unconfirmed. Refresh to check the current state."
+// in the language the app shows.
+func GitActionUnconfirmed() string { return In(i18n.Locale()).GitActionUnconfirmed() }
+
+// GitActionUnconfirmed says "Git action result unconfirmed. Refresh to check the current state."
+// in the language of msgs.
+func (msgs Messages) GitActionUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "gitActionUnconfirmed", nil)
+}
+
+// GitStateChanged says "The Git state changed. Refresh and try again."
+// in the language the app shows.
+func GitStateChanged() string { return In(i18n.Locale()).GitStateChanged() }
+
+// GitStateChanged says "The Git state changed. Refresh and try again."
+// in the language of msgs.
+func (msgs Messages) GitStateChanged() string {
+	return Catalog.Format(msgs.locale, "gitStateChanged", nil)
+}
+
 // WorktreesInLocalTarget says "Included in local %s (remote status unknown)"
 // in the language the app shows.
 func WorktreesInLocalTarget() string { return In(i18n.Locale()).WorktreesInLocalTarget() }
@@ -1166,16 +1186,6 @@ func NoWebhookMessagesYet() string { return In(i18n.Locale()).NoWebhookMessagesY
 // in the language of msgs.
 func (msgs Messages) NoWebhookMessagesYet() string {
 	return Catalog.Format(msgs.locale, "noWebhookMessagesYet", nil)
-}
-
-// Integrations says "Integrations"
-// in the language the app shows.
-func Integrations() string { return In(i18n.Locale()).Integrations() }
-
-// Integrations says "Integrations"
-// in the language of msgs.
-func (msgs Messages) Integrations() string {
-	return Catalog.Format(msgs.locale, "integrations", nil)
 }
 
 // WebhookSettingsHelp says "Webhook address for scripts, CI and other services. Matching automations wake on the messages it receives."
@@ -24018,26 +24028,6 @@ func (msgs Messages) RepoClickToReview() string {
 	return Catalog.Format(msgs.locale, "repoClickToReview", nil)
 }
 
-// RelayOnly says "Relay only"
-// in the language the app shows.
-func RelayOnly() string { return In(i18n.Locale()).RelayOnly() }
-
-// RelayOnly says "Relay only"
-// in the language of msgs.
-func (msgs Messages) RelayOnly() string {
-	return Catalog.Format(msgs.locale, "relayOnly", nil)
-}
-
-// RelayOnlyAccessibility says "Always use relay for remote connections"
-// in the language the app shows.
-func RelayOnlyAccessibility() string { return In(i18n.Locale()).RelayOnlyAccessibility() }
-
-// RelayOnlyAccessibility says "Always use relay for remote connections"
-// in the language of msgs.
-func (msgs Messages) RelayOnlyAccessibility() string {
-	return Catalog.Format(msgs.locale, "relayOnlyAccessibility", nil)
-}
-
 // RelayOnlyAutoFooter says "Using relay automatically after packet loss on direct connection."
 // in the language the app shows.
 func RelayOnlyAutoFooter() string { return In(i18n.Locale()).RelayOnlyAutoFooter() }
@@ -24046,16 +24036,6 @@ func RelayOnlyAutoFooter() string { return In(i18n.Locale()).RelayOnlyAutoFooter
 // in the language of msgs.
 func (msgs Messages) RelayOnlyAutoFooter() string {
 	return Catalog.Format(msgs.locale, "relayOnlyAutoFooter", nil)
-}
-
-// RelayOnlyHelpFooter says "Turn on Relay only if a proxy or firewall drops direct connections."
-// in the language the app shows.
-func RelayOnlyHelpFooter() string { return In(i18n.Locale()).RelayOnlyHelpFooter() }
-
-// RelayOnlyHelpFooter says "Turn on Relay only if a proxy or firewall drops direct connections."
-// in the language of msgs.
-func (msgs Messages) RelayOnlyHelpFooter() string {
-	return Catalog.Format(msgs.locale, "relayOnlyHelpFooter", nil)
 }
 
 // CompactingConversation says "Compacting conversation…"
@@ -24420,4 +24400,74 @@ func DismissNotice() string { return In(i18n.Locale()).DismissNotice() }
 // in the language of msgs.
 func (msgs Messages) DismissNotice() string {
 	return Catalog.Format(msgs.locale, "dismissNotice", nil)
+}
+
+// DesktopKeySpace says "Space"
+// in the language the app shows.
+func DesktopKeySpace() string { return In(i18n.Locale()).DesktopKeySpace() }
+
+// DesktopKeySpace says "Space"
+// in the language of msgs.
+func (msgs Messages) DesktopKeySpace() string {
+	return Catalog.Format(msgs.locale, "desktopKeySpace", nil)
+}
+
+// DesktopResetZoom says "Reset zoom"
+// in the language the app shows.
+func DesktopResetZoom() string { return In(i18n.Locale()).DesktopResetZoom() }
+
+// DesktopResetZoom says "Reset zoom"
+// in the language of msgs.
+func (msgs Messages) DesktopResetZoom() string {
+	return Catalog.Format(msgs.locale, "desktopResetZoom", nil)
+}
+
+// DesktopShowControls says "Show controls"
+// in the language the app shows.
+func DesktopShowControls() string { return In(i18n.Locale()).DesktopShowControls() }
+
+// DesktopShowControls says "Show controls"
+// in the language of msgs.
+func (msgs Messages) DesktopShowControls() string {
+	return Catalog.Format(msgs.locale, "desktopShowControls", nil)
+}
+
+// DesktopHideControls says "Hide controls"
+// in the language the app shows.
+func DesktopHideControls() string { return In(i18n.Locale()).DesktopHideControls() }
+
+// DesktopHideControls says "Hide controls"
+// in the language of msgs.
+func (msgs Messages) DesktopHideControls() string {
+	return Catalog.Format(msgs.locale, "desktopHideControls", nil)
+}
+
+// DesktopSwitchApp says "Switch app"
+// in the language the app shows.
+func DesktopSwitchApp() string { return In(i18n.Locale()).DesktopSwitchApp() }
+
+// DesktopSwitchApp says "Switch app"
+// in the language of msgs.
+func (msgs Messages) DesktopSwitchApp() string {
+	return Catalog.Format(msgs.locale, "desktopSwitchApp", nil)
+}
+
+// DesktopSwitchToApp says "Switch to %s"
+// in the language the app shows.
+func DesktopSwitchToApp() string { return In(i18n.Locale()).DesktopSwitchToApp() }
+
+// DesktopSwitchToApp says "Switch to %s"
+// in the language of msgs.
+func (msgs Messages) DesktopSwitchToApp() string {
+	return Catalog.Format(msgs.locale, "desktopSwitchToApp", nil)
+}
+
+// DesktopSwitchingToApp says "Switching to %s…"
+// in the language the app shows.
+func DesktopSwitchingToApp() string { return In(i18n.Locale()).DesktopSwitchingToApp() }
+
+// DesktopSwitchingToApp says "Switching to %s…"
+// in the language of msgs.
+func (msgs Messages) DesktopSwitchingToApp() string {
+	return Catalog.Format(msgs.locale, "desktopSwitchingToApp", nil)
 }

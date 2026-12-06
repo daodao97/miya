@@ -14,15 +14,17 @@ func CountDiffLines(diff string) DiffLineStats {
 	var stats DiffLineStats
 	var oldLeft, newLeft int
 	for line := range strings.Lines(diff) {
-		if h := diffHunkHeader.FindStringSubmatch(line); h != nil {
-			oldLeft, newLeft = 1, 1
-			if h[1] != "" {
-				oldLeft, _ = strconv.Atoi(h[1])
+		if strings.HasPrefix(line, "@@ -") {
+			if h := diffHunkHeader.FindStringSubmatch(line); h != nil {
+				oldLeft, newLeft = 1, 1
+				if h[1] != "" {
+					oldLeft, _ = strconv.Atoi(h[1])
+				}
+				if h[2] != "" {
+					newLeft, _ = strconv.Atoi(h[2])
+				}
+				continue
 			}
-			if h[2] != "" {
-				newLeft, _ = strconv.Atoi(h[2])
-			}
-			continue
 		}
 		inHunk := oldLeft > 0 || newLeft > 0
 		switch {

@@ -240,7 +240,7 @@ func (app *View) autoTranslate(s *translation) {
 // in the tree whether or not the button shows, so a selection survives a
 // reply that turns translatable as it grows.
 func (app *View) assistantText(c *ui.Context, m model.Message, streaming bool) {
-	content := model.ImagePlaceholder.ReplaceAllString(m.Content, "")
+	content := stripImagePlaceholders(m.Content)
 	var state *translation
 	if target := widgets.TranslationTarget(); !streaming && app.translatable() && translate.Needed(content, target.Tag) {
 		app.hookTranslateLinks()

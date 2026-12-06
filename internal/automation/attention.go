@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"miya/internal/textutil"
 )
 
 // What across all automations waits for the person: the pages list it
@@ -105,9 +107,9 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 			}
 			switch {
 			case r.Report != nil && r.Report.NeedsUser && !handled:
-				addRun(AttentionNeedsUser, textOr(r.Report.UserAction, r.Summary))
+				addRun(AttentionNeedsUser, textutil.FirstNonEmpty(r.Report.UserAction, r.Summary))
 			case WorktreePending(r) && r.Recheck == RecheckFailed:
-				add(AttentionRecheck, textOr(lastLine(r.RecheckOutput), WorktreeLabel(r)), at)
+				add(AttentionRecheck, textutil.FirstNonEmpty(lastLine(r.RecheckOutput), WorktreeLabel(r)), at)
 			case WorktreePending(r) && !r.Changes.Empty():
 				add(AttentionMerge, WorktreeLabel(r), at)
 			case r.Result == Failed && !handled:
@@ -122,7 +124,7 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 				if t.Disabled {
 					continue
 				}
-				text := textOr(v.TriggerTexts[t.ID], DescribeTrigger(t, nil))
+				text := textutil.FirstNonEmpty(v.TriggerTexts[t.ID], DescribeTrigger(t, nil))
 				if st.Errors >= probeErrorNotice {
 					add(AttentionTrigger, text+": "+st.Error, st.LastProbe)
 					continue

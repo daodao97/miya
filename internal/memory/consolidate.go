@@ -158,6 +158,10 @@ func (s *Store) ClaimConsolidation() (Scope, ConsolidationJob, bool, error) {
 	defer s.mu.Unlock()
 	now := s.now()
 	for _, scope := range s.scopesOnDisk() {
+		view, err := s.read(scope)
+		if err != nil || !consolidationDue(view, now) {
+			continue
+		}
 		d, err := s.load(scope)
 		if err != nil || !consolidationDue(d, now) {
 			continue

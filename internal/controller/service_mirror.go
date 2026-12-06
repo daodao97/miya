@@ -280,7 +280,6 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 	projects[s.Cwd] = s.Threads
 	c.Mirror.ResetForSource(c.ReferenceSource == s.ReferenceSource)
-	selectionChanged := false
 	known := false
 	for _, p := range s.Projects {
 		known = known || p.Path == windowCwd
@@ -333,9 +332,6 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 	c.SetProjects(s.Projects)
 	c.SetThreads(threads)
-	if selectionChanged {
-		c.SetActive(active)
-	}
 	c.SetApprovals(s.Approvals)
 	c.SetStatus(s.Status)
 	c.SetHistoryStatus(s.HistoryStatus)

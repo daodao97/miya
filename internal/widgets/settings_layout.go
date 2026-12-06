@@ -121,3 +121,74 @@ func SmallButton(c *ui.Context, label string, disabled bool) ui.Element {
 	}
 	return b.Children(func() { ui.Text(c, label).FontSize(12) })
 }
+
+// Option pairs a typed value with its localized display label for SelectOption
+// and SegmentedOption.
+type Option[T comparable] struct {
+	Value T
+	Label string
+}
+
+// SelectOption renders a ui.Select over typed options, returning the chosen
+// value and true when the selection changed.
+func SelectOption[T comparable](c *ui.Context, current T, options []Option[T], configure func(ui.Element)) (T, bool) {
+	if len(options) == 0 {
+		return current, false
+	}
+	labels := make([]string, len(options))
+	selected := options[0].Label
+	for i, opt := range options {
+		labels[i] = opt.Label
+		if opt.Value == current {
+			selected = opt.Label
+		}
+	}
+	el := ui.Select(c, &selected, labels)
+	if configure != nil {
+		configure(el)
+	}
+	if el.Changed() {
+		for _, opt := range options {
+			if opt.Label == selected && opt.Value != current {
+				return opt.Value, true
+			}
+		}
+	}
+	return current, false
+}
+
+// SegmentedOption renders a ui.Segmented control over typed options, returning
+// the chosen value and true when the selection changed.
+func SegmentedOption[T comparable](c *ui.Context, current T, options []Option[T], configure func(ui.Element)) (T, bool) {
+	if len(options) == 0 {
+		return current, false
+	}
+	labels := make([]string, len(options))
+	idx := 0
+	for i, opt := range options {
+		labels[i] = opt.Label
+		if opt.Value == current {
+			idx = i
+		}
+	}
+	before := idx
+	el := ui.Segmented(c, &idx, labels...)
+	if configure != nil {
+		configure(el)
+	}
+	if idx != before && idx >= 0 && idx < len(options) {
+		return options[idx].Value, true
+	}
+	return current, false
+}
+
+// SettingSwitch renders a SettingRow whose trailing control is a ui.Switch,
+// returning the updated value and true when toggled.
+func SettingSwitch(c *ui.Context, key, title, help string, on, disabled bool) (bool, bool) {
+	v := on
+	changed := false
+	SettingRow(c, title, help, func() {
+		changed = ui.Switch(c.Key(key), &v).Label(title).Disabled(disabled).Changed()
+	})
+	return v, changed && !disabled
+}

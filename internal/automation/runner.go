@@ -222,16 +222,20 @@ func (rn *Runner) HasDueWithin(window time.Duration) bool {
 // due is the latest scheduled time of a that has come and has no run yet,
 // zero when none has. Times missed while asleep make one run.
 func due(a Automation, now time.Time) time.Time {
+	s, err := ParseCron(a.Schedule)
+	if err != nil {
+		return time.Time{}
+	}
 	base := a.Due
 	if base.IsZero() {
 		base = a.Created
 	}
-	next := a.Next(base)
+	next := s.Next(base)
 	if next.IsZero() || next.After(now) {
 		return time.Time{}
 	}
 	for i := 0; i < 100000; i++ {
-		n := a.Next(next)
+		n := s.Next(next)
 		if n.IsZero() || n.After(now) {
 			break
 		}

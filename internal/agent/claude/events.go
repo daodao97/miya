@@ -141,43 +141,46 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			if json.Unmarshal(f.Event, &e) != nil {
 				return
 			}
-			if e.Type == "message_start" {
+			switch e.Type {
+			case "message_start":
 				t.ClaudeMessageID = e.Message.ID
 				claudeprojection.RecordClaudeOutput(t, e.Message.ID, e.Message.Usage)
-			}
-			if e.Type == "message_delta" {
+			case "message_delta":
 				claudeprojection.RecordClaudeOutput(t, t.ClaudeMessageID, e.Usage)
-			}
-			thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
-			if e.Type == "content_block_start" && e.ContentBlock.Type == "thinking" {
-				c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.ContentBlock.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
-			}
-			if e.Type == "content_block_delta" && e.Delta.Type == "thinking_delta" && e.Delta.Thinking != "" {
-				for i := range t.Messages {
-					if t.Messages[i].ItemID == thinkingKey {
-						t.Messages[i].Content += e.Delta.Thinking
-						return
-					}
+			case "content_block_start":
+				if e.ContentBlock.Type == "thinking" {
+					thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+					c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.ContentBlock.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 				}
-				c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.Delta.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
-			}
-			if e.Type == "content_block_stop" {
-				for i := range t.Messages {
+			case "content_block_delta":
+				if e.Delta.Type == "thinking_delta" && e.Delta.Thinking != "" {
+					thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+					for i := len(t.Messages) - 1; i >= 0; i-- {
+						if t.Messages[i].ItemID == thinkingKey {
+							t.Messages[i].Content += e.Delta.Thinking
+							return
+						}
+					}
+					c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.Delta.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
+				} else if e.Delta.Type == "text_delta" {
+					key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, e.Index)
+					for i := len(t.Messages) - 1; i >= 0; i-- {
+						if t.Messages[i].ItemID == key {
+							t.Messages[i].Content += e.Delta.Text
+							return
+						}
+					}
+					t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: e.Delta.Text, SentAtMs: now, StartedAtMs: now})
+				}
+			case "content_block_stop":
+				thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+				for i := len(t.Messages) - 1; i >= 0; i-- {
 					if t.Messages[i].ItemID == thinkingKey {
 						t.Messages[i].Status = "completed"
 						t.Messages[i].CompletedAtMs = now
+						break
 					}
 				}
-			}
-			if e.Type == "content_block_delta" && e.Delta.Type == "text_delta" {
-				key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, e.Index)
-				for i := range t.Messages {
-					if t.Messages[i].ItemID == key {
-						t.Messages[i].Content += e.Delta.Text
-						return
-					}
-				}
-				t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: e.Delta.Text, SentAtMs: now, StartedAtMs: now})
 			}
 		case "assistant":
 			claudeprojection.RecordClaudeOutput(t, f.Message.ID, f.Message.Usage)
@@ -203,7 +206,7 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 		case "user":
 			for _, b := range f.Message.Content {
 				if b.Type == "tool_result" {
-					for i := range t.Messages {
+					for i := len(t.Messages) - 1; i >= 0; i-- {
 						if t.Messages[i].ItemID == b.ToolUseID {
 							t.Messages[i].Status = "completed"
 							if b.IsError {
@@ -214,6 +217,7 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 								t.Messages[i].Content += "\n" + textutil.Bounded(shown)
 							}
 							transcript.FinishSubAgents(&t.Messages[i], output, f.ToolUseResult)
+							break
 						}
 					}
 				}

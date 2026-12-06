@@ -20,28 +20,25 @@ import (
 )
 
 type mobileAutomations struct {
-	Webhook *automation.WebhookView
 	// Briefing is the daily briefing's setting and BriefingTime the time
 	// being typed; BriefingRequestedAt throttles loadPhoneBriefing.
 	Briefing            *automation.BriefingView
 	BriefingTime        string
 	BriefingRequestedAt time.Time
-	// WebhookRequestedAt throttles loadPhoneWebhook.
-	WebhookRequestedAt time.Time
-	webhookCopiedAt    time.Time
-	Form               mobileAutomationForm
-	List               []automation.View
-	Detail             string
-	Loaded             bool
-	Loading            bool
-	RequestedAt        time.Time
-	Err                string
-	InstructionsOpen   bool
-	openRuns           map[string]bool
-	RunRequest         string
-	RunID              string
-	RunRequestedAt     time.Time
-	runErr             string
+
+	Form             mobileAutomationForm
+	List             []automation.View
+	Detail           string
+	Loaded           bool
+	Loading          bool
+	RequestedAt      time.Time
+	Err              string
+	InstructionsOpen bool
+	openRuns         map[string]bool
+	RunRequest       string
+	RunID            string
+	RunRequestedAt   time.Time
+	runErr           string
 	// ReviewBusy marks a review decision on its way; reviewNotes hold what
 	// the person types to go with each.
 	ReviewBusy  bool

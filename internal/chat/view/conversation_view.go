@@ -744,7 +744,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0
 	expanded := hasDetails && app.Open[m.ID]
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		title := msgfmt.NativeText(ActivityTitle(m))
+		title := msgfmt.NativeText(presented.Title)
 		if s := subagent.Summary(m.Agents); s != "" {
 			title += " · " + msgfmt.NativeText(s)
 		}
@@ -777,14 +777,21 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).
 				Margin(0, 0, 0, 6).Padding(2, 0, 2, 14).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).
 				Transition(widgets.FoldReveal).Children(func() {
-				app.activityDetail(c, m)
+				app.activityDetail(c, m, presented)
 			})
 		}
 	})
 }
 
+func stripImagePlaceholders(s string) string {
+	if strings.IndexByte(s, '[') < 0 {
+		return s
+	}
+	return model.ImagePlaceholder.ReplaceAllString(s, "")
+}
+
 func (app *View) markdown(c *ui.Context, m model.Message, streaming bool) {
-	content := model.ImagePlaceholder.ReplaceAllString(m.Content, "")
+	content := stripImagePlaceholders(m.Content)
 	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 		if streaming {
 			markdown.Stream(c, content, &app.Md)
@@ -794,8 +801,7 @@ func (app *View) markdown(c *ui.Context, m model.Message, streaming bool) {
 	})
 }
 
-func (app *View) activityDetail(c *ui.Context, m model.Message) {
-	presentation := msgfmt.Message(m)
+func (app *View) activityDetail(c *ui.Context, m model.Message, presentation model.MessagePresentation) {
 	if len(presentation.Plan) > 0 {
 		ui.Column(c).Gap(8).Padding(12).Background(widgets.Subtle).Radius(8).Children(func() {
 			for i, p := range presentation.Plan {
@@ -818,16 +824,15 @@ func (app *View) activityDetail(c *ui.Context, m model.Message) {
 			subAgentList(c, m.Agents)
 			// An adapter leaves the content empty when the list says it all.
 			if strings.TrimSpace(m.Content) != "" {
-				app.activityBody(c, m)
+				app.activityBody(c, presentation)
 			}
 		})
 		return
 	}
-	app.activityBody(c, m)
+	app.activityBody(c, presentation)
 }
 
-func (app *View) activityBody(c *ui.Context, m model.Message) {
-	presentation := msgfmt.Message(m)
+func (app *View) activityBody(c *ui.Context, presentation model.MessagePresentation) {
 	switch presentation.Format {
 	case "markdown":
 		markdown.View(c, presentation.Content, &app.Md)

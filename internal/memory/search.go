@@ -22,8 +22,9 @@ func (s *Store) index(e Entry) indexedTerms {
 	if cached, ok := s.searchIndex[key]; ok && cached.content == e.Content {
 		return cached
 	}
-	indexed := indexedTerms{content: e.Content, normalized: normalized(e.Content), words: map[string]bool{}}
-	for _, word := range terms(e.Content) {
+	norm := normalized(e.Content)
+	indexed := indexedTerms{content: e.Content, normalized: norm, words: map[string]bool{}}
+	for _, word := range termsNormalized(norm) {
 		indexed.words[word] = true
 	}
 	if s.searchIndex == nil {
@@ -33,7 +34,10 @@ func (s *Store) index(e Entry) indexedTerms {
 	return indexed
 }
 func terms(s string) []string {
-	s = normalized(s)
+	return termsNormalized(normalized(s))
+}
+
+func termsNormalized(s string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(v string) {
@@ -104,8 +108,9 @@ func searchQueries(queries []string) []searchQuery {
 	out := []searchQuery{}
 	seen := map[string]bool{}
 	for _, q := range queries {
-		tokens := terms(q)
-		phrase := strings.TrimSpace(normalized(q))
+		norm := normalized(q)
+		tokens := termsNormalized(norm)
+		phrase := strings.TrimSpace(norm)
 		if len(tokens) == 0 || seen[phrase] {
 			continue
 		}
@@ -203,7 +208,7 @@ func (s *Store) search(project Scope, queries []string, task string, limit int, 
 		}
 		cost := utf8.RuneCountInString(h.e.Content) + len(h.e.ID) + 80
 		for _, src := range h.e.Sources {
-			cost += utf8.RuneCountInString(src.Quote) + utf8.RuneCountInString(src.Thread) + 80
+			cost += utf8.RuneCountInString(src.Thread) + 80
 		}
 		if cost > budget {
 			continue

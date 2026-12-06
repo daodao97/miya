@@ -99,17 +99,8 @@ func (app *App) openBot(b bot.Bot) {
 		app.SelectThread(t)
 		return
 	}
-	if path := b.Project; path != "" && path != app.C.State().Cwd {
-		if err := app.C.ChangeWorkspace(path); err != nil {
-			app.C.State().SetStatus("Project selection failed: " + err.Error())
-			return
-		}
-		app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
-		for _, p := range app.C.State().Projects() {
-			if p.Path == path {
-				app.ProjectName = p.Name
-			}
-		}
+	if !app.switchWorkspace(b.Project) {
+		return
 	}
 	// A new conversation forgets the Bot it was for, so name the Bot after it.
 	app.newThread()

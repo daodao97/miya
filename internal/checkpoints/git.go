@@ -343,6 +343,20 @@ func PutBack(ctx context.Context, top, targetCommit string, files []ChangedFile)
 	return nil
 }
 
+func deleteRefs(ctx context.Context, top string, refs []string) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	var in strings.Builder
+	for _, name := range refs {
+		in.WriteString("delete ")
+		in.WriteString(name)
+		in.WriteString("\x00\x00")
+	}
+	_, err := runGitStdin(ctx, top, nil, in.String(), "update-ref", "--stdin", "-z")
+	return err
+}
+
 // ForgetConversation removes every refs/miya/<convKey>/* ref from top.
 func ForgetConversation(ctx context.Context, top, convKey string) error {
 	prefix := fmt.Sprintf("%s/%s/", RefPrefix, SanitizeRefComponent(convKey))
@@ -350,16 +364,13 @@ func ForgetConversation(ctx context.Context, top, convKey string) error {
 	if err != nil {
 		return err
 	}
+	var refs []string
 	for _, name := range strings.Split(out, "\n") {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		if _, err := runGit(ctx, top, nil, "update-ref", "-d", name); err != nil {
-			return err
+		if name = strings.TrimSpace(name); name != "" {
+			refs = append(refs, name)
 		}
 	}
-	return nil
+	return deleteRefs(ctx, top, refs)
 }
 
 // SweepExpired deletes refs/miya/* refs whose commit timestamp is older than
@@ -373,7 +384,7 @@ func SweepExpired(ctx context.Context, top string, olderThan time.Duration, now 
 	if err != nil {
 		return 0, err
 	}
-	deleted := 0
+	var expired []string
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -387,7 +398,17 @@ func SweepExpired(ctx context.Context, top string, olderThan time.Duration, now 
 		if err != nil || ts >= cutoff {
 			continue
 		}
-		if _, err := runGit(ctx, top, nil, "update-ref", "-d", parts[0]); err == nil {
+		expired = append(expired, parts[0])
+	}
+	if len(expired) == 0 {
+		return 0, nil
+	}
+	if err := deleteRefs(ctx, top, expired); err == nil {
+		return len(expired), nil
+	}
+	deleted := 0
+	for _, name := range expired {
+		if _, err := runGit(ctx, top, nil, "update-ref", "-d", name); err == nil {
 			deleted++
 		}
 	}
@@ -459,6 +480,10 @@ func copyFilePreservingTimes(src, dst string) error {
 }
 
 func runGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	return runGitStdin(ctx, dir, env, "", args...)
+}
+
+func runGitStdin(ctx context.Context, dir string, env []string, stdin string, args ...string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -467,6 +492,9 @@ func runGit(ctx context.Context, dir string, env []string, args ...string) (stri
 	cmd := exec.CommandContext(gctx, "git", append([]string{"-C", dir}, args...)...)
 	if env != nil {
 		cmd.Env = env
+	}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

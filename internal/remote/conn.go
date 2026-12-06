@@ -156,6 +156,10 @@ func (c *Conn) Receive(v any) error {
 		if len(line)+len(chunk) > MaxLine {
 			return ErrLineTooLong
 		}
+		if err == nil && len(line) == 0 {
+			line = chunk
+			break
+		}
 		line = append(line, chunk...)
 		if err == nil {
 			break
@@ -213,16 +217,20 @@ const TerminalPort = 4246
 // can measure full-size direct-path packet loss and fall back to DERP relay.
 const EchoPort uint16 = 4247
 
-// DialPhone opens a separate phone-protocol stream inside the paired tunnel.
-// Closing it leaves the workspace connection and its tunnel open.
-func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
+func (c *Conn) dialStream(ctx context.Context, port uint16, kind string) (net.Conn, error) {
 	if err := c.ctx.Err(); err != nil {
 		return nil, err
 	}
 	if c.dialPort == nil {
-		return nil, errors.New("remote: phone transport unavailable")
+		return nil, errors.New("remote: " + kind + " transport unavailable")
 	}
-	nc, err := c.dialPort(ctx, Port)
+	return c.dialPort(ctx, port)
+}
+
+// DialPhone opens a separate phone-protocol stream inside the paired tunnel.
+// Closing it leaves the workspace connection and its tunnel open.
+func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
+	nc, err := c.dialStream(ctx, Port, "phone")
 	if err != nil {
 		return nil, err
 	}
@@ -230,13 +238,7 @@ func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
 }
 
 func (c *Conn) DialTerminal(ctx context.Context) (*Conn, error) {
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.dialPort == nil {
-		return nil, errors.New("remote: terminal transport unavailable")
-	}
-	nc, err := c.dialPort(ctx, TerminalPort)
+	nc, err := c.dialStream(ctx, TerminalPort, "terminal")
 	if err != nil {
 		return nil, err
 	}
@@ -246,11 +248,5 @@ func (c *Conn) DialTerminal(ctx context.Context) (*Conn, error) {
 // DialFiles reuses this connection's tunnel and identity. It never binds a
 // public listening socket or consumes another phone key slot.
 func (c *Conn) DialFiles(ctx context.Context) (net.Conn, error) {
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.dialPort == nil {
-		return nil, errors.New("remote: file transport unavailable")
-	}
-	return c.dialPort(ctx, FilesPort)
+	return c.dialStream(ctx, FilesPort, "file")
 }

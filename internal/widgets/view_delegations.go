@@ -38,8 +38,8 @@ func (p *CollaborationPanel) Draw(c *ui.Context, v CollaborationPanelView) {
 		p.Refresh(v.Capability, v.Call, false)
 	}
 	if p.Hidden() {
-		if v.Connected {
-			c.After(time.Second)
+		if v.Connected && !p.Loaded {
+			c.After(3 * time.Second)
 		}
 		return
 	}

@@ -1,0 +1,112 @@
+package mobile
+
+import (
+	"encoding/json"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	phoneproto "miya/internal/phone/protocol"
+	projectgit "miya/internal/project/git"
+	"miya/internal/project/worktree"
+	"miya/internal/remote"
+)
+
+func TestMobileGitPanelUsesSharedRepositoryReview(t *testing.T) {
+	phone, desktop := net.Pipe()
+	t.Cleanup(func() { _ = phone.Close(); _ = desktop.Close() })
+	client, server := remote.NewPipeConn(phone), remote.NewPipeConn(desktop)
+	_ = desktop.SetReadDeadline(time.Now().Add(5 * time.Second))
+	m := NewMobileApp()
+	m.Loaded, m.Connected, m.Link, m.Conn = true, true, "desktop", client
+	m.State.ProjectGit, m.State.ProjectGitReview = true, true
+	m.Router().Transition = ui.TransitionNone
+	tt := ui.NewTester(m.ViewRoot, 320, 700)
+	tt.Frame()
+	m.openProjectGit("/workspace/alpha")
+
+	next := func(want phoneproto.GitOperation) (string, phoneproto.ProjectGitRequest) {
+		t.Helper()
+		var req remote.Request
+		if err := server.Receive(&req); err != nil {
+			t.Fatal(err)
+		}
+		var review phoneproto.ProjectGitRequest
+		if req.Project != "/workspace/alpha" || json.Unmarshal(req.Git, &review) != nil || review.Operation != want {
+			t.Fatalf("unexpected Git request: %+v", req)
+		}
+		return req.RequestID, review
+	}
+	answer := func(id string, reply phoneproto.ProjectGitReply) {
+		t.Helper()
+		reply.RequestID = id
+		raw, err := json.Marshal(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.receiveProjectGit(client, raw, "")
+		tt.Frame()
+	}
+
+	id, _ := next(phoneproto.GitChanges)
+	answer(id, phoneproto.ProjectGitReply{
+		Status: projectgit.RepoStatus{IsRepo: true, Branch: "main"},
+		Diff: &projectgit.DiffSnapshot{Base: "base", Files: []projectgit.ChangedFile{
+			{Path: "first.txt", Added: 1}, {Path: "src/second.txt", Deleted: 1},
+		}, Added: 1, Deleted: 1},
+	})
+	first, req := next(phoneproto.GitFile)
+	if req.Path != "first.txt" || req.Base != "base" {
+		t.Fatalf("first diff was not requested from its snapshot: %+v", req)
+	}
+	for _, label := range []string{"alpha", "main", "Changes", "Worktrees", "Review source", "2 files"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("Git panel missing %q: %q", label, tt.Texts())
+		}
+	}
+	if r, ok := tt.Find("src/second.txt"); !ok || r.H < 44 || r.X+r.W > 320 {
+		t.Fatalf("file row does not fit a narrow phone: %v", r)
+	}
+	if err := tt.Click("src/second.txt"); err != nil {
+		t.Fatal(err)
+	}
+	second, req := next(phoneproto.GitFile)
+	if req.Path != "src/second.txt" {
+		t.Fatalf("selected the wrong change: %+v", req)
+	}
+	answer(first, phoneproto.ProjectGitReply{New: "stale"})
+	if m.Git.changes.View != nil {
+		t.Fatal("a stale file preview replaced the selection")
+	}
+	answer(second, phoneproto.ProjectGitReply{Old: "old second file", New: "new second file"})
+	if view := m.Git.changes.View; view == nil || view.New.String() != "new second file" {
+		t.Fatal("selected file did not show its diff")
+	}
+
+	if err := tt.Click("Worktrees"); err != nil {
+		t.Fatal(err)
+	}
+	id, _ = next(phoneproto.GitWorktrees)
+	answer(id, phoneproto.ProjectGitReply{
+		Status:    projectgit.RepoStatus{IsRepo: true, Branch: "main"},
+		Worktrees: []worktree.Integration{{Directory: "/workspace/linked", Branch: "feature", Head: "123456789", Target: "main", State: worktree.NeedsMerge}},
+	})
+	for _, label := range []string{"Pending integration", "feature · 12345678", "Worktree changes", "Merge worktree"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("shared worktree view missing %q: %q", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Worktree changes"); err != nil {
+		t.Fatal(err)
+	}
+	id, req = next(phoneproto.GitPatch)
+	if req.Worktree == nil || req.Worktree.Directory != "/workspace/linked" {
+		t.Fatalf("wrong worktree diff requested: %+v", req)
+	}
+	answer(id, phoneproto.ProjectGitReply{Patch: "+worktree change"})
+	if !tt.HasText("+worktree change") {
+		t.Fatal("worktree patch did not render")
+	}
+}

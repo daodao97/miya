@@ -13,8 +13,6 @@ import (
 	"miya/internal/widgets"
 )
 
-const relayOnlyPreference = "tailcat-relay-only"
-
 func mobileSettingsPage(path string) bool {
 	return path == "/settings" || strings.HasPrefix(path, "/settings/")
 }
@@ -124,11 +122,6 @@ func (m *App) settingsView(c *ui.Context) {
 				m.openDesktopManager()
 			}
 			m.settingsSeparator(c)
-			relayOnly := m.RelayOnly
-			if m.settingsSwitchRow(c, "relay-only", tr("Relay only"), &relayOnly, tr("Always use relay for remote connections"), false) {
-				m.setRelayOnly(relayOnly)
-			}
-			m.settingsSeparator(c)
 			if m.settingsAction(c.Key("reconnect"), tr("Reconnect")).Clicked() {
 				m.ForceReconnect()
 			}
@@ -142,14 +135,6 @@ func (m *App) settingsView(c *ui.Context) {
 				m.Router().Push("/settings/translation")
 			}
 		})
-		if m.State.AutomationWebhook {
-			m.loadPhoneWebhook()
-			m.settingsGroup(c.Key("integrations"), tr("Integrations"), "", func() {
-				if m.settingsNavigation(c.Key("webhook"), tr("Miya webhook"), webhookSettingValue(m.Autos.Webhook)).Clicked() {
-					m.Router().Push("/settings/webhook")
-				}
-			})
-		}
 		footer := tr("Get alerts when tasks finish or need confirmation") + "\n" + tr("Also allow Miya notifications in Settings.")
 		m.settingsGroup(c.Key("notifications"), tr("Notifications"), footer, func() {
 			enabled := !m.PushDisabled
@@ -224,26 +209,7 @@ func (m *App) desktopConnectionsFooter() string {
 	if remote.AutoRelayed() {
 		return tr("Using relay automatically after packet loss on direct connection.")
 	}
-	return tr("Turn on Relay only if a proxy or firewall drops direct connections.")
-}
-
-func (m *App) setRelayOnly(enabled bool) {
-	m.RelayOnly = enabled
-	value := "off"
-	if enabled {
-		value = "on"
-	}
-	prefs.Save(relayOnlyPreference, value)
-	changed := remote.SetRelayOnly(enabled)
-	if !changed || m.Link == "" {
-		return
-	}
-	// Do not disturb a working local LAN connection; reconnect when on Tailcat
-	// or while waiting to connect.
-	if m.Connected && m.Conn != nil && m.Conn.Transport() == "lan" {
-		return
-	}
-	m.ForceReconnect()
+	return ""
 }
 
 func (m *App) setPushEnabled(enabled bool) {

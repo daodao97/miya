@@ -212,6 +212,14 @@ func (c *Client) SelectWindow(ctx context.Context, w desktop.Window) error {
 	return err
 }
 
+func (c *Client) FocusWindow(ctx context.Context, w desktop.Window) error {
+	_, err := c.do(ctx, http.MethodPost, "/focus", struct {
+		ID  uint32 `json:"id"`
+		PID int    `json:"pid"`
+	}{w.ID, w.PID})
+	return err
+}
+
 // thumbnail previews one listed window; only menu leases provide it.
 func (c *Client) Thumbnail(ctx context.Context, w desktop.Window) ([]byte, error) {
 	return c.do(ctx, http.MethodGet, fmt.Sprintf("/thumbnail?id=%d&pid=%d", w.ID, w.PID), nil)

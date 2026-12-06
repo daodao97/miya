@@ -89,8 +89,8 @@ func ComposerTokenAt(value string, end int) ComposerToken {
 		return ComposerToken{}
 	}
 	if start > 0 {
-		r := []rune(prefix[:start])
-		if !unicode.IsSpace(r[len(r)-1]) {
+		r, _ := utf8.DecodeLastRuneInString(prefix[:start])
+		if !unicode.IsSpace(r) {
 			return ComposerToken{}
 		}
 	}
@@ -149,6 +149,10 @@ func FileChoices(files []string, query string) []model.ComposerChoice {
 		score int
 	}
 	var matches []match
+	var queryRunes []rune
+	if query != "" {
+		queryRunes = []rune(query)
+	}
 	for _, path := range files {
 		lower := strings.ToLower(path)
 		score := 0
@@ -157,19 +161,18 @@ func FileChoices(files []string, query string) []model.ComposerChoice {
 			score = 3
 		case lower == query:
 			score = 0
-		case strings.HasPrefix(strings.ToLower(filepath.Base(path)), query):
+		case strings.HasPrefix(filepath.Base(lower), query):
 			score = 1
 		case strings.Contains(lower, query):
 			score = 2
 		default:
-			chars := []rune(query)
 			i := 0
 			for _, r := range lower {
-				if i < len(chars) && r == chars[i] {
+				if i < len(queryRunes) && r == queryRunes[i] {
 					i++
 				}
 			}
-			if i != len(chars) {
+			if i != len(queryRunes) {
 				continue
 			}
 			score = 4
@@ -202,8 +205,13 @@ func FileChoices(files []string, query string) []model.ComposerChoice {
 func FileMentionInputs(text, root string) []map[string]any {
 	var out []map[string]any
 	for i := 0; i < len(text); i++ {
-		if text[i] != '@' || (i > 0 && !unicode.IsSpace([]rune(text[:i])[len([]rune(text[:i]))-1])) {
+		if text[i] != '@' {
 			continue
+		}
+		if i > 0 {
+			if r, _ := utf8.DecodeLastRuneInString(text[:i]); !unicode.IsSpace(r) {
+				continue
+			}
 		}
 		start := i + 1
 		end := start

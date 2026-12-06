@@ -2,155 +2,261 @@ package mobile
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
+	projectgit "miya/internal/project/git"
+	"miya/internal/project/worktree"
 	"miya/internal/remote"
+	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
 type mobileGitState struct {
-	project string
-	link    string
-	request string
-	started time.Time
-	reply   phoneproto.ProjectGitReply
-	loaded  bool
-	err     string
+	project, link string
+	tab           int
+	status        projectgit.RepoStatus
+	changes       widgets.GitChangesState
+	rows          []worktree.Integration
+	worktreesErr  string
+	worktreesRead bool
+	action        widgets.GitWorktreeActionState
+	pending       map[phoneproto.GitOperation]mobileGitRequest
+}
+
+type mobileGitRequest struct {
+	id       string
+	conn     *remote.Conn
+	deadline time.Time
 }
 
 func (m *App) openProjectGit(project string) {
-	m.Git = mobileGitState{project: project, link: m.Link}
+	m.Git = &mobileGitState{project: project, link: m.Link, pending: make(map[phoneproto.GitOperation]mobileGitRequest)}
 	m.Router().Push("/git")
-	m.loadProjectGit()
+	m.refreshGitChanges()
+	if !m.State.ProjectGitReview && m.State.ProjectGit {
+		m.refreshGitWorktrees()
+	}
 }
 
-func (m *App) loadProjectGit() {
-	g := &m.Git
-	if !m.Connected || m.Conn == nil || g.project == "" || g.link != m.Link || g.request != "" {
+func (m *App) sendGit(request phoneproto.ProjectGitRequest) {
+	g := m.Git
+	if g == nil || g.link != m.Link || !m.Connected || m.Conn == nil {
+		m.finishGit(request.Operation, phoneproto.ProjectGitReply{}, tr("Not connected to desktop"))
 		return
 	}
-	if !m.State.ProjectGit {
-		g.err = tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")
+	// Old services support a worktree/status read with no Git payload.
+	var data json.RawMessage
+	if m.State.ProjectGitReview {
+		data, _ = json.Marshal(request)
+	} else if request.Operation != phoneproto.GitWorktrees || !m.State.ProjectGit {
+		m.finishGit(request.Operation, phoneproto.ProjectGitReply{}, tr("Update Miya on your desktop first. If the background service is busy, it will update when idle."))
 		return
 	}
-	g.started, g.err = time.Now(), ""
-	g.request = strconv.FormatInt(g.started.UnixNano(), 10)
+	now := time.Now()
+	timeout := 25 * time.Second
+	if request.Operation == phoneproto.GitMerge || request.Operation == phoneproto.GitPush {
+		timeout = 70 * time.Second
+	}
 	conn, gen := m.Conn, m.Generation
-	req := remote.Request{Op: "project-git", Project: g.project, RequestID: g.request}
+	id := strconv.FormatInt(now.UnixNano(), 10)
+	g.pending[request.Operation] = mobileGitRequest{id: id, conn: conn, deadline: now.Add(timeout)}
+	req := remote.Request{Op: "project-git", Project: g.project, RequestID: id, Git: data}
 	go func() {
 		if err := conn.Send(req); err != nil {
 			m.onMain(gen, func() {
-				if m.Conn == conn && m.Git.request == req.RequestID {
-					m.Git.request, m.Git.err = "", tr("Could not read Git information. Try again.")
+				if m.Git == g && m.Conn == conn && g.pending[request.Operation].id == id {
+					m.failGitRequest(request.Operation)
 				}
 			})
 		}
 	}()
 }
 
+func (m *App) refreshGitChanges() {
+	g := m.Git
+	if g.changes.Path == "" {
+		delete(g.pending, phoneproto.GitFile)
+	}
+	g.changes.Busy = true
+	m.sendGit(phoneproto.ProjectGitRequest{Operation: phoneproto.GitChanges, Source: g.changes.Source})
+}
+
+func (m *App) refreshGitWorktrees() {
+	g := m.Git
+	g.worktreesRead, g.worktreesErr = true, ""
+	m.sendGit(phoneproto.ProjectGitRequest{Operation: phoneproto.GitWorktrees})
+}
+
+func (m *App) selectGitFile(i int) {
+	g := m.Git
+	delete(g.pending, phoneproto.GitFile)
+	if g.changes.SelectFile(i) {
+		m.sendGit(phoneproto.ProjectGitRequest{Operation: phoneproto.GitFile, Source: g.changes.Source, Path: g.changes.Path, Base: g.changes.Snapshot.Base})
+	}
+}
+
 func (m *App) receiveProjectGit(conn *remote.Conn, data json.RawMessage, message string) {
-	g := &m.Git
+	g := m.Git
 	var reply phoneproto.ProjectGitReply
-	if conn != m.Conn || g.link != m.Link || json.Unmarshal(data, &reply) != nil ||
-		g.request == "" || reply.RequestID != g.request {
+	if g == nil || conn != m.Conn || g.link != m.Link || json.Unmarshal(data, &reply) != nil || reply.RequestID == "" {
 		return
 	}
-	g.request = ""
-	if message != "" {
-		g.err = tr(message)
+	for op, request := range g.pending {
+		if request.id == reply.RequestID && request.conn == conn {
+			m.finishGit(op, reply, tr(message))
+			return
+		}
+	}
+}
+
+func (m *App) failGitRequest(op phoneproto.GitOperation) {
+	message := tr("Could not read Git information. Try again.")
+	if op == phoneproto.GitMerge || op == phoneproto.GitPush {
+		message = tr("Git action result unconfirmed. Refresh to check the current state.")
+	}
+	m.finishGit(op, phoneproto.ProjectGitReply{}, message)
+}
+
+func (m *App) finishGit(op phoneproto.GitOperation, reply phoneproto.ProjectGitReply, problem string) {
+	g := m.Git
+	if g == nil {
 		return
 	}
-	g.reply, g.loaded = reply, true
+	delete(g.pending, op)
+	switch op {
+	case phoneproto.GitChanges:
+		g.changes.Busy = false
+		if reply.Status.IsRepo || problem == "" {
+			g.status = reply.Status
+		}
+		if problem != "" {
+			g.changes.SetError(problem)
+			return
+		}
+		if reply.Diff == nil {
+			g.changes.SetError(tr("Could not read Git information. Try again."))
+			return
+		}
+		if i := g.changes.SetSnapshot(*reply.Diff); i >= 0 {
+			m.selectGitFile(i)
+		} else {
+			delete(g.pending, phoneproto.GitFile)
+		}
+	case phoneproto.GitFile:
+		g.changes.SideNote = problem
+		if problem == "" {
+			g.changes.SetSides(reply.Old, reply.New)
+		}
+	case phoneproto.GitWorktrees:
+		g.worktreesErr = problem
+		if problem == "" {
+			g.status, g.rows = reply.Status, reply.Worktrees
+		}
+	case phoneproto.GitPatch:
+		g.action.Busy = false
+		g.action.Patch, g.action.Truncated, g.action.Message = reply.Patch, reply.Truncated, problem
+		if problem == "" && reply.Patch == "" {
+			g.action.Message = tr("No tracked changes to show.")
+		}
+	case phoneproto.GitMerge, phoneproto.GitPush:
+		g.action = widgets.GitWorktreeActionState{Message: problem}
+		if problem == "" {
+			g.action.Message = tr("Git action completed.")
+			m.refreshGitWorktrees()
+			m.refreshGitChanges()
+		}
+	}
+}
+
+func (m *App) reviewGitWorktree(row worktree.Integration) {
+	g := m.Git
+	if g.action.Directory == row.Directory {
+		g.action = widgets.GitWorktreeActionState{}
+		return
+	}
+	g.action = widgets.GitWorktreeActionState{Directory: row.Directory, Busy: true}
+	m.sendGit(phoneproto.ProjectGitRequest{Operation: phoneproto.GitPatch, Worktree: &row})
+}
+
+func (m *App) confirmGitWorktree(row worktree.Integration, push bool) {
+	g, conn, gen := m.Git, m.Conn, m.Generation
+	g.action = widgets.GitWorktreeActionState{Directory: row.Directory, Busy: true}
+	title, message := widgets.GitWorktreeConfirmation(row, push)
+	parent := m.win
+	go func() {
+		choice, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: title, Message: message, Buttons: []string{tr("Cancel"), title}})
+		uiruntime.RunOnMain(func() {
+			if m.Git != g {
+				return
+			}
+			if err != nil || choice.Button != 1 || m.Generation != gen || m.Conn != conn || m.Router().Path() != "/git" {
+				g.action = widgets.GitWorktreeActionState{}
+				return
+			}
+			op := phoneproto.GitMerge
+			if push {
+				op = phoneproto.GitPush
+			}
+			m.sendGit(phoneproto.ProjectGitRequest{Operation: op, Worktree: &row})
+		})
+	}()
+}
+
+func (m *App) recentGitConversation(dir string) func() {
+	var recent model.Thread
+	for _, p := range m.State.Projects {
+		if filepath.Clean(p.Path) == dir {
+			for _, t := range p.Threads {
+				if t.ID != 0 && t.LastActivityAt >= recent.LastActivityAt {
+					recent = t
+				}
+			}
+		}
+	}
+	if recent.ID != 0 {
+		return func() { m.OpenThread(recent) }
+	}
+	return nil
 }
 
 func (m *App) projectGitPage(c *ui.Context) {
-	g, p := &m.Git, m.Pal
-	if g.request != "" && g.link == m.Link {
-		if wait := time.Until(g.started.Add(10 * time.Second)); wait > 0 && m.Connected {
-			c.After(wait)
-		} else {
-			g.request, g.err = "", tr("Read timed out. Try again.")
-		}
-	}
-	m.navBar(c, navBarOptions{
-		Path:          "/git",
-		Title:         tr("Git"),
-		TrailingCount: 1,
-		Trailing: func() {
-			if m.navAction(c, "refresh-git", tr("Refresh"), "refresh").Disabled(!m.Connected || g.request != "" || g.link != m.Link).Clicked() {
-				m.loadProjectGit()
-			}
-		},
-	})
-	if g.link != m.Link {
-		m.settingsBody(c, func() {
-			ui.Text(c, tr("Not connected to desktop")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(16).Wrap()
-		})
+	m.navBar(c, navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
+	g := m.Git
+	if g == nil || g.link != m.Link {
+		widgets.MutedText(c, tr("Not connected to desktop")).Padding(16).Wrap()
 		return
 	}
-	m.settingsBody(c, func() {
-		if !m.Connected {
-			ui.Text(c, tr("Not connected to desktop")).FontSize(m.Font(14)).TextColor(p.muted).PaddingX(16).Wrap()
+	for op, request := range g.pending {
+		if wait := time.Until(request.deadline); wait > 0 && m.Connected && request.conn == m.Conn {
+			c.After(wait)
+		} else {
+			m.failGitRequest(op)
 		}
-		if g.request != "" && !g.loaded {
-			ui.Row(c).FillWidth().Gap(10).Padding(8, 16).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, tr("Loading…")).FontSize(m.Font(15)).TextColor(p.muted)
-			})
-		}
-		if g.err != "" {
-			ui.Row(c.Key("git-error")).FillWidth().Gap(8).PaddingX(16).AlignItems(ui.Start).Transition(widgets.Reveal).Children(func() {
-				widgets.Icon(c, "alert-circle", 17, p.danger).Margin(2, 0, 0, 0)
-				ui.Text(c, g.err).Grow(1).MinWidth(0).FontSize(m.Font(14)).TextColor(p.danger).LineHeight(1.4).Wrap()
-			})
-		}
-		if !g.loaded {
-			return
-		}
-		if !g.reply.Status.IsRepo {
-			m.settingsGroup(c.Key("empty"), "", "", func() {
-				ui.Column(c).FillWidth().Padding(24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, "git-branch", 26, p.muted)
-					ui.Text(c, tr("This project has no Git repository.")).FontSize(m.Font(15)).TextColor(p.muted).TextAlign(ui.Center).Wrap()
-				})
-			})
-			return
-		}
-		projectName := m.project(g.project).Name
-		m.settingsGroup(c.Key("status"), projectName, "", func() {
-			ui.Row(c).FillWidth().Padding(14, 16).Gap(12).AlignItems(ui.Start).Children(func() {
-				widgets.Icon(c, "git-branch", 20, p.link).Margin(2, 0, 0, 0)
-				ui.Text(c, widgets.GitSummary(g.reply.Status)).Grow(1).MinWidth(0).FontSize(m.Font(16)).LineHeight(1.45).Wrap().Selectable()
-			})
-		})
-		if len(g.reply.Worktrees) == 0 {
-			return
-		}
-		m.settingsGroup(c.Key("worktrees"), tr("Worktrees"), "", func() {
-			for i, row := range g.reply.Worktrees {
-				if i > 0 {
-					m.settingsSeparator(c.Key(i))
-				}
-				ui.Column(c.Key(row.Directory)).FillWidth().Padding(12, 16).Gap(4).Children(func() {
-					title := row.Branch
-					if title == "" {
-						title = row.Head[:min(8, len(row.Head))]
-					}
-					ui.Text(c, title).FontSize(m.Font(16)).FontWeight(600).FillWidth().Wrap()
-					label := widgets.WorktreeIntegrationLabel(row)
-					labelColor := p.muted
-					if row.Error != "" {
-						label = tr("Integration status needs review")
-						labelColor = p.warn
-					}
-					ui.Text(c, label).FontSize(m.Font(14)).FillWidth().Wrap().TextColor(labelColor)
-					ui.Text(c, row.Directory).FontSize(m.Font(12)).Font(widgets.MonoFont).FillWidth().Wrap().Selectable().TextColor(p.muted)
-				})
-			}
-		})
-	})
+	}
+	if !m.Connected {
+		widgets.MutedText(c, tr("Not connected to desktop")).Padding(8, 10).Wrap()
+	}
+	widgets.GitHeader(c.Key("repo"), g.project, g.status, true)
+	_, scanning := g.pending[phoneproto.GitWorktrees]
+	widgets.GitTabs(c.Key("tabs"), &g.tab, true, scanning || !m.Connected, m.refreshGitWorktrees)
+	if g.tab == 0 {
+		widgets.GitChanges(c.Key("changes"), &g.changes, true, m.refreshGitChanges, m.selectGitFile)
+		return
+	}
+	if !g.worktreesRead && m.Connected {
+		m.refreshGitWorktrees()
+		_, scanning = g.pending[phoneproto.GitWorktrees]
+	}
+	actions := widgets.GitWorktreeActions{Touch: true, Recent: m.recentGitConversation}
+	if m.Connected && m.State.ProjectGitReview {
+		actions.Review, actions.Apply = m.reviewGitWorktree, m.confirmGitWorktree
+	}
+	widgets.GitWorktrees(c.Key("worktrees"), g.rows, scanning, g.worktreesErr, g.action, actions)
 }

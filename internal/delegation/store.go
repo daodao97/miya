@@ -7,13 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
-	"slices"
 	"strings"
+
+	"miya/internal/fsutil"
 )
 
 const storeVersion = 1
@@ -123,10 +122,9 @@ func (s *Store) Load() (Snapshot, error) {
 		out.Tasks[id] = task
 	}
 	s.committed = index.Tasks
-	s.committedTasks = maps.Clone(out.Tasks)
-	for id, t := range s.committedTasks {
-		t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
-		s.committedTasks[id] = t
+	s.committedTasks = make(map[string]Task, len(out.Tasks))
+	for id, t := range out.Tasks {
+		s.committedTasks[id] = cloneTask(t)
 	}
 	return out, nil
 }
@@ -135,18 +133,20 @@ func (s *Store) Save(state Snapshot) error {
 	if s.dir == "" {
 		return nil
 	}
-	index := diskIndex{Version: storeVersion, Revision: state.Revision, Tasks: map[string]taskPointer{}, Parents: state.Parents, Watches: state.Watches, Deliveries: state.Deliveries, Paused: state.Paused, Operations: state.Operations}
+	index := diskIndex{Version: storeVersion, Revision: state.Revision, Tasks: make(map[string]taskPointer, len(state.Tasks)), Parents: state.Parents, Watches: state.Watches, Deliveries: state.Deliveries, Paused: state.Paused, Operations: state.Operations}
+	var updated []string
 	for id, task := range state.Tasks {
 		if !taskIDPattern.MatchString(id) || task.ID != id || task.Revision == 0 {
 			return fmt.Errorf("invalid task identity")
 		}
 		if pointer, ok := s.committed[id]; ok && pointer.Revision == task.Revision {
-			if !reflect.DeepEqual(task, s.committedTasks[id]) {
+			if !taskEqual(task, s.committedTasks[id]) {
 				return fmt.Errorf("immutable task revision changed: %s", id)
 			}
 			index.Tasks[id] = pointer
 			continue
 		}
+		updated = append(updated, id)
 		if task.Result.Availability == ResultExpired {
 			if !expiredSummary(task) {
 				return fmt.Errorf("invalid expired task summary")
@@ -159,7 +159,8 @@ func (s *Store) Save(state Snapshot) error {
 		if err != nil {
 			return err
 		}
-		file := filepath.Join(s.dir, taskPath(id, task.Revision, digest(data)))
+		hash := digest(data)
+		file := filepath.Join(s.dir, taskPath(id, task.Revision, hash))
 		if old, err := os.ReadFile(file); err == nil {
 			if !bytes.Equal(old, data) {
 				return fmt.Errorf("immutable task revision changed: %s", id)
@@ -169,15 +170,17 @@ func (s *Store) Save(state Snapshot) error {
 		} else if err := atomicWrite(file, data); err != nil {
 			return err
 		}
-		index.Tasks[id] = taskPointer{Revision: task.Revision, Digest: digest(data)}
+		index.Tasks[id] = taskPointer{Revision: task.Revision, Digest: hash}
 	}
 	// Persist the task directory entries before publishing pointers in the index.
-	if entries, err := os.Stat(filepath.Join(s.dir, "tasks")); err == nil && entries.IsDir() {
-		if err := syncDirectory(filepath.Join(s.dir, "tasks")); err != nil {
+	if len(updated) > 0 {
+		if entries, err := os.Stat(filepath.Join(s.dir, "tasks")); err == nil && entries.IsDir() {
+			if err := syncDirectory(filepath.Join(s.dir, "tasks")); err != nil {
+				return err
+			}
+		} else if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
 	}
 	if s.beforeIndex != nil {
 		if err := s.beforeIndex(); err != nil {
@@ -192,10 +195,16 @@ func (s *Store) Save(state Snapshot) error {
 		return err
 	}
 	s.committed = index.Tasks
-	s.committedTasks = maps.Clone(state.Tasks)
-	for id, t := range s.committedTasks {
-		t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
-		s.committedTasks[id] = t
+	if s.committedTasks == nil {
+		s.committedTasks = make(map[string]Task, len(state.Tasks))
+	}
+	for id := range s.committedTasks {
+		if _, ok := state.Tasks[id]; !ok {
+			delete(s.committedTasks, id)
+		}
+	}
+	for _, id := range updated {
+		s.committedTasks[id] = cloneTask(state.Tasks[id])
 	}
 	return nil
 }
@@ -261,31 +270,11 @@ func (s *Store) Prune() error {
 
 var payloadNamePattern = regexp.MustCompile(`^[0-9]+-[0-9a-f]{64}\.json$`)
 
-func atomicWrite(file string, data []byte) (err error) {
+func atomicWrite(file string, data []byte) error {
+	if err := fsutil.WritePrivateFileSync(file, data); err != nil {
+		return err
+	}
 	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".delegation-*")
-	if err != nil {
-		return err
-	}
-	defer func() { f.Close(); os.Remove(f.Name()) }()
-	if err = f.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), file); err != nil {
-		return err
-	}
 	if err := syncDirectory(dir); err != nil {
 		return err
 	}

@@ -65,6 +65,11 @@ func (m *App) DesktopLockChanged(p *MobileDesktopPage, locked bool) {
 			p.Unlock.Status = ""
 		}
 		p.Unlock.Text, p.Unlock.attempted = "", false
+		if p.pendingLaunchApp != nil && p.Active {
+			app := *p.pendingLaunchApp
+			p.pendingLaunchApp = nil
+			m.desktopLaunchApp(p, app)
+		}
 		return
 	}
 	// Old queued clicks and text must not interleave with unlocking.
@@ -105,6 +110,11 @@ func (m *App) desktopBeginUnlock(p *MobileDesktopPage, saved bool) {
 			switch status := control.Status(result.Err); {
 			case result.Err == nil, status == 409:
 				p.Unlock.Locked, p.Unlock.Status = false, ""
+				if p.pendingLaunchApp != nil && p.Active {
+					app := *p.pendingLaunchApp
+					p.pendingLaunchApp = nil
+					m.desktopLaunchApp(p, app)
+				}
 			case status == 410:
 				m.DesktopFinish(p, result.Err.Error())
 			case status == 401:

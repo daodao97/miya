@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -21,6 +20,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tailscale/tailcat"
+
+	"miya/internal/fsutil"
 )
 
 const relayBaseURL = "https://tailcat-webhook.daodao973597.workers.dev"
@@ -183,16 +184,7 @@ func (r *relay) save() error {
 	if err != nil {
 		return err
 	}
-	// The automation store has already created this directory. CreateTemp
-	// gives the credentials a private mode even if an old file was public.
-	f, err := os.CreateTemp(filepath.Dir(r.path), ".webhooks-*")
-	if err != nil {
-		return errors.New("Unable to save webhook credentials")
-	}
-	defer os.Remove(f.Name())
-	_, writeErr := f.Write(data)
-	closeErr := f.Close()
-	if writeErr != nil || closeErr != nil || os.Rename(f.Name(), r.path) != nil {
+	if fsutil.WritePrivateFile(r.path, data) != nil {
 		return errors.New("Unable to save webhook credentials")
 	}
 	r.dirty = false

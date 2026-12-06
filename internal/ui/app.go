@@ -40,7 +40,6 @@ type App struct {
 	Sidebar         bool
 	sidebarWidth    float32
 	Section         string // empty in chat, otherwise the page title
-	menu            string // the composer's or header's open menu
 	modelOpen       bool
 	effortOpen      bool
 	agentOpen       bool
@@ -298,7 +297,6 @@ func DesktopMain() {
 func (app *App) project() string { return app.ProjectName }
 
 func (app *App) closeMenus() {
-	app.menu = ""
 	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false
 }
 
@@ -309,19 +307,48 @@ func (app *App) newThread() {
 	app.focusComposer = true
 }
 
-func (app *App) SelectThread(t model.Thread) {
-	if path := app.C.ThreadWorkspace(t.ID); path != app.C.State().Cwd {
-		if err := app.C.ChangeWorkspace(path); err != nil {
-			app.C.State().SetStatus("Project selection failed: " + err.Error())
-			return
+func (app *App) switchWorkspace(path string) bool {
+	if path == "" || path == app.C.State().Cwd {
+		return true
+	}
+	if err := app.C.ChangeWorkspace(path); err != nil {
+		app.C.State().SetStatus("Project selection failed: " + err.Error())
+		return false
+	}
+	app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
+	for _, p := range app.C.State().Projects() {
+		if p.Path == path {
+			app.ProjectName = p.Name
+			break
 		}
-		app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
-		for _, p := range app.C.State().Projects() {
-			if p.Path == path {
-				app.ProjectName = p.Name
-				break
+	}
+	return true
+}
+
+func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound func()) {
+	for _, t := range app.C.AllThreads() {
+		if app.C.ThreadRef(t) != ref {
+			continue
+		}
+		if project := app.C.ThreadWorkspace(t.ID); project != app.C.State().Cwd {
+			if err := app.C.ChangeWorkspace(project); err != nil {
+				app.Notice = err.Error()
+				return
 			}
 		}
+		if onFound != nil {
+			onFound()
+		}
+		app.Section = ""
+		app.C.SelectThread(t)
+		return
+	}
+	app.Notice = notFound
+}
+
+func (app *App) SelectThread(t model.Thread) {
+	if !app.switchWorkspace(app.C.ThreadWorkspace(t.ID)) {
+		return
 	}
 	// A reply not read yet is read from its start, not its end.
 	if app.C.DesktopThreadUnread(t) && !t.Busy {
@@ -345,7 +372,7 @@ func (app *App) SendDraft(steer bool) {
 	// (skills, custom commands, /compact…) go to Claude Code as messages.
 	if command, ok := composer.SlashCommand(c.State().Draft()); ok && !c.CurrentAgentControls().Commands(c.State().Cwd, false).TakesCommand(command) {
 		app.Notice = ""
-		clear := func() { c.RememberDraft(""); app.menu = "" }
+		clear := func() { c.RememberDraft("") }
 		if name, rest, _ := strings.Cut(command, " "); name == "goal" {
 			app.Notice = c.RunThreadCommand(command)
 			return
@@ -415,7 +442,6 @@ func (app *App) SendDraft(steer bool) {
 	if app.Section != "Bots" {
 		app.Section = ""
 	}
-	app.menu = ""
 }
 
 func (app *App) attachFiles() {

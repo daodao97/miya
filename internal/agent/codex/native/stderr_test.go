@@ -11,7 +11,7 @@ import (
 )
 
 func TestStderrSummaryWithholdsCredentials(t *testing.T) {
-	tail := &stderrTail{}
+	tail := newStderrTail()
 	tail.Write([]byte("early line\n\x1b[31mERROR\x1b[0m config: unknown key mcp_servers.x\nAuthorization: Bearer abc123\nOPENAI_API_KEY=sk-live\nlast reason\n"))
 	got := tail.Summary()
 	if strings.Contains(got, "abc123") || strings.Contains(got, "sk-live") {
@@ -23,8 +23,8 @@ func TestStderrSummaryWithholdsCredentials(t *testing.T) {
 	for range 2000 {
 		tail.Write([]byte("filler line that keeps the tail bounded\n"))
 	}
-	if len(tail.buf) > stderrTailBytes {
-		t.Fatalf("tail grew to %d bytes", len(tail.buf))
+	if tail.Len() > stderrTailBytes {
+		t.Fatalf("tail grew to %d bytes", tail.Len())
 	}
 }
 

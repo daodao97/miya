@@ -28,18 +28,33 @@ var toolInputs struct {
 }
 
 func decodeToolInput(rest string) map[string]any {
+	// Claude tool messages store compact JSON on the first line followed by
+	// optional stdout. Extract just the JSON object so large outputs are neither
+	// hashed on every frame nor pinned in the cache map.
+	src := rest
+	if first, _, hasNL := strings.Cut(rest, "\n"); hasNL {
+		trimmed := strings.TrimSpace(first)
+		if len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' {
+			src = trimmed
+		}
+	}
 	toolInputs.Lock()
-	input, ok := toolInputs.m[rest]
+	input, ok := toolInputs.m[src]
 	toolInputs.Unlock()
 	if ok {
 		return input
 	}
-	_ = json.NewDecoder(strings.NewReader(rest)).Decode(&input)
+	dec := json.NewDecoder(strings.NewReader(src))
+	_ = dec.Decode(&input)
+	key := src
+	if off := int(dec.InputOffset()); off > 0 && off < len(src) {
+		key = src[:off]
+	}
 	toolInputs.Lock()
 	if toolInputs.m == nil || len(toolInputs.m) >= 512 {
 		toolInputs.m = map[string]map[string]any{}
 	}
-	toolInputs.m[rest] = input
+	toolInputs.m[key] = input
 	toolInputs.Unlock()
 	return input
 }

@@ -440,22 +440,3 @@ func (app *App) sectionView(c *ui.Context) {
 		})
 	})
 }
-
-func menuTitle(key string) string {
-	return tr(map[string]string{"model": "Select model", "effort": "Reasoning effort", "project": "Select project", "open": "Open project", "details": "Project details", "context": "Add context", "permissions": "Permissions", "branch": "Current branch"}[key])
-}
-
-func menuDescription(key, project string) string {
-	switch key {
-	case "details":
-		return tr("Project: ") + project + tr("\nEnvironment: local Codex app-server")
-	case "context":
-		return tr("Attach files with + or paste an image/file into the composer.")
-	case "permissions":
-		return tr("Workspace write · On-request approvals\nCodex may read and edit files in the workspace. Requests for additional access appear for approval.")
-	case "branch":
-		return tr("Ask Codex to inspect the current branch. The branch picker is not connected yet.")
-	default:
-		return tr("Project: ") + project + tr("\nThe editor shortcut is not connected yet.")
-	}
-}

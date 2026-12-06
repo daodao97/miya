@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
 )
 
@@ -379,23 +380,12 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 	cmd := processenv.CommandContext(ctx, binary, args...)
 	cmd.Dir = o.Cwd
 	cmd.Env = processenv.Environ(binary, o.Env...)
-	configureProcess(cmd)
+	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		in.Close()
-		cancel()
-		return nil, err
-	}
 	cmd.Stderr = io.Discard
 	processenv.Prepare(cmd)
-	if err = cmd.Start(); err != nil {
-		in.Close()
+	in, out, err := cli.StartStdio(cmd)
+	if err != nil {
 		cancel()
 		return nil, err
 	}
@@ -524,34 +514,30 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 			}
 			schedules.apply(&f)
 			wasBackgroundActive := background.active()
-			background.apply(&f)
-			c.mu.Lock()
-			c.background, c.backgroundKnown = background.snapshot(), background.known
-			c.mu.Unlock()
+			bgChanged := background.apply(&f)
 			agents.apply(&f)
-			c.mu.Lock()
-			for _, agent := range agents.tasks {
-				if agent.Status == "running" {
-					c.background = append(c.background, BackgroundTask{ID: agent.ID, ToolUseID: agent.ToolUseID, Kind: "local_agent", Description: agent.Name, Status: agent.Status})
+			if bgChanged || f.AgentTasks != nil {
+				snap := f.BackgroundTasks
+				if snap == nil {
+					snap = background.snapshot()
+				} else {
+					snap = append([]BackgroundTask(nil), snap...)
 				}
-			}
-			c.mu.Unlock()
-			if f.ParentToolUseID == "" && f.Type == "system" {
-				if f.Subtype == "status" {
-					if FrameStatusString(f.Status) == "compacting" {
-						c.mu.Lock()
-						c.compacting = true
-						c.mu.Unlock()
-					} else if f.CompactResult == "failed" {
-						c.mu.Lock()
-						c.compacting = false
-						c.compactTurn = false
-						if c.open && !c.stopping {
-							c.flushHeldLocked()
-						}
-						c.mu.Unlock()
+				for _, agent := range agents.tasks {
+					if agent.Status == "running" {
+						snap = append(snap, BackgroundTask{ID: agent.ID, ToolUseID: agent.ToolUseID, Kind: "local_agent", Description: agent.Name, Status: agent.Status})
 					}
-				} else if f.Subtype == "compact_boundary" {
+				}
+				c.mu.Lock()
+				c.background, c.backgroundKnown = snap, background.known
+				c.mu.Unlock()
+			}
+			if f.ParentToolUseID == "" && f.Type == "system" {
+				if f.Subtype == "status" && FrameStatusString(f.Status) == "compacting" {
+					c.mu.Lock()
+					c.compacting = true
+					c.mu.Unlock()
+				} else if (f.Subtype == "status" && f.CompactResult == "failed") || f.Subtype == "compact_boundary" {
 					c.mu.Lock()
 					c.compacting = false
 					c.compactTurn = false

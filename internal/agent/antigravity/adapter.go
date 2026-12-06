@@ -9,7 +9,6 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/antigravity/native"
 	"miya/internal/agent/catalog"
-	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	rt "miya/internal/runtime"
@@ -67,14 +66,7 @@ func (b *Adapter) Discover() {
 
 func (b *Adapter) Commands(project string, load bool) agent.CommandCatalog {
 	meta := b.host.Metadata(project, load)
-	var controls []model.ComposerChoice
-	for _, cmd := range composer.ComposerCommands {
-		if agent.IsHostCommand(cmd.Name) {
-			controls = append(controls, cmd)
-		}
-	}
-	return agent.CommandCatalog{Choices: agent.MergeCommands(controls, meta.Commands), PhoneChoices: meta.Commands,
-		Known: meta.Known, Native: true, LoadingMessage: tr("Loading commands…")}
+	return agent.NativeCommands(meta.Commands, meta.Known, tr("Loading commands…"))
 }
 
 func (b *Adapter) ModelOptions() []agent.ModelOption {

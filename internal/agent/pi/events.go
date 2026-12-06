@@ -48,7 +48,7 @@ func (b Adapter) Handle(id int, e pinative.Event) {
 			name, input := ToolCall(e.ToolName, e.Args)
 			c.Upsert(t, model.Message{Role: "tool", Kind: "claudeTool", ItemID: e.ToolCallID, Content: name + "\n" + input, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 		case "tool_execution_end":
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID != e.ToolCallID || t.Messages[i].Role != "tool" {
 					continue
 				}
@@ -61,6 +61,7 @@ func (b Adapter) Handle(id int, e pinative.Event) {
 						t.Messages[i].Content += "\n" + textutil.Bounded(out)
 					}
 				}
+				break
 			}
 		case "auto_retry_start":
 			t.Status = fmt.Sprintf(tr("Retrying (%d/%d)…"), e.Attempt, e.MaxAttempts)
@@ -78,7 +79,7 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 	key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, d.ContentIndex)
 	switch d.Type {
 	case "text_delta":
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Content += d.Delta
 				return
@@ -87,7 +88,7 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 		t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: d.Delta, SentAtMs: now, StartedAtMs: now})
 	case "thinking_start", "thinking_delta":
 		key += ":thinking"
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Content += d.Delta
 				return
@@ -96,9 +97,10 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 		c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: key, Content: d.Delta, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 	case "thinking_end":
 		key += ":thinking"
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Status, t.Messages[i].CompletedAtMs = "completed", now
+				break
 			}
 		}
 	}
@@ -254,21 +256,17 @@ func (b Adapter) LoadHistory(t model.Thread) {
 // ToolCall names a pi tool call as Miya presents Claude Code's, so the
 // conversation shows what ran, what was read or edited.
 func ToolCall(name string, args json.RawMessage) (string, string) {
-	var input map[string]any
-	_ = json.Unmarshal(args, &input)
-	if input == nil {
-		input = map[string]any{}
-	}
 	shown := name
+	needsFilePath := false
 	switch name {
 	case "bash":
 		shown = "Bash"
 	case "read":
-		shown = "Read"
+		shown, needsFilePath = "Read", true
 	case "edit":
-		shown = "Edit"
+		shown, needsFilePath = "Edit", true
 	case "write":
-		shown = "Write"
+		shown, needsFilePath = "Write", true
 	case "grep":
 		shown = "Grep"
 	case "find":
@@ -276,12 +274,22 @@ func ToolCall(name string, args json.RawMessage) (string, string) {
 	case "ls":
 		shown = "LS"
 	}
-	if p, ok := input["path"].(string); ok && (name == "read" || name == "edit" || name == "write") {
+	trimmed := strings.TrimSpace(string(args))
+	if trimmed == "" {
+		return shown, "{}"
+	}
+	if !needsFilePath {
+		return shown, trimmed
+	}
+	var input map[string]any
+	if json.Unmarshal(args, &input) != nil || input == nil {
+		return shown, "{}"
+	}
+	if p, ok := input["path"].(string); ok {
 		input["file_path"] = p
+		if data, err := json.Marshal(input); err == nil {
+			return shown, string(data)
+		}
 	}
-	data, err := json.Marshal(input)
-	if err != nil {
-		return shown, string(args)
-	}
-	return shown, string(data)
+	return shown, trimmed
 }

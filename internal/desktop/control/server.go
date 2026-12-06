@@ -43,6 +43,10 @@ type desktopLease struct {
 	display              *desktop.Display
 	displayInputRequired bool
 	streamCancel         context.CancelFunc
+	dragging             bool
+	dragX, dragY         float64
+	dragWindow           *desktop.Window
+	dragDisplay          *desktop.Display
 }
 
 // desktopNative is what remote control needs from the operating system:
@@ -61,6 +65,7 @@ type Native struct {
 	CaptureWindow  func(desktop.Window) ([]byte, error)
 	CaptureFrame   func(context.Context, *desktop.Display, *desktop.Window, desktop.FrameOptions) ([]byte, error)
 	InputWindow    func(desktop.Window, desktop.Input) error
+	FocusWindow    func(desktop.Window) error
 	Dialog         func(desktop.Window) (desktop.Dialog, error)
 	PressAction    func(desktop.Window, string) error
 	Wake           func() error
@@ -157,7 +162,27 @@ func (d *Server) Revoke(token string) {
 	}
 }
 
+func (d *Server) releaseDragLocked(l *desktopLease) {
+	if !l.dragging {
+		return
+	}
+	in := desktop.Input{Kind: "dragEnd", X: l.dragX, Y: l.dragY}
+	w, disp := l.dragWindow, l.dragDisplay
+	l.dragging, l.dragWindow, l.dragDisplay = false, nil, nil
+	go func() {
+		switch {
+		case w != nil && d.InputWindow != nil:
+			_ = d.InputWindow(*w, in)
+		case disp != nil && d.InputDisplay != nil:
+			_ = d.InputDisplay(*disp, in)
+		case d.Input != nil:
+			_ = d.Input(in)
+		}
+	}()
+}
+
 func (d *Server) revokeLocked(l *desktopLease) {
+	d.releaseDragLocked(l)
 	d.lease = nil
 	l.stop()
 	if l.privacy != nil {
@@ -236,6 +261,10 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "/apps" || path == "/launch" {
 		d.serveApplications(w, r, token, l, path == "/launch")
+		return
+	}
+	if path == "/focus" {
+		d.serveFocusWindow(w, r, token, l)
 		return
 	}
 	if path == "/privacy" {
@@ -319,6 +348,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Unlocking Mac. Please wait.", 409)
 				return
 			}
+			d.releaseDragLocked(l)
 			l.cancelStream()
 			l.window = nil
 			l.display, l.displayInputRequired = nil, false
@@ -342,6 +372,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Checking the authorization result. Please wait.", 409)
 				return
 			}
+			d.releaseDragLocked(l)
 			l.cancelStream()
 			l.window = &candidate
 			l.display, l.displayInputRequired = nil, false

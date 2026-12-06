@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +35,8 @@ const (
 func DiffSourceNames() []string {
 	return []string{tr("Uncommitted changes"), tr("Unstaged changes"), tr("Staged changes"), tr("Against default branch")}
 }
+
+func (s DiffSource) Valid() bool { return s >= SourceUncommitted && s <= SourceBranch }
 
 type ChangedFile struct {
 	Path           string
@@ -157,7 +158,7 @@ func CollectDiff(ctx context.Context, cwd string, src DiffSource) (DiffSnapshot,
 					continue
 				}
 				f := ChangedFile{Path: path, Untracked: true}
-				if data, err := os.ReadFile(filepath.Join(cwd, path)); err == nil {
+				if data, err := readWorktreeFile(cwd, path); err == nil {
 					if projectfiles.IsBinary(data) {
 						f.Binary = true
 					} else {
@@ -192,8 +193,28 @@ func showFile(ctx context.Context, cwd, ref, path string) string {
 	return out
 }
 
+func readWorktreeFile(cwd, path string) ([]byte, error) {
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := root.Readlink(path)
+		return []byte(target), err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New(tr("Cannot display binary files"))
+	}
+	return root.ReadFile(path)
+}
+
 func worktreeFile(cwd, path string) string {
-	data, err := os.ReadFile(filepath.Join(cwd, path))
+	data, err := readWorktreeFile(cwd, path)
 	if err != nil {
 		return ""
 	}

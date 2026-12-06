@@ -14,6 +14,7 @@ import (
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	"miya/internal/fsutil"
 	"miya/internal/prefs"
 )
 
@@ -434,18 +435,7 @@ func (c *Controller) writeActiveTurns(entries []activeTurnEntry) error {
 		}
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	data, err := json.Marshal(entries)
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.WritePrivateJSON(path, entries)
 }
 
 func (c *Controller) recordActiveTurn(entry activeTurnEntry) {

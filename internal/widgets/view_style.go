@@ -130,11 +130,6 @@ func ToolButton(c *ui.Context, name, label string) ui.Element {
 	})
 }
 
-// card is the bordered white panel used by popovers and settings.
-func Card(c *ui.Context) ui.Element {
-	return ui.Column(c).Padding(14).Gap(10).Background(Panel).Border(1, Line).Radius(12)
-}
-
 func PopupPanel(panel ui.Element, width float32) {
 	panel.Width(width).Padding(14).Gap(10).Background(Canvas).Border(1, Border).Radius(12).
 		Shadow(0, 8, 24, 0, Shadow).Margin(8, 0, 0, 0)
@@ -146,7 +141,10 @@ func MutedText(c *ui.Context, s string) ui.Element {
 
 var ImageMu sync.Mutex
 
-var ImageCache = map[string]ui.ImageSource{}
+var (
+	ImageCache   = map[string]ui.ImageSource{}
+	imageLoading = map[string]bool{}
+)
 
 // loadImage decodes a message image (a file URL, a path or a data URI) once.
 func LoadImage(src string) (ui.ImageSource, error) {
@@ -197,17 +195,22 @@ func LoadImage(src string) (ui.ImageSource, error) {
 func CachedImage(src string) ui.ImageSource {
 	ImageMu.Lock()
 	img, ok := ImageCache[src]
-	ImageMu.Unlock()
-	if ok {
+	if ok || imageLoading[src] {
+		ImageMu.Unlock()
 		return img
 	}
+	imageLoading[src] = true
+	ImageMu.Unlock()
 	go func() {
-		if _, err := LoadImage(src); err == nil {
-			uiruntime.Invalidate()
-		} else {
-			ImageMu.Lock()
+		_, err := LoadImage(src)
+		ImageMu.Lock()
+		delete(imageLoading, src)
+		if err != nil {
 			ImageCache[src] = nil
-			ImageMu.Unlock()
+		}
+		ImageMu.Unlock()
+		if err == nil {
+			uiruntime.Invalidate()
 		}
 	}()
 	return nil

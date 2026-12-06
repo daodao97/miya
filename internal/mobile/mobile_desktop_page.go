@@ -27,7 +27,9 @@ type desktopPointer struct {
 	startX, startY, lastX, lastY float32
 	at                           time.Time
 	moved, drag                  bool
-	from                         DesktopPoint
+	longPress                    bool
+	liveDragging                 bool
+	from, dragAt                 DesktopPoint
 	seq                          int
 }
 
@@ -59,19 +61,23 @@ type MobileDesktopPage struct {
 	frameQuality    desktopFrameQuality
 	frameScale      float32
 	frameStream     bool
+	streamRetryAt   time.Time
 	streamCtx       context.Context
 	streamCancel    context.CancelFunc
 	stream          *control.FrameStream
 	nextPoll        uint64
 
-	Zoom, PanX, panY float32
-	View             ui.Rect
-	Trackpad         bool
-	TouchMode        int // 0 tap and swipe, 1 drag, 2 move the zoomed view
-	Cursor           DesktopPoint
-	pointer          desktopPointer
-	lastTap          time.Time
-	scrollX, scrollY float32
+	Zoom, PanX, panY     float32
+	View                 ui.Rect
+	Trackpad             bool
+	TouchMode            int // 0 click & scroll (at any zoom level; long-press right-click/drag), 1 drag, 2 move screen
+	Cursor               DesktopPoint
+	pointer              desktopPointer
+	lastTap              time.Time
+	lastTapX, lastTapY   float32
+	scrollX, scrollY     float32
+	gestureActive        bool
+	gestureCooldownUntil time.Time
 
 	text     string
 	modifier string
@@ -82,7 +88,13 @@ type MobileDesktopPage struct {
 	// keyboard is up the floating controls hide so the smaller screen stays clear.
 	textFocused bool
 	// focusText raises the system keyboard once; more opens the options panel.
-	focusText, More bool
+	focusText, More   bool
+	controlsCollapsed bool
+	// appSwitcher shows an in-place app/window switcher over the live full desktop.
+	appSwitcher        bool
+	appSwitcherLoading bool
+	runningWindows     []desktop.Window
+	runningErr         string
 	// overlays are the floating controls over the screen, in viewport DIPs;
 	// touches there never reach the Mac.
 	overlays []ui.Rect
@@ -95,6 +107,7 @@ type MobileDesktopPage struct {
 	Apps                 []desktop.Application
 	appIcons             map[string]ui.ImageSource
 	AppSearch, appStatus string
+	pendingLaunchApp     *desktop.Application
 	DisplaysAvailable    bool
 	Displays             []desktop.Display
 	Display              desktop.Display
@@ -409,8 +422,9 @@ func (m *App) DesktopPoll(p *MobileDesktopPage) {
 		return
 	}
 	p.nextPoll++
-	if p.frameStream && !p.Floating {
+	if p.frameStream && !p.Floating && (p.streamRetryAt.IsZero() || !time.Now().Before(p.streamRetryAt)) {
 		if p.streamCtx == nil {
+			p.streamRetryAt = time.Time{}
 			m.startDesktopStream(p)
 		}
 		return
@@ -580,7 +594,7 @@ func (m *App) DesktopSend(p *MobileDesktopPage, in desktop.Input) {
 	}
 	if n := len(p.Queue); n > 0 {
 		last := &p.Queue[n-1]
-		if in.Kind == "move" && last.Kind == "move" {
+		if (in.Kind == "move" || in.Kind == "dragMove") && last.Kind == in.Kind {
 			*last = in
 			return
 		}
@@ -591,7 +605,13 @@ func (m *App) DesktopSend(p *MobileDesktopPage, in desktop.Input) {
 			return
 		}
 		if n >= 64 {
-			p.Status = tr("Too many actions. Please wait.")
+			if in.Kind != "dragEnd" {
+				p.Status = tr("Too many actions. Please wait.")
+				return
+			}
+			// Never drop dragEnd, or the Mac's mouse button could remain held.
+			p.Queue[n-1] = in
+			m.desktopPump(p)
 			return
 		}
 	}
@@ -619,10 +639,9 @@ func (m *App) desktopPump(p *MobileDesktopPage) {
 		}
 		inputCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		started := time.Now()
 		err := send(inputCtx, in, display)
-		if left := time.Until(started.Add(22 * time.Millisecond)); left > 0 {
-			control.Wait(inputCtx, left)
+		if control.Status(err) == 429 && in.Kind != "move" && in.Kind != "dragMove" && in.Kind != "scroll" && control.Wait(inputCtx, 15*time.Millisecond) {
+			err = send(inputCtx, in, display)
 		}
 		return func() {
 			if revision != p.targetRevision {
@@ -637,12 +656,12 @@ func (m *App) desktopPump(p *MobileDesktopPage) {
 			case control.Status(err) == 410:
 				m.DesktopFinish(p, err.Error())
 				return
-			case err != nil && in.Kind != "move" && in.Kind != "scroll":
+			case err != nil && in.Kind != "move" && in.Kind != "dragMove" && in.Kind != "scroll":
 				p.Status = tr("Delivery unconfirmed. Check the screen before retrying.") + err.Error()
 			case err == nil && in.Kind == "text" && stream == nil:
 				p.Status = tr("Sent to the window. Check the screen to confirm.")
 			}
-			if in.Kind != "move" && in.Kind != "scroll" {
+			if in.Kind != "move" && in.Kind != "dragMove" && in.Kind != "scroll" {
 				p.actionsFresh = false
 				m.desktopRefreshActions(p)
 			}
@@ -693,6 +712,24 @@ func (p *MobileDesktopPage) point(x, y float32) (DesktopPoint, bool) {
 
 func (p *MobileDesktopPage) SetZoom(z float32) {
 	p.Zoom = desktopClamp(z, 1, 4)
+	if p.Zoom <= 1.001 {
+		p.Zoom, p.PanX, p.panY = 1, 0, 0
+	}
+}
+
+// ZoomAt scales around (anchorX, anchorY) in viewport DIPs so the point under
+// the fingers stays anchored while zooming into corners or small controls.
+func (p *MobileDesktopPage) ZoomAt(z, anchorX, anchorY float32) {
+	oldZoom := max(float32(1), p.Zoom)
+	newZoom := desktopClamp(z, 1, 4)
+	if r, ok := p.ImageRect(); ok && p.View.W > 0 && p.View.H > 0 && r.W > 0 && r.H > 0 {
+		nx := (anchorX - r.X) / r.W
+		ny := (anchorY - r.Y) / r.H
+		ratio := newZoom / oldZoom
+		p.PanX = anchorX - p.View.W/2 - (nx-0.5)*r.W*ratio
+		p.panY = anchorY - p.View.H/2 - (ny-0.5)*r.H*ratio
+	}
+	p.SetZoom(newZoom)
 }
 
 // moveCursor accelerates faster swipes, as the previous page did.
@@ -704,9 +741,9 @@ func (p *MobileDesktopPage) moveCursor(dx, dy float32) {
 	gain := 1.1 + min(1.4, desktopDist(dx, dy)/24)
 	p.Cursor.X = float64(desktopClamp(float32(p.Cursor.X)+dx*gain/r.W, 0, 1))
 	p.Cursor.Y = float64(desktopClamp(float32(p.Cursor.Y)+dy*gain/r.H, 0, 1))
-	// Keep the cursor on screen when zoomed in.
+	// Keep the cursor comfortably inside the viewport when zoomed in.
 	cx, cy := r.X+float32(p.Cursor.X)*r.W, r.Y+float32(p.Cursor.Y)*r.H
-	const margin = 24
+	const margin = 44
 	if cx < margin {
 		p.PanX += margin - cx
 	} else if cx > p.View.W-margin {
@@ -723,8 +760,16 @@ func (m *App) DesktopAtCursor(p *MobileDesktopPage, kind string) {
 	m.DesktopSend(p, desktop.Input{Kind: kind, X: p.Cursor.X, Y: p.Cursor.Y})
 }
 
+func (m *App) desktopEndLiveDrag(p *MobileDesktopPage, at DesktopPoint) {
+	if !p.pointer.liveDragging {
+		return
+	}
+	p.pointer.liveDragging = false
+	m.DesktopSend(p, desktop.Input{Kind: "dragEnd", X: at.X, Y: at.Y})
+}
+
 func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
-	if !p.Active || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy {
+	if !p.Active || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy || p.More || p.appSwitcher {
 		return false
 	}
 	g := &p.pointer
@@ -733,23 +778,46 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
+		now := time.Now()
+		if p.gestureActive || now.Before(p.gestureCooldownUntil) {
+			return true
+		}
 		for _, o := range p.overlays {
 			if o.Contains(ev.X, ev.Y) {
 				return false
 			}
 		}
-		*g = desktopPointer{active: true, startX: ev.X, startY: ev.Y, lastX: ev.X, lastY: ev.Y, at: time.Now(), from: p.Cursor, seq: g.seq + 1}
+		from := p.Cursor
+		if !p.Trackpad {
+			if pt, ok := p.point(ev.X, ev.Y); ok {
+				from = pt
+			}
+		}
+		*g = desktopPointer{
+			active: true, startX: ev.X, startY: ev.Y, lastX: ev.X, lastY: ev.Y,
+			at: now, from: from, dragAt: from, seq: g.seq + 1,
+		}
+		seq := g.seq
 		if p.Trackpad {
-			seq := g.seq
 			m.desktopAfter(p, 450*time.Millisecond, func() {
-				if p.pointer.active && p.pointer.seq == seq && !p.pointer.moved {
+				if p.pointer.active && p.pointer.seq == seq && !p.pointer.moved && !p.gestureActive {
 					p.pointer.drag = true
 				}
 			})
+		} else if p.TouchMode == 0 {
+			// In smart touch mode, holding a finger still lets the user either
+			// right-click (release in place) or drag (move while held).
+			if _, ok := p.point(ev.X, ev.Y); ok {
+				m.desktopAfter(p, 450*time.Millisecond, func() {
+					if p.pointer.active && p.pointer.seq == seq && !p.pointer.moved && !p.gestureActive {
+						p.pointer.longPress = true
+					}
+				})
+			}
 		}
 		return true
 	case ui.InputPointerMove:
-		if !g.active {
+		if !g.active || p.gestureActive {
 			return false
 		}
 		if !g.moved {
@@ -762,10 +830,36 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 		g.lastX, g.lastY = ev.X, ev.Y
 		if p.Trackpad {
 			p.moveCursor(dx, dy)
-			m.DesktopAtCursor(p, "move")
-		} else if p.TouchMode == 2 {
+			g.dragAt = p.Cursor
+			if g.drag {
+				if !g.liveDragging {
+					g.liveDragging = true
+					m.DesktopSend(p, desktop.Input{Kind: "dragStart", X: g.from.X, Y: g.from.Y})
+				}
+				m.DesktopSend(p, desktop.Input{Kind: "dragMove", X: p.Cursor.X, Y: p.Cursor.Y})
+			} else {
+				m.DesktopAtCursor(p, "move")
+			}
+			return true
+		}
+		// Touch mode:
+		// 1) Long-press then move, or explicit Drag mode -> real-time drag.
+		// 2) Explicit Move-screen mode -> single-finger pan.
+		// 3) Default Click / Scroll mode -> continuous Mac scroll at any zoom
+		//    level (two fingers handle viewport zoom & pan smoothly).
+		switch {
+		case g.longPress || p.TouchMode == 1:
+			if at, ok := p.point(ev.X, ev.Y); ok {
+				g.dragAt = at
+				if !g.liveDragging {
+					g.liveDragging = true
+					m.DesktopSend(p, desktop.Input{Kind: "dragStart", X: g.from.X, Y: g.from.Y})
+				}
+				m.DesktopSend(p, desktop.Input{Kind: "dragMove", X: at.X, Y: at.Y})
+			}
+		case p.TouchMode == 2:
 			p.PanX, p.panY = p.PanX+dx, p.panY+dy
-		} else if p.TouchMode == 0 {
+		case p.TouchMode == 0:
 			if at, ok := p.point(g.startX, g.startY); ok {
 				m.desktopScroll(p, at, dx*2, dy*2)
 			}
@@ -777,21 +871,29 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 		}
 		down := *g
 		g.active = false
-		if ev.Canceled {
+		if ev.Canceled || p.gestureActive {
+			if down.liveDragging {
+				p.pointer.liveDragging = true
+				m.desktopEndLiveDrag(p, down.dragAt)
+			}
 			// The system or a touch gesture took the press: nothing it did
 			// is sent to the desktop.
 			return true
 		}
 		if p.Trackpad {
-			if down.drag {
-				if down.moved {
-					m.DesktopSend(p, desktop.Input{Kind: "drag", X: down.from.X, Y: down.from.Y, ToX: p.Cursor.X, ToY: p.Cursor.Y})
-				}
+			if down.liveDragging {
+				p.pointer.liveDragging = true
+				m.desktopEndLiveDrag(p, p.Cursor)
+				p.lastTap = time.Time{}
 				return true
 			}
-			if !down.moved && time.Since(down.at) < 400*time.Millisecond {
+			if down.drag {
+				p.lastTap = time.Time{}
+				return true
+			}
+			if !down.moved {
 				kind := "click"
-				if time.Since(p.lastTap) < 350*time.Millisecond {
+				if !p.lastTap.IsZero() && time.Since(p.lastTap) < 350*time.Millisecond {
 					kind, p.lastTap = "doubleClick", time.Time{}
 				} else {
 					p.lastTap = time.Now()
@@ -803,12 +905,23 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 		start, startOK := p.point(down.startX, down.startY)
 		end, endOK := p.point(ev.X, ev.Y)
 		dx, dy := ev.X-down.startX, ev.Y-down.startY
-		switch {
-		case p.TouchMode == 2:
-		case p.TouchMode == 1:
-			if startOK && endOK {
-				m.DesktopSend(p, desktop.Input{Kind: "drag", X: start.X, Y: start.Y, ToX: end.X, ToY: end.Y})
+		if down.liveDragging {
+			at := down.dragAt
+			if endOK {
+				at = end
 			}
+			p.pointer.liveDragging = true
+			m.desktopEndLiveDrag(p, at)
+			p.lastTap = time.Time{}
+			return true
+		}
+		switch {
+		case down.longPress:
+			if !down.moved && startOK {
+				m.DesktopSend(p, desktop.Input{Kind: "rightClick", X: start.X, Y: start.Y})
+			}
+			p.lastTap = time.Time{}
+		case p.TouchMode == 2, p.TouchMode == 1:
 		case desktopDist(dx, dy) > 10:
 			// Moves stream scrolls while the finger is down. Only a release
 			// without move events needs the full displacement as a fallback.
@@ -816,27 +929,40 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 				m.desktopScroll(p, start, dx*2, dy*2)
 			}
 		case endOK && !down.moved:
-			m.DesktopSend(p, desktop.Input{Kind: "click", X: end.X, Y: end.Y})
+			kind := "click"
+			if !p.lastTap.IsZero() && time.Since(p.lastTap) < 350*time.Millisecond && desktopDist(ev.X-p.lastTapX, ev.Y-p.lastTapY) < 24 {
+				kind, p.lastTap = "doubleClick", time.Time{}
+			} else {
+				p.lastTap, p.lastTapX, p.lastTapY = time.Now(), ev.X, ev.Y
+			}
+			m.DesktopSend(p, desktop.Input{Kind: kind, X: end.X, Y: end.Y})
 		}
 		return true
 	case ui.InputScroll:
+		if p.gestureActive || time.Now().Before(p.gestureCooldownUntil) {
+			return true
+		}
 		// UIKit's keyboard container and touch-scroll arbitration deliver
 		// scrolls directly, without a pointer-up. Their deltas are offsets;
 		// CGEvent takes the inverse, matching a finger dragging the content.
 		switch {
 		case p.Trackpad:
 			m.desktopScroll(p, p.Cursor, -ev.DX*2, -ev.DY*2)
+		case p.TouchMode == 2:
+			p.PanX, p.panY = p.PanX-ev.DX, p.panY-ev.DY
 		case p.TouchMode == 0:
 			if at, ok := p.point(ev.X, ev.Y); ok {
 				m.desktopScroll(p, at, -ev.DX*2, -ev.DY*2)
 			}
-		case p.TouchMode == 2:
-			p.PanX, p.panY = p.PanX-ev.DX, p.panY-ev.DY
 		}
 		return true
 	case ui.InputZoom:
 		if ev.Scale > 0 {
-			p.SetZoom(p.Zoom * ev.Scale)
+			if ev.X != 0 || ev.Y != 0 {
+				p.ZoomAt(p.Zoom*ev.Scale, ev.X, ev.Y)
+			} else {
+				p.SetZoom(p.Zoom * ev.Scale)
+			}
 		}
 		return true
 	}
@@ -853,27 +979,59 @@ func (m *App) desktopScroll(p *MobileDesktopPage, at DesktopPoint, dx, dy float3
 	m.DesktopSend(p, desktop.Input{Kind: "scroll", X: at.X, Y: at.Y, DeltaX: desktopClampInt(x), DeltaY: desktopClampInt(y)})
 }
 
+func (m *App) desktopApplyPinch(p *MobileDesktopPage, scale, x, y float32) {
+	if scale <= 0 {
+		return
+	}
+	if x != 0 || y != 0 {
+		p.ZoomAt(p.Zoom*scale, x, y)
+	} else {
+		p.SetZoom(p.Zoom * scale)
+	}
+}
+
 func (m *App) desktopGestures(p *MobileDesktopPage, events []ui.GestureEvent) {
+	if p.More || p.appSwitcher {
+		return
+	}
 	for _, e := range events {
 		switch e.Kind {
-		case "pinch":
-			// The mobile backend ends gestures with neutral cumulative values.
-			// Their resulting deltas undo the gesture if applied on release.
-			if e.Phase == "change" && e.Scale > 0 {
-				p.SetZoom(p.Zoom * e.Scale)
-			}
-		case "pan":
-			if e.Phase != "change" {
-				continue
-			}
-			if p.Trackpad && p.Active {
-				m.desktopScroll(p, p.Cursor, e.DX*2, e.DY*2)
-			} else {
-				p.PanX, p.panY = p.PanX+e.DX, p.panY+e.DY
+		case "pinch", "pan":
+			switch e.Phase {
+			case "begin":
+				if p.pointer.active || p.pointer.liveDragging {
+					m.desktopEndLiveDrag(p, p.pointer.dragAt)
+					p.pointer = desktopPointer{seq: p.pointer.seq + 1}
+				}
+				p.gestureActive = true
+			case "change":
+				// Two fingers exclusively control the local viewport (zoom +
+				// pan simultaneously, like iOS Photos/Maps) with zero deadzone
+				// and never send Mac scroll events.
+				if e.Kind == "pinch" {
+					m.desktopApplyPinch(p, e.Scale, e.X, e.Y)
+				} else if p.Zoom > 1.001 {
+					p.PanX, p.panY = p.PanX+e.DX, p.panY+e.DY
+				}
+			case "end", "cancel":
+				// The mobile backend ends gestures with neutral cumulative values.
+				// Ignore them, snap micro-jitter from a two-finger tap back to 1x,
+				// and keep a short cooldown so a lagging finger lift never turns
+				// into a stray click or cursor jump.
+				p.gestureActive = false
+				if p.Zoom < 1.04 {
+					p.SetZoom(1)
+				}
+				p.gestureCooldownUntil = time.Now().Add(180 * time.Millisecond)
 			}
 		case "tap":
-			if e.Phase == "end" && p.Trackpad {
-				m.DesktopAtCursor(p, "rightClick")
+			if e.Phase == "end" {
+				p.gestureCooldownUntil = time.Now().Add(180 * time.Millisecond)
+				if p.Trackpad {
+					m.DesktopAtCursor(p, "rightClick")
+				} else if at, ok := p.point(e.X, e.Y); ok {
+					m.DesktopSend(p, desktop.Input{Kind: "rightClick", X: at.X, Y: at.Y})
+				}
 			}
 		}
 	}
@@ -906,7 +1064,7 @@ func (m *App) DesktopPageView(c *ui.Context) {
 	}
 	ui.Column(c).Fill().Children(func() {
 		title := tr("Remote desktop")
-		if p.WindowOnly {
+		if p.WindowOnly && (p.Window.ID != 0 || p.Phase != "connecting") {
 			title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
 		}
 		if !p.WindowOnly && p.Display.ID != 0 {
@@ -1095,67 +1253,107 @@ var desktopKeys = []desktopKeyDef{{"escape", "esc", "Esc"}, {"tab", "⇥", "Tab"
 
 var desktopArrowKeys = []desktopKeyDef{{"left", "←", "←"}, {"up", "↑", "↑"}, {"down", "↓", "↓"}, {"right", "→", "→"}}
 
-var desktopLetterKeys = []desktopKeyDef{{"a", "A", "A"}, {"c", "C", "C"}, {"v", "V", "V"}, {"z", "Z", "Z"}, {"l", "L", "L"}}
+var desktopLetterKeys = []desktopKeyDef{
+	{"space", "␣", tr("Space")}, {"a", "A", "A"}, {"c", "C", "C"}, {"v", "V", "V"}, {"x", "X", "X"},
+	{"z", "Z", "Z"}, {"w", "W", "W"}, {"f", "F", "F"}, {"s", "S", "S"}, {"r", "R", "R"}, {"q", "Q", "Q"}, {"l", "L", "L"},
+}
 
 var desktopModifiers = []desktopKeyDef{{"command", "⌘", "⌘"}, {"control", "⌃", "⌃"}, {"shift", "⇧", "⇧"}, {"option", "⌥", "⌥"}}
 
 func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 	pal := m.Pal
-	vp := ui.Column(c.Key("desktop-viewport")).FillWidth().Grow(1).MinHeight(0).Clip().Background(pal.Bg).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
-	if p.Trackpad || p.TouchMode != 0 {
-		// A finger drives the pointer rather than panning the screen.
-		vp.TouchPointer()
-	}
-	if b := vp.Bounds(); b.W > 0 && b.H > 0 {
+	stage := ui.Box(c.Key("desktop-stage")).FillWidth().Grow(1).MinHeight(0).Clip().Background(pal.Bg)
+	if b := stage.Bounds(); b.W > 0 && b.H > 0 {
 		p.View = ui.Rect{W: b.W, H: b.H}
 	}
-	m.desktopGestures(p, vp.Gestures())
-	vp.HandleInput(func(ev ui.InputEvent) bool { return m.DesktopPointerInput(p, ev) })
-	r, haveImage := p.ImageRect()
 	taps := p.ActiveTaps(time.Now())
 	if len(taps) > 0 {
 		c.After(16 * time.Millisecond) // animate until the ripples fade
 	}
-	trackpad, cursor, dragging := p.Trackpad, p.Cursor, p.pointer.active && p.pointer.drag
-	vp.DrawOver(func(painter *ui.Painter, box ui.Rect) {
-		p.frameScale = painter.Scale()
-		if haveImage && (trackpad || len(taps) > 0) {
-			now := time.Now()
-			for _, tap := range taps {
-				t := float32(now.Sub(tap.when)) / float32(DesktopTapDuration)
-				if t < 0 || t >= 1 {
-					continue
-				}
-				x, y := box.X+r.X+float32(tap.At.X)*r.W, box.Y+r.Y+float32(tap.At.Y)*r.H
-				radius := 10 + 22*t
-				painter.FillPath(new(ui.Path).Circle(x, y, radius), ui.RGBA(10, 132, 255, 0.25*(1-t)))
-				painter.StrokePath(new(ui.Path).Circle(x, y, radius), 2, ui.RGBA(10, 132, 255, 0.9*(1-t)))
-			}
-			if !trackpad {
-				return
-			}
-			x, y := box.X+r.X+float32(cursor.X)*r.W, box.Y+r.Y+float32(cursor.Y)*r.H
-			radius := float32(7)
-			if dragging {
-				radius = 11
-			}
-			painter.FillPath(new(ui.Path).Circle(x, y, radius), pal.ink)
-			painter.StrokePath(new(ui.Path).Circle(x, y, radius), 2, pal.Bg)
-		}
-	})
+	trackpad, cursor := p.Trackpad, p.Cursor
+	dragging := p.pointer.active && (p.pointer.drag || p.pointer.liveDragging)
+	touchHold := !p.Trackpad && p.pointer.active && (p.pointer.longPress || p.pointer.liveDragging)
+	dragAt := p.pointer.dragAt
 	p.overlays = p.overlays[:0]
-	vp.Children(func() {
-		if haveImage {
-			ui.Image(c, p.Image).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Fit(ui.FillBox)
-		} else {
-			ui.Column(c).Fill().Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				if !p.Unlock.Locked {
-					ui.Spinner(c)
+	// Floating controls and panels sit as siblings above the desktop viewport
+	// rather than inside it, so vp.TouchPointer() never hijacks panel scrolling
+	// and touches on panels never leak to the Mac.
+	stage.Children(func() {
+		vp := ui.Column(c.Key("desktop-viewport")).Absolute().Left(0).Top(0).Fill().Clip().Background(pal.Bg).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
+		m.desktopGestures(p, vp.Gestures())
+		if !p.More && !p.appSwitcher {
+			// Single finger always drives remote input directly (click/scroll/
+			// drag or trackpad cursor), while two fingers zoom & pan the view.
+			vp.TouchPointer()
+		}
+		// Compute image rect after applying this frame's gestures so pinch/pan
+		// updates render immediately without a 1-frame lag or dropped last frame.
+		r, haveImage := p.ImageRect()
+		vp.HandleInput(func(ev ui.InputEvent) bool { return m.DesktopPointerInput(p, ev) })
+		vp.DrawOver(func(painter *ui.Painter, box ui.Rect) {
+			p.frameScale = painter.Scale()
+			if haveImage && (trackpad || touchHold || len(taps) > 0) {
+				now := time.Now()
+				for _, tap := range taps {
+					t := float32(now.Sub(tap.when)) / float32(DesktopTapDuration)
+					if t < 0 || t >= 1 {
+						continue
+					}
+					x, y := box.X+r.X+float32(tap.At.X)*r.W, box.Y+r.Y+float32(tap.At.Y)*r.H
+					radius := 10 + 22*t
+					painter.FillPath(new(ui.Path).Circle(x, y, radius), ui.RGBA(10, 132, 255, 0.25*(1-t)))
+					painter.StrokePath(new(ui.Path).Circle(x, y, radius), 2, ui.RGBA(10, 132, 255, 0.9*(1-t)))
 				}
-				ui.Text(c, p.Status).FontSize(m.Font(14)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(3)
+				if touchHold {
+					x, y := box.X+r.X+float32(dragAt.X)*r.W, box.Y+r.Y+float32(dragAt.Y)*r.H
+					painter.FillPath(new(ui.Path).Circle(x, y, 16), ui.RGBA(10, 132, 255, 0.22))
+					painter.StrokePath(new(ui.Path).Circle(x, y, 16), 2, ui.RGBA(10, 132, 255, 0.92))
+				}
+				if !trackpad {
+					return
+				}
+				x, y := box.X+r.X+float32(cursor.X)*r.W, box.Y+r.Y+float32(cursor.Y)*r.H
+				if dragging {
+					painter.FillPath(new(ui.Path).Circle(x, y, 14), ui.RGBA(10, 132, 255, 0.22))
+					painter.StrokePath(new(ui.Path).Circle(x, y, 14), 2, ui.RGBA(10, 132, 255, 0.92))
+				}
+				arrow := new(ui.Path).
+					MoveTo(x, y).
+					LineTo(x, y+17).
+					LineTo(x+4.2, y+13.2).
+					LineTo(x+7.4, y+19.4).
+					LineTo(x+9.8, y+18.2).
+					LineTo(x+6.6, y+12.2).
+					LineTo(x+12.2, y+12.2).
+					Close()
+				painter.FillPath(arrow, ui.RGB(20, 20, 22))
+				painter.StrokePath(arrow, 1.8, ui.RGB(255, 255, 255))
+			}
+		})
+		vp.Children(func() {
+			if haveImage {
+				ui.Image(c, p.Image).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Fit(ui.FillBox)
+			} else {
+				ui.Column(c).Fill().Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					if !p.Unlock.Locked {
+						ui.Spinner(c)
+					}
+					ui.Text(c, p.Status).FontSize(m.Font(14)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(3)
+				})
+			}
+		})
+		if !p.Unlock.Locked && (p.More || p.appSwitcher) {
+			backdrop := ui.Box(c.Key("desktop-overlay-backdrop")).Absolute().Left(0).Top(0).Fill().Background(ui.RGBA(0, 0, 0, 0.08))
+			backdrop.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputPointerUp && !ev.Canceled {
+					p.More, p.appSwitcher = false, false
+					c.Blur()
+				}
+				return ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerMove || ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputScroll || ev.Kind == ui.InputZoom
 			})
 		}
 		if !p.Unlock.Locked {
+			m.desktopZoomBadge(c, p)
 			m.desktopControls(c, p)
 		}
 	})
@@ -1189,6 +1387,25 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 	})
 }
 
+func (m *App) desktopZoomBadge(c *ui.Context, p *MobileDesktopPage) {
+	if p.View.W == 0 || p.Zoom <= 1.01 {
+		return
+	}
+	pal := m.Pal
+	const w, h = 64, 34
+	x, y := p.View.W-w-12, float32(12)
+	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
+	badge := m.phoneButton(c.Key("desktop-zoom-reset")).Absolute().Left(x).Top(y).Size(w, h).Padding(0).Radius(h/2).
+		Justify(ui.Center).AlignItems(ui.Center).Background(m.groupedSurface().Alpha(0.92)).Border(0.5, pal.sep).
+		Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.2)).Label(tr("Reset zoom"))
+	badge.Children(func() {
+		ui.Text(c, fmt.Sprintf("%.1f×", p.Zoom)).FontSize(m.Font(13)).FontWeight(600)
+	})
+	if badge.Clicked() {
+		p.SetZoom(1)
+	}
+}
+
 // desktopControls floats a small capsule over the bottom of the screen, as
 // remote desktop apps do; the options panel opens above it.
 func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
@@ -1197,37 +1414,61 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 	}
 	// The system keyboard leaves little screen; its bar has the hide key.
 	if p.keyboard && p.textFocused {
-		p.More = false
+		p.More, p.appSwitcher = false, false
 		return
 	}
 	pal := m.Pal
+	if p.controlsCollapsed {
+		const size = 44
+		x, y := p.View.W-size-14, p.View.H-size-16
+		p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: size, H: size})
+		btn := m.phoneButton(c.Key("desktop-controls-expand")).Absolute().Left(x).Top(y).Size(size, size).Padding(0).Radius(size/2).
+			Justify(ui.Center).AlignItems(ui.Center).Background(m.groupedSurface().Alpha(0.86)).Border(0.5, pal.sep).
+			Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.22)).Label(tr("Show controls"))
+		btn.Children(func() { widgets.Icon(c, "dots", 20, pal.ink) })
+		if btn.Clicked() {
+			p.controlsCollapsed = false
+		}
+		return
+	}
 	hasMore := !p.Trackpad || (p.canUnlock() && p.Unlock.Saved) || (p.Pickable && p.Privacy.Available)
 	if !hasMore {
 		p.More = false
 	}
-	n := float32(2)
-	if hasMore {
-		n = 3
+	hasApps := p.Pickable && p.AppsAvailable
+	if !hasApps {
+		p.appSwitcher = false
 	}
-	if p.Pickable && p.AppsAvailable {
+	n := float32(3) // keyboard, pointer mode, collapse
+	if hasMore {
+		n++
+	}
+	if hasApps {
 		n++
 	}
 	const size, gap, pad = 44, 4, 4
 	w, h := n*size+(n-1)*gap+2*pad, float32(size+2*pad)
 	x, y := (p.View.W-w)/2, p.View.H-h-16
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
-	if p.More {
+	if p.appSwitcher {
+		pw := min(p.View.W-24, 360)
+		m.desktopAppSwitcherPanel(c, p, (p.View.W-pw)/2, p.View.H-y+10, pw)
+	} else if p.More {
 		pw := min(p.View.W-24, 340)
 		m.desktopMorePanel(c, p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
 	ui.Row(c.Key("desktop-controls")).Absolute().Left(x).Top(y).Width(w).Height(h).Padding(pad).Gap(gap).AlignItems(ui.Center).
 		Radius(h/2).Background(m.groupedSurface().Alpha(0.92)).Border(0.5, pal.sep).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).Children(func() {
-		if p.Pickable && p.AppsAvailable && m.desktopControl(c, "desktop-apps", "apps", tr("Open app"), false).Clicked() {
+		if hasApps && m.desktopControl(c, "desktop-apps", "apps", tr("Open app"), p.appSwitcher).Clicked() {
 			c.Blur()
-			m.DesktopChooseApps(p)
+			if !p.WindowOnly {
+				m.DesktopToggleAppSwitcher(p)
+			} else {
+				m.DesktopChooseApps(p)
+			}
 		}
 		if m.desktopControl(c, "desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).Clicked() {
-			p.keyboard, p.More, p.moreKeys = !p.keyboard, false, false
+			p.keyboard, p.More, p.appSwitcher, p.moreKeys = !p.keyboard, false, false, false
 			p.focusText = p.keyboard
 			if !p.keyboard {
 				c.Blur()
@@ -1238,13 +1479,17 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 			label, glyph = tr("Touch"), "hand-stop"
 		}
 		if m.desktopControl(c, "desktop-pointer", glyph, tr("Switch control mode, currently ")+label, false).Clicked() {
+			m.desktopEndLiveDrag(p, p.pointer.dragAt)
 			p.Trackpad, p.pointer = !p.Trackpad, desktopPointer{}
 			prefs := map[bool]string{true: "trackpad", false: "touch"}[p.Trackpad]
 			path := m.desktopPrefsFile()
 			go func() { _ = control.WritePrefs(path, prefs) }()
 		}
 		if hasMore && m.desktopControl(c, "desktop-more-options", "dots", tr("More options"), p.More).Clicked() {
-			p.More = !p.More
+			p.More, p.appSwitcher = !p.More, false
+		}
+		if m.desktopControl(c, "desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).Clicked() {
+			p.controlsCollapsed, p.More, p.appSwitcher = true, false, false
 		}
 	})
 }
@@ -1367,15 +1612,19 @@ func (m *App) desktopInputBar(c *ui.Context, p *MobileDesktopPage) {
 }
 
 // accessoryActions are the Mac keys above the software keyboard: the common
-// four, a panel of modifiers, arrows and shortcut letters, and hide.
+// keys, quick app switch (Cmd+Tab), a panel of modifiers, arrows and shortcut
+// letters, and hide.
 func (p *MobileDesktopPage) accessoryActions() []keyboardbar.Action {
 	var actions []keyboardbar.Action
 	for _, k := range desktopKeys {
 		actions = append(actions, keyboardbar.Action{ID: "key-" + k.key, Label: k.label, Cap: k.cap})
 	}
+	if !p.WindowOnly {
+		actions = append(actions, keyboardbar.Action{ID: "shortcut-cmd-tab", Label: tr("Switch app"), Cap: "⌘⇥"})
+	}
 	more := keyboardbar.Action{ID: "more", Label: tr("More"), Cap: "⋯"}
 	for _, k := range desktopModifiers {
-		more.Items = append(more.Items, keyboardbar.Action{ID: "mod-" + k.key, Label: k.label, Cap: k.cap, Selected: p.modifier == k.key})
+		more.Items = append(more.Items, keyboardbar.Action{ID: "mod-" + k.key, Label: k.label, Cap: k.cap, Selected: desktopHasModifier(p.modifier, k.key)})
 	}
 	for _, keys := range [][]desktopKeyDef{desktopArrowKeys, desktopLetterKeys} {
 		for _, k := range keys {
@@ -1383,6 +1632,38 @@ func (p *MobileDesktopPage) accessoryActions() []keyboardbar.Action {
 		}
 	}
 	return append(actions, more, keyboardbar.Action{ID: "hide", Label: tr("Hide keyboard")})
+}
+
+func desktopHasModifier(list, target string) bool {
+	if list == "" {
+		return false
+	}
+	for _, part := range strings.Split(list, ",") {
+		if part == target {
+			return true
+		}
+	}
+	return false
+}
+
+func desktopToggleModifier(list, target string) string {
+	var kept []string
+	found := false
+	if list != "" {
+		for _, part := range strings.Split(list, ",") {
+			if part == target {
+				found = true
+				continue
+			}
+			if part != "" {
+				kept = append(kept, part)
+			}
+		}
+	}
+	if !found {
+		kept = append(kept, target)
+	}
+	return strings.Join(kept, ",")
 }
 
 func (m *App) desktopAccessory(p *MobileDesktopPage, svc ui.Services, id string) {
@@ -1393,12 +1674,10 @@ func (m *App) desktopAccessory(p *MobileDesktopPage, svc ui.Services, id string)
 	case id == "hide":
 		p.keyboard, p.moreKeys = false, false
 		svc.Blur()
+	case id == "shortcut-cmd-tab":
+		m.DesktopSend(p, desktop.Input{Kind: "key", Key: "tab", Modifier: "command"})
 	case strings.HasPrefix(id, "mod-"):
-		if k := strings.TrimPrefix(id, "mod-"); p.modifier == k {
-			p.modifier = ""
-		} else {
-			p.modifier = k
-		}
+		p.modifier = desktopToggleModifier(p.modifier, strings.TrimPrefix(id, "mod-"))
 	case strings.HasPrefix(id, "key-"):
 		m.desktopKey(p, strings.TrimPrefix(id, "key-"))
 	}
@@ -1558,7 +1837,7 @@ const DesktopTapDuration = 450 * time.Millisecond
 // markTap remembers where a queued click or drag landed for its ripple.
 func (p *MobileDesktopPage) markTap(in desktop.Input, now time.Time) {
 	switch in.Kind {
-	case "click", "doubleClick", "rightClick":
+	case "click", "doubleClick", "rightClick", "dragStart", "dragEnd":
 		p.Taps = append(p.ActiveTaps(now), desktopTap{DesktopPoint{in.X, in.Y}, now})
 	case "drag":
 		p.Taps = append(p.ActiveTaps(now), desktopTap{DesktopPoint{in.X, in.Y}, now}, desktopTap{DesktopPoint{in.ToX, in.ToY}, now})

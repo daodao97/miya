@@ -8,6 +8,7 @@ import (
 
 	"miya/internal/desktop"
 	"miya/internal/desktop/control"
+	"miya/internal/desktop/control/controltest"
 	"miya/internal/mobile"
 )
 
@@ -92,8 +93,8 @@ func TestDesktopPageTouchModes(t *testing.T) {
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx + 30, Y: cy})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
-	if len(p.Queue) != 1 || p.Queue[0].Kind != "drag" || p.Queue[0].ToX <= p.Queue[0].X {
-		t.Fatal("drag mode did not drag", p.Queue)
+	if len(p.Queue) != 3 || p.Queue[0].Kind != "dragStart" || p.Queue[1].Kind != "dragMove" || p.Queue[2].Kind != "dragEnd" || p.Queue[2].X <= p.Queue[0].X {
+		t.Fatal("drag mode did not stream live drag", p.Queue)
 	}
 	p.Queue, p.TouchMode = nil, 2
 	p.SetZoom(2)
@@ -411,5 +412,98 @@ func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputScroll, X: x, Y: y, DY: 20})
 	if len(p.Queue) != 0 {
 		t.Fatal("move-screen mode scrolled the Mac")
+	}
+}
+
+func TestDesktopPageTouchSingleFingerScrollsWhenZoomedAndCollapsesControls(t *testing.T) {
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Phase, p.Trackpad, p.TouchMode = "live", false, 0
+	p.SetZoom(2)
+	r, ok := p.ImageRect()
+	if !ok {
+		t.Fatal("no image rect")
+	}
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx, Y: cy - 30})
+	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
+	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY >= 0 {
+		t.Fatalf("single-finger swipe while zoomed did not scroll remote app: %+v", p.Queue)
+	}
+	if p.PanX != 0 {
+		t.Fatalf("single-finger scroll while zoomed unexpectedly panned viewport: PanX=%v", p.PanX)
+	}
+	// Reset zoom via the floating badge and verify controls can collapse/expand.
+	tt := ui.NewTester(m.DesktopPageView, 390, 750)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Reset zoom"); err != nil {
+		t.Fatalf("zoom reset badge missing: %v", err)
+	}
+	tt.Frame()
+	if p.Zoom != 1 {
+		t.Fatalf("zoom badge did not reset zoom: %v", p.Zoom)
+	}
+	if err := tt.Click("Hide controls"); err != nil {
+		t.Fatalf("collapse controls button missing: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Keyboard"); ok {
+		t.Fatal("controls remained expanded after collapsing")
+	}
+	if err := tt.Click("Show controls"); err != nil {
+		t.Fatalf("expand controls button missing: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Keyboard"); !ok {
+		t.Fatal("controls did not re-expand")
+	}
+}
+
+func TestDesktopFullDesktopAppSwitcherKeepsLiveStream(t *testing.T) {
+	_, wait := unlockUI(t)
+	d, token, calls := controltest.Application(t)
+	var focused desktop.Window
+	d.Windows = func() ([]desktop.Window, error) {
+		return []desktop.Window{
+			{ID: 11, PID: 101, App: "Safari", BundleID: "com.apple.Safari", Title: "Docs"},
+		}, nil
+	}
+	d.FocusWindow = func(w desktop.Window) error {
+		focused = w
+		return nil
+	}
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Client = controltest.Client(t, d, token)
+	p.Pickable, p.AppsAvailable, p.WindowOnly, p.Phase, p.Sending = true, true, false, "live", false
+	// Simulate initialized session capabilities for full desktop.
+	m.DesktopToggleAppSwitcher(p)
+	wait(func() bool { return len(p.Apps) == 1 })
+	if !p.Active || p.Image == nil || p.Phase != "live" {
+		t.Fatal("opening full-desktop app switcher interrupted the live desktop")
+	}
+	tt := ui.NewTester(m.DesktopPageView, 390, 750)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Running") || !tt.HasText("Safari") || !tt.HasText("Notes") {
+		t.Fatal("app switcher missing running windows or installed apps")
+	}
+	if err := tt.Click("Switch to Safari"); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return focused.ID == 11 && focused.PID == 101 })
+	if p.WindowOnly || !p.Active || p.Image == nil || p.Phase != "live" {
+		t.Fatal("switching to running app left full desktop")
+	}
+	m.DesktopToggleAppSwitcher(p)
+	tt.Frame()
+	if err := tt.Click("Open Notes"); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return calls.Load() == 1 })
+	if p.WindowOnly || !p.Active || p.Image == nil || p.Phase != "live" {
+		t.Fatal("launching an app from full desktop switched away from full desktop")
 	}
 }

@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/permissionflow"
@@ -136,10 +137,26 @@ func captureJPEG(ctx context.Context, d dc.Display, w dc.Window, opts dc.Capture
 	return data, desktopError(err)
 }
 
-func Windows() ([]Window, error) {
-	ws, err := dc.Windows()
-	if err != nil {
-		return nil, desktopError(err)
+func isSystemAuthApp(bundleID string) bool {
+	switch bundleID {
+	case "com.apple.SecurityAgent",
+		"com.apple.CoreServicesUIAgent",
+		"com.apple.UserNotificationCenter",
+		"com.apple.LocalAuthentication.UIAgent",
+		"com.apple.authorizationhost":
+		return true
+	}
+	return false
+}
+
+func filterWindows(ws []dc.Window) []Window {
+	// Track PIDs that already expose at least one titled normal window so we can
+	// drop untitled backing/helper windows from the same app (e.g. Electron/Lark).
+	hasTitled := make(map[int]bool, len(ws))
+	for _, w := range ws {
+		if w.Title != "" && w.Bounds.Width >= 80 && w.Bounds.Height >= 40 && w.Layer <= 8 {
+			hasTitled[w.PID] = true
+		}
 	}
 	out := []Window{}
 	for _, w := range ws {
@@ -147,8 +164,21 @@ func Windows() ([]Window, error) {
 			continue
 		}
 		switch w.BundleID {
-		case "com.daodao.miya", "com.apple.dock", "com.apple.systemuiserver", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.WindowManager":
+		case "com.apple.dock", "com.apple.systemuiserver", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.WindowManager":
 			continue
+		}
+		auth := isSystemAuthApp(w.BundleID)
+		if !auth {
+			// Skip background/accessory agents (e.g. menu-bar helpers, HUD daemons)
+			// and high-layer overlays above modal panels (kCGModalPanelWindowLevel = 8).
+			if !w.RegularApp || w.Layer > 8 {
+				continue
+			}
+			// Drop untitled helper/popover windows when the app already has real
+			// titled windows, or when the untitled window is a floating layer/tiny box.
+			if w.Title == "" && (hasTitled[w.PID] || w.Layer > 0 || w.Bounds.Width < 200 || w.Bounds.Height < 120) {
+				continue
+			}
 		}
 		name, title := w.App, w.Title
 		if name == "" {
@@ -162,7 +192,15 @@ func Windows() ([]Window, error) {
 			break
 		}
 	}
-	return out, nil
+	return out
+}
+
+func Windows() ([]Window, error) {
+	ws, err := dc.Windows()
+	if err != nil {
+		return nil, desktopError(err)
+	}
+	return filterWindows(ws), nil
 }
 
 func nativeWindow(w Window) dc.Window { return dc.Window{ID: w.ID, PID: w.PID} }
@@ -218,11 +256,37 @@ func PressWindowAction(w Window, label string) error {
 	return desktopError(dc.Press(nativeWindow(w), label))
 }
 
+func FocusWindow(w Window) error {
+	if w.PID <= 0 {
+		return ErrWindowUnavailable
+	}
+	return desktopError(dc.FocusWindow(nativeWindow(w)))
+}
+
+var darwinKeyCodes = map[string]uint16{
+	"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+	"b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+	"1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29,
+	"o": 31, "u": 32, "i": 34, "p": 35, "enter": 36, "l": 37, "j": 38, "k": 40,
+	"n": 45, "m": 46, "tab": 48, "space": 49, "backspace": 51, "escape": 53,
+	"home": 115, "pageUp": 116, "delete": 117, "end": 119, "pageDown": 121,
+	"left": 123, "right": 124, "down": 125, "up": 126,
+}
+
 func inputAtBounds(in Input, b dc.Rect) dc.Input {
-	kinds := map[string]dc.InputKind{"click": dc.Click, "doubleClick": dc.DoubleClick, "rightClick": dc.RightClick, "drag": dc.Drag, "scroll": dc.Scroll, "text": dc.Text, "key": dc.Key, "move": dc.Move}
-	keys := map[string]uint16{"enter": 36, "tab": 48, "escape": 53, "backspace": 51, "delete": 117, "left": 123, "right": 124, "up": 126, "down": 125, "a": 0, "c": 8, "v": 9, "z": 6, "l": 37}
-	mods := map[string]dc.Modifiers{"command": dc.Command, "control": dc.Control, "shift": dc.Shift, "option": dc.Option}
-	return dc.Input{Kind: kinds[in.Kind], X: b.X + in.X*(b.Width-1), Y: b.Y + in.Y*(b.Height-1), ToX: b.X + in.ToX*(b.Width-1), ToY: b.Y + in.ToY*(b.Height-1), DeltaX: in.DeltaX, DeltaY: in.DeltaY, Text: in.Text, KeyCode: keys[in.Key], Modifiers: mods[in.Modifier]}
+	kinds := map[string]dc.InputKind{
+		"click": dc.Click, "doubleClick": dc.DoubleClick, "rightClick": dc.RightClick,
+		"drag": dc.Drag, "dragStart": dc.DragStart, "dragMove": dc.DragMove, "dragEnd": dc.DragEnd,
+		"scroll": dc.Scroll, "text": dc.Text, "key": dc.Key, "move": dc.Move,
+	}
+	modsMap := map[string]dc.Modifiers{"command": dc.Command, "control": dc.Control, "shift": dc.Shift, "option": dc.Option}
+	var mods dc.Modifiers
+	if in.Modifier != "" {
+		for _, m := range strings.Split(in.Modifier, ",") {
+			mods |= modsMap[m]
+		}
+	}
+	return dc.Input{Kind: kinds[in.Kind], X: b.X + in.X*(b.Width-1), Y: b.Y + in.Y*(b.Height-1), ToX: b.X + in.ToX*(b.Width-1), ToY: b.Y + in.ToY*(b.Height-1), DeltaX: in.DeltaX, DeltaY: in.DeltaY, Text: in.Text, KeyCode: darwinKeyCodes[in.Key], Modifiers: mods}
 }
 
 func SendInput(in Input) error { return sendInput(Window{}, Display{}, in) }

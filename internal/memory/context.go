@@ -153,7 +153,7 @@ func (s *Store) PrepareBot(project, bot Scope, botOnly bool, session, epoch, que
 		}
 	}
 	if projectRecall && d.Settings.UseUserPreferences {
-		user, err := s.load(UserScope())
+		user, err := s.read(UserScope())
 		if err != nil {
 			return Prepared{}, err
 		}
@@ -162,7 +162,7 @@ func (s *Store) PrepareBot(project, bot Scope, botOnly bool, session, epoch, que
 		}
 	}
 	if bot.Kind == "bot" {
-		own, err := s.load(bot)
+		own, err := s.read(bot)
 		if err != nil {
 			return Prepared{}, err
 		}

@@ -64,18 +64,14 @@ func (app *App) usageMenuBarSettings(c *ui.Context) {
 			},
 			func() {
 				widgets.SettingRow(c, tr("Account to show"), "", func() {
-					agents, index := append([]string{""}, usageAgents()...), 0
-					labels := []string{tr("Automatic")}
-					for _, id := range agents[1:] {
-						labels = append(labels, agentusage.AgentName(id))
+					agents := append([]string{""}, usageAgents()...)
+					opts := make([]widgets.Option[string], len(agents))
+					opts[0] = widgets.Option[string]{Value: "", Label: tr("Automatic")}
+					for i, id := range agents[1:] {
+						opts[i+1] = widgets.Option[string]{Value: id, Label: agentusage.AgentName(id)}
 					}
-					for i, agent := range agents {
-						if d.Prefs.Agent == agent {
-							index = i
-						}
-					}
-					if ui.Segmented(c, &index, labels...).Label(tr("Tray account")).Changed() {
-						d.Prefs.Agent = agents[index]
+					if next, changed := widgets.SegmentedOption(c, d.Prefs.Agent, opts, func(el ui.Element) { el.Label(tr("Tray account")) }); changed {
+						d.Prefs.Agent = next
 						prefs.Save("usageTrayAgent", d.Prefs.Agent)
 						app.syncUsageTray()
 					}
@@ -83,14 +79,14 @@ func (app *App) usageMenuBarSettings(c *ui.Context) {
 			},
 			func() {
 				widgets.SettingRow(c, tr("Icon"), "", func() {
-					index := 0
-					if d.Prefs.AgentIcon {
-						index = 1
+					opts := []widgets.Option[bool]{
+						{Value: false, Label: "Miya"},
+						{Value: true, Label: tr("Agent")},
 					}
-					if ui.Segmented(c, &index, "Miya", tr("Agent")).Label(tr("Tray icon")).Changed() {
-						d.Prefs.AgentIcon = index == 1
+					if next, changed := widgets.SegmentedOption(c, d.Prefs.AgentIcon, opts, func(el ui.Element) { el.Label(tr("Tray icon")) }); changed {
+						d.Prefs.AgentIcon = next
 						value := "miya"
-						if d.Prefs.AgentIcon {
+						if next {
 							value = "agent"
 						}
 						prefs.Save("usageTrayIcon", value)

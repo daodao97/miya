@@ -34,6 +34,7 @@ type phoneSession struct {
 	collaborationJobs chan remote.Request
 	drafts            chan remote.Request
 	translations      chan remote.Request
+	gitJobs           chan remote.Request
 	previews          chan previewRequest
 	deviceID          string
 	lastState         []byte

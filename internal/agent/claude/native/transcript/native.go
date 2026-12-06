@@ -22,7 +22,6 @@ import (
 	"miya/internal/memory"
 	"miya/internal/processenv"
 	"miya/internal/textutil"
-	"miya/locales"
 )
 
 const SummaryReadLimit = 256 << 10
@@ -251,6 +250,7 @@ func List(cwd string) []Session {
 	}
 	paths, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	superseded := LoadSuperseded()
+	expectedCwd := filepath.Clean(processenv.WSLProjectPath(cwd))
 	var out []Session
 	for _, path := range paths {
 		if superseded[strings.TrimSuffix(filepath.Base(path), ".jsonl")] {
@@ -258,7 +258,7 @@ func List(cwd string) []Session {
 		}
 		s, ok := Summarize(path)
 		// The directory name is lossy: two folders can share it.
-		if !ok || s.Cwd != "" && filepath.Clean(s.Cwd) != filepath.Clean(processenv.WSLProjectPath(cwd)) {
+		if !ok || s.Cwd != "" && filepath.Clean(s.Cwd) != expectedCwd {
 			continue
 		}
 		out = append(out, s)
@@ -341,8 +341,11 @@ func Parse(path string) ([]model.Message, error) {
 			ID      string          `json:"id"`
 			Content json.RawMessage `json:"content"`
 		}
-		_ = json.Unmarshal(e.Message, &m)
-		blocks := Blocks(m.Content)
+		var blocks []Block
+		if len(e.Message) > 0 {
+			_ = json.Unmarshal(e.Message, &m)
+			blocks = Blocks(m.Content)
+		}
 		switch e.Type {
 		case "system":
 			TaskFrame(&model.Thread{Messages: out}, claude.Frame{Subtype: e.Subtype, TaskID: e.TaskID, ToolUseID: e.ToolUseID, Status: e.Status, Patch: e.Patch, Summary: e.Summary})
@@ -415,5 +418,3 @@ func Parse(path string) ([]model.Message, error) {
 	}
 	return out, nil
 }
-
-func tr(s string) string { return locales.T(s) }

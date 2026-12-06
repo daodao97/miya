@@ -227,6 +227,13 @@ func (c *Controller) ThreadWithID(id int) model.Thread {
 }
 
 func (c *Controller) ThreadWorkspace(id int) string {
+	if c.Threads != nil {
+		for _, t := range c.Threads() {
+			if t.ID == id {
+				return c.Cwd
+			}
+		}
+	}
 	for path, threads := range c.ProjectCache {
 		if path == c.Cwd {
 			continue

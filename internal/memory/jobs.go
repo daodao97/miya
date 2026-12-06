@@ -78,19 +78,26 @@ func knowledgeFingerprint(d document) string {
 }
 
 func (s *Store) scopesOnDisk() []Scope {
-	seen := map[Scope]bool{}
+	seen := make(map[Scope]bool, len(s.scopes))
+	cachedPaths := make(map[string]bool, len(s.scopes))
 	for scope := range s.scopes {
 		seen[scope] = true
+		cachedPaths[s.path(scope)] = true
 	}
 	files, _ := filepath.Glob(filepath.Join(s.root, "projects", "*.json"))
 	for _, file := range files {
+		if cachedPaths[file] {
+			continue
+		}
 		b, err := os.ReadFile(file)
 		if err != nil {
 			continue
 		}
-		var d document
-		if json.Unmarshal(b, &d) == nil && d.Scope.valid() && s.path(d.Scope) == file {
-			seen[d.Scope] = true
+		var header struct {
+			Scope Scope `json:"scope"`
+		}
+		if json.Unmarshal(b, &header) == nil && header.Scope.valid() && s.path(header.Scope) == file {
+			seen[header.Scope] = true
 		}
 	}
 	out := make([]Scope, 0, len(seen))
@@ -147,7 +154,7 @@ func (s *Store) EnqueueExtraction(scope Scope, job ExtractionJob) (bool, error) 
 	job.State, job.CreatedAt = JobPending, s.now()
 	count := 0
 	for _, sc := range s.scopesOnDisk() {
-		doc, err := s.load(sc)
+		doc, err := s.read(sc)
 		if err != nil {
 			continue
 		}
@@ -269,6 +276,22 @@ func (s *Store) RecoverExtractions() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, scope := range s.scopesOnDisk() {
+		view, err := s.read(scope)
+		if err != nil {
+			continue
+		}
+		needsRecover := view.Consolidation.State == JobRunning
+		if !needsRecover {
+			for i := range view.Jobs {
+				if view.Jobs[i].State == JobRunning {
+					needsRecover = true
+					break
+				}
+			}
+		}
+		if !needsRecover {
+			continue
+		}
 		d, err := s.load(scope)
 		if err != nil {
 			continue
@@ -303,6 +326,20 @@ func (s *Store) ClaimExtraction() (Scope, ExtractionJob, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, scope := range s.scopesOnDisk() {
+		view, err := s.read(scope)
+		if err != nil {
+			continue
+		}
+		hasPending := false
+		for i := range view.Jobs {
+			if view.Jobs[i].State == JobPending {
+				hasPending = true
+				break
+			}
+		}
+		if !hasPending {
+			continue
+		}
 		d, err := s.load(scope)
 		if err != nil {
 			continue
@@ -635,7 +672,7 @@ type ExtractionStatus struct {
 func (s *Store) ExtractionStatus(scope Scope) (ExtractionStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := s.load(scope)
+	d, err := s.read(scope)
 	if err != nil {
 		return ExtractionStatus{}, err
 	}

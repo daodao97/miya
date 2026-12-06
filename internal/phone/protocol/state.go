@@ -37,6 +37,7 @@ type State struct {
 	// New hosts send the shared setting even when icons are turned off.
 	ProjectIconsShown *bool `json:"projectIconsShown,omitempty"`
 	ProjectGit        bool  `json:"projectGit,omitempty"`
+	ProjectGitReview  bool  `json:"projectGitReview,omitempty"`
 	RemoteFiles       bool  `json:"remoteFiles,omitempty"`
 	WebPorts          bool  `json:"webPorts,omitempty"`
 	Runtime           bool  `json:"runtime,omitempty"`

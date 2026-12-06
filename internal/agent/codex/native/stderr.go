@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
+
+	"miya/internal/agent/cli"
 )
 
 const (
@@ -22,24 +23,13 @@ var terminalEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 // stderrTail keeps the end of the app-server's stderr so a failed start or a
 // lost connection can say why.
 type stderrTail struct {
-	mu  sync.Mutex
-	buf []byte
+	*cli.TailBuffer
 }
 
-func (t *stderrTail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if extra := len(t.buf) - stderrTailBytes; extra > 0 {
-		t.buf = append(t.buf[:0], t.buf[extra:]...)
-	}
-	return len(p), nil
-}
+func newStderrTail() *stderrTail { return &stderrTail{TailBuffer: cli.NewTailBuffer(stderrTailBytes)} }
 
 func (t *stderrTail) Summary() string {
-	t.mu.Lock()
-	text := string(t.buf)
-	t.mu.Unlock()
+	text := t.String()
 	var lines []string
 	for line := range strings.SplitSeq(terminalEscape.ReplaceAllString(text, ""), "\n") {
 		line = strings.TrimSpace(line)

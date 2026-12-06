@@ -34,10 +34,20 @@ func (m *App) startDesktopStream(p *MobileDesktopPage) {
 		})
 	}
 	go func() {
+		everConnected := false
 		defer apply(func() {
 			p.stopStreaming()
-			p.Queue, p.Image = nil, nil
-			p.frameStream = false
+			p.Queue = nil
+			if !everConnected {
+				// Host rejected or does not support streaming: stay on HTTP polling.
+				p.Image = nil
+				p.frameStream = false
+				m.DesktopPoll(p)
+				return
+			}
+			// Transient disconnect after frames already arrived: keep the last
+			// frame visible, fall back to polling briefly, and retry streaming.
+			p.streamRetryAt = time.Now().Add(2 * time.Second)
 			m.DesktopPoll(p)
 		})
 		dialCtx, stop := context.WithTimeout(ctx, 8*time.Second)
@@ -59,6 +69,7 @@ func (m *App) startDesktopStream(p *MobileDesktopPage) {
 			var decoded image.Image
 			var hash [32]byte
 			if notice == nil {
+				everConnected = true
 				hash = sha256.Sum256(data)
 				if haveFrame && hash == previousHash {
 					continue

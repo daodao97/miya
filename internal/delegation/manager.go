@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/url"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -175,6 +174,85 @@ func (m *Manager) StorageError() string {
 	return ""
 }
 
+func resultEqual(a, b Result) bool {
+	return a.Availability == b.Availability &&
+		a.Source == b.Source &&
+		a.Text == b.Text &&
+		a.Error == b.Error &&
+		a.Truncated == b.Truncated &&
+		slices.Equal(a.Artifacts, b.Artifacts)
+}
+
+func taskEqual(a, b Task) bool {
+	return a.ID == b.ID &&
+		a.RequestID == b.RequestID &&
+		a.RequestHash == b.RequestHash &&
+		a.From == b.From &&
+		a.Target == b.Target &&
+		a.Bot == b.Bot &&
+		a.NewSession == b.NewSession &&
+		a.ParentTaskID == b.ParentTaskID &&
+		a.PreviousTaskID == b.PreviousTaskID &&
+		a.Depth == b.Depth &&
+		a.Agent == b.Agent &&
+		a.Workspace == b.Workspace &&
+		a.Title == b.Title &&
+		a.Prompt == b.Prompt &&
+		a.Snapshot == b.Snapshot &&
+		a.Config == b.Config &&
+		a.Requested == b.Requested &&
+		a.State == b.State &&
+		a.WaitCause == b.WaitCause &&
+		a.CancelRequested == b.CancelRequested &&
+		a.Resolution == b.Resolution &&
+		a.ResolutionReason == b.ResolutionReason &&
+		a.NativeTurnID == b.NativeTurnID &&
+		a.SessionEpoch == b.SessionEpoch &&
+		a.SubmissionPhase == b.SubmissionPhase &&
+		a.Progress == b.Progress &&
+		a.RecheckError == b.RecheckError &&
+		a.Revision == b.Revision &&
+		a.LastSequence == b.LastSequence &&
+		a.CreatedAt == b.CreatedAt &&
+		a.StartedAt == b.StartedAt &&
+		a.FinishedAt == b.FinishedAt &&
+		resultEqual(a.Result, b.Result) &&
+		slices.Equal(a.Refused, b.Refused)
+}
+
+func deliveryEqual(a, b Delivery) bool {
+	return a.ID == b.ID &&
+		a.Notify == b.Notify &&
+		a.State == b.State &&
+		a.TargetTurnID == b.TargetTurnID &&
+		a.Reason == b.Reason &&
+		a.CreatedAt == b.CreatedAt &&
+		a.ExpiresAt == b.ExpiresAt &&
+		a.Attempts == b.Attempts &&
+		a.NextAttempt == b.NextAttempt &&
+		a.SubmissionPhase == b.SubmissionPhase &&
+		a.Resolution == b.Resolution &&
+		a.ResolutionReason == b.ResolutionReason &&
+		a.FollowUpAt == b.FollowUpAt &&
+		a.FollowUpNote == b.FollowUpNote &&
+		slices.Equal(a.TaskIDs, b.TaskIDs)
+}
+
+func receiptEqual(a, b Receipt) bool {
+	return a.Operation == b.Operation &&
+		a.Hash == b.Hash &&
+		a.Accepted == b.Accepted &&
+		a.Notification == b.Notification &&
+		a.AcceptedAt == b.AcceptedAt &&
+		slices.Equal(a.TaskIDs, b.TaskIDs)
+}
+
+func cloneTask(t Task) Task {
+	t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
+	t.Refused = slices.Clone(t.Refused)
+	return t
+}
+
 func (m *Manager) change(fn func(*Snapshot) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -185,18 +263,47 @@ func (m *Manager) change(fn func(*Snapshot) error) error {
 	if err := fn(&next); err != nil {
 		return err
 	}
-	if reflect.DeepEqual(next, m.state) {
-		return nil
-	}
+	var changedTasks []string
 	for id, t := range next.Tasks {
 		old, exists := m.state.Tasks[id]
-		if !exists || !reflect.DeepEqual(t, old) {
-			t.Revision++
-			next.Tasks[id] = t
+		if !exists || !taskEqual(t, old) {
+			changedTasks = append(changedTasks, id)
 		}
 	}
+	tasksDeleted := len(next.Tasks)-len(changedTasks) < len(m.state.Tasks)
+	if !tasksDeleted {
+		for id := range m.state.Tasks {
+			if _, ok := next.Tasks[id]; !ok {
+				tasksDeleted = true
+				break
+			}
+		}
+	}
+	parentsChanged := !maps.Equal(next.Parents, m.state.Parents)
+	watchesChanged := !maps.Equal(next.Watches, m.state.Watches)
+	deliveriesChanged := !maps.EqualFunc(next.Deliveries, m.state.Deliveries, deliveryEqual)
+	pausedChanged := !maps.Equal(next.Paused, m.state.Paused)
+	opsChanged := !maps.EqualFunc(next.Operations, m.state.Operations, receiptEqual)
+	if len(changedTasks) == 0 && !tasksDeleted && !parentsChanged && !watchesChanged && !deliveriesChanged && !pausedChanged && !opsChanged {
+		return nil
+	}
+	needsFullValidate := tasksDeleted || parentsChanged
+	for _, id := range changedTasks {
+		t := next.Tasks[id]
+		if old, exists := m.state.Tasks[id]; exists {
+			if old.Target != t.Target || old.Depth != t.Depth || (Terminal(old.State) && !Terminal(t.State)) || old.From != t.From || old.RequestID != t.RequestID {
+				needsFullValidate = true
+			}
+		}
+		t.Revision++
+		next.Tasks[id] = t
+	}
 	next.Revision++
-	if err := validateSnapshot(next); err != nil {
+	if needsFullValidate {
+		if err := validateSnapshot(next); err != nil {
+			return err
+		}
+	} else if err := validateDelta(m.state, next, changedTasks, watchesChanged, deliveriesChanged, opsChanged); err != nil {
 		return err
 	}
 	if err := m.store.Save(next); err != nil {
@@ -242,67 +349,219 @@ func referenceAgent(ref string) string {
 }
 
 func validState(s State) bool { return s == Queued || Occupies(s) || Terminal(s) }
+func validateTask(s Snapshot, id string, t Task) error {
+	if !taskIDPattern.MatchString(id) || t.ID != id || !validState(t.State) {
+		return fmt.Errorf("invalid delegation task %q", id)
+	}
+	if t.Revision == 0 && s.Revision != 0 {
+		return fmt.Errorf("invalid task revision")
+	}
+	if !hashPattern.MatchString(t.RequestHash) || !backendPattern.MatchString(t.Agent) || !filepath.IsAbs(t.Workspace) || t.Depth < 1 || t.Depth > 2 || t.CreatedAt.IsZero() {
+		return fmt.Errorf("invalid task metadata")
+	}
+	if t.Resolution != "" && t.Resolution != ResolutionAbandoned {
+		return fmt.Errorf("invalid task resolution")
+	}
+	if !t.SubmissionPhase.valid() {
+		return fmt.Errorf("invalid task submission phase")
+	}
+	if Terminal(t.State) {
+		if t.FinishedAt.IsZero() || (t.Result.Availability != ResultAvailable && t.Result.Availability != ResultUnavailable && t.Result.Availability != ResultExpired) {
+			return fmt.Errorf("invalid terminal result")
+		}
+	} else if !t.FinishedAt.IsZero() || t.Result.Availability != ResultPending {
+		return fmt.Errorf("invalid active task result")
+	}
+	source, ok := referenceSource(t.From)
+	if !ok {
+		return fmt.Errorf("invalid delegation caller")
+	}
+	if t.Target != "" {
+		target, ok := referenceSource(t.Target)
+		if !ok || target != source || referenceAgent(t.Target) != t.Agent {
+			return fmt.Errorf("invalid delegation target")
+		}
+	}
+	if t.RequestID == "" {
+		return fmt.Errorf("invalid delegation request identity")
+	}
+	if t.ParentTaskID != "" {
+		if parent, ok := s.Tasks[t.ParentTaskID]; !ok || parent.Target != t.From || parent.Depth >= t.Depth {
+			return fmt.Errorf("missing task ancestor")
+		}
+	}
+	if t.PreviousTaskID != "" {
+		previous, ok := s.Tasks[t.PreviousTaskID]
+		if !ok || previous.ID == t.ID || previous.Target != t.Target || !Terminal(previous.State) {
+			return fmt.Errorf("invalid previous task")
+		}
+	}
+	seen := map[string]bool{id: true}
+	for parent := t.ParentTaskID; parent != ""; parent = s.Tasks[parent].ParentTaskID {
+		if seen[parent] {
+			return fmt.Errorf("cyclic task ancestry")
+		}
+		seen[parent] = true
+		if _, ok := s.Tasks[parent]; !ok {
+			return fmt.Errorf("missing task ancestor")
+		}
+	}
+	return nil
+}
+
+func validateDelivery(s Snapshot, id string, d Delivery) error {
+	if !d.SubmissionPhase.valid() || d.Resolution != "" && d.Resolution != ResolutionAbandoned {
+		return fmt.Errorf("invalid delivery submission phase or resolution")
+	}
+	if id != d.ID || !deliveryIDPattern.MatchString(id) || !d.State.validDelivery() || d.CreatedAt.IsZero() || d.Attempts < 0 {
+		return fmt.Errorf("invalid delivery identity")
+	}
+	if d.IsFollowUp() {
+		if _, ok := referenceSource(d.Notify); !ok || len(d.TaskIDs) != 0 ||
+			d.FollowUpNote == "" || utf8.RuneCountInString(d.FollowUpNote) > MaxFollowUpNote ||
+			!d.FollowUpAt.After(d.CreatedAt) || d.FollowUpAt.After(d.CreatedAt.Add(MaxFollowUpDelay)) {
+			return fmt.Errorf("invalid follow-up delivery")
+		}
+	} else if d.FollowUpNote != "" {
+		return fmt.Errorf("invalid follow-up note")
+	}
+	seen := map[string]bool{}
+	for _, taskID := range d.TaskIDs {
+		t, ok := s.Tasks[taskID]
+		if !ok || !Terminal(t.State) || seen[taskID] || !canAccess(s, d.Notify, t) {
+			return fmt.Errorf("invalid delivery task")
+		}
+		seen[taskID] = true
+	}
+	return nil
+}
+
+func validateReceipt(s Snapshot, key string, receipt Receipt, taskConflict bool) error {
+	data, _ := json.Marshal(receipt.Operation)
+	if key != receipt.Caller+"\n"+receipt.RequestID || !receipt.Accepted || receipt.Hash != digest(data) {
+		return fmt.Errorf("invalid operation receipt")
+	}
+	if _, ok := referenceSource(receipt.Caller); !ok || receipt.RequestID == "" || receipt.AcceptedAt.IsZero() {
+		return fmt.Errorf("invalid operation identity")
+	}
+	if _, ok := s.Tasks[receipt.TaskID]; (receipt.Name != "cancel_all" && !ok) || taskConflict {
+		return fmt.Errorf("invalid operation task or conflicting request")
+	}
+	switch receipt.Name {
+	case "cancel_task", "watch_task", "unwatch_task", "abandon", "recheck", "abandon_delivery":
+		if len(receipt.TaskIDs) != 0 {
+			return fmt.Errorf("invalid single-task receipt scope")
+		}
+		if receipt.Name == "abandon_delivery" && !deliveryIDPattern.MatchString(receipt.DeliveryID) || receipt.Name != "abandon_delivery" && receipt.DeliveryID != "" {
+			return fmt.Errorf("invalid delivery receipt identity")
+		}
+	case "cancel_all":
+		if receipt.TaskID != "" {
+			return fmt.Errorf("invalid batch receipt scope")
+		}
+		seen := map[string]bool{}
+		for _, id := range receipt.TaskIDs {
+			if !taskIDPattern.MatchString(id) || seen[id] {
+				return fmt.Errorf("invalid batch receipt task")
+			}
+			seen[id] = true
+		}
+	default:
+		return fmt.Errorf("invalid receipt operation")
+	}
+	return nil
+}
+
+func validateDelta(prev, s Snapshot, changedTasks []string, watchesChanged, deliveriesChanged, opsChanged bool) error {
+	var newReqKeys map[string]string
+	for _, id := range changedTasks {
+		t := s.Tasks[id]
+		if err := validateTask(s, id, t); err != nil {
+			return err
+		}
+		if _, existed := prev.Tasks[id]; !existed {
+			if newReqKeys == nil {
+				newReqKeys = map[string]string{}
+			}
+			key := t.From + "\n" + t.RequestID
+			if newReqKeys[key] != "" {
+				return fmt.Errorf("invalid delegation request identity")
+			}
+			if _, opDup := s.Operations[key]; opDup {
+				return fmt.Errorf("invalid operation task or conflicting request")
+			}
+			newReqKeys[key] = id
+		}
+	}
+	if len(newReqKeys) > 0 {
+		for id, t := range prev.Tasks {
+			key := t.From + "\n" + t.RequestID
+			if newID, dup := newReqKeys[key]; dup && id != newID {
+				return fmt.Errorf("invalid delegation request identity")
+			}
+		}
+	}
+	if watchesChanged {
+		for key, w := range s.Watches {
+			if old, ok := prev.Watches[key]; ok && old == w {
+				continue
+			}
+			t, ok := s.Tasks[w.TaskID]
+			if !ok || key != watchKey(w.TaskID, w.Notify) || !canAccess(s, w.Notify, t) || !w.State.validWatch() {
+				return fmt.Errorf("invalid task watch")
+			}
+		}
+	}
+	if deliveriesChanged {
+		for id, d := range s.Deliveries {
+			if old, ok := prev.Deliveries[id]; ok && deliveryEqual(old, d) {
+				continue
+			}
+			if err := validateDelivery(s, id, d); err != nil {
+				return err
+			}
+		}
+	}
+	if opsChanged {
+		var changedOps []string
+		for key, receipt := range s.Operations {
+			if old, ok := prev.Operations[key]; ok && receiptEqual(old, receipt) {
+				continue
+			}
+			changedOps = append(changedOps, key)
+		}
+		if len(changedOps) > 0 {
+			opSet := make(map[string]bool, len(changedOps))
+			for _, k := range changedOps {
+				opSet[k] = true
+			}
+			conflicts := map[string]bool{}
+			for _, t := range s.Tasks {
+				if key := t.From + "\n" + t.RequestID; opSet[key] {
+					conflicts[key] = true
+				}
+			}
+			for _, key := range changedOps {
+				if err := validateReceipt(s, key, s.Operations[key], conflicts[key]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func validateSnapshot(s Snapshot) error {
-	requests := map[string]bool{}
+	requests := make(map[string]bool, len(s.Tasks))
 	for id, t := range s.Tasks {
-		if !taskIDPattern.MatchString(id) || t.ID != id || !validState(t.State) {
-			return fmt.Errorf("invalid delegation task %q", id)
-		}
-		if t.Revision == 0 && s.Revision != 0 {
-			return fmt.Errorf("invalid task revision")
-		}
-		if !hashPattern.MatchString(t.RequestHash) || !backendPattern.MatchString(t.Agent) || !filepath.IsAbs(t.Workspace) || t.Depth < 1 || t.Depth > 2 || t.CreatedAt.IsZero() {
-			return fmt.Errorf("invalid task metadata")
-		}
-		if t.Resolution != "" && t.Resolution != ResolutionAbandoned {
-			return fmt.Errorf("invalid task resolution")
-		}
-		if !t.SubmissionPhase.valid() {
-			return fmt.Errorf("invalid task submission phase")
-		}
-		if Terminal(t.State) {
-			if t.FinishedAt.IsZero() || (t.Result.Availability != ResultAvailable && t.Result.Availability != ResultUnavailable && t.Result.Availability != ResultExpired) {
-				return fmt.Errorf("invalid terminal result")
-			}
-		} else if !t.FinishedAt.IsZero() || t.Result.Availability != ResultPending {
-			return fmt.Errorf("invalid active task result")
-		}
-		source, ok := referenceSource(t.From)
-		if !ok {
-			return fmt.Errorf("invalid delegation caller")
-		}
-		if t.Target != "" {
-			target, ok := referenceSource(t.Target)
-			if !ok || target != source || referenceAgent(t.Target) != t.Agent {
-				return fmt.Errorf("invalid delegation target")
-			}
+		if err := validateTask(s, id, t); err != nil {
+			return err
 		}
 		key := t.From + "\n" + t.RequestID
-		if t.RequestID == "" || requests[key] {
+		if requests[key] {
 			return fmt.Errorf("invalid delegation request identity")
 		}
 		requests[key] = true
-		if t.ParentTaskID != "" {
-			if parent, ok := s.Tasks[t.ParentTaskID]; !ok || parent.Target != t.From || parent.Depth >= t.Depth {
-				return fmt.Errorf("missing task ancestor")
-			}
-		}
-		if t.PreviousTaskID != "" {
-			previous, ok := s.Tasks[t.PreviousTaskID]
-			if !ok || previous.ID == t.ID || previous.Target != t.Target || !Terminal(previous.State) {
-				return fmt.Errorf("invalid previous task")
-			}
-		}
-		seen := map[string]bool{id: true}
-		for parent := t.ParentTaskID; parent != ""; parent = s.Tasks[parent].ParentTaskID {
-			if seen[parent] {
-				return fmt.Errorf("cyclic task ancestry")
-			}
-			seen[parent] = true
-			if _, ok := s.Tasks[parent]; !ok {
-				return fmt.Errorf("missing task ancestor")
-			}
-		}
 	}
 	for child, parent := range s.Parents {
 		source, ok := referenceSource(child)
@@ -321,62 +580,13 @@ func validateSnapshot(s Snapshot) error {
 		}
 	}
 	for id, d := range s.Deliveries {
-		if !d.SubmissionPhase.valid() || d.Resolution != "" && d.Resolution != ResolutionAbandoned {
-			return fmt.Errorf("invalid delivery submission phase or resolution")
-		}
-		if id != d.ID || !deliveryIDPattern.MatchString(id) || !d.State.validDelivery() || d.CreatedAt.IsZero() || d.Attempts < 0 {
-			return fmt.Errorf("invalid delivery identity")
-		}
-		if d.IsFollowUp() {
-			if _, ok := referenceSource(d.Notify); !ok || len(d.TaskIDs) != 0 ||
-				d.FollowUpNote == "" || utf8.RuneCountInString(d.FollowUpNote) > MaxFollowUpNote ||
-				!d.FollowUpAt.After(d.CreatedAt) || d.FollowUpAt.After(d.CreatedAt.Add(MaxFollowUpDelay)) {
-				return fmt.Errorf("invalid follow-up delivery")
-			}
-		} else if d.FollowUpNote != "" {
-			return fmt.Errorf("invalid follow-up note")
-		}
-		seen := map[string]bool{}
-		for _, taskID := range d.TaskIDs {
-			t, ok := s.Tasks[taskID]
-			if !ok || !Terminal(t.State) || seen[taskID] || !canAccess(s, d.Notify, t) {
-				return fmt.Errorf("invalid delivery task")
-			}
-			seen[taskID] = true
+		if err := validateDelivery(s, id, d); err != nil {
+			return err
 		}
 	}
 	for key, receipt := range s.Operations {
-		data, _ := json.Marshal(receipt.Operation)
-		if key != receipt.Caller+"\n"+receipt.RequestID || !receipt.Accepted || receipt.Hash != digest(data) {
-			return fmt.Errorf("invalid operation receipt")
-		}
-		if _, ok := referenceSource(receipt.Caller); !ok || receipt.RequestID == "" || receipt.AcceptedAt.IsZero() {
-			return fmt.Errorf("invalid operation identity")
-		}
-		if _, ok := s.Tasks[receipt.TaskID]; (receipt.Name != "cancel_all" && !ok) || requests[key] {
-			return fmt.Errorf("invalid operation task or conflicting request")
-		}
-		switch receipt.Name {
-		case "cancel_task", "watch_task", "unwatch_task", "abandon", "recheck", "abandon_delivery":
-			if len(receipt.TaskIDs) != 0 {
-				return fmt.Errorf("invalid single-task receipt scope")
-			}
-			if receipt.Name == "abandon_delivery" && !deliveryIDPattern.MatchString(receipt.DeliveryID) || receipt.Name != "abandon_delivery" && receipt.DeliveryID != "" {
-				return fmt.Errorf("invalid delivery receipt identity")
-			}
-		case "cancel_all":
-			if receipt.TaskID != "" {
-				return fmt.Errorf("invalid batch receipt scope")
-			}
-			seen := map[string]bool{}
-			for _, id := range receipt.TaskIDs {
-				if !taskIDPattern.MatchString(id) || seen[id] {
-					return fmt.Errorf("invalid batch receipt task")
-				}
-				seen[id] = true
-			}
-		default:
-			return fmt.Errorf("invalid receipt operation")
+		if err := validateReceipt(s, key, receipt, requests[key]); err != nil {
+			return err
 		}
 	}
 	return nil
