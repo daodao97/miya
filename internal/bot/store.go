@@ -478,22 +478,26 @@ func (s *Store) SaveChannel(botID string, ch ChannelConfig) (ChannelConfig, View
 		return ChannelConfig{}, View{}, ErrNotFound
 	}
 	ch.Kind = strings.ToLower(strings.TrimSpace(ch.Kind))
-	if ch.Kind != ChannelKindTelegram && ch.Kind != ChannelKindSlack {
+	if ch.Kind != ChannelKindTelegram && ch.Kind != ChannelKindSlack && ch.Kind != ChannelKindWebot {
 		return ChannelConfig{}, View{}, fmt.Errorf("Unsupported channel kind %q", ch.Kind)
+	}
+	ch.BaseURL = strings.TrimRight(strings.TrimSpace(ch.BaseURL), "/")
+	if ch.Kind == ChannelKindWebot && ch.BaseURL == "" {
+		ch.BaseURL = DefaultWebotURL
+	}
+	switch strings.ToLower(strings.TrimSpace(ch.SessionMode)) {
+	case SessionModeShared:
+		ch.SessionMode = SessionModeShared
+	case SessionModePerChat:
+		ch.SessionMode = SessionModePerChat
+	default:
+		ch.SessionMode = SessionModeAuto
 	}
 	if strings.TrimSpace(ch.Access) == "" {
 		ch.Access = DefaultChannelAccess
 	}
-	cleanedUsers := make([]string, 0, len(ch.AllowedUsers))
-	seen := map[string]bool{}
-	for _, u := range ch.AllowedUsers {
-		u = strings.TrimSpace(u)
-		if u != "" && !seen[u] {
-			seen[u] = true
-			cleanedUsers = append(cleanedUsers, u)
-		}
-	}
-	ch.AllowedUsers = cleanedUsers
+	ch.AllowedChats = cleanStringList(ch.AllowedChats)
+	ch.AllowedUsers = cleanStringList(ch.AllowedUsers)
 	b := &s.bots[idx]
 	if ch.ID == "" {
 		ch.ID = "ch_" + newID()[4:]
@@ -569,4 +573,17 @@ func (s *Store) indexLocked(id string) int {
 		}
 	}
 	return -1
+}
+
+func cleanStringList(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, item := range in {
+		item = strings.TrimSpace(item)
+		if item != "" && !seen[item] {
+			seen[item] = true
+			out = append(out, item)
+		}
+	}
+	return out
 }

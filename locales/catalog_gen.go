@@ -25329,3 +25329,247 @@ func BotsTabRoutines() string { return In(i18n.Locale()).BotsTabRoutines() }
 func (msgs Messages) BotsTabRoutines() string {
 	return Catalog.Format(msgs.locale, "botsTabRoutines", nil)
 }
+
+// BotsResetConversation says "Reset conversation"
+// in the language the app shows.
+func BotsResetConversation() string { return In(i18n.Locale()).BotsResetConversation() }
+
+// BotsResetConversation says "Reset conversation"
+// in the language of msgs.
+func (msgs Messages) BotsResetConversation() string {
+	return Catalog.Format(msgs.locale, "botsResetConversation", nil)
+}
+
+// BotsResetConversationHelp says "Clear the current chat context and start fresh. Keeps SOUL.md and MEMORY.md."
+// in the language the app shows.
+func BotsResetConversationHelp() string { return In(i18n.Locale()).BotsResetConversationHelp() }
+
+// BotsResetConversationHelp says "Clear the current chat context and start fresh. Keeps SOUL.md and MEMORY.md."
+// in the language of msgs.
+func (msgs Messages) BotsResetConversationHelp() string {
+	return Catalog.Format(msgs.locale, "botsResetConversationHelp", nil)
+}
+
+// BotsMobileDangerFooter says "Resetting clears chat context while keeping SOUL.md and MEMORY.md. Deleting permanently removes this bot and its files."
+// in the language the app shows.
+func BotsMobileDangerFooter() string { return In(i18n.Locale()).BotsMobileDangerFooter() }
+
+// BotsMobileDangerFooter says "Resetting clears chat context while keeping SOUL.md and MEMORY.md. Deleting permanently removes this bot and its files."
+// in the language of msgs.
+func (msgs Messages) BotsMobileDangerFooter() string {
+	return Catalog.Format(msgs.locale, "botsMobileDangerFooter", nil)
+}
+
+// BotsSessionRouting says "Session routing"
+// in the language the app shows.
+func BotsSessionRouting() string { return In(i18n.Locale()).BotsSessionRouting() }
+
+// BotsSessionRouting says "Session routing"
+// in the language of msgs.
+func (msgs Messages) BotsSessionRouting() string {
+	return Catalog.Format(msgs.locale, "botsSessionRouting", nil)
+}
+
+// BotsSessionRoutingHelp says "Auto shares the bot's Home Chat for private DMs and isolates each group chat."
+// in the language the app shows.
+func BotsSessionRoutingHelp() string { return In(i18n.Locale()).BotsSessionRoutingHelp() }
+
+// BotsSessionRoutingHelp says "Auto shares the bot's Home Chat for private DMs and isolates each group chat."
+// in the language of msgs.
+func (msgs Messages) BotsSessionRoutingHelp() string {
+	return Catalog.Format(msgs.locale, "botsSessionRoutingHelp", nil)
+}
+
+// BotsSessionAuto says "Auto"
+// in the language the app shows.
+func BotsSessionAuto() string { return In(i18n.Locale()).BotsSessionAuto() }
+
+// BotsSessionAuto says "Auto"
+// in the language of msgs.
+func (msgs Messages) BotsSessionAuto() string {
+	return Catalog.Format(msgs.locale, "botsSessionAuto", nil)
+}
+
+// BotsSessionShared says "Shared chat"
+// in the language the app shows.
+func BotsSessionShared() string { return In(i18n.Locale()).BotsSessionShared() }
+
+// BotsSessionShared says "Shared chat"
+// in the language of msgs.
+func (msgs Messages) BotsSessionShared() string {
+	return Catalog.Format(msgs.locale, "botsSessionShared", nil)
+}
+
+// BotsSessionPerChat says "Per chat"
+// in the language the app shows.
+func BotsSessionPerChat() string { return In(i18n.Locale()).BotsSessionPerChat() }
+
+// BotsSessionPerChat says "Per chat"
+// in the language of msgs.
+func (msgs Messages) BotsSessionPerChat() string {
+	return Catalog.Format(msgs.locale, "botsSessionPerChat", nil)
+}
+
+// BotsWebotURL says "Webot API URL"
+// in the language the app shows.
+func BotsWebotURL() string { return In(i18n.Locale()).BotsWebotURL() }
+
+// BotsWebotURL says "Webot API URL"
+// in the language of msgs.
+func (msgs Messages) BotsWebotURL() string {
+	return Catalog.Format(msgs.locale, "botsWebotURL", nil)
+}
+
+// BotsWebotURLHelp says "Local or tunneled Webot URL (e.g. http://127.0.0.1:5081, or /group/<name> / /dm/<name> to watch one chat)."
+// in the language the app shows.
+func BotsWebotURLHelp() string { return In(i18n.Locale()).BotsWebotURLHelp() }
+
+// BotsWebotURLHelp says "Local or tunneled Webot URL (e.g. http://127.0.0.1:5081, or /group/<name> / /dm/<name> to watch one chat)."
+// in the language of msgs.
+func (msgs Messages) BotsWebotURLHelp() string {
+	return Catalog.Format(msgs.locale, "botsWebotURLHelp", nil)
+}
+
+// BotsWebotAPIKey says "API key"
+// in the language the app shows.
+func BotsWebotAPIKey() string { return In(i18n.Locale()).BotsWebotAPIKey() }
+
+// BotsWebotAPIKey says "API key"
+// in the language of msgs.
+func (msgs Messages) BotsWebotAPIKey() string {
+	return Catalog.Format(msgs.locale, "botsWebotAPIKey", nil)
+}
+
+// BotsWebotAPIKeyHelp says "Webot WX_WECHAT_API_KEY (leave empty to keep existing)."
+// in the language the app shows.
+func BotsWebotAPIKeyHelp() string { return In(i18n.Locale()).BotsWebotAPIKeyHelp() }
+
+// BotsWebotAPIKeyHelp says "Webot WX_WECHAT_API_KEY (leave empty to keep existing)."
+// in the language of msgs.
+func (msgs Messages) BotsWebotAPIKeyHelp() string {
+	return Catalog.Format(msgs.locale, "botsWebotAPIKeyHelp", nil)
+}
+
+// BotsWebotWhoCanAskHelp says "Comma-separated WeChat wxid, display name, or @chatroom ID. Groups only respond when @-mentioned. Empty blocks everyone."
+// in the language the app shows.
+func BotsWebotWhoCanAskHelp() string { return In(i18n.Locale()).BotsWebotWhoCanAskHelp() }
+
+// BotsWebotWhoCanAskHelp says "Comma-separated WeChat wxid, display name, or @chatroom ID. Groups only respond when @-mentioned. Empty blocks everyone."
+// in the language of msgs.
+func (msgs Messages) BotsWebotWhoCanAskHelp() string {
+	return Catalog.Format(msgs.locale, "botsWebotWhoCanAskHelp", nil)
+}
+
+// BotsWatchChats says "Watch chats"
+// in the language the app shows.
+func BotsWatchChats() string { return In(i18n.Locale()).BotsWatchChats() }
+
+// BotsWatchChats says "Watch chats"
+// in the language of msgs.
+func (msgs Messages) BotsWatchChats() string {
+	return Catalog.Format(msgs.locale, "botsWatchChats", nil)
+}
+
+// BotsWatchChatsPrefix says "Watch chats: "
+// in the language the app shows.
+func BotsWatchChatsPrefix() string { return In(i18n.Locale()).BotsWatchChatsPrefix() }
+
+// BotsWatchChatsPrefix says "Watch chats: "
+// in the language of msgs.
+func (msgs Messages) BotsWatchChatsPrefix() string {
+	return Catalog.Format(msgs.locale, "botsWatchChatsPrefix", nil)
+}
+
+// BotsWatchAndUsersEmpty says "Watch chats and Who can ask are both empty: all external messages are blocked."
+// in the language the app shows.
+func BotsWatchAndUsersEmpty() string { return In(i18n.Locale()).BotsWatchAndUsersEmpty() }
+
+// BotsWatchAndUsersEmpty says "Watch chats and Who can ask are both empty: all external messages are blocked."
+// in the language of msgs.
+func (msgs Messages) BotsWatchAndUsersEmpty() string {
+	return Catalog.Format(msgs.locale, "botsWatchAndUsersEmpty", nil)
+}
+
+// BotsWatchChatsHelp says "Optional: comma-separated chat or channel IDs/names to watch. Other chats are silently ignored."
+// in the language the app shows.
+func BotsWatchChatsHelp() string { return In(i18n.Locale()).BotsWatchChatsHelp() }
+
+// BotsWatchChatsHelp says "Optional: comma-separated chat or channel IDs/names to watch. Other chats are silently ignored."
+// in the language of msgs.
+func (msgs Messages) BotsWatchChatsHelp() string {
+	return Catalog.Format(msgs.locale, "botsWatchChatsHelp", nil)
+}
+
+// BotsWebotWatchChatsHelp says "Optional: comma-separated group names, @chatroom IDs, WeChat IDs, nicknames, remarks, or wxid. Other chats are silent…"
+// in the language the app shows.
+func BotsWebotWatchChatsHelp() string { return In(i18n.Locale()).BotsWebotWatchChatsHelp() }
+
+// BotsWebotWatchChatsHelp says "Optional: comma-separated group names, @chatroom IDs, WeChat IDs, nicknames, remarks, or wxid. Other chats are silent…"
+// in the language of msgs.
+func (msgs Messages) BotsWebotWatchChatsHelp() string {
+	return Catalog.Format(msgs.locale, "botsWebotWatchChatsHelp", nil)
+}
+
+// BotsWebotWatchChatsPlaceholder says "e.g. Ops Group, 12345@chatroom, WeChat ID, nickname, wxid_..."
+// in the language the app shows.
+func BotsWebotWatchChatsPlaceholder() string {
+	return In(i18n.Locale()).BotsWebotWatchChatsPlaceholder()
+}
+
+// BotsWebotWatchChatsPlaceholder says "e.g. Ops Group, 12345@chatroom, WeChat ID, nickname, wxid_..."
+// in the language of msgs.
+func (msgs Messages) BotsWebotWatchChatsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsWebotWatchChatsPlaceholder", nil)
+}
+
+// BotsWhoCanAskOptionalHelp says "Optional when Watch chats is set. Comma-separated user IDs (e.g. 123456789 or U01234567)."
+// in the language the app shows.
+func BotsWhoCanAskOptionalHelp() string { return In(i18n.Locale()).BotsWhoCanAskOptionalHelp() }
+
+// BotsWhoCanAskOptionalHelp says "Optional when Watch chats is set. Comma-separated user IDs (e.g. 123456789 or U01234567)."
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAskOptionalHelp() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAskOptionalHelp", nil)
+}
+
+// BotsWebotWhoCanAskOptionalHelp says "Optional when Watch chats is set. Comma-separated WeChat IDs, nicknames, remarks, or wxid. Groups only respond when @…"
+// in the language the app shows.
+func BotsWebotWhoCanAskOptionalHelp() string {
+	return In(i18n.Locale()).BotsWebotWhoCanAskOptionalHelp()
+}
+
+// BotsWebotWhoCanAskOptionalHelp says "Optional when Watch chats is set. Comma-separated WeChat IDs, nicknames, remarks, or wxid. Groups only respond when @…"
+// in the language of msgs.
+func (msgs Messages) BotsWebotWhoCanAskOptionalHelp() string {
+	return Catalog.Format(msgs.locale, "botsWebotWhoCanAskOptionalHelp", nil)
+}
+
+// BotsWebotWhoCanAskPlaceholder says "WeChat ID, nickname, or wxid_..."
+// in the language the app shows.
+func BotsWebotWhoCanAskPlaceholder() string { return In(i18n.Locale()).BotsWebotWhoCanAskPlaceholder() }
+
+// BotsWebotWhoCanAskPlaceholder says "WeChat ID, nickname, or wxid_..."
+// in the language of msgs.
+func (msgs Messages) BotsWebotWhoCanAskPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsWebotWhoCanAskPlaceholder", nil)
+}
+
+// BotsMobileChannelScopeFooter says "Set Watch chats to only follow specific chats/channels, or Who can ask to allow specific user IDs. Leaving both empty…"
+// in the language the app shows.
+func BotsMobileChannelScopeFooter() string { return In(i18n.Locale()).BotsMobileChannelScopeFooter() }
+
+// BotsMobileChannelScopeFooter says "Set Watch chats to only follow specific chats/channels, or Who can ask to allow specific user IDs. Leaving both empty…"
+// in the language of msgs.
+func (msgs Messages) BotsMobileChannelScopeFooter() string {
+	return Catalog.Format(msgs.locale, "botsMobileChannelScopeFooter", nil)
+}
+
+// BotsMobileWebotScopeFooter says "Use /group/<name> or /dm/<name> in the URL, or fill Watch chats, to follow specific chats; others are silently ignore…"
+// in the language the app shows.
+func BotsMobileWebotScopeFooter() string { return In(i18n.Locale()).BotsMobileWebotScopeFooter() }
+
+// BotsMobileWebotScopeFooter says "Use /group/<name> or /dm/<name> in the URL, or fill Watch chats, to follow specific chats; others are silently ignore…"
+// in the language of msgs.
+func (msgs Messages) BotsMobileWebotScopeFooter() string {
+	return Catalog.Format(msgs.locale, "botsMobileWebotScopeFooter", nil)
+}

@@ -140,6 +140,7 @@ func (a *TelegramAdapter) Run(ctx context.Context, onMessage func(InboundMessage
 				threadKey = strconv.FormatInt(upd.Message.MessageThreadID, 10)
 			}
 			onStatus(RuntimeStatus{State: "connected", LastEvent: time.Now().UTC()})
+			isGroup := upd.Message.Chat.Type != "" && upd.Message.Chat.Type != "private"
 			onMessage(InboundMessage{
 				BotID:        a.BotID,
 				ChannelID:    a.ChannelID,
@@ -150,6 +151,7 @@ func (a *TelegramAdapter) Run(ctx context.Context, onMessage func(InboundMessage
 				ChatID:       strconv.FormatInt(upd.Message.Chat.ID, 10),
 				ThreadKey:    threadKey,
 				MessageID:    strconv.FormatInt(upd.Message.MessageID, 10),
+				IsGroup:      isGroup,
 				Text:         text,
 				ReceivedAt:   time.Now().UTC(),
 			})

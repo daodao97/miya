@@ -40,12 +40,13 @@ func (c *Controller) setAgentApprovals(v []interaction.Request) {
 	c.syncReviewApprovals()
 }
 
-// answerUnattended answers a, when its automation run decides it or, in an
-// ordinary conversation, a grant for its project allows it, and reports
-// whether it did.
+// answerUnattended answers a, when its automation run decides it, when a
+// full-access conversation auto-approves a fieldless MCP tool confirmation, or
+// when a grant for its project allows it, and reports whether it did.
 func (c *Controller) answerUnattended(a interaction.Request) bool {
 	_, miyaTool := mcpaccess.MiyaTool(a)
-	if a.Kind() != interaction.Approval && !miyaTool {
+	_, _, mcpToolApproval := mcpaccess.ToolApproval(a)
+	if a.Kind() != interaction.Approval && !miyaTool && !mcpToolApproval {
 		return false
 	}
 	t, ok := c.approvalThread(a)
@@ -53,11 +54,20 @@ func (c *Controller) answerUnattended(a interaction.Request) bool {
 		return false
 	}
 	if t.Automation == "" {
-		if !miyaTool && c.projectGrantAllows(a, t) {
+		if mcpToolApproval && c.permissionForThread(t) == "never" {
 			return c.respondUnattended(a, automation.Answer{Decided: true, Allow: true})
+		}
+		if !miyaTool && !mcpToolApproval && c.projectGrantAllows(a, t) {
+			return c.respondUnattended(a, automation.Answer{Decided: true, Allow: true})
+		}
+		if a.Kind() != interaction.Approval && !miyaTool {
+			return false
 		}
 		answer := c.delegatedAnswer(a, t)
 		return answer.Decided && c.respondUnattended(a, answer)
+	}
+	if a.Kind() != interaction.Approval && !miyaTool && !(mcpToolApproval && c.permissionForThread(t) == "never") {
+		return false
 	}
 	if c.Auto == nil {
 		return false

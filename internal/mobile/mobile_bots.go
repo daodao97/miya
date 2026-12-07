@@ -52,15 +52,18 @@ type MobileBots struct {
 	MemoryText       string
 
 	// Channel editor fields
-	ChannelEditing bool
-	ChanID         string
-	ChanKind       string
-	ChanLabel      string
-	ChanEnabled    bool
-	ChanUsers      string
-	ChanAccess     string
-	ChanBotToken   string
-	ChanAppToken   string
+	ChannelEditing  bool
+	ChanID          string
+	ChanKind        string
+	ChanLabel       string
+	ChanBaseURL     string
+	ChanEnabled     bool
+	ChanChats       string
+	ChanUsers       string
+	ChanAccess      string
+	ChanSessionMode string
+	ChanBotToken    string
+	ChanAppToken    string
 }
 
 func (m *App) sendBotRequest(req phoneproto.BotRequest) {
@@ -583,19 +586,10 @@ func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
-	// Primary quick actions
-	ui.Row(c.Key("mbot-actions")).FillWidth().Gap(10).Children(func() {
-		ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			if m.primaryActionButton(c, "mopen-chat", tr("Open chat"), false).Clicked() {
-				m.openBotChat(d.Bot, false)
-			}
-		})
-		ui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			if m.secondaryActionButton(c, "mnew-chat", tr("New chat"), false).Clicked() {
-				m.openBotChat(d.Bot, true)
-			}
-		})
-	})
+	// Primary quick action — single IM chat entry
+	if m.primaryActionButton(c, "mopen-chat", tr("Open chat"), false).Clicked() {
+		m.openBotChat(d.Bot, false)
+	}
 
 	if len(d.Attention) > 0 {
 		m.mobileBotAttentionGroup(c, d)
@@ -654,7 +648,15 @@ func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
 	})
 
 	// Danger zone
-	m.settingsGroup(c.Key("mbot-danger"), tr("Danger zone"), tr("Permanently remove this bot and its Markdown files."), func() {
+	m.settingsGroup(c.Key("mbot-danger"), tr("Danger zone"), tr("Resetting clears chat context while keeping SOUL.md and MEMORY.md. Deleting permanently removes this bot and its files."), func() {
+		resetRow := m.settingsButton(c.Key("mreset-chat"), tr("Reset conversation")).Disabled(b.Saving)
+		resetRow.Children(func() {
+			ui.Text(c, tr("Reset conversation")).FontSize(m.Font(17)).TextColor(p.warn)
+		})
+		if resetRow.Clicked() {
+			m.openBotChat(d.Bot, true)
+		}
+		m.settingsSeparator(c)
 		if b.ConfirmDelete == d.Bot.ID {
 			ui.Text(c, tr("Delete this bot and its home folder?")).Padding(14, 16).FontSize(m.Font(14)).TextColor(p.danger).Wrap()
 			m.settingsSeparator(c)
@@ -937,8 +939,11 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				ui.Column(c.Key("mch:"+ch.ID)).FillWidth().Padding(14, 16).Gap(8).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 						platform := "Telegram"
-						if ch.Kind == bot.ChannelKindSlack {
+						switch ch.Kind {
+						case bot.ChannelKindSlack:
 							platform = "Slack"
+						case bot.ChannelKindWebot:
+							platform = "WeChat"
 						}
 						title := platform
 						if ch.Label != "" {
@@ -946,6 +951,14 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						}
 						ui.Text(c, title).FontSize(m.Font(16)).FontWeight(500).SingleLine().Ellipsis("…")
 						m.mobileBotPill(c, platform, p.muted, p.surface)
+						switch ch.SessionMode {
+						case bot.SessionModeShared:
+							m.mobileBotPill(c, tr("Shared chat"), p.muted, p.surface)
+						case bot.SessionModePerChat:
+							m.mobileBotPill(c, tr("Per chat"), p.muted, p.surface)
+						default:
+							m.mobileBotPill(c, tr("Auto"), p.muted, p.surface)
+						}
 						fg, bg := p.muted, p.surface
 						switch ch.State {
 						case "connected":
@@ -957,10 +970,16 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						}
 						m.mobileBotPill(c, ch.State, fg, bg)
 					})
-					if len(ch.AllowedUsers) == 0 {
-						ui.Text(c, tr("Who can ask is empty: all external senders are blocked.")).FontSize(m.Font(13)).TextColor(p.warn).Wrap()
+					watchChats := ch.WatchChatLabels()
+					if !ch.HasChatScope() && len(ch.AllowedUsers) == 0 {
+						ui.Text(c, tr("Watch chats and Who can ask are both empty: all external messages are blocked.")).FontSize(m.Font(13)).TextColor(p.warn).Wrap()
 					} else {
-						ui.Text(c, tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+						if len(watchChats) > 0 {
+							ui.Text(c, tr("Watch chats: ")+strings.Join(watchChats, ", ")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+						}
+						if len(ch.AllowedUsers) > 0 {
+							ui.Text(c, tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+						}
 					}
 					if ch.Error != "" {
 						ui.Text(c, ch.Error).FontSize(m.Font(13)).TextColor(p.danger).MaxLines(2)
@@ -973,9 +992,15 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 							b.ChanID = ch.ID
 							b.ChanKind = ch.Kind
 							b.ChanLabel = ch.Label
+							b.ChanBaseURL = ch.BaseURL
 							b.ChanEnabled = ch.Enabled
+							b.ChanChats = strings.Join(ch.AllowedChats, ", ")
 							b.ChanUsers = strings.Join(ch.AllowedUsers, ", ")
 							b.ChanAccess = ch.Access
+							b.ChanSessionMode = ch.SessionMode
+							if b.ChanSessionMode == "" {
+								b.ChanSessionMode = bot.SessionModeAuto
+							}
 							b.ChanBotToken = ""
 							b.ChanAppToken = ""
 						}
@@ -996,9 +1021,12 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				b.ChanID = ""
 				b.ChanKind = bot.ChannelKindTelegram
 				b.ChanLabel = ""
+				b.ChanBaseURL = ""
 				b.ChanEnabled = true
+				b.ChanChats = ""
 				b.ChanUsers = ""
 				b.ChanAccess = bot.DefaultChannelAccess
+				b.ChanSessionMode = bot.SessionModeAuto
 				b.ChanBotToken = ""
 				b.ChanAppToken = ""
 			}
@@ -1010,17 +1038,30 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 		if b.ChanID != "" {
 			formTitle = tr("Edit channel")
 		}
-		m.settingsGroup(c.Key("mbot-ch-form"), formTitle, tr("Comma-separated user IDs (e.g. 123456789 or U01234567). Empty blocks everyone."), func() {
+		formFooter := tr("Set Watch chats to only follow specific chats/channels, or Who can ask to allow specific user IDs. Leaving both empty blocks everyone.")
+		if b.ChanKind == bot.ChannelKindWebot {
+			formFooter = tr("Use /group/<name> or /dm/<name> in the URL, or fill Watch chats, to follow specific chats; others are silently ignored. Groups respond only when @-mentioned.")
+		}
+		m.settingsGroup(c.Key("mbot-ch-form"), formTitle, formFooter, func() {
 			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
 				ui.Text(c, tr("Platform")).FontSize(m.Font(13)).TextColor(p.muted)
 				kindIdx := 0
-				if b.ChanKind == bot.ChannelKindSlack {
+				switch b.ChanKind {
+				case bot.ChannelKindSlack:
 					kindIdx = 1
+				case bot.ChannelKindWebot:
+					kindIdx = 2
 				}
-				if next, changed := m.mobileSegmented(c, "mch-kind", tr("Platform"), kindIdx, b.Saving, "Telegram", "Slack"); changed {
-					if next == 1 {
+				if next, changed := m.mobileSegmented(c, "mch-kind", tr("Platform"), kindIdx, b.Saving, "Telegram", "Slack", "WeChat"); changed {
+					switch next {
+					case 1:
 						b.ChanKind = bot.ChannelKindSlack
-					} else {
+					case 2:
+						b.ChanKind = bot.ChannelKindWebot
+						if b.ChanBaseURL == "" {
+							b.ChanBaseURL = bot.DefaultWebotURL
+						}
+					default:
 						b.ChanKind = bot.ChannelKindTelegram
 					}
 				}
@@ -1032,13 +1073,47 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 			}
 			m.settingsSeparator(c)
 			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Label")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-label", &b.ChanLabel, tr("Label"), tr("Optional display label"), true)
+				ui.Text(c, tr("Session routing")).FontSize(m.Font(13)).TextColor(p.muted)
+				modeIdx := 0
+				switch b.ChanSessionMode {
+				case bot.SessionModeShared:
+					modeIdx = 1
+				case bot.SessionModePerChat:
+					modeIdx = 2
+				}
+				if next, changed := m.mobileSegmented(c, "mch-session", tr("Session routing"), modeIdx, b.Saving, tr("Auto"), tr("Shared chat"), tr("Per chat")); changed {
+					switch next {
+					case 1:
+						b.ChanSessionMode = bot.SessionModeShared
+					case 2:
+						b.ChanSessionMode = bot.SessionModePerChat
+					default:
+						b.ChanSessionMode = bot.SessionModeAuto
+					}
+				}
 			})
 			m.settingsSeparator(c)
 			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Bot token")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-bot-token", &b.ChanBotToken, tr("Bot token"), tr("Telegram token or Slack xoxb- token (leave empty to keep existing)."), true).Password()
+				ui.Text(c, tr("Label")).FontSize(m.Font(13)).TextColor(p.muted)
+				m.mobileInput(c, "mch-label", &b.ChanLabel, tr("Label"), tr("Optional display label"), true)
+			})
+			if b.ChanKind == bot.ChannelKindWebot {
+				m.settingsSeparator(c)
+				ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
+					ui.Text(c, tr("Webot API URL")).FontSize(m.Font(13)).TextColor(p.muted)
+					m.mobileInput(c, "mch-base-url", &b.ChanBaseURL, tr("Webot API URL"), bot.DefaultWebotURL, true).Font(widgets.MonoFont).FontSize(m.Font(14))
+				})
+			}
+			m.settingsSeparator(c)
+			tokenLabel := tr("Bot token")
+			tokenPlaceholder := tr("Telegram token or Slack xoxb- token (leave empty to keep existing).")
+			if b.ChanKind == bot.ChannelKindWebot {
+				tokenLabel = tr("API key")
+				tokenPlaceholder = tr("Webot WX_WECHAT_API_KEY (leave empty to keep existing).")
+			}
+			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
+				ui.Text(c, tokenLabel).FontSize(m.Font(13)).TextColor(p.muted)
+				m.mobileInput(c, "mch-bot-token", &b.ChanBotToken, tokenLabel, tokenPlaceholder, true).Password()
 			})
 			if b.ChanKind == bot.ChannelKindSlack {
 				m.settingsSeparator(c)
@@ -1048,16 +1123,33 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				})
 			}
 			m.settingsSeparator(c)
+			chatsPlaceholder := "-1001234567890"
+			usersPlaceholder := "123456789"
+			if b.ChanKind == bot.ChannelKindWebot {
+				chatsPlaceholder = tr("e.g. Ops Group, 12345@chatroom, WeChat ID, nickname, wxid_...")
+				usersPlaceholder = tr("WeChat ID, nickname, or wxid_...")
+			}
+			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
+				ui.Text(c, tr("Watch chats")).FontSize(m.Font(13)).TextColor(p.muted)
+				m.mobileInput(c, "mch-chats", &b.ChanChats, tr("Watch chats"), chatsPlaceholder, true)
+			})
+			m.settingsSeparator(c)
 			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
 				ui.Text(c, tr("Who can ask")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-users", &b.ChanUsers, tr("Who can ask"), "123456789", true)
+				m.mobileInput(c, "mch-users", &b.ChanUsers, tr("Who can ask"), usersPlaceholder, true)
 			})
 		})
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			if m.primaryActionButton(c, "mch-save", tr("Save channel"), b.Saving).Clicked() {
 				b.Saving = true
+				var chats []string
+				for _, part := range strings.FieldsFunc(b.ChanChats, func(r rune) bool { return r == ',' || r == '，' }) {
+					if s := strings.TrimSpace(part); s != "" {
+						chats = append(chats, s)
+					}
+				}
 				var users []string
-				for _, part := range strings.Split(b.ChanUsers, ",") {
+				for _, part := range strings.FieldsFunc(b.ChanUsers, func(r rune) bool { return r == ',' || r == '，' }) {
 					if s := strings.TrimSpace(part); s != "" {
 						users = append(users, s)
 					}
@@ -1069,9 +1161,12 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						ChannelID:    b.ChanID,
 						Kind:         b.ChanKind,
 						Label:        b.ChanLabel,
+						BaseURL:      b.ChanBaseURL,
 						Enabled:      b.ChanEnabled,
+						AllowedChats: chats,
 						AllowedUsers: users,
 						Access:       b.ChanAccess,
+						SessionMode:  b.ChanSessionMode,
 						BotToken:     b.ChanBotToken,
 						AppToken:     b.ChanAppToken,
 					},

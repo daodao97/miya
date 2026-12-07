@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,7 +28,12 @@ const (
 	DefaultLookAroundCron   = "0 9,13,17 * * 1-5"
 	ChannelKindTelegram     = "telegram"
 	ChannelKindSlack        = "slack"
+	ChannelKindWebot        = "webot"
+	DefaultWebotURL         = "http://127.0.0.1:5081"
 	DefaultChannelAccess    = "external"
+	SessionModeAuto         = "auto"     // DMs share the bot's Home Chat; groups isolate per chat_id
+	SessionModeShared       = "shared"   // All messages share the bot's Home Chat
+	SessionModePerChat      = "per-chat" // Every DM/group uses its own isolated session
 )
 
 // LookAroundConfig controls a bot's built-in read-only scheduled check.
@@ -49,11 +55,121 @@ type MemoryTidyConfig struct {
 // Credentials live in SecretStore, never in bots.json or UI state snapshots.
 type ChannelConfig struct {
 	ID           string   `json:"id"`
-	Kind         string   `json:"kind"` // "telegram" or "slack"
+	Kind         string   `json:"kind"` // "telegram", "slack", or "webot"
 	Label        string   `json:"label,omitempty"`
+	BaseURL      string   `json:"baseUrl,omitempty"` // optional API base URL (e.g. http://127.0.0.1:5081 or .../group/<name> for webot)
 	Enabled      bool     `json:"enabled,omitempty"`
+	AllowedChats []string `json:"allowedChats,omitempty"` // optional chat/group IDs or names to watch
 	AllowedUsers []string `json:"allowedUsers,omitempty"`
 	Access       string   `json:"access,omitempty"`
+	SessionMode  string   `json:"sessionMode,omitempty"` // "auto", "shared", or "per-chat"
+}
+
+// WebotURLScope holds the parsed Webot API root and optional chat-scoped
+// shorthand extracted from BaseURL, such as:
+//   - http://127.0.0.1:5081/group/<group-name-or-chatroom-id>
+//   - http://127.0.0.1:5081/groups/<group-name-or-chatroom-id>
+//   - http://127.0.0.1:5081/dm/<contact-name-or-wxid>
+//   - http://127.0.0.1:5081/contact/<contact-name-or-wxid>
+//   - http://127.0.0.1:5081/contacts/<contact-name-or-wxid>
+//   - http://127.0.0.1:5081/user/<contact-name-or-wxid>
+//   - http://127.0.0.1:5081/chat/<chat-name-or-id>
+type WebotURLScope struct {
+	APIBase string // stripped HTTP API root (default DefaultWebotURL)
+	Kind    string // "", "group", "dm", or "chat"
+	Target  string // decoded group/contact/chat name or ID
+}
+
+// ParseWebotURL splits a Webot URL into its underlying HTTP API root and any
+// trailing /group/<target>, /dm/<target>, /contact/<target>, or /chat/<target>
+// shorthand scope.
+func ParseWebotURL(raw string) WebotURLScope {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return WebotURLScope{APIBase: DefaultWebotURL}
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return WebotURLScope{APIBase: trimmed}
+	}
+	escaped := strings.Trim(u.EscapedPath(), "/")
+	if escaped == "" {
+		return WebotURLScope{APIBase: trimmed}
+	}
+	segs := strings.Split(escaped, "/")
+	if len(segs) < 2 {
+		return WebotURLScope{APIBase: trimmed}
+	}
+	var kind string
+	switch strings.ToLower(segs[len(segs)-2]) {
+	case "group", "groups":
+		kind = "group"
+	case "dm", "contact", "contacts", "user", "users":
+		kind = "dm"
+	case "chat", "chats":
+		kind = "chat"
+	default:
+		return WebotURLScope{APIBase: trimmed}
+	}
+	target, err := url.PathUnescape(segs[len(segs)-1])
+	if err != nil {
+		target = segs[len(segs)-1]
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return WebotURLScope{APIBase: trimmed}
+	}
+	baseU := *u
+	baseU.RawQuery = ""
+	baseU.Fragment = ""
+	baseU.RawPath = ""
+	prefix := segs[:len(segs)-2]
+	if len(prefix) == 0 {
+		baseU.Path = ""
+	} else {
+		decoded := make([]string, len(prefix))
+		for i, seg := range prefix {
+			if p, decErr := url.PathUnescape(seg); decErr == nil {
+				decoded[i] = p
+			} else {
+				decoded[i] = seg
+			}
+		}
+		baseU.Path = "/" + strings.Join(decoded, "/")
+	}
+	return WebotURLScope{
+		APIBase: strings.TrimRight(baseU.String(), "/"),
+		Kind:    kind,
+		Target:  target,
+	}
+}
+
+// WebotScope returns the parsed URL scope when this channel is a Webot channel.
+func (c ChannelConfig) WebotScope() WebotURLScope {
+	if c.Kind != ChannelKindWebot {
+		return WebotURLScope{}
+	}
+	return ParseWebotURL(c.BaseURL)
+}
+
+// HasChatScope reports whether this channel restricts inbound messages to
+// specific chat(s)/group(s), either via AllowedChats or a scoped Webot URL.
+func (c ChannelConfig) HasChatScope() bool {
+	if len(c.AllowedChats) > 0 {
+		return true
+	}
+	return c.WebotScope().Target != ""
+}
+
+// WatchChatLabels returns human-readable labels for all watched chats configured
+// on this channel (including any Webot URL path scope).
+func (c ChannelConfig) WatchChatLabels() []string {
+	var out []string
+	if sc := c.WebotScope(); sc.Target != "" {
+		out = append(out, sc.Kind+"/"+sc.Target)
+	}
+	out = append(out, c.AllowedChats...)
+	return out
 }
 
 // ChannelStatus is the live runtime view of a bot's configured channel.
@@ -127,9 +243,12 @@ type ChannelSaveInput struct {
 	ChannelID    string   `json:"channelId,omitempty"`
 	Kind         string   `json:"kind"`
 	Label        string   `json:"label,omitempty"`
+	BaseURL      string   `json:"baseUrl,omitempty"`
 	Enabled      bool     `json:"enabled"`
+	AllowedChats []string `json:"allowedChats,omitempty"`
 	AllowedUsers []string `json:"allowedUsers,omitempty"`
 	Access       string   `json:"access,omitempty"`
+	SessionMode  string   `json:"sessionMode,omitempty"`
 	// Secret tokens are optional on edit (empty keeps existing stored secret).
 	BotToken string `json:"botToken,omitempty"`
 	AppToken string `json:"appToken,omitempty"`
@@ -320,6 +439,9 @@ func PurposeFromSoul(soul string) string {
 		}
 		trimmed = strings.TrimPrefix(trimmed, "- ")
 		trimmed = strings.TrimPrefix(trimmed, "* ")
+		trimmed = strings.ReplaceAll(trimmed, "**", "")
+		trimmed = strings.ReplaceAll(trimmed, "__", "")
+		trimmed = strings.ReplaceAll(trimmed, "`", "")
 		trimmed = strings.TrimSpace(trimmed)
 		if trimmed == "" {
 			continue

@@ -64,15 +64,18 @@ type botsUI struct {
 	RevisionSeen     uint64
 
 	// Channel editor fields
-	ChannelEditing bool
-	ChanID         string
-	ChanKind       string
-	ChanLabel      string
-	ChanEnabled    bool
-	ChanUsers      string
-	ChanAccess     string
-	ChanBotToken   string
-	ChanAppToken   string
+	ChannelEditing  bool
+	ChanID          string
+	ChanKind        string
+	ChanLabel       string
+	ChanBaseURL     string
+	ChanEnabled     bool
+	ChanChats       string
+	ChanUsers       string
+	ChanAccess      string
+	ChanSessionMode string
+	ChanBotToken    string
+	ChanAppToken    string
 }
 
 func (app *App) ShowNewBot() {
@@ -262,9 +265,6 @@ func (app *App) sidebarBots(c *ui.Context) {
 func (app *App) botMenu(m *ui.Menu, v bot.View) {
 	if m.Item(tr("Open chat")).Chosen() {
 		app.openBotChat(v.ID, false)
-	}
-	if m.Item(tr("New chat")).Chosen() {
-		app.openBotChat(v.ID, true)
 	}
 	m.Separator()
 	if m.Item(tr("Bot settings")).Chosen() {
@@ -486,11 +486,6 @@ func (app *App) botDetailView(c *ui.Context) {
 							ui.Text(c, model.AgentName(d.Bot.Agent)).FontSize(12).TextColor(widgets.Muted).SingleLine()
 						}
 					})
-					newChatBtn := widgets.Quiet(c.Key("new-chat")).Height(32).PaddingX(12).Radius(7).Border(1, widgets.Border).Background(widgets.Panel).Transition(widgets.HoverColors)
-					newChatBtn.Children(func() { ui.Text(c, tr("New chat")).FontSize(12).FontWeight(500) })
-					if newChatBtn.Clicked() {
-						app.openBotChat(d.Bot.ID, true)
-					}
 					if ui.PrimaryButton(c.Key("open-chat"), tr("Open chat")).Clicked() {
 						app.openBotChat(d.Bot.ID, false)
 					}
@@ -639,6 +634,14 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 
 	// Danger zone
 	widgets.SettingsGroup(c, tr("Danger zone"), "",
+		func() {
+			widgets.SettingRow(c, tr("Reset conversation"),
+				tr("Clear the current chat context and start fresh. Keeps SOUL.md and MEMORY.md."), func() {
+					if widgets.SmallButton(c.Key("reset-bot-chat"), tr("Reset conversation"), b.Saving).Clicked() {
+						app.openBotChat(d.Bot.ID, true)
+					}
+				})
+		},
 		func() {
 			if b.ConfirmDelete == d.Bot.ID {
 				widgets.SettingRow(c, tr("Delete this bot and its home folder?"),

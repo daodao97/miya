@@ -25,8 +25,11 @@ func TestDelegationAccessOnlyNarrows(t *testing.T) {
 		{manual, coordinator.Args{}, ""},
 		{manual, coordinator.Args{Access: "read"}, ""},
 		{manual, coordinator.Args{Access: "edit"}, "ACCESS_DENIED"},
+		{manual, coordinator.Args{Access: "full"}, "ACCESS_DENIED"},
 		{open, coordinator.Args{Access: "edit"}, ""},
+		{open, coordinator.Args{Access: "full"}, ""},
 		{model.Thread{ID: 3, PermissionPolicy: "edit"}, coordinator.Args{Access: "edit"}, ""},
+		{model.Thread{ID: 3, PermissionPolicy: "edit"}, coordinator.Args{Access: "full"}, "ACCESS_DENIED"},
 		{open, coordinator.Args{Access: "external"}, "INVALID_ARGUMENT"},
 		{open, coordinator.Args{Access: "read", Thread: "miya://x/thread/codex/y"}, "INVALID_ARGUMENT"},
 	}

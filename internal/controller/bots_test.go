@@ -309,4 +309,29 @@ func TestBotCrossProjectMCPAndDelegation(t *testing.T) {
 	if len(snap.BotThreads[botView.HomePath]) != 1 {
 		t.Fatalf("expected 1 bot thread in PhoneSnapshot.BotThreads, got %d", len(snap.BotThreads[botView.HomePath]))
 	}
+
+	// 8. A Full-access Bot ("never") delegates with "never" when access is omitted or "full",
+	// even if the desktop window's global permission is "on-request".
+	fullPolicy := "never"
+	if _, err := c.UpdateBot(bot.UpdateInput{ID: botView.ID, Policy: &fullPolicy}); err != nil {
+		t.Fatal(err)
+	}
+	inInherited, err := c.prepareDelegation(botThread, coordinator.Args{RequestID: "r-full-default", Agent: model.AgentClaude, Project: projB, Task: "Run online billing check"})
+	if err != nil {
+		t.Fatalf("full-access bot omitted access failed: %v", err)
+	}
+	if inInherited.Effective.Policy != "never" {
+		t.Fatalf("full-access bot omitted access policy = %q, want never", inInherited.Effective.Policy)
+	}
+	inExplicitFull, err := c.prepareDelegation(botThread, coordinator.Args{RequestID: "r-full-explicit", Agent: model.AgentClaude, Project: projB, Access: "full", Task: "Run SSH check"})
+	if err != nil {
+		t.Fatalf("full-access bot explicit full access failed: %v", err)
+	}
+	if inExplicitFull.Effective.Policy != "never" {
+		t.Fatalf("full-access bot explicit full access policy = %q, want never", inExplicitFull.Effective.Policy)
+	}
+	inNarrowed, err := c.prepareDelegation(botThread, coordinator.Args{RequestID: "r-full-read", Agent: model.AgentClaude, Project: projB, Access: "read", Task: "Read local docs"})
+	if err != nil || inNarrowed.Effective.Policy != "read" {
+		t.Fatalf("full-access bot narrowed read = %+v, err=%v", inNarrowed, err)
+	}
 }

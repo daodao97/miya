@@ -196,6 +196,7 @@ func (a *SlackSocketAdapter) consumeSocket(ctx context.Context, wsURL string, on
 			threadTS = ev.TS
 		}
 		onStatus(RuntimeStatus{State: "connected", LastEvent: time.Now().UTC()})
+		isGroup := ev.ChanType != "im"
 		onMessage(InboundMessage{
 			BotID:      a.BotID,
 			ChannelID:  a.ChannelID,
@@ -205,6 +206,8 @@ func (a *SlackSocketAdapter) consumeSocket(ctx context.Context, wsURL string, on
 			ChatID:     ev.Channel,
 			ThreadKey:  threadTS,
 			MessageID:  ev.TS,
+			IsGroup:    isGroup,
+			Mentioned:  ev.Type == "app_mention",
 			Text:       text,
 			ReceivedAt: time.Now().UTC(),
 		})

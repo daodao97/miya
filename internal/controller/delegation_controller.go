@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	agentpolicy "miya/internal/agent/policy"
-	"miya/internal/textutil"
 	"slices"
 	"strings"
 
@@ -41,7 +40,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
 	}
 	callerWorkspace := c.ThreadWorkspace(caller.ID)
-	callerIsBot := c.BotIDForWorkspace(callerWorkspace) != ""
+	_, callerIsBot := c.BotForPath(callerWorkspace)
 	var target model.Thread
 	if a.Thread != "" {
 		var ok bool
@@ -123,7 +122,21 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		}
 		workspace = a.Project
 	}
-	policy := textutil.FirstNonEmpty(a.Access, c.permissionForThread(target))
+	policy := ""
+	switch a.Access {
+	case "full":
+		policy = "never"
+	case agentpolicy.Read, agentpolicy.Edit:
+		policy = a.Access
+	default:
+		if target.ID != 0 {
+			policy = c.permissionForThread(target)
+		} else if callerIsBot {
+			policy = c.delegationCallerPolicy(caller, callerWorkspace)
+		} else {
+			policy = c.permissionForThread(target)
+		}
+	}
 	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
 	if caller.ExecutionID != "" && strings.HasPrefix(caller.ExecutionID, "task-") {
 		in.ParentTaskID = caller.ExecutionID
@@ -159,26 +172,43 @@ func (c *Controller) managedEventWithOutcome(id string, event dg.Event, saveOutc
 	c.Collaboration.Observe(id, event, saveOutcome)
 }
 
+func (c *Controller) delegationCallerPolicy(caller model.Thread, workspace string) string {
+	if caller.PermissionPolicy != "" {
+		return agentpolicy.Normalize(caller.PermissionPolicy)
+	}
+	if workspace != "" {
+		if b, ok := c.BotForPath(workspace); ok && b.Policy != "" {
+			return agentpolicy.Normalize(b.Policy)
+		}
+	}
+	return c.SelectedPermissionPolicy()
+}
+
 // checkDelegationAccess validates the access level a task asks for. It only
 // narrows what the delegating conversation may do: edit needs a caller that
-// takes edits without asking the person.
+// takes edits without asking the person, and full requires a caller with full
+// access ("never").
 func (c *Controller) checkDelegationAccess(caller model.Thread, a coordinator.Args) error {
 	switch a.Access {
 	case "":
 		return nil
-	case agentpolicy.Read, agentpolicy.Edit:
+	case agentpolicy.Read, agentpolicy.Edit, "full":
 	default:
-		return errors.New("INVALID_ARGUMENT: access must be read or edit")
+		return errors.New("INVALID_ARGUMENT: access must be read, edit, or full")
 	}
 	if a.Thread != "" {
 		return errors.New("INVALID_ARGUMENT: access applies to a new conversation; omit thread_id or access")
 	}
+	callerPolicy := c.delegationCallerPolicy(caller, c.ThreadWorkspace(caller.ID))
 	if a.Access == agentpolicy.Edit {
-		switch c.permissionForThread(caller) {
+		switch callerPolicy {
 		case "on-failure", "never", agentpolicy.Edit:
 		default:
 			return errors.New("ACCESS_DENIED: This conversation needs the person's approval for edits, so it cannot delegate edit access. Delegate with access read and make the changes here, or ask the person to change the permission choice")
 		}
+	}
+	if a.Access == "full" && callerPolicy != "never" {
+		return errors.New("ACCESS_DENIED: This conversation does not have full access, so it cannot delegate full access")
 	}
 	return nil
 }

@@ -49,6 +49,13 @@ func FenceQuotedText(text string) string {
 	return fence + "text\n" + strings.TrimRight(text, "\n") + "\n" + fence
 }
 
+func botDelegationAccessRule(b Bot) string {
+	if strings.TrimSpace(b.Policy) == "never" {
+		return "- Your owner granted this bot Full access (`never`). When delegating work that needs network, SSH, or live external queries (such as online diagnostics or billing reconciliation), omit `access` or pass `access=\"full\"` so the worker inherits Full access (`access=\"read\"` and `access=\"edit\"` run in offline sandboxes that block all network/SSH commands). Use `access=\"read\"` or `access=\"edit\"` only for strictly offline local repo work."
+	}
+	return "- Pass `access=\"read\"` for read-only local repo checks (no network) or `access=\"edit\"` for local workspace edits (no network); omit `access` to inherit this bot's permission policy."
+}
+
 // BuildPreamble builds the full initial host context for a bot session.
 func BuildPreamble(b Bot, files HomeFiles, firstRun bool) string {
 	var parts []string
@@ -60,7 +67,8 @@ func BuildPreamble(b Bot, files HomeFiles, firstRun bool) string {
 		"- Handle conversation, clarifications, status checks (`list_projects`, `list_threads`, `list_tasks`, `list_automations`), and your own Markdown notes (`SOUL.md`, `MEMORY.md`, `memory/`) directly.",
 		"- Unless SOUL.md or the user explicitly asks you to check something directly here, delegate all substantive project work — code investigation, bug triage, log or metrics diagnostics, edits, builds, tests, or multi-step repo analysis — to worker sessions via `start_task(project=...)` (or `send_thread` to continue an idle existing worker thread on the same work).",
 		"- Do not browse target project files or run heavy shell/SSH/repo diagnostics inside this bot chat (not even `ls` or `git log` in a project repo). Identify the target project(s) with `list_projects`, check existing work with `list_threads(project=...)` / `list_tasks`, and fan out parallel `start_task` calls when a request spans multiple projects.",
-		"- After dispatching workers with `start_task`, do not block this chat with `wait_task` unless the user explicitly asked to wait synchronously. Reply concisely in 1-2 lines saying what you dispatched (project, goal, read/edit access), call `update_status`, and end your turn. Miya automatically wakes this conversation when each worker finishes so you can synthesize the findings for your owner.",
+		"- After dispatching workers with `start_task`, do not block this chat with `wait_task` unless the user explicitly asked to wait synchronously. Reply concisely in 1-2 lines saying what you dispatched (project, goal, access), call `update_status`, and end your turn. Miya automatically wakes this conversation when each worker finishes so you can synthesize the findings for your owner.",
+		botDelegationAccessRule(b),
 		"## Bot tools & rules",
 		"- Your home folder holds your identity and notes: `SOUL.md` (who you are and how you work), `MEMORY.md` (one dated fact per line), `memory/<topic>.md` (detailed notes), and `skills/<name>/SKILL.md`.",
 		"- Never clone repositories, create git worktrees, or install code dependencies inside your home folder. Your home folder is for notes only.",

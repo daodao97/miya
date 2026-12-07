@@ -229,8 +229,11 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 							platform := "Telegram"
-							if ch.Kind == bot.ChannelKindSlack {
+							switch ch.Kind {
+							case bot.ChannelKindSlack:
 								platform = "Slack"
+							case bot.ChannelKindWebot:
+								platform = "WeChat (Webot)"
 							}
 							title := platform
 							if ch.Label != "" {
@@ -238,6 +241,14 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 							}
 							ui.Text(c, title).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…")
 							badge(c, platform)
+							switch ch.SessionMode {
+							case bot.SessionModeShared:
+								badge(c, tr("Shared chat"))
+							case bot.SessionModePerChat:
+								badge(c, tr("Per chat"))
+							default:
+								badge(c, tr("Auto"))
+							}
 							fg, bg := widgets.Muted, autoGrayBg
 							switch ch.State {
 							case "connected":
@@ -249,10 +260,16 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 							}
 							botStatusPill(c, ch.State, fg, bg)
 						})
-						if len(ch.AllowedUsers) == 0 {
-							ui.Text(c, tr("Who can ask is empty: all external senders are blocked.")).FontSize(11).TextColor(autoWarn)
+						watchChats := ch.WatchChatLabels()
+						if !ch.HasChatScope() && len(ch.AllowedUsers) == 0 {
+							ui.Text(c, tr("Watch chats and Who can ask are both empty: all external messages are blocked.")).FontSize(11).TextColor(autoWarn)
 						} else {
-							ui.Text(c, tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							if len(watchChats) > 0 {
+								ui.Text(c, tr("Watch chats: ")+strings.Join(watchChats, ", ")).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							}
+							if len(ch.AllowedUsers) > 0 {
+								ui.Text(c, tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							}
 						}
 						if ch.Error != "" {
 							ui.Text(c, ch.Error).FontSize(11).TextColor(widgets.Danger).MaxLines(2)
@@ -263,9 +280,15 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 						b.ChanID = ch.ID
 						b.ChanKind = ch.Kind
 						b.ChanLabel = ch.Label
+						b.ChanBaseURL = ch.BaseURL
 						b.ChanEnabled = ch.Enabled
+						b.ChanChats = strings.Join(ch.AllowedChats, ", ")
 						b.ChanUsers = strings.Join(ch.AllowedUsers, ", ")
 						b.ChanAccess = ch.Access
+						b.ChanSessionMode = ch.SessionMode
+						if b.ChanSessionMode == "" {
+							b.ChanSessionMode = bot.SessionModeAuto
+						}
 						b.ChanBotToken = ""
 						b.ChanAppToken = ""
 					}
@@ -300,9 +323,12 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 					b.ChanID = ""
 					b.ChanKind = bot.ChannelKindTelegram
 					b.ChanLabel = ""
+					b.ChanBaseURL = ""
 					b.ChanEnabled = true
+					b.ChanChats = ""
 					b.ChanUsers = ""
 					b.ChanAccess = bot.DefaultChannelAccess
+					b.ChanSessionMode = bot.SessionModeAuto
 					b.ChanBotToken = ""
 					b.ChanAppToken = ""
 				}
@@ -321,10 +347,14 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 				widgets.SettingRow(c, tr("Platform"), tr("Outbound connection with no public webhook required."), func() {
 					opts := []widgets.Option[string]{
 						{Value: bot.ChannelKindTelegram, Label: "Telegram"},
-						{Value: bot.ChannelKindSlack, Label: "Slack (Socket Mode)"},
+						{Value: bot.ChannelKindSlack, Label: "Slack"},
+						{Value: bot.ChannelKindWebot, Label: "WeChat (Webot)"},
 					}
 					if next, changed := widgets.SegmentedOption(c.Key("chan-kind"), b.ChanKind, opts, nil); changed {
 						b.ChanKind = next
+						if next == bot.ChannelKindWebot && b.ChanBaseURL == "" {
+							b.ChanBaseURL = bot.DefaultWebotURL
+						}
 					}
 				})
 			},
@@ -336,17 +366,46 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 				}
 			},
 			func() {
+				widgets.SettingRow(c, tr("Session routing"), tr("Auto shares the bot's Home Chat for private DMs and isolates each group chat."), func() {
+					mode := b.ChanSessionMode
+					if mode == "" {
+						mode = bot.SessionModeAuto
+					}
+					opts := []widgets.Option[string]{
+						{Value: bot.SessionModeAuto, Label: tr("Auto")},
+						{Value: bot.SessionModeShared, Label: tr("Shared chat")},
+						{Value: bot.SessionModePerChat, Label: tr("Per chat")},
+					}
+					if next, changed := widgets.SegmentedOption(c.Key("chan-session-mode"), mode, opts, nil); changed {
+						b.ChanSessionMode = next
+					}
+				})
+			},
+			func() {
 				widgets.SettingRow(c, tr("Label"), tr("Optional name shown in the channel list."), func() {
 					ui.TextInput(c.Key("ch-label"), &b.ChanLabel).Label(tr("Label")).Placeholder(tr("Optional display label")).Width(240)
 				})
 			},
-			func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					widgets.SettingLabel(c, tr("Bot token"), tr("Telegram token or Slack xoxb- token (leave empty to keep existing)."))
-					ui.TextInput(c.Key("ch-bot-token"), &b.ChanBotToken).Password().Label(tr("Bot token")).Placeholder("…").FillWidth()
-				})
-			},
 		}
+		if b.ChanKind == bot.ChannelKindWebot {
+			formRows = append(formRows, func() {
+				widgets.SettingRow(c, tr("Webot API URL"), tr("Local or tunneled Webot URL (e.g. http://127.0.0.1:5081, or /group/<name> / /dm/<name> to watch one chat)."), func() {
+					ui.TextInput(c.Key("ch-base-url"), &b.ChanBaseURL).Label(tr("Webot API URL")).Placeholder(bot.DefaultWebotURL).Width(240).Font(widgets.MonoFont).FontSize(12)
+				})
+			})
+		}
+		tokenLabel := tr("Bot token")
+		tokenHelp := tr("Telegram token or Slack xoxb- token (leave empty to keep existing).")
+		if b.ChanKind == bot.ChannelKindWebot {
+			tokenLabel = tr("API key")
+			tokenHelp = tr("Webot WX_WECHAT_API_KEY (leave empty to keep existing).")
+		}
+		formRows = append(formRows, func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				widgets.SettingLabel(c, tokenLabel, tokenHelp)
+				ui.TextInput(c.Key("ch-bot-token"), &b.ChanBotToken).Password().Label(tokenLabel).Placeholder("…").FillWidth()
+			})
+		})
 		if b.ChanKind == bot.ChannelKindSlack {
 			formRows = append(formRows, func() {
 				ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -355,11 +414,27 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 				})
 			})
 		}
+		chatsHelp := tr("Optional: comma-separated chat or channel IDs/names to watch. Other chats are silently ignored.")
+		chatsPlaceholder := "-1001234567890"
+		usersHelp := tr("Optional when Watch chats is set. Comma-separated user IDs (e.g. 123456789 or U01234567).")
+		usersPlaceholder := "123456789"
+		if b.ChanKind == bot.ChannelKindWebot {
+			chatsHelp = tr("Optional: comma-separated group names, @chatroom IDs, WeChat IDs, nicknames, remarks, or wxid. Other chats are silently ignored.")
+			chatsPlaceholder = tr("e.g. Ops Group, 12345@chatroom, WeChat ID, nickname, wxid_...")
+			usersHelp = tr("Optional when Watch chats is set. Comma-separated WeChat IDs, nicknames, remarks, or wxid. Groups only respond when @-mentioned.")
+			usersPlaceholder = tr("WeChat ID, nickname, or wxid_...")
+		}
 		formRows = append(formRows,
 			func() {
 				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					widgets.SettingLabel(c, tr("Who can ask"), tr("Comma-separated user IDs (e.g. 123456789 or U01234567). Empty blocks everyone."))
-					ui.TextInput(c.Key("ch-users"), &b.ChanUsers).Label(tr("Who can ask")).Placeholder("123456789").FillWidth()
+					widgets.SettingLabel(c, tr("Watch chats"), chatsHelp)
+					ui.TextInput(c.Key("ch-chats"), &b.ChanChats).Label(tr("Watch chats")).Placeholder(chatsPlaceholder).FillWidth()
+				})
+			},
+			func() {
+				ui.Column(c).FillWidth().Gap(6).Children(func() {
+					widgets.SettingLabel(c, tr("Who can ask"), usersHelp)
+					ui.TextInput(c.Key("ch-users"), &b.ChanUsers).Label(tr("Who can ask")).Placeholder(usersPlaceholder).FillWidth()
 				})
 			},
 			func() {
@@ -370,8 +445,14 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 					if ui.PrimaryButton(c.Key("ch-save"), tr("Save channel")).Disabled(b.Saving).Clicked() {
 						b.Saving = true
 						b.Err = ""
+						var chats []string
+						for _, part := range strings.FieldsFunc(b.ChanChats, func(r rune) bool { return r == ',' || r == '，' }) {
+							if s := strings.TrimSpace(part); s != "" {
+								chats = append(chats, s)
+							}
+						}
 						var users []string
-						for _, part := range strings.Split(b.ChanUsers, ",") {
+						for _, part := range strings.FieldsFunc(b.ChanUsers, func(r rune) bool { return r == ',' || r == '，' }) {
 							if s := strings.TrimSpace(part); s != "" {
 								users = append(users, s)
 							}
@@ -381,9 +462,12 @@ func (app *App) botChannelsPane(c *ui.Context, d *bot.Detail) {
 							ChannelID:    b.ChanID,
 							Kind:         b.ChanKind,
 							Label:        b.ChanLabel,
+							BaseURL:      b.ChanBaseURL,
 							Enabled:      b.ChanEnabled,
+							AllowedChats: chats,
 							AllowedUsers: users,
 							Access:       b.ChanAccess,
+							SessionMode:  b.ChanSessionMode,
 							BotToken:     b.ChanBotToken,
 							AppToken:     b.ChanAppToken,
 						}

@@ -489,7 +489,7 @@ func (c *Controller) finishBotTurnSend(botID, tempKey string, threadID int) {
 	if tempKey != "" && newKey != "" && c.botsState.turns != nil {
 		c.botsState.turns.Rebind(tempKey, newKey)
 	}
-	if t.ServerID != "" {
+	if t.ServerID != "" && (c.botsState.channels == nil || !c.botsState.channels.IsIsolatedThread(t.ID)) {
 		if b, ok := c.botsState.store.Get(botID); ok && b.HomeServerID == "" {
 			if err := c.botsState.store.SetHomeThread(botID, t.ServerID, model.ThreadAgent(t)); err == nil {
 				c.botsChanged()
@@ -510,7 +510,7 @@ func (c *Controller) botOnThreadUpdate(old, next model.Thread, cwd string) {
 		if c.botsState.turns != nil {
 			c.botsState.turns.Rebind(fmt.Sprintf("thread-%d", next.ID), next.ServerID)
 		}
-		if b.HomeServerID == "" {
+		if b.HomeServerID == "" && (c.botsState.channels == nil || !c.botsState.channels.IsIsolatedThread(next.ID)) {
 			if err := c.botsState.store.SetHomeThread(b.ID, next.ServerID, model.ThreadAgent(next)); err == nil {
 				c.botsChanged()
 			}

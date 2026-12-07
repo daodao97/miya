@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"miya/internal/agent/policy"
 	"miya/internal/automation"
 	"miya/internal/bot"
 	botchannel "miya/internal/bot/channel"
@@ -398,9 +399,12 @@ func (c *Controller) SaveBotChannel(in bot.ChannelSaveInput) (bot.Detail, error)
 		ID:           in.ChannelID,
 		Kind:         in.Kind,
 		Label:        strings.TrimSpace(in.Label),
+		BaseURL:      strings.TrimSpace(in.BaseURL),
 		Enabled:      in.Enabled,
+		AllowedChats: in.AllowedChats,
 		AllowedUsers: in.AllowedUsers,
 		Access:       strings.TrimSpace(in.Access),
+		SessionMode:  strings.TrimSpace(in.SessionMode),
 	}
 	saved, _, err := store.SaveChannel(in.BotID, cfg)
 	if err != nil {
@@ -464,18 +468,31 @@ func (h botChannelHost) DispatchExternal(req botchannel.DispatchRequest) (botcha
 			return nil, errors.New("bot is paused")
 		}
 		home := store.HomePath(b)
+		targetServer, targetAgent := req.MappedServer, req.MappedAgent
+		if req.UseHomeChat {
+			targetServer, targetAgent = b.HomeServerID, b.HomeAgent
+		}
 		var existing model.Thread
-		if req.MappedServer != "" {
+		if targetServer != "" {
 			for _, t := range h.c.projectThreads(home) {
-				if t.ServerID == req.MappedServer && (req.MappedAgent == "" || model.ThreadAgent(t) == req.MappedAgent) {
+				if t.ServerID == targetServer && (targetAgent == "" || model.ThreadAgent(t) == targetAgent) {
 					existing = t
 					break
 				}
 			}
 		}
-		policy := "on-request"
-		if req.Channel.Access == "full" {
-			policy = "never"
+		perm := "on-request"
+		switch req.Channel.Access {
+		case "full":
+			perm = "never"
+		case "read":
+			perm = policy.Read
+		case "edit":
+			perm = policy.Edit
+		default:
+			if b.Policy != "" {
+				perm = policy.Normalize(b.Policy)
+			}
 		}
 		agent := textutil.FirstNonEmpty(b.Agent, model.AgentCodex)
 		if existing.ID != 0 {
@@ -487,7 +504,7 @@ func (h botChannelHost) DispatchExternal(req botchannel.DispatchRequest) (botcha
 			Agent:    agent,
 			Text:     req.Prompt,
 			TurnNote: req.TurnNote,
-			Policy:   policy,
+			Policy:   perm,
 		}
 		tid := h.c.SubmitExpanded(sendReq)
 		if tid == 0 {
@@ -526,8 +543,45 @@ func (c *Controller) notifyBotChannelSettled(old, next model.Thread) {
 		}
 	}
 	reply := ""
-	if lastUser >= 0 && lastUser+1 < len(next.Messages) {
-		reply = strings.TrimSpace(msgfmt.LastReply(next.Messages[lastUser+1:]))
+	isContinuation := false
+	if lastUser >= 0 {
+		userText := strings.TrimSpace(next.Messages[lastUser].Content)
+		isContinuation = strings.HasPrefix(userText, model.DelegationNoticeHeading) ||
+			strings.HasPrefix(userText, "[Miya follow-up]")
+		if lastUser+1 < len(next.Messages) {
+			reply = strings.TrimSpace(msgfmt.LastReply(next.Messages[lastUser+1:]))
+		}
 	}
-	c.botsState.channels.OnThreadSettled(next.ID, next.ServerID, model.ThreadAgent(next), reply, !botTurnSucceeded(next))
+	hasPendingWork := !next.StopRequested && c.threadHasPendingDelegations(next)
+	c.botsState.channels.OnThreadSettledWithContinuation(
+		next.ID,
+		next.ServerID,
+		model.ThreadAgent(next),
+		reply,
+		!botTurnSucceeded(next),
+		isContinuation,
+		hasPendingWork,
+	)
+}
+
+func (c *Controller) threadHasPendingDelegations(t model.Thread) bool {
+	if c.Collaboration == nil || c.Collaboration.Manager == nil {
+		return false
+	}
+	ref := c.ThreadRef(t).URL()
+	if ref == "" {
+		return false
+	}
+	snap := c.Collaboration.Manager.View()
+	for _, w := range snap.Watches {
+		if w.Notify == ref && w.State.Live() {
+			return true
+		}
+	}
+	for _, d := range snap.Deliveries {
+		if d.Notify == ref && d.State.Live() {
+			return true
+		}
+	}
+	return false
 }

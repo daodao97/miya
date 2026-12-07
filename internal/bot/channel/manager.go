@@ -19,13 +19,14 @@ const threadMapFileName = "channel-threads.json"
 // DispatchRequest is delivered by the channel manager to the Miya controller
 // when an authorized external message arrives.
 type DispatchRequest struct {
-	BotID         string
-	Channel       bot.ChannelConfig
-	Message       InboundMessage
-	MappedServer  string
-	MappedAgent   string
-	Prompt        string
-	TurnNote      string
+	BotID        string
+	Channel      bot.ChannelConfig
+	Message      InboundMessage
+	UseHomeChat  bool
+	MappedServer string
+	MappedAgent  string
+	Prompt       string
+	TurnNote     string
 }
 
 // DispatchResult is returned by the Miya controller after submitting the turn.
@@ -77,7 +78,9 @@ type Manager struct {
 	configs  map[string]bot.ChannelConfig
 	statuses map[string]RuntimeStatus
 	threads  map[string]threadBinding // botID/channelID/chatID/threadKey -> binding
-	pending  map[int][]pendingReply   // Miya thread ID -> queued outbound replies
+	pending  map[int][]pendingReply   // Miya thread ID -> queued outbound replies for active external turn
+	awaiting map[int][]pendingReply   // Miya thread ID -> outbound reply targets waiting for delegated/follow-up continuations
+	isolated map[int]bool             // Miya thread IDs created for isolated external chats/groups
 }
 
 func NewManager(ctx context.Context, root string, secrets *bot.SecretStore, host Host) *Manager {
@@ -94,9 +97,22 @@ func NewManager(ctx context.Context, root string, secrets *bot.SecretStore, host
 		statuses: map[string]RuntimeStatus{},
 		threads:  map[string]threadBinding{},
 		pending:  map[int][]pendingReply{},
+		awaiting: map[int][]pendingReply{},
+		isolated: map[int]bool{},
 	}
 	m.loadThreads()
 	return m
+}
+
+// IsIsolatedThread reports whether threadID was created for an isolated
+// external chat/group so it should never overwrite the bot's primary Home Chat.
+func (m *Manager) IsIsolatedThread(threadID int) bool {
+	if m == nil || threadID == 0 {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.isolated[threadID]
 }
 
 func chanKey(botID, channelID string) string { return botID + "/" + channelID }
@@ -143,6 +159,8 @@ func (m *Manager) makeAdapter(botID string, cfg bot.ChannelConfig, sec bot.Chann
 		return &TelegramAdapter{BotID: botID, ChannelID: cfg.ID, Token: sec.BotToken}
 	case bot.ChannelKindSlack:
 		return &SlackSocketAdapter{BotID: botID, ChannelID: cfg.ID, AppToken: sec.AppToken, BotToken: sec.BotToken}
+	case bot.ChannelKindWebot:
+		return &WebotAdapter{BotID: botID, ChannelID: cfg.ID, BaseURL: cfg.BaseURL, Token: sec.BotToken}
 	default:
 		return nil
 	}
@@ -191,7 +209,7 @@ func (m *Manager) Sync(bots []bot.Bot) {
 			botID, channelID := b.ID, ch.ID
 			go adapter.Run(runCtx,
 				func(msg InboundMessage) { m.handleInbound(botID, channelID, msg) },
-				func(st RuntimeStatus) { m.updateStatus(key, st) },
+				func(st RuntimeStatus) { m.updateStatus(key, rc, st) },
 			)
 		}
 	}
@@ -245,8 +263,12 @@ func (m *Manager) StatusesForBot(b bot.Bot) []bot.ChannelStatus {
 	return out
 }
 
-func (m *Manager) updateStatus(key string, st RuntimeStatus) {
+func (m *Manager) updateStatus(key string, rc *runningChannel, st RuntimeStatus) {
 	m.mu.Lock()
+	if m.running[key] != rc {
+		m.mu.Unlock()
+		return
+	}
 	prev := m.statuses[key]
 	m.statuses[key] = st
 	host := m.host
@@ -269,25 +291,41 @@ func (m *Manager) handleInbound(botID, channelID string, msg InboundMessage) {
 	if !ok || rc == nil || host == nil {
 		return
 	}
+	// Silently ignore messages outside the channel's watched chat/group scope.
+	if cfg.HasChatScope() && !AllowedChat(cfg, msg) {
+		return
+	}
 	if !AllowedSender(cfg, msg) {
-		ctx, cancel := context.WithTimeout(m.parent, 10*time.Second)
-		defer cancel()
-		_ = rc.adapter.Send(ctx, OutboundReply{
-			ChatID:           msg.ChatID,
-			ThreadKey:        msg.ThreadKey,
-			ReplyToMessageID: msg.MessageID,
-			Text:             "This Miya bot only accepts requests from authorized users.",
-		})
+		// In group chats, stay silent for unauthorized senders rather than
+		// spamming the group with denial notices.
+		if !msg.IsGroup {
+			ctx, cancel := context.WithTimeout(m.parent, 10*time.Second)
+			defer cancel()
+			_ = rc.adapter.Send(ctx, OutboundReply{
+				ChatID:           msg.ChatID,
+				ChatName:         msg.ChatName,
+				ThreadKey:        msg.ThreadKey,
+				ReplyToMessageID: msg.MessageID,
+				IsGroup:          msg.IsGroup,
+				Text:             "This Miya bot only accepts requests from authorized users.",
+			})
+		}
 		return
 	}
 
+	useHome := ShouldUseHomeChat(cfg, msg)
+	mappedServer, mappedAgent := "", ""
+	if !useHome {
+		mappedServer, mappedAgent = binding.ServerID, binding.Agent
+	}
 	prompt, turnNote := FormatUntrustedInbound(msg)
 	res, err := host.DispatchExternal(DispatchRequest{
 		BotID:        botID,
 		Channel:      cfg,
 		Message:      msg,
-		MappedServer: binding.ServerID,
-		MappedAgent:  binding.Agent,
+		UseHomeChat:  useHome,
+		MappedServer: mappedServer,
+		MappedAgent:  mappedAgent,
 		Prompt:       prompt,
 		TurnNote:     turnNote,
 	})
@@ -296,26 +334,41 @@ func (m *Manager) handleInbound(botID, channelID string, msg InboundMessage) {
 		defer cancel()
 		_ = rc.adapter.Send(ctx, OutboundReply{
 			ChatID:           msg.ChatID,
+			ChatName:         msg.ChatName,
 			ThreadKey:        msg.ThreadKey,
 			ReplyToMessageID: msg.MessageID,
+			IsGroup:          msg.IsGroup,
+			MentionName:      msg.SenderName,
+			MentionID:        msg.SenderID,
 			Text:             fmt.Sprintf("Could not start bot turn: %v", err),
 		})
 		return
 	}
 
 	m.mu.Lock()
-	if res.ServerID != "" {
-		m.threads[mk] = threadBinding{ServerID: res.ServerID, Agent: res.Agent}
-		m.saveThreadsLocked()
+	if !useHome {
+		m.isolated[res.ThreadID] = true
+		if res.ServerID != "" {
+			m.threads[mk] = threadBinding{ServerID: res.ServerID, Agent: res.Agent}
+			m.saveThreadsLocked()
+		}
+	}
+	pendingMapKey := mk
+	if useHome {
+		pendingMapKey = ""
 	}
 	m.pending[res.ThreadID] = append(m.pending[res.ThreadID], pendingReply{
 		BotID:        botID,
 		ChannelID:    channelID,
-		ThreadMapKey: mk,
+		ThreadMapKey: pendingMapKey,
 		Reply: OutboundReply{
 			ChatID:           msg.ChatID,
+			ChatName:         msg.ChatName,
 			ThreadKey:        msg.ThreadKey,
 			ReplyToMessageID: msg.MessageID,
+			IsGroup:          msg.IsGroup,
+			MentionName:      msg.SenderName,
+			MentionID:        msg.SenderID,
 		},
 	})
 	m.mu.Unlock()
@@ -324,21 +377,53 @@ func (m *Manager) handleInbound(botID, channelID string, msg InboundMessage) {
 // OnThreadSettled records newly learned ServerIDs and sends any queued reply
 // back to the originating external channel when a bot conversation settles.
 func (m *Manager) OnThreadSettled(threadID int, serverID, agent, replyText string, failed bool) {
+	m.OnThreadSettledWithContinuation(threadID, serverID, agent, replyText, failed, false, false)
+}
+
+// OnThreadSettledWithContinuation delivers replies for active external turns
+// and, when the bot delegated async tasks or scheduled a follow-up, keeps the
+// originating external reply targets so delegation/follow-up continuation turns
+// also deliver their final answers back to the originating chat. Unrelated
+// local desktop turns (isContinuation=false with no pending external turn) are
+// never forwarded to external channels.
+func (m *Manager) OnThreadSettledWithContinuation(threadID int, serverID, agent, replyText string, failed, isContinuation, hasPendingWork bool) {
 	m.mu.Lock()
-	items := m.pending[threadID]
-	if len(items) == 0 {
+	var items []pendingReply
+	fromPending := len(m.pending[threadID]) > 0
+	if fromPending {
+		items = m.pending[threadID]
+		delete(m.pending, threadID)
+		if hasPendingWork {
+			m.awaiting[threadID] = mergeAwaitingReplies(m.awaiting[threadID], items)
+		} else {
+			delete(m.awaiting, threadID)
+		}
+	} else if isContinuation && len(m.awaiting[threadID]) > 0 {
+		items = append([]pendingReply(nil), m.awaiting[threadID]...)
+		if hasPendingWork {
+			for i := range m.awaiting[threadID] {
+				m.awaiting[threadID][i].Reply.DeliverySeq++
+			}
+		} else {
+			delete(m.awaiting, threadID)
+		}
+	} else {
+		if !hasPendingWork {
+			delete(m.awaiting, threadID)
+		}
 		m.mu.Unlock()
 		return
 	}
-	delete(m.pending, threadID)
 	type delivery struct {
 		adapter Adapter
 		reply   OutboundReply
 	}
 	var deliveries []delivery
+	savedAny := false
 	for _, item := range items {
-		if serverID != "" {
+		if serverID != "" && item.ThreadMapKey != "" {
 			m.threads[item.ThreadMapKey] = threadBinding{ServerID: serverID, Agent: agent}
+			savedAny = true
 		}
 		if rc := m.running[chanKey(item.BotID, item.ChannelID)]; rc != nil {
 			out := item.Reply
@@ -353,7 +438,7 @@ func (m *Manager) OnThreadSettled(threadID int, serverID, agent, replyText strin
 			deliveries = append(deliveries, delivery{adapter: rc.adapter, reply: out})
 		}
 	}
-	if serverID != "" {
+	if savedAny {
 		m.saveThreadsLocked()
 	}
 	m.mu.Unlock()
@@ -368,4 +453,27 @@ func (m *Manager) OnThreadSettled(threadID int, serverID, agent, replyText strin
 			}
 		}()
 	}
+}
+
+func mergeAwaitingReplies(existing, incoming []pendingReply) []pendingReply {
+	out := append([]pendingReply(nil), existing...)
+	index := map[string]int{}
+	keyOf := func(p pendingReply) string {
+		return p.BotID + "\x00" + p.ChannelID + "\x00" + p.Reply.ChatID + "\x00" + p.Reply.ThreadKey
+	}
+	for i, p := range out {
+		index[keyOf(p)] = i
+	}
+	for _, p := range incoming {
+		next := p
+		next.Reply.DeliverySeq++
+		k := keyOf(next)
+		if idx, ok := index[k]; ok {
+			out[idx] = next
+		} else {
+			index[k] = len(out)
+			out = append(out, next)
+		}
+	}
+	return out
 }

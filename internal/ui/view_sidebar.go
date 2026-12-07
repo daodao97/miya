@@ -35,6 +35,18 @@ func (app *App) SidebarView(c *ui.Context) {
 			_, inBotWorkspace := app.C.BotForPath(app.C.State().Cwd)
 			ui.Column(c).PaddingX(12).Gap(3).Children(func() {
 				if app.nav(c.Key("nav-new"), "edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).Clicked() {
+					if inBotWorkspace {
+						target := app.ProjectPath
+						_, targetIsBot := app.C.BotForPath(target)
+						if target == "" || targetIsBot {
+							if projects := app.C.State().Projects(); len(projects) > 0 {
+								target = projects[0].Path
+							}
+						}
+						if target != "" {
+							_ = app.switchWorkspace(target)
+						}
+					}
 					app.newThread()
 				}
 				if app.nav(c.Key("nav-automations"), "clock", tr("Automations"), app.Section == "Automations").Clicked() {
@@ -421,9 +433,6 @@ func (app *App) header(c *ui.Context) {
 		}
 		ui.Text(c, title).FontSize(14).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if app.Section == "" && inBot {
-			if widgets.ToolButton(c.Key("bot-new-chat"), "edit", tr("New chat")).Clicked() {
-				app.openBotChat(activeBot.ID, true)
-			}
 			if widgets.ToolButton(c.Key("bot-settings"), "settings", tr("Bot settings")).Clicked() {
 				app.ShowBotDetail(activeBot.ID)
 			}

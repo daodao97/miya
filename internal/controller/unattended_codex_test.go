@@ -65,3 +65,46 @@ func TestCodexMiyaToolFormIsAnsweredForAutomation(t *testing.T) {
 		t.Fatalf("another server's form: %+v", cards)
 	}
 }
+
+func TestCodexFullAccessAutoApprovesMCPToolElicitationsOnly(t *testing.T) {
+	c := &Controller{Cwd: t.TempDir(), ProjectCache: map[string][]model.Thread{}}
+	c.Approvals, c.SetApprovals = uiruntime.CreateSignal([]codex.Approval{})
+	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{
+		{ID: 1, ServerID: "srv-full", Agent: model.AgentCodex, PermissionPolicy: "never"},
+		{ID: 2, ServerID: "srv-ask", Agent: model.AgentCodex, PermissionPolicy: "on-request"},
+	})
+	c.Status, c.SetStatus = uiruntime.CreateSignal("")
+	c.PermissionPolicy, c.SetPermissionPolicy = uiruntime.CreateSignal("on-request")
+
+	// 1. Full access conversation auto-approves fieldless miya MCP tool approval.
+	id, _ := json.Marshal(101)
+	c.ServerRequest(codex.Frame{ID: id, Method: "mcpServer/elicitation/request",
+		Params: json.RawMessage(`{"threadId":"srv-full","turnId":"u1","serverName":"miya","mode":"form","message":"Allow the miya MCP server to run tool \"start_task\"?","requestedSchema":{"type":"object","properties":{}}}`)})
+	if cards := c.Approvals(); len(cards) != 0 {
+		t.Fatalf("full-access miya MCP tool should be auto-approved, got %+v", cards)
+	}
+
+	// 2. Full access conversation auto-approves other MCP server's fieldless tool approval too.
+	id, _ = json.Marshal(102)
+	c.ServerRequest(codex.Frame{ID: id, Method: "mcpServer/elicitation/request",
+		Params: json.RawMessage(`{"threadId":"srv-full","turnId":"u1","serverName":"ucu","mode":"form","message":"Allow the ucu MCP server to run tool \"click\"?","requestedSchema":{"type":"object","properties":{}}}`)})
+	if cards := c.Approvals(); len(cards) != 0 {
+		t.Fatalf("full-access MCP tool should be auto-approved, got %+v", cards)
+	}
+
+	// 3. Full access conversation must NOT auto-approve an MCP form that asks for user input fields.
+	id, _ = json.Marshal(103)
+	c.ServerRequest(codex.Frame{ID: id, Method: "mcpServer/elicitation/request",
+		Params: json.RawMessage(`{"threadId":"srv-full","turnId":"u1","serverName":"miya","mode":"form","message":"Allow the miya MCP server to run tool \"start_task\"?","requestedSchema":{"type":"object","properties":{"reason":{"type":"string"}}}}`)})
+	if cards := c.Approvals(); len(cards) != 1 {
+		t.Fatalf("MCP form with input fields must still wait for user, got %+v", cards)
+	}
+
+	// 4. Restricted ("on-request") conversation must still ask before running start_task.
+	id, _ = json.Marshal(104)
+	c.ServerRequest(codex.Frame{ID: id, Method: "mcpServer/elicitation/request",
+		Params: json.RawMessage(`{"threadId":"srv-ask","turnId":"u1","serverName":"miya","mode":"form","message":"Allow the miya MCP server to run tool \"start_task\"?","requestedSchema":{"type":"object","properties":{}}}`)})
+	if cards := c.Approvals(); len(cards) != 2 {
+		t.Fatalf("restricted conversation must still prompt for MCP tool, got %+v", cards)
+	}
+}
