@@ -296,7 +296,7 @@ func (m *App) mobileBotAgents() []string {
 		}
 	}
 	if len(out) == 0 {
-		out = []string{model.AgentCodex, model.AgentClaude}
+		return model.Backends
 	}
 	return out
 }
