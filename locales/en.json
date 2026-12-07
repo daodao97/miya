@@ -1610,6 +1610,8 @@
   "removeAttachmentD_25c70a": "Remove attachment %d",
   "photos_c8b2e8": "Photos",
   "photoLibrary_802814": "Photo library",
+  "allowPhotoAccessInSettingsToShow_81c487": "Allow photo access in Settings to show recent photos.",
+  "noRecentPhotos_d1d4b5": "No recent photos",
   "video_bc17c1": "Video",
   "eachPhotoOrVideoMustBeAtMostDMb_e7d85a": "Each photo or video must be at most %d MB",
   "denyAndReply_ab625e": "Deny and reply",

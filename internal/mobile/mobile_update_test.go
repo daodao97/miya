@@ -14,7 +14,7 @@ func TestDrawerShowsUpdateNextToMiyaOnlyWhenAvailable(t *testing.T) {
 	m := NewMobileApp()
 	m.ApplyPalette(false)
 	tester := ui.NewTester(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { m.drawerContent() })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { m.drawerContent(func() bool { return true }) })
 	}, 320, 720)
 	label := fmt.Sprintf(tr("Available version: %s"), "0.2.0")
 	if _, found := tester.Find(label); found {

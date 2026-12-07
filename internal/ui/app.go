@@ -774,11 +774,6 @@ func (app *App) renderWorkspace() {
 			app.Memories.LoadedAt = time.Time{}
 		}
 	})
-	ui.Effect(func() {
-		ctx.WindowActive().Get()
-		app.revSignal().Get()
-		app.terminalInput.update(selectTerminalInputSource)
-	})
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
 		ui.Show(func() bool {
 			app.revSignal().Get()

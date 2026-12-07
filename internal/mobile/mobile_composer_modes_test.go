@@ -1,10 +1,19 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/catalog"
@@ -12,6 +21,7 @@ import (
 	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	"miya/internal/uiruntime"
 )
 
 func composerApp(t *testing.T) *App {
@@ -39,6 +49,118 @@ func askCommand(m *App) interaction.Request {
 	ts[0].Busy = true
 	m.Viewer.SetThreads(ts)
 	return a
+}
+
+func TestComposerRecentPhotosLoadAndCanBeSelectedInPlace(t *testing.T) {
+	m := composerApp(t)
+	photo := filepath.Join(t.TempDir(), "photo.png")
+	file, err := os.Create(photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imagePixels := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	green := color.RGBA{R: 12, G: 220, B: 44, A: 255}
+	draw.Draw(imagePixels, imagePixels.Bounds(), image.NewUniform(green), image.Point{}, draw.Src)
+	err = png.Encode(file, imagePixels)
+	file.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recent.list = func(context.Context, imagepicker.RecentOptions) ([]imagepicker.Item, imagepicker.Access, error) {
+		return []imagepicker.Item{{ID: "recent-photo", Thumbnail: photo}}, imagepicker.Full, nil
+	}
+	m.recent.export = func(_ context.Context, id string) (string, error) {
+		if id != "recent-photo" {
+			return "", fmt.Errorf("unexpected item ID %q", id)
+		}
+		file, err := os.CreateTemp(filepath.Dir(photo), "attachment-*.png")
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		return file.Name(), png.Encode(file, imagePixels)
+	}
+
+	posts := make(chan func(), 4)
+	previous := uiruntime.RunOnMain
+	uiruntime.RunOnMain = func(f func()) { posts <- f }
+	t.Cleanup(func() { uiruntime.RunOnMain = previous })
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	apply := func() {
+		t.Helper()
+		select {
+		case f := <-posts:
+			f()
+			tt.Advance(time.Second)
+		case <-time.After(3 * time.Second):
+			t.Fatal("photo picker did not deliver its response")
+		}
+	}
+	tap := func(label string) {
+		t.Helper()
+		bounds, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q in %q", label, tt.Texts())
+		}
+		at := bounds.Center()
+		tt.FingerDown(at)
+		tt.FingerUp(at)
+	}
+	preview := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if bounds, ok := tt.Find(label); ok {
+				at := bounds.Center()
+				if tt.Image().RGBAAt(int(at.X), int(at.Y)) == green {
+					return
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("no photo pixels inside %q", label)
+	}
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find(tr("Attach photo")); ok {
+		t.Fatal("recent photo was already visible before the library responded")
+	}
+	apply()
+	preview(tr("Attach photo"))
+	tap(tr("Attach photo"))
+	apply()
+	if len(m.Images) != 1 || m.compose != composeModels {
+		t.Fatalf("tapping the photo did not attach it in place: images=%v mode=%v", m.Images, m.compose)
+	}
+	selected := fmt.Sprintf(tr("Remove attachment %d"), 1)
+	preview(selected)
+	tap(selected)
+	if _, ok := tt.Find(tr("Attach photo")); !ok || len(m.Images) != 0 {
+		t.Fatal("unselecting the photo did not reset its tile")
+	}
+
+	tap(tr("Attach photo"))
+	apply()
+	m.compose = composeText
+	m.Refresh()
+	tt.Advance(time.Second)
+	stack := fmt.Sprintf(tr("%d attachments"), 1)
+	preview(stack)
+
+	m.BeginSend(m.ThreadRequest("send", m.Open), m.Images)
+	tt.Advance(time.Second)
+	if _, ok := tt.Find(stack); ok || len(m.Images) != 0 || len(m.Outbox) != 1 || len(m.Outbox[0].Message.Images) != 1 {
+		t.Fatal("sending did not move the photo from the input to the pending message")
+	}
+	tap(tr("Model settings"))
+	tt.Advance(time.Second)
+	preview(tr("Attach photo"))
+	if _, ok := tt.Find(selected); ok {
+		t.Fatal("the sent photo is still selected in the attachment panel")
+	}
 }
 
 func TestComposerAsksAnApproval(t *testing.T) {

@@ -732,7 +732,7 @@ func (app *App) terminalView(s *PanelSurface) {
 			restart(tr("Terminal exited"), fmt.Sprintf(tr("Exit code %d"), state.term.ExitCode()))
 		default:
 			ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Background(widgets.Canvas), style.Padding(6, 4, 4, 8)).Children(func() {
-				panelTerminalView(s, &app.terminalInput)
+				panelTerminalView(s, &app.terminalInput, selectTerminalInputSource)
 			})
 		}
 	})

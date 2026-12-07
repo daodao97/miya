@@ -63,6 +63,7 @@ func TestMobileComposerAttachments(t *testing.T) {
 		t.Fatal("the composer should offer to add photos")
 	}
 	m.Images = []string{path}
+	m.Refresh()
 	tt.Frame()
 	if err := tt.Click("Remove attachment 1"); err != nil {
 		t.Fatal(err)

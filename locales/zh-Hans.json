@@ -1610,6 +1610,8 @@
   "removeAttachmentD_25c70a": "移除第 %d 个附件",
   "photos_c8b2e8": "相册",
   "photoLibrary_802814": "相册",
+  "allowPhotoAccessInSettingsToShow_81c487": "在系统设置中允许访问照片后，即可显示最近的照片。",
+  "noRecentPhotos_d1d4b5": "暂无最近的照片",
   "video_bc17c1": "视频",
   "eachPhotoOrVideoMustBeAtMostDMb_e7d85a": "每张照片或每段视频最大 %d MB",
   "denyAndReply_ab625e": "拒绝并回复",

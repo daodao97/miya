@@ -1,0 +1,731 @@
+--- a/ui/hooks.go
++++ b/ui/hooks.go
+@@ -155,7 +155,13 @@
+ // (commander).
+ func (e *engine) takeCommands() {
+ 	if e.events[platform.SurfaceCommand] == nil {
+-		e.on(platform.SurfaceCommand, func(ev platform.SurfaceEvent) bool { return e.command(ev.Text, true) })
++		e.on(platform.SurfaceCommand, func(ev platform.SurfaceEvent) bool {
++			took := e.command(ev.Text, true)
++			if f, ok := e.touch.(*fingers); ok && took {
++				f.readOnlyCommandDone(ev.Text)
++			}
++			return took
++		})
+ 		e.on(platform.SurfaceCommandEnabled, func(ev platform.SurfaceEvent) bool { return e.command(ev.Text, false) })
+ 	}
+ }
+--- a/ui/richtext.go
++++ b/ui/richtext.go
+@@ -505,6 +505,10 @@
+ 			tn.focusLink(tn.press)
+ 		}
+ 		tn.scoped = nil
++		if e.byFinger {
++			// Fingers may tap links. Text selection starts with a hold.
++			return
++		}
+ 		if tn.press < 0 && !tn.selectable && !tn.unselectable {
+ 			// A press beside the links of a text in a Selectable
+ 			// container selects in the container.
+--- a/ui/textselect.go
++++ b/ui/textselect.go
+@@ -411,7 +411,7 @@
+ 	p := ev.Window
+ 	switch ev.Kind {
+ 	case PointerPress:
+-		if ev.Button != 0 {
++		if ev.Button != 0 || e.byFinger {
+ 			return
+ 		}
+ 		at := sc.textAt(p)
+--- a/ui/touch.go
++++ b/ui/touch.go
+@@ -404,17 +404,27 @@
+ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
+ 	e := f.e
+ 	t := &f.t
+-	f.aim(ev)
++	handle := handleNone
++	if ev.Kind == platform.PointerDown {
++		handle = f.handleAt(float32(ev.X), float32(ev.Y))
++	}
++	if handle == handleNone && f.tx.held == handleNone {
++		f.aim(ev)
++	} else {
++		// The knobs are often outside the text's box. Keep their drag at
++		// the finger instead of aiming it at a nearby pressable control.
++		t.aimX, t.aimY = 0, 0
++	}
+ 	x, y := float32(ev.X), float32(ev.Y)
+ 	switch ev.Kind {
+ 	case platform.PointerDown:
+ 		f.stopTimers()
+ 		*t = touchPan{down: true, x0: x, y0: y, lx: x, ly: y, aimX: t.aimX, aimY: t.aimY}
+ 		t.sample(f.now(), x, y)
+-		if h := f.handleAt(x, y); h != handleNone {
++		if handle != handleNone {
+ 			// A text handle takes the finger before what is under it;
+ 			// the edit menu goes while it drags.
+-			f.tx.held = h
++			f.tx.held = handle
+ 			f.hideEditMenu()
+ 			return true
+ 		}
+@@ -431,15 +441,20 @@
+ 		}
+ 		if f.overScroller(x, y) {
+ 			t.waiting, t.clicks = true, max(ev.Clicks, 1)
+-			f.pressTimer = e.schedule(pressDelay, func() {
+-				f.pressTimer = nil
+-				if t.down && t.waiting {
+-					t.waiting = false
+-					f.pressNow()
+-				}
+-			})
++			// A pending tap must not move focus away from selected text
++			// before the finger has had a chance to scroll it.
++			if _, _, selected := f.readOnlyBounds(); !selected {
++				f.pressTimer = e.schedule(pressDelay, func() {
++					f.pressTimer = nil
++					if t.down && t.waiting {
++						t.waiting = false
++						f.pressNow()
++					}
++				})
++			}
+ 			return true
+ 		}
++		f.clearReadOnlySelection()
+ 		return false
+ 	case platform.PointerMove:
+ 		if !t.down {
+@@ -546,7 +561,8 @@
+ 			return true
+ 		}
+ 		if was.waiting {
+-			// A tap quicker than the delay: it presses, and lets go.
++			// The finger lifted without starting a pan or long press.
++			f.clearReadOnlySelection()
+ 			f.pressNow()
+ 			f.e.schedule(0, f.textTapped)
+ 			return false
+@@ -682,8 +698,11 @@
+ func (f *fingers) overScroller(x, y float32) bool {
+ 	e := f.e
+ 	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+-		if xe := e.ext[id]; xe != nil && (xe.onPointer != nil || xe.touch != nil && xe.touch.touchPointer) && e.n(id).flags&flagDisabled == 0 {
+-			return false
++		if xe := e.ext[id]; xe != nil && e.n(id).flags&flagDisabled == 0 {
++			if xe.touch != nil && xe.touch.touchPointer ||
++				xe.onPointer != nil && (!xe.textPointer() || xe.touch != nil && xe.touch.drags != 0) {
++				return false
++			}
+ 		}
+ 		if v, h := f.scrollsAlong(id); v || h {
+ 			return true
+@@ -716,6 +735,9 @@
+ 
+ func (f *fingers) dismissKeyboardOnPan(x, y float32) {
+ 	e := f.e
++	if _, _, selected := f.readOnlyBounds(); selected {
++		return
++	}
+ 	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+ 		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss != KeyboardDismissNone {
+ 			e.ctx.Blur()
+@@ -775,6 +797,9 @@
+ 	}
+ 	if xe.touch != nil && xe.touch.drags != 0 {
+ 		return xe.touch.drags&axis != 0
++	}
++	if xe.textPointer() {
++		return false
+ 	}
+ 	n := e.n(p)
+ 	crosswise := axis == panY && n.w > n.h || axis == panX && n.h > n.w
+@@ -1322,6 +1347,9 @@
+ 		if xe != nil && (xe.touch != nil && xe.touch.onLongPress != nil || xe.onMenu != nil) || n.flags&flagTextInput != 0 {
+ 			return id
+ 		}
++		if tn, sc := e.readOnlyText(id); tn != nil || sc != nil {
++			return id
++		}
+ 	}
+ 	return 0
+ }
+@@ -1344,6 +1372,7 @@
+ 		f.pressTimer = nil
+ 	}
+ 	f.cancelPress()
++	f.clearReadOnlySelection()
+ 	t.swallow = true
+ 	switch {
+ 	case xe != nil && xe.touch != nil && xe.touch.onLongPress != nil:
+@@ -1354,6 +1383,8 @@
+ 		e.pointerDown(p, 0, 2, e.mods)
+ 		e.pointerUp(p, 0, false, e.mods)
+ 		f.wordChosen(id)
++	case f.selectReadOnlyWord(id, p):
++		// The native selection menu is open.
+ 	default:
+ 		// The context menu, as the secondary button does.
+ 		e.contextMenu(id, p, false)
+--- a/ui/touch_text.go
++++ b/ui/touch_text.go
+@@ -137,35 +137,41 @@
+ 	if t.menu && (f.e.focused != t.menuFocus || t.id == 0 || f.e.n(t.id).flags&flagRemoved != 0) {
+ 		f.hideEditMenu()
+ 	}
+-	_, a, b, sel, ok := f.handles()
++	a, b, collapsed, ok := f.handleRects()
+ 	if !ok {
+ 		return
+ 	}
+ 	color := f.e.theme.Accent
+-	if sel.Start == sel.End {
++	if collapsed {
+ 		if f.caretHandle() || t.held == handleCaret {
+ 			drawTeardrop(p, float32(b.X), float32(b.Y+b.H), color, 0)
+ 		}
+ 		return
+ 	}
+-	if overscrollKind != overscrollStretch {
++	draw := func(r platform.RectF, start bool) {
++		if r.H <= 0 {
++			return
++		}
++		x, y0, y1 := float32(r.X), float32(r.Y), float32(r.Y+r.H)
++		if overscrollKind == overscrollStretch {
++			// Android's teardrops lean out of the selection.
++			lean := float32(1)
++			if start {
++				lean = -1
++			}
++			drawTeardrop(p, x, y1, color, lean)
++			return
++		}
+ 		// iOS's: a bar along the line, with a knob at its outer end.
+-		bar := func(r platform.RectF, top bool) {
+-			x, y0, y1 := float32(r.X), float32(r.Y), float32(r.Y+r.H)
+-			p.Fill(Rect{x - 1, y0, 2, y1 - y0}, color, 1)
+-			cy := y1 + 4
+-			if top {
+-				cy = y0 - 4
+-			}
+-			p.Fill(Rect{x - 5, cy - 5, 10, 10}, color, 5)
+-		}
+-		bar(a, true)
+-		bar(b, false)
+-		return
+-	}
+-	// Android's teardrops under the line, leaning out of the selection.
+-	drawTeardrop(p, float32(a.X), float32(a.Y+a.H), color, -1)
+-	drawTeardrop(p, float32(b.X), float32(b.Y+b.H), color, 1)
++		p.Fill(Rect{x - 1, y0, 2, y1 - y0}, color, 1)
++		cy := y1 + 4
++		if start {
++			cy = y0 - 4
++		}
++		p.Fill(Rect{x - 5, cy - 5, 10, 10}, color, 5)
++	}
++	draw(a, true)
++	draw(b, false)
+ }
+ 
+ // drawTeardrop draws Android's text handle with its point at x, y:
+@@ -185,7 +191,7 @@
+ 
+ // handleAt returns the handle a finger going down at x, y takes.
+ func (f *fingers) handleAt(x, y float32) int {
+-	_, a, b, sel, ok := f.handles()
++	a, b, collapsed, ok := f.handleRects()
+ 	if !ok {
+ 		return handleNone
+ 	}
+@@ -193,18 +199,33 @@
+ 		dx, dy := float64(x)-px, float64(y)-py
+ 		return dx*dx+dy*dy < handleReach*handleReach
+ 	}
+-	if sel.Start == sel.End {
++	if collapsed {
+ 		if f.caretHandle() && near(b.X, b.Y+b.H+9) {
+ 			return handleCaret
+ 		}
+ 		return handleNone
+ 	}
+-	// The nearer one, as they may touch.
+-	if near(b.X, b.Y+b.H) || near(b.X, b.Y+b.H+9) {
++	// Use the nearest knob when the handles of a short word overlap.
++	startY, endY := a.Y-4, b.Y+b.H+4
++	if overscrollKind == overscrollStretch {
++		startY, endY = a.Y+a.H+9, b.Y+b.H+9
++	}
++	distance := func(px, py float64) float64 {
++		dx, dy := float64(x)-px, float64(y)-py
++		return dx*dx + dy*dy
++	}
++	start, end := float64(handleReach*handleReach), float64(handleReach*handleReach)
++	if a.H > 0 {
++		start = min(distance(a.X, startY), distance(a.X, a.Y+a.H/2))
++	}
++	if b.H > 0 {
++		end = min(distance(b.X, endY), distance(b.X, b.Y+b.H/2))
++	}
++	if start <= end && start < handleReach*handleReach {
++		return handleStart
++	}
++	if end < handleReach*handleReach {
+ 		return handleEnd
+-	}
+-	if near(a.X, a.Y) || near(a.X, a.Y+a.H) || near(a.X, a.Y+a.H+9) {
+-		return handleStart
+ 	}
+ 	return handleNone
+ }
+@@ -212,6 +233,10 @@
+ // dragHandle moves the selection's end a finger holds to under it, with
+ // the system's magnifier over the finger.
+ func (f *fingers) dragHandle(x, y float32) {
++	if f.dragReadOnlyHandle(x, y) {
++		f.magnify(x, y)
++		return
++	}
+ 	c, _, _, sel, ok := f.handles()
+ 	if !ok {
+ 		return
+@@ -235,10 +260,13 @@
+ 		f.e.handle(func() { s.SetTextSelection(to) })
+ 		f.haptic("selection")
+ 	}
+-	// The system's magnifier is in the window's DIPs, which a zoom scales.
++	t.caretAt = f.now()
++	f.magnify(x, y)
++}
++
++func (f *fingers) magnify(x, y float32) {
+ 	at := f.e.windowPoint(Point{x, y})
+ 	f.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(float64(at.X), float64(at.Y)) })
+-	t.caretAt = f.now()
+ 	f.e.mark(f.e.root, dirtyPaint)
+ 	f.e.wake()
+ }
+@@ -267,8 +295,15 @@
+ 		return
+ 	}
+ 	var x, y float64
+-	if _, a, b, _, ok := f.handles(); ok {
+-		x, y = (a.X+b.X)/2, a.Y
++	if a, b, _, ok := f.handleRects(); ok {
++		switch {
++		case a.H <= 0:
++			x, y = b.X, b.Y
++		case b.H <= 0:
++			x, y = a.X, a.Y
++		default:
++			x, y = (a.X+b.X)/2, a.Y
++		}
+ 	} else {
+ 		r := e.absRect(e.focused)
+ 		x, y = float64(r.X+r.W/2), float64(r.Y)
+--- /dev/null
++++ b/ui/touch_readonly.go
+@@ -0,0 +1,182 @@
++package ui
++
++import (
++	"unicode/utf8"
++
++	"github.com/egoist/mygo/internal/platform"
++	"github.com/egoist/mygo/internal/text"
++)
++
++// textPointer distinguishes mouse text and link handlers from controls
++// whose pointer handlers also drive a finger drag.
++func (x *nodeExt) textPointer() bool {
++	switch x.widget.(type) {
++	case *textNode, *selScope:
++		return true
++	}
++	return false
++}
++
++// readOnlyText returns the paragraph or selection container responsible
++// for a piece of selectable, non-editable text.
++func (e *engine) readOnlyText(id nodeID) (*textNode, *selScope) {
++	if id == 0 || e.n(id).kind != kindText || e.disabledIn(id, 0) {
++		return nil, nil
++	}
++	if tn, ok := e.ext[id].widgetOf().(*textNode); ok && tn.selectable && !tn.unselectable {
++		return tn, nil
++	}
++	return nil, e.scopeOfText(id)
++}
++
++// selectReadOnlyWord starts a selection directly, so holding a link
++// never activates it as a synthesized click might.
++func (f *fingers) selectReadOnlyWord(id nodeID, p Point) bool {
++	e := f.e
++	tn, sc := e.readOnlyText(id)
++	if tn == nil && sc == nil {
++		return false
++	}
++	e.setFocus(id, false)
++	if sc != nil {
++		at := sc.hit(id, p)
++		a, b := sc.unitAt(at, 2)
++		sc.anchor, sc.caret = textPoint{id, a}, textPoint{id, b}
++		sc.dragging, sc.goal = false, false
++		sc.sync()
++	} else {
++		p = e.unpose(id, p)
++		r := e.absRect(id)
++		tn.anchor, tn.caret = tn.unitAt(tn.indexAt(p.X-r.X, p.Y-r.Y), 2)
++		e.mark(id, dirtyPaint)
++	}
++	f.wordChosen(id)
++	return true
++}
++
++func (f *fingers) readOnlyBounds() (a, b textPoint, ok bool) {
++	e, id := f.e, f.tx.id
++	if id == 0 || e.focused != id || !e.alive(id, f.tx.gen) {
++		return a, b, false
++	}
++	if tn, sc := e.readOnlyText(id); sc != nil {
++		return sc.bounds()
++	} else if tn != nil {
++		start, end := tn.sel()
++		n := utf8.RuneCountInString(e.texts[id])
++		a, b = textPoint{id, min(start, n)}, textPoint{id, min(end, n)}
++		return a, b, a != b
++	}
++	return a, b, false
++}
++
++func (f *fingers) handleRects() (a, b platform.RectF, collapsed, ok bool) {
++	if _, a, b, sel, ok := f.handles(); ok {
++		return a, b, sel.Start == sel.End, true
++	}
++	if from, to, selected := f.readOnlyBounds(); selected {
++		a, at := f.readOnlyCaret(from)
++		b, bt := f.readOnlyCaret(to)
++		if !at {
++			a = platform.RectF{}
++		}
++		if !bt {
++			b = platform.RectF{}
++		}
++		return a, b, false, at || bt
++	}
++	return a, b, false, false
++}
++
++func (f *fingers) readOnlyCaret(p textPoint) (platform.RectF, bool) {
++	e := f.e
++	box := e.absRect(p.id)
++	left, top, right, _ := e.style(p.id).edges()
++	layout := e.shape(p.id, max(box.W-left-right, 0))
++	x, y, h := layout.CaretAt(text.CaretPosition{Index: p.at})
++	r := e.posedRect(p.id, Rect{box.X + left + x, box.Y + top + y, 1, h})
++	return platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)},
++		r.H > 0 && !e.clipOf(p.id).Intersect(r).Empty()
++}
++
++func (f *fingers) dragReadOnlyHandle(x, y float32) bool {
++	a, b, selected := f.readOnlyBounds()
++	if !selected {
++		return false
++	}
++	e := f.e
++	p := Point{x, y - 12}
++	tn, sc := e.readOnlyText(f.tx.id)
++	if sc != nil {
++		at := sc.textAt(p)
++		if at.id == 0 {
++			return true
++		}
++		switch f.tx.held {
++		case handleStart:
++			if at != a && sc.compare(at, b) < 0 {
++				sc.anchor, sc.caret = at, b
++				sc.sync()
++				f.haptic("selection")
++			}
++		case handleEnd:
++			if at != b && sc.compare(at, a) > 0 {
++				sc.anchor, sc.caret = a, at
++				sc.sync()
++				f.haptic("selection")
++			}
++		}
++		return true
++	}
++	if tn != nil {
++		p = e.unpose(tn.id, p)
++		r := e.absRect(tn.id)
++		i := tn.indexAt(p.X-r.X, p.Y-r.Y)
++		if f.tx.held == handleStart {
++			a.at = min(i, b.at-1)
++		} else {
++			b.at = max(i, a.at+1)
++		}
++		if from, to := tn.sel(); from != a.at || to != b.at {
++			tn.anchor, tn.caret = a.at, b.at
++			e.mark(tn.id, dirtyPaint)
++			f.haptic("selection")
++		}
++	}
++	return true
++}
++
++// Keep editing commands on the native menu, with the same behavior for
++// read-only selection as before the retained UI migration.
++func (f *fingers) readOnlyCommandDone(name string) {
++	if name != "copy" && name != "selectAll" {
++		return
++	}
++	if _, _, ok := f.readOnlyBounds(); !ok {
++		return
++	}
++	if name == "selectAll" {
++		id, gen := f.tx.id, f.tx.gen
++		f.e.schedule(0, func() {
++			if f.tx.id == id && f.tx.gen == gen && f.e.focused == id {
++				f.showEditMenu()
++			}
++		})
++		return
++	}
++	f.clearReadOnlySelection()
++}
++
++func (f *fingers) clearReadOnlySelection() {
++	if _, _, ok := f.readOnlyBounds(); !ok {
++		return
++	}
++	if tn, sc := f.e.readOnlyText(f.tx.id); sc != nil {
++		sc.anchor, sc.caret = textPoint{}, textPoint{}
++		sc.sync()
++	} else if tn != nil {
++		tn.anchor, tn.caret = 0, 0
++		f.e.mark(tn.id, dirtyPaint)
++	}
++	f.tx.id = 0
++}
+--- /dev/null
++++ b/ui/touch_readonly_test.go
+@@ -0,0 +1,213 @@
++package ui
++
++import (
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/egoist/mygo/style"
++)
++
++func TestTouchReadOnlySelectionHandles(t *testing.T) {
++	withOverscroll(t, overscrollBounce)
++	for _, scoped := range []bool{false, true} {
++		name := "paragraph"
++		if scoped {
++			name = "multiple paragraphs"
++		}
++		t.Run(name, func(t *testing.T) {
++			tt := NewTester(func() {
++				doc := Column().Style(style.Padding(20), style.Gap(8))
++				if scoped {
++					doc.Selectable()
++				}
++				doc.Children(func() {
++					first := Text("alpha bravo charlie")
++					if !scoped {
++						first.Selectable()
++					}
++					Text("delta echo")
++				})
++			}, 320, 180)
++			r := box(t, tt, "alpha bravo charlie")
++			at := Point{r.X + 10, r.Y + r.H/2}
++			tt.FingerDown(at)
++			tt.Advance(600 * time.Millisecond)
++			tt.FingerUp(at)
++			f := tt.e.touch.(*fingers)
++			_, end, collapsed, ok := f.handleRects()
++			if !ok || collapsed {
++				t.Fatal("the selected word has no handles")
++			}
++			knob := tt.Image().RGBAAt(int(end.X), int(end.Y+end.H+4))
++			accent := tt.e.theme.Resolve(tt.e.theme.Accent)
++			if knob.R != accent.R || knob.G != accent.G || knob.B != accent.B {
++				t.Fatalf("end handle was not drawn: got %v", knob)
++			}
++			_, last, _ := f.readOnlyBounds()
++			last.at = len("alpha bravo")
++			want := "alpha bravo"
++			if scoped {
++				last = textPoint{tt.find("delta echo"), len("delta")}
++				want = "alpha bravo charlie\ndelta"
++			}
++			caret, _ := f.readOnlyCaret(last)
++			to := Point{float32(caret.X) + 1, float32(caret.Y + caret.H/2 + 12)}
++			tt.FingerDown(Point{float32(end.X), float32(end.Y + end.H + 4)})
++			tt.FingerMove(to)
++			if _, shown := tt.Magnifier(); !shown {
++				t.Fatal("dragging did not show the magnifier")
++			}
++			tt.FingerUp(to)
++			if menu, _ := tt.EditMenu(); !slices.Equal(menu, []string{"copy", "selectAll"}) {
++				t.Fatalf("releasing the handle showed %q", menu)
++			}
++			if !tt.Command("copy") || tt.Clipboard() != want {
++				t.Fatalf("copied %q, want %q", tt.Clipboard(), want)
++			}
++			if _, _, ok := f.readOnlyBounds(); ok {
++				t.Fatal("copy did not clear the read-only selection")
++			}
++		})
++	}
++}
++
++// Start the drag in a tall paragraph, where the dimensions alone cannot
++// distinguish the text's mouse selection handler from a draggable widget.
++func TestTouchReadOnlySwipeScrollsWithoutSelecting(t *testing.T) {
++	withOverscroll(t, overscrollBounce)
++	for _, scoped := range []bool{false, true} {
++		name := "paragraph"
++		if scoped {
++			name = "selection container"
++		}
++		t.Run(name, func(t *testing.T) {
++			var scroll Element
++			tt := NewTester(func() {
++				scroll = ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
++					doc := Column().Style(style.Width(style.Fill), style.Padding(12))
++					if scoped {
++						doc.Selectable()
++					}
++					doc.Children(func() {
++						paragraph := Text(strings.Repeat("alpha bravo charlie\n", 40)).Style(style.Width(style.Fill))
++						if !scoped {
++							paragraph.Selectable()
++						}
++					})
++				})
++			}, 220, 210)
++			tt.FingerDown(Point{40, 165})
++			tt.Advance(120 * time.Millisecond) // past the ordinary press delay, before a hold
++			tt.FingerMove(Point{40, 150})
++			tt.FingerMove(Point{40, 110})
++			tt.FingerUp(Point{40, 90})
++
++			if tt.Command("copy") || tt.Clipboard() != "" {
++				t.Errorf("swipe left a text selection: %q", tt.Clipboard())
++			}
++			if menu, _ := tt.EditMenu(); len(menu) != 0 {
++				t.Errorf("swipe opened the selection menu: %v", menu)
++			}
++			if y, _ := scrollOf(tt, scroll); y < 30 {
++				t.Errorf("swipe did not scroll the message: offset %v", y)
++			}
++		})
++	}
++}
++
++func TestTouchReadOnlySelectionSurvivesScrolling(t *testing.T) {
++	withOverscroll(t, overscrollBounce)
++	const line = "alpha bravo charlie\n"
++	body := strings.Repeat(line, 40)
++	for _, scoped := range []bool{false, true} {
++		name := "paragraph"
++		if scoped {
++			name = "selection container"
++		}
++		t.Run(name, func(t *testing.T) {
++			var scroll Element
++			tt := NewTester(func() {
++				scroll = ScrollView().KeyboardDismiss(KeyboardDismissOnDrag).
++					Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
++					doc := Column().Style(style.Width(style.Fill), style.Padding(12))
++					if scoped {
++						doc.Selectable()
++					}
++					doc.Children(func() {
++						paragraph := Text(body).Style(style.Width(style.Fill))
++						if !scoped {
++							paragraph.Selectable()
++						}
++					})
++				})
++			}, 220, 210)
++			at := Point{24, 20}
++			tt.FingerDown(at)
++			tt.Advance(600 * time.Millisecond)
++			tt.FingerUp(at)
++			f := tt.e.touch.(*fingers)
++			id := tt.find(body)
++			drag := func(knob Point, index int) {
++				t.Helper()
++				caret, visible := f.readOnlyCaret(textPoint{id, index})
++				if !visible {
++					t.Fatalf("caret at index %d is outside the viewport: %v", index, caret)
++				}
++				to := Point{float32(caret.X) + 1, float32(caret.Y + caret.H/2 + 12)}
++				tt.FingerDown(knob)
++				tt.FingerMove(to)
++				tt.FingerUp(to)
++			}
++			swipe := func(from, pastSlop, to float32) {
++				tt.FingerDown(Point{190, from})
++				tt.Advance(120 * time.Millisecond)
++				tt.FingerMove(Point{190, pastSlop})
++				tt.FingerMove(Point{190, to})
++				tt.Advance(120 * time.Millisecond)
++				tt.FingerUp(Point{190, to})
++			}
++
++			_, end, _, ok := f.handleRects()
++			if !ok {
++				t.Fatal("long press did not show the selection handles")
++			}
++			initialEnd := 7*len(line) + len("alpha bravo")
++			drag(Point{float32(end.X), float32(end.Y + end.H + 4)}, initialEnd)
++			start, wantEnd, selected := f.readOnlyBounds()
++			if !selected || wantEnd.at != initialEnd {
++				t.Fatalf("first drag ended at %v, want %d", wantEnd, initialEnd)
++			}
++
++			swipe(170, 150, 50)
++			if y, _ := scrollOf(tt, scroll); y < 80 {
++				t.Fatalf("swipe did not scroll the paragraph: offset %v", y)
++			}
++			if a, b, ok := f.readOnlyBounds(); !ok || a != start || b != wantEnd {
++				t.Fatalf("swipe changed the selection: got %v to %v, want %v to %v", a, b, start, wantEnd)
++			}
++			hidden, end, _, ok := f.handleRects()
++			if !ok || hidden.H != 0 || end.H <= 0 {
++				t.Fatalf("want only the end handle in view, got %v and %v", hidden, end)
++			}
++			farEnd := 13*len(line) + len("alpha bravo")
++			drag(Point{float32(end.X), float32(end.Y + end.H + 4)}, farEnd)
++			if a, b, ok := f.readOnlyBounds(); !ok || a != start || b.at != farEnd {
++				t.Fatalf("drag after scrolling selected %v to %v, want %v to index %d", a, b, start, farEnd)
++			}
++
++			swipe(50, 70, 175)
++			tt.Advance(time.Second)
++			first, hidden, _, ok := f.handleRects()
++			if !ok || first.H <= 0 || hidden.H != 0 {
++				t.Fatalf("want only the start handle in view, got %v and %v", first, hidden)
++			}
++			newStart := len("alpha ")
++			drag(Point{float32(first.X), float32(first.Y - 4)}, newStart)
++			if !tt.Command("copy") || tt.Clipboard() != body[newStart:farEnd] {
++				t.Fatalf("copy after scrolling back and dragging returned %q", tt.Clipboard())
++			}
++		})
++	}
++}

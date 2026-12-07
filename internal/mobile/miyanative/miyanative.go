@@ -19,6 +19,22 @@ var ErrICloudNotFound = errors.New("miyanative: iCloud secret not found")
 
 var ids atomic.Int64
 
+// AttachmentThumbnail decodes a local image using iOS ImageIO, including
+// HEIF images whose original file is kept for sending.
+func AttachmentThumbnail(ctx context.Context, path string, pixels int) ([]byte, error) {
+	p := mygo.Native(pluginID)
+	if !p.Available() {
+		return nil, errors.ErrUnsupported
+	}
+	var res struct {
+		Data string `json:"data"`
+	}
+	if err := p.Call(ctx, "attachmentThumbnail", map[string]any{"path": path, "pixels": pixels}, &res); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(res.Data)
+}
+
 // OpenFiles shows rawURL, the phone's file proxy, in a sheet with a web view
 // that downloads, previews and shares files, and returns as the user closes
 // it or ctx ends. It reports errors.ErrUnsupported where the app has no such

@@ -11,5 +11,7 @@ if [[ -z "$mygo_dir" ]]; then
 fi
 cp -R "$mygo_dir" "$STAGE/mygo"
 chmod -R u+w "$STAGE/mygo"
+# Restore native touch selection for read-only text until it ships in MyGo.
+patch -s -f -F 0 -p1 -d "$STAGE/mygo" < "$ROOT/scripts/mygo-mobile-readonly-selection.patch"
 (cd "$STAGE" && GOWORK=off go work init "$ROOT")
 go work edit -replace "github.com/egoist/mygo=$STAGE/mygo" "$STAGE/go.work"

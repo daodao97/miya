@@ -68,12 +68,14 @@ func (m *App) BeginSend(r remote.Request, images []string) {
 	m.sending, m.Sending, m.SendErr = p, true, ""
 	p.stage = sendStage(images)
 	m.Draft, m.Images = "", nil
+	clear(m.recent.picked)
 	m.View.Groups = conversation.GroupCache{}
 	id := m.Open
 	if id == 0 {
 		id = -1
 	}
 	m.View.ListFor(id).ScrollToEnd()
+	m.Refresh()
 }
 
 func sendStage(images []string) string {

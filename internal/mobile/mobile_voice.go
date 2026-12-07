@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
@@ -26,30 +27,74 @@ type mobileVoiceSession interface {
 }
 
 type mobileVoice struct {
-	cancel                context.CancelFunc
-	session               mobileVoiceSession
-	owner, draft, partial string
-	anchor, caret         int
-	released              bool
-	autoSend              bool
-	final                 *speech.Result
+	cancel        context.CancelFunc
+	session       mobileVoiceSession
+	owner, draft  string
+	partial       *ui.Signal[string]
+	anchor, caret int
+	released      bool
+	autoSend      bool
+	final         *speech.Result
 }
 
-// Touch arbitration, the hold threshold and pointer capture belong to MyGo's
-// shared UI. Both phone platforms deliver the same events here.
-func (m *App) bindVoice(el ui.Element) {
-	el.OnLongPress(m.beginVoice)
-	el.OnPointer(func(ev ui.PointerEvent) {
-		if m.voice == nil {
-			return
+// Keep the press through the hold so the same gesture can stop or cancel
+// capture, even when the finger lifts outside the composer.
+func (m *App) bindVoice(el ui.Element, canHold func() bool, tap func()) {
+	c := ui.Current()
+	var stopTimer func()
+	var start ui.Point
+	held, moved := false, false
+	stopWaiting := func() {
+		if stopTimer != nil {
+			stopTimer()
+			stopTimer = nil
 		}
-		switch ev.Kind {
-		case ui.PointerCancel:
+	}
+	cancel := func() {
+		stopWaiting()
+		if held {
+			held = false
 			m.cancelVoice()
-		case ui.PointerRelease:
-			m.endVoice()
+		}
+	}
+	el.KeepFocus().TouchPointer().OnClick(func() {
+		if tap != nil && !moved && m.voice == nil {
+			tap()
 		}
 	})
+	el.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			cancel()
+			moved = false
+			if ev.Button == 0 && canHold() && m.voice == nil {
+				start = ev.Window
+				stopTimer = c.After(500*time.Millisecond, func() {
+					stopTimer = nil
+					if !canHold() || m.voice != nil {
+						return
+					}
+					held, moved = true, true
+					m.beginVoice()
+				})
+			}
+		case ui.PointerMove:
+			dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
+			if stopTimer != nil && dx*dx+dy*dy > 64 {
+				stopWaiting()
+				moved = true
+			}
+		case ui.PointerRelease:
+			stopWaiting()
+			if held {
+				held = false
+				m.endVoice()
+			}
+		case ui.PointerCancel:
+			cancel()
+		}
+	})
+	ui.OnCleanup(cancel)
 }
 
 func (m *App) voiceOwner() string {
@@ -62,7 +107,7 @@ func (m *App) beginVoice() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	v := &mobileVoice{cancel: cancel, owner: m.voiceOwner(), draft: m.Draft, autoSend: m.VoiceAutoSend}
+	v := &mobileVoice{cancel: cancel, owner: m.voiceOwner(), draft: m.Draft, autoSend: m.VoiceAutoSend, partial: ui.NewSignal("")}
 	if doc := m.InlineInput.Doc; doc != nil {
 		v.anchor, v.caret = doc.Selection()
 	}
@@ -99,17 +144,14 @@ func (m *App) beginVoice() {
 				if m.voice != v {
 					return
 				}
-				defer m.Refresh()
 				if r.Final {
 					if v.released || r.Err != nil {
 						m.finishVoice(v, r)
-					} else {
-						v.final = &r
-						v.partial = r.Text
+						return
 					}
-				} else {
-					v.partial = r.Text
+					v.final = &r
 				}
+				v.partial.Set(r.Text)
 			})
 		}
 	}()
@@ -188,99 +230,96 @@ func (m *App) voicePage() bool {
 	return m.Loaded && m.Link != "" && (path == "/" || path == "/thread")
 }
 
-// voiceStatus shows what is being recognized in a large card over the dimmed
-// page, so the words can be read at a glance while the finger stays on the
-// input. The touch stays captured by the input, so the overlay never takes
-// the release.
-//
-// The overlay fades in as dictation starts, its card settling from a little
-// smaller as a sheet does, and fades out with the last words once it ends.
-func (m *App) voiceStatus() {
-	c := ui.Current()
-	v := m.voice
-	if v == nil {
-		return
-	}
-	live := m.voice == v
-	p := m.Pal
-	label := tr("Listening… Release to finish")
-	if v.autoSend {
-		label = tr("Listening… Release to send")
-	}
-	if v.released {
-		label = tr("Recognizing…")
-		if v.autoSend {
-			label = tr("Recognizing… Will send when ready")
+// Keep one overlay per recording. Partial results update its text in place
+// without restarting the scrim and card's entrance animations.
+func (m *App) voiceOverlay() {
+	ui.DynamicOn(func() *mobileVoice {
+		m.revision().Get()
+		return m.voice
+	}, func(v *mobileVoice) {
+		if v != nil {
+			m.voiceStatus(v)
 		}
+	})
+}
+
+func (m *App) voiceStatus(v *mobileVoice) {
+	c := ui.Current()
+	p := m.Pal
+	released := ui.NewMemo(func() bool {
+		m.revision().Get()
+		return v.released
+	})
+	label := func() string {
+		if released.Get() {
+			if v.autoSend {
+				return tr("Recognizing… Will send when ready")
+			}
+			return tr("Recognizing…")
+		}
+		if v.autoSend {
+			return tr("Listening… Release to send")
+		}
+		return tr("Listening… Release to finish")
 	}
-	window := c.Size().Get()
-	root := ui.Rect{W: window.Width, H: window.Height}
-	safe := safeAreaOf()
+	partial := func() string {
+		text := v.partial.Get()
+		if text == "" {
+			return "…"
+		}
+		return text
+	}
+	badge := func() s.Color {
+		if released.Get() {
+			return p.muted
+		}
+		return p.link
+	}
+	window, insets := c.Size(), c.SafeArea()
 	scrim := s.RGBA(0, 0, 0, 0.35)
 	if m.Dark {
 		scrim = s.RGBA(0, 0, 0, 0.6)
 	}
 	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Width(root.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(root.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(safe.Top + 24) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Opacity(max(0, min(shown, 1))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("voice-overlay").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(root.W), s.Height(root.H), s.Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24), s.Background(scrim), widgets.CrossFade, s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
-			// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(p.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-			card := ui.Column().Key("voice-card").Style(s.Width(s.Fill), s.MaxWidth(440), s.Padding(18, 20, 14, 20), s.Gap(14), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(24), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}))
+		ui.Column().Key("voice-overlay").Style(s.Position(s.Absolute), s.Left(0), s.Top(0),
+			s.Width(func() float32 { return window.Get().Width }), s.Height(func() float32 { return window.Get().Height }),
+			s.Dynamic(func() s.Attr {
+				safe := insets.Get()
+				return s.Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24)
+			}), s.Background(scrim), widgets.CrossFade, s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+			card := ui.Column().Key("voice-card").Style(s.Width(s.Fill), s.MaxWidth(440), s.Padding(18, 20, 14, 20), s.Gap(14),
+				s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(24),
+				s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.28)})).
+				IgnoreInput(func() bool { return !released.Get() })
 			widgets.EnterPose(card, s.Transform{Scale: 0.96, Y: 6}, widgets.SpringSheet)
 			card.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-					badge := p.link
-					if v.released {
-						badge = p.muted
-					}
-					// TODO(mygo 1.0): .Background(badge.Alpha(0.15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(14), s.Background(badge.Alpha(0.15)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-						widgets.Icon("microphone", 16, badge)
+					ui.Row().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(14),
+						s.Background(func() s.Color { return badge().Alpha(0.15) }), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+						ui.DynamicOn(badge, func(color s.Color) { widgets.Icon("microphone", 16, color) })
 					})
-					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(label).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0))
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if !v.released {
-						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Show(func() bool { return !released.Get() }, func() {
 						ui.Spinner().Key("listening").Style(s.FontSize(m.Font(12)), s.TextColor(p.link))
-					}
-				})
-				// The newest words stay in view: a long dictation overflows
-				// upward and is clipped at the top.
-				// TODO(mygo 1.0): .MinHeight(m.Font(22) * 1.5) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .MaxHeight(max(120, root.H*0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				body := ui.Column().Key("voice-text").Style(s.Width(s.Fill), s.MinHeight(m.Font(22)*1.5), s.MaxHeight(max(120, root.H*0.4)), s.Overflow(s.Clip), s.Justify(s.End))
-				body.Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if v.partial != "" {
-						// TODO(mygo 1.0): .FontSize(m.Font(22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(v.partial).Style(s.FontSize(m.Font(22)), s.FontWeight(500), s.TextColor(p.ink), s.Width(s.Fill))
-					} else {
-						// TODO(mygo 1.0): .FontSize(m.Font(22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text("…").Style(s.FontSize(m.Font(22)), s.TextColor(p.muted))
-					}
-				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if v.released {
-					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-						// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-						m.phoneButton().Style(s.MinHeight(44)).Label(tr("Cancel voice input")).Disabled(!live).Children(func() {
-							// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(15)), s.TextColor(p.link))
-						}).OnClick(func() {
-							defer m.Refresh()
-							m.cancelVoice()
-						})
 					})
-				}
+				})
+				// Long dictation overflows upward so the newest words stay visible.
+				ui.Column().Key("voice-text").Style(s.Width(s.Fill), s.MinHeight(m.Font(22)*1.5),
+					s.MaxHeight(func() float32 { return max(120, window.Get().Height*0.4) }), s.Overflow(s.Clip), s.Justify(s.End)).Children(func() {
+					ui.Text(partial).Style(s.FontSize(m.Font(22)), s.FontWeight(500), s.Width(s.Fill), s.TextColor(func() s.Color {
+						if v.partial.Get() == "" {
+							return p.muted
+						}
+						return p.ink
+					}))
+				})
+				ui.Show(released, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+						m.phoneButton().Style(s.MinHeight(44)).Label(tr("Cancel voice input")).Children(func() {
+							ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(15)), s.TextColor(p.link))
+						}).OnClick(m.cancelVoice)
+					})
+				})
 			})
 		})
 	})

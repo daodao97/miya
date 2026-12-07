@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
+	"runtime"
 	"slices"
 	"time"
 
@@ -190,48 +192,72 @@ func (m *App) attachmentTiles() {
 	p := m.Pal
 	const tile = 100
 	m.loadRecent()
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	row := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key("tiles").Style(m.crossFade())
+	row := ui.ScrollView().Key("tiles").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX),
+		style.Width(style.Fill), style.Height(tile), style.NoShrink(true), m.crossFade())
 	fadeX(row, 0, 0.1)
 	row.Children(func() {
 		ui.Row().Style(style.Gap(10)).Children(func() {
-			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			library := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Direction(style.Vertical), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Label(tr("Photo library"))
+			library := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.NoShrink(true), style.Padding(0),
+				style.Radius(22), style.Background(m.raised()), style.Direction(style.Vertical), style.Justify(style.Center),
+				style.Align(style.Center), style.Gap(8)).Label(tr("Photo library"))
 			library.Children(func() {
 				widgets.Icon("photo", 30, p.ink.Alpha(0.6))
-				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.ink.Alpha(0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Photos")).Style(style.FontSize(m.Font(15)), style.TextColor(p.ink.Alpha(0.6)))
 			})
-			library.OnClick(func() {
-				defer m.Refresh()
-				m.addPhotos()
-			})
-			recent := map[string]bool{}
-			for _, path := range m.recent.picked {
-				recent[path] = true
-			}
-			for i, path := range m.Images {
-				if recent[path] {
-					continue // numbered on its library tile
-				}
-				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-				// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.Animate(&ui.Transition{…}), or the style s.Dynamic(func() s.Attr {…})
-				t := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center), ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true, Colors: true, Shadow: true, Match: attachmentCard{path}})).Label(fmt.Sprintf(tr("Remove attachment %d"), i+1))
+			library.OnClick(m.addPhotos)
 
-				t.Children(func() {
-					m.attachmentFace(path, tile)
-					m.tileMark(i + 1)
+			files := ui.NewMemoFunc(func() []string {
+				m.revision().Get()
+				var paths []string
+				for _, path := range m.Images {
+					if !slices.ContainsFunc(m.recent.items, func(it imagepicker.Item) bool { return m.recent.picked[it.ID] == path }) {
+						paths = append(paths, path)
+					}
+				}
+				return paths
+			}, slices.Equal[[]string])
+			ui.For(files, func(path string) string { return path }, func(path string) {
+				number := ui.NewMemo(func() int {
+					m.revision().Get()
+					return slices.Index(m.Images, path) + 1
 				})
-				t.OnClick(func() {
-					defer m.Refresh()
-					m.removeImage(i)
+				b := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.NoShrink(true), style.Padding(0),
+					style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center),
+					ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true, Colors: true, Shadow: true, Match: attachmentCard{path}})).
+					Label(func() string { return fmt.Sprintf(tr("Remove attachment %d"), number.Get()) })
+				b.Children(func() {
+					m.attachmentFace(path)
+					ui.DynamicOn(number.Get, m.tileMark)
 				})
-			}
-			for _, it := range m.recent.items {
+				b.OnClick(func() {
+					m.removeImage(slices.Index(m.Images, path))
+					m.Refresh()
+				})
+			})
+
+			recent := ui.NewMemoFunc(func() []imagepicker.Item {
+				m.revision().Get()
+				return m.recent.items
+			}, slices.Equal[[]imagepicker.Item])
+			ui.For(recent, func(it imagepicker.Item) string { return it.ID }, func(it imagepicker.Item) {
 				m.recentTile(it, tile)
+			})
+			if runtime.GOOS == "ios" {
+				ui.Show(func() bool { return len(recent.Get()) == 0 }, func() {
+					ui.Text(func() string {
+						m.revision().Get()
+						switch {
+						case m.recent.loading:
+							return tr("Loading…")
+						case m.recent.problem != "":
+							return m.recent.problem
+						case m.recent.access == imagepicker.Denied:
+							return tr("Allow photo access in Settings to show recent photos.")
+						default:
+							return tr("No recent photos")
+						}
+					}).Style(style.Width(170), style.NoShrink(true), style.FontSize(m.Font(13)), style.TextColor(p.muted))
+				})
 			}
 		})
 	})
@@ -239,16 +265,21 @@ func (m *App) attachmentTiles() {
 
 // attachmentFace is what an attachment shows on a tile or a card: the
 // photo, or a mark for a video or a file.
-func (m *App) attachmentFace(path string, size float32) {
+func (m *App) attachmentFace(path string) {
 	if phonetransfer.IsVideo(path) {
 		widgets.Icon("player-play", 26, m.Pal.ink.Alpha(0.6))
-	} else if img := widgets.CachedImage(path); img != nil {
-		// Filling the card at any size, as it flies between the stack and
-		// the panel.
-		ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Key("img").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
-	} else {
-		widgets.Icon("file", 24, m.Pal.ink.Alpha(0.6))
+		return
 	}
+	preview := ui.NewAsync(nil, func(ctx context.Context, _ string) (ui.ImageSource, error) {
+		return composerPhoto(ctx, path), nil
+	})
+	fallback := func() { widgets.Icon("photo", 24, m.Pal.ink.Alpha(0.6)) }
+	ui.Loading(fallback, func() {
+		ui.Show(func() bool { return preview.Get() != nil }, func() {
+			ui.Image(preview.Get).Fit(ui.Cover).Key("img").
+				Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+		}, fallback)
+	})
 }
 
 // tileMark is the mark at a tile's corner: an empty ring to choose it,
@@ -662,6 +693,7 @@ func (m *App) addFiles() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true, Filters: []mygo.FileFilter{{Name: tr("Photos and videos"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "mp4", "mov", "m4v"}}}})
 		uiruntime.RunOnMain(func() {
+			defer m.Refresh()
 			if err != nil {
 				m.SendErr = tr("Unable to open files: ") + err.Error()
 				return
@@ -678,9 +710,9 @@ func (m *App) addFiles() {
 // attachmentStack is what is attached, over the text: the photos fanned in
 // a small stack, the count on its corner. Tapping it opens the panel,
 // where each can be taken out.
-func (m *App) attachmentStack(agent string) {
+func (m *App) attachmentStack(images []string) {
 	const card = 66
-	n := len(m.Images)
+	n := len(images)
 	shown := min(n, 3)
 	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 	b := m.phoneButton().Style(style.Width(card+40), style.Height(card+22), style.Padding(0), style.NoShrink(true), style.Margin(6, 0, 0, 2)).
@@ -690,7 +722,7 @@ func (m *App) attachmentStack(agent string) {
 		// behind it, each turned and set further right.
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for k := shown - 1; k >= 0; k-- {
-			path := m.Images[n-1-k]
+			path := images[n-1-k]
 			angle := []float32{-3, 9, 18}[k]
 			left := []float32{6, 20, 32}[k]
 			// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -698,7 +730,7 @@ func (m *App) attachmentStack(agent string) {
 			// TODO(mygo 1.0): .Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.Animate(&ui.Transition{…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 			ui.Row().Key("card:"+path).Style(style.Position(style.Absolute), style.Left(left), style.Top(10), style.Width(card), style.Height(card), style.Radius(14), style.Overflow(style.Clip), style.Background(m.raised()), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: style.RGBA(0, 0, 0, 0.4)}), ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true, Colors: true, Shadow: true, Match: attachmentCard{path}}), style.Justify(style.Center), style.Align(style.Center)).Style(style.Rotate(angle)).
-				Children(func() { m.attachmentFace(path, card) })
+				Children(func() { m.attachmentFace(path) })
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if n > 1 {
@@ -723,9 +755,12 @@ type recentState struct {
 	asked     time.Time
 	loading   bool
 	access    imagepicker.Access
+	problem   string
 	items     []imagepicker.Item
 	picked    map[string]string
 	exporting map[string]bool
+	list      func(context.Context, imagepicker.RecentOptions) ([]imagepicker.Item, imagepicker.Access, error)
+	export    func(context.Context, string) (string, error)
 }
 
 // loadRecent lists the library's newest items, asking for it the first
@@ -733,19 +768,25 @@ type recentState struct {
 func (m *App) loadRecent() {
 	c := ui.Current()
 	r := &m.recent
-	if r.loading || !r.asked.IsZero() && c.Now().Sub(r.asked) < 30*time.Second {
+	if r.loading || r.access != imagepicker.Denied && r.problem == "" &&
+		!r.asked.IsZero() && c.Now().Sub(r.asked) < 30*time.Second {
 		return
 	}
 	r.loading, r.asked = true, c.Now()
+	list := r.list
+	if list == nil {
+		list = imagepicker.Recent
+	}
 	go func() {
-		items, access, err := imagepicker.Recent(context.Background(), imagepicker.RecentOptions{Kind: imagepicker.Any, Limit: 30, Size: 88})
+		items, access, err := list(context.Background(), imagepicker.RecentOptions{Kind: imagepicker.Any, Limit: 30, Size: 88})
 		uiruntime.RunOnMain(func() {
+			defer m.Refresh()
 			r.loading = false
 			if err != nil {
-				// Elsewhere than iOS: the library tile alone.
-				r.access, r.items = imagepicker.Denied, nil
+				r.problem = tr("Unable to open photos: ") + err.Error()
 				return
 			}
+			r.problem = ""
 			r.access, r.items = access, items
 		})
 	}()
@@ -755,56 +796,73 @@ func (m *App) loadRecent() {
 // numbered in the order chosen; tapping it again takes it out.
 func (m *App) recentTile(it imagepicker.Item, tile float32) {
 	r := &m.recent
-	at := -1
-	path, picked := r.picked[it.ID]
-	if picked {
-		at = slices.Index(m.Images, path)
+	picked := ui.NewMemo(func() int {
+		m.revision().Get()
+		return slices.Index(m.Images, r.picked[it.ID]) + 1
+	})
+	exporting := func() bool {
+		m.revision().Get()
+		return r.exporting[it.ID]
 	}
-	label := tr("Attach photo")
-	if it.Video {
-		label = tr("Attach video")
-	}
-	if at >= 0 {
-		label = fmt.Sprintf(tr("Remove attachment %d"), at+1)
-	}
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip)).Label(label).Disabled(r.exporting[it.ID])
-	if at >= 0 {
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-		b.Style(ui.Animate(&ui.Transition{Match: attachmentCard{path}, Animation: morphSpring, Position: true, Size: true}))
-	}
-	b.Children(func() {
-		if img := widgets.CachedImage(it.Thumbnail); img != nil {
-			ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Key("img").Style(style.Width(tile), style.Height(tile))
+	label := func() string {
+		if number := picked.Get(); number > 0 {
+			return fmt.Sprintf(tr("Remove attachment %d"), number)
 		}
+		if it.Video {
+			return tr("Attach video")
+		}
+		return tr("Attach photo")
+	}
+	b := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.NoShrink(true), style.Padding(0),
+		style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip), style.Justify(style.Center)).
+		Style(style.Dynamic(func() style.Attr {
+			if picked.Get() == 0 {
+				return style.Attr{}
+			}
+			return ui.Animate(&ui.Transition{Match: attachmentCard{r.picked[it.ID]}, Animation: morphSpring, Position: true, Size: true})
+		})).Label(label).Disabled(exporting)
+	b.Children(func() {
+		m.attachmentFace(it.Thumbnail)
 		if it.Video {
 			d := int(it.Duration + 0.5)
 			ui.Textf("%d:%02d", d/60, d%60).Key("duration").Style(style.Position(style.Absolute), style.Left(10), style.Bottom(8), style.FontSize(12), style.FontWeight(600), style.TextColor(style.Hex("#ffffff")), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.5)}))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if r.exporting[it.ID] {
-			ui.Row().Key("mark").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Width(26), style.Height(26), style.Radius(13), style.Background(style.RGBA(0, 0, 0, 0.45)), style.Justify(style.Center), style.Align(style.Center)).Children(func() { ui.Spinner().Style(style.FontSize(11), style.TextColor(style.Hex("#ffffff"))) })
-		} else {
-			m.tileMark(at + 1)
-		}
+		ui.Show(exporting, func() {
+			ui.Row().Key("mark").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Width(26), style.Height(26), style.Radius(13), style.Background(style.RGBA(0, 0, 0, 0.45)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				ui.Spinner().Style(style.FontSize(11), style.TextColor(style.Hex("#ffffff")))
+			})
+		}, func() { ui.DynamicOn(picked.Get, m.tileMark) })
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	b.OnClick(func() {
 		defer m.Refresh()
-		if at >= 0 {
+		if at := slices.Index(m.Images, r.picked[it.ID]); at >= 0 {
 			m.removeImage(at)
+			delete(r.picked, it.ID)
+			return
+		}
+		if r.exporting[it.ID] {
 			return
 		}
 		if r.exporting == nil {
 			r.exporting, r.picked = map[string]bool{}, map[string]string{}
 		}
 		r.exporting[it.ID] = true
+		epoch, sendID := m.composerEpoch, m.nextSendID
+		export := r.export
+		if export == nil {
+			export = imagepicker.Export
+		}
 		go func() {
-			path, err := imagepicker.Export(context.Background(), it.ID)
+			path, err := export(context.Background(), it.ID)
 			uiruntime.RunOnMain(func() {
+				defer m.Refresh()
 				delete(r.exporting, it.ID)
+				if m.composerEpoch != epoch || m.nextSendID != sendID {
+					if path != "" {
+						go os.Remove(path)
+					}
+					return
+				}
 				if err != nil {
 					m.SendErr = tr("Unable to open photos: ") + err.Error()
 					return

@@ -187,7 +187,6 @@ type App struct {
 	Draft           string
 	InlineInput     conversation.InlineThreadInput
 	voice           *mobileVoice
-	voiceShown      *mobileVoice // the overlay's: the voice's, or the last one's as it fades out
 	voiceStart      func(context.Context) (mobileVoiceSession, error)
 	voicePermission string
 	VoiceAutoSend   bool
@@ -1166,7 +1165,6 @@ func (m *App) ApprovalsFor(serverID string) []interaction.Request {
 
 func (m *App) resetComposer() {
 	m.cancelVoice()
-	m.voiceShown = nil // another composer: nothing of this one fades out over it
 	m.composerEpoch++
 	m.clearImages()
 	m.Draft, m.SendErr = "", ""
@@ -1513,7 +1511,7 @@ func (m *App) buildRoot() {
 	})
 	m.conversationActionsSheet()
 	m.projectPickerSheet()
-	ui.DynamicOn(m.revision().Get, func(_ uint64) { m.voiceStatus() })
+	m.voiceOverlay()
 	ui.DynamicOn(func() bool {
 		m.revision().Get()
 		return m.DesktopPage != nil && m.DesktopPage.Floating && m.Router().Path() != "/desktop"
@@ -1679,7 +1677,7 @@ func (m *App) pairView() {
 	})
 }
 
-func (m *App) listView() {
+func (m *App) listView(drawerVisible func() bool) {
 	p := m.Pal
 	prevPath := m.activeNavPath
 	m.activeNavPath = "/"
@@ -1731,7 +1729,7 @@ func (m *App) listView() {
 		})
 		return
 	}
-	m.newConversationView(m.selectedProject())
+	m.newConversationView(m.selectedProject(), drawerVisible)
 	m.composer(m.composerAgent())
 }
 
@@ -1793,7 +1791,15 @@ func (m *App) listPage(path string) {
 				return drawerWidth()
 			}
 			return 0
-		}, func(x, _ float32) { offset.Set(ui.Point{X: x}) })
+		}, func(x, _ float32) {
+			offset.Set(ui.Point{X: x})
+			// Give feedback when a tap or released swipe changes the target,
+			// before the drawer finishes its animation.
+			if m.drawerFeedbackOpen != m.Menu {
+				m.drawerFeedbackOpen = m.Menu
+				mobileFeedback(mygo.Haptics.Light)
+			}
+		})
 		row.Draggable(offset, ui.DraggableOptions{
 			Axis:  mygostyle.Horizontal,
 			Shown: shownOffset, Dragging: dragging,
@@ -1821,7 +1827,12 @@ func (m *App) listPage(path string) {
 			}
 			return max(0, min(1, shownOffset.Get().X/w))
 		}
-		ui.Watch(func() bool { return shown() > 0.001 }, func(visible, _ bool) {
+		drawerVisible := func() bool { return shown() > 0.001 }
+		drawerSettledOpen := func() bool {
+			w := drawerWidth()
+			return !dragging.Get() && offset.Get().X >= w && shownOffset.Get().X >= w-0.5
+		}
+		ui.Watch(drawerVisible, func(visible, _ bool) {
 			m.DrawerVisible = visible
 			if visible && !m.quotaDrawerShown && m.Connected && m.Conn != nil {
 				m.sendPhoneAction(remote.Request{Op: "quota"})
@@ -1838,7 +1849,9 @@ func (m *App) listPage(path string) {
 				a := safe.Get()
 				return mygostyle.Padding(a.Top+12, 14, a.Bottom+16, a.Left+14)
 			}), mygostyle.Gap(12)).Children(func() {
-				ui.Show(func() bool { return shown() > 0.001 || dragging.Get() }, m.drawerContent)
+				ui.Show(func() bool { return drawerVisible() || dragging.Get() }, func() {
+					m.drawerContent(drawerSettledOpen)
+				})
 			})
 			background := m.HomeBackground()
 			if path != "/" {
@@ -1861,7 +1874,7 @@ func (m *App) listPage(path string) {
 			main.Children(func() {
 				switch path {
 				case "/thread":
-					m.threadView()
+					m.threadView(drawerVisible)
 				case "/bots":
 					m.botsPage()
 				case "/memory":
@@ -1873,7 +1886,7 @@ func (m *App) listPage(path string) {
 				case "/desktops":
 					m.desktopsView()
 				default:
-					m.listView()
+					m.listView(drawerVisible)
 				}
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(func() bool { return shown() > 0.001 }, func() {
@@ -1900,19 +1913,12 @@ func (m *App) listPage(path string) {
 				m.pressOpen = false
 			}
 		})
-
 	})
-	// Buttons and scrim taps commit during this frame; drags commit on
-	// release. Give feedback now, without waiting for the slide to finish.
-	if !m.DrawerDragging && m.drawerFeedbackOpen != m.Menu {
-		m.drawerFeedbackOpen = m.Menu
-		mobileFeedback(mygo.Haptics.Light)
-	}
 }
 
 // drawerContent is the drawer: the desktop, its agent quotas, the
 // projects to show, and the connection's actions.
-func (m *App) drawerContent() {
+func (m *App) drawerContent(settledOpen func() bool) {
 	c := ui.Current()
 	p := m.Pal
 	query := widgets.ValueSignal(&m.DrawerQuery)
@@ -1958,8 +1964,7 @@ func (m *App) drawerContent() {
 		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(m.err).Key("drawer-error").Style(mygostyle.Padding(0, 10, 0, 10), mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(widgets.Danger), mygostyle.LineHeight(1.4)).Style(widgets.Disclosure)
 	}
-	// TODO(mygo 1.0): drawerQuotas no longer takes a context: give the key to the element it makes with .Key
-	m.drawerQuotas()
+	m.drawerQuotas(settledOpen)
 
 	// Reserve touch drags before the conversation buttons take their presses.
 	// A finger's pan comes to this handler first, as a precise scroll;
@@ -2074,7 +2079,7 @@ func (m *App) ShowProject(path string) {
 	}
 }
 
-func (m *App) threadView() {
+func (m *App) threadView(drawerVisible func() bool) {
 	p := m.Pal
 	cur := m.Viewer.Current()
 	listed, proj := m.find(m.Open)
@@ -2123,7 +2128,7 @@ func (m *App) threadView() {
 				m.View.MessageList(func() model.Thread { return pendingThread })
 				m.pendingSendStatus()
 			} else if m.Open == 0 {
-				m.newConversationView(proj)
+				m.newConversationView(proj, drawerVisible)
 			} else {
 				m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
 					return max(0, composerHeight.Get()-composerFade)
@@ -2164,23 +2169,28 @@ func (m *App) threadView() {
 	})
 }
 
-func (m *App) newConversationView(proj model.ProjectSnapshot) {
+func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func() bool) {
 	c := ui.Current()
 	p := m.Pal
 	agent := m.composerAgent()
-	waiting, running, completed := m.SidebarActivityThreads()
-	hasActivity := !m.DrawerVisible && !m.Menu && len(waiting)+len(running)+len(completed) > 0
+	items := ui.NewMemoFunc(func() []homeActivityItem {
+		m.revision().Get()
+		if m.Menu || drawerVisible() {
+			return nil
+		}
+		return m.homeActivityItems()
+	}, slices.Equal[[]homeActivityItem])
+	hasActivity := ui.NewMemo(func() bool { return len(items.Get()) > 0 })
+	activeIntro := mygostyle.Padding(28, 16, 20, 16)
+	emptyIntro := mygostyle.Of(mygostyle.MinHeight(220), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(24))
 	ui.ScrollView().Key("draft-intro").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 		intro := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(14))
-		if hasActivity {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			intro.Style(mygostyle.Padding(28, 16, 20, 16))
-		} else {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-			intro.Style(mygostyle.MinHeight(220)).Style(mygostyle.Justify(mygostyle.Center)).Style(mygostyle.Padding(24))
-		}
+		intro.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			if hasActivity.Get() {
+				return activeIntro
+			}
+			return emptyIntro
+		}))
 		intro.Children(func() {
 			widgets.AgentIcon(agent, 46)
 			// TODO(mygo 1.0): .FontSize(m.Font(28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -2199,10 +2209,7 @@ func (m *App) newConversationView(proj model.ProjectSnapshot) {
 				c.Blur()
 				m.projectPickerOpen, m.projectPickerQuery = true, ""
 			})
-			if hasActivity {
-				// TODO(mygo 1.0): homeActivityCards no longer takes a context: give the key to the element it makes with .Key
-				m.homeActivityCards(waiting, running, completed)
-			}
+			ui.Show(hasActivity, func() { m.homeActivityCards(items.Get) })
 		})
 	})
 }
@@ -2344,40 +2351,48 @@ func (m *App) renderComposer(agent string) {
 			width := c.Size().Get().Width - safe.Left - safe.Right - 24 - 16 - 48 - right()
 			style := conversation.MentionStyle(m.Font(16))
 			m.InlineInput.Style, m.InlineInput.Title = style, m.View.ReferenceTitle
-			text := m.InlineInput.Text(m.Draft)
-			// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
-			h := ui.ShapeRichText(conversation.InlineThreadSpans(text, m.Font(16)), style.Font.Style(), max(1, width)).Height
-			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 			line := c.ShapeText("M", mygostyle.FontSize(m.Font(16)), 0).Height
-			// Attachments stack over the text, which goes under them.
-			expanded := strings.Contains(m.Draft, "\n") || h > line*1.5 || len(m.Images) > 0
-			if text.Len() > 0 {
-				if a := text.AttributesAt(0).Attachment; a != nil && a.Width > width {
-					expanded = true
+			images := ui.NewMemoFunc(func() []string {
+				m.revision().Get()
+				return slices.Clone(m.Images)
+			}, slices.Equal[[]string])
+			hasImages := ui.NewMemo(func() bool { return len(images.Get()) > 0 })
+			expanded := ui.NewMemo(func() bool {
+				m.revision().Get()
+				if hasImages.Get() || strings.Contains(m.Draft, "\n") {
+					return true
 				}
-			}
-			var voiceSpacer ui.Element
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(m.Images) > 0 {
+				text := m.InlineInput.Text(m.Draft)
+				if text.Len() > 0 {
+					if a := text.AttributesAt(0).Attachment; a != nil && a.Width > width {
+						return true
+					}
+				}
+				h := ui.ShapeRichText(conversation.InlineThreadSpans(text, m.Font(16)), style.Font.Style(), max(1, width)).Height
+				return h > line*1.5
+			})
+			var editor ui.Element
+			canHold := func() bool { return !editor.Focused() }
+			ui.Show(hasImages, func() {
 				ui.Row().Key("attachments-row").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Stretch)).Children(func() {
-					m.attachmentStack(agent)
-					voiceSpacer = ui.Box().Key("attachments-voice").Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+					ui.Dynamic(func() { m.attachmentStack(images.Get()) })
+					spacer := ui.Box().Key("attachments-voice").Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+					m.bindVoice(spacer, canHold, nil)
 				})
-			}
+			})
 			area := ui.Column().Key("input-area").Style(mygostyle.Width(mygostyle.Fill), m.crossFade(), mygostyle.Dynamic(func() mygostyle.Attr {
-				if expanded || steerAvailable() {
+				if expanded.Get() || steerAvailable() {
 					return mygostyle.Of(mygostyle.MinHeight(0), mygostyle.Justify(mygostyle.Start), mygostyle.Padding(4, 8, 54, 4))
 				}
 				return mygostyle.Of(mygostyle.MinHeight(44), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, right(), 0, 48))
 			}))
-			var editor ui.Element
 			area.Children(func() {
 				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
 				if asking {
 					placeholder = tr("Or tell it what to do instead…")
 				}
 				inputWidth := width
-				if expanded || ui.Untrack(steerAvailable) {
+				if expanded.Peek() || ui.Untrack(steerAvailable) {
 					inputWidth = c.Size().Get().Width - safe.Left - safe.Right - 24 - 28
 				}
 				// Clip in a parent: EditorBase's custom drawing can extend beyond
@@ -2396,7 +2411,17 @@ func (m *App) renderComposer(agent string) {
 							m.InlineInput.Sync(m.Draft, nil)
 						}
 					})
-					m.bindVoice(input)
+					// Keep the rich text editor's pointer handling for selection
+					// once it has focus.
+					hold := ui.Box().Key("voice-hold").Role(ui.RoleNone).Label(func() string {
+						if input.Focused() {
+							return ""
+						}
+						return tr("Message")
+					}).
+						Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Left(0)).
+						PassThrough(input.Focused)
+					m.bindVoice(hold, func() bool { return !input.Focused() }, func() { input.Focus() })
 					// EditorBase padding does not inset its text. Center it
 					// using the enclosing column instead.
 					input.Style(mygostyle.MinHeight(0)).Style(mygostyle.Padding(0))
@@ -2406,14 +2431,7 @@ func (m *App) renderComposer(agent string) {
 			// editor leaves empty padding below it and beside the attachment
 			// stack. Accept long-press voice input across those non-button
 			// composer areas while the editor is unfocused.
-			if !editor.Focused() {
-				// TODO(mygo 1.0): .TouchSelection is not in 1.0: see docs/ui/migration.md
-				// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-				m.bindVoice(area)
-				if len(m.Images) > 0 {
-					m.bindVoice(voiceSpacer)
-				}
-			}
+			m.bindVoice(area, canHold, nil)
 			ui.Row().Key("left-tools").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(4), mygostyle.Bottom(6), mygostyle.Width(44), mygostyle.MinHeight(44), mygostyle.Align(mygostyle.Center)).Children(func() {
 				// The agent opens the panel in place, where it stays as the
 				// rest changes; adding images is there too.
@@ -2527,11 +2545,13 @@ func (m *App) sendFromComposer(steer bool) {
 func (m *App) addPhotos() {
 	if len(m.Images) >= phonetransfer.MaxImages {
 		m.SendErr = fmt.Sprintf(tr("Send up to %d images at a time"), phonetransfer.MaxImages)
+		m.Refresh()
 		return
 	}
 	go func() {
 		paths, err := imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Any, Limit: -1})
 		uiruntime.RunOnMain(func() {
+			defer m.Refresh()
 			switch {
 			case errors.Is(err, mygo.ErrUnsupported):
 				m.SendErr = tr("This device does not support image selection")
@@ -2581,6 +2601,7 @@ func (m *App) clearImages() {
 		go os.Remove(p)
 	}
 	m.Images = nil
+	clear(m.recent.picked)
 }
 
 // thumbnails shows the photos to send above the composer.

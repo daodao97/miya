@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -112,8 +113,16 @@ func TestMobileDrawerDisplaysMultipleAgentQuotas(t *testing.T) {
 func TestMobileDrawerQuotaInspection(t *testing.T) {
 	m := testMobileApp()
 	m.State.Agent = appmodel.AgentClaude
-	m.State.Quotas = []phoneproto.AgentQuota{{Agent: appmodel.AgentCodex, Windows: []phoneproto.QuotaWindow{{Label: "Weekly: ", UsedPercent: 81}}}}
+	setQuota := func(used float64) {
+		m.State.Quotas = []phoneproto.AgentQuota{{
+			Agent:   appmodel.AgentCodex,
+			Windows: []phoneproto.QuotaWindow{{Label: "Weekly: ", UsedPercent: used}},
+		}}
+		m.Refresh()
+	}
+	setQuota(80)
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 	tt.Frame()
 	openMobileDrawer(t, tt)
 	r, ok := tt.Find("Codex quota")
@@ -127,9 +136,13 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 	if _, ok := tt.Find("Claude quota"); ok {
 		t.Fatal("missing agent quota must be hidden")
 	}
-	if err := tt.Click("Codex quota"); err != nil {
-		t.Fatal(err)
-	}
+	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.FingerDown(at)
+	// A quota refresh can arrive while the user's finger is on the icon.
+	setQuota(81)
+	tt.Frame()
+	tt.FingerUp(at)
+	tt.Advance(time.Second)
 	tt.Frame()
 	if !tt.HasText("Codex") || !tt.HasText("Weekly: ") || !tt.HasText("81% used") {
 		t.Fatalf("tap should show agent name and quota details: %v", tt.Texts())
@@ -137,13 +150,37 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 	if m.State.Agent != appmodel.AgentClaude || !m.Menu {
 		t.Fatal("inspecting quota changed agent or navigation")
 	}
+	checkBar := func(want float64) {
+		t.Helper()
+		bar, ok := tt.AccessByRole(ui.RoleProgress, "Quota progress Weekly: ")
+		if !ok || bar.Offscreen || bar.Bounds.Empty() || bar.Bounds.Y < r.Y+r.H || bar.Now != want {
+			t.Fatalf("want a visible quota bar below the icon at %v, got %+v", want, bar)
+		}
+	}
+	checkBar(.81)
+	setQuota(95)
+	tt.Frame()
+	if !tt.HasText("95% used") || tt.HasText("81% used") {
+		t.Fatalf("open popover did not update with the quota: %v", tt.Texts())
+	}
+	checkBar(.95)
+	tt.FingerDown(at)
+	tt.FingerUp(at)
+	tt.Advance(time.Second)
+	if m.QuotaOpen || tt.HasText("95% used") {
+		t.Fatal("tapping the selected agent did not dismiss its popover")
+	}
+	tt.FingerDown(at)
+	tt.FingerUp(at)
+	tt.Advance(time.Second)
+	checkBar(.95)
 	m.State.Quotas = nil
 	m.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Codex quota"); ok {
 		t.Fatal("unavailable quota must be hidden")
 	}
-	if m.QuotaOpen || tt.HasText("81% used") {
+	if m.QuotaOpen || tt.HasText("95% used") {
 		t.Fatal("removed quota left its popover open")
 	}
 }
@@ -175,6 +212,89 @@ func TestMobileProjectTapsLeaveQuotaRingSteady(t *testing.T) {
 					t.Fatalf("quota ring flashed on project %q", project)
 				}
 			}
+		}
+	}
+}
+
+func TestMobileDrawerKeepsAutomationsSteadyWhileOpening(t *testing.T) {
+	for _, gesture := range []string{"tap", "swipe"} {
+		for _, availability := range []string{"cached", "late"} {
+			t.Run(gesture+"/"+availability, func(t *testing.T) {
+				m := testMobileApp()
+				quotas := []phoneproto.AgentQuota{{
+					Agent:   catalog.Codex,
+					Windows: []phoneproto.QuotaWindow{{Label: "5 hours", UsedPercent: 81}},
+				}}
+				setQuotas := func() {
+					m.State.Quotas = quotas
+					m.Refresh()
+				}
+				if availability == "cached" {
+					setQuotas()
+				}
+				tt := ui.NewTester(m.ViewRoot, 390, 844)
+				setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+				tt.Frame()
+
+				var openingFrames int
+				var startY, previousY float32
+				checkFrame := func(dragging bool) {
+					t.Helper()
+					auto, ok := tt.Find("Automations")
+					scrim, shown := tt.Find("Close sidebar")
+					if !ok || !shown || scrim.X <= 0 {
+						return
+					}
+					if openingFrames == 0 {
+						startY, previousY = auto.Y, auto.Y
+					}
+					if dragging || scrim.X < m.DrawerW-0.5 {
+						openingFrames++
+						if math.Abs(float64(auto.Y-startY)) > 1 {
+							t.Fatalf("Automations shifted from %.1f to %.1f while the drawer slid out", startY, auto.Y)
+						}
+					}
+					if math.Abs(float64(auto.Y-previousY)) > 16 {
+						t.Fatalf("Automations jumped from %.1f to %.1f in one frame", previousY, auto.Y)
+					}
+					previousY = auto.Y
+				}
+
+				if gesture == "swipe" {
+					at := ui.Point{X: 12, Y: 400}
+					tt.FingerDown(at)
+					for i := 1; i <= 6; i++ {
+						at.X += 38
+						tt.FingerMove(at)
+						tt.Advance(16 * time.Millisecond)
+						checkFrame(true)
+						if i == 3 && availability == "late" {
+							setQuotas()
+						}
+					}
+					tt.FingerUp(at)
+				} else if err := tt.Click("Desktop connections"); err != nil {
+					t.Fatal(err)
+				}
+				for i := 0; i < 60; i++ {
+					tt.Advance(16 * time.Millisecond)
+					checkFrame(false)
+					if gesture == "tap" && i == 4 && availability == "late" {
+						setQuotas()
+					}
+				}
+				auto, ok := tt.Find("Automations")
+				ring, hasRing := tt.Find("Codex quota")
+				if openingFrames < 3 || !m.Menu || !ok || !hasRing || auto.Y < ring.Y+ring.H {
+					t.Fatalf("drawer did not settle with the quota above Automations: %d opening frames, quota=%v, Automations=%v", openingFrames, ring, auto)
+				}
+				if availability == "cached" && math.Abs(float64(auto.Y-startY)) > 1 {
+					t.Fatalf("cached quota changed the settled position of Automations: %.1f to %.1f", startY, auto.Y)
+				}
+				if availability == "late" && auto.Y-startY < 40 {
+					t.Fatalf("new quota did not expand the settled drawer: %.1f to %.1f", startY, auto.Y)
+				}
+			})
 		}
 	}
 }

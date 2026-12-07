@@ -8,6 +8,47 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDrawerHapticFollowsCommittedSwipe(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	m := NewMobileApp()
+	m.Loaded, m.Link = true, "miya://connect"
+	m.Router().Transition = ui.PageNone
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+
+	swipe := func(from, to float32, cancel, wantOpen bool) {
+		t.Helper()
+		wasOpen := m.Menu
+		at := ui.Point{X: from, Y: 400}
+		tt.FingerDown(at)
+		for i := 1; i <= 6; i++ {
+			at.X = from + (to-from)*float32(i)/6
+			tt.Advance(16 * time.Millisecond)
+			tt.FingerMove(at)
+			if m.drawerFeedbackOpen != wasOpen {
+				t.Fatal("drawer triggered feedback while still following the finger")
+			}
+		}
+		if !m.DrawerDragging {
+			t.Fatal("swipe did not drag the drawer")
+		}
+		if cancel {
+			tt.FingerCancel()
+		} else {
+			tt.FingerUp(at)
+		}
+		tt.Frame()
+		if m.Menu != wantOpen || m.drawerFeedbackOpen != wantOpen {
+			t.Fatalf("drawer state=%v, feedback state=%v after the swipe, want %v", m.Menu, m.drawerFeedbackOpen, wantOpen)
+		}
+		tt.Advance(time.Second)
+	}
+
+	swipe(12, 235, true, false)
+	swipe(12, 235, false, true)
+	swipe(370, 130, false, false)
+}
+
 // A pressed phone button dims at once, as UIKit's highlight does, and fades
 // back once let go rather than snapping.
 func TestPhoneButtonDimsAtOnceAndFadesBack(t *testing.T) {

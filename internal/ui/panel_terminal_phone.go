@@ -16,6 +16,6 @@ func (app *App) startTerminal(s *PanelSurface, dir string) {
 
 func terminalExited(*panelTerminal) bool { return true }
 
-func panelTerminalView(*PanelSurface, *terminalInputSession) {}
-func agentTerminalSend(*panelTerminal, string)               {}
-func agentTerminalText(*panelTerminal) string                { return "" }
+func panelTerminalView(*PanelSurface, *terminalInputSession, func() func()) {}
+func agentTerminalSend(*panelTerminal, string)                              {}
+func agentTerminalText(*panelTerminal) string                               { return "" }

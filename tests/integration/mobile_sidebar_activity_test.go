@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -112,6 +113,42 @@ func mobileActivityFixture() (first, second, done model.Thread) {
 	return model.Thread{ID: 1, ServerID: "s1", Title: "Current project running", Busy: true, LastActivityAt: 10},
 		model.Thread{ID: 2, ServerID: "s2", Title: "Other project running", Busy: true, LastActivityAt: 20},
 		model.Thread{ID: 3, ServerID: "done", Title: "Other project result", CompletedAtMs: 100, LastActivityAt: 30}
+}
+
+func TestMobileHomeActivityUpdatesWithoutLeavingCreatePage(t *testing.T) {
+	m := testMobileApp()
+	_, thread, _ := mobileActivityFixture()
+	m.State.Projects[1].Threads = []model.Thread{thread}
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	if !tt.HasText(thread.Title) || !tt.HasText("In progress") {
+		t.Fatal("missing running conversation on the create page")
+	}
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("My draft")
+
+	thread.Busy, thread.CompletedAtMs = false, 100
+	state := m.State
+	state.Projects = slices.Clone(state.Projects)
+	state.Projects[1].Threads = []model.Thread{thread}
+	state.CompletionUnread = map[string]int64{appmodel.DesktopUnreadKey(thread): 100}
+	m.ApplyPhoneState(state)
+	tt.Advance(time.Second)
+	if !tt.HasText(thread.Title) || !tt.HasText("Completed") || tt.HasText("In progress") {
+		t.Fatalf("completed conversation still has the wrong activity: %q", tt.Texts())
+	}
+
+	state.CompletionUnread = map[string]int64{}
+	m.ApplyPhoneState(state)
+	tt.Advance(time.Second)
+	if tt.HasText(thread.Title) || tt.HasText("Completed") || tt.HasText("In progress") {
+		t.Fatalf("read completion stayed on the create page: %q", tt.Texts())
+	}
+	if m.Router().Path() != "/" || !tt.Focused("Message") || m.Draft != "My draft" {
+		t.Fatalf("activity update interrupted the draft: path=%q focus=%v draft=%q", m.Router().Path(), tt.Focused("Message"), m.Draft)
+	}
 }
 
 func TestMobileDrawerActivityOpensAcrossProjects(t *testing.T) {

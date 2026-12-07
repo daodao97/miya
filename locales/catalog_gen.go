@@ -19356,6 +19356,30 @@ func (msgs Messages) PhotoLibrary802814() string {
 	return Catalog.Format(msgs.locale, "photoLibrary_802814", nil)
 }
 
+// AllowPhotoAccessInSettingsToShow81c487 says "Allow photo access in Settings to show recent photos."
+// in the language the app shows.
+func AllowPhotoAccessInSettingsToShow81c487() string {
+	return i18n.Say(func(l string) string { return In(l).AllowPhotoAccessInSettingsToShow81c487() })
+}
+
+// AllowPhotoAccessInSettingsToShow81c487 says "Allow photo access in Settings to show recent photos."
+// in the language of msgs.
+func (msgs Messages) AllowPhotoAccessInSettingsToShow81c487() string {
+	return Catalog.Format(msgs.locale, "allowPhotoAccessInSettingsToShow_81c487", nil)
+}
+
+// NoRecentPhotosD1d4b5 says "No recent photos"
+// in the language the app shows.
+func NoRecentPhotosD1d4b5() string {
+	return i18n.Say(func(l string) string { return In(l).NoRecentPhotosD1d4b5() })
+}
+
+// NoRecentPhotosD1d4b5 says "No recent photos"
+// in the language of msgs.
+func (msgs Messages) NoRecentPhotosD1d4b5() string {
+	return Catalog.Format(msgs.locale, "noRecentPhotos_d1d4b5", nil)
+}
+
 // VideoBc17c1 says "Video"
 // in the language the app shows.
 func VideoBc17c1() string {

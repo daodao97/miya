@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Security
 import UIKit
 import WebKit
@@ -25,6 +26,27 @@ final class MiyaPlugin: MyGoPlugin {
     func call(_ method: String, _ args: [String: Any], _ reply: @escaping PluginReply) {
         let id = (args["id"] as? NSNumber)?.int64Value ?? 0
         switch method {
+        case "attachmentThumbnail":
+            guard let path = args["path"] as? String, !path.isEmpty else {
+                reply(.failure(PluginFailure("Invalid", "Missing attachment path")))
+                return
+            }
+            let pixels = max(1, min(1024, args["pixels"] as? Int ?? 360))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let url = URL(fileURLWithPath: path)
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: pixels
+                ]
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                      let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else {
+                    DispatchQueue.main.async { reply(.failure(PluginFailure("InvalidImage", "Unable to decode attachment"))) }
+                    return
+                }
+                DispatchQueue.main.async { reply(.success(["data": jpeg.base64EncodedString()])) }
+            }
         case "openFiles":
             guard let raw = args["url"] as? String, let url = URL(string: raw), ["http", "https"].contains(url.scheme ?? "") else {
                 reply(.failure(PluginFailure("Invalid", "Invalid file URL")))

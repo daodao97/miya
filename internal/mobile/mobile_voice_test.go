@@ -39,7 +39,7 @@ func voiceFixture(t *testing.T) (*App, *ui.Tester, *mobileVoice, *fakeVoice) {
 	m.InlineInput.Doc.SetSelection(3, 5)
 	_, cancel := context.WithCancel(context.Background())
 	f := &fakeVoice{}
-	v := &mobileVoice{cancel: cancel, session: f, owner: m.voiceOwner(), draft: m.Draft, anchor: 3, caret: 5}
+	v := &mobileVoice{cancel: cancel, session: f, owner: m.voiceOwner(), draft: m.Draft, anchor: 3, caret: 5, partial: ui.NewSignal("")}
 	m.voice = v
 	t.Cleanup(m.cancelVoice)
 	return m, tt, v, f
@@ -132,8 +132,8 @@ func TestVoiceUsesSharedInputEvents(t *testing.T) {
 	f := &fakeVoice{results: make(chan speech.Result)}
 	m.voiceStart = func(context.Context) (mobileVoiceSession, error) { return f, nil }
 	tester := ui.NewTester(func() {
-		el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Voice input")
-		m.bindVoice(el)
+		el := ui.Box().Style(s.Width(100), s.Height(100)).Label("Voice input")
+		m.bindVoice(el, func() bool { return true }, nil)
 	}, 120, 120)
 	at := ui.Point{X: 60, Y: 60}
 	tester.FingerDown(at)
@@ -141,16 +141,40 @@ func TestVoiceUsesSharedInputEvents(t *testing.T) {
 	if m.voice == nil {
 		t.Fatal("shared long press did not start capture")
 	}
-	tester.FingerUp(at)
+	tester.FingerUp(ui.Point{X: 119, Y: 119})
 	if !f.stopped {
 		t.Fatal("shared release did not finalize capture")
 	}
+	m.cancelVoice()
+	f.canceled = false
 	tester.FingerDown(at)
+	tester.Advance(time.Second)
+	if m.voice == nil {
+		t.Fatal("second shared long press did not start capture")
+	}
 	tester.FingerCancel()
 	if !f.canceled || m.voice != nil {
 		t.Fatal("shared cancellation did not release capture")
 	}
 	close(f.results)
+}
+
+func TestVoicePartialResultsKeepOverlayInPlace(t *testing.T) {
+	m, tt, v, _ := voiceFixture(t)
+	m.Refresh()
+	tt.Advance(time.Second)
+	const listening = "Listening… Release to finish"
+	label, ok := tt.Find(listening)
+	if !ok {
+		t.Fatal("voice overlay did not open")
+	}
+	for _, text := range []string{"识别", "识别结果"} {
+		v.partial.Set(text)
+		tt.Frame()
+		if got, ok := tt.Find(listening); !ok || got != label || !tt.HasText(text) {
+			t.Fatalf("partial result disturbed the overlay: label=%v text=%v", got, tt.Texts())
+		}
+	}
 }
 
 func TestVoiceHoldOnlyBeforeComposerFocus(t *testing.T) {
@@ -166,8 +190,6 @@ func TestVoiceHoldOnlyBeforeComposerFocus(t *testing.T) {
 	tt.UsePointer(ui.PointerTouch, 1)
 	hold := func() {
 		t.Helper()
-		// A frame between touches, as there always is on a device: the view
-		// asks for the hold (TouchSelection) as its focus is then.
 		tt.Frame()
 		bounds, ok := tt.Find("Message")
 		if !ok {
@@ -292,6 +314,7 @@ func TestVoiceHoldWorksAcrossExpandedComposerWithImages(t *testing.T) {
 		}
 		// Reset mode if holding/releasing a button opened a composer mode.
 		m.compose = composeText
+		m.Refresh()
 		tt.Advance(time.Second)
 	}
 

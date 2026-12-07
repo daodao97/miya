@@ -1,15 +1,18 @@
 package mobile
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/fsutil"
+	"miya/internal/mobile/miyanative"
 	phonetransfer "miya/internal/phone/transfer"
 	"miya/internal/remote"
 	"miya/internal/service/workspaces"
@@ -17,6 +20,36 @@ import (
 	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
+
+// composerPhoto reads the preview asynchronously and caches it under the
+// attachment path so the locally sent message can show the same preview.
+func composerPhoto(ctx context.Context, path string) ui.ImageSource {
+	widgets.ImageMu.Lock()
+	cached := widgets.ImageCache[path]
+	widgets.ImageMu.Unlock()
+	if cached != nil {
+		return cached
+	}
+
+	const maxPixels = 360
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	img, err := ui.DecodeBitmapScaled(data, maxPixels)
+	if err != nil && runtime.GOOS == "ios" && ctx.Err() == nil {
+		if data, err = miyanative.AttachmentThumbnail(ctx, path, maxPixels); err == nil {
+			img, err = ui.DecodeBitmapScaled(data, maxPixels)
+		}
+	}
+	if err != nil || ctx.Err() != nil {
+		return nil
+	}
+	widgets.ImageMu.Lock()
+	widgets.ImageCache[path] = img
+	widgets.ImageMu.Unlock()
+	return img
+}
 
 func (m *App) PreviewPath(source string) string {
 	dir := m.CacheDir

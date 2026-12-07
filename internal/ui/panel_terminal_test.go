@@ -31,18 +31,17 @@ func TestPanelTerminalInputSourceFollowsFocus(t *testing.T) {
 		}
 		return func() { restores++ }
 	}
-	showTerminal := false
+	shown := ui.NewSignal[*PanelSurface](nil)
 	tester := ui.NewTester(func() {
-		input.surface = nil
 		ui.Box().Key("composer").Style(style.Width(100), style.Height(20)).Focusable().Label("Composer")
-		if showTerminal {
-			// TODO(mygo 1.0): panelTerminalView no longer takes a context: give the key to the element it makes with .Key
-			panelTerminalView(s, &input)
-		}
-		input.update(selectSource)
+		ui.DynamicOn(shown.Get, func(surface *PanelSurface) {
+			if surface != nil {
+				panelTerminalView(surface, &input, selectSource)
+			}
+		})
 	}, 360, 200)
 	tester.SetWindowActive(false)
-	showTerminal = true
+	shown.Set(s)
 	tester.Frame()
 	if switches != 0 {
 		t.Fatal("a terminal in an inactive window switched the input source")
@@ -74,14 +73,13 @@ func TestPanelTerminalInputSourceFollowsFocus(t *testing.T) {
 	if switches != 2 || restores != 1 {
 		t.Fatal("refocusing the same terminal did not switch the input source again")
 	}
-	showTerminal = false
+	shown.Set(nil)
 	tester.Frame()
 	if restores != 2 {
 		t.Fatal("removing the focused terminal did not restore the previous input source")
 	}
 
-	s = &PanelSurface{Id: 2, Term: term, suppressFocus: true}
-	showTerminal = true
+	shown.Set(&PanelSurface{Id: 2, Term: term, suppressFocus: true})
 	tester.Frame()
 	if switches != 2 {
 		t.Fatal("opening a terminal without focus switched the input source")
@@ -96,5 +94,16 @@ func TestPanelTerminalInputSourceFollowsFocus(t *testing.T) {
 	tester.Frame()
 	if switches != 3 || restores != 2 {
 		t.Fatal("redrawing a terminal that started in English checked its input source again")
+	}
+
+	tester.SetWindowActive(false)
+	alreadyEnglish = false
+	tester.SetWindowActive(true)
+	if switches != 4 {
+		t.Fatal("reactivating the window did not switch the focused terminal's input source")
+	}
+	tester.SetWindowActive(false)
+	if restores != 3 {
+		t.Fatal("deactivating the window did not restore the previous input source")
 	}
 }

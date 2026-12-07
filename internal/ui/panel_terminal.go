@@ -2,10 +2,9 @@
 
 package desktopui
 
-import mygostyle "github.com/egoist/mygo/style"
-
 import (
 	"github.com/egoist/mygo/plugins/terminal"
+	mygostyle "github.com/egoist/mygo/style"
 
 	"miya/internal/uiruntime"
 )
@@ -14,9 +13,9 @@ import (
 // libghostty-vt (panel_terminal_phone.go).
 type panelTerminal = terminal.Terminal
 
-func panelTerminalView(s *PanelSurface, input *terminalInputSession) {
-	input.surface = s
-	view := terminal.View(s.Term).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Ref(&input.view)
+func panelTerminalView(s *PanelSurface, input *terminalInputSession, selectSource func() func()) {
+	view := terminal.View(s.Term).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
+	input.follow(view, selectSource)
 	if !s.suppressFocus {
 		view.AutoFocus()
 	}
