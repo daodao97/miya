@@ -3,6 +3,7 @@ package widgets
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,110 +17,124 @@ const (
 
 // SettingsGroup is a titled group of settings rows with an optional note
 // under it. Each row gets the group's padding.
-func SettingsGroup(c *ui.Context, title, footnote string, rows ...func()) {
-	settingsGroup(c, title, footnote, nil, true, rows)
+func SettingsGroup(title, footnote string, rows ...func()) {
+	settingsGroup(title, footnote, nil, true, rows)
 }
 
 // SettingsGroupActions is a SettingsGroup with actions beside its title.
-func SettingsGroupActions(c *ui.Context, title, footnote string, actions func(), rows ...func()) {
-	settingsGroup(c, title, footnote, actions, true, rows)
+func SettingsGroupActions(title, footnote string, actions func(), rows ...func()) {
+	settingsGroup(title, footnote, actions, true, rows)
 }
 
 // SettingsList is a group whose rows draw their own padding, for rows that
 // are buttons filling the row, such as a list of choices.
-func SettingsList(c *ui.Context, title, footnote string, rows ...func()) {
-	settingsGroup(c, title, footnote, nil, false, rows)
+func SettingsList(title, footnote string, rows ...func()) {
+	settingsGroup(title, footnote, nil, false, rows)
 }
 
-func settingsGroup(c *ui.Context, title, footnote string, actions func(), padded bool, rows []func()) {
-	ui.Column(c.Key("group:" + title)).FillWidth().MinWidth(0).Gap(8).Children(func() {
+func settingsGroup(title, footnote string, actions func(), padded bool, rows []func()) {
+	ui.Column().Key("group:"+title).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
 		if title != "" || actions != nil {
-			ui.Row(c).FillWidth().MinWidth(0).MinHeight(22).AlignItems(ui.Center).Gap(8).PaddingX(2).Children(func() {
-				ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(Ink).Grow(1).MinWidth(0)
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(22), s.Align(s.Center), s.Gap(8), s.Padding(0, 2, 0, 2)).Children(func() {
+				ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(Ink), s.Grow(1), s.MinWidth(0))
 				if actions != nil {
-					ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(6).Children(actions)
+					ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(6)).Children(actions)
 				}
 			})
 		}
-		ui.Column(c).FillWidth().MinWidth(0).Background(Panel).Border(1, Line).Radius(settingsRadius).Clip().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Background(Panel), s.BorderWidth(1), s.BorderColor(Line), s.Radius(settingsRadius), s.Overflow(s.Clip)).Children(func() {
 			for i, row := range rows {
 				if i > 0 {
-					SettingsSeparator(c.Key(fmt.Sprint("sep", i)))
+					SettingsSeparator()
 				}
-				box := ui.Column(c.Key(fmt.Sprint("row", i))).FillWidth().MinWidth(0)
+				box := ui.Column().Key(fmt.Sprint("row", i)).Style(s.Width(s.Fill), s.MinWidth(0))
 				if padded {
-					box.MinHeight(44).Justify(ui.Center).Padding(11, settingsInset).Gap(10)
+					box.Style(s.MinHeight(44), s.Justify(s.Center), s.Padding(11, settingsInset), s.Gap(10))
 				}
 				box.Children(row)
 			}
 		})
 		if footnote != "" {
-			ui.Text(c, footnote).FontSize(11).TextColor(Muted).LineHeight(1.5).PaddingX(2)
+			ui.Text(footnote).Style(s.FontSize(11), s.TextColor(Muted), s.LineHeight(1.5), s.Padding(0, 2, 0, 2))
 		}
 	})
 }
 
 // SettingsSeparator is the hairline between rows, inset from the leading
 // edge as in macOS lists.
-func SettingsSeparator(c *ui.Context) {
-	ui.Box(c).FillWidth().Padding(0, 0, 0, settingsInset).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(Line)
+func SettingsSeparator() {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, 0, settingsInset)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(Line))
 	})
 }
 
 // SettingLabel is a setting's name with its explanation below.
-func SettingLabel(c *ui.Context, title, help string) ui.Element {
-	return ui.Column(c).MinWidth(0).Gap(2).Children(func() {
-		ui.Text(c, title).FontSize(13).TextColor(Ink)
+func SettingLabel(title, help string) ui.Element {
+	return ui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Text(title).Style(s.FontSize(13), s.TextColor(Ink))
 		if help != "" {
-			ui.Text(c, help).FontSize(11).TextColor(Muted).LineHeight(1.45)
+			ui.Text(help).Style(s.FontSize(11), s.TextColor(Muted), s.LineHeight(1.45))
 		}
 	})
 }
 
 // SettingRow puts a setting's label on the leading side and its control on
 // the trailing side.
-func SettingRow(c *ui.Context, title, help string, control func()) {
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(16).Children(func() {
-		SettingLabel(c, title, help).Grow(1)
+func SettingRow(title, help string, control func()) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(16)).Children(func() {
+		SettingLabel(title, help).Style(s.Grow(1))
 		if control != nil {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Children(control)
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(control)
 		}
 	})
 }
 
 // SettingsHeader titles a section of a settings page, with an explanation
 // and actions on the trailing side.
-func SettingsHeader(c *ui.Context, title, subtitle string, actions func()) {
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(12).PaddingX(2).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(Ink)
+func SettingsHeader(title, subtitle string, actions func()) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Start), s.Gap(12), s.Padding(0, 2, 0, 2)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(Ink))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(12).TextColor(Muted).LineHeight(1.5)
+				ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(Muted), s.LineHeight(1.5))
 			}
 		})
 		if actions != nil {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Children(actions)
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(actions)
 		}
 	})
 }
 
 // SettingsCard is the plain rounded panel free-form settings content sits in.
-func SettingsCard(c *ui.Context) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Padding(14, settingsInset).Gap(12).Background(Panel).Border(1, Line).Radius(settingsRadius)
+func SettingsCard() ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(14, settingsInset), s.Gap(12), s.Background(Panel), s.BorderWidth(1), s.BorderColor(Line), s.Radius(settingsRadius))
 }
 
 // SmallButton is the compact outlined button for secondary actions, like a
 // macOS push button at the small control size.
-func SmallButton(c *ui.Context, label string, disabled bool) ui.Element {
-	b := Quiet(c).Height(26).PaddingX(10).Radius(6).Border(1, Border).Background(Panel).Label(label).Disabled(disabled).Transition(HoverColors)
-	if b.Hovered() && !disabled {
-		b.Background(Hover)
+func SmallButton(label string, disabled any) ui.Element {
+	b := Quiet().Style(
+		s.Height(26),
+		s.Padding(0, 10, 0, 10),
+		s.Radius(6),
+		s.BorderWidth(1),
+		s.BorderColor(Border),
+		s.Background(Panel),
+		s.Hover(s.Background(Hover)),
+		s.Disabled(s.Background(Panel), s.TextColor(Faint)),
+		HoverColors,
+	).Label(label)
+	switch d := disabled.(type) {
+	case bool:
+		b.Disabled(d)
+	case func() bool:
+		b.Disabled(d)
+	case ui.Reader[bool]:
+		b.Disabled(d.Get)
+	default:
+		panic("widgets.SmallButton: disabled must be bool, func() bool, or ui.Reader[bool]")
 	}
-	if disabled {
-		b.TextColor(Faint)
-	}
-	return b.Children(func() { ui.Text(c, label).FontSize(12) })
+	return b.Children(func() { ui.Text(label).Style(s.FontSize(12)) })
 }
 
 // Option pairs a typed value with its localized display label for SelectOption
@@ -129,11 +144,11 @@ type Option[T comparable] struct {
 	Label string
 }
 
-// SelectOption renders a ui.Select over typed options, returning the chosen
-// value and true when the selection changed.
-func SelectOption[T comparable](c *ui.Context, current T, options []Option[T], configure func(ui.Element)) (T, bool) {
+// SelectOption renders a ui.Select over typed options, calling onChange when
+// the user picks a different option.
+func SelectOption[T comparable](key string, current T, options []Option[T], configure func(ui.Element), onChange func(T)) {
 	if len(options) == 0 {
-		return current, false
+		return
 	}
 	labels := make([]string, len(options))
 	selected := options[0].Label
@@ -143,25 +158,32 @@ func SelectOption[T comparable](c *ui.Context, current T, options []Option[T], c
 			selected = opt.Label
 		}
 	}
-	el := ui.Select(c, &selected, labels)
+	sig := ui.NewSignal(selected)
+	el := ui.Select(sig, labels)
+	if key != "" {
+		el.Key(key)
+	}
 	if configure != nil {
 		configure(el)
 	}
-	if el.Changed() {
+	el.OnChange(func() {
+		chosen := sig.Peek()
 		for _, opt := range options {
-			if opt.Label == selected && opt.Value != current {
-				return opt.Value, true
+			if opt.Label == chosen && opt.Value != current {
+				if onChange != nil {
+					onChange(opt.Value)
+				}
+				return
 			}
 		}
-	}
-	return current, false
+	})
 }
 
-// SegmentedOption renders a ui.Segmented control over typed options, returning
-// the chosen value and true when the selection changed.
-func SegmentedOption[T comparable](c *ui.Context, current T, options []Option[T], configure func(ui.Element)) (T, bool) {
+// SegmentedOption renders a ui.Segmented control over typed options, calling
+// onChange when the user picks a different option.
+func SegmentedOption[T comparable](key string, current T, options []Option[T], configure func(ui.Element), onChange func(T)) {
 	if len(options) == 0 {
-		return current, false
+		return
 	}
 	labels := make([]string, len(options))
 	idx := 0
@@ -171,24 +193,33 @@ func SegmentedOption[T comparable](c *ui.Context, current T, options []Option[T]
 			idx = i
 		}
 	}
-	before := idx
-	el := ui.Segmented(c, &idx, labels...)
+	sig := ui.NewSignal(idx)
+	el := ui.Segmented(sig, labels...)
+	if key != "" {
+		el.Key(key)
+	}
 	if configure != nil {
-		configure(el)
+		configure(el.Element)
 	}
-	if idx != before && idx >= 0 && idx < len(options) {
-		return options[idx].Value, true
-	}
-	return current, false
+	el.OnChange(func() {
+		next := sig.Peek()
+		if next >= 0 && next < len(options) && options[next].Value != current {
+			if onChange != nil {
+				onChange(options[next].Value)
+			}
+		}
+	})
 }
 
 // SettingSwitch renders a SettingRow whose trailing control is a ui.Switch,
-// returning the updated value and true when toggled.
-func SettingSwitch(c *ui.Context, key, title, help string, on, disabled bool) (bool, bool) {
-	v := on
-	changed := false
-	SettingRow(c, title, help, func() {
-		changed = ui.Switch(c.Key(key), &v).Label(title).Disabled(disabled).Changed()
+// calling onChange when toggled.
+func SettingSwitch(key, title, help string, on, disabled bool, onChange func(bool)) {
+	sig := ui.NewSignal(on)
+	SettingRow(title, help, func() {
+		ui.Switch(sig, "").Key(key).Label(title).Disabled(disabled).OnChange(func() {
+			if !disabled && onChange != nil {
+				onChange(sig.Peek())
+			}
+		})
 	})
-	return v, changed && !disabled
 }

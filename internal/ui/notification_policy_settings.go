@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/notification"
@@ -78,7 +79,8 @@ func notificationRuleLabel(r notification.Rule) string {
 	return r.Category
 }
 
-func (app *App) notificationPolicySettings(c *ui.Context) {
+func (app *App) notificationPolicySettings() {
+	c := ui.Current()
 	p := &app.NotifPolicy
 	if !p.busy && time.Since(p.loadedAt) > 10*time.Second {
 		app.notificationPolicyCall("notificationPolicy", notification.PolicyRequest{})
@@ -92,20 +94,26 @@ func (app *App) notificationPolicySettings(c *ui.Context) {
 		app.notificationPolicyCall("notificationQuietHours", notification.PolicyRequest{Quiet: &q})
 	}
 	rows := []func(){func() {
-		widgets.SettingRow(c, tr("Quiet hours"), tr("Phone notifications arrive as a badge only, without sound or banner."), func() {
+		widgets.SettingRow(tr("Quiet hours"), tr("Phone notifications arrive as a badge only, without sound or banner."), func() {
 			on := v.Quiet.Enabled
-			ui.Switch(c.Key("quiet"), &on).Label(tr("Quiet hours"))
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&on).Key("quiet").Label(tr("Quiet hours"))
 			if on != v.Quiet.Enabled {
 				setQuiet(on)
 			}
 		})
 	}}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.Quiet.Enabled {
 		rows = append(rows, func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.TextInput(c.Key("quiet-start"), &p.start).Label(tr("Quiet hours start")).Placeholder("22:00").Width(90).FontSize(12)
-				ui.TextInput(c.Key("quiet-end"), &p.end).Label(tr("Quiet hours end")).Placeholder("08:00").Width(90).FontSize(12)
-				if (p.start != v.Quiet.Start || p.end != v.Quiet.End) && ui.Button(c.Key("quiet-save"), tr("Save")).Disabled(p.busy).Clicked() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.start in a *ui.Signal and pass it
+				ui.TextInput(&p.start).Placeholder("22:00").Key("quiet-start").Label(tr("Quiet hours start")).Style(s.Width(90), s.FontSize(12))
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.end in a *ui.Signal and pass it
+				ui.TextInput(&p.end).Placeholder("08:00").Key("quiet-end").Label(tr("Quiet hours end")).Style(s.Width(90), s.FontSize(12))
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if (p.start != v.Quiet.Start || p.end != v.Quiet.End) && ui.Button(tr("Save")).Key("quiet-save").Disabled(p.busy).Clicked() {
 					setQuiet(true)
 				}
 			})
@@ -113,7 +121,8 @@ func (app *App) notificationPolicySettings(c *ui.Context) {
 	}
 	for _, r := range v.Rules {
 		rows = append(rows, func() {
-			widgets.SettingRow(c, notificationRuleLabel(r), fmt.Sprintf(tr("Arrives as a badge only since %s, after you cleared it twice without opening it."), r.LearnedAt.Local().Format("01-02 15:04")), func() {
+			widgets.SettingRow(notificationRuleLabel(r), fmt.Sprintf(tr("Arrives as a badge only since %s, after you cleared it twice without opening it."), r.LearnedAt.Local().Format("01-02 15:04")), func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.SmallButton(c.Key("forget-"+r.Category), tr("Alert again"), p.busy).Clicked() {
 					app.notificationPolicyCall("notificationRuleForget", notification.PolicyRequest{Forget: r.Category})
 				}
@@ -124,5 +133,5 @@ func (app *App) notificationPolicySettings(c *ui.Context) {
 	if p.err != "" {
 		footnote += "\n" + tr(p.err)
 	}
-	widgets.SettingsGroup(c, tr("Phone notification rules"), footnote, rows...)
+	widgets.SettingsGroup(tr("Phone notification rules"), footnote, rows...)
 }

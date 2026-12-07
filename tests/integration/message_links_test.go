@@ -146,9 +146,9 @@ func TestMessageFileLinkMenusAcrossRenderers(t *testing.T) {
 				}
 				message.Content += separator + model.ReferenceText(testReference(source), source.Title)
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				app.Md.LinkMenu = widgets.MessageLinkMenu(c, app.C.(*controller.Controller).Cwd)
-				app.MessageView(c, message, kind == "stream")
+			tt := ui.NewTester(func() {
+				app.Md.LinkMenu = widgets.MessageLinkMenu(app.C.(*controller.Controller).Cwd)
+				app.MessageView(message, kind == "stream")
 			}, 800, 400)
 			tt.Advance(3 * time.Second)
 			tt.Frame()

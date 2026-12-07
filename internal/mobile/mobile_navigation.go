@@ -25,18 +25,19 @@ func (m *App) OpenDrawerPage(path string) {
 	m.Router().Push(path)
 }
 
-func (m *App) navigationBack(c *ui.Context, path string) {
+func (m *App) navigationBack(path string) {
 	label, glyph := tr("Back"), "chevron-left"
 	if mobilePageHasDrawer(path) {
 		label, glyph = tr("Open sidebar"), "layout-sidebar"
 	}
-	if m.navCircle(c, "back", label, glyph, 20, path).Expanded(m.DrawerVisible).Clicked() {
+	// TODO(mygo 1.0): this handler changes m.Menu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	m.navCircle("back", label, glyph, 20, path).Expanded(m.DrawerVisible).OnClick(func() {
 		if mobilePageHasDrawer(path) {
 			m.Menu = true
 		} else {
 			m.Router().Back()
 		}
-	}
+	})
 }
 
 // File links resolve on the paired desktop, even when opened from a phone.

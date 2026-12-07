@@ -24,11 +24,11 @@ func (app *App) HandoffToNewThread() {
 	t := c.Current()
 	ref := c.ThreadRef(t)
 	if !ref.Valid() {
-		app.Notice = tr("Available once the session is created")
+		app.setNotice(tr("Available once the session is created"))
 		return
 	}
 	c.NewThread()
 	c.RememberDraft(model.ReferenceText(ref, appmodel.ThreadRefTitle(t)) + " ")
 	c.PrefetchReference(ref)
-	app.Notice = tr("Referenced conversation \"") + appmodel.ThreadRefTitle(t) + tr("\": choose an agent, describe the task, and send")
+	app.setNotice(tr("Referenced conversation \"") + appmodel.ThreadRefTitle(t) + tr("\": choose an agent, describe the task, and send"))
 }

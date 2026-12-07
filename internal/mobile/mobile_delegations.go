@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -101,17 +102,19 @@ func (m *App) CollaborationPane() (*widgets.CollaborationPanel, widgets.Collabor
 	return m.Collaborations.Pane(from), v, true
 }
 
-func (m *App) collaborationTasks(c *ui.Context) {
+func (m *App) collaborationTasks() {
 	if pane, v, ok := m.CollaborationPane(); ok {
-		pane.Draw(c, v)
+		pane.Draw(v)
 	}
 }
 
 // collaborationToggle is the turn status row's accessory on the phone.
-func (m *App) collaborationToggle(c *ui.Context) {
+func (m *App) collaborationToggle() {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if pane, v, ok := m.CollaborationPane(); ok && v.ToggleElsewhere && !pane.Hidden() {
 		v.CompactToggle = c.Root().Bounds().W < 360 || m.textScale > 1.3
-		ui.Row(c).Shrink(0).Margin(0, -8, 0, 0).Children(func() { pane.DrawToggle(c, v) })
+		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
 	}
 }
 

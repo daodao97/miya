@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop/control"
@@ -85,15 +86,16 @@ func (m *App) DesktopSetPrivacy(p *MobileDesktopPage) {
 	})
 }
 
-func (m *App) desktopPrivacyView(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopPrivacyView(p *MobileDesktopPage) {
 	if !p.Pickable || !p.Privacy.Available {
 		return
 	}
 	pal := m.Pal
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, "eye", 18, pal.ink)
-			ui.Text(c, tr("Privacy mode")).FontSize(m.Font(15)).FontWeight(600).Grow(1).MinWidth(0)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			widgets.Icon("eye", 18, pal.ink)
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Privacy mode")).Style(style.FontSize(m.Font(15)), style.FontWeight(600), style.Grow(1), style.MinWidth(0))
 			status := tr("Off")
 			if p.Privacy.Enabled {
 				status = tr("On")
@@ -101,19 +103,27 @@ func (m *App) desktopPrivacyView(c *ui.Context, p *MobileDesktopPage) {
 			if !p.Privacy.Known {
 				status = tr("Checking…")
 			}
-			ui.Text(c, status).FontSize(m.Font(13)).TextColor(pal.muted).ContentTransition(ui.ContentTransition{})
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status).Style(style.FontSize(m.Font(13)), style.TextColor(pal.muted)).ContentTransition(ui.ContentTransition{})
 		})
-		ui.Text(c, tr("Black out your Mac displays while you keep working here. Press Control–Option–Command–P on the Mac to restore them.")).FontSize(m.Font(13)).TextColor(pal.muted).LineHeight(1.4)
+		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Black out your Mac displays while you keep working here. Press Control–Option–Command–P on the Mac to restore them.")).Style(style.FontSize(m.Font(13)), style.TextColor(pal.muted), style.LineHeight(1.4))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Privacy.message != "" {
-			ui.Text(c.Key("message"), p.Privacy.message).FontSize(m.Font(13)).TextColor(pal.warn).LineHeight(1.4).Transition(widgets.Reveal)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Text(p.Privacy.message).Key("message").Style(style.FontSize(m.Font(13)), style.TextColor(pal.warn), style.LineHeight(1.4)).Transition(widgets.Reveal)
 		}
 		label := tr("Enable privacy mode")
 		if p.Privacy.Enabled || !p.Privacy.Known {
 			label = tr("Restore Mac displays")
 		}
 		disabled := p.Privacy.Busy || (!p.Privacy.Enabled && p.Privacy.Known && (!p.Active || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy))
-		if m.pill(c, "desktop-privacy-toggle", label, !p.Privacy.Enabled).FillWidth().Disabled(disabled).Clicked() {
+		m.pill("desktop-privacy-toggle", label, !p.Privacy.Enabled).Style(style.Width(style.Fill)).Disabled(disabled).OnClick(func() {
 			m.DesktopSetPrivacy(p)
-		}
+		})
 	})
 }

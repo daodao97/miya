@@ -4,75 +4,111 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mobileui "github.com/egoist/mygo/ui/mobile"
 
 	"miya/internal/widgets"
 )
 
-func (app *View) imageThumbnail(c *ui.Context, src string) {
+func drawImageSource(src ui.ImageSource) *ui.ImageElement {
+	switch img := src.(type) {
+	case *ui.Bitmap:
+		return ui.Image(img)
+	case *ui.SVG:
+		return ui.Image(img)
+	default:
+		return nil
+	}
+}
+
+func (app *View) imageThumbnail(src string) {
 	load := app.ImagePreview
 	if load == nil {
 		load = widgets.CachedImage
 	}
 	label := tr("Image preview")
 	if img := load(src); img != nil {
-		button := ui.ButtonBase(c).Size(80, 80).Radius(8).Clip().Role(ui.RoleButton).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+		button := ui.ButtonBase().Style(s.Width(80), s.Height(80), s.Radius(8), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label(label).Tooltip(label)
 		button.Children(func() {
-			ui.Image(c, img).Size(80, 80).Fit(ui.Cover)
+			if el := drawImageSource(img); el != nil {
+				el.Fit(ui.Cover).Style(s.Width(80), s.Height(80))
+			}
 		})
-		if button.Clicked() {
-			app.previewImage = img
-			app.previewZoom.Reset()
-		}
+		button.OnClick(func() {
+			app.setPreviewImage(img)
+		})
 		return
 	}
 	icon := "file"
 	if videoName(src) {
 		icon, label = "player-play", tr("Video")
 	}
-	ui.Box(c).Size(80, 80).Radius(8).Background(widgets.Bubble).Label(label).Center().Children(func() {
-		widgets.Icon(c, icon, 24, widgets.Muted)
+	ui.Box().Style(s.Width(80), s.Height(80), s.Radius(8), s.Background(widgets.Bubble), s.Align(s.Center), s.Justify(s.Center)).Label(label).Children(func() {
+		widgets.Icon(icon, 24, widgets.Muted)
 	})
 }
 
-func (app *View) imageDialog(c *ui.Context) {
+func (app *View) imageDialog() {
+	c := ui.Current()
 	const margin, closeSize, gap = 16, 44, 8
-	top, right, bottom, left := c.SafeArea()
-	bounds := c.Root().Bounds()
-	maxWidth := max(0, bounds.W-left-right-2*margin)
-	maxHeight := max(0, bounds.H-top-bottom-2*margin-closeSize-gap)
-	img := app.previewImage
-	w, h := ui.ImageSize(img)
-	scale := min(maxWidth/max(w, 1), maxHeight/max(h, 1))
-
-	open := true
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		// The picture settles in from a little smaller as the backdrop
-		// darkens, and both fade away as it closes.
-		widgets.DialogMotion(c, backdrop, panel)
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.85)).Padding(top+margin, right+margin, bottom+margin, left+margin)
-		panel.Column().AlignItems(ui.End).Gap(gap).Label(tr("Image preview"))
-		label := tr("Close")
-		closeButton := widgets.Quiet(c.Key("close")).Size(closeSize, closeSize).PaddingX(0).Justify(ui.Center).
-			Radius(closeSize / 2).Background(ui.RGBA(255, 255, 255, 0.18)).Role(ui.RoleButton).Label(label).Tooltip(label).AutoFocus()
-		closeButton.Children(func() { widgets.Icon(c, "x", 20, ui.RGB(255, 255, 255)) })
-		if closeButton.Clicked() {
-			open = false
-			c.After(0)
-		}
-		if app.Mobile {
-			mobileui.Zoomable(c.Key("zoom"), &app.previewZoom, mobileui.ZoomOptions{Min: 1, Max: 4, DoubleTap: 2.5}, func() {
-				ui.Image(c.Key("image"), img).Size(w*scale, h*scale).Fit(ui.Contain).Label(tr("Image preview"))
-			}).Size(w*scale, h*scale)
-		} else {
-			ui.Image(c.Key("image"), img).Size(w*scale, h*scale).Fit(ui.Contain).Label(tr("Image preview"))
+	open := ui.NewSignal(false)
+	imgSig := app.sigPreviewImage()
+	zoomSig := app.sigPreviewZoom()
+	ui.Watch(imgSig.Get, func(img, _ ui.ImageSource) {
+		open.Set(img != nil)
+	})
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if !isOpen && imgSig.Peek() != nil {
+			app.previewImage = nil
+			imgSig.Set(nil)
+			zoomSig.Set(mobileui.Zoom{})
 		}
 	})
-	if !open {
-		app.previewImage = nil
-		app.previewZoom.Reset()
-	}
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		img := imgSig.Peek()
+		if img == nil {
+			return
+		}
+		w, h := ui.ImageSize(img)
+		size := func() (float32, float32) {
+			insets := c.SafeArea().Get()
+			win := c.Size().Get()
+			maxW := max(0, win.Width-insets.Left-insets.Right-2*margin)
+			maxH := max(0, win.Height-insets.Top-insets.Bottom-2*margin-closeSize-gap)
+			scale := min(maxW/max(w, 1), maxH/max(h, 1))
+			return w * scale, h * scale
+		}
+		widgets.DialogMotion(backdrop, panel)
+		backdrop.Style(
+			s.Background(s.RGBA(0, 0, 0, 0.85)),
+			s.Dynamic(func() s.Attr {
+				insets := c.SafeArea().Get()
+				return s.Padding(insets.Top+margin, insets.Right+margin, insets.Bottom+margin, insets.Left+margin)
+			}),
+		)
+		panel.Style(s.Direction(s.Vertical), s.Align(s.End), s.Gap(gap)).Label(tr("Image preview"))
+		label := tr("Close")
+		closeButton := widgets.Quiet().Key("close").Style(
+			s.Width(closeSize), s.Height(closeSize), s.Padding(0, 0), s.Justify(s.Center),
+			s.Radius(closeSize/2), s.Background(s.RGBA(255, 255, 255, 0.18)),
+		).Role(ui.RoleButton).Label(label).Tooltip(label)
+		closeButton.Children(func() { widgets.Icon("x", 20, s.RGB(255, 255, 255)) })
+		closeButton.OnClick(func() {
+			open.Set(false)
+		})
+		imgStyle := s.Dynamic(func() s.Attr {
+			iw, ih := size()
+			return s.Of(s.Width(iw), s.Height(ih))
+		})
+		if app.Mobile {
+			mobileui.Zoomable(zoomSig, mobileui.ZoomOptions{Min: 1, Max: 4, DoubleTap: 2.5}, func() {
+				drawImageSource(img).Fit(ui.Contain).Key("image").Style(imgStyle).Label(tr("Image preview"))
+			}).Key("zoom").Style(imgStyle)
+		} else {
+			drawImageSource(img).Fit(ui.Contain).Key("image").Style(imgStyle).Label(tr("Image preview"))
+		}
+	})
 }
 
 // videoName reports whether src names a video, which shows as a mark.

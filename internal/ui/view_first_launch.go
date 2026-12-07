@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
@@ -76,86 +77,93 @@ func (fl *FirstLaunch) openWindow() *mygo.Window {
 	return w
 }
 
-func (fl *FirstLaunch) Render(c *ui.Context) {
-	widgets.UseInterfaceLanguage(c)
+func (fl *FirstLaunch) Render() {
+	c := ui.Current()
+	widgets.UseInterfaceLanguage()
 	fl.app.ApplyAppearance()
 	c.SetTheme(fl.app.Theme)
 	fl.syncAgentTransitions()
 
-	ui.Column(c).Fill().Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
-		ui.Column(c.Key(fmt.Sprint("fl-step:", fl.step))).Fill().Transition(widgets.CrossFade).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key(fmt.Sprint("fl-step:", fl.step)).Style(style.Width(style.Fill), style.Height(style.Fill)).Transition(widgets.CrossFade).Children(func() {
 			switch fl.step {
 			case flOpening:
-				fl.renderOpening(c)
+				fl.renderOpening()
 			case flFailed:
-				fl.renderFailed(c)
+				fl.renderFailed()
 			case flAgents:
-				fl.renderAgents(c)
+				fl.renderAgents()
 			case flRemote:
-				fl.renderRemote(c)
+				fl.renderRemote()
 			case flProject:
-				fl.renderProject(c)
+				fl.renderProject()
 			case flDone:
-				fl.renderDone(c)
+				fl.renderDone()
 			}
 		})
 	})
 }
 
-func (fl *FirstLaunch) renderBrandIcon(c *ui.Context, size, radius float32) {
+func (fl *FirstLaunch) renderBrandIcon(size, radius float32) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if img := miyaBrandIcon(); img != nil {
-		ui.Box(c).Size(size, size).Radius(radius).Clip().Shrink(0).Children(func() {
-			ui.Image(c, img).Size(size, size)
+		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(radius), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
+			ui.Image(img).Style(style.Width(size), style.Height(size))
 		})
 		return
 	}
-	ui.Box(c).Size(size, size).Radius(radius).Background(widgets.Bubble).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, "M").FontSize(size * 0.5).FontWeight(700).TextColor(widgets.Ink)
+	ui.Box().Style(style.Width(size), style.Height(size), style.Radius(radius), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Text("M").Style(style.FontSize(size*0.5), style.FontWeight(700), style.TextColor(widgets.Ink))
 	})
 }
 
-func (fl *FirstLaunch) renderHeader(c *ui.Context, title, subtitle string) {
-	ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(26, 32, 12, 32).Gap(8).DragWindow().Children(func() {
-		fl.renderBrandIcon(c, 34, 8)
-		ui.Text(c, title).FontSize(18).FontWeight(600).TextColor(widgets.Ink)
+func (fl *FirstLaunch) renderHeader(title, subtitle string) {
+	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(26, 32, 12, 32), style.Gap(8)).DragWindow().Children(func() {
+		fl.renderBrandIcon(34, 8)
+		ui.Text(title).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(widgets.Ink))
 		if subtitle != "" {
-			ui.Text(c, subtitle).FontSize(12).TextColor(widgets.Muted).LineHeight(1.45)
+			ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.45))
 		}
 	})
 }
 
-func (fl *FirstLaunch) renderOpening(c *ui.Context) {
-	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Gap(14).Padding(32).DragWindow().Children(func() {
-		fl.renderBrandIcon(c, 68, 16)
-		ui.Text(c, "Miya").FontSize(22).FontWeight(600).TextColor(widgets.Ink)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Spinner(c).FontSize(13)
-			ui.Text(c, tr("Checking your environment…")).FontSize(12).TextColor(widgets.Muted)
+func (fl *FirstLaunch) renderOpening() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(32)).DragWindow().Children(func() {
+		fl.renderBrandIcon(68, 16)
+		ui.Text("Miya").Style(style.FontSize(22), style.FontWeight(600), style.TextColor(widgets.Ink))
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Spinner().Style(style.FontSize(13))
+			ui.Text(tr("Checking your environment…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		})
 	})
 }
 
-func (fl *FirstLaunch) renderFailed(c *ui.Context) {
-	fl.renderHeader(c, tr("Background service did not start"), "")
-	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(0, 48).Gap(10).Children(func() {
-		widgets.Icon(c, "alert-circle", 28, widgets.Danger)
-		ui.Text(c, fl.failReason).FontSize(12).TextColor(widgets.Muted).LineHeight(1.5)
+func (fl *FirstLaunch) renderFailed() {
+	c := ui.Current()
+	fl.renderHeader(tr("Background service did not start"), "")
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 48), style.Gap(10)).Children(func() {
+		widgets.Icon("alert-circle", 28, widgets.Danger)
+		ui.Text(fl.failReason).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
 	})
-	fl.renderFooter(c, func() {
+	fl.renderFooter(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if widgets.Quiet(c.Key("fl-failed-remote")).Label(tr("Connect to a remote server")).Children(func() {
-			widgets.Icon(c, "server", 14, widgets.Muted)
-			ui.Text(c, tr("Connect to a remote server")).FontSize(12).TextColor(widgets.Muted)
+			widgets.Icon("server", 14, widgets.Muted)
+			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		}).Clicked() {
 			fl.OpenRemote()
 		}
 	}, func() {
-		if ui.PrimaryButton(c.Key("fl-retry"), tr("Retry")).Clicked() {
+		ui.PrimaryButton(tr("Retry")).Key("fl-retry").OnClick(func() {
 			fl.Begin()
-		}
+		})
 	})
 }
 
-func (fl *FirstLaunch) renderAgents(c *ui.Context) {
+func (fl *FirstLaunch) renderAgents() {
+	c := ui.Current()
 	shown, hiddenCount := fl.visibleAgents()
 	updates := fl.app.C.AgentUpdates()
 	updating := fl.app.C.AgentUpdateBusy()
@@ -176,32 +184,35 @@ func (fl *FirstLaunch) renderAgents(c *ui.Context) {
 		title = tr("Sign in to an agent")
 		subtitle = tr("Sign in to an installed agent below so Miya can start conversations right away.")
 	}
-	fl.renderHeader(c, title, subtitle)
+	fl.renderHeader(title, subtitle)
 
-	list := ui.Scroll(c.Key("fl-agents-scroll")).Grow(1).MinHeight(0).FillWidth()
+	list := ui.ScrollView().Key("fl-agents-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	list.Children(func() {
-		ui.Column(c).FillWidth().Padding(4, 32, 12, 32).Gap(10).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 32, 12, 32), style.Gap(10)).Children(func() {
 			if fl.isWindowsLocal() {
-				fl.renderWindowsWSLRow(c)
+				fl.renderWindowsWSLRow()
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).PaddingX(2).Children(func() {
-				ui.Text(c, tr("Coding agents")).FontSize(12).FontWeight(600).TextColor(widgets.Muted).Grow(1)
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
+				ui.Text(tr("Coding agents")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.SmallButton(c.Key("fl-recheck"), tr("Check again"), updating).Clicked() {
 					fl.RecheckAgents()
 				}
 			})
-			ui.Column(c).FillWidth().Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Clip().Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 				for i, a := range shown {
 					if i > 0 {
 						widgets.SettingsSeparator(c.Key(fmt.Sprint("sep-", i)))
 					}
-					fl.renderAgentRow(c.Key("fl-agent:"+a.ID), a, updates[a.ID], updating)
+					// TODO(mygo 1.0): renderAgentRow no longer takes a context: give the key to the element it makes with .Key
+					fl.renderAgentRow(a, updates[a.ID], updating)
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if hiddenCount > 0 {
-				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
 					if widgets.Quiet(c.Key("fl-more-agents")).Height(26).PaddingX(10).Children(func() {
-						ui.Text(c, tr("Show more agents")).FontSize(11).TextColor(widgets.Muted)
+						ui.Text(tr("Show more agents")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 					}).Clicked() {
 						fl.showMoreAgents = true
 					}
@@ -209,32 +220,37 @@ func (fl *FirstLaunch) renderAgents(c *ui.Context) {
 			}
 		})
 	})
-	widgets.ScrollbarsWhileScrolling(c, list)
+	widgets.ScrollbarsWhileScrolling(list)
 
 	continueLabel := tr("Continue")
 	if !fl.anyAgentInstalledOrInstalling() {
 		continueLabel = tr("Skip for now")
 	}
-	fl.renderFooter(c, func() {
+	fl.renderFooter(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if widgets.Quiet(c.Key("fl-open-remote")).Label(tr("Connect to a remote server")).Children(func() {
-			widgets.Icon(c, "server", 14, widgets.Muted)
-			ui.Text(c, tr("Connect to a remote server")).FontSize(12).TextColor(widgets.Muted)
+			widgets.Icon("server", 14, widgets.Muted)
+			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		}).Clicked() {
 			fl.OpenRemote()
 		}
 	}, func() {
-		if ui.PrimaryButton(c.Key("fl-agents-continue"), continueLabel).Clicked() {
+		ui.PrimaryButton(continueLabel).Key("fl-agents-continue").OnClick(func() {
 			fl.GoToProject()
-		}
+		})
 	})
 }
 
-func (fl *FirstLaunch) renderWindowsWSLRow(c *ui.Context) {
+func (fl *FirstLaunch) renderWindowsWSLRow() {
 	env := fl.app.C.AgentEnvironment()
 	on := env.WSL != ""
-	ui.Row(c.Key("fl-wsl")).FillWidth().AlignItems(ui.Center).Padding(10, 14).Gap(12).Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Children(func() {
-		widgets.SettingLabel(c, tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Grow(1)
-		if ui.Switch(c.Key("wsl-switch"), &on).Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
+	ui.Row().Key("fl-wsl").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(10, 14), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
+		widgets.SettingLabel(tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Grow(1)
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&on).Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
 			next := ""
 			if on {
 				next = "*"
@@ -245,7 +261,8 @@ func (fl *FirstLaunch) renderWindowsWSLRow(c *ui.Context) {
 	})
 }
 
-func (fl *FirstLaunch) renderAgentRow(c *ui.Context, a agent.Availability, info cliupdate.Info, anyUpdating bool) {
+func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info, anyUpdating bool) {
+	c := ui.Current()
 	d := agentmeta.For(a.ID)
 	hasSignIn := d.LoginMethod != ""
 	loginUI := fl.logins[d.UsageID]
@@ -264,16 +281,17 @@ func (fl *FirstLaunch) renderAgentRow(c *ui.Context, a agent.Availability, info 
 		}
 	}
 
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).MinHeight(54).AlignItems(ui.Center).Gap(12).Padding(10, 14).Children(func() {
-			ui.Box(c).Size(32, 32).Shrink(0).Radius(8).Background(widgets.Bubble).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				widgets.AgentIcon(c, a.ID, 18)
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(54), style.Align(style.Center), style.Gap(12), style.Padding(10, 14)).Children(func() {
+			ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(8), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				widgets.AgentIcon(a.ID, 18)
 			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, a.Name).FontSize(13).FontWeight(500).TextColor(widgets.Ink)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(a.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink))
+				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case installing:
-					ui.Text(c, tr("Installing…")).FontSize(11).TextColor(widgets.Muted)
+					ui.Text(tr("Installing…")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				case !installed:
 					msg := tr("Not installed")
 					color := widgets.Muted
@@ -283,38 +301,40 @@ func (fl *FirstLaunch) renderAgentRow(c *ui.Context, a agent.Availability, info 
 						msg = info.Error
 						color = widgets.Danger
 					}
-					ui.Text(c, msg).FontSize(11).TextColor(color).MaxLines(2)
+					ui.Text(msg).Style(style.FontSize(11), style.TextColor(color), style.MaxLines(2))
 				case hasSignIn && checkingSignIn:
-					ui.Text(c, tr("Checking sign-in status…")).FontSize(11).TextColor(widgets.Muted)
+					ui.Text(tr("Checking sign-in status…")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				case hasSignIn && signedIn:
 					detail := tr("Signed in")
 					if loginUI.State.Identity != nil && loginUI.State.Identity.Email != "" {
 						detail += " · " + loginUI.State.Identity.Email
 					}
-					ui.Text(c, detail).FontSize(11).TextColor(widgets.Success).SingleLine().Ellipsis("…")
+					ui.Text(detail).Style(style.FontSize(11), style.TextColor(widgets.Success), style.SingleLine(true), style.Ellipsis("…"))
 				case hasSignIn && signedInChecked && !signedIn:
-					ui.Text(c, tr("Not signed in")).FontSize(11).TextColor(widgets.WarnInk)
+					ui.Text(tr("Not signed in")).Style(style.FontSize(11), style.TextColor(widgets.WarnInk))
 				case hasSignIn:
-					ui.Text(c, tr("Installed")).FontSize(11).TextColor(widgets.Muted)
+					ui.Text(tr("Installed")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				default:
-					ui.Text(c, tr("Installed")).FontSize(11).TextColor(widgets.Success)
+					ui.Text(tr("Installed")).Style(style.FontSize(11), style.TextColor(widgets.Success))
 				}
 			})
 
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case installing:
-				ui.Spinner(c).FontSize(13)
+				ui.Spinner().Style(style.FontSize(13))
 			case !installed:
 				canInstall := info.Install && info.Command != "" && !info.Checking
 				if canInstall {
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if widgets.SmallButton(c.Key("install"), tr("Install"), anyUpdating).Label(fmt.Sprintf(tr("Install %s"), a.Name)).Clicked() {
 						fl.InstallAgent(a.ID)
 					}
 				} else if info.Checking {
-					ui.Spinner(c).FontSize(12)
+					ui.Spinner().Style(style.FontSize(12))
 				}
 			case hasSignIn && signedIn:
-				widgets.Icon(c, "check", 16, widgets.Success)
+				widgets.Icon("check", 16, widgets.Success)
 			case hasSignIn:
 				if fl.loginExpanded == a.ID {
 					if widgets.SmallButton(c.Key("close-signin"), tr("Cancel"), false).Clicked() {
@@ -326,34 +346,39 @@ func (fl *FirstLaunch) renderAgentRow(c *ui.Context, a agent.Availability, info 
 					}
 				}
 			default:
-				widgets.Icon(c, "check", 16, widgets.Success)
+				widgets.Icon("check", 16, widgets.Success)
 			}
 		})
 
 		if installed && hasSignIn && fl.loginExpanded == a.ID && loginUI != nil {
-			fl.renderInlineSignIn(c.Key("signin-panel:"+a.ID), d, loginUI)
+			// TODO(mygo 1.0): renderInlineSignIn no longer takes a context: give the key to the element it makes with .Key
+			fl.renderInlineSignIn(d, loginUI)
 		}
 	})
 }
 
-func (fl *FirstLaunch) renderInlineSignIn(c *ui.Context, provider agentmeta.Descriptor, s *AccountLoginUI) {
+func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *AccountLoginUI) {
+	c := ui.Current()
 	st := s.State
-	ui.Column(c).FillWidth().Padding(10, 14, 12, 14).Gap(8).Background(widgets.Side).Transition(widgets.Reveal).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(8), style.Background(widgets.Side)).Transition(widgets.Reveal).Children(func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case st.Active() && st.URL == "":
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Spinner(c).FontSize(12)
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Spinner().Style(style.FontSize(12))
 				msg := tr("Generating sign-in link…")
 				if provider.LoginMethod == "device" {
 					msg = tr("Generating device code…")
 				}
-				ui.Text(c, msg).FontSize(12).TextColor(widgets.Muted)
+				ui.Text(msg).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			})
 		case st.Active() && st.URL != "":
 			if provider.LoginMethod == "device" {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, st.UserCode).Font(widgets.MonoFont).FontSize(20).FontWeight(600).TextColor(widgets.Ink).Selectable()
-					ui.Spacer(c)
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+					ui.Text(st.UserCode).Style(style.Font(widgets.MonoFont), style.FontSize(20), style.FontWeight(600), style.TextColor(widgets.Ink)).Selectable()
+					ui.Spacer()
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if st.UserCode != "" && widgets.SmallButton(c.Key("copy-code"), tr("Copy device code"), false).Clicked() {
 						c.WriteClipboard(st.UserCode)
 					}
@@ -361,13 +386,13 @@ func (fl *FirstLaunch) renderInlineSignIn(c *ui.Context, provider agentmeta.Desc
 						fl.openExternal(st.URL)
 					}
 				})
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Spinner(c).FontSize(11)
-					ui.Text(c, tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).FontSize(11).TextColor(widgets.Muted).Grow(1).MinWidth(0)
+				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Spinner().Style(style.FontSize(11))
+					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Grow(1), style.MinWidth(0))
 				})
 			} else {
-				ui.Text(c, tr("Open the official authorization page, then paste the complete code shown there, including #state.")).FontSize(11).TextColor(widgets.Muted).LineHeight(1.4)
-				ui.Row(c).Wrap().Gap(8).Children(func() {
+				ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					if widgets.SmallButton(c.Key("open-auth"), tr("Open authorization page"), false).Clicked() {
 						fl.openExternal(st.URL)
 					}
@@ -375,11 +400,14 @@ func (fl *FirstLaunch) renderInlineSignIn(c *ui.Context, provider agentmeta.Desc
 						c.WriteClipboard(st.URL)
 					}
 				})
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					in := ui.TextInput(c.Key("auth-code"), &s.Draft).Password().Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Placeholder(tr("Paste authorization code#state")).Grow(1)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
+					in := ui.TextInput(&s.Draft).Password(true).Placeholder(tr("Paste authorization code#state")).Key("auth-code").Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Style(style.Grow(1))
+					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 					submitted := in.Submitted()
 					disabled := s.Busy || st.Phase != "waiting" || strings.TrimSpace(s.Draft) == ""
-					clicked := ui.Button(c.Key("submit-code"), tr("Submit code")).Disabled(disabled).Clicked()
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+					clicked := ui.Button(tr("Submit code")).Key("submit-code").Disabled(disabled).Clicked()
 					if (submitted || clicked) && !disabled {
 						fl.loginAction(provider.UsageID, "submit")
 					}
@@ -387,171 +415,191 @@ func (fl *FirstLaunch) renderInlineSignIn(c *ui.Context, provider agentmeta.Desc
 			}
 		default:
 			if msg := textutil.FirstNonEmpty(st.Error, s.Error); msg != "" {
-				ui.Text(c, tr(msg)).FontSize(11).TextColor(widgets.Danger).LineHeight(1.4)
+				ui.Text(tr(msg)).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			}
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
 				if widgets.SmallButton(c.Key("retry-signin"), tr("Try again"), s.Busy).Clicked() {
 					fl.loginAction(provider.UsageID, "start")
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.Active() {
 			if msg := textutil.FirstNonEmpty(st.Error, s.Error); msg != "" {
-				ui.Text(c, tr(msg)).FontSize(11).TextColor(widgets.Danger).LineHeight(1.4)
+				ui.Text(tr(msg)).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			}
 		}
 	})
 }
 
-func (fl *FirstLaunch) renderRemote(c *ui.Context) {
-	fl.renderHeader(c, tr("Connect to a remote workspace"), tr("Paste a connection code from your Miya server or another Mac."))
+func (fl *FirstLaunch) renderRemote() {
+	fl.renderHeader(tr("Connect to a remote workspace"), tr("Paste a connection code from your Miya server or another Mac."))
 
-	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Padding(12, 32, 8, 32).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(460).Padding(16).Gap(12).Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Children(func() {
-			ui.Field(c, tr("Workspace name"), func() {
-				ui.TextInput(c.Key("fl-remote-name"), &fl.remoteName).Placeholder(tr("For example, prod-us")).Label(tr("Workspace name")).FillWidth().Disabled(fl.remoteBusy)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 32, 8, 32)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
+			ui.Field(tr("Workspace name"), func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteName in a *ui.Signal and pass it
+				ui.TextInput(&fl.remoteName).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
 			})
-			ui.Field(c, tr("Connection code"), func() {
-				in := ui.TextInput(c.Key("fl-remote-link"), &fl.remoteLink).Placeholder("miya://connect?…").Label(tr("Connection code")).FillWidth().FontSize(12).Disabled(fl.remoteBusy).AutoFocus()
+			ui.Field(tr("Connection code"), func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteLink in a *ui.Signal and pass it
+				in := ui.TextInput(&fl.remoteLink).Placeholder("miya://connect?…").Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 				if in.Submitted() && !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
 					fl.ConnectRemote()
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.remoteBusy {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Spinner(c).FontSize(12)
-					ui.Text(c, tr("Connecting…")).FontSize(12).TextColor(widgets.Muted)
+				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Spinner().Style(style.FontSize(12))
+					ui.Text(tr("Connecting…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 				})
 			} else if fl.remoteErr != "" {
-				ui.Text(c, fl.remoteErr).FontSize(12).TextColor(widgets.Danger).LineHeight(1.4)
+				ui.Text(fl.remoteErr).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			} else {
-				ui.Text(c, tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")).FontSize(11).TextColor(widgets.Muted).LineHeight(1.45)
+				ui.Text(tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.45))
 			}
 		})
 	})
 
-	fl.renderFooter(c, func() {
-		if ui.Button(c.Key("fl-remote-back"), tr("Back")).Clicked() {
+	fl.renderFooter(func() {
+		ui.Button(tr("Back")).Key("fl-remote-back").OnClick(func() {
 			fl.BackFromRemote()
-		}
+		})
 	}, func() {
 		disabled := fl.remoteBusy || strings.TrimSpace(fl.remoteLink) == ""
-		if ui.PrimaryButton(c.Key("fl-remote-connect"), tr("Connect")).Disabled(disabled).Clicked() {
+		ui.PrimaryButton(tr("Connect")).Key("fl-remote-connect").Disabled(disabled).OnClick(func() {
 			fl.ConnectRemote()
-		}
+		})
 	})
 }
 
-func (fl *FirstLaunch) renderProject(c *ui.Context) {
-	fl.renderHeader(c, tr("Choose a project"), tr("Pick a folder to start working in. You can add more projects anytime."))
+func (fl *FirstLaunch) renderProject() {
+	c := ui.Current()
+	fl.renderHeader(tr("Choose a project"), tr("Pick a folder to start working in. You can add more projects anytime."))
 
-	list := ui.Scroll(c.Key("fl-project-scroll")).Grow(1).MinHeight(0).FillWidth()
+	list := ui.ScrollView().Key("fl-project-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	list.Children(func() {
-		ui.Column(c).FillWidth().Padding(4, 32, 12, 32).Gap(12).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 32, 12, 32), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(fl.discoveredProjects) > 0 {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).PaddingX(2).Children(func() {
-					ui.Text(c, tr("Projects")).FontSize(12).FontWeight(600).TextColor(widgets.Muted).Grow(1)
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
+					ui.Text(tr("Projects")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if widgets.SmallButton(c.Key("fl-browse-another"), tr("Choose another folder…"), false).Clicked() {
 						fl.BrowseProjectFolder()
 					}
 				})
-				ui.Column(c).FillWidth().Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Clip().Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 					for i, p := range fl.discoveredProjects {
 						p := p
 						if i > 0 {
 							widgets.SettingsSeparator(c.Key(fmt.Sprint("psep-", i)))
 						}
 						selected := p.Path == fl.selectedProject
-						row := ui.ButtonBase(c.Key("fl-proj:"+p.Path)).Row().FillWidth().MinWidth(0).MinHeight(46).AlignItems(ui.Center).Gap(10).Padding(8, 14).Cursor(ui.CursorPointer).Label(p.Name).Transition(widgets.HoverColors)
+						// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+						row := ui.ButtonBase().Key("fl-proj:"+p.Path).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Transition(widgets.HoverColors)
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if selected {
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							row.Background(widgets.SelectedBg)
 						} else if row.Hovered() {
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							row.Background(widgets.Hover)
 						}
 						row.Children(func() {
-							widgets.Icon(c, "folder", 17, widgets.Muted)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								ui.Text(c, p.Name).FontSize(13).FontWeight(500).TextColor(widgets.Ink).SingleLine().Ellipsis("…")
-								ui.Text(c, fl.shortenPath(p.Path)).FontSize(11).TextColor(widgets.Muted).Font(widgets.MonoFont).SingleLine().Ellipsis("…")
+							widgets.Icon("folder", 17, widgets.Muted)
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+								ui.Text(p.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true), style.Ellipsis("…"))
+								ui.Text(fl.shortenPath(p.Path)).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Font(widgets.MonoFont), style.SingleLine(true), style.Ellipsis("…"))
 							})
 							if selected {
-								widgets.Icon(c, "check", 16, widgets.Accent)
+								widgets.Icon("check", 16, widgets.Accent)
 							}
 						})
-						if row.Clicked() {
+						row.OnClick(func() {
 							fl.SelectProjectPath(p.Path)
-						}
+						})
 					}
 				})
 			} else {
-				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 16).Gap(10).Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Children(func() {
-					widgets.Icon(c, "folder-plus", 26, widgets.Muted)
-					ui.Text(c, tr("Pick a project folder to get started")).FontSize(13).TextColor(widgets.Ink)
-					if ui.Button(c.Key("fl-browse-empty"), tr("Choose project folder…")).Clicked() {
+				ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(24, 16), style.Gap(10), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
+					widgets.Icon("folder-plus", 26, widgets.Muted)
+					ui.Text(tr("Pick a project folder to get started")).Style(style.FontSize(13), style.TextColor(widgets.Ink))
+					ui.Button(tr("Choose project folder…")).Key("fl-browse-empty").OnClick(func() {
 						fl.BrowseProjectFolder()
-					}
+					})
 				})
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.projectErr != "" {
-				ui.Text(c, fl.projectErr).FontSize(12).TextColor(widgets.Danger)
+				ui.Text(fl.projectErr).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.phoneOptionVisible() {
-				ui.Row(c.Key("fl-phone-opt")).FillWidth().AlignItems(ui.Center).Padding(11, 14).Gap(14).Background(widgets.Panel).Border(1, widgets.Line).Radius(10).Children(func() {
-					widgets.Icon(c, "device-mobile", 18, widgets.Muted)
-					widgets.SettingLabel(c, tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Grow(1)
-					ui.Switch(c.Key("fl-phone-switch"), &fl.enablePhone).Label(tr("Enable mobile connections"))
+				ui.Row().Key("fl-phone-opt").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(11, 14), style.Gap(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
+					widgets.Icon("device-mobile", 18, widgets.Muted)
+					widgets.SettingLabel(tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Grow(1)
+					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep fl.enablePhone in a *ui.Signal and pass it
+					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+					ui.Switch(&fl.enablePhone).Key("fl-phone-switch").Label(tr("Enable mobile connections"))
 				})
 			}
 		})
 	})
-	widgets.ScrollbarsWhileScrolling(c, list)
+	widgets.ScrollbarsWhileScrolling(list)
 
-	fl.renderFooter(c, func() {
-		if ui.Button(c.Key("fl-project-back"), tr("Back")).Clicked() {
+	fl.renderFooter(func() {
+		ui.Button(tr("Back")).Key("fl-project-back").OnClick(func() {
 			fl.BackToAgents()
-		}
+		})
 	}, func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if fl.selectedProject == "" {
-			if ui.Button(c.Key("fl-project-skip"), tr("Skip")).Clicked() {
+			ui.Button(tr("Skip")).Key("fl-project-skip").OnClick(func() {
 				fl.ContinueFromProject(false)
-			}
+			})
 		} else {
-			if ui.PrimaryButton(c.Key("fl-project-continue"), tr("Continue")).Clicked() {
+			ui.PrimaryButton(tr("Continue")).Key("fl-project-continue").OnClick(func() {
 				fl.ContinueFromProject(true)
-			}
-		}
-	})
-}
-
-func (fl *FirstLaunch) renderDone(c *ui.Context) {
-	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Gap(14).Padding(32).DragWindow().Children(func() {
-		fl.renderBrandIcon(c, 64, 15)
-		ui.Text(c, tr("You are all set")).FontSize(20).FontWeight(600).TextColor(widgets.Ink)
-		ui.Text(c, fl.readySummary()).FontSize(12).TextColor(widgets.Muted).LineHeight(1.5)
-		ui.Box(c).Height(6)
-		if ui.PrimaryButton(c.Key("fl-start"), tr("Get started")).Clicked() {
-			fl.Finish()
-		}
-		if name := fl.activeInstallName(); name != "" {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0, 0, 0).Children(func() {
-				ui.Spinner(c).FontSize(12)
-				ui.Text(c, fmt.Sprintf(tr("Installing %s in the background…"), name)).FontSize(11).TextColor(widgets.Muted)
 			})
 		}
 	})
 }
 
-func (fl *FirstLaunch) renderFooter(c *ui.Context, left, right func()) {
-	ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(14, 32, 18, 32).Gap(10).Children(func() {
-		if left != nil {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(left)
+func (fl *FirstLaunch) renderDone() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(32)).DragWindow().Children(func() {
+		fl.renderBrandIcon(64, 15)
+		ui.Text(tr("You are all set")).Style(style.FontSize(20), style.FontWeight(600), style.TextColor(widgets.Ink))
+		ui.Text(fl.readySummary()).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
+		ui.Box().Style(style.Height(6))
+		ui.PrimaryButton(tr("Get started")).Key("fl-start").OnClick(func() {
+			fl.Finish()
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if name := fl.activeInstallName(); name != "" {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
+				ui.Spinner().Style(style.FontSize(12))
+				ui.Textf(tr("Installing %s in the background…"), name).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+			})
 		}
-		ui.Spacer(c)
+	})
+}
+
+func (fl *FirstLaunch) renderFooter(left, right func()) {
+	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(14, 32, 18, 32), style.Gap(10)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if left != nil {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(left)
+		}
+		ui.Spacer()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if right != nil {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(right)
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(right)
 		}
 	})
 }

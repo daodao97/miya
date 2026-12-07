@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -13,12 +14,14 @@ import (
 // section grows in, pushing the next section down over time rather than
 // at once, and that the sections show at once as the sidebar first shows.
 func TestSidebarActivityRowsMove(t *testing.T) {
-	running := []model.Thread{{ID: 1, Title: "one"}}
-	completed := []model.Thread{{ID: 2, Title: "two"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			SidebarActivity(c, nil, running, completed, 11, 8, Muted, func(c *ui.Context, th model.Thread) {
-				ui.Box(c).FillWidth().Height(30).Background(ui.RGB(255, 0, 0)).Label(th.Title)
+	running := ui.NewSignalFunc([]model.Thread{{ID: 1, Title: "one"}}, nil)
+	completed := ui.NewSignalFunc([]model.Thread{{ID: 2, Title: "two"}}, nil)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
+				return nil, running.Get(), completed.Get()
+			}, 11, 8, Muted, func(th model.Thread) {
+				ui.Box().Style(s.Width(s.Fill), s.Height(30), s.Background(s.RGB(255, 0, 0))).Label(th.Title)
 			})
 		})
 	}, 200, 400)
@@ -39,7 +42,7 @@ func TestSidebarActivityRowsMove(t *testing.T) {
 	if r, _ := tt.Find("two"); float32(start) < r.Y-1 || float32(start) > r.Y+1 {
 		t.Fatalf("as it first shows, conversation two is painted at %d, laid out at %v", start, r.Y)
 	}
-	running = append(running, model.Thread{ID: 3, Title: "three"})
+	running.Set(append(running.Peek(), model.Thread{ID: 3, Title: "three"}))
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	moving := top()

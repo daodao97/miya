@@ -27,7 +27,7 @@ func TestHistoryRestoresWorkedDuration(t *testing.T) {
 	app, _ := testApp(t)
 	for _, mobile := range []bool{false, true} {
 		app.Mobile = mobile
-		tt := ui.NewTester(func(c *ui.Context) { app.GroupView(c, groups[1]) }, 390, 200)
+		tt := ui.NewTester(func() { app.GroupView(groups[1]) }, 390, 200)
 		tt.Frame()
 		if !tt.HasText("Worked for 2m 5s") {
 			t.Fatalf("footer missing on mobile=%v: %v", mobile, tt.Texts())

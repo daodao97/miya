@@ -17,7 +17,7 @@ func TestMessageFromAnotherConversationFolds(t *testing.T) {
 	var opened []string
 	v.Md.OnLink = func(link string) { opened = append(opened, link) }
 	g := msgfmt.MessageGroup{ID: 1, User: true, Messages: []model.Message{m}}
-	tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, g) }, 744, 400)
+	tt := ui.NewTester(func() { v.GroupView(g) }, 744, 400)
 	label := fmt.Sprintf(tr("From %s"), "Backend work")
 	if !tt.HasText(label) || tt.HasText(m.Content) {
 		t.Fatalf("not folded to its sender: %v", tt.Texts())
@@ -40,7 +40,7 @@ func TestRetryMessageFoldsWithoutANote(t *testing.T) {
 	m := model.Message{ID: 1, Role: "user", Content: msgfmt.RetryContinuePrompt}
 	v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1}})
 	g := msgfmt.MessageGroup{ID: 1, User: true, Messages: []model.Message{m}}
-	tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, g) }, 744, 400)
+	tt := ui.NewTester(func() { v.GroupView(g) }, 744, 400)
 	if !tt.HasText(tr("Continued after an error")) || tt.HasText(m.Content) {
 		t.Fatalf("retry message not folded: %v", tt.Texts())
 	}

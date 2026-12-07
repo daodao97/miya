@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -30,7 +31,7 @@ func TestDesktopSendReturnsToLatest(t *testing.T) {
 			c.SetActive(1)
 			tt.Frame()
 			list := app.ListFor(1)
-			list.ScrollTo(10, ui.Center)
+			list.ScrollTo(10, s.Center)
 			tt.Frame()
 			if list.AtEnd() {
 				t.Fatal("expected to be reading history before sending")
@@ -76,7 +77,7 @@ func TestMobileSentReturnsToLatest(t *testing.T) {
 			tt := ui.NewTester(m.ViewRoot, 390, 750)
 			tt.Frame()
 			list := m.View.ListFor(th.ID)
-			list.ScrollTo(10, ui.Center)
+			list.ScrollTo(10, s.Center)
 			tt.Frame()
 			if list.AtEnd() {
 				t.Fatal("expected to be reading history before sending")
@@ -86,7 +87,7 @@ func TestMobileSentReturnsToLatest(t *testing.T) {
 			if !list.AtEnd() {
 				t.Fatal("local send did not immediately show the new message")
 			}
-			list.ScrollTo(10, ui.Center)
+			list.ScrollTo(10, s.Center)
 			tt.Frame()
 			m.Sent(th.ID, sendError)
 			tt.Frame()

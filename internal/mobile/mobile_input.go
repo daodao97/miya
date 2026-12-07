@@ -22,10 +22,12 @@ func (f *mobileTextField) restore(input ui.Element) {
 	}
 }
 
-func (f *mobileTextField) paste(c *ui.Context, input ui.Element, value *string, multiline bool) {
+func (f *mobileTextField) paste(input ui.Element, value *string, multiline bool) {
+	c := ui.Current()
 	if input.Composing() {
 		return
 	}
+	// TODO(mygo 1.0): c.ReadClipboard is gone: c.Clipboard().Text() (Data for other formats)
 	text := strings.ReplaceAll(c.ReadClipboard(), "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	if !multiline {
@@ -40,13 +42,14 @@ func (f *mobileTextField) paste(c *ui.Context, input ui.Element, value *string, 
 	*value = string(runes[:start]) + text + string(runes[end:])
 	f.caret, f.pending = start+len([]rune(text)), true
 	input.Focus()
+	// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 	c.Invalidate()
 }
 
-func (m *App) taskStatus(c *ui.Context) {
+func (m *App) taskStatus() {
 	t := m.Viewer.Current()
 	p := m.Pal
-	widgets.TaskStatusBar(c, t, len(m.ApprovalsFor(t.ServerID)) > 0, widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, func(id, action string) {
+	widgets.TaskStatusBar(t, len(m.ApprovalsFor(t.ServerID)) > 0, widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, func(id, action string) {
 		if m.Conn == nil || !m.Connected {
 			m.SendErr = tr("Not connected to desktop")
 			return

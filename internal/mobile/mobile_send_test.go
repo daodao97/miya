@@ -21,7 +21,7 @@ func TestOfflineSendResumesOnceAfterDesktopState(t *testing.T) {
 	m.Cancel, m.Wake = func() {}, make(chan struct{}, 1)
 	project := model.ProjectSnapshot{Name: "Project", Path: "/project", Current: true}
 	m.State = phoneproto.State{Projects: []model.ProjectSnapshot{project}}
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	// A missing attachment lets the real send pipeline report the attempt
 	// without sending a request over an external connection.
 	m.Draft, m.Images = "Offline submission", []string{filepath.Join(t.TempDir(), "missing.png")}
@@ -65,7 +65,7 @@ func TestSendButtonShowsMessageBeforeAsyncImageFailure(t *testing.T) {
 	m := NewMobileApp()
 	m.Loaded, m.Link, m.Connected = true, "miya://test", true
 	m.State = phoneproto.State{Projects: []model.ProjectSnapshot{{Name: "Project", Path: "/project", Current: true}}}
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	th := model.Thread{ID: 1, ServerID: "one", Agent: "codex", HistoryLoaded: true}
 	m.OpenThread(th)
 	m.ShowThread(th)

@@ -38,6 +38,8 @@ var translation struct {
 	settings translate.Settings
 }
 
+var translationRev = ui.NewSignal[uint64](0)
+
 // SaveTranslationSettings, when set, keeps a change of the settings where
 // the agents run; without it the preferences of this process keep it.
 var SaveTranslationSettings func(translate.Settings)
@@ -52,9 +54,14 @@ func translationSettings() translate.Settings {
 // SetTranslationSettings takes the settings the service keeps.
 func SetTranslationSettings(s translate.Settings) {
 	translationSettings()
+	next := s.Normalize()
 	translation.mu.Lock()
-	translation.settings = s.Normalize()
+	changed := translation.settings != next
+	translation.settings = next
 	translation.mu.Unlock()
+	if changed {
+		translationRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 // Translation returns how replies translate.
@@ -137,62 +144,55 @@ func TranslationFootnote() string {
 
 // TranslationSettings is the desktop's group for reply translation; models
 // lists an agent's models.
-func TranslationSettings(c *ui.Context, models func(agent string) []TranslationModel) {
-	choice := Translation()
-	rows := []func(){func() {
-		if on, changed := SettingSwitch(c, "translation-enabled", tr("Translate replies"), "", choice.On, false); changed {
-			SetTranslationEnabled(on)
-		}
-	}}
-	if choice.On {
-		rows = append(rows, func() {
-			if on, changed := SettingSwitch(c, "translation-auto", tr("Translate automatically"), tr("Translates replies in another language as they show, without a click."), choice.Auto, false); changed {
-				SetTranslationAuto(on)
-			}
-		}, func() {
-			SettingRow(c, tr("Translate into"), "", func() {
-				opts := make([]Option[string], len(translate.Targets))
-				for i, t := range translate.Targets {
-					opts[i] = Option[string]{Value: t.Tag, Label: i18n.Autonym(t.Tag)}
-				}
-				if next, changed := SelectOption(c.Key("translation-target"), choice.Target.Tag, opts, func(el ui.Element) { el.Label(tr("Translate into")) }); changed {
-					SetTranslationTarget(next)
-				}
-			})
-		}, func() {
-			SettingRow(c, tr("Translating agent"), "", func() {
-				agents := TranslationAgents()
-				opts := make([]Option[string], len(agents))
-				for i, a := range agents {
-					opts[i] = Option[string]{Value: a, Label: TranslationAgentName(a)}
-				}
-				if next, changed := SelectOption(c.Key("translation-agent"), choice.Agent, opts, func(el ui.Element) { el.Label(tr("Translating agent")) }); changed {
-					SetTranslationAgent(next)
-				}
-			})
-		})
-		if choice.Agent != "" {
+func TranslationSettings(models func(agent string) []TranslationModel) {
+	ui.Dynamic(func() {
+		_ = translationRev.Get()
+		choice := Translation()
+		rows := []func(){func() {
+			SettingSwitch("translation-enabled", tr("Translate replies"), "", choice.On, false, SetTranslationEnabled)
+		}}
+		if choice.On {
 			rows = append(rows, func() {
-				SettingRow(c, tr("Translating model"), "", func() {
-					list := append([]TranslationModel{{"", tr("Default model")}}, models(choice.Agent)...)
-					listed := false
-					for _, m := range list {
-						listed = listed || m.Value == choice.Model
+				SettingSwitch("translation-auto", tr("Translate automatically"), tr("Translates replies in another language as they show, without a click."), choice.Auto, false, SetTranslationAuto)
+			}, func() {
+				SettingRow(tr("Translate into"), "", func() {
+					opts := make([]Option[string], len(translate.Targets))
+					for i, t := range translate.Targets {
+						opts[i] = Option[string]{Value: t.Tag, Label: i18n.Autonym(t.Tag)}
 					}
-					if !listed {
-						// Chosen on another desktop, or no longer listed: still shown.
-						list = append(list, TranslationModel{choice.Model, choice.Model})
+					SelectOption("translation-target", choice.Target.Tag, opts, func(el ui.Element) { el.Label(tr("Translate into")) }, SetTranslationTarget)
+				})
+			}, func() {
+				SettingRow(tr("Translating agent"), "", func() {
+					agents := TranslationAgents()
+					opts := make([]Option[string], len(agents))
+					for i, a := range agents {
+						opts[i] = Option[string]{Value: a, Label: TranslationAgentName(a)}
 					}
-					opts := make([]Option[string], len(list))
-					for i, m := range list {
-						opts[i] = Option[string]{Value: m.Value, Label: m.Label}
-					}
-					if next, changed := SelectOption(c.Key("translation-model-"+choice.Agent), choice.Model, opts, func(el ui.Element) { el.Label(tr("Translating model")) }); changed {
-						SetTranslationModel(next)
-					}
+					SelectOption("translation-agent", choice.Agent, opts, func(el ui.Element) { el.Label(tr("Translating agent")) }, SetTranslationAgent)
 				})
 			})
+			if choice.Agent != "" {
+				rows = append(rows, func() {
+					SettingRow(tr("Translating model"), "", func() {
+						list := append([]TranslationModel{{"", tr("Default model")}}, models(choice.Agent)...)
+						listed := false
+						for _, m := range list {
+							listed = listed || m.Value == choice.Model
+						}
+						if !listed {
+							// Chosen on another desktop, or no longer listed: still shown.
+							list = append(list, TranslationModel{choice.Model, choice.Model})
+						}
+						opts := make([]Option[string], len(list))
+						for i, m := range list {
+							opts[i] = Option[string]{Value: m.Value, Label: m.Label}
+						}
+						SelectOption("translation-model", choice.Model, opts, func(el ui.Element) { el.Label(tr("Translating model")) }, SetTranslationModel)
+					})
+				})
+			}
 		}
-	}
-	SettingsGroup(c, tr("Reply translation"), TranslationFootnote(), rows...)
+		SettingsGroup(tr("Reply translation"), TranslationFootnote(), rows...)
+	})
 }

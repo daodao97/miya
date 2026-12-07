@@ -22,7 +22,7 @@ func TestMobileGitPanelUsesSharedRepositoryReview(t *testing.T) {
 	m := NewMobileApp()
 	m.Loaded, m.Connected, m.Link, m.Conn = true, true, "desktop", client
 	m.State.ProjectGit, m.State.ProjectGitReview = true, true
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	tt := ui.NewTester(m.ViewRoot, 320, 700)
 	tt.Frame()
 	m.openProjectGit("/workspace/alpha")

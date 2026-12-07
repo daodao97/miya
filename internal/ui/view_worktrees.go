@@ -46,10 +46,12 @@ func (app *App) refreshWorktrees(p *panelProject) {
 	})
 }
 
-func (app *App) worktreesView(c *ui.Context, p *panelProject) {
+func (app *App) worktreesView(p *panelProject) {
+	c := ui.Current()
 	s := &p.worktrees
 	if !s.busy {
 		if until := time.Until(s.scanned.Add(30 * time.Second)); until > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(until)
 		} else {
 			app.refreshWorktrees(p)
@@ -64,7 +66,7 @@ func (app *App) worktreesView(c *ui.Context, p *panelProject) {
 			}
 		}
 	}
-	widgets.GitWorktrees(c, s.rows, s.busy, s.err, p.worktreeAction, widgets.GitWorktreeActions{
+	widgets.GitWorktrees(s.rows, s.busy, s.err, p.worktreeAction, widgets.GitWorktreeActions{
 		OpenFolder: func(row worktree.Integration) {
 			if err := mygo.Shell.OpenPath(row.Directory); err != nil {
 				s.err = err.Error()

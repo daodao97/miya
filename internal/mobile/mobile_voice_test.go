@@ -130,6 +130,7 @@ func TestVoiceUsesSharedInputEvents(t *testing.T) {
 	m.cancelVoice()
 	f := &fakeVoice{results: make(chan speech.Result)}
 	m.voiceStart = func(context.Context) (mobileVoiceSession, error) { return f, nil }
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	if !m.voiceInput(ui.InputEvent{Kind: ui.InputLongPress}) || m.voice == nil {
 		t.Fatal("shared long press did not start capture")
 	}

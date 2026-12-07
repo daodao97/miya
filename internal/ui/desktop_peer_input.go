@@ -43,6 +43,7 @@ func (p *peerDesktop) handleInput(ev ui.InputEvent) bool {
 	if p.busy || !p.live || p.image == nil || p.locked || p.picker != "" || p.session.FrameStream && p.stream == nil {
 		return false
 	}
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if _, _, ok := p.point(ev.X, ev.Y, false); !ok || ev.Button < 0 || ev.Button > 1 {

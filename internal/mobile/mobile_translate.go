@@ -13,6 +13,7 @@ import (
 	"miya/internal/widgets"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -128,22 +129,24 @@ func translationSettingValue() string {
 	return i18n.Autonym(widgets.TranslationTarget().Tag)
 }
 
-func (m *App) translationSettingsPage(c *ui.Context) {
-	m.settingsHeader(c, "/settings/translation", tr("Reply translation"))
-	m.settingsBody(c, func() {
+func (m *App) translationSettingsPage() {
+	m.settingsHeader("/settings/translation", tr("Reply translation"))
+	m.settingsBody(func() {
 		choice := widgets.Translation()
-		m.settingsGroup(c.Key("enabled"), "", widgets.TranslationFootnote(), func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup("", widgets.TranslationFootnote(), func() {
 			on := choice.On
-			if m.settingsSwitchRow(c, "toggle", tr("Translate replies"), &on, tr("Translate replies"), false) {
+			if m.settingsSwitchRow("toggle", tr("Translate replies"), &on, tr("Translate replies"), false) {
 				widgets.SetTranslationEnabled(on)
 			}
 		})
 		if !choice.On {
 			return
 		}
-		m.settingsGroup(c.Key("auto"), "", tr("Translates replies in another language as they show, without a click."), func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup("", tr("Translates replies in another language as they show, without a click."), func() {
 			on := choice.Auto
-			if m.settingsSwitchRow(c, "toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false) {
+			if m.settingsSwitchRow("toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false) {
 				widgets.SetTranslationAuto(on)
 			}
 		})
@@ -151,12 +154,14 @@ func (m *App) translationSettingsPage(c *ui.Context) {
 		for i, t := range translate.Targets {
 			targets[i] = translationOption{t.Tag, i18n.Autonym(t.Tag)}
 		}
-		m.translationChoices(c.Key("target"), tr("Translate into"), targets, choice.Target.Tag, widgets.SetTranslationTarget)
+		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
+		m.translationChoices(tr("Translate into"), targets, choice.Target.Tag, widgets.SetTranslationTarget)
 		agents := make([]translationOption, len(widgets.TranslationAgents()))
 		for i, a := range widgets.TranslationAgents() {
 			agents[i] = translationOption{a, widgets.TranslationAgentName(a)}
 		}
-		m.translationChoices(c.Key("agent"), tr("Translating agent"), agents, choice.Agent, widgets.SetTranslationAgent)
+		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
+		m.translationChoices(tr("Translating agent"), agents, choice.Agent, widgets.SetTranslationAgent)
 		if choice.Agent == "" {
 			return
 		}
@@ -170,7 +175,8 @@ func (m *App) translationSettingsPage(c *ui.Context) {
 			// Chosen on another desktop, or no longer listed: still shown.
 			models = append(models, translationOption{choice.Model, choice.Model})
 		}
-		m.translationChoices(c.Key("model-"+choice.Agent), tr("Translating model"), models, choice.Model, widgets.SetTranslationModel)
+		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
+		m.translationChoices(tr("Translating model"), models, choice.Model, widgets.SetTranslationModel)
 	})
 }
 
@@ -186,23 +192,27 @@ func hasTranslationOption(options []translationOption, value string) bool {
 }
 
 // translationChoices is a group of options of which one is chosen.
-func (m *App) translationChoices(c *ui.Context, title string, options []translationOption, selected string, pick func(string)) {
-	m.settingsGroup(c, title, "", func() {
-		ui.Column(c).FillWidth().Role(ui.RoleRadioGroup).Label(title).Children(func() {
+func (m *App) translationChoices(title string, options []translationOption, selected string, pick func(string)) {
+	c := ui.Current()
+	m.settingsGroup(title, "", func() {
+		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(title).Children(func() {
 			for i, o := range options {
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				row := m.settingsButton(c.Key(o.value), o.label).Gap(12).Role(ui.RoleRadio).Checked(selected == o.value)
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				row := m.settingsButton(o.label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == o.value)
 				row.Children(func() {
-					ui.Text(c, o.label).FontSize(m.Font(17)).Grow(1).MinWidth(0).Wrap()
+					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(o.label).Style(style.FontSize(m.Font(17)), style.Grow(1), style.MinWidth(0))
 					if selected == o.value {
+						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						widgets.Icon(c.Key("check"), "check", 18, m.Pal.link).Transition(widgets.CrossFade)
 					}
 				})
-				if row.Clicked() {
+				row.OnClick(func() {
 					pick(o.value)
-				}
+				})
 			}
 		})
 	})

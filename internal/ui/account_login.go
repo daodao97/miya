@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -20,7 +21,7 @@ type AccountLoginUI struct {
 	timer        *time.Timer
 }
 
-func (s *accountView) loginViews(c *ui.Context) {
+func (s *accountView) loginViews() {
 	app := s.app
 	cl, remote := app.C.State().Remote, app.C.RemoteHost()
 	if s.logins == nil || cl != s.loginClient || remote != s.loginRemote {
@@ -38,10 +39,11 @@ func (s *accountView) loginViews(c *ui.Context) {
 	if remote {
 		title, help = tr("Accounts on the connected server"), tr("Authorize here to sign in on the connected server. Credentials stay on that server.")
 	}
-	widgets.SettingsHeader(c, title, help, nil)
+	widgets.SettingsHeader(title, help, nil)
 	for _, provider := range agentmeta.SignIn() {
 		agent := provider.UsageID
-		NativeLoginCard(c.Key("login-"+agent), agent, s.logins[agent], func(action string) { s.loginAction(agent, action) })
+		// TODO(mygo 1.0): NativeLoginCard no longer takes a context: give the key to the element it makes with .Key
+		NativeLoginCard(agent, s.logins[agent], func(action string) { s.loginAction(agent, action) })
 	}
 }
 
@@ -147,14 +149,16 @@ func (s *accountView) loginAction(agent, action string) {
 }
 
 // NativeLoginCard is also rendered by UI tests for both hosts and themes.
-func NativeLoginCard(c *ui.Context, agent string, s *AccountLoginUI, action func(string)) {
+func NativeLoginCard(agent string, s *AccountLoginUI, action func(string)) {
+	c := ui.Current()
 	provider := agentmeta.UsageFor(agent)
 	name := provider.Name
 	st := s.State
-	widgets.SettingsCard(c).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			widgets.AgentIcon(c, provider.ID, 18)
-			ui.Text(c, name).Grow(1).FontSize(14).FontWeight(600)
+	widgets.SettingsCard().Gap(12).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			widgets.AgentIcon(provider.ID, 18)
+			ui.Text(name).Style(style.Grow(1), style.FontSize(14), style.FontWeight(600))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.SmallButton(c.Key("check"), tr("Check sign-in status"), s.Busy).Label(fmt.Sprintf(tr("Check %s sign-in"), name)).Clicked() {
 				action("check")
 			}
@@ -173,25 +177,26 @@ func NativeLoginCard(c *ui.Context, agent string, s *AccountLoginUI, action func
 				}
 			}
 		}
-		ui.Text(c, text).FillWidth().FontSize(12).TextColor(widgets.Muted).LineHeight(1.4)
+		ui.Text(text).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !st.Active() {
 			label := tr("Generate authorization link")
 			if provider.LoginMethod == "device" {
 				label = tr("Generate device code")
 			}
-			if ui.Button(c.Key("start"), label).Label(fmt.Sprintf(tr("Sign in to %s"), name)).Disabled(s.Busy).Clicked() {
+			ui.Button(label).Key("start").Label(fmt.Sprintf(tr("Sign in to %s"), name)).Disabled(s.Busy).OnClick(func() {
 				action("start")
-			}
+			})
 		} else {
 			if st.URL != "" {
 				if provider.LoginMethod == "device" {
-					ui.Text(c, st.UserCode).Font(widgets.MonoFont).FontSize(22).FontWeight(600)
-					ui.Text(c, tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).FillWidth().FontSize(12).TextColor(widgets.Muted).LineHeight(1.4)
+					ui.Text(st.UserCode).Style(style.Font(widgets.MonoFont), style.FontSize(22), style.FontWeight(600))
+					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				} else {
-					ui.Text(c, tr("Open the official authorization page, then paste the complete code shown there, including #state.")).FillWidth().FontSize(12).TextColor(widgets.Muted).LineHeight(1.4)
+					ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				}
-				ui.Text(c, st.URL).FillWidth().FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…").Tooltip(st.URL)
-				ui.Row(c).Wrap().Gap(8).Children(func() {
+				ui.Text(st.URL).Style(style.Width(style.Fill), style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(st.URL)
+				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					if widgets.SmallButton(c.Key("open"), tr("Open authorization page"), false).Clicked() {
 						go mygo.Shell.OpenExternal(st.URL)
 					}
@@ -203,17 +208,20 @@ func NativeLoginCard(c *ui.Context, agent string, s *AccountLoginUI, action func
 					}
 				})
 				if provider.LoginMethod == "browser" {
-					ui.Row(c).FillWidth().Gap(8).Children(func() {
-						in := ui.TextInput(c.Key("code"), &s.Draft).Password().Label(fmt.Sprintf(tr("%s authorization code"), name)).Placeholder(tr("Paste authorization code#state")).Grow(1)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
+						in := ui.TextInput(&s.Draft).Password(true).Placeholder(tr("Paste authorization code#state")).Key("code").Label(fmt.Sprintf(tr("%s authorization code"), name)).Style(style.Grow(1))
+						// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 						submitted := in.Submitted()
-						clicked := ui.Button(c.Key("submit"), tr("Submit code")).Disabled(s.Busy || st.Phase != "waiting" || strings.TrimSpace(s.Draft) == "").Clicked()
+						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+						clicked := ui.Button(tr("Submit code")).Key("submit").Disabled(s.Busy || st.Phase != "waiting" || strings.TrimSpace(s.Draft) == "").Clicked()
 						if (submitted || clicked) && !s.Busy && st.Phase == "waiting" && strings.TrimSpace(s.Draft) != "" {
 							action("submit")
 						}
 					})
 				}
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				message := tr("Waiting for authorization…")
 				if st.Phase == "starting" {
 					message = tr("Generating sign-in link…")
@@ -221,18 +229,20 @@ func NativeLoginCard(c *ui.Context, agent string, s *AccountLoginUI, action func
 				if st.Phase == "submitting" {
 					message = tr("Completing native sign-in…")
 				}
-				ui.Text(c, message).Grow(1).FontSize(12).TextColor(widgets.Muted)
+				ui.Text(message).Style(style.Grow(1), style.FontSize(12), style.TextColor(widgets.Muted))
 				if widgets.SmallButton(c.Key("cancel"), tr("Cancel sign-in"), s.Busy).Clicked() {
 					action("cancel")
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.Phase == "succeeded" {
-			ui.Text(c, tr("Sign-in completed and verified.")).FontSize(12).TextColor(widgets.Success)
+			ui.Text(tr("Sign-in completed and verified.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, message := range []string{st.Error, s.Error} {
 			if message != "" {
-				ui.Text(c, tr(message)).FillWidth().FontSize(12).TextColor(widgets.Danger).LineHeight(1.4)
+				ui.Text(tr(message)).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			}
 		}
 	})

@@ -1,9 +1,9 @@
 package view
 
 import (
-	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -53,27 +53,27 @@ func currentTurnStatus(t model.Thread, groups []msgfmt.MessageGroup) (string, in
 	return "", -1
 }
 
-func diffStatsView(c *ui.Context, stats model.DiffLineStats, showZero bool) {
+func diffStatsView(stats model.DiffLineStats, showZero bool) {
 	if stats.Added == 0 && stats.Deleted == 0 {
 		return
 	}
-	ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 		if stats.Added > 0 || showZero {
-			ui.Text(c, fmt.Sprintf("+%d", stats.Added)).TextColor(widgets.Success).FontSize(11)
+			ui.Textf("+%d", stats.Added).Style(s.TextColor(widgets.Success), s.FontSize(11))
 		}
 		if stats.Deleted > 0 || showZero {
-			ui.Text(c, fmt.Sprintf("−%d", stats.Deleted)).TextColor(widgets.Danger).FontSize(11)
+			ui.Textf("−%d", stats.Deleted).Style(s.TextColor(widgets.Danger), s.FontSize(11))
 		}
 	})
 }
 
 func ActivityTitle(m model.Message) string { return msgfmt.Message(m).Title }
 
-func diffView(c *ui.Context, diff string) {
-	ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Border(1, widgets.CodeBorder).Radius(8).Clip().Padding(6, 0).Selectable().Children(func() {
+func diffView(diff string) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Background(widgets.CodeBg), s.BorderWidth(1), s.BorderColor(widgets.CodeBorder), s.Radius(8), s.Overflow(s.Clip), s.Padding(6, 0)).Selectable().Children(func() {
 		for i, l := range strings.Split(textutil.Bounded(diff), "\n") {
 			color := widgets.CodeInk
-			var bg ui.Color
+			var bg s.Color
 			switch {
 			case strings.HasPrefix(l, "+++") || strings.HasPrefix(l, "---"):
 				color = widgets.Muted
@@ -84,12 +84,12 @@ func diffView(c *ui.Context, diff string) {
 			case strings.HasPrefix(l, "@@"):
 				color, bg = widgets.Hunk, widgets.HunkBg
 			}
-			line := ui.Row(c.Key(i)).FillWidth().Padding(1, 12)
-			if bg.A > 0 {
-				line.Background(bg)
+			line := ui.Row().Key(i).Style(s.Width(s.Fill), s.Padding(1, 12))
+			if bg.IsSet() {
+				line.Style(s.Background(bg))
 			}
 			line.Children(func() {
-				ui.Text(c, l).Grow(1).MinWidth(0).Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(color)
+				ui.Text(l).Style(s.Grow(1), s.MinWidth(0), s.Font(widgets.MonoFont), s.FontSize(12), s.LineHeight(1.5), s.TextColor(color))
 			})
 		}
 	})

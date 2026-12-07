@@ -78,6 +78,7 @@ func (m *DesktopWorkspaces) showInWindow(id string, app *App, ww *workspaceWindo
 		m.windows = append(m.windows, ww)
 	} else {
 		ww.window.SetTitle(m.workspaceTitle(id))
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		ww.window.Invalidate()
 	}
 	ww.window.Show()
@@ -97,7 +98,7 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TrafficLightPosition: &mygo.Point{X: 18, Y: 20},
 		BackgroundColor:      windowBackground(app),
-		Content:              ui.View(func(ctx *ui.Context) { m.renderWorkspaceWindow(ctx, ww) }),
+		Content:              ui.View(func() { m.renderWorkspaceWindow(ww) }),
 	})
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
@@ -135,16 +136,18 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 		if m.target == ww {
 			m.CancelConnection()
 		}
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		uiruntime.Invalidate()
 	})
 	return w
 }
 
-func (m *DesktopWorkspaces) renderWorkspaceWindow(ctx *ui.Context, ww *workspaceWindow) {
+func (m *DesktopWorkspaces) renderWorkspaceWindow(ww *workspaceWindow) {
 	app := m.Sessions[ww.id]
 	if app == nil {
 		return
 	}
-	app.syncMiyaUpdate(ctx)
-	app.renderWorkspace(ctx.Key("workspace:" + ww.id))
+	app.syncMiyaUpdate()
+	// TODO(mygo 1.0): renderWorkspace no longer takes a context: give the key to the element it makes with .Key
+	app.renderWorkspace()
 }

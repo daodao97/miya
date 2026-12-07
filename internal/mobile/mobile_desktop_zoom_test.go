@@ -187,6 +187,7 @@ func TestDesktopTwoFingerViewportAndCooldown(t *testing.T) {
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 100, Y: 100})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: 150, Y: 100})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 150, Y: 100})
 	for _, in := range p.Queue {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/imagepicker"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -64,47 +65,55 @@ func (m *App) composerRequest() (interaction.Request, int, bool) {
 // requestPanel is an approval at the top of the composer: what is asked and
 // its options in a list. What is written below answers it too: sending it
 // denies the request and tells the agent what to do instead.
-func (m *App) requestPanel(c *ui.Context, a interaction.Request, more int) {
+func (m *App) requestPanel(a interaction.Request, more int) {
 	p := m.Pal
 	id := string(a.ID)
 	l := m.lookOf(a)
 	pending := m.ApprovalPending[id]
-	ui.Column(c.Key("request:"+id)).FillWidth().Padding(8, 6, 2, 0).Gap(10).Children(func() {
-		m.requestHeader(c, l, p.surface)
-		m.approvalBody(c, l.view, p.Bg, true)
-		ui.Column(c.Key("options")).FillWidth().Children(func() {
+	ui.Column().Key("request:"+id).Style(style.Width(style.Fill), style.Padding(8, 6, 2, 0), style.Gap(10)).Children(func() {
+		m.requestHeader(l, p.surface)
+		m.approvalBody(l.view, p.Bg, true)
+		ui.Column().Key("options").Style(style.Width(style.Fill)).Children(func() {
 			option := func(key, icon, label string) bool {
-				b := m.phoneButton(c.Key(key)).FillWidth().MinHeight(46).PaddingX(4).Gap(12).Label(label).Disabled(pending)
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				b := m.phoneButton().Style(style.Width(style.Fill), style.MinHeight(46), style.Padding(0, 4, 0, 4), style.Gap(12)).Label(label).Disabled(pending)
 				b.Children(func() {
-					widgets.Icon(c, icon, 18, p.muted)
-					ui.Text(c, label).FontSize(m.Font(16)).TextColor(p.ink).Grow(1).MinWidth(0)
+					widgets.Icon(icon, 18, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(style.FontSize(m.Font(16)), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0))
 				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				return b.Clicked()
 			}
 			if option("allow", "check", tr("Allow once")) {
 				m.submitApproval(a, interaction.Response{Action: interaction.Allow}, false)
 			}
 			// The line starts where the options' words do.
-			ui.Row(c.Key("rule")).FillWidth().Padding(0, 0, 0, 34).Children(func() {
-				ui.Box(c).Grow(1).Height(0.5).Background(p.sep)
+			ui.Row().Key("rule").Style(style.Width(style.Fill), style.Padding(0, 0, 0, 34)).Children(func() {
+				// TODO(mygo 1.0): .Background(p.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Grow(1), style.Height(0.5), style.Background(p.sep))
 			})
 			if option("deny", "x", tr("Deny")) {
 				m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
 			}
 		})
-		m.requestError(c, id)
+		m.requestError(id)
 		if more > 0 {
-			ui.Text(c, fmt.Sprintf(tr("%d more requests after this one"), more)).FontSize(m.Font(13)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(tr("%d more requests after this one"), more).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
 		}
-		m.hairline(c.Key("divider"))
+		// TODO(mygo 1.0): hairline no longer takes a context: give the key to the element it makes with .Key
+		m.hairline()
 	})
 }
 
 // denyAndReply denies the request the composer shows and sends the draft
 // into the running turn, telling the agent what to do instead.
-func (m *App) denyAndReply(c *ui.Context, a interaction.Request) {
+func (m *App) denyAndReply(a interaction.Request) {
 	m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
-	m.sendFromComposer(c, true)
+	m.sendFromComposer(true)
 }
 
 // wheelItemWidth is how wide one choice of the wheel is at least: as wide
@@ -131,10 +140,11 @@ type wheelItem struct{ key, label string }
 // models, or behind the shield its permission modes; and the agents of a
 // new conversation, files and the shield along the bottom. The agent, where
 // it was, puts the text back.
-func (m *App) composerPanel(c *ui.Context, agent string) {
+func (m *App) composerPanel(agent string) {
 	p := m.Pal
-	ui.Column(c.Key("panel")).FillWidth().Gap(12).Padding(6, 4, 0, 0).Children(func() {
-		m.attachmentTiles(c)
+	ui.Column().Key("panel").Style(style.Width(style.Fill), style.Gap(12), style.Padding(6, 4, 0, 0)).Children(func() {
+		m.attachmentTiles()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.compose == composePermissions {
 			o := m.SendOptions(agent)
 			var items []wheelItem
@@ -145,7 +155,8 @@ func (m *App) composerPanel(c *ui.Context, agent string) {
 					current = i
 				}
 			}
-			m.choiceWheel(c.Key("permissions"), agent, items, current, func(i int) {
+			// TODO(mygo 1.0): choiceWheel no longer takes a context: give the key to the element it makes with .Key
+			m.choiceWheel(agent, items, current, func(i int) {
 				o.Policy = items[i].key
 				m.setOptions(agent, o)
 			})
@@ -161,38 +172,45 @@ func (m *App) composerPanel(c *ui.Context, agent string) {
 				}
 			}
 			if len(items) == 0 {
-				ui.Text(c, tr("Connect to your desktop to select a model")).FontSize(m.Font(14)).TextColor(p.muted).Padding(8, 6)
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Connect to your desktop to select a model")).Style(style.FontSize(m.Font(14)), style.TextColor(p.muted), style.Padding(8, 6))
 			} else {
-				m.choiceWheel(c.Key("models"), agent, items, current, func(i int) {
+				// TODO(mygo 1.0): choiceWheel no longer takes a context: give the key to the element it makes with .Key
+				m.choiceWheel(agent, items, current, func(i int) {
 					o.Model, o.Effort = models[i].Value, models[i].DefaultEffort
 					m.setOptions(agent, o)
 				})
 			}
 		}
-		m.panelTools(c, agent)
+		m.panelTools(agent)
 	})
 }
 
 // attachmentTiles are the photo library and what is attached, a numbered
 // tile each in the order chosen, then the library's newest; tapping an
 // attached one takes it out. The row dims away at its end.
-func (m *App) attachmentTiles(c *ui.Context) {
+func (m *App) attachmentTiles() {
 	p := m.Pal
 	const tile = 100
-	m.loadRecent(c)
-	row := ui.ScrollHorizontal(c.Key("tiles")).FillWidth().Transition(m.crossFade())
+	m.loadRecent()
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	row := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key("tiles").Transition(m.crossFade())
 	fadeX(row, 0, 0.1)
 	row.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			library := m.phoneButton(c.Key("library")).Size(tile, tile).Padding(0).Radius(22).Background(m.raised()).
-				Column().Justify(ui.Center).AlignItems(ui.Center).Gap(8).Label(tr("Photo library"))
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			library := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Direction(style.Vertical), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Label(tr("Photo library"))
 			library.Children(func() {
-				widgets.Icon(c, "photo", 30, p.ink.Alpha(0.6))
-				ui.Text(c, tr("Photos")).FontSize(m.Font(15)).TextColor(p.ink.Alpha(0.6))
+				widgets.Icon("photo", 30, p.ink.Alpha(0.6))
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.ink.Alpha(0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Photos")).Style(style.FontSize(m.Font(15)), style.TextColor(p.ink.Alpha(0.6)))
 			})
-			if library.Clicked() {
+			library.OnClick(func() {
 				m.addPhotos()
-			}
+			})
 			recent := map[string]bool{}
 			for _, path := range m.recent.picked {
 				recent[path] = true
@@ -201,19 +219,21 @@ func (m *App) attachmentTiles(c *ui.Context) {
 				if recent[path] {
 					continue // numbered on its library tile
 				}
-				t := m.phoneButton(c.Key("tile:"+path)).Size(tile, tile).Padding(0).Radius(22).Background(m.raised()).Clip().
-					Justify(ui.Center).AlignItems(ui.Center).Label(fmt.Sprintf(tr("Remove attachment %d"), i+1)).
-					Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring})
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.Animate(&ui.Transition{…}), or the style s.Dynamic(func() s.Attr {…})
+				t := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center), ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true, Colors: true, Shadow: true, Match: attachmentCard{path}})).Label(fmt.Sprintf(tr("Remove attachment %d"), i+1))
+
 				t.Children(func() {
-					m.attachmentFace(c, path, tile)
-					m.tileMark(c, i+1)
+					m.attachmentFace(path, tile)
+					m.tileMark(i + 1)
 				})
-				if t.Clicked() {
+				t.OnClick(func() {
 					m.removeImage(i)
-				}
+				})
 			}
 			for _, it := range m.recent.items {
-				m.recentTile(c, it, tile)
+				m.recentTile(it, tile)
 			}
 		})
 	})
@@ -221,28 +241,34 @@ func (m *App) attachmentTiles(c *ui.Context) {
 
 // attachmentFace is what an attachment shows on a tile or a card: the
 // photo, or a mark for a video or a file.
-func (m *App) attachmentFace(c *ui.Context, path string, size float32) {
+func (m *App) attachmentFace(path string, size float32) {
 	if phonetransfer.IsVideo(path) {
-		widgets.Icon(c, "player-play", 26, m.Pal.ink.Alpha(0.6))
+		widgets.Icon("player-play", 26, m.Pal.ink.Alpha(0.6))
 	} else if img := widgets.CachedImage(path); img != nil {
 		// Filling the card at any size, as it flies between the stack and
 		// the panel.
-		ui.Image(c.Key("img"), img).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+		ui.Image(img).Fit(ui.Cover).Key("img").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 	} else {
-		widgets.Icon(c, "file", 24, m.Pal.ink.Alpha(0.6))
+		widgets.Icon("file", 24, m.Pal.ink.Alpha(0.6))
 	}
 }
 
 // tileMark is the mark at a tile's corner: an empty ring to choose it,
 // an iOS blue numbered badge once chosen.
-func (m *App) tileMark(c *ui.Context, number int) {
-	mark := ui.Row(c.Key("mark")).Absolute().Top(8).Right(8).Size(26, 26).Radius(13).Justify(ui.Center).AlignItems(ui.Center)
+func (m *App) tileMark(number int) {
+	mark := ui.Row().Key("mark").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Width(26), style.Height(26), style.Radius(13), style.Justify(style.Center), style.Align(style.Center))
 	if number <= 0 {
-		mark.Border(2, ui.RGBA(255, 255, 255, 0.92)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		mark.Border(2, style.RGBA(255, 255, 255, 0.92)).Shadow(0, 1, 3, 0, style.RGBA(0, 0, 0, 0.3))
 		return
 	}
-	mark.Background(m.Pal.link).Border(1.5, ui.RGB(255, 255, 255)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-		ui.Text(c, fmt.Sprint(number)).FontSize(min(m.Font(13), 16)).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	mark.Background(m.Pal.link).Border(1.5, style.RGB(255, 255, 255)).Shadow(0, 1, 4, 0, style.RGBA(0, 0, 0, 0.25)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(min(m.Font(13), 16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(fmt.Sprint(number)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)))
 	})
 }
 
@@ -251,7 +277,8 @@ func (m *App) tileMark(c *ui.Context, number int) {
 // names scrolling under it and dimming away at the ends. Resting with one
 // in the middle chooses it, with a tick as each passes; tapping one turns
 // the dial to it. The text comes back a moment after a choice.
-func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, current int, pick func(int)) {
+func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick func(int)) {
+	c := ui.Current()
 	if len(items) == 0 {
 		return
 	}
@@ -268,7 +295,8 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 	centers := make([]float32, len(items))
 	at0 := float32(0)
 	for i, it := range items {
-		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Size: size})
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Style: style.FontSize(size)})
 		widths[i] = float32(math.Round(float64(min(w+40, width*0.7))))
 		centers[i] = at0 + widths[i]/2
 		at0 += widths[i]
@@ -279,6 +307,7 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 		// Opened, or turned to another list: rest on the choice in use.
 		s.kind, s.applied, s.passing = kind, current, current
 		s.snapAt, s.closeAt = time.Time{}, time.Time{}
+		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 		s.scroll = ui.ScrollState{X: scrollOf(current)}
 		s.lastX = s.scroll.X
 	}
@@ -311,6 +340,7 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 			s.snapAt = now.Add(wheelSnapSettle)
 		}
 		if left := s.snapAt.Sub(now); left > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(left)
 		} else {
 			s.snapAt = time.Time{}
@@ -324,6 +354,7 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 	if !settled && (scrolling || moving) {
 		// The dial turning tells the build nothing: look again next frame
 		// until it rests.
+		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 		c.AnimationFrame()
 	}
 	if settled && at != s.applied {
@@ -335,6 +366,7 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 		if !settled {
 			s.closeAt = now.Add(choiceSettle)
 		} else if left := s.closeAt.Sub(now); left > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(left)
 		} else {
 			s.closeAt = time.Time{}
@@ -344,8 +376,9 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 		}
 	}
 	const labelH, rulerH = 30, 26
-	ui.Column(c.Key("wheel")).FillWidth().Height(labelH + rulerH + 4).Transition(m.crossFade()).Children(func() {
-		dial := ui.ScrollHorizontal(c.Key("dial")).FillWidth().FillHeight().TrackScroll(&s.scroll).ScrollSnap(ui.SnapMandatory)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Key("wheel").Style(style.Width(style.Fill), style.Height(labelH+rulerH+4)).Transition(m.crossFade()).Children(func() {
+		dial := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("dial").TrackScroll(&s.scroll).ScrollSnap(style.SnapMandatory)
 		if w := dial.LayoutBounds().W; w > 0 {
 			if math.Abs(float64(w-s.width)) >= 0.5 {
 				s.width = w
@@ -356,7 +389,7 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 		fadeX(dial, 0.14, 0.14)
 		lead, trail := max(0, width/2-widths[0]/2), max(0, width/2-widths[len(items)-1]/2)
 		dial.Children(func() {
-			row := ui.Row(c).FillHeight().AlignItems(ui.Start)
+			row := ui.Row().Style(style.Height(style.Fill), style.Align(style.Start))
 			// The ruler, under the names and past them to the ends: a
 			// small tick every few points, a taller one under each name.
 			row.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -372,29 +405,37 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 				}
 			})
 			row.Children(func() {
-				ui.Box(c.Key("lead")).Width(lead).Shrink(0)
+				// TODO(mygo 1.0): .Width(lead) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key("lead").Style(style.Width(lead), style.NoShrink(true))
 				for i, item := range items {
 					chosen := i == at
 					color := p.ink.Alpha(0.4)
 					if chosen {
 						color = p.ink
 					}
-					b := ui.ButtonBase(c.Key(item.key)).Width(widths[i]).Height(labelH + rulerH).Shrink(0).Column().AlignItems(ui.Center).Justify(ui.Start).
-						SnapAlignX(ui.Center).Label(item.label).Role(ui.RoleRadio).Checked(chosen)
+					// TODO(mygo 1.0): .Width(widths[i]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					b := ui.ButtonBase().Key(item.key).Style(style.Width(widths[i]), style.Height(labelH+rulerH), style.NoShrink(true), style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Start), style.SnapAlignX(style.Center)).Label(item.label).Role(ui.RoleRadio).Checked(chosen)
 					b.Children(func() {
-						ui.Text(c, item.label).FontSize(size).TextColor(color).SingleLine().Ellipsis("…").MaxWidth(widths[i] - 12)
+						// TODO(mygo 1.0): .FontSize(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .MaxWidth(widths[i] - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(item.label).Style(style.FontSize(size), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(widths[i]-12))
 					})
-					if b.Clicked() {
+					// TODO(mygo 1.0): this handler changes s.snapAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					b.OnClick(func() {
 						s.snapAt = time.Time{}
 						s.scroll.ScrollTo(scrollOf(i), 0, ui.Smooth)
 						c.AnimationFrame()
-					}
+					})
 				}
-				ui.Box(c.Key("trail")).Width(trail).Shrink(0)
+				// TODO(mygo 1.0): .Width(trail) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key("trail").Style(style.Width(trail), style.NoShrink(true))
 			})
 		})
 		// The pointer, fixed in the middle over the ruler.
-		ui.Box(c.Key("pointer")).Absolute().Left(width/2-1.25).Top(labelH-2).Size(2.5, rulerH+2).Radius(1.25).Background(p.ink).PassThrough()
+		// TODO(mygo 1.0): .Left(width/2 - 1.25) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("pointer").Style(style.Position(style.Absolute), style.Left(width/2-1.25), style.Top(labelH-2), style.Width(2.5), style.Height(rulerH+2), style.Radius(1.25), style.Background(p.ink)).PassThrough(true)
 	})
 }
 
@@ -402,9 +443,10 @@ func (m *App) choiceWheel(c *ui.Context, agent string, items []wheelItem, curren
 // spread along it, the one in use on a disc where the composer's agent
 // was, which closes the panel; files and the shield at the end, the shield
 // amber while the agent may do anything.
-func (m *App) panelTools(c *ui.Context, agent string) {
+func (m *App) panelTools(agent string) {
 	p := m.Pal
-	ui.Row(c.Key("tools")).FillWidth().MinHeight(52).AlignItems(ui.Center).Transition(m.crossFade()).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Row().Key("tools").Style(style.Width(style.Fill), style.MinHeight(52), style.Align(style.Center)).Transition(m.crossFade()).Children(func() {
 		agents := []string{agent}
 		if m.Open == 0 {
 			// Only a new conversation chooses its agent.
@@ -414,48 +456,55 @@ func (m *App) panelTools(c *ui.Context, agent string) {
 			}
 		}
 		for _, id := range agents {
-			b := m.phoneButton(c.Key("agent:"+id)).Size(52, 52).Padding(0).Radius(26).Justify(ui.Center).Label(agentmeta.For(id).Name)
+			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+			b := m.phoneButton().Style(style.Width(52), style.Height(52), style.Padding(0), style.Radius(26), style.Justify(style.Center)).Label(agentmeta.For(id).Name)
 			if id == agent {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(m.raised())
 			} else {
-				b.Opacity(0.55)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				b.Style(ui.LiveOpacity(0.55))
 			}
-			b.Children(func() { widgets.AgentIcon(c, id, 26) })
-			if b.Clicked() {
+			b.Children(func() { widgets.AgentIcon(id, 26) })
+			// TODO(mygo 1.0): this handler changes m.NewAgent, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			b.OnClick(func() {
 				if id == agent {
 					m.compose = composeText
 				} else {
 					m.NewAgent = id
 					m.wheel.kind = ""
 				}
-			}
+			})
 			if len(agents) > 1 {
-				ui.Spacer(c.Key("gap:" + id))
+				ui.Spacer().Key("gap:" + id)
 			}
 		}
-		ui.Spacer(c)
-		files := m.phoneButton(c.Key("files")).Size(48, 48).Padding(0).Justify(ui.Center).Label(tr("Choose files"))
-		files.Children(func() { widgets.Icon(c, "paperclip", 26, p.ink.Alpha(0.6)) })
-		if files.Clicked() {
+		ui.Spacer()
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		files := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Choose files"))
+		files.Children(func() { widgets.Icon("paperclip", 26, p.ink.Alpha(0.6)) })
+		files.OnClick(func() {
 			m.addFiles()
-		}
+		})
 		color := p.ink.Alpha(0.6)
 		if m.SendOptions(agent).Policy == "never" {
 			// Full access is the mode to notice.
-			color = ui.Hex("#e8a948")
+			color = style.Hex("#e8a948")
 		} else if m.compose == composePermissions {
 			color = p.ink
 		}
-		perm := m.phoneButton(c.Key("permissions")).Size(48, 48).Padding(0).Justify(ui.Center).Label(tr("Permission mode"))
-		perm.Children(func() { widgets.Icon(c, "shield", 28, color) })
-		if perm.Clicked() {
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		perm := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Permission mode"))
+		perm.Children(func() { widgets.Icon("shield", 28, color) })
+		// TODO(mygo 1.0): this handler changes m.compose, m.wheel.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		perm.OnClick(func() {
 			if m.compose == composePermissions {
 				m.compose = composeModels
 			} else {
 				m.compose = composePermissions
 			}
 			m.wheel.kind = ""
-		}
+		})
 	})
 }
 
@@ -516,12 +565,14 @@ func (m *App) effortLevels(agent string) ([]string, int) {
 // faster and longer the higher it is, the levels past it small dots.
 // Pressing or dragging along it chooses; the text comes back a moment
 // after, and the level puts it back at once.
-func (m *App) effortBar(c *ui.Context, agent string) {
+func (m *App) effortBar(agent string) {
+	c := ui.Current()
 	p := m.Pal
 	s := &m.effort
 	efforts, at := m.effortLevels(agent)
 	if len(efforts) == 0 {
 		m.compose = composeText
+		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 		c.AnimationFrame()
 		return
 	}
@@ -541,6 +592,7 @@ func (m *App) effortBar(c *ui.Context, agent string) {
 	// The bar goes a moment after a level is chosen.
 	if !s.closeAt.IsZero() {
 		if left := s.closeAt.Sub(c.Now()); left > 0 {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(left)
 		} else {
 			*s = effortState{}
@@ -555,11 +607,13 @@ func (m *App) effortBar(c *ui.Context, agent string) {
 	for _, e := range efforts {
 		labelW = max(labelW, dotWidth(effortCode(e), m.Font(2.2)))
 	}
-	ui.Row(c.Key("effort-bar")).FillWidth().MinHeight(44).AlignItems(ui.Center).Gap(18).Padding(0, 0, 0, 12).Margin(0, -6, 0, 0).Children(func() {
-		label := m.phoneButton(c.Key("effort-label")).MinHeight(44).Padding(0).Shrink(0).Width(labelW).Label(mobileEffortLabel(shown))
+	ui.Row().Key("effort-bar").Style(style.Width(style.Fill), style.MinHeight(44), style.Align(style.Center), style.Gap(18), style.Padding(0, 0, 0, 12), style.Margin(0, -6, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		label := m.phoneButton().Style(style.MinHeight(44), style.Padding(0), style.NoShrink(true), style.Width(labelW)).Label(mobileEffortLabel(shown))
 		label.Children(func() {
-			dotLabel(c, effortCode(shown), m.Font(2.2), p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown))
+			dotLabel(effortCode(shown), m.Font(2.2), p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown))
 		})
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 		if label.Clicked() {
 			*s = effortState{}
 			m.compose = composeText
@@ -571,18 +625,23 @@ func (m *App) effortBar(c *ui.Context, agent string) {
 		// tap chooses.
 		levels := len(efforts)
 		hi := float64(max(1, levels-1))
-		track := ui.SliderBase(c.Key("track"), &s.value, 0, hi).Grow(1).MinWidth(0).Height(44).
+		// TODO(mygo 1.0): ui.SliderBase takes a signal in 1.0, not a pointer: keep s.value in a *ui.Signal and pass it
+		track := ui.SliderBase(&s.value, 0, hi).Key("track").Style(style.Grow(1), style.MinWidth(0), style.Height(44)).
 			Role(ui.RoleSlider).Label(tr("Reasoning effort")).Value(mobileEffortLabel(shown))
 		if w := track.LayoutBounds().W; w > 0 {
 			// Each level's place is the middle of its part of the track.
+			// TODO(mygo 1.0): .PaddingX is an attribute now: put s.PaddingX(…) in the element's Style, given a signal or a function of the state
 			track.PaddingX(w / float32(2*levels))
 		}
 		// A finger holds the track while it is pressed, even where the head
 		// can go no further and the value stops changing.
+		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
+		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 		held := track.Dragging() || track.Pressed()
 		if held {
 			s.dragging, s.closeAt = true, time.Time{}
 		}
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if track.Changed() {
 			to := max(0, min(levels-1, int(math.Round(s.value))))
 			if to != s.level {
@@ -647,6 +706,7 @@ type effortState struct {
 	painted time.Time
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // wheelState is the choice wheel's: where it is turned, and was the frame
 // before, the list it shows, the choice made last, and when the text comes
 // back after it.
@@ -683,35 +743,41 @@ func (m *App) addFiles() {
 // attachmentStack is what is attached, over the text: the photos fanned in
 // a small stack, the count on its corner. Tapping it opens the panel,
 // where each can be taken out.
-func (m *App) attachmentStack(c *ui.Context, agent string) {
+func (m *App) attachmentStack(agent string) {
 	const card = 66
 	n := len(m.Images)
 	shown := min(n, 3)
-	b := m.phoneButton(c.Key("stack")).Size(card+40, card+22).Padding(0).Shrink(0).Margin(6, 0, 0, 2).
+	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+	b := m.phoneButton().Style(style.Width(card+40), style.Height(card+22), style.Padding(0), style.NoShrink(true), style.Margin(6, 0, 0, 2)).
 		Label(fmt.Sprintf(tr("%d attachments"), n))
 	b.Children(func() {
 		// The newest in front and upright, the ones before it fanned out
 		// behind it, each turned and set further right.
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for k := shown - 1; k >= 0; k-- {
 			path := m.Images[n-1-k]
 			angle := []float32{-3, 9, 18}[k]
 			left := []float32{6, 20, 32}[k]
-			ui.Row(c.Key("card:"+path)).Absolute().Left(left).Top(10).Size(card, card).Radius(14).Clip().
-				Background(m.raised()).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.4)).Rotate(angle).
-				Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring}).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() { m.attachmentFace(c, path, card) })
+			// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.Animate(&ui.Transition{…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			ui.Row().Key("card:"+path).Style(style.Position(style.Absolute), style.Left(left), style.Top(10), style.Width(card), style.Height(card), style.Radius(14), style.Overflow(style.Clip), style.Background(m.raised()), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: style.RGBA(0, 0, 0, 0.4)}), ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true, Colors: true, Shadow: true, Match: attachmentCard{path}}), style.Justify(style.Center), style.Align(style.Center)).Rotate(angle).
+				Children(func() { m.attachmentFace(path, card) })
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if n > 1 {
-			ui.Row(c.Key("count")).Absolute().Top(0).Left(card-6).Size(26, 26).Radius(13).Background(m.Pal.link).
-				Border(1.5, ui.RGB(255, 255, 255)).Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.25)).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprint(n)).FontSize(min(m.Font(13), 16)).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
+			// TODO(mygo 1.0): .Background(m.Pal.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("count").Style(style.Position(style.Absolute), style.Top(0), style.Left(card-6), style.Width(26), style.Height(26), style.Radius(13), style.Background(m.Pal.link), style.BorderWidth(1.5), style.BorderColor(style.RGB(255, 255, 255)), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)}), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(min(m.Font(13), 16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(fmt.Sprint(n)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)))
 			})
 		}
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes m.compose, m.wheel.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		m.compose, m.wheel.kind = composeModels, ""
-	}
+	})
 }
 
 // recentState is the library's newest photos and videos the panel offers:
@@ -728,7 +794,8 @@ type recentState struct {
 
 // loadRecent lists the library's newest items, asking for it the first
 // time, at most every half minute while the panel opens.
-func (m *App) loadRecent(c *ui.Context) {
+func (m *App) loadRecent() {
+	c := ui.Current()
 	r := &m.recent
 	if r.loading || !r.asked.IsZero() && c.Now().Sub(r.asked) < 30*time.Second {
 		return
@@ -750,7 +817,7 @@ func (m *App) loadRecent(c *ui.Context) {
 
 // recentTile is one of the library's newest items: tapping it attaches it,
 // numbered in the order chosen; tapping it again takes it out.
-func (m *App) recentTile(c *ui.Context, it imagepicker.Item, tile float32) {
+func (m *App) recentTile(it imagepicker.Item, tile float32) {
 	r := &m.recent
 	at := -1
 	path, picked := r.picked[it.ID]
@@ -764,26 +831,30 @@ func (m *App) recentTile(c *ui.Context, it imagepicker.Item, tile float32) {
 	if at >= 0 {
 		label = fmt.Sprintf(tr("Remove attachment %d"), at+1)
 	}
-	b := m.phoneButton(c.Key("recent:"+it.ID)).Size(tile, tile).Padding(0).Radius(22).Background(m.raised()).Clip().Label(label).Disabled(r.exporting[it.ID])
+	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): .Background(m.raised()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := m.phoneButton().Style(style.Width(tile), style.Height(tile), style.Padding(0), style.Radius(22), style.Background(m.raised()), style.Overflow(style.Clip)).Label(label).Disabled(r.exporting[it.ID])
 	if at >= 0 {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 		b.Transition(ui.ElementTransition{Match: attachmentCard{path}, Animation: &morphSpring})
 	}
 	b.Children(func() {
 		if img := widgets.CachedImage(it.Thumbnail); img != nil {
-			ui.Image(c.Key("img"), img).Size(tile, tile).Fit(ui.Cover)
+			ui.Image(img).Fit(ui.Cover).Key("img").Style(style.Width(tile), style.Height(tile))
 		}
 		if it.Video {
 			d := int(it.Duration + 0.5)
-			ui.Text(c.Key("duration"), fmt.Sprintf("%d:%02d", d/60, d%60)).Absolute().Left(10).Bottom(8).FontSize(12).FontWeight(600).TextColor(ui.Hex("#ffffff")).
-				Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.5))
+			ui.Textf("%d:%02d", d/60, d%60).Key("duration").Style(style.Position(style.Absolute), style.Left(10), style.Bottom(8), style.FontSize(12), style.FontWeight(600), style.TextColor(style.Hex("#ffffff")), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.5)}))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r.exporting[it.ID] {
-			ui.Row(c.Key("mark")).Absolute().Top(8).Right(8).Size(26, 26).Radius(13).Background(ui.RGBA(0, 0, 0, 0.45)).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() { ui.Spinner(c).FontSize(11).TextColor(ui.Hex("#ffffff")) })
+			ui.Row().Key("mark").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Width(26), style.Height(26), style.Radius(13), style.Background(style.RGBA(0, 0, 0, 0.45)), style.Justify(style.Center), style.Align(style.Center)).Children(func() { ui.Spinner().Style(style.FontSize(11), style.TextColor(style.Hex("#ffffff"))) })
 		} else {
-			m.tileMark(c, at+1)
+			m.tileMark(at + 1)
 		}
 	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if !b.Clicked() {
 		return
 	}

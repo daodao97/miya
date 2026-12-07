@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -86,7 +87,8 @@ func TestComposerShowsInlineTagsAndEditsThemAsOneObject(t *testing.T) {
 	}
 	// The input exposes the same shaped geometry as its inline objects.
 	spans := conversation.InlineThreadSpans(doc.Text(), 13)
-	layout := ui.ShapeRichText(spans, app.Complete.Input.Style.Font, 600)
+	// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
+	layout := ui.ShapeRichText(spans, s.Resolve(app.Complete.Input.Style).Font(), 600)
 	objects := layout.Objects()
 	caret := layout.CaretAt(ui.TextCaretPosition{Index: ui.UTF16Len("参考 ") + 1})
 	if len(objects) != 1 || caret.X < objects[0].Rect.X+objects[0].Rect.W-1 || caret.Y > objects[0].Rect.Y+objects[0].Rect.H {
@@ -144,7 +146,7 @@ func TestMessagesShowThreadTagsWithoutContextPackets(t *testing.T) {
 		t.Fatalf("expanded message did not become one named tag: body=%q tags=%+v", body, tags)
 	}
 	message := model.Message{ID: 50, Role: "user", Content: text}
-	tt := ui.NewTester(func(c *ui.Context) { app.MessageView(c, message, false) }, 600, 280)
+	tt := ui.NewTester(func() { app.MessageView(message, false) }, 600, 280)
 	tt.Frame()
 	if !tt.HasText(source.Title) || !tt.HasText("继续修复") || tt.HasText("miya-thread-context") || tt.HasText("Original request") || tt.HasText("引用对话：") || tt.HasText("@#2") {
 		t.Fatalf("message did not hide expanded context behind a named tag: %q", tt.Texts())

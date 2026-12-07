@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/prefs"
@@ -53,20 +54,21 @@ type projectIconEntry struct {
 
 	// Bitmap creation and tint changes happen on the UI thread.
 	bitmap *ui.Bitmap
-	tint   ui.Color
+	tint   s.Color
 }
 
-func (app *App) sidebarProjectIcon(c *ui.Context, p projectmodel.Project) {
+func (app *App) sidebarProjectIcon(p projectmodel.Project) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if app.projectIconsShown() {
 		if icon := app.projectIcon(p, widgets.Faint); icon != nil {
-			ui.Image(c, icon).Width(16).Height(16).Shrink(0).Fit(ui.Contain).Radius(3)
+			ui.Image(icon).Fit(ui.Contain).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(3))
 			return
 		}
 	}
-	widgets.Icon(c, "folder", 16, widgets.Faint)
+	widgets.Icon("folder", 16, widgets.Faint)
 }
 
-func (app *App) projectIcon(p projectmodel.Project, tint ui.Color) *ui.Bitmap {
+func (app *App) projectIcon(p projectmodel.Project, tint s.Color) *ui.Bitmap {
 	state := app.C.State()
 	key := projectIconKey{path: p.Path, name: p.Name, source: state.ReferenceSource, remote: app.C.RemoteHost()}
 	entry := app.projectIcons[p.Path]
@@ -134,7 +136,7 @@ func decodeRemoteProjectIcon(result json.RawMessage) *projecticon.Graphic {
 	return projecticon.DecodePreview(icon.PNG, icon.Template)
 }
 
-func (entry *projectIconEntry) bitmapFor(tint ui.Color) *ui.Bitmap {
+func (entry *projectIconEntry) bitmapFor(tint s.Color) *ui.Bitmap {
 	select {
 	case <-entry.done:
 	default:

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -66,7 +67,8 @@ func (m *App) ReceiveMemory(raw json.RawMessage, message string) {
 	state.err = ""
 }
 
-func (m *App) memoryPage(c *ui.Context) {
+func (m *App) memoryPage() {
+	c := ui.Current()
 	state := &m.Memories
 	project := m.selectedProject().Path
 	if state.Project != project {
@@ -83,75 +85,104 @@ func (m *App) memoryPage(c *ui.Context) {
 	if !state.loading && time.Since(state.RequestedAt) > 5*time.Second {
 		m.loadPhoneMemory()
 	}
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(time.Second)
 	p := m.Pal
-	m.navBar(c, navBarOptions{
+	m.navBar(navBarOptions{
 		Path:          "/memory",
 		Title:         tr("Shared memory"),
 		TrailingCount: 1,
 		Trailing: func() {
-			if m.navAction(c, "refresh", tr("Refresh memory"), "refresh").Disabled(!m.Connected || !m.State.Memory || state.loading).Clicked() {
+			m.navAction("refresh", tr("Refresh memory"), "refresh").Disabled(!m.Connected || !m.State.Memory || state.loading).OnClick(func() {
 				m.loadPhoneMemory()
-			}
+			})
 		},
 	})
-	m.settingsBody(c, func() {
-		ui.Text(c, tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5).PaddingX(4)
+	m.settingsBody(func() {
+		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5), s.Padding(0, 4, 0, 4))
 		scopes := []string{"project", "user"}
 		selectedScope := 0
 		if state.Scope == "user" {
 			selectedScope = 1
 		}
-		if next, changed := m.mobileSegmented(c, "memory-scope", tr("Shared memory"), selectedScope, false, tr("Current project"), tr("User preferences")); changed {
+		if next, changed := m.mobileSegmented("memory-scope", tr("Shared memory"), selectedScope, false, tr("Current project"), tr("User preferences")); changed {
 			state.Scope = scopes[next]
 			state.List = manager.List{}
 			state.loading = false
 			state.RequestedAt = time.Time{}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !m.Connected {
-			ui.Text(c, tr("Connect to your desktop to view memory.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Connect to your desktop to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !m.State.Memory {
-			ui.Text(c, tr("Update the desktop app to view memory.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Update the desktop app to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.err != "" {
-			ui.Text(c, state.err).FontSize(m.Font(14)).TextColor(p.danger).PaddingX(4)
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(state.err).Style(s.FontSize(m.Font(14)), s.TextColor(p.danger), s.Padding(0, 4, 0, 4))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.loading && len(state.List.Entries) == 0 {
-			ui.Row(c).FillWidth().Gap(10).Padding(8, 4).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, tr("Loading…")).FontSize(m.Font(15)).TextColor(p.muted)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(8, 4), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Loading…")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(state.List.Entries) == 0 {
-			ui.Text(c, tr("No memories yet.")).FontSize(m.Font(15)).TextColor(p.muted).PaddingX(4)
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No memories yet.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
 		}
 		// The project's and the user's memories cross over as the scope
 		// changes; within one, memories come and go as table rows.
-		ui.Column(c.Key("memories:" + state.Scope)).FillWidth().Gap(12).Transition(widgets.CrossFade).Children(func() {
-			m.memoryEntries(c, state)
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key("memories:"+state.Scope).Style(s.Width(s.Fill), s.Gap(12)).Transition(widgets.CrossFade).Children(func() {
+			m.memoryEntries(state)
 		})
 	})
 }
 
 // memoryEntries lists the memories of the scope shown, each a card.
-func (m *App) memoryEntries(c *ui.Context, state *MobileMemory) {
+func (m *App) memoryEntries(state *MobileMemory) {
 	p := m.Pal
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, e := range state.List.Entries {
-		ui.Column(c.Key(e.ID)).FillWidth().Padding(16).Gap(8).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Transition(widgets.RowMotion).Children(func() {
-			ui.Text(c, widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).FontSize(m.Font(13)).TextColor(p.muted)
+		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key(e.ID).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Transition(widgets.RowMotion).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			if e.Content != "" {
-				ui.Text(c, e.Content).FontSize(m.Font(15)).LineHeight(1.5).Selectable()
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(e.Content).Style(s.FontSize(m.Font(15)), s.LineHeight(1.5)).Selectable()
 			}
-			ui.Text(c, tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr("\nExpires ")+widgets.MemoryTime(e.ValidUntil)).FontSize(m.Font(12)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr("\nExpires ")+widgets.MemoryTime(e.ValidUntil)).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted))
 			for i, src := range e.Sources {
-				ui.Column(c.Key(i)).Gap(6).Children(func() {
+				ui.Column().Key(i).Style(s.Gap(6)).Children(func() {
 					if src.Quote != "" {
-						ui.Text(c, src.Quote).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5).Selectable()
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(src.Quote).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5)).Selectable()
 					}
 					ref, ok := model.ParseThreadURL(src.Thread)
 					if !ok {
@@ -162,9 +193,14 @@ func (m *App) memoryEntries(c *ui.Context, state *MobileMemory) {
 							if (model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(thread), SessionID: thread.ServerID}) != ref {
 								continue
 							}
-							if m.phoneButton(c.Key("source")).MinHeight(44).Padding(0).Label(tr("Source conversation")).Children(func() { ui.Text(c, tr("Source conversation")).FontSize(m.Font(14)).FontWeight(500).TextColor(p.link) }).Clicked() {
+							// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+							m.phoneButton().Style(s.MinHeight(44), s.Padding(0)).Label(tr("Source conversation")).Children(func() {
+								// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tr("Source conversation")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(p.link))
+							}).OnClick(func() {
 								m.OpenThread(thread)
-							}
+							})
 						}
 					}
 				})

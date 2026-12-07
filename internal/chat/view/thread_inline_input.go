@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -14,17 +15,47 @@ import (
 	"miya/internal/widgets"
 )
 
-type ThreadMentionStyle struct {
-	Font            ui.Font
-	ink, background ui.Color
+type MentionFont struct {
+	Family     string
+	Size       float32
+	Weight     mygostyle.Weight
+	LineHeight float32
 }
 
-func MentionStyle(c *ui.Context, size float32) ThreadMentionStyle {
-	s := ThreadMentionStyle{Font: ui.Font{Family: c.Theme().Font, Size: size, LineHeight: 1.6}, ink: ui.Hex("#4963b8"), background: ui.Hex("#eef1fb")}
-	if c.Theme().Background.R < 128 {
-		s.ink, s.background = ui.Hex("#b1bfee"), ui.Hex("#2d3448")
+func (f MentionFont) Style() mygostyle.Attr {
+	var attrs []mygostyle.Attr
+	if f.Family != "" {
+		attrs = append(attrs, mygostyle.Font(f.Family))
 	}
-	return s
+	if f.Size > 0 {
+		attrs = append(attrs, mygostyle.FontSize(f.Size))
+	}
+	if f.Weight != 0 {
+		attrs = append(attrs, mygostyle.FontWeight(f.Weight))
+	}
+	if f.LineHeight > 0 {
+		attrs = append(attrs, mygostyle.LineHeight(f.LineHeight))
+	}
+	return mygostyle.Of(attrs...)
+}
+
+type ThreadMentionStyle struct {
+	Font            MentionFont
+	ink, background mygostyle.Color
+}
+
+var (
+	mentionInk = mygostyle.LightDark(mygostyle.Hex("#4963b8"), mygostyle.Hex("#b1bfee"))
+	mentionBg  = mygostyle.LightDark(mygostyle.Hex("#eef1fb"), mygostyle.Hex("#2d3448"))
+)
+
+func MentionStyle(size float32) ThreadMentionStyle {
+	c := ui.Current()
+	return ThreadMentionStyle{
+		Font:       MentionFont{Family: c.Theme().Font, Size: size, LineHeight: 1.6},
+		ink:        mentionInk,
+		background: mentionBg,
+	}
 }
 
 func (s ThreadMentionStyle) attachment(ref model.ThreadRef, title string) *richtext.Attachment {
@@ -37,14 +68,14 @@ func (s ThreadMentionStyle) tagAttachment(uri, title, prefix string) *richtext.A
 	font.Size *= 0.94
 	font.Weight = 500
 	font.LineHeight = 0
-	layout := ui.ShapeText(label, font, 0)
-	w, h := layout.Size()
+	layout := ui.ShapeText(label, font.Style(), 0)
+	w, h := layout.Width, layout.Height
 	height := s.Font.Size * 1.65
 	return &richtext.Attachment{
 		Name: title, URL: uri, Width: w + 12, Height: height,
 		Draw: func(p *ui.Painter, r ui.Rect) {
 			p.Fill(r, s.background, 5)
-			p.Clip(r, 5, func() { p.TextLayout(layout, r.X+6, r.Y+(r.H-h)/2, s.ink) })
+			p.Clip(r, 5, func() { p.Text(layout, r.X+6, r.Y+(r.H-h)/2, s.ink) })
 		},
 	}
 }
@@ -106,10 +137,19 @@ func InlineThreadSpans(text richtext.Text, size float32) []ui.Span {
 	var spans []ui.Span
 	for _, run := range text.Runs(0, text.Len()) {
 		a := run.Attributes
-		span := ui.Span{Text: run.Text, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline, Strikethrough: a.Strikethrough, Color: a.Color}
-		if a.Code {
-			span.Font = widgets.MonoFont
+		attrs := []mygostyle.Attr{
+			mygostyle.FontWeight(mygostyle.Weight(a.Weight)),
+			mygostyle.Italic(a.Italic),
+			mygostyle.Underline(a.Underline),
+			mygostyle.Strikethrough(a.Strikethrough),
 		}
+		if a.Color.IsSet() {
+			attrs = append(attrs, mygostyle.TextColor(a.Color))
+		}
+		if a.Code {
+			attrs = append(attrs, mygostyle.Font(widgets.MonoFont))
+		}
+		span := ui.Span{Text: run.Text, Style: mygostyle.Of(attrs...)}
 		if at := a.Attachment; at != nil {
 			span.ObjectWidth, span.ObjectHeight, span.ObjectDescent = at.Width, at.Height, size*0.25
 		}
@@ -121,7 +161,9 @@ func InlineThreadSpans(text richtext.Text, size float32) []ui.Span {
 // A document stores each reference as one editable object. The wire prompt
 // preserves the stable identity and title snapshot at its original position.
 type InlineThreadInput struct {
-	InputHook     func(ui.InputEvent) bool
+	OnLongPress   func()
+	OnPointer     func(ui.PointerEvent)
+	OnKey         func(ui.Key, ui.Modifiers) bool
 	EditMenu      func(*ui.Menu)
 	Commands      []model.ComposerChoice
 	Doc           *richtext.Document
@@ -130,6 +172,20 @@ type InlineThreadInput struct {
 	Title         func(model.ThreadRef) string
 	anchor, caret int
 	Moved         bool
+	rev           *ui.Signal[uint64]
+}
+
+func (s *InlineThreadInput) sigRev() *ui.Signal[uint64] {
+	if s.rev == nil {
+		s.rev = ui.NewSignal[uint64](0)
+	}
+	return s.rev
+}
+
+func (s *InlineThreadInput) bump() {
+	if s.rev != nil {
+		s.rev.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 func (s *InlineThreadInput) SetRaw(raw string) {
@@ -163,6 +219,7 @@ func (s *InlineThreadInput) SetRaw(raw string) {
 		s.Doc.Edit(func(e *richtext.Edit) { e.Replace(0, e.Text().Len(), text); e.Select(caret, caret) })
 	}
 	s.Raw = raw
+	s.bump()
 }
 
 func (s *InlineThreadInput) Sync(raw string, changed func(string)) {
@@ -172,24 +229,30 @@ func (s *InlineThreadInput) Sync(raw string, changed func(string)) {
 	}
 	if edited := InlineThreadRaw(s.Doc.Text()); edited != raw {
 		s.Raw = edited
-		changed(edited)
+		s.bump()
+		if changed != nil {
+			changed(edited)
+		}
 	}
 }
 
 func (s *InlineThreadInput) insert(text string) {
+	if s.Doc == nil {
+		return
+	}
 	a, z := s.Doc.Selection()
 	start, end := min(a, z), max(a, z)
-	part := InlineThreadText(text, true, s.Style, s.Title)
-	if start == 0 {
-		part = s.Text(text)
-	}
-	s.Doc.Edit(func(e *richtext.Edit) { e.Replace(start, end, part); e.Select(start+part.Len(), start+part.Len()) })
+	part := s.Text(text)
+	caret := start + part.Len()
+	s.Doc.Edit(func(e *richtext.Edit) { e.Replace(start, end, part); e.Select(caret, caret) })
+	s.bump()
 }
 
-// InsertText inserts dictated text at the selection, retaining reference
-// attachments and a single undoable edit.
 func (s *InlineThreadInput) InsertText(text string) string {
 	s.insert(text)
+	if s.Doc == nil {
+		return ""
+	}
 	s.Raw = InlineThreadRaw(s.Doc.Text())
 	return s.Raw
 }

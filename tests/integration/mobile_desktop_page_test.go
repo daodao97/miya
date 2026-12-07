@@ -84,6 +84,7 @@ func TestDesktopPageTouchModes(t *testing.T) {
 	}
 	p.Queue = nil
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx + 30, Y: cy - 20})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx + 30, Y: cy - 20})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaX != 60 || p.Queue[0].DeltaY != -40 {
@@ -117,6 +118,7 @@ func TestDesktopPageTrackpadTapsAndCursor(t *testing.T) {
 	}
 	p.Queue = nil
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: 140, Y: 100})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 140, Y: 100})
 	if p.Cursor.X <= .5 || len(p.Queue) != 1 || p.Queue[0].Kind != "move" || p.Queue[0].X != p.Cursor.X {
@@ -319,6 +321,7 @@ func TestDesktopPageTapRippleMarksQueuedClicks(t *testing.T) {
 	}
 	p.TouchMode = 1
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: r.X + 20, Y: r.Y + 20})
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: r.X + 80, Y: r.Y + 20})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: r.X + 80, Y: r.Y + 20})
 	if len(p.Taps) != 3 {
@@ -401,6 +404,7 @@ func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	r, _ := p.ImageRect()
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	for range 5 {
+		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputScroll, X: x, Y: y, DY: 0.2})
 	}
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -2 {
@@ -426,6 +430,7 @@ func TestDesktopPageTouchSingleFingerScrollsWhenZoomedAndCollapsesControls(t *te
 	}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx, Y: cy - 30})
 	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY >= 0 {

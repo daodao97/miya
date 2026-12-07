@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -15,9 +16,9 @@ import (
 // fold's motion rather than at once, and settle where they belong.
 func TestToolFoldFadesIn(t *testing.T) {
 	m := model.Message{ID: 1, Role: "tool", Kind: "commandExecution", Status: "completed", Content: "fold output line", Item: &model.Activity{Command: "first"}}
-	v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1}})
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() { v.MessageView(c, m, false) })
+	v := NewConversationView(newSnapshotHost(model.Thread{ID: 1}))
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() { v.MessageView(m, false) })
 	}, 600, 400)
 	if err := tt.Click("Ran first"); err != nil {
 		t.Fatal(err)
@@ -65,10 +66,10 @@ func motionThread(id, n int) model.Thread {
 // in a list that shows.
 func TestOpeningAConversationMovesNoRow(t *testing.T) {
 	a, b := motionThread(1, 3), motionThread(2, 3)
-	host := &snapshotHost{thread: a}
+	host := newSnapshotHost(a)
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 400)
 	check := func(text string) {
 		t.Helper()
@@ -82,12 +83,12 @@ func TestOpeningAConversationMovesNoRow(t *testing.T) {
 		}
 	}
 	check("Ran tool 1")
-	host.thread = b
+	host.set(b)
 	tt.Frame()
 	check("Ran tool 2")
 	// The first conversation goes on while the second shows.
 	a.Messages = append(a.Messages, model.Message{ID: 500, Role: "user", Content: "A later question"})
-	host.thread = a
+	host.set(a)
 	tt.Frame()
 	check("A later question")
 }
@@ -95,12 +96,12 @@ func TestOpeningAConversationMovesNoRow(t *testing.T) {
 // TestMessageRowsGlide checks that, away from the end, the rows below a
 // message that goes glide up into its place rather than jump there.
 func TestMessageRowsGlide(t *testing.T) {
-	host := &snapshotHost{thread: motionThread(1, 6)}
+	host := newSnapshotHost(motionThread(1, 6))
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 400)
-	v.ListFor(1).ScrollTo(0, ui.Start)
+	v.ListFor(1).ScrollTo(0, s.Start)
 	tt.Advance(time.Second)
 	before, ok := tt.Find("Question 1.1")
 	if !ok {
@@ -108,6 +109,7 @@ func TestMessageRowsGlide(t *testing.T) {
 	}
 	// The first question goes.
 	host.thread.Messages = host.thread.Messages[1:]
+	host.bump()
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	moving, _ := tt.Find("Question 1.1")
@@ -127,19 +129,20 @@ func TestMessageRowsGlide(t *testing.T) {
 // grows: the fold holds the list's place (holdPlace), as does the focus
 // the header takes.
 func TestOpeningTheLastFoldHoldsTheList(t *testing.T) {
-	host := &snapshotHost{thread: motionThread(1, 3)}
+	host := newSnapshotHost(motionThread(1, 3))
 	v := NewConversationView(host)
 	v.Mobile = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 390, 600)
 	tt.Advance(time.Second)
 	before, ok := tt.Find("Ran tool 1")
 	if !ok {
 		t.Fatalf("the last message is not shown: %v", tt.Texts())
 	}
-	tt.FingerDown(before.X+before.W/2, before.Y+before.H/2)
-	tt.FingerUp(before.X+before.W/2, before.Y+before.H/2)
+	pt := ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2}
+	tt.FingerDown(pt)
+	tt.FingerUp(pt)
 	tt.Advance(time.Second)
 	if !tt.HasText("output") {
 		t.Fatalf("the fold did not open: %v", tt.Texts())

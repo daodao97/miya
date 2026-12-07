@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -26,10 +27,10 @@ func railThread() model.Thread {
 }
 
 func TestPromptRailGoesToAMessage(t *testing.T) {
-	host := &snapshotHost{thread: railThread()}
+	host := newSnapshotHost(railThread())
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 400)
 	tt.Frame()
 	shown := func(s string) bool {
@@ -57,11 +58,11 @@ func TestPromptRailNeedsTwoMessagesAndADesktop(t *testing.T) {
 		thread model.Thread
 		mobile bool
 	}{{"one message", one, false}, {"phone", railThread(), true}} {
-		host := &snapshotHost{thread: tc.thread}
+		host := newSnapshotHost(tc.thread)
 		v := NewConversationView(host)
 		v.Mobile = tc.mobile
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 		}, 744, 400)
 		tt.Frame()
 		if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Question number"); n > len(tc.thread.Messages)/2 {

@@ -3,6 +3,7 @@ package widgets
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/project/worktree"
@@ -32,20 +33,20 @@ func GitWorktreeConfirmation(row worktree.Integration, push bool) (title, messag
 	return locales.T("Merge worktree"), fmt.Sprintf(locales.T("Fast-forward %s to %s? This will update its checkout."), row.Target, row.Head)
 }
 
-func GitWorktrees(c *ui.Context, rows []worktree.Integration, busy bool, problem string, action GitWorktreeActionState, actions GitWorktreeActions) {
-	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Children(func() {
+func GitWorktrees(rows []worktree.Integration, busy bool, problem string, action GitWorktreeActionState, actions GitWorktreeActions) {
+	ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
 			if busy {
-				MutedText(c, locales.T("Scanning worktrees…"))
+				MutedText(locales.T("Scanning worktrees…"))
 			}
 			if problem != "" {
-				ui.Text(c, problem).TextColor(Danger).Wrap()
+				ui.Text(problem).Style(s.TextColor(Danger))
 			}
 			if action.Message != "" {
-				ui.Text(c, action.Message).FillWidth().Wrap()
+				ui.Text(action.Message).Style(s.Width(s.Fill))
 			}
 			if len(rows) == 0 && !busy && problem == "" {
-				MutedText(c, locales.T("No Git worktrees in this workspace.")).Wrap()
+				MutedText(locales.T("No Git worktrees in this workspace.")).Style(s.Wrap(true))
 			}
 			for _, pending := range []bool{true, false} {
 				heading := false
@@ -59,81 +60,81 @@ func GitWorktrees(c *ui.Context, rows []worktree.Integration, busy bool, problem
 						if pending {
 							label = locales.T("Pending integration")
 						}
-						ui.Text(c.Key(label), label).FontSize(12).FontWeight(600).TextColor(Muted)
+						ui.Text(label).Key(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(Muted))
 						heading = true
 					}
-					gitWorktreeRow(c.Key(row.Directory), row, action, actions)
+					gitWorktreeRow(row, action, actions)
 				}
 			}
 		})
 	})
 }
 
-func gitWorktreeRow(c *ui.Context, row worktree.Integration, action GitWorktreeActionState, actions GitWorktreeActions) {
-	ui.Column(c).FillWidth().Padding(6, 0).Gap(3).BorderWidth(1, 0, 0, 0).BorderColor(Line).Children(func() {
+func gitWorktreeRow(row worktree.Integration, action GitWorktreeActionState, actions GitWorktreeActions) {
+	ui.Column().Key(row.Directory).Style(s.Width(s.Fill), s.Padding(6, 0), s.Gap(3), s.BorderColor(Line), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		head := row.Head[:min(8, len(row.Head))]
 		label := row.Branch + " · " + head
 		if row.Branch == "" {
 			label = fmt.Sprintf(locales.T("Detached HEAD: %s"), head)
 		}
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			Icon(c, "git-branch", 13, Muted)
-			ui.Text(c, label).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(label)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			Icon("git-branch", 13, Muted)
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
 		})
-		dir := ui.Text(c, row.Directory).FontSize(11).TextColor(Muted).MinWidth(0)
+		dir := ui.Text(row.Directory).Style(s.FontSize(11), s.TextColor(Muted), s.MinWidth(0))
 		if actions.Touch {
-			dir.Wrap().Selectable()
+			dir.Style(s.Wrap(true)).Selectable()
 		} else {
-			dir.SingleLine().Ellipsis("…").Tooltip(row.Directory)
+			dir.Style(s.SingleLine(true), s.Ellipsis("…")).Tooltip(row.Directory)
 		}
 		if row.Error != "" {
-			ui.Text(c, row.Error).TextColor(Danger).Wrap()
+			ui.Text(row.Error).Style(s.TextColor(Danger))
 		} else {
-			ui.Text(c, WorktreeIntegrationLabel(row)).FontSize(11).TextColor(Muted).Wrap()
+			ui.Text(WorktreeIntegrationLabel(row)).Style(s.FontSize(11), s.TextColor(Muted))
 		}
-		ui.Row(c).FillWidth().Gap(4).Wrap().Children(func() {
-			button := func(key, label string, disabled bool) bool {
-				b := Quiet(c.Key(key)).Disabled(disabled)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
+			button := func(key, label string, disabled bool, onClick func()) {
+				b := Quiet().Key(key).Disabled(disabled)
 				if actions.Touch {
-					b.MinHeight(44)
+					b.Style(s.MinHeight(44))
 				}
-				return b.Children(func() { ui.Text(c, label) }).Clicked()
+				b.Children(func() { ui.Text(label) }).OnClick(onClick)
 			}
-			if actions.OpenFolder != nil && button("open-folder", locales.T("Open folder"), false) {
-				actions.OpenFolder(row)
+			if actions.OpenFolder != nil {
+				button("open-folder", locales.T("Open folder"), false, func() { actions.OpenFolder(row) })
 			}
 			if actions.Recent != nil {
-				if open := actions.Recent(row.Directory); open != nil && button("conversation", locales.T("Recent conversation"), false) {
-					open()
+				if open := actions.Recent(row.Directory); open != nil {
+					button("conversation", locales.T("Recent conversation"), false, open)
 				}
 			}
 			if row.Error != "" {
 				return
 			}
-			if actions.Review != nil && button("diff", locales.T("Worktree changes"), action.Busy) {
-				actions.Review(row)
+			if actions.Review != nil {
+				button("diff", locales.T("Worktree changes"), action.Busy, func() { actions.Review(row) })
 			}
 			if actions.Apply == nil {
 				return
 			}
-			if row.State == worktree.NeedsMerge && !row.Dirty && button("merge", locales.T("Merge worktree"), action.Busy) {
-				actions.Apply(row, false)
+			if row.State == worktree.NeedsMerge && !row.Dirty {
+				button("merge", locales.T("Merge worktree"), action.Busy, func() { actions.Apply(row, false) })
 			}
-			if row.State == worktree.NeedsPush && row.Branch == row.Target && button("push", locales.T("Push target branch"), action.Busy) {
-				actions.Apply(row, true)
+			if row.State == worktree.NeedsPush && row.Branch == row.Target {
+				button("push", locales.T("Push target branch"), action.Busy, func() { actions.Apply(row, true) })
 			}
 		})
 		if action.Directory != row.Directory {
 			return
 		}
 		if action.Busy {
-			ui.Text(c, locales.T("Loading…")).TextColor(Muted)
+			ui.Text(locales.T("Loading…")).Style(s.TextColor(Muted))
 		} else if action.Patch != "" {
-			ui.Scroll(c.Key("patch")).FillWidth().MaxHeight(360).Children(func() {
-				ui.Text(c, action.Patch).FillWidth().Font(MonoFont).Wrap().Selectable()
+			ui.ScrollView().Key("patch").Style(s.Width(s.Fill), s.MaxHeight(360)).Children(func() {
+				ui.Text(action.Patch).Style(s.Width(s.Fill), s.Font(MonoFont)).Selectable()
 			})
 			if action.Truncated {
-				ui.Text(c, locales.T("Diff preview truncated.")).TextColor(Muted)
+				ui.Text(locales.T("Diff preview truncated.")).Style(s.TextColor(Muted))
 			}
 		}
 	})

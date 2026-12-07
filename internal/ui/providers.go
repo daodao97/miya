@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/agent/provider"
 	"miya/internal/uiruntime"
@@ -67,7 +68,8 @@ func apiPlaceholder(api provider.API) string {
 
 // providerSettings lists the providers configured in Miya, each with a
 // switch per agent, and the form that adds or edits one.
-func (app *App) providerSettings(c *ui.Context) {
+func (app *App) providerSettings() {
+	c := ui.Current()
 	views := app.C.ProviderViews()
 	use := app.C.ProviderUse()
 	names := map[string]string{}
@@ -77,16 +79,21 @@ func (app *App) providerSettings(c *ui.Context) {
 	rows := make([]func(), 0, len(views)+2)
 	for _, v := range views {
 		v := v
-		rows = append(rows, func() { app.providerRow(c.Key("provider:"+v.ID), v, use, names) })
+		rows = append(rows, func() {
+			// TODO(mygo 1.0): providerRow no longer takes a context: give the key to the element it makes with .Key
+			app.providerRow(v, use, names)
+		})
 	}
 	if len(views) == 0 {
 		rows = append(rows, func() {
-			widgets.MutedText(c, tr("No providers yet. Add an API key and base URL to use them in Claude Code, Codex or Pi."))
+			widgets.MutedText(tr("No providers yet. Add an API key and base URL to use them in Claude Code, Codex or Pi."))
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if msg := app.C.ProviderError(); msg != "" {
-		rows = append(rows, func() { ui.Text(c, msg).TextColor(widgets.Danger).FontSize(11).Selectable() })
+		rows = append(rows, func() { ui.Text(msg).Style(s.TextColor(widgets.Danger), s.FontSize(11)).Selectable() })
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingsGroupActions(c.Key("providers"), tr("Model providers"),
 		tr("A provider reaches only the agents Miya starts, appended to their launch command; the CLIs' own configuration and sign-in stay as they are. Each agent uses one provider at a time, through an API it speaks: Claude Code Anthropic Messages, Codex OpenAI Responses, Pi the first the provider serves of the three. Changes apply to new turns; Codex restarts once idle."),
 		func() {
@@ -94,30 +101,34 @@ func (app *App) providerSettings(c *ui.Context) {
 				app.providerEdit = newProviderEditor(provider.View{})
 			}
 		}, rows...)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if app.providerEdit.open {
 		// The form rises in under the list, without holding up its input.
-		ui.Column(c.Key("provider-form")).FillWidth().Transition(widgets.Reveal).Children(func() {
-			app.providerForm(c)
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key("provider-form").Style(s.Width(s.Fill)).Transition(widgets.Reveal).Children(func() {
+			app.providerForm()
 		})
 	}
 }
 
-func (app *App) providerRow(c *ui.Context, v provider.View, use map[string]string, names map[string]string) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+func (app *App) providerRow(v provider.View, use map[string]string, names map[string]string) {
+	c := ui.Current()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				title := v.Name
 				if v.KeyHint != "" {
 					title += " · ••••" + v.KeyHint
 				}
-				ui.Text(c, title).FontSize(13).TextColor(widgets.Ink)
+				ui.Text(title).Style(s.FontSize(13), s.TextColor(widgets.Ink))
 				for _, ep := range v.Endpoints {
-					ui.Text(c, apiLabel(ep.API)+" · "+ep.BaseURL).TextColor(widgets.Muted).FontSize(11).Font(widgets.MonoFont).SingleLine().Ellipsis("…").Selectable()
+					ui.Text(apiLabel(ep.API)+" · "+ep.BaseURL).Style(s.TextColor(widgets.Muted), s.FontSize(11), s.Font(widgets.MonoFont), s.SingleLine(true), s.Ellipsis("…")).Selectable()
 				}
 				if len(v.Models) > 0 {
-					ui.Text(c, strings.Join(v.Models, ", ")).TextColor(widgets.Muted).FontSize(11).SingleLine().Ellipsis("…")
+					ui.Text(strings.Join(v.Models, ", ")).Style(s.TextColor(widgets.Muted), s.FontSize(11), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.SmallButton(c.Key("edit"), tr("Edit"), false).Clicked() {
 				app.providerEdit = newProviderEditor(v)
 			}
@@ -130,7 +141,7 @@ func (app *App) providerRow(c *ui.Context, v provider.View, use map[string]strin
 				}
 			}
 		})
-		ui.Row(c).FillWidth().Gap(24).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(24), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			for _, agent := range provider.Agents {
 				agent := agent
 				name := names[agent]
@@ -139,8 +150,12 @@ func (app *App) providerRow(c *ui.Context, v provider.View, use map[string]strin
 				}
 				supported := provider.Supports(agent, v.Endpoints)
 				on := use[agent] == v.ID
-				ui.Row(c.Key("use:" + agent)).Gap(8).AlignItems(ui.Center).Children(func() {
-					if ui.Switch(c.Key("switch"), &on).Label(name).Disabled(!supported).Shrink(0).Changed() {
+				ui.Row().Key("use:"+agent).Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+					if ui.Switch(&on).Key("switch").Label(name).Disabled(!supported).Style(s.NoShrink(true)).Changed() {
 						if err := app.C.EnableProvider(agent, v.ID, on); err != nil {
 							app.providerEdit.err = err.Error()
 						}
@@ -149,19 +164,20 @@ func (app *App) providerRow(c *ui.Context, v provider.View, use map[string]strin
 					if !supported {
 						color = widgets.Muted
 					}
-					ui.Text(c, name).FontSize(12).TextColor(color).SingleLine()
+					ui.Text(name).Style(s.FontSize(12), s.TextColor(color), s.SingleLine(true))
 					if !supported {
-						ui.Text(c, fmt.Sprintf(tr("needs %s"), agentAPIList(agent))).FontSize(11).TextColor(widgets.Muted).SingleLine()
+						ui.Textf(tr("needs %s"), agentAPIList(agent)).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true))
 					}
 				})
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if agent := providerWithoutModels(v, use); agent != "" {
 			name := names[agent]
 			if name == "" {
 				name = agent
 			}
-			ui.Text(c, fmt.Sprintf(tr("%s uses this provider, which lists no models; add at least one."), name)).FontSize(11).TextColor(widgets.Danger)
+			ui.Textf(tr("%s uses this provider, which lists no models; add at least one."), name).Style(s.FontSize(11), s.TextColor(widgets.Danger))
 		}
 	})
 }
@@ -196,24 +212,29 @@ func (e *providerEditor) edit() provider.Edit {
 	return provider.Edit{ID: e.id, Name: e.name, Endpoints: eps, APIKey: e.key, Models: models}
 }
 
-func (app *App) providerForm(c *ui.Context) {
+func (app *App) providerForm() {
 	e := &app.providerEdit
 	title := tr("Add provider")
 	if e.id != "" {
 		title = tr("Edit provider")
 	}
-	widgets.SettingsGroup(c, title, "", func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
-			ui.Field(c, tr("Name"), func() {
-				ui.TextInput(c.Key("name"), &e.name).Placeholder(tr("My provider")).FillWidth()
+	widgets.SettingsGroup(title, "", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			ui.Field(tr("Name"), func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.name in a *ui.Signal and pass it
+				ui.TextInput(&e.name).Placeholder(tr("My provider")).Key("name").Style(s.Width(s.Fill))
 			})
-			widgets.SettingLabel(c, tr("Base URL"), tr("Turn on each API the provider serves, with its base URL."))
+			widgets.SettingLabel(tr("Base URL"), tr("Turn on each API the provider serves, with its base URL."))
 			for i, api := range provider.APIs {
 				i, api := i, api
-				ui.Column(c.Key("api:" + string(api))).FillWidth().Gap(6).Children(func() {
-					ui.Switch(c.Key("on"), &e.on[i]).Label(apiLabel(api))
+				ui.Column().Key("api:"+string(api)).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep e.on[i] in a *ui.Signal and pass it
+					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+					ui.Switch(&e.on[i]).Key("on").Label(apiLabel(api))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if e.on[i] {
-						ui.TextInput(c.Key("url"), &e.urls[i]).Label(apiLabel(api)).Placeholder(apiPlaceholder(api)).Font(widgets.MonoFont).FontSize(12).FillWidth()
+						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.urls[i] in a *ui.Signal and pass it
+						ui.TextInput(&e.urls[i]).Placeholder(apiPlaceholder(api)).Key("url").Label(apiLabel(api)).Style(s.Font(widgets.MonoFont), s.FontSize(12), s.Width(s.Fill))
 					}
 				})
 			}
@@ -221,32 +242,36 @@ func (app *App) providerForm(c *ui.Context) {
 			if e.keyHint != "" {
 				keyHint = fmt.Sprintf(tr("Leave blank to keep ••••%s"), e.keyHint)
 			}
-			ui.Field(c, tr("API key"), func() {
-				ui.TextInput(c.Key("key"), &e.key).Password().Placeholder(keyHint).Font(widgets.MonoFont).FontSize(12).FillWidth()
+			ui.Field(tr("API key"), func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.key in a *ui.Signal and pass it
+				ui.TextInput(&e.key).Password(true).Placeholder(keyHint).Key("key").Style(s.Font(widgets.MonoFont), s.FontSize(12), s.Width(s.Fill))
 			})
-			ui.Field(c, tr("Models"), func() {
-				ui.TextArea(c.Key("models"), &e.models).Lines(2, 8).FillWidth().Label(tr("Models")).Placeholder(tr("One model ID per line; the first is the default"))
+			ui.Field(tr("Models"), func() {
+				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep e.models in a *ui.Signal and pass it
+				ui.TextArea(&e.models).Lines(2, 8).Placeholder(tr("One model ID per line; the first is the default")).Key("models").Style(s.Width(s.Fill)).Label(tr("Models"))
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.err != "" {
-				ui.Text(c, e.err).TextColor(widgets.Danger).FontSize(11).Selectable()
+				ui.Text(e.err).Style(s.TextColor(widgets.Danger), s.FontSize(11)).Selectable()
 			} else if e.note != "" {
-				ui.Text(c, e.note).TextColor(widgets.Muted).FontSize(11)
+				ui.Text(e.note).Style(s.TextColor(widgets.Muted), s.FontSize(11))
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				fetchLabel := tr("Fetch models")
 				if e.fetching {
 					fetchLabel = tr("Fetching…")
 				}
-				if ui.Button(c.Key("fetch"), fetchLabel).Disabled(e.fetching).Clicked() {
+				ui.Button(fetchLabel).Key("fetch").Disabled(e.fetching).OnClick(func() {
 					app.fetchProviderModels()
-				}
-				ui.Box(c).Grow(1)
-				if ui.Button(c.Key("cancel"), tr("Cancel")).Clicked() {
+				})
+				ui.Box().Style(s.Grow(1))
+				// TODO(mygo 1.0): this handler changes app.providerEdit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 					app.providerEdit = providerEditor{}
-				}
-				if ui.PrimaryButton(c.Key("save"), tr("Save")).Clicked() {
+				})
+				ui.PrimaryButton(tr("Save")).Key("save").OnClick(func() {
 					app.saveProvider()
-				}
+				})
 			})
 		})
 	})

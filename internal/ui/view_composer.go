@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
@@ -21,71 +22,85 @@ import (
 	"miya/internal/widgets"
 )
 
-func (app *App) composerArea(c *ui.Context) {
+func (app *App) composerArea() {
+	c := ui.Current()
 	cc := app.C
 	cur := cc.Current()
-	ui.Row(c).FillWidth().Justify(ui.Center).Shrink(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(app.ContentWidth()+56).Padding(0, 28, 10, 28).Gap(10).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+		// TODO(mygo 1.0): .MaxWidth(app.ContentWidth() + 56) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(app.ContentWidth()+56), s.Padding(0, 28, 10, 28), s.Gap(10)).Children(func() {
 			// What shows above the composer comes and goes in place: the
 			// ideas, the requests, the queue. Each is keyed, so that one
 			// leaving does not make another look new.
 			_, inBotWorkspace := cc.BotForPath(cc.State().Cwd)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cur.ID == 0 && !inBotWorkspace {
 				st := app.currentRepoStatus(app.repoRootFor(cur), false)
-				ui.Column(c.Key("suggestions")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
-					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.Start).FontSize(11).TextColor(widgets.Faint).PaddingX(2)
-					ui.Row(c).Gap(10).Children(func() {
+				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+				ui.Column().Key("suggestions").Style(s.Width(s.Fill), s.Gap(8)).Transition(widgets.Reveal).Children(func() {
+					ui.Text(tr("A few ideas to get started")).Style(s.AlignSelf(s.Start), s.FontSize(11), s.TextColor(widgets.Faint), s.Padding(0, 2, 0, 2))
+					ui.Row().Style(s.Gap(10)).Children(func() {
 						if st.IsRepo && st.TotalChanges() > 0 {
-							app.suggestion(c.Key("review-diff"), "file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
-							app.suggestion(c.Key("commit-msg"), "git-commit", tr("Draft a commit message"), tr("Inspect my current git changes and draft a concise commit message."))
-							app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("git-commit", tr("Draft a commit message"), tr("Inspect my current git changes and draft a concise commit message."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
 						} else {
-							app.suggestion(c.Key("codebase"), "code", tr("Explain this codebase"), tr("Give me a concise architectural overview of this project and its key files."))
-							app.suggestion(c.Key("bug"), "bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
-							app.suggestion(c.Key("tests"), "file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("code", tr("Explain this codebase"), tr("Give me a concise architectural overview of this project and its key files."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+							// TODO(mygo 1.0): suggestion no longer takes a context: give the key to the element it makes with .Key
+							app.suggestion("file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
 						}
 					})
 				})
 			}
 			msg, reconnect := cc.CurrentAgentControls().Problem()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if msg != "" || len(cc.State().Approvals()) > 0 {
-				ui.Column(c.Key("requests")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
+				ui.Column().Key("requests").Style(s.Width(s.Fill), s.Gap(8)).Transition(widgets.Reveal).Children(func() {
 					if msg != "" {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							widgets.MutedText(c, msg).Grow(1).MinWidth(0)
-							if reconnect && widgets.Quiet(c.Key("reconnect")).Children(func() { ui.Text(c, tr("Reconnect")) }).Clicked() {
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							widgets.MutedText(msg).Grow(1).MinWidth(0)
+							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+							if reconnect && widgets.Quiet(c.Key("reconnect")).Children(func() { ui.Text(tr("Reconnect")) }).Clicked() {
 								cc.CurrentAgentControls().Reconnect()
 							}
 						})
 					}
 					for _, a := range cc.State().Approvals() {
-						app.approvalView(c.Key("approval:"+string(a.ID)), a)
+						// TODO(mygo 1.0): approvalView no longer takes a context: give the key to the element it makes with .Key
+						app.approvalView(a)
 					}
 				})
 			}
-			app.queueView(c, cur)
-			app.taskStatus(c, cur)
-			app.collaborationTasks(c, cur)
+			app.queueView(cur)
+			app.taskStatus(cur)
+			app.collaborationTasks(cur)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cur.ReadOnly {
-				ui.Row(c.Key("read-only")).AlignItems(ui.Center).Padding(18).Gap(12).Border(1, widgets.Line).Radius(16).Transition(widgets.Reveal).Children(func() {
-					widgets.Icon(c, "lock", 18, widgets.Muted)
-					ui.Column(c).Grow(1).Gap(4).Children(func() {
-						ui.Text(c, tr("Open in another app")).FontWeight(600)
-						widgets.MutedText(c, tr("Close the conversation there before continuing here."))
+				ui.Row().Key("read-only").Style(s.Align(s.Center), s.Padding(18), s.Gap(12), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(16)).Transition(widgets.Reveal).Children(func() {
+					widgets.Icon("lock", 18, widgets.Muted)
+					ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+						ui.Text(tr("Open in another app")).Style(s.FontWeight(600))
+						widgets.MutedText(tr("Close the conversation there before continuing here."))
 					})
-					if widgets.Quiet(c.Key("retry-readonly")).Disabled(cur.Loading).Children(func() { ui.Text(c, tr("Retry")) }).Clicked() {
+					if widgets.Quiet(c.Key("retry-readonly")).Disabled(cur.Loading).Children(func() { ui.Text(tr("Retry")) }).Clicked() {
 						cc.Resume(cur, nil)
 					}
 				})
 				return
 			}
-			app.composerBox(c)
+			app.composerBox()
 		})
 	})
 }
 
-func (app *App) suggestion(c *ui.Context, symbol, text, prompt string) {
-	b := widgets.Quiet(c).Column().AlignItems(ui.Start).Justify(ui.SpaceBetween).Grow(1).Basis(0).MinWidth(0).Height(84).Padding(13, 14).
+func (app *App) suggestion(symbol, text, prompt string) {
+	b := widgets.Quiet().Column().AlignItems(s.Start).Justify(s.SpaceBetween).Grow(1).Basis(0).MinWidth(0).Height(84).Padding(13, 14).
 		Background(widgets.Subtle).Border(1, widgets.Line).Radius(12)
 	switch {
 	case b.Pressed():
@@ -95,8 +110,8 @@ func (app *App) suggestion(c *ui.Context, symbol, text, prompt string) {
 	}
 	b.Transition(widgets.HoverColors)
 	b.Children(func() {
-		widgets.Icon(c, symbol, 17, widgets.Muted)
-		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(widgets.Ink).MaxLines(2).LineHeight(1.35)
+		widgets.Icon(symbol, 17, widgets.Muted)
+		ui.Text(text).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(widgets.Ink), s.MaxLines(2), s.LineHeight(1.35))
 	})
 	if b.Clicked() {
 		app.C.RememberDraft(prompt)
@@ -104,48 +119,59 @@ func (app *App) suggestion(c *ui.Context, symbol, text, prompt string) {
 	}
 }
 
-func (app *App) composerBox(c *ui.Context) {
+func (app *App) composerBox() {
+	c := ui.Current()
 	cc := app.C
 	cur := cc.Current()
-	box := ui.Column(c).Background(widgets.Panel).Border(1, widgets.Line).Radius(16).Padding(12, 14, 10, 14).Gap(8).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.04)).Transition(widgets.HoverColors)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	box := ui.Column().Style(s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(16), s.Padding(12, 14, 10, 14), s.Gap(8), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.04)})).Transition(widgets.HoverColors)
 	if !cur.ReadOnly && !cur.Loading {
+		// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
 		if box.FileDragOver() {
+			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			box.Border(1, widgets.Accent).Background(widgets.Subtle).Shadow(0, 2, 10, 0, widgets.FocusShadow)
 		} else if box.FocusWithin() {
-			shadow := ui.RGBA(0, 0, 0, 0.07)
+			shadow := s.RGBA(0, 0, 0, 0.07)
 			if app.Dark {
-				shadow = ui.RGBA(0, 0, 0, 0.32)
+				shadow = s.RGBA(0, 0, 0, 0.32)
 			}
+			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			box.BorderColor(widgets.Border.Mix(widgets.Ink, 0.18)).Shadow(0, 3, 12, 0, shadow)
 		}
+		// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
 		if paths := box.DroppedFiles(); len(paths) > 0 {
 			cc.AddAttachments(paths)
 			app.focusComposer = true
 		}
 	}
 	box.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if paths := cc.State().Attachments(); len(paths) > 0 {
-			ui.Row(c.Key("attachments")).Wrap().Gap(8).FillWidth().MinWidth(0).Transition(widgets.Reveal).Children(func() {
+			ui.Row().Key("attachments").Style(s.Wrap(true), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Transition(widgets.Reveal).Children(func() {
 				for _, p := range paths {
-					app.attachmentPreview(c.Key(p), p)
+					// TODO(mygo 1.0): attachmentPreview no longer takes a context: give the key to the element it makes with .Key
+					app.attachmentPreview(p)
 				}
 			})
 		}
-		app.composerInput(c)
-		ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
+		app.composerInput()
+		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("attach"), "plus", tr("Add context")).Clicked() {
 				app.attachFiles()
 			}
-			app.agentPicker(c)
-			ui.Spacer(c)
-			app.permissionsPicker(c)
+			app.agentPicker()
+			ui.Spacer()
+			app.permissionsPicker()
 			caps := cc.CurrentAgentControls().Caps()
 			if caps.Models {
-				app.modelPicker(c)
+				app.modelPicker()
 			}
 			if caps.Effort {
-				app.effortPicker(c)
+				app.effortPicker()
 			}
 			hasDraft := strings.TrimSpace(cc.State().Draft()) != "" || len(cc.State().Attachments()) > 0
 			stopping := cur.Busy && !hasDraft
@@ -157,25 +183,32 @@ func (app *App) composerBox(c *ui.Context) {
 				label = tr("Add to queue")
 			}
 			disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cur.Busy && hasDraft {
 				q := widgets.Quiet(c.Key("steer-draft")).Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 				q.Children(func() {
-					widgets.Icon(c, "arrow-up", 14, widgets.Muted)
-					ui.Text(c, tr("Steer now"))
+					widgets.Icon("arrow-up", 14, widgets.Muted)
+					ui.Text(tr("Steer now"))
 				})
 				if q.Clicked() {
 					app.SendDraft(true)
 				}
 			}
-			send := ui.ButtonBase(c.Key("send")).Size(30, 30).Radius(15).Justify(ui.Center).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Label(label).Tooltip(label).Disabled(disabled)
+			send := ui.ButtonBase().Key("send").Style(s.Width(30), s.Height(30), s.Radius(15), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label).Tooltip(label).Disabled(disabled)
 			if disabled {
-				send.Background(widgets.Chosen).Opacity(0.5)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				send.Background(widgets.Chosen).Style(ui.LiveOpacity(0.5))
 			} else {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				send.Background(widgets.Ink)
+				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if send.Pressed() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					send.Background(widgets.SendHover)
 				} else if send.Hovered() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					send.Background(widgets.SendHover)
 				}
 			}
@@ -185,30 +218,33 @@ func (app *App) composerBox(c *ui.Context) {
 				if disabled {
 					fg = widgets.Muted
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if stopping {
-					ui.Box(c).Size(10, 10).Radius(2.5).Background(fg)
+					ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2.5), s.Background(fg))
 				} else {
-					widgets.Icon(c, symbol, 16, fg)
+					widgets.Icon(symbol, 16, fg)
 				}
 			})
-			if send.Clicked() {
+			send.OnClick(func() {
 				if stopping {
 					cc.Stop()
 				} else {
 					app.send()
 				}
-			}
+			})
 		})
 	})
 }
 
-func (app *App) attachmentPreview(c *ui.Context, path string) {
+func (app *App) attachmentPreview(path string) {
+	c := ui.Current()
 	remove := func() { app.C.RemoveAttachment(path) }
 	name := filepath.Base(path)
 	if strings.HasPrefix(mime.TypeByExtension(filepath.Ext(path)), "image/") {
 		// The caller keys each by its path: one added comes in, one
 		// removed fades where it stood.
-		ui.Box(c).Size(160, 120).Shrink(0).Transition(widgets.Reveal).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Box().Style(s.Width(160), s.Height(120), s.NoShrink(true)).Transition(widgets.Reveal).Children(func() {
 			var img ui.ImageSource
 			if strings.HasPrefix(path, "miya-server:") {
 				img = app.remoteMessageImage(serverAttachmentSource(path))
@@ -216,25 +252,27 @@ func (app *App) attachmentPreview(c *ui.Context, path string) {
 				img = widgets.CachedImage(path)
 			}
 			if img != nil {
-				ui.Image(c, img).Size(160, 120).Fit(ui.Cover).Radius(8)
+				ui.Image(img).Fit(ui.Cover).Style(s.Width(160), s.Height(120), s.Radius(8))
 			} else {
-				ui.Box(c).Size(160, 120).Radius(8).Background(widgets.Bubble)
+				ui.Box().Style(s.Width(160), s.Height(120), s.Radius(8), s.Background(widgets.Bubble))
 			}
-			x := ui.ButtonBase(c.Key("remove")).Absolute().Top(-3).Right(-3).Size(20, 20).Radius(10).Justify(ui.Center).AlignItems(ui.Center).
-				Background(ui.Hex("#303030")).Border(2, widgets.Canvas).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
+			x := ui.ButtonBase().Key("remove").Style(s.Position(s.Absolute), s.Top(-3), s.Right(-3), s.Width(20), s.Height(20), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Background(s.Hex("#303030")), s.BorderWidth(2), s.BorderColor(widgets.Canvas)).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if x.Hovered() {
-				x.Background(ui.Hex("#505050"))
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				x.Background(s.Hex("#505050"))
 			}
 			x.Transition(widgets.HoverColors)
-			x.Children(func() { widgets.Icon(c, "x", 12, widgets.Canvas) })
+			x.Children(func() { widgets.Icon("x", 12, widgets.Canvas) })
 			x.OnClick(remove)
 		})
 		return
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Padding(4).Border(1, widgets.Line).Radius(8).Transition(widgets.Reveal).Children(func() {
-		ui.Text(c, name).MaxWidth(200).SingleLine().Ellipsis("…").TextColor(widgets.Muted).FontSize(11)
-		x := widgets.Quiet(c.Key("remove")).Size(24, 24).PaddingX(3).Justify(ui.Center).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
-		x.Children(func() { widgets.Icon(c, "x", 14, widgets.Muted) })
+	ui.Row().Style(s.Align(s.Center), s.Gap(4), s.MinWidth(0), s.Padding(4), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(8)).Transition(widgets.Reveal).Children(func() {
+		ui.Text(name).Style(s.MaxWidth(200), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(widgets.Muted), s.FontSize(11))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		x := widgets.Quiet(c.Key("remove")).Size(24, 24).PaddingX(3).Justify(s.Center).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
+		x.Children(func() { widgets.Icon("x", 14, widgets.Muted) })
 		x.OnClick(remove)
 	})
 }
@@ -388,7 +426,8 @@ func (m *completion) choose(app *App, index int) {
 	app.send()
 }
 
-func (app *App) composerInput(c *ui.Context) {
+func (app *App) composerInput() {
+	c := ui.Current()
 	cc := app.C
 	cur := cc.Current()
 	m := &app.Complete
@@ -398,8 +437,9 @@ func (app *App) composerInput(c *ui.Context) {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
-	ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
 		width := min(float32(744), max(200, c.Root().Bounds().W-340))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		in := app.ThreadInput(c.Key("composer"), &m.Input, cc.State().Draft(), fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent()), label, placeholder, 13, width, 2, 10, func(text string) {
 			_, caret := m.Input.Doc.Selection()
 			end := len(conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, caret)))
@@ -465,12 +505,14 @@ func (app *App) composerInput(c *ui.Context) {
 		if in.Clicked() {
 			m.Close()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hint := m.Input.CommandHint(); hint != "" {
-			ui.Text(c, hint).FontSize(11).TextColor(widgets.Muted).Wrap().FillWidth()
+			ui.Text(hint).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.Width(s.Fill))
 		}
 		open := m.visible(app)
-		ui.PopoverBase(c, in, &open, func(panel ui.Element) {
-			panel.AttachTo(in, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 20, 0).
+		// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+		ui.PopoverBase(in, &open, func(panel ui.Element) {
+			panel.AttachTo(in, s.AnchorTopLeft, s.AnchorBottomLeft).Margin(0, 0, 20, 0).
 				Width(440).Padding(8).Gap(4).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 10, 28, 0, widgets.Shadow).
 				AttachedOrigin().Transition(widgets.PopoverMotion)
 			title := tr("Commands")
@@ -489,9 +531,10 @@ func (app *App) composerInput(c *ui.Context) {
 					}
 				}
 			}
-			ui.Text(c, title).FontSize(11).FontWeight(600).TextColor(widgets.Faint).Padding(4, 8, 2, 8)
+			ui.Text(title).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(4, 8, 2, 8))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(m.Choices) == 0 {
-				ui.Text(c, tr(m.state)).FontSize(12).TextColor(widgets.Muted).Padding(8)
+				ui.Text(tr(m.state)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Padding(8))
 			} else {
 				const maxVisible = 7
 				start := 0
@@ -499,7 +542,7 @@ func (app *App) composerInput(c *ui.Context) {
 					start = m.selected - maxVisible + 1
 				}
 				end := min(start+maxVisible, len(m.Choices))
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					for i := start; i < end; i++ {
 						item := m.Choices[i]
 						text, detail := "/"+item.Name, item.Detail
@@ -523,25 +566,26 @@ func (app *App) composerInput(c *ui.Context) {
 							key = item.Ref.URL()
 						}
 						selected := i == m.selected
-						row := widgets.Quiet(c.Key("choice:" + key)).FillWidth().Row().AlignItems(ui.Center).Height(0).MinHeight(38).Padding(6, 8).Gap(10).Label(text).Transition(widgets.HoverColors)
+						row := widgets.Quiet(c.Key("choice:"+key)).FillWidth().Row().AlignItems(s.Center).Height(0).MinHeight(38).Padding(6, 8).Gap(10).Label(text).Transition(widgets.HoverColors)
 						if selected {
 							row.Background(widgets.SelectedBg)
 						}
 						row.Children(func() {
 							switch {
 							case item.Agent != "":
-								widgets.AgentIcon(c, item.Agent, 16)
+								widgets.AgentIcon(item.Agent, 16)
 							case item.Ref != nil:
-								widgets.Icon(c, "message-circle", 15, widgets.Muted)
+								widgets.Icon("message-circle", 15, widgets.Muted)
 							case m.Token.Kind == '@':
-								widgets.Icon(c, "file", 15, widgets.Muted)
+								widgets.Icon("file", 15, widgets.Muted)
 							default:
-								widgets.Icon(c, "terminal-2", 15, widgets.Muted)
+								widgets.Icon("terminal-2", 15, widgets.Muted)
 							}
-							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								ui.Text(c, text).FontSize(13).FontWeight(map[bool]int{true: 500, false: 400}[selected]).SingleLine().Ellipsis("…")
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+								// TODO(mygo 1.0): .FontWeight(map[bool]int{true: 500, false: 400}[selected]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(text).Style(s.FontSize(13), s.FontWeight(s.Weight(map[bool]int{true: 500, false: 400}[selected])), s.SingleLine(true), s.Ellipsis("…"))
 								if detail != "" {
-									ui.Text(c, detail).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+									ui.Text(detail).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 								}
 							})
 						})
@@ -551,11 +595,11 @@ func (app *App) composerInput(c *ui.Context) {
 					}
 				})
 			}
-			ui.Box(c).FillWidth().Height(1).Margin(2, 4).Background(widgets.Line)
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(3, 8, 2, 8).Children(func() {
-				ui.Text(c, tr("↑ ↓ select · Enter / Tab confirm · Esc close")).FontSize(10).TextColor(widgets.Faint)
-				ui.Spacer(c)
-				ui.Text(c, fmt.Sprintf(tr("%d results"), len(m.Choices))).FontSize(10).TextColor(widgets.Faint).FontFeatures("tnum")
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(2, 4), s.Background(widgets.Line))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(3, 8, 2, 8)).Children(func() {
+				ui.Text(tr("↑ ↓ select · Enter / Tab confirm · Esc close")).Style(s.FontSize(10), s.TextColor(widgets.Faint))
+				ui.Spacer()
+				ui.Textf(tr("%d results"), len(m.Choices)).Style(s.FontSize(10), s.TextColor(widgets.Faint), s.FontFeatures("tnum"))
 			})
 		})
 		if !open && m.Open {
@@ -565,28 +609,30 @@ func (app *App) composerInput(c *ui.Context) {
 }
 
 // picker is a composer control that opens a panel of choices above it.
-func (app *App) picker(c *ui.Context, open *bool, width float32, trigger func(), panel func()) {
-	b := widgets.Quiet(c).PaddingX(4)
+func (app *App) picker(open *bool, width float32, trigger func(), panel func()) {
+	b := widgets.Quiet().PaddingX(4)
 	b.Children(trigger)
 	if b.Clicked() {
 		*open = !*open
 	}
-	ui.PopoverBase(c, b, open, func(p ui.Element) {
-		p.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 8, 0).
+	ui.PopoverBase(b, open, func(p ui.Element) {
+		p.AttachTo(b, s.AnchorTopLeft, s.AnchorBottomLeft).Margin(0, 0, 8, 0).
 			Width(width).Padding(14).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
 			AttachedOrigin().Transition(widgets.PopoverMotion)
 		panel()
 	})
 }
 
-func (app *App) choiceList(c *ui.Context, items []string, selected string, label func(string) string, pick func(string)) {
-	ui.Column(c).Gap(3).Children(func() {
+func (app *App) choiceList(items []string, selected string, label func(string) string, pick func(string)) {
+	c := ui.Current()
+	ui.Column().Style(s.Gap(3)).Children(func() {
 		for _, v := range items {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			b := widgets.Quiet(c.Key(v)).FillWidth()
 			if v == selected {
 				b.Background(widgets.Chosen)
 			}
-			b.Children(func() { ui.Text(c, label(v)) })
+			b.Children(func() { ui.Text(label(v)) })
 			if b.Clicked() {
 				pick(v)
 			}
@@ -594,55 +640,62 @@ func (app *App) choiceList(c *ui.Context, items []string, selected string, label
 	})
 }
 
-func (app *App) modelPicker(c *ui.Context) {
+func (app *App) modelPicker() {
 	cc := app.C
 	b := cc.CurrentAgentControls()
-	app.picker(c.Key("model"), &app.modelOpen, 280, func() {
-		ui.Text(c, b.ModelLabel(b.Model())).FontSize(12).FontWeight(500)
-		widgets.Icon(c, "chevron-down", 12, widgets.Faint)
+	// TODO(mygo 1.0): picker no longer takes a context: give the key to the element it makes with .Key
+	app.picker(&app.modelOpen, 280, func() {
+		ui.Text(b.ModelLabel(b.Model())).Style(s.FontSize(12), s.FontWeight(500))
+		widgets.Icon("chevron-down", 12, widgets.Faint)
 	}, func() {
-		ui.Text(c, tr("Model")).FontWeight(600)
-		app.choiceList(c, b.ModelChoices(), b.Model(), func(v string) string { return b.ModelLabel(v) }, func(v string) { b.SetModel(v); app.modelOpen = false })
+		ui.Text(tr("Model")).Style(s.FontWeight(600))
+		app.choiceList(b.ModelChoices(), b.Model(), func(v string) string { return b.ModelLabel(v) }, func(v string) { b.SetModel(v); app.modelOpen = false })
 	})
 }
 
-func (app *App) effortPicker(c *ui.Context) {
+func (app *App) effortPicker() {
 	cc := app.C
 	b := cc.CurrentAgentControls()
-	app.picker(c.Key("effort"), &app.effortOpen, 220, func() {
-		ui.Text(c, tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))).TextColor(widgets.Muted).FontSize(12)
-		widgets.Icon(c, "chevron-down", 12, widgets.Faint)
+	// TODO(mygo 1.0): picker no longer takes a context: give the key to the element it makes with .Key
+	app.picker(&app.effortOpen, 220, func() {
+		ui.Text(tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))).Style(s.TextColor(widgets.Muted), s.FontSize(12))
+		widgets.Icon("chevron-down", 12, widgets.Faint)
 	}, func() {
-		ui.Text(c, tr("Thinking")).FontWeight(600)
-		app.choiceList(c, b.EffortChoices(), b.Effort(), func(v string) string { return tr(textutil.FirstNonEmpty(v, "Default")) }, func(v string) { b.SetEffort(v); app.effortOpen = false })
+		ui.Text(tr("Thinking")).Style(s.FontWeight(600))
+		app.choiceList(b.EffortChoices(), b.Effort(), func(v string) string { return tr(textutil.FirstNonEmpty(v, "Default")) }, func(v string) { b.SetEffort(v); app.effortOpen = false })
 	})
 }
 
-func (app *App) agentPicker(c *ui.Context) {
+func (app *App) agentPicker() {
+	c := ui.Current()
 	cc := app.C
 	agent := cc.CurrentAgent()
 	name := model.AgentName(agent)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c = c.Key("agent")
 	// The agent is fixed once a conversation has its first message.
-	b := widgets.Quiet(c).PaddingX(4).Disabled(cc.Current().ID != 0)
+	b := widgets.Quiet().PaddingX(4).Disabled(cc.Current().ID != 0)
 	b.Children(func() {
-		widgets.AgentIcon(c, agent, 18)
-		ui.Text(c, name)
+		widgets.AgentIcon(agent, 18)
+		ui.Text(name)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if speed := cc.AgentSpeedBadge(agent); speed != "" {
-			ui.Text(c, speed).FontSize(10).FontWeight(600).TextColor(widgets.Muted)
+			ui.Text(speed).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
 		}
 		if cc.Current().ID == 0 {
-			widgets.Icon(c, "chevron-down", 12, widgets.Muted)
+			widgets.Icon("chevron-down", 12, widgets.Muted)
 		}
 	})
 	if b.Clicked() {
 		app.agentOpen = !app.agentOpen
 	}
-	ui.PopoverBase(c, b, &app.agentOpen, func(p ui.Element) {
-		p.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 8, 0).
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep app.agentOpen in a *ui.Signal and pass it
+	ui.PopoverBase(b, &app.agentOpen, func(p ui.Element) {
+		p.AttachTo(b, s.AnchorTopLeft, s.AnchorBottomLeft).Margin(0, 0, 8, 0).
 			Width(200).Padding(5).Gap(1).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 8, 24, 0, widgets.Shadow).
 			AttachedOrigin().Transition(widgets.PopoverMotion)
-		ui.Text(c, tr("Agents")).FontSize(11).FontWeight(600).TextColor(widgets.Muted).Padding(5).PaddingX(9)
+		ui.Text(tr("Agents")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted), s.Padding(5, 9, 5, 9))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, id := range cc.EnabledAgents() {
 			id := id
 			selected := id == agent
@@ -651,13 +704,13 @@ func (app *App) agentPicker(c *ui.Context) {
 				item.Background(widgets.SelectedBg)
 			}
 			item.Children(func() {
-				widgets.AgentIcon(c, id, 16)
-				ui.Text(c, model.AgentName(id)).FontSize(13).Grow(1).MinWidth(0)
+				widgets.AgentIcon(id, 16)
+				ui.Text(model.AgentName(id)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0))
 				if speed := cc.AgentSpeedBadge(id); speed != "" {
-					ui.Text(c, speed).FontSize(10).FontWeight(600).TextColor(widgets.Muted)
+					ui.Text(speed).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
 				}
 				if selected {
-					ui.Text(c, "✓").FontSize(13).TextColor(widgets.Muted)
+					ui.Text("✓").Style(s.FontSize(13), s.TextColor(widgets.Muted))
 				}
 			})
 			if item.Clicked() {
@@ -668,26 +721,29 @@ func (app *App) agentPicker(c *ui.Context) {
 	})
 }
 
-func (app *App) permissionsPicker(c *ui.Context) {
+func (app *App) permissionsPicker() {
+	c := ui.Current()
 	cc := app.C
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c = c.Key("permissions")
 	selected := cc.CurrentPermissionPolicy()
 	choice := permissionChoiceFor(selected)
-	b := widgets.Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(choice.title).Tooltip(choice.title).Transition(widgets.HoverColors)
+	b := widgets.Quiet().Width(32).Justify(s.Center).PaddingX(0).Label(choice.title).Tooltip(choice.title).Transition(widgets.HoverColors)
 	b.Children(func() {
-		widgets.Icon(c, choice.icon, 15, choice.color)
+		widgets.Icon(choice.icon, 15, choice.color)
 	})
 	if b.Clicked() {
 		app.permissionsOpen = !app.permissionsOpen
 		app.modelOpen, app.effortOpen = false, false
 	}
-	ui.PopoverBase(c, b, &app.permissionsOpen, func(p ui.Element) {
-		p.AttachTo(b, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 10, 0).
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep app.permissionsOpen in a *ui.Signal and pass it
+	ui.PopoverBase(b, &app.permissionsOpen, func(p ui.Element) {
+		p.AttachTo(b, s.AnchorTopRight, s.AnchorBottomRight).Margin(0, 0, 10, 0).
 			Width(390).Padding(16).Gap(10).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).Shadow(0, 10, 28, 0, widgets.Shadow).
 			AttachedOrigin().Transition(widgets.PopoverMotion)
 		title := cc.CurrentAgentControls().Name() + tr(" permissions")
-		ui.Text(c, title).FontWeight(600)
-		permissionOptions(c, selected, func(v string) {
+		ui.Text(title).Style(s.FontWeight(600))
+		permissionOptions(selected, func(v string) {
 			cc.SetCurrentPermissionPolicy(v)
 			app.permissionsOpen = false
 		})
@@ -696,7 +752,7 @@ func (app *App) permissionsPicker(c *ui.Context) {
 
 type permissionChoice struct {
 	value, title, detail, icon string
-	color                      ui.Color
+	color                      s.Color
 }
 
 func permissionChoices() []permissionChoice {
@@ -718,21 +774,26 @@ func permissionChoiceFor(policy string) permissionChoice {
 
 func permissionChoiceTitle(policy string) string { return permissionChoiceFor(policy).title }
 
-func permissionOptions(c *ui.Context, selected string, pick func(string)) {
-	ui.Column(c).Gap(3).Children(func() {
+func permissionOptions(selected string, pick func(string)) {
+	c := ui.Current()
+	ui.Column().Style(s.Gap(3)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, choice := range permissionChoices() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			b := widgets.Quiet(c.Key(choice.value)).FillWidth().Height(0).MinHeight(52).Padding(8).Gap(10)
 			if choice.value == selected {
 				b.Background(widgets.SelectedBg)
 			}
 			b.Children(func() {
-				widgets.Icon(c, choice.icon, 22, choice.color)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, choice.title).FontWeight(600).TextColor(choice.color).FontSize(13)
-					ui.Text(c, choice.detail).FontSize(11).TextColor(choice.color)
+				widgets.Icon(choice.icon, 22, choice.color)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(choice.color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(choice.title).Style(s.FontWeight(600), s.TextColor(choice.color), s.FontSize(13))
+					// TODO(mygo 1.0): .TextColor(choice.color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(choice.detail).Style(s.FontSize(11), s.TextColor(choice.color))
 				})
 				if choice.value == selected {
-					ui.Text(c, "✓").FontSize(18).TextColor(widgets.Muted)
+					ui.Text("✓").Style(s.FontSize(18), s.TextColor(widgets.Muted))
 				}
 			})
 			if b.Clicked() {

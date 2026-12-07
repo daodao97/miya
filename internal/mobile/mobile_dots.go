@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,7 +61,7 @@ func dotWidth(text string, pitch float32) float32 {
 
 // drawDots paints text in dot-matrix from x, y (its top left), each dot
 // size wide, pitch from the next. Letters it has no dots for are blank.
-func drawDots(p *ui.Painter, text string, x, y, pitch, size float32, color ui.Color) {
+func drawDots(p *ui.Painter, text string, x, y, pitch, size float32, color s.Color) {
 	for i, r := range []rune(strings.ToUpper(text)) {
 		glyph, ok := dotGlyphs[r]
 		if !ok {
@@ -78,9 +79,10 @@ func drawDots(p *ui.Painter, text string, x, y, pitch, size float32, color ui.Co
 }
 
 // dotLabel is text set in dot-matrix, sized to it, pitch apart.
-func dotLabel(c *ui.Context, text string, pitch float32, color ui.Color) ui.Element {
+func dotLabel(text string, pitch float32, color s.Color) ui.Element {
 	size := pitch * 0.72
-	return ui.Box(c).Size(dotWidth(text, pitch), 7*pitch).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	// TODO(mygo 1.0): .Size(dotWidth(text, pitch)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(…), s.Height(…), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Box().Style(s.Width(dotWidth(text, pitch)), s.Height(7*pitch), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		drawDots(p, text, r.X, r.Y, pitch, size, color)
 	})
 }
@@ -118,7 +120,7 @@ func effortSpeed(pos float64) float64 { return 9 * math.Pow(2.6, pos) }
 // small dots. travel is how far the dots have flowed, t the time in
 // seconds for their flicker, both still where the desktop asks for less
 // motion.
-func drawEffortFlow(p *ui.Painter, r ui.Rect, pos float64, levels int, travel, t float64, ink, faint ui.Color) {
+func drawEffortFlow(p *ui.Painter, r ui.Rect, pos float64, levels int, travel, t float64, ink, faint s.Color) {
 	if levels < 1 {
 		return
 	}

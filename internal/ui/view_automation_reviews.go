@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/automation"
@@ -13,7 +14,8 @@ import (
 
 // automationReviews lists the actions an automation sent for review, to
 // approve or deny, and what the person allowed it, to revoke.
-func (app *App) automationReviews(c *ui.Context, v automation.View) {
+func (app *App) automationReviews(v automation.View) {
+	c := ui.Current()
 	if len(v.Reviews) == 0 && len(v.Grants) == 0 {
 		return
 	}
@@ -26,53 +28,57 @@ func (app *App) automationReviews(c *ui.Context, v automation.View) {
 		})
 	}
 	for _, r := range v.Reviews {
-		ui.Column(c.Key("review:"+r.ID)).FillWidth().Gap(8).Padding(12).Border(1, widgets.Line).Radius(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "shield-check", 14, autoBad)
-				ui.Text(c, tr("Waiting for your review")).FontSize(13).FontWeight(600).Grow(1).MinWidth(0)
-				ui.Text(c, automation.FormatTime(r.Requested)).FontSize(12).TextColor(widgets.Muted).Shrink(0)
+		ui.Column().Key("review:"+r.ID).Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(10)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				widgets.Icon("shield-check", 14, autoBad)
+				ui.Text(tr("Waiting for your review")).Style(s.FontSize(13), s.FontWeight(600), s.Grow(1), s.MinWidth(0))
+				ui.Text(automation.FormatTime(r.Requested)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.NoShrink(true))
 			})
-			ui.Text(c, r.Action).FontSize(13).FillWidth()
+			ui.Text(r.Action).Style(s.FontSize(13), s.Width(s.Fill))
 			if r.Dir != "" {
-				ui.Text(c, fmt.Sprintf(tr("Runs in %s"), r.Dir)).FontSize(12).TextColor(widgets.Muted)
+				ui.Textf(tr("Runs in %s"), r.Dir).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 			}
 			if r.Instructions != "" {
-				ui.Text(c, fmt.Sprintf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300))).FontSize(12).TextColor(widgets.Muted).FillWidth()
+				ui.Textf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Width(s.Fill))
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "").Grow(1)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("").Style(s.Grow(1))
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if widgets.Quiet(c.Key("deny")).PaddingX(8).Label(tr("Deny")).Children(func() {
-					ui.Text(c, tr("Deny")).FontSize(12)
+					ui.Text(tr("Deny")).Style(s.FontSize(12))
 				}).Clicked() {
 					call(r.ID, "deny", "")
 				}
 				if r.Key != "" && r.Key != r.Action {
 					kind := fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key)
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if widgets.Quiet(c.Key("kind")).PaddingX(8).Label(kind).Children(func() {
-						ui.Text(c, kind).FontSize(12)
+						ui.Text(kind).Style(s.FontSize(12))
 					}).Clicked() {
 						call(r.ID, "approve", automation.ScopeKind)
 					}
 					if r.Project != "" {
 						project := fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key)
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if widgets.Quiet(c.Key("project")).PaddingX(8).Label(project).Children(func() {
-							ui.Text(c, project).FontSize(12)
+							ui.Text(project).Style(s.FontSize(12))
 						}).Clicked() {
 							call(r.ID, "approve", automation.ScopeProject)
 						}
 					}
 				}
-				if ui.PrimaryButton(c.Key("once"), tr("Approve once")).Clicked() {
+				ui.PrimaryButton(tr("Approve once")).Key("once").OnClick(func() {
 					call(r.ID, "approve", automation.ScopeOnce)
-				}
+				})
 			})
 		})
 	}
 	if len(v.Grants) == 0 {
 		return
 	}
-	ui.Column(c.Key("grants")).FillWidth().Gap(6).Padding(12).Border(1, widgets.Line).Radius(10).Children(func() {
-		ui.Text(c, tr("Allowed actions")).FontSize(12).TextColor(widgets.Muted)
+	ui.Column().Key("grants").Style(s.Width(s.Fill), s.Gap(6), s.Padding(12), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(10)).Children(func() {
+		ui.Text(tr("Allowed actions")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		for _, g := range v.Grants {
 			text := fmt.Sprintf(tr("Allowed %s until %s"), g.Key, automation.FormatTime(g.Expires))
 			if g.Scope == automation.ScopeOnce {
@@ -81,10 +87,11 @@ func (app *App) automationReviews(c *ui.Context, v automation.View) {
 			if g.Scope == automation.ScopeProject {
 				text = fmt.Sprintf(tr("Allowed %s in %s until %s"), g.Key, g.Project, automation.FormatTime(g.Expires))
 			}
-			ui.Row(c.Key("grant:" + g.Review)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, text).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Row().Key("grant:"+g.Review).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(text).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if widgets.Quiet(c.Key("revoke")).PaddingX(8).Label(tr("Revoke")).Children(func() {
-					ui.Text(c, tr("Revoke")).FontSize(12)
+					ui.Text(tr("Revoke")).Style(s.FontSize(12))
 				}).Clicked() {
 					call(g.Review, "revoke", "")
 				}

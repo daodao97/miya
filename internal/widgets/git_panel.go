@@ -1,11 +1,11 @@
 package widgets
 
 import (
-	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -21,7 +21,29 @@ type GitChangesState struct {
 	Path       string
 	SideNote   string
 	View       *editor.DiffState
-	sourceName string
+	sourceName *ui.Signal[string]
+	rev        *ui.Signal[uint64]
+}
+
+func (s *GitChangesState) sigRev() *ui.Signal[uint64] {
+	if s.rev == nil {
+		s.rev = ui.NewSignal[uint64](0)
+	}
+	return s.rev
+}
+
+func (s *GitChangesState) sigSource() *ui.Signal[string] {
+	names := projectgit.DiffSourceNames()
+	want := names[s.Source]
+	if s.sourceName == nil {
+		s.sourceName = ui.NewSignal(want)
+	}
+	return s.sourceName
+}
+
+// Bump notifies views bound to this state that its fields changed.
+func (s *GitChangesState) Bump() {
+	s.sigRev().Update(func(v uint64) uint64 { return v + 1 })
 }
 
 func (s *GitChangesState) SetError(message string) {
@@ -29,12 +51,14 @@ func (s *GitChangesState) SetError(message string) {
 		message = locales.T("Refresh failed: ") + message
 	}
 	s.Error = message
+	s.Bump()
 }
 
 func (s *GitChangesState) SetSnapshot(snap projectgit.DiffSnapshot) int {
 	previous := s.Path
 	s.Snapshot, s.Error = &snap, ""
 	s.Path, s.SideNote, s.View = "", "", nil
+	s.Bump()
 	for i, file := range snap.Files {
 		if file.Path == previous {
 			return i
@@ -55,8 +79,10 @@ func (s *GitChangesState) SelectFile(i int) bool {
 	s.Path, s.SideNote, s.View = file.Path, "", nil
 	if file.Binary {
 		s.SideNote = locales.T("Binary file; no diff available")
+		s.Bump()
 		return false
 	}
+	s.Bump()
 	return true
 }
 
@@ -66,169 +92,184 @@ func (s *GitChangesState) SetSides(old, new string) {
 	before.SetLanguage(lang)
 	after.SetLanguage(lang)
 	s.View = &editor.DiffState{Old: before, New: after, Layout: editor.DiffUnified}
+	s.Bump()
 }
 
-func gitBar(c *ui.Context, touch bool) ui.Element {
-	row := ui.Row(c).FillWidth().Shrink(0).Padding(0, 10).Gap(4).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(Line)
+func gitBar(touch bool) ui.Element {
+	heightAttr := style.Height(38)
 	if touch {
-		return row.MinHeight(44)
+		heightAttr = style.MinHeight(44)
 	}
-	return row.Height(38)
+	return ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), heightAttr, style.Padding(0, 10), style.Gap(4), style.Align(style.Center), style.BorderColor(Line), style.BorderWidth(0, 0, 1, 0))
 }
 
-func gitRefresh(c *ui.Context, touch bool) ui.Element {
-	button := ToolButton(c, "refresh", locales.T("Refresh"))
+func gitRefresh(touch bool) ui.Element {
+	button := ToolButton("refresh", locales.T("Refresh"))
 	if touch {
-		button.Size(44, 44)
+		button.Style(style.Width(44), style.Height(44))
 	}
 	return button
 }
 
-func GitHeader(c *ui.Context, root string, status projectgit.RepoStatus, touch bool) {
+func GitHeader(root string, status projectgit.RepoStatus, touch bool) {
 	if !status.IsRepo {
 		return
 	}
-	gitBar(c, touch).Children(func() {
-		ui.Text(c, filepath.Base(root)).FontSize(12).FontWeight(600).MinWidth(0).MaxWidthPercent(45).
-			SingleLine().Ellipsis("…").Tooltip(root)
-		ui.Box(c).Width(1).Height(14).Shrink(0).MarginX(3).Background(Line)
+	gitBar(touch).Children(func() {
+		ui.Text(filepath.Base(root)).Style(style.FontSize(12), style.FontWeight(600), style.MinWidth(0), style.MaxWidth(style.Percent(45)), style.SingleLine(true), style.Ellipsis("…")).Tooltip(root)
+		ui.Box().Style(style.Width(1), style.Height(14), style.NoShrink(true), style.Margin(0, 3, 0, 3), style.Background(Line))
 		icon := "git-branch"
 		if status.Detached && status.Tag == "" {
 			icon = "git-commit"
 		}
-		Icon(c, icon, 14, Muted).Shrink(0)
-		ui.Text(c, status.HeadLabel()).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(GitSummary(status))
+		Icon(icon, 14, Muted).Style(style.NoShrink(true))
+		ui.Text(status.HeadLabel()).Style(style.FontSize(12), style.FontWeight(600), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(GitSummary(status))
 		if status.Upstream != "" {
-			ui.Text(c, status.Upstream).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(Muted)
+			ui.Text(status.Upstream).Style(style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(11), style.TextColor(Muted))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if status.Ahead > 0 {
-			ui.Text(c, fmt.Sprintf("↑%d", status.Ahead)).FontSize(11).TextColor(Success).Shrink(0)
+			ui.Textf("↑%d", status.Ahead).Style(style.FontSize(11), style.TextColor(Success), style.NoShrink(true))
 		}
 		if status.Behind > 0 {
-			ui.Text(c, fmt.Sprintf("↓%d", status.Behind)).FontSize(11).TextColor(WarnInk).Shrink(0)
+			ui.Textf("↓%d", status.Behind).Style(style.FontSize(11), style.TextColor(WarnInk), style.NoShrink(true))
 		}
 	})
 }
 
-func GitTabs(c *ui.Context, view *int, touch, refreshDisabled bool, refresh func()) {
-	gitBar(c, touch).Children(func() {
-		tabs := ui.Segmented(c.Key("git-view"), view, locales.T("Changes"), locales.T("Worktrees")).Label(locales.T("Git"))
+func GitTabs(view *ui.Signal[int], touch bool, refreshDisabled func() bool, refresh func()) {
+	gitBar(touch).Children(func() {
+		tabs := ui.Segmented(view, locales.T("Changes"), locales.T("Worktrees")).Key("git-view").Label(locales.T("Git"))
 		if touch {
-			tabs.MinHeight(44)
+			tabs.Style(style.MinHeight(44))
 		}
-		if *view == 1 {
-			ui.Spacer(c)
-			if gitRefresh(c.Key("refresh-worktrees"), touch).Disabled(refreshDisabled).Clicked() {
+		ui.Show(func() bool { return view.Get() == 1 }, func() {
+			ui.Spacer()
+			btn := gitRefresh(touch).OnClick(func() {
 				refresh()
+			})
+			if refreshDisabled != nil {
+				btn.Disabled(refreshDisabled)
 			}
-		}
+		})
 	})
 }
 
-func gitMessage(c *ui.Context, title, detail string) {
-	ui.Column(c).FillWidth().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(6).Padding(24).Children(func() {
-		ui.Text(c, title).FontWeight(500).Wrap().TextAlign(ui.Center)
+func gitMessage(title, detail string) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(24)).Children(func() {
+		ui.Text(title).Style(style.FontWeight(500), style.TextAlign(style.Center))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(12).TextColor(Muted).Wrap().TextAlign(ui.Center)
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(Muted), style.TextAlign(style.Center))
 		}
 	})
 }
 
-func GitChanges(c *ui.Context, p *GitChangesState, touch bool, refresh func(), openFile func(int)) {
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		gitBar(c.Key("review"), touch).Children(func() {
+func GitChanges(p *GitChangesState, touch bool, refresh func(), openFile func(int)) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+		gitBar(touch).Children(func() {
 			names := projectgit.DiffSourceNames()
-			p.sourceName = names[p.Source]
-			source := ui.Select(c.Key("source"), &p.sourceName, names).Label(locales.T("Review source")).FontSize(12)
+			sourceSig := p.sigSource()
+			source := ui.Select(sourceSig, names).Key("source").Label(locales.T("Review source")).Style(style.FontSize(12))
 			if touch {
-				source.MinHeight(44).MinWidth(0).MaxWidthPercent(48)
+				source.Style(style.MinHeight(44), style.MinWidth(0), style.MaxWidth(style.Percent(48)))
 			}
-			if source.Changed() {
+			source.OnChange(func() {
+				chosen := sourceSig.Peek()
 				for i, name := range names {
-					if name == p.sourceName {
+					if name == chosen {
 						p.Source = projectgit.DiffSource(i)
 					}
 				}
 				p.Snapshot, p.View, p.Path, p.Error = nil, nil, "", ""
+				p.Bump()
 				refresh()
-			}
-			ui.Spacer(c)
-			if p.Snapshot != nil {
-				ui.Text(c, fmt.Sprintf(locales.T("%d files"), len(p.Snapshot.Files))).FontSize(11).TextColor(Muted)
-				ui.Text(c, fmt.Sprintf("+%d", p.Snapshot.Added)).FontSize(11).TextColor(Success)
-				ui.Text(c, fmt.Sprintf("−%d", p.Snapshot.Deleted)).FontSize(11).TextColor(Danger)
-			}
-			if p.Busy {
-				ui.Spinner(c).FontSize(12)
-			}
-			if gitRefresh(c.Key("refresh"), touch).Clicked() {
-				refresh()
-			}
-		})
-		if p.Error != "" && p.Snapshot != nil {
-			ui.Text(c, p.Error).FontSize(11).TextColor(Danger).Padding(4, 10).Wrap()
-		}
-		switch {
-		case p.Snapshot == nil && p.Error != "":
-			gitMessage(c, locales.T("Unable to read changes"), p.Error)
-			return
-		case p.Snapshot == nil:
-			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Spinner(c)
-				MutedText(c, locales.T("Loading changes…"))
 			})
-			return
-		case len(p.Snapshot.Files) == 0:
-			gitMessage(c, locales.T("No changes"), projectgit.DiffSourceNames()[p.Snapshot.Source]+locales.T(" is empty"))
-			return
-		}
-		ui.Scroll(c.Key("changed-files")).MaxHeight(180).Shrink(0).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 8).Gap(1).Children(func() {
-				for i, f := range p.Snapshot.Files {
-					if gitChangedFile(c.Key(f.Path), f, f.Path == p.Path, touch) {
-						openFile(i)
-					}
+			ui.Spacer()
+			ui.Dynamic(func() {
+				_ = p.sigRev().Get()
+				if p.Snapshot != nil {
+					ui.Textf(locales.T("%d files"), len(p.Snapshot.Files)).Style(style.FontSize(11), style.TextColor(Muted))
+					ui.Textf("+%d", p.Snapshot.Added).Style(style.FontSize(11), style.TextColor(Success))
+					ui.Textf("−%d", p.Snapshot.Deleted).Style(style.FontSize(11), style.TextColor(Danger))
+				}
+				if p.Busy {
+					ui.Spinner().Style(style.FontSize(12))
 				}
 			})
+			gitRefresh(touch).OnClick(func() {
+				refresh()
+			})
 		})
-		ui.Box(c).Height(1).Shrink(0).Background(Line)
-		switch {
-		case p.SideNote != "":
-			gitMessage(c, path.Base(p.Path), p.SideNote)
-		case p.View != nil:
-			editor.DiffView(c.Key("diff:"+p.Path), p.View).Grow(1).FillWidth().Background(Canvas)
-		default:
-			ui.Row(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() { ui.Spinner(c) })
-		}
+		ui.Dynamic(func() {
+			_ = p.sigRev().Get()
+			if p.Error != "" && p.Snapshot != nil {
+				ui.Text(p.Error).Style(style.FontSize(11), style.TextColor(Danger), style.Padding(4, 10))
+			}
+			switch {
+			case p.Snapshot == nil && p.Error != "":
+				gitMessage(locales.T("Unable to read changes"), p.Error)
+				return
+			case p.Snapshot == nil:
+				ui.Row().Style(style.Grow(1), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Spinner()
+					MutedText(locales.T("Loading changes…"))
+				})
+				return
+			case len(p.Snapshot.Files) == 0:
+				gitMessage(locales.T("No changes"), projectgit.DiffSourceNames()[p.Snapshot.Source]+locales.T(" is empty"))
+				return
+			}
+			ui.ScrollView().Key("changed-files").Style(style.MaxHeight(180), style.NoShrink(true)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(4, 8), style.Gap(1)).Children(func() {
+					for i, f := range p.Snapshot.Files {
+						i := i
+						gitChangedFile(f, f.Path == p.Path, touch, func() {
+							openFile(i)
+						})
+					}
+				})
+			})
+			ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(Line))
+			switch {
+			case p.SideNote != "":
+				gitMessage(path.Base(p.Path), p.SideNote)
+			case p.View != nil:
+				editor.DiffView(p.View).Key("diff:" + p.Path).Style(style.Grow(1), style.Width(style.Fill), style.Background(Canvas))
+			default:
+				ui.Row().Style(style.Grow(1), style.Justify(style.Center), style.Align(style.Center)).Children(func() { ui.Spinner() })
+			}
+		})
 	})
 }
 
-func gitChangedFile(c *ui.Context, f projectgit.ChangedFile, selected, touch bool) bool {
+func gitChangedFile(f projectgit.ChangedFile, selected, touch bool, onSelect func()) {
 	height := float32(26)
 	if touch {
 		height = 44
 	}
-	row := Quiet(c).FillWidth().Height(height).Gap(6).PaddingX(6).Label(f.Path)
+	row := Quiet().Key(f.Path).Style(style.Width(style.Fill), style.Height(height), style.Gap(6), style.Padding(0, 6, 0, 6)).Label(f.Path)
 	if selected {
-		row.Background(Chosen)
+		row.Style(style.Background(Chosen))
 	}
 	row.Children(func() {
-		Icon(c, "file", 13, Muted)
+		Icon("file", 13, Muted)
 		dir, name := path.Split(f.Path)
-		ui.Text(c, name).MinWidth(0).MaxWidthPercent(60).SingleLine().Ellipsis("…").FontSize(12)
-		ui.Text(c, strings.TrimSuffix(dir, "/")).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(11).TextColor(Muted)
+		ui.Text(name).Style(style.MinWidth(0), style.MaxWidth(style.Percent(60)), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(12))
+		ui.Text(strings.TrimSuffix(dir, "/")).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(11), style.TextColor(Muted))
 		switch {
 		case f.Binary:
-			ui.Text(c, locales.T("Binary")).FontSize(11).TextColor(Muted)
+			ui.Text(locales.T("Binary")).Style(style.FontSize(11), style.TextColor(Muted))
 		default:
 			if f.Untracked {
-				ui.Text(c, locales.T("New file")).FontSize(11).TextColor(Muted)
+				ui.Text(locales.T("New file")).Style(style.FontSize(11), style.TextColor(Muted))
 			}
-			ui.Text(c, fmt.Sprintf("+%d", f.Added)).FontSize(11).TextColor(Success)
-			ui.Text(c, fmt.Sprintf("−%d", f.Deleted)).FontSize(11).TextColor(Danger)
+			ui.Textf("+%d", f.Added).Style(style.FontSize(11), style.TextColor(Success))
+			ui.Textf("−%d", f.Deleted).Style(style.FontSize(11), style.TextColor(Danger))
 		}
 	})
-	return row.Clicked() && !selected
+	row.OnClick(func() {
+		if !selected && onSelect != nil {
+			onSelect()
+		}
+	})
 }

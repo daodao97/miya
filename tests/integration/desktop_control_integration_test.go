@@ -14,11 +14,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/desktop"
 )
 
 var nativeQAText string // UI thread only
+
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 var nativeQAScroll ui.ScrollState
 var nativeQAScrollRect ui.Rect
 var nativeQAWindow *mygo.Window
@@ -31,20 +34,21 @@ func TestMain(m *testing.M) {
 	_ = flag.Set("test.run", "^TestDesktopNativeQA$")
 	_ = flag.Set("test.v", "true")
 	mygo.App.WhenReady(func() {
-		w := mygo.NewWindow(mygo.WindowOptions{Title: "Miya Desktop QA", Width: 600, Height: 400, Content: ui.View(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
-				ui.Text(c, "Remote desktop input fixture").FontSize(22)
-				ui.TextArea(c, &nativeQAText).Grow(1).FillWidth().Label("QA input").Placeholder("Disposable test input")
-				list := ui.Scroll(c).FillWidth().Height(80).Shrink(0).TrackScroll(&nativeQAScroll)
+		w := mygo.NewWindow(mygo.WindowOptions{Title: "Miya Desktop QA", Width: 600, Height: 400, Content: ui.View(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(16)).Children(func() {
+				ui.Text("Remote desktop input fixture").Style(s.FontSize(22))
+				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep nativeQAText in a *ui.Signal and pass it
+				ui.TextArea(&nativeQAText).Placeholder("Disposable test input").Style(s.Grow(1), s.Width(s.Fill)).Label("QA input")
+				list := ui.ScrollView().Style(s.Width(s.Fill), s.Height(80), s.NoShrink(true)).TrackScroll(&nativeQAScroll)
 				nativeQAScrollRect = list.Bounds()
 				list.Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
 						for i := range 20 {
-							ui.Textf(c, "Scroll row %d", i).Height(24).Shrink(0)
+							ui.Textf("Scroll row %d", i).Style(s.Height(24), s.NoShrink(true))
 						}
 					})
 				})
-				ui.Button(c, "QA action").OnClick(func() { nativeQAAction.Add(1) })
+				ui.Button("QA action").OnClick(func() { nativeQAAction.Add(1) })
 			})
 		})})
 		nativeQAWindow = w

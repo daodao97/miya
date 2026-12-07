@@ -21,7 +21,7 @@ func testMobileApp() *mobile.App {
 	}}
 	// Ordinary interaction tests disable motion; navigation motion has its
 	// own coverage with the production router defaults.
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	return m
 }
 

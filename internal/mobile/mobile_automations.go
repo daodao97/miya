@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -123,7 +124,8 @@ func (m *App) ReceiveAutomations(data json.RawMessage, message string) {
 	m.Autos.List, m.Autos.Loaded, m.Autos.Err = list, true, ""
 }
 
-func (m *App) automationsPage(c *ui.Context, detail bool) {
+func (m *App) automationsPage(detail bool) {
+	c := ui.Current()
 	p, a := m.Pal, &m.Autos
 	if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
 		a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
@@ -140,49 +142,61 @@ func (m *App) automationsPage(c *ui.Context, detail bool) {
 		m.loadPhoneAutomations()
 	}
 	if m.Connected && m.State.Automations {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 	}
 	path, title, trailingCount := "/automations", tr("Automations"), 2
 	if detail {
 		path, title, trailingCount = "/automation", tr("Automation details"), 1
 	}
-	m.navBar(c, navBarOptions{
+	m.navBar(navBarOptions{
 		Path:          path,
 		Title:         title,
 		TrailingCount: trailingCount,
 		Trailing: func() {
-			if m.navAction(c, "refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).Clicked() {
+			m.navAction("refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).OnClick(func() {
 				m.loadPhoneAutomations()
-			}
-			if !detail && m.navAction(c, "create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).Clicked() {
+			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if !detail && m.navAction("create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).Clicked() {
 				m.OpenAutomationCreate()
 			}
 		},
 	})
-	ui.Scroll(c.Key("automations-content")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 16, 28, 16).Gap(16).Children(func() {
+	ui.ScrollView().Key("automations-content").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(16)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case !m.Connected:
 				message := tr("Connect to your desktop to view automations.")
 				if a.Loaded {
 					message = tr("Disconnected. Showing the last synced content.")
 				}
-				ui.Text(c, message).FontSize(m.Font(13)).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			case !m.State.Automations:
-				m.automationPhoneEmpty(c, tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
+				m.automationPhoneEmpty(tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.Err != "" {
-				ui.Text(c, a.Err).FontSize(m.Font(14)).TextColor(widgets.Danger)
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.Err).Style(s.FontSize(m.Font(14)), s.TextColor(widgets.Danger))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !detail && m.Connected && !m.State.AutomationCreate {
-				ui.Text(c, tr("Update the desktop app to create automations on your phone")).FontSize(m.Font(13)).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Update the desktop app to create automations on your phone")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !a.Loaded {
 				if a.Loading {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Spinner(c)
-						ui.Text(c, tr("Loading…")).TextColor(p.muted)
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Spinner()
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Loading…")).Style(s.TextColor(p.muted))
 					})
 				}
 				return
@@ -190,11 +204,12 @@ func (m *App) automationsPage(c *ui.Context, detail bool) {
 			if detail {
 				for _, v := range a.List {
 					if v.ID == a.Detail {
-						m.automationPhoneDetail(c, v)
+						m.automationPhoneDetail(v)
 						return
 					}
 				}
-				ui.Text(c, tr("This automation was deleted")).TextColor(p.muted)
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This automation was deleted")).Style(s.TextColor(p.muted))
 				return
 			}
 			if len(a.List) == 0 {
@@ -202,36 +217,44 @@ func (m *App) automationsPage(c *ui.Context, detail bool) {
 				if !m.State.AutomationCreate {
 					message = tr("Create one on your desktop or in a conversation.")
 				}
-				m.automationPhoneEmpty(c, tr("No automations yet"), message)
+				m.automationPhoneEmpty(tr("No automations yet"), message)
 				return
 			}
-			m.automationPhoneAttention(c.Key("attention"), a.List)
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
+			// TODO(mygo 1.0): automationPhoneAttention no longer takes a context: give the key to the element it makes with .Key
+			m.automationPhoneAttention(a.List)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 				for _, v := range a.List {
-					m.automationPhoneRow(c.Key(v.ID), v)
+					// TODO(mygo 1.0): automationPhoneRow no longer takes a context: give the key to the element it makes with .Key
+					m.automationPhoneRow(v)
 				}
 			})
-			m.automationPhoneBriefing(c.Key("briefing"))
+			// TODO(mygo 1.0): automationPhoneBriefing no longer takes a context: give the key to the element it makes with .Key
+			m.automationPhoneBriefing()
 		})
 	})
 }
 
-func (m *App) automationPhoneEmpty(c *ui.Context, title, text string) {
+func (m *App) automationPhoneEmpty(title, text string) {
 	p := m.Pal
-	ui.Column(c).FillWidth().MinHeight(280).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		widgets.Icon(c, "clock", 30, p.muted)
-		ui.Text(c, title).FontSize(m.Font(18)).FontWeight(600).TextAlign(ui.Center)
-		ui.Text(c, text).MaxWidth(280).FontSize(m.Font(14)).TextColor(p.muted).TextAlign(ui.Center).LineHeight(1.5)
+	ui.Column().Style(s.Width(s.Fill), s.MinHeight(280), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		widgets.Icon("clock", 30, p.muted)
+		// TODO(mygo 1.0): .FontSize(m.Font(18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(s.FontSize(m.Font(18)), s.FontWeight(600), s.TextAlign(s.Center))
+		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(s.MaxWidth(280), s.FontSize(m.Font(14)), s.TextColor(p.muted), s.TextAlign(s.Center), s.LineHeight(1.5))
 	})
 }
 
 // automationPhoneRow is one automation as a card: who runs it where, when
 // it wakes, and how it last went.
-func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
+func (m *App) automationPhoneRow(v automation.View) {
 	p := m.Pal
 	// A card: it shrinks under a finger, and comes, goes and makes room as
 	// a table's row.
-	b := m.phoneCard(c).FillWidth().Column().AlignItems(ui.Start).Padding(16).Gap(12).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Label(v.Name).Transition(widgets.RowMotion)
+	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	b := m.phoneCard().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(16), s.Gap(12), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Label(v.Name).Transition(widgets.RowMotion)
 	label, color := tr("Not run yet"), p.muted
 	last, has := widgets.LastAutomationRun(v)
 	switch {
@@ -243,46 +266,60 @@ func (m *App) automationPhoneRow(c *ui.Context, v automation.View) {
 		label, color = automation.ResultLabel(last.Result), m.automationPhoneRunColor(last.Result)
 	}
 	b.Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			tile := ui.Box(c).Size(40, 40).Shrink(0).Radius(mobileRadiusControl).Background(m.settingsBackground()).AlignItems(ui.Center).Justify(ui.Center)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .Background(m.settingsBackground()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			tile := ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(mobileRadiusControl), s.Background(m.settingsBackground()), s.Align(s.Center), s.Justify(s.Center))
 			if !v.Enabled {
-				tile.Opacity(0.5)
+				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+				tile.Style(ui.LiveOpacity(0.5))
 			}
-			tile.Children(func() { widgets.AgentIcon(c, v.Agent, 21) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				name := ui.Text(c, v.Name).FontSize(m.Font(17)).FontWeight(600).MaxLines(2)
+			tile.Children(func() { widgets.AgentIcon(v.Agent, 21) })
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				name := ui.Text(v.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.MaxLines(2))
 				if !v.Enabled {
+					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 					name.TextColor(p.muted)
 				}
-				ui.Text(c, m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).FontSize(m.Font(13)).TextColor(p.muted).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.MaxLines(1))
 			})
-			widgets.Icon(c, "chevron-right", 14, p.muted)
+			widgets.Icon("chevron-right", 14, p.muted)
 		})
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-			widgets.Icon(c, "clock", 14, p.muted).Margin(3, 0, 0, 0)
-			ui.Text(c, automationPhoneWhen(v)).FontSize(m.Font(14)).LineHeight(1.4).Grow(1).MinWidth(0).MaxLines(3)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+			widgets.Icon("clock", 14, p.muted).Margin(3, 0, 0, 0)
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3))
 		})
-		m.hairline(c)
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+		m.hairline()
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 			next := ""
 			if v.Enabled {
 				next = automationPhoneNext(v)
 			}
-			ui.Text(c, next).FontSize(m.Font(13)).TextColor(p.muted).Grow(1).MinWidth(0).MaxLines(2)
-			ui.Row(c).Shrink(0).Gap(6).Padding(4, 10).Radius(999).Background(m.settingsBackground()).AlignItems(ui.Center).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(next).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+			// TODO(mygo 1.0): .Background(m.settingsBackground()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.NoShrink(true), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.Background(m.settingsBackground()), s.Align(s.Center)).Children(func() {
 				if v.Running {
-					ui.Spinner(c).FontSize(m.Font(10))
+					// TODO(mygo 1.0): .FontSize(m.Font(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Spinner().Style(s.FontSize(m.Font(10)))
 				} else {
-					widgets.Dot(c, color, 7)
+					widgets.Dot(color, 7)
 				}
-				ui.Text(c, label).FontSize(m.Font(12)).FontWeight(500).TextColor(color).SingleLine()
+				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(s.FontSize(m.Font(12)), s.FontWeight(500), s.TextColor(color), s.SingleLine(true))
 			})
 		})
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes m.Autos.Detail, m.Autos.InstructionsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		m.Autos.Detail, m.Autos.InstructionsOpen = v.ID, false
 		m.Router().Push("/automation")
-	}
+	})
 }
 
 func automationPhoneNext(v automation.View) string {
@@ -307,38 +344,53 @@ func (m *App) automationPhoneProject(v automation.View) string {
 	return filepath.Base(v.Project)
 }
 
-func (m *App) automationPhoneDetail(c *ui.Context, v automation.View) {
+func (m *App) automationPhoneDetail(v automation.View) {
+	c := ui.Current()
 	p := m.Pal
-	ui.Column(c).FillWidth().PaddingX(4).Gap(6).Children(func() {
-		ui.Text(c, v.Name).FontSize(m.Font(26)).FontWeight(700)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			widgets.AgentIcon(c, v.Agent, 16)
-			ui.Text(c, m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).FontSize(m.Font(14)).TextColor(p.muted)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 0, 4), s.Gap(6)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(m.Font(26)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(v.Name).Style(s.FontSize(m.Font(26)), s.FontWeight(700))
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			widgets.AgentIcon(v.Agent, 16)
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
 		})
 	})
-	m.settingsGroup(c.Key("schedule"), "", "", func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("Next run")).Grow(1).FontSize(m.Font(13)).TextColor(p.muted)
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup("", "", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Next run")).Style(s.Grow(1), s.FontSize(m.Font(13)), s.TextColor(p.muted))
 				status := tr("Enabled")
 				if !v.Enabled {
 					status = tr("Paused")
 				}
 				if v.Running {
 					status = tr("Running")
-					ui.Spinner(c).FontSize(m.Font(12))
+					// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Spinner().Style(s.FontSize(m.Font(12)))
 				}
-				ui.Text(c, status).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(status).Style(s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted))
 			})
 			if v.Enabled && !v.Next.IsZero() {
-				ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, v.Next.Format("15:04")).FontSize(m.Font(32)).FontWeight(600)
-					ui.Text(c, fmt.Sprintf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()]))).FontSize(m.Font(14)).TextColor(p.muted)
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Baseline)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(v.Next.Format("15:04")).Style(s.FontSize(m.Font(32)), s.FontWeight(600))
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()])).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
 				})
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "clock", 14, p.muted)
-				ui.Text(c, automationPhoneWhen(v)).FontSize(m.Font(14)).TextColor(p.muted).Wrap()
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				widgets.Icon("clock", 14, p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
 			})
 			label := tr("Run now")
 			if v.Running {
@@ -346,73 +398,98 @@ func (m *App) automationPhoneDetail(c *ui.Context, v automation.View) {
 			} else if m.Autos.RunRequest != "" && m.Autos.RunID == v.ID {
 				label = tr("Starting…")
 			}
-			if m.primaryActionButton(c, "run", label, !m.Connected || !m.State.AutomationRun || v.Running || m.Autos.RunRequest != "").Clicked() {
+			m.primaryActionButton("run", label, !m.Connected || !m.State.AutomationRun || v.Running || m.Autos.RunRequest != "").OnClick(func() {
 				m.runPhoneAutomation(v.ID)
-			}
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.Connected && !m.State.AutomationRun {
-				ui.Text(c, tr("Update the desktop app to run now")).FontSize(m.Font(13)).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Update the desktop app to run now")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.Autos.RunID == v.ID && m.Autos.runErr != "" {
-				ui.Text(c, m.Autos.runErr).FontSize(m.Font(13)).TextColor(p.danger)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(m.Autos.runErr).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
 			}
 		})
 	})
-	m.settingsGroup(c.Key("instructions-group"), "", "", func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Children(func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup("", "", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10)).Children(func() {
 			long := len([]rune(v.Instructions)) > 100 || strings.Count(v.Instructions, "\n") > 2
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if long {
 				label := tr("Expand instructions")
 				if m.Autos.InstructionsOpen {
 					label = tr("Collapse instructions")
 				}
-				b := m.phoneButton(c.Key("instructions")).FillWidth().Padding(0).Background(ui.Transparent).Label(label)
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				b := m.phoneButton().Style(s.Width(s.Fill), s.Padding(0), s.Background(s.Transparent)).Label(label)
 				b.Children(func() {
-					ui.Text(c, tr("Task instructions")).Grow(1).FontSize(m.Font(16)).FontWeight(600)
+					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Task instructions")).Style(s.Grow(1), s.FontSize(m.Font(16)), s.FontWeight(600))
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, p.muted), m.Autos.InstructionsOpen, 180)
 				})
-				if b.Clicked() {
+				// TODO(mygo 1.0): this handler changes m.Autos.InstructionsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				b.OnClick(func() {
 					m.Autos.InstructionsOpen = !m.Autos.InstructionsOpen
-				}
+				})
 			} else {
-				ui.Text(c, tr("Task instructions")).FontSize(m.Font(16)).FontWeight(600)
+				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Task instructions")).Style(s.FontSize(m.Font(16)), s.FontWeight(600))
 			}
-			body := ui.Text(c, msgfmt.NativeText(v.Instructions)).FontSize(m.Font(15)).LineHeight(1.55).Selectable()
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			body := ui.Text(msgfmt.NativeText(v.Instructions)).Style(s.FontSize(m.Font(15)), s.LineHeight(1.55)).Selectable()
 			if long && !m.Autos.InstructionsOpen {
+				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 				body.MaxLines(3)
 			}
 			if v.Check != "" {
-				ui.Column(c).FillWidth().Padding(12).Gap(6).Radius(mobileRadiusControl).Background(m.groupedFieldBackground(true)).Children(func() {
-					ui.Text(c, fmt.Sprintf(tr("Completion criteria · Up to %d turns"), v.Rounds)).FontSize(m.Font(12)).TextColor(p.muted)
-					ui.Text(c, v.Check).FontSize(m.Font(13)).Font(widgets.MonoFont).Selectable()
+				// TODO(mygo 1.0): .Background(m.groupedFieldBackground(true)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(mobileRadiusControl), s.Background(m.groupedFieldBackground(true))).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(tr("Completion criteria · Up to %d turns"), v.Rounds).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted))
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(v.Check).Style(s.FontSize(m.Font(13)), s.Font(widgets.MonoFont)).Selectable()
 				})
 			}
 		})
 	})
 
-	m.automationPhoneReviews(c.Key("reviews"), v)
+	// TODO(mygo 1.0): automationPhoneReviews no longer takes a context: give the key to the element it makes with .Key
+	m.automationPhoneReviews(v)
 	runsTitle := tr("Run history")
 	if len(v.Runs) > 0 {
 		runsTitle += " · " + fmt.Sprintf(tr("%d runs"), len(v.Runs))
 	}
-	m.settingsGroup(c.Key("runs-group"), runsTitle, "", func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(runsTitle, "", func() {
 		if len(v.Runs) == 0 {
-			ui.Row(c).FillWidth().MinHeight(52).Padding(12, 16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr("No runs yet")).FontSize(m.Font(15)).TextColor(p.muted)
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No runs yet")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i := len(v.Runs) - 1; i >= 0; i-- {
-				m.automationPhoneRun(c.Key(i), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
+				// TODO(mygo 1.0): automationPhoneRun no longer takes a context: give the key to the element it makes with .Key
+				m.automationPhoneRun(v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 				if i > 0 {
-					m.settingsSeparator(c.Key(i))
+					// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
+					m.settingsSeparator()
 				}
 			}
 		})
 	})
 }
 
-func (m *App) automationPhoneRunColor(result string) ui.Color {
+func (m *App) automationPhoneRunColor(result string) s.Color {
 	switch result {
 	case automation.Passed:
 		return m.Pal.ok
@@ -423,7 +500,8 @@ func (m *App) automationPhoneRunColor(result string) ui.Color {
 	}
 }
 
-func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.Run, running bool) {
+func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bool) {
+	c := ui.Current()
 	p := m.Pal
 	key := v.ID + ":" + r.Started.Format(time.RFC3339Nano)
 	expanded := m.Autos.openRuns[key]
@@ -438,8 +516,9 @@ func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.
 	}
 	expandable := hasDetails || len([]rune(summary)) > 60 || strings.Contains(summary, "\n")
 	// Runs slide as one above them opens or closes its report.
-	ui.Column(c).FillWidth().Padding(12, 16).Gap(8).Transition(widgets.Follow).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Transition(widgets.Follow).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			meta := r.Started.Format("01/02 15:04")
 			if r.Rounds > 1 {
 				meta += fmt.Sprintf(tr(" · Turn %d/%d"), max(r.Round, 1), r.Rounds)
@@ -448,82 +527,112 @@ func (m *App) automationPhoneRun(c *ui.Context, v automation.View, r automation.
 			if r.Quiet {
 				meta += tr(" · Nothing new, not notified")
 			}
-			ui.Text(c, meta).Grow(1).MinWidth(0).FontSize(m.Font(13)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(meta).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			label := automation.ResultLabel(r.Result)
 			if running {
 				label = tr("Running")
-				ui.Spinner(c).FontSize(m.Font(12))
+				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Spinner().Style(s.FontSize(m.Font(12)))
 			} else {
-				ui.Box(c).Size(5, 5).Radius(2.5).Background(m.automationPhoneRunColor(r.Result))
+				// TODO(mygo 1.0): .Background(m.automationPhoneRunColor(r.Result)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Width(5), s.Height(5), s.Radius(2.5), s.Background(m.automationPhoneRunColor(r.Result)))
 			}
-			ui.Text(c, label).FontSize(m.Font(13)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 		})
 		if label := automation.WorktreeLabel(r); label != "" {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "git-branch", 13, p.muted)
-				ui.Text(c, label).Grow(1).MinWidth(0).FontSize(m.Font(13)).TextColor(p.muted)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				widgets.Icon("git-branch", 13, p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			})
 		}
 		if summary != "" {
-			t := ui.Text(c, msgfmt.NativeText(summary)).FontSize(m.Font(15)).LineHeight(1.5).Selectable()
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			t := ui.Text(msgfmt.NativeText(summary)).Style(s.FontSize(m.Font(15)), s.LineHeight(1.5)).Selectable()
 			if expandable && !expanded {
+				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 				t.MaxLines(2)
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if expanded && r.Report != nil {
 			// The report opens down under the summary; what follows it in
 			// the run, and the runs after, slide with it.
 			report := r.Report
-			ui.Column(c.Key("report")).FillWidth().Gap(10).Transition(widgets.Disclosure).Children(func() {
+			ui.Column().Key("report").Style(s.Width(s.Fill), s.Gap(10)).Transition(widgets.Disclosure).Children(func() {
 				if report.Summary != "" && strings.TrimSpace(report.Summary) != strings.TrimSpace(summary) {
-					ui.Text(c, msgfmt.NativeText(report.Summary)).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(msgfmt.NativeText(report.Summary)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.6)).Selectable()
 				}
 				for _, finding := range report.Findings {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-						ui.Text(c, "•").FontSize(m.Font(14)).TextColor(p.muted)
-						ui.Text(c, msgfmt.NativeText(finding)).Grow(1).MinWidth(0).FontSize(m.Font(14)).LineHeight(1.6).Selectable()
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("•").Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
+						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(msgfmt.NativeText(finding)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(14)), s.LineHeight(1.6)).Selectable()
 					})
 				}
 				for _, metric := range report.Metrics {
-					ui.Text(c, msgfmt.NativeText(metric.Text())).FontSize(m.Font(14)).Selectable()
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(msgfmt.NativeText(metric.Text())).Style(s.FontSize(m.Font(14))).Selectable()
 				}
 				for _, artifact := range report.Artifacts {
-					ui.Text(c, msgfmt.NativeText(artifact)).FontSize(m.Font(14)).TextColor(p.muted).Selectable()
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(msgfmt.NativeText(artifact)).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted)).Selectable()
 				}
 				if report.NeedsUser {
-					ui.Text(c, tr("Needs your attention")).FontSize(m.Font(14)).TextColor(p.warn)
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Needs your attention")).Style(s.FontSize(m.Font(14)), s.TextColor(p.warn))
 				}
 			})
 		}
-		ui.Row(c.Key("run-actions")).FillWidth().Wrap().Gap(24).Transition(widgets.Follow).Children(func() {
+		ui.Row().Key("run-actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24)).Transition(widgets.Follow).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if expandable {
 				label := tr("View result")
 				if expanded {
 					label = tr("Collapse result")
 				}
-				b := m.phoneButton(c.Key("result")).Padding(0).Gap(6).Background(ui.Transparent).Label(label)
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				b := m.phoneButton().Style(s.Padding(0), s.Gap(6), s.Background(s.Transparent)).Label(label)
 				b.Children(func() {
-					ui.Text(c, label).FontSize(m.Font(14)).ContentTransition(ui.ContentTransition{})
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(s.FontSize(m.Font(14))).ContentTransition(ui.ContentTransition{})
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 12, p.muted), expanded, 180)
 				})
-				if b.Clicked() {
+				// TODO(mygo 1.0): this handler changes m.Autos.openRuns, m.Autos.openRuns[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				b.OnClick(func() {
 					if m.Autos.openRuns == nil {
 						m.Autos.openRuns = map[string]bool{}
 					}
 					m.Autos.openRuns[key] = !expanded
-				}
-			}
-			if t, ok := m.AutomationRunThread(v, r); ok {
-				b := m.phoneButton(c.Key("conversation")).Padding(0).Gap(6).Background(ui.Transparent).Label(tr("Open run conversation"))
-				b.Children(func() {
-					widgets.Icon(c, "message-circle", 14, p.muted)
-					ui.Text(c, tr("Open conversation")).FontSize(m.Font(14))
 				})
-				if b.Clicked() {
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if t, ok := m.AutomationRunThread(v, r); ok {
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				b := m.phoneButton().Style(s.Padding(0), s.Gap(6), s.Background(s.Transparent)).Label(tr("Open run conversation"))
+				b.Children(func() {
+					widgets.Icon("message-circle", 14, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Open conversation")).Style(s.FontSize(m.Font(14)))
+				})
+				b.OnClick(func() {
 					m.OpenThread(t)
-				}
+				})
 			} else if r.Thread != 0 || r.ServerID != "" {
-				ui.Text(c, tr("Conversation unavailable")).AlignSelf(ui.Center).FontSize(m.Font(12)).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Conversation unavailable")).Style(s.AlignSelf(s.Center), s.FontSize(m.Font(12)), s.TextColor(p.muted))
 			}
 		})
 	})
@@ -558,34 +667,47 @@ func automationPhoneWhen(v automation.View) string {
 
 // automationPhoneAttention lists what the automations wait for the person
 // about, above the list; each opens its automation.
-func (m *App) automationPhoneAttention(c *ui.Context, list []automation.View) {
+func (m *App) automationPhoneAttention(list []automation.View) {
 	items := automation.NeedsAttention(list)
 	if len(items) == 0 {
 		return
 	}
 	p := m.Pal
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Transition(widgets.Reveal).Children(func() {
-		ui.Text(c, tr("Needs you")+" · "+fmt.Sprint(len(items))).FontSize(m.Font(13)).FontWeight(600).TextColor(p.warn)
+	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Transition(widgets.Reveal).Children(func() {
+		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Needs you")+" · "+fmt.Sprint(len(items))).Style(s.FontSize(m.Font(13)), s.FontWeight(600), s.TextColor(p.warn))
 		for i, it := range items {
-			b := m.phoneButton(c.Key(fmt.Sprint(i, it.ID, it.Kind))).FillWidth().Column().AlignItems(ui.Start).Padding(0).Gap(2).Background(ui.Transparent).Label(it.Name)
+			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+			b := m.phoneButton().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(0), s.Gap(2), s.Background(s.Transparent)).Label(it.Name)
 			b.Children(func() {
-				ui.Text(c, it.Name+" · "+automation.AttentionLabel(it.Kind)).FontSize(m.Font(15)).FontWeight(500).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(it.Name+" · "+automation.AttentionLabel(it.Kind)).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.MaxLines(1))
 				if it.Detail != "" {
-					ui.Text(c, it.Detail).FontSize(m.Font(13)).TextColor(p.muted).MaxLines(2)
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(it.Detail).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.MaxLines(2))
 				}
 			})
-			if b.Clicked() {
+			// TODO(mygo 1.0): this handler changes m.Autos.Detail, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			b.OnClick(func() {
 				m.Autos.Detail = it.ID
 				m.Router().Push("/automation")
-			}
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !it.Run.IsZero() && m.State.AutomationReview {
-				h := m.phoneButton(c.Key(fmt.Sprint("handled", i, it.ID))).Padding(0).Background(ui.Transparent).Label(tr("Mark handled"))
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				h := m.phoneButton().Style(s.Padding(0), s.Background(s.Transparent)).Label(tr("Mark handled"))
 				h.Children(func() {
-					ui.Text(c, tr("Mark handled")).FontSize(m.Font(13)).TextColor(p.warn)
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Mark handled")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn))
 				})
-				if h.Clicked() {
+				h.OnClick(func() {
 					m.sendPhoneHandled(it.ID, it.Run)
-				}
+				})
 			}
 		}
 	})

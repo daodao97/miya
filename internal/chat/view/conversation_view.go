@@ -2,10 +2,12 @@ package view
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -23,7 +25,7 @@ import (
 	"miya/internal/widgets"
 )
 
-// conversationHost is the state a conversation renderer reads. It owns no agent or desktop state.
+// Host is the state a conversation renderer reads. It owns no agent or desktop state.
 type Host interface {
 	ViewThread() model.Thread
 	ViewRevision() int
@@ -31,7 +33,90 @@ type Host interface {
 	ViewSelectThread(model.Thread)
 }
 
-// conversationView owns presentation state shared by desktop and phone.
+// ListHandle wraps the retained 1.0 ui.List element and scroll state for a
+// conversation so callers outside the list can scroll to rows, read the
+// visible range, and preserve scroll position across fold toggles.
+type ListHandle struct {
+	el        *ui.ListElement[msgfmt.MessageGroup, any]
+	scroll    *ui.ScrollState
+	followEnd bool
+	pending   bool
+	scrollRow int
+	scrollAl  mygostyle.Alignment
+	scrollEnd bool
+	rev       *ui.Signal[uint64]
+}
+
+func newListHandle() *ListHandle {
+	return &ListHandle{followEnd: true, rev: ui.NewSignal[uint64](0)}
+}
+
+func (h *ListHandle) bind(el *ui.ListElement[msgfmt.MessageGroup, any], scroll *ui.ScrollState) {
+	h.el = el
+	h.scroll = scroll
+	if h.pending && el != nil && el.Valid() {
+		h.pending = false
+		if h.scrollEnd {
+			el.ScrollToEnd()
+		} else {
+			el.ScrollTo(h.scrollRow, h.scrollAl)
+		}
+	}
+}
+
+func (h *ListHandle) Visible() (first, last int) {
+	if h == nil || h.el == nil || !h.el.Valid() {
+		return 0, 0
+	}
+	return h.el.Visible()
+}
+
+func (h *ListHandle) visibleTracked() (first, last int) {
+	if h == nil {
+		return 0, 0
+	}
+	if h.scroll != nil {
+		_ = h.scroll.Y()
+	}
+	return h.Visible()
+}
+
+func (h *ListHandle) AtEnd() bool {
+	if h == nil || h.el == nil || !h.el.Valid() {
+		return true
+	}
+	return h.el.AtEnd()
+}
+
+func (h *ListHandle) ScrollTo(i int, align mygostyle.Alignment) {
+	if h == nil {
+		return
+	}
+	if h.el != nil && h.el.Valid() {
+		h.el.ScrollTo(i, align)
+		return
+	}
+	h.pending, h.scrollEnd, h.scrollRow, h.scrollAl = true, false, i, align
+}
+
+func (h *ListHandle) ScrollToEnd() {
+	if h == nil {
+		return
+	}
+	if h.el != nil && h.el.Valid() {
+		h.el.ScrollToEnd()
+		return
+	}
+	h.pending, h.scrollEnd = true, true
+}
+
+func (h *ListHandle) HoldPlace() {
+	if h != nil && h.el != nil && h.el.Valid() {
+		h.el.HoldPlace()
+	}
+}
+
+// View owns presentation state shared by desktop and phone.
 type View struct {
 	C                Host
 	Theme            *ui.Theme
@@ -42,11 +127,11 @@ type View struct {
 	ResolveTitle     func(model.ThreadRef) string
 	OnRetry          func(appmodel.RetryRequest)
 	OnHandoff        func()
-	WorkingAccessory func(*ui.Context)
-	DesktopAccessory func(*ui.Context, model.Thread)
-	UserGroup        func(*ui.Context, msgfmt.MessageGroup)
-	MemoryNotice     func(*ui.Context, *model.MemoryNotice)
-	NeedsReadFrame   func(model.Thread, *ui.ListState, int) bool
+	WorkingAccessory func()
+	DesktopAccessory func(model.Thread)
+	UserGroup        func(msgfmt.MessageGroup)
+	MemoryNotice     func(*model.MemoryNotice)
+	NeedsReadFrame   func(model.Thread, *ListHandle, int) bool
 	PasteAttachments func(transfer.Data) bool
 	SetNotice        func(string)
 	// Translate asks for a reply of t in the language lang and calls done
@@ -74,7 +159,7 @@ type View struct {
 	translateHooked   bool
 	// autoTranslating counts the automatic translations under way.
 	autoTranslating int
-	Lists           map[int]*ui.ListState
+	Lists           map[int]*ListHandle
 	Groups          GroupCache
 	Copied, Open    map[int]bool
 	copiedAt        map[int]time.Time
@@ -82,14 +167,16 @@ type View struct {
 	// messages, as the phone's composer: the list scrolls under it and
 	// keeps that much room after its last message. The rows under the list
 	// (Latest, background tasks, the turn's status) are then left for
-	// Footer to build in the floating bar, in the same frame.
-	BottomInset   float32
-	footer        func()
-	previewThread int
-	previewImage  ui.ImageSource
-	previewZoom   mobileui.ZoomState
+	// Footer to build in the floating bar.
+	BottomInset     float32
+	footer          func()
+	footerRev       *ui.Signal[uint64]
+	previewThread   int
+	previewImage    ui.ImageSource
+	previewImageSig *ui.Signal[ui.ImageSource]
+	previewZoomSig  *ui.Signal[mobileui.Zoom]
 	// jumpTask is the task whose call card a receipt asked to show.
-	jumpTask string
+	jumpTaskSig *ui.Signal[string]
 	// filesOpen are the replies whose changed files show, by group ID, and
 	// the files whose diff shows, by group ID and path.
 	filesOpen map[string]bool
@@ -98,9 +185,113 @@ type View struct {
 	revealReply map[int]bool
 	// rows is the list whose row is being built, nil outside one: a fold
 	// opened in a row holds the list in place (holdPlace).
-	rows *ui.ListState
+	rows *ListHandle
 	// shownThread is the conversation MessageList showed last.
 	shownThread int
+
+	openRev      *ui.Signal[uint64]
+	copiedRev    *ui.Signal[uint64]
+	translateRev *ui.Signal[uint64]
+}
+
+func (app *View) sigOpenRev() *ui.Signal[uint64] {
+	if app.openRev == nil {
+		app.openRev = ui.NewSignal[uint64](0)
+	}
+	return app.openRev
+}
+
+func (app *View) sigCopiedRev() *ui.Signal[uint64] {
+	if app.copiedRev == nil {
+		app.copiedRev = ui.NewSignal[uint64](0)
+	}
+	return app.copiedRev
+}
+
+func (app *View) sigTranslateRev() *ui.Signal[uint64] {
+	if app.translateRev == nil {
+		app.translateRev = ui.NewSignal[uint64](0)
+	}
+	return app.translateRev
+}
+
+func (app *View) sigFooterRev() *ui.Signal[uint64] {
+	if app.footerRev == nil {
+		app.footerRev = ui.NewSignal[uint64](0)
+	}
+	return app.footerRev
+}
+
+func (app *View) sigPreviewImage() *ui.Signal[ui.ImageSource] {
+	if app.previewImageSig == nil {
+		app.previewImageSig = ui.NewSignalFunc[ui.ImageSource](app.previewImage, nil)
+	}
+	return app.previewImageSig
+}
+
+func (app *View) sigPreviewZoom() *ui.Signal[mobileui.Zoom] {
+	if app.previewZoomSig == nil {
+		app.previewZoomSig = ui.NewSignal(mobileui.Zoom{})
+	}
+	return app.previewZoomSig
+}
+
+func (app *View) sigJumpTask() *ui.Signal[string] {
+	if app.jumpTaskSig == nil {
+		app.jumpTaskSig = ui.NewSignal("")
+	}
+	return app.jumpTaskSig
+}
+
+func (app *View) setPreviewImage(img ui.ImageSource) {
+	app.previewImage = img
+	app.sigPreviewZoom().Set(mobileui.Zoom{})
+	app.sigPreviewImage().Set(img)
+}
+
+func (app *View) bumpOpen() {
+	app.sigOpenRev().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (app *View) bumpCopied() {
+	app.sigCopiedRev().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (app *View) bumpTranslate() {
+	app.sigTranslateRev().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (app *View) isOpen(id int) bool {
+	_ = app.sigOpenRev().Get()
+	return app.Open[id]
+}
+
+func (app *View) setOpen(id int, open bool) {
+	if app.Open == nil {
+		app.Open = map[int]bool{}
+	}
+	if app.Open[id] == open {
+		return
+	}
+	app.Open[id] = open
+	app.bumpOpen()
+}
+
+func (app *View) toggleOpen(id int) {
+	app.setOpen(id, !app.Open[id])
+}
+
+func (app *View) isFileOpen(key string) bool {
+	_ = app.sigOpenRev().Get()
+	return app.filesOpen[key]
+}
+
+func (app *View) toggleFileOpen(key string) {
+	if app.filesOpen == nil {
+		app.filesOpen = map[string]bool{}
+	}
+	app.filesOpen[key] = !app.filesOpen[key]
+	app.bumpOpen()
 }
 
 // RevealLatestReply opens conversation id at the start of its latest reply
@@ -115,14 +306,16 @@ func (app *View) RevealLatestReply(id int) {
 // Footer builds the rows under the list that MessageList left for the
 // floating bar, where it is called; nothing without BottomInset.
 func (app *View) Footer() {
-	if f := app.footer; f != nil {
-		app.footer = nil
-		f()
-	}
+	ui.Dynamic(func() {
+		_ = app.sigFooterRev().Get()
+		if f := app.footer; f != nil {
+			f()
+		}
+	})
 }
 
 func NewConversationView(host Host) *View {
-	return &View{C: host, Theme: widgets.AppTheme(), Lists: map[int]*ui.ListState{}, Copied: map[int]bool{}, Open: map[int]bool{}}
+	return &View{C: host, Theme: widgets.AppTheme(), Lists: map[int]*ListHandle{}, Copied: map[int]bool{}, Open: map[int]bool{}}
 }
 
 func (app *View) ReferenceTitle(ref model.ThreadRef) string {
@@ -137,246 +330,374 @@ func (app *View) ReferenceTitle(ref model.ThreadRef) string {
 	return tr("Session unavailable")
 }
 
-func (app *View) ListFor(id int) *ui.ListState {
+func (app *View) ListFor(id int) *ListHandle {
+	if app.Lists == nil {
+		app.Lists = map[int]*ListHandle{}
+	}
 	if s := app.Lists[id]; s != nil {
 		return s
 	}
-	s := &ui.ListState{FollowEnd: true}
+	s := newListHandle()
 	app.Lists[id] = s
 	return s
 }
 
-func (app *View) MessageList(c *ui.Context, t model.Thread) {
-	c = c.Key(t.ID)
-	if app.previewThread != t.ID {
-		app.previewThread, app.previewImage = t.ID, nil
-	}
-	groups := app.Groups.ofThread(t, app.C.ViewRevision())
-	status, completedGroup := currentTurnStatus(t, groups)
-	state := app.ListFor(t.ID)
-	// New messages come up from below as the list follows its end; away
-	// from it, rows glide as rows above them come or go. A conversation
-	// shown again, after another, shows as it is now at once, rather than
-	// glide from where it was when it last showed to what came since: the
-	// frame it shows in starts the list's motion afresh.
-	state.FollowAnimation, state.MoveAnimation = &widgets.SpringSmooth, &widgets.SpringSmooth
-	if app.shownThread != t.ID {
-		app.shownThread = t.ID
-		state.FollowAnimation, state.MoveAnimation = nil, nil
-	}
-	app.revealDelegation(state, groups)
-	state.Key = func(i int) any { return msgfmt.MessageViewKey(groups[i].Messages[0]) }
-	if app.revealReply[t.ID] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
-		delete(app.revealReply, t.ID)
-		if i := latestReply(groups); i >= 0 {
-			state.ScrollTo(i, ui.Start)
-		}
-	}
-	if t.Busy {
-		// The elapsed time of the running turn counts up.
-		c.After(time.Second)
-	}
-	pad, bottom := app.listPadding(), app.listPadding()
-	if app.BottomInset > 0 {
-		bottom += app.BottomInset
-	}
-	// The list and, over its left margin, the rail of the person's
-	// messages.
-	var list ui.Element
-	ui.Column(c.Key("messages")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		list = app.messageRows(c, t, state, groups, completedGroup, pad, bottom)
-		if !app.Mobile {
-			app.promptRail(c, state, groups)
+func (app *View) MessageList(getThread func() model.Thread) {
+	c := ui.Current()
+	threadID := ui.NewMemo(func() int { return getThread().ID })
+	ui.Watch(threadID.Get, func(tid, _ int) {
+		if app.previewThread != tid {
+			app.previewThread = tid
+			if app.previewImage != nil {
+				app.setPreviewImage(nil)
+			}
 		}
 	})
-	// Keep the current message in place while selecting text or viewing an
-	// image. Latest can still explicitly scroll to the end.
-	state.FollowEnd = app.previewImage == nil && !list.FocusWithin()
-	remaining, towardEnd := widgets.ScrollbarsWhileScrolling(c, list)
-	// Scrolling back down only needs to get close to the bottom to resume
-	// following. An upward scroll can still stop anywhere.
-	const followEndDistance = 48
-	if state.FollowEnd && towardEnd && remaining > 0 && remaining <= followEndDistance {
-		state.ScrollToEnd()
-	}
-	if app.Mobile {
-		// Claim whitespace before the drawer's Draggable ancestor, but keep
-		// child buttons as the innermost click targets. A blanket HandleInput
-		// would intercept their presses before ButtonBase could handle them.
-		_ = list.Clicked()
-	}
-	// A completed result needs one frame on screen before it is acknowledged.
-	// Request that frame even if finishing the turn left the window idle.
-	if !app.Mobile && app.NeedsReadFrame != nil && app.NeedsReadFrame(t, state, len(groups)) {
-		if w := uiruntime.CurrentWindow(); w != nil && w.IsFocused() && !w.IsMinimized() {
-			c.After(0)
+
+	ui.Dynamic(func() {
+		tid := threadID.Get()
+		state := app.ListFor(tid)
+		fresh := app.shownThread != tid
+		app.shownThread = tid
+
+		groupsMemo := ui.NewMemoFunc(func() []msgfmt.MessageGroup {
+			t := getThread()
+			return app.Groups.ofThread(t, app.C.ViewRevision())
+		}, nil)
+
+		pad, bottom := app.listPadding(), app.listPadding()
+		if app.BottomInset > 0 {
+			bottom += app.BottomInset
 		}
-	}
-	footer := func() {
-		// Read AtEnd every frame, even with no messages: reading it is what
-		// asks the list for another frame when its position changes.
-		atEnd := state.AtEnd()
-		if len(groups) > 0 {
-			// The button floats over the bottom of the list from a row of no
-			// height, kept in the layout either way. Showing it must not resize
-			// the list: that flipped AtEnd near the bottom and made it flicker,
-			// and reserved room pushed the composer off a short phone screen.
-			row := ui.Row(c).Height(0).Justify(ui.Center)
-			// It fades in as the list leaves its end, and out as it comes
-			// back, rather than blink.
-			fade := widgets.FadeIn
-			if atEnd {
-				fade = widgets.FadeOut
+
+		// Tick once a second while a turn is busy so elapsed time counts up.
+		busyTick := ui.NewSignal[uint64](0)
+		var busyCancel func()
+		ui.Watch(func() bool { return getThread().Busy }, func(busy, _ bool) {
+			if busyCancel != nil {
+				busyCancel()
+				busyCancel = nil
 			}
-			if shown := row.AnimateTo("shown", map[bool]float32{false: 1, true: 0}[atEnd], ui.Animation{Duration: fade, NonMotion: true}); shown <= 0 {
-				row.Invisible()
-			} else if shown < 1 {
-				row.Opacity(shown)
+			if !busy {
+				return
 			}
-			row.Children(func() {
-				ui.Row(c).TranslatePercent(0, -100).Translate(0, -8).Children(func() {
-					jump := widgets.Quiet(c.Key("latest")).Transition(widgets.HoverColors).Background(widgets.Canvas).Border(0.5, widgets.Line).Radius(18).Shadow(0, 2, 10, 0, widgets.Shadow)
-					if app.Mobile {
-						jump.Height(40).PaddingX(14).Radius(20)
-					}
-					jump.Children(func() { widgets.MutedText(c, tr("↓ Latest")) })
-					if jump.Clicked() {
-						state.ScrollToEnd()
+			var arm func()
+			arm = func() {
+				busyCancel = c.After(time.Second, func() {
+					busyTick.Update(func(v uint64) uint64 { return v + 1 })
+					if getThread().Busy {
+						arm()
 					}
 				})
-			})
-		}
-		// While the turn runs, the message list already shows the live tool
-		// cards and the working label. Only after the reply ends does the
-		// remaining background work need its own line.
-		if len(t.BackgroundTasks) > 0 && !t.Busy {
-			ui.Row(c.Key("background-tasks")).FillWidth().Justify(ui.Center).Padding(4, app.listPadding()).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(app.ContentWidth()).Gap(4).Children(func() {
-					widgets.WorkingLabel(c, "clock", fmt.Sprintf(tr("Background tasks running (%d) · Waiting for results"), len(t.BackgroundTasks)))
-					names := make([]string, 0, len(t.BackgroundTasks))
-					for _, task := range t.BackgroundTasks {
-						names = append(names, textutil.ClipRunes(strings.Join(strings.Fields(task.Description), " "), 100))
-					}
-					ui.Text(c, strings.Join(names, " · ")).FontSize(12).TextColor(widgets.Muted).MaxLines(2).Tooltip(strings.Join(names, "\n"))
-				})
-			})
-		}
-		if status != "" || completedGroup >= 0 {
-			ui.Row(c).FillWidth().Justify(ui.Center).Padding(0, app.listPadding()).Children(func() {
-				// Match the response actions so finishing a turn does not move
-				// the label. Phone actions retain their full touch target.
-				height := app.activityRowHeight()
-				// Keyed by the conversation: another one's shows at once, its
-				// label crossing over only as its own turn changes.
-				row := ui.Row(c.Key(fmt.Sprint("turn-status:", t.ID))).FillWidth().MaxWidth(app.ContentWidth()).MinHeight(height).Gap(8).AlignItems(ui.Center)
-				if app.Mobile {
-					row.Gap(6)
+			}
+			arm()
+		})
+		ui.OnCleanup(func() {
+			if busyCancel != nil {
+				busyCancel()
+			}
+		})
+
+		// Handle revealDelegation when a receipt clicks a delegated call.
+		ui.Watch(app.sigJumpTask().Get, func(id, _ string) {
+			if id == "" {
+				return
+			}
+			app.sigJumpTask().Set("")
+			app.revealDelegation(state, groupsMemo.Peek(), id)
+		})
+
+		// Reveal latest reply when requested and history finishes loading.
+		ui.Watch(func() [3]int {
+			t := getThread()
+			groups := groupsMemo.Get()
+			ready := 0
+			if app.revealReply[tid] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
+				ready = 1
+			}
+			return [3]int{tid, ready, len(groups)}
+		}, func(v, _ [3]int) {
+			if v[1] == 1 {
+				delete(app.revealReply, tid)
+				if i := latestReply(groupsMemo.Peek()); i >= 0 {
+					state.ScrollTo(i, mygostyle.Start)
 				}
-				row.Children(func() {
-					phoneHint, desktopHint := "", false
-					// The label crosses over as the turn reconnects, ends or
-					// starts, not as its time counts up.
-					if label := msgfmt.ThreadReconnectLabel(t); t.Busy && label != "" {
-						ui.Row(c.Key("reconnecting")).Gap(8).AlignItems(ui.Center).Label(label).Transition(widgets.SwapFade).Children(func() {
-							ui.Spinner(c).FontSize(13).TextColor(widgets.WarnInk)
-							ui.Text(c, label).FontSize(12).TextColor(widgets.WarnInk).Tooltip(t.Status)
+			}
+		})
+
+		// The list and, over its left margin, the rail of the person's messages.
+		var listEl *ui.ListElement[msgfmt.MessageGroup, any]
+		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+			ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+				listEl = app.messageRows(getThread, state, groupsMemo, pad, bottom, fresh)
+				ui.Show(func() bool { return len(groupsMemo.Get()) == 0 }, func() {
+					ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0)).Children(func() {
+						ui.Dynamic(func() {
+							t := getThread()
+							if len(t.Messages) == 0 && !t.Loading && t.Status != "" && !t.Busy {
+								ui.Column().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8), mygostyle.Margin(mygostyle.AutoMargin)).Children(func() {
+									widgets.MutedText(tr("Unable to load conversation"))
+									widgets.MutedText(t.Status)
+									widgets.Quiet().Key("retry").Style(widgets.HoverColors).Children(func() { widgets.MutedText(tr("Retry")) }).OnClick(func() {
+										app.C.ViewSelectThread(app.C.ViewThread())
+									})
+								})
+							} else if t.Loading && len(t.Messages) == 0 {
+								ui.Row().Style(mygostyle.Gap(8), mygostyle.Margin(mygostyle.AutoMargin)).Children(func() {
+									ui.Spinner()
+									widgets.MutedText(tr("Loading conversation…"))
+								})
+							} else if len(t.Messages) > 0 {
+								widgets.MutedText(tr("No visible messages (reasoning-only or unsupported items)")).Style(mygostyle.Margin(mygostyle.AutoMargin))
+							}
 						})
-					} else if status != "" {
-						var label ui.Element
-						if t.Busy {
-							label = widgets.RunningLabel(c.Key("working"), status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
-							label.Tooltip(tr("Average output speed for this turn, including wait time."))
-						} else {
-							label = widgets.WorkingLabel(c.Key("done"), "clock", status).MinWidth(0).Shrink(1).Transition(widgets.SwapFade)
-							if completedGroup >= 0 {
-								label.Tooltip(msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp))
-							}
-						}
-						if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); t.Busy && hint != "" {
-							if app.Mobile {
-								phoneHint = hint
-							} else {
-								desktopHint = true
-								ui.Text(c, "· "+hint).Grow(1).MinWidth(0).FontSize(12).TextColor(widgets.WarnInk)
-							}
-						}
+					})
+				})
+				if !app.Mobile {
+					app.promptRail(state, groupsMemo.Get)
+				}
+			})
+		})
+
+		scrollSt := widgets.ScrollbarsWhileScrolling(listEl.Element)
+		state.bind(listEl, scrollSt)
+		if fresh {
+			// Enable follow/move animations after the opening frame so the initial
+			// appearance of a conversation never glides rows from elsewhere.
+			c.After(0, func() {
+				if listEl.Valid() {
+					listEl.FollowAnimation(widgets.SpringSmooth).MoveAnimation(widgets.SpringSmooth)
+				}
+			})
+		}
+
+		// Scrolling back down only needs to get close to the bottom to resume
+		// following. An upward scroll can still stop anywhere.
+		var lastY, lastMaxY float32
+		const followEndDistance = 48
+		ui.Watch(func() [2]float32 {
+			return [2]float32{scrollSt.Y(), scrollSt.MaxY()}
+		}, func(pos, _ [2]float32) {
+			y, maxY := pos[0], pos[1]
+			towardEnd := maxY > 0 && maxY == lastMaxY && y > lastY
+			lastY, lastMaxY = y, maxY
+			remaining := maxY - y
+			if state.followEnd && towardEnd && remaining > 0 && remaining <= followEndDistance {
+				state.ScrollToEnd()
+			}
+		})
+
+		if app.Mobile {
+			// Claim whitespace before the drawer's Draggable ancestor, but keep
+			// child buttons as the innermost click targets.
+			listEl.OnClick(func() {})
+		}
+
+		// A completed result needs one frame on screen before it is acknowledged.
+		if !app.Mobile && app.NeedsReadFrame != nil {
+			ui.Effect(func() {
+				t := getThread()
+				groups := groupsMemo.Get()
+				if app.NeedsReadFrame(t, state, len(groups)) {
+					if w := uiruntime.CurrentWindow(); w != nil && w.IsFocused() && !w.IsMinimized() {
+						c.After(0, func() {
+							// Trigger one post-paint read check on the next frame.
+							_ = app.NeedsReadFrame(getThread(), state, len(groupsMemo.Peek()))
+						})
 					}
-					if completedGroup >= 0 {
-						if len(groups[completedGroup].Files) == 0 {
-							diffStatsView(c.Key("diff-stats"), groups[completedGroup].DiffStats, true)
-						}
-						app.responseActions(c.Key("response-actions"), groups[completedGroup])
+				}
+			})
+		}
+
+		footer := func() {
+			// Latest jump button floats over the bottom of the list from a row of
+			// zero height, fading in when away from the end.
+			ui.Show(func() bool { return len(groupsMemo.Get()) > 0 }, func() {
+				atEnd := func() bool { return state.AtEnd() }
+				shown := ui.AnimateTo(func() float32 {
+					if atEnd() {
+						return 0
 					}
-					// The phone's short hint and the Agent tasks toggle keep to the
-					// right edge; a desktop hint takes the free space before them.
-					trailing := ui.Row(c.Key("trailing")).MinWidth(0).Shrink(0).Gap(8).Justify(ui.End).AlignItems(ui.Center)
-					if desktopHint {
-						trailing.Shrink(0)
-					} else {
-						trailing.Grow(1)
-					}
-					trailing.Children(func() {
-						if phoneHint != "" {
-							ui.Text(c, tr("No response yet")).Shrink(0).SingleLine().FontSize(12).TextColor(widgets.WarnInk).Tooltip(phoneHint)
+					return 1
+				}, ui.Animation{Duration: widgets.FadeIn, NonMotion: true})
+				row := ui.Row().Style(
+					mygostyle.Height(0),
+					mygostyle.Justify(mygostyle.Center),
+					mygostyle.Invisible(func() bool { return shown.Get() <= 0 }),
+					ui.LiveOpacity(func() float32 {
+						v := shown.Get()
+						if v < 0 {
+							return 0
 						}
-						if app.WorkingAccessory != nil {
-							app.WorkingAccessory(c.Key("accessory"))
-						} else if !app.Mobile {
-							if app.DesktopAccessory != nil {
-								app.DesktopAccessory(c.Key("accessory"), t)
-							}
+						return v
+					}),
+				)
+				row.Children(func() {
+					ui.Row().Style(ui.Transforms([]mygostyle.Transform{{YPercent: -100}, {Y: -8}})).Children(func() {
+						jump := widgets.Quiet().Key("latest").Style(
+							widgets.HoverColors,
+							mygostyle.Background(widgets.Canvas),
+							mygostyle.BorderWidth(0.5),
+							mygostyle.BorderColor(widgets.Line),
+							mygostyle.Radius(18),
+							mygostyle.Shadow(mygostyle.BoxShadow{Y: 2, Blur: 10, Color: widgets.Shadow}),
+						)
+						if app.Mobile {
+							jump.Style(mygostyle.Height(40), mygostyle.Padding(0, 14), mygostyle.Radius(20))
 						}
+						jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
+						jump.OnClick(func() {
+							state.ScrollToEnd()
+						})
 					})
 				})
 			})
-		}
-	}
-	app.footer = nil
-	if app.BottomInset > 0 {
-		app.footer = footer
-	} else {
-		footer()
-	}
-	if app.previewImage != nil {
-		threadID := t.ID
-		list.OnUnmount(func() {
-			if app.previewThread == threadID {
-				app.previewImage = nil
-			}
-		})
-		app.imageDialog(c.Key("image-dialog"))
-	}
-}
-
-// messageRows is the list of a conversation's message groups, with what
-// shows in place of them while it loads or fails to.
-func (app *View) messageRows(c *ui.Context, t model.Thread, state *ui.ListState, groups []msgfmt.MessageGroup, completedGroup int, pad, bottom float32) ui.Element {
-	return ui.List(c, state, len(groups), func(i int) {
-		app.rows = state
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			column := ui.Column(c).FillWidth().MaxWidth(app.ContentWidth())
-			column.Children(func() {
-				app.groupViewWithFooter(c, groups[i], i != completedGroup)
-			})
-		})
-	}).Grow(1).MinHeight(0).Padding(pad, pad, bottom, pad).Gap(pad).Children(func() {
-		if len(t.Messages) == 0 && !t.Loading && t.Status != "" && !t.Busy {
-			ui.Column(c).AlignItems(ui.Center).Gap(8).Margin(ui.Auto).Children(func() {
-				widgets.MutedText(c, tr("Unable to load conversation"))
-				widgets.MutedText(c, t.Status)
-				if widgets.Quiet(c.Key("retry")).Transition(widgets.HoverColors).Children(func() { widgets.MutedText(c, tr("Retry")) }).Clicked() {
-					app.C.ViewSelectThread(app.C.ViewThread())
+			// Background tasks and turn status row.
+			ui.Dynamic(func() {
+				_ = busyTick.Get()
+				t := getThread()
+				groups := groupsMemo.Get()
+				status, completedGroup := currentTurnStatus(t, groups)
+				if len(t.BackgroundTasks) > 0 && !t.Busy {
+					ui.Row().Key("background-tasks").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(4, app.listPadding())).Children(func() {
+						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.Gap(4)).Children(func() {
+							widgets.WorkingLabel("clock", fmt.Sprintf(tr("Background tasks running (%d) · Waiting for results"), len(t.BackgroundTasks)))
+							names := make([]string, 0, len(t.BackgroundTasks))
+							for _, task := range t.BackgroundTasks {
+								names = append(names, textutil.ClipRunes(strings.Join(strings.Fields(task.Description), " "), 100))
+							}
+							ui.Text(strings.Join(names, " · ")).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted), mygostyle.MaxLines(2)).Tooltip(strings.Join(names, "\n"))
+						})
+					})
+				}
+				if status != "" || completedGroup >= 0 {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, app.listPadding())).Children(func() {
+						height := app.activityRowHeight()
+						rowGap := float32(8)
+						if app.Mobile {
+							rowGap = 6
+						}
+						row := ui.Row().Key(fmt.Sprint("turn-status:", t.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.MinHeight(height), mygostyle.Gap(rowGap), mygostyle.Align(mygostyle.Center))
+						row.Children(func() {
+							phoneHint, desktopHint := "", false
+							if label := msgfmt.ThreadReconnectLabel(t); t.Busy && label != "" {
+								ui.Row().Key("reconnecting").Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), widgets.SwapFade).Label(label).Children(func() {
+									ui.Spinner().Style(mygostyle.FontSize(13), mygostyle.TextColor(widgets.WarnInk))
+									ui.Text(label).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+								})
+							} else if status != "" {
+								var label ui.Element
+								if t.Busy {
+									label = widgets.RunningLabel(status).Key("working").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
+									label.Tooltip(tr("Average output speed for this turn, including wait time."))
+								} else {
+									label = widgets.WorkingLabel("clock", status).Key("done").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
+									if completedGroup >= 0 {
+										label.Tooltip(msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp))
+									}
+								}
+								if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); t.Busy && hint != "" {
+									if app.Mobile {
+										phoneHint = hint
+									} else {
+										desktopHint = true
+										ui.Text("· "+hint).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk))
+									}
+								}
+							}
+							if completedGroup >= 0 {
+								if len(groups[completedGroup].Files) == 0 {
+									diffStatsView(groups[completedGroup].DiffStats, true)
+								}
+								app.responseActions(groups[completedGroup])
+							}
+							trailing := ui.Row().Key("trailing").Style(mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center))
+							if desktopHint {
+								trailing.Style(mygostyle.NoShrink(true))
+							} else {
+								trailing.Style(mygostyle.Grow(1))
+							}
+							trailing.Children(func() {
+								if phoneHint != "" {
+									ui.Text(tr("No response yet")).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(phoneHint)
+								}
+								if app.WorkingAccessory != nil {
+									ui.Row().Key("accessory").Children(app.WorkingAccessory)
+								} else if !app.Mobile && app.DesktopAccessory != nil {
+									ui.Row().Key("accessory").Children(func() { app.DesktopAccessory(t) })
+								}
+							})
+						})
+					})
 				}
 			})
-		} else if t.Loading && len(t.Messages) == 0 {
-			ui.Row(c).Gap(8).Margin(ui.Auto).Children(func() {
-				ui.Spinner(c)
-				widgets.MutedText(c, tr("Loading conversation…"))
-			})
-		} else if len(t.Messages) > 0 {
-			widgets.MutedText(c, tr("No visible messages (reasoning-only or unsupported items)")).Margin(ui.Auto)
 		}
+
+		if app.BottomInset > 0 {
+			app.footer = footer
+			c.After(0, func() {
+				app.sigFooterRev().Update(func(v uint64) uint64 { return v + 1 })
+			})
+			ui.OnCleanup(func() {
+				app.footer = nil
+			})
+		} else {
+			app.footer = nil
+			footer()
+		}
+
+		ui.OnCleanup(func() {
+			if app.previewThread == tid && app.previewImage != nil {
+				app.setPreviewImage(nil)
+			}
+		})
 	})
+
+	app.imageDialog()
+}
+
+// messageRows is the list of a conversation's message groups.
+func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, groupsMemo *ui.Memo[[]msgfmt.MessageGroup], pad, bottom float32, fresh bool) *ui.ListElement[msgfmt.MessageGroup, any] {
+	list := ui.List(groupsMemo, func(g msgfmt.MessageGroup) any {
+		return msgfmt.MessageViewKey(g.Messages[0])
+	}, func(initial msgfmt.MessageGroup, r ui.ListRow) {
+		key := msgfmt.MessageViewKey(initial.Messages[0])
+		rowGroup := ui.NewMemoFunc(func() msgfmt.MessageGroup {
+			groups := groupsMemo.Get()
+			idx := r.Index()
+			if idx >= 0 && idx < len(groups) && msgfmt.MessageViewKey(groups[idx].Messages[0]) == key {
+				return groups[idx]
+			}
+			for _, g := range groups {
+				if msgfmt.MessageViewKey(g.Messages[0]) == key {
+					return g
+				}
+			}
+			return initial
+		}, func(a, b msgfmt.MessageGroup) bool {
+			return reflect.DeepEqual(a, b)
+		})
+		isCompleted := ui.NewMemo(func() bool {
+			t := getThread()
+			groups := groupsMemo.Get()
+			_, completedGroup := currentTurnStatus(t, groups)
+			return r.Index() == completedGroup
+		})
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth())).Children(func() {
+				ui.Dynamic(func() {
+					prev := app.rows
+					app.rows = state
+					defer func() { app.rows = prev }()
+					app.groupViewWithFooter(rowGroup.Get(), !isCompleted.Get())
+				})
+			})
+		})
+	}).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(pad, pad, bottom, pad), mygostyle.Gap(pad))
+	if !fresh {
+		list.FollowAnimation(widgets.SpringSmooth).MoveAnimation(widgets.SpringSmooth)
+	}
+	return list
 }
 
 // latestReply is the index of the last reply among groups, -1 for none.
@@ -397,33 +718,33 @@ func (app *View) TurnStatusVisible(t model.Thread) bool {
 	return label != "" || completedGroup >= 0
 }
 
-func (app *View) GroupView(c *ui.Context, g msgfmt.MessageGroup) {
+func (app *View) GroupView(g msgfmt.MessageGroup) {
 	// Not a row of the message list: its folds hold no list.
 	rows := app.rows
 	app.rows = nil
-	app.groupViewWithFooter(c, g, true)
+	app.groupViewWithFooter(g, true)
 	app.rows = rows
 }
 
-func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlineFooter bool) {
+func (app *View) groupViewWithFooter(g msgfmt.MessageGroup, inlineFooter bool) {
 	if g.User {
 		if tasks := msgfmt.DelegationResults(g.Messages[0]); len(tasks) > 0 {
-			app.delegationReceipt(c, g, tasks)
+			app.delegationReceipt(g, tasks)
 			return
 		}
 		if src := msgfmt.MessageSourceOf(g.Messages[0]); src != nil {
-			app.sourceMessage(c, g, src)
+			app.sourceMessage(g, src)
 			return
 		}
 		if app.UserGroup != nil {
-			app.UserGroup(c, g)
+			app.UserGroup(g)
 		} else {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
 				if g.ShowTimestamp {
-					ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.End).TextColor(widgets.Muted).FontSize(11)
+					ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11))
 				}
 				m := g.Messages[0]
-				app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, false)
+				app.MessageView(m, false)
 			})
 		}
 		return
@@ -432,14 +753,13 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 		replyGap    = 12
 		activityGap = 4
 	)
-	group := ui.Column(c).FillWidth().Gap(activityGap)
-	hovered := group.Hovered()
+	hovered := ui.NewSignal(false)
+	group := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(activityGap)).OnHover(func(in bool) { hovered.Set(in) })
 	group.Children(func() {
 		if g.ShowTimestamp {
-			ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).AlignSelf(ui.Start).TextColor(widgets.Muted).FontSize(11).
-				MarginBottom(replyGap - activityGap)
+			ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), mygostyle.Margin(0, 0, replyGap-activityGap, 0))
 		}
-		ui.Column(c.Key("runs")).FillWidth().Children(func() {
+		ui.Column().Key("runs").Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 			runs := msgfmt.ActivityRuns(g.Messages)
 			for i, run := range runs {
 				gap := float32(0)
@@ -451,19 +771,19 @@ func (app *View) groupViewWithFooter(c *ui.Context, g msgfmt.MessageGroup, inlin
 						gap = activityGap
 					}
 				}
-				ui.Column(c.Key(msgfmt.MessageViewKey(run.Messages[0]))).FillWidth().MarginTop(gap).Children(func() {
-					app.activityRunView(c, run, g.Streaming && i == len(runs)-1)
+				ui.Column().Key(msgfmt.MessageViewKey(run.Messages[0])).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Margin(gap, 0, 0, 0)).Children(func() {
+					app.activityRunView(run, g.Streaming && i == len(runs)-1)
 				})
 			}
 		})
 		if g.Streaming {
 			return
 		}
-		app.turnFilesView(c.Key("files"), g)
+		app.turnFilesView(g)
 		if !inlineFooter {
 			return
 		}
-		app.groupFooter(c, g, hovered)
+		app.groupFooter(g, hovered)
 	})
 }
 
@@ -476,65 +796,62 @@ func (app *View) activityRowHeight() float32 {
 
 // groupFooter is the row under a finished reply: how long it took, what it
 // changed and, on hover, its actions.
-func (app *View) groupFooter(c *ui.Context, g msgfmt.MessageGroup, hovered bool) {
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Height(app.activityRowHeight()).Children(func() {
+func (app *View) groupFooter(g msgfmt.MessageGroup, hovered *ui.Signal[bool]) {
+	ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8), mygostyle.Height(app.activityRowHeight())).Children(func() {
 		elapsed := msgfmt.TurnElapsedLabel(g.Messages, false)
 		if elapsed != "" {
-			widgets.MutedText(c, elapsed).FontFeatures("tnum").Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
+			widgets.MutedText(elapsed).Style(mygostyle.FontFeatures("tnum")).Tooltip(msgfmt.FormatMessageTimestamp(g.Timestamp))
 		}
 		// A reply that lists its files counts their lines there.
 		if stats := g.DiffStats; len(g.Files) == 0 && (stats.Added > 0 || stats.Deleted > 0) {
-			ui.Row(c.Key("diff-stats")).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("diff-stats").Style(mygostyle.Gap(4), mygostyle.Align(mygostyle.Center)).Children(func() {
 				if elapsed != "" {
-					ui.Text(c, "·").TextColor(widgets.Muted).FontSize(11)
+					ui.Text("·").Style(mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11))
 				}
-				diffStatsView(c, stats, true)
+				diffStatsView(stats, true)
 			})
 		}
-		copied := app.isCopied(c, g.ID)
-		if !app.Mobile && !hovered && !copied {
-			return
-		}
-		app.responseActions(c.Key("actions"), g)
+		ui.Show(func() bool {
+			return app.Mobile || hovered.Get() || app.isCopied(g.ID)
+		}, func() {
+			app.responseActions(g)
+		})
 	})
 }
 
 const copiedFeedbackTTL = 1600 * time.Millisecond
 
-func (app *View) isCopied(c *ui.Context, id int) bool {
+func (app *View) isCopied(id int) bool {
+	_ = app.sigCopiedRev().Get()
 	if !app.Copied[id] {
 		return false
 	}
-	if ts, ok := app.copiedAt[id]; ok {
-		remaining := copiedFeedbackTTL - time.Since(ts)
-		if remaining <= 0 {
-			delete(app.Copied, id)
-			delete(app.copiedAt, id)
-			return false
-		}
-		c.After(remaining)
+	if ts, ok := app.copiedAt[id]; ok && time.Since(ts) >= copiedFeedbackTTL {
+		return false
 	}
 	return true
 }
 
-func (app *View) responseActions(c *ui.Context, g msgfmt.MessageGroup) {
+func (app *View) responseActions(g msgfmt.MessageGroup) {
+	c := ui.Current()
 	size, gap := float32(28), float32(8)
-	copyAlign, handoffAlign := ui.Center, ui.Center
+	copyAlign, handoffAlign := mygostyle.Center, mygostyle.Center
 	if app.Mobile {
-		size, gap, copyAlign, handoffAlign = 44, 0, ui.End, ui.Start
+		size, gap, copyAlign, handoffAlign = 44, 0, mygostyle.End, mygostyle.Start
 	}
-	copied := app.isCopied(c, g.ID)
 	// Shown on hover, the actions fade in and out.
-	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(gap).Transition(widgets.CrossFade).Children(func() {
-		name, tint := "copy", widgets.Muted
-		if copied {
-			name, tint = "check", widgets.Success
-		}
-		b := widgets.Quiet(c.Key("copy")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(copyAlign).Label(tr("Copy response")).Tooltip(tr("Copy response"))
+	ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(gap), widgets.CrossFade).Children(func() {
+		b := widgets.Quiet().Key("copy").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), mygostyle.Padding(0, 6), mygostyle.Justify(copyAlign)).Label(tr("Copy response")).Tooltip(tr("Copy response"))
 		b.Children(func() {
-			widgets.Icon(c, name, 15, tint).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+			ui.Dynamic(func() {
+				name, tint := "copy", widgets.Muted
+				if app.isCopied(g.ID) {
+					name, tint = "check", widgets.Success
+				}
+				widgets.Icon(name, 15, tint).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
+			})
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			c.WriteClipboard(msgfmt.MessageGroupText(g))
 			if app.Copied == nil {
 				app.Copied = map[int]bool{}
@@ -542,26 +859,36 @@ func (app *View) responseActions(c *ui.Context, g msgfmt.MessageGroup) {
 			if app.copiedAt == nil {
 				app.copiedAt = map[int]time.Time{}
 			}
-			app.Copied[g.ID] = true
-			app.copiedAt[g.ID] = time.Now()
-		}
-		h := widgets.Quiet(c.Key("handoff")).Transition(widgets.HoverColors).Size(size, size).PaddingX(6).Justify(handoffAlign).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
-		h.Children(func() { widgets.Icon(c, "arrow-right", 15, widgets.Muted) })
-		if h.Clicked() {
+			id := g.ID
+			now := time.Now()
+			app.Copied[id] = true
+			app.copiedAt[id] = now
+			app.bumpCopied()
+			c.After(copiedFeedbackTTL, func() {
+				if app.copiedAt[id] == now {
+					delete(app.Copied, id)
+					delete(app.copiedAt, id)
+					app.bumpCopied()
+				}
+			})
+		})
+		h := widgets.Quiet().Key("handoff").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), mygostyle.Padding(0, 6), mygostyle.Justify(handoffAlign)).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
+		h.Children(func() { widgets.Icon("arrow-right", 15, widgets.Muted) })
+		h.OnClick(func() {
 			if app.OnHandoff != nil {
 				app.OnHandoff()
 			}
-		}
+		})
 	})
 }
 
-func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streaming bool) {
+func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool) {
 	if !run.Activity {
-		app.MessageView(c, run.Messages[0], streaming)
+		app.MessageView(run.Messages[0], streaming)
 		return
 	}
 	if len(run.Messages) == 1 {
-		app.MessageView(c.Key(msgfmt.MessageViewKey(run.Messages[0])), run.Messages[0], streaming)
+		app.MessageView(run.Messages[0], streaming)
 		return
 	}
 	summary := msgfmt.SummarizeActivities(run.Messages)
@@ -570,49 +897,50 @@ func (app *View) activityRunView(c *ui.Context, run msgfmt.ActivityRun, streamin
 	if s := subagent.Counts(agents); s != "" {
 		label += " · " + s
 	}
-	expanded := app.Open[-run.ID]
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		header := widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors).FillWidth().Height(0).MinHeight(app.activityRowHeight()).PaddingX(0).Gap(6).
-			Role(ui.RoleDisclosure).Expanded(expanded).Label(label)
+	isExpanded := func() bool { return app.isOpen(-run.ID) }
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
+		header := widgets.Quiet().Key("header").Style(widgets.HoverColors, mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Auto), mygostyle.MinHeight(app.activityRowHeight()), mygostyle.Padding(0, 0), mygostyle.Gap(6)).
+			Role(ui.RoleDisclosure).Expanded(isExpanded).Label(label)
 		header.Children(func() {
 			if summary.Running || subagent.AnyActive(agents) {
-				ui.Spinner(c).FontSize(12).Shrink(0)
+				ui.Spinner().Style(mygostyle.FontSize(12), mygostyle.NoShrink(true))
 			}
-			widgets.MutedText(c, label).MinWidth(0).Shrink(1).Wrap()
-			diffStatsView(c.Key("diff-stats"), summary.DiffStats, false)
-			app.Chevron(c, expanded)
+			widgets.MutedText(label).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Wrap(true))
+			diffStatsView(summary.DiffStats, false)
+			app.Chevron(isExpanded)
 		})
-		if header.Clicked() {
-			app.Open[-run.ID] = !expanded
-			app.holdPlace()
-		}
+		rows := app.rows
+		header.OnClick(func() {
+			holdList(rows)
+			app.toggleOpen(-run.ID)
+		})
 		// Collapsed activity details are not built at all.
-		if expanded {
-			ui.Column(c.Key("details")).FillWidth().MinWidth(0).Gap(2).
-				Margin(0, 0, 0, 6).Padding(2, 0, 2, 12).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).
-				Transition(widgets.FoldReveal).Children(func() {
+		ui.Show(isExpanded, func() {
+			ui.Column().Key("details").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(2), mygostyle.Margin(0, 0, 0, 6), mygostyle.Padding(2, 0, 2, 12), mygostyle.BorderColor(widgets.Line), mygostyle.BorderWidth(0, 0, 0, 1), widgets.FoldReveal).Children(func() {
 				for _, m := range run.Messages {
-					app.MessageView(c.Key(msgfmt.MessageViewKey(m)), m, streaming)
+					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
+						app.MessageView(m, streaming)
+					})
 				}
 			})
-		}
+		})
 	})
 }
 
-func (app *View) Chevron(c *ui.Context, open bool) {
-	widgets.Turn(widgets.Icon(c, "chevron-down", 14, widgets.Muted), open, 180)
+func (app *View) Chevron(open any) {
+	widgets.Turn(widgets.Icon("chevron-down", 14, widgets.Muted), open, 180)
 }
 
 // holdPlace keeps the message list where it is as a fold in its row opens
 // or closes, so that the line clicked stays under the pointer rather than
 // the list following its end as the row grows.
-func (app *View) holdPlace() {
-	if app.rows != nil {
-		app.rows.HoldPlace()
+func holdList(rows *ListHandle) {
+	if rows != nil {
+		rows.HoldPlace()
 	}
 }
 
-func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
+func (app *View) MessageView(m model.Message, streaming bool) {
 	if msgfmt.IsDelegationCall(m) {
 		// The service supplies the live card; parse the call only without it.
 		card := model.DelegationCard{}
@@ -621,7 +949,7 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 		} else {
 			_, card, _ = msgfmt.DelegationCall(m)
 		}
-		app.delegationCall(c, m.ID, card)
+		app.delegationCall(m.ID, card)
 		return
 	}
 	presented := msgfmt.Message(m)
@@ -630,94 +958,97 @@ func (app *View) MessageView(c *ui.Context, m model.Message, streaming bool) {
 	switch m.Role {
 	case "memory":
 		if app.MemoryNotice != nil {
-			app.MemoryNotice(c, m.Memory)
+			app.MemoryNotice(m.Memory)
 		} else if m.Memory != nil && m.Memory.Explicit {
-			ui.Text(c, tr("Miya memory changed. View it on the memory page; edit on your desktop.")).FontSize(12).TextColor(widgets.Muted)
+			ui.Text(tr("Miya memory changed. View it on the memory page; edit on your desktop.")).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted))
 		}
 		return
 	case "error":
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(16).Gap(10).Border(1, widgets.Line).Radius(16).Children(func() {
-			widgets.Icon(c, "alert-circle", 16, widgets.WarnInk)
-			ui.Text(c, msgfmt.NativeText(tr(m.Content))).Grow(1).MinWidth(0).Selectable()
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Padding(16), mygostyle.Gap(10), mygostyle.BorderWidth(1), mygostyle.BorderColor(widgets.Line), mygostyle.Radius(16)).Children(func() {
+			widgets.Icon("alert-circle", 16, widgets.WarnInk)
+			ui.Text(msgfmt.NativeText(tr(m.Content))).Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Selectable()
 			if t := app.C.ViewThread(); msgfmt.RetryableError(t, m) {
 				size := float32(28)
 				if app.Mobile {
 					size = 44
 				}
-				b := widgets.Quiet(c.Key("retry-response")).Transition(widgets.HoverColors).Size(size, size).Shrink(0).PaddingX(6).Justify(ui.Center).
+				b := widgets.Quiet().Key("retry-response").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Padding(0, 6), mygostyle.Justify(mygostyle.Center)).
 					Disabled(t.Busy || t.Loading).Label(tr("Retry response")).Tooltip(tr("Retry response"))
-				b.Children(func() { widgets.Icon(c, "refresh", 16, widgets.Muted) })
-				if b.Clicked() {
+				b.Children(func() { widgets.Icon("refresh", 16, widgets.Muted) })
+				b.OnClick(func() {
 					if app.OnRetry != nil {
 						app.OnRetry(appmodel.RetryRequest{ThreadID: t.ID, MessageID: m.ID})
 					}
-				}
+				})
 			}
 		})
 		return
 	case "user":
 		m.Content = msgfmt.WithoutBotIntro(m.Content)
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
 			if len(m.Images) > 0 {
-				ui.Row(c).FillWidth().Wrap().Justify(ui.End).Gap(8).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Justify(mygostyle.End), mygostyle.Gap(8)).Children(func() {
 					for i, src := range m.Images {
-						app.imageThumbnail(c.Key(i), src)
+						ui.Box().Key(i).Children(func() {
+							app.imageThumbnail(src)
+						})
 					}
 				})
 			}
 			// Short prompts stay compact; long ones wrap within a bounded bubble.
-			prompt := ui.Column(c).AlignSelf(ui.End).MaxWidth(560).MinWidth(0).Background(widgets.Bubble).Radius(16).Padding(14).Gap(8)
+			maxW := mygostyle.Px(560)
 			if app.Mobile {
-				prompt.MaxWidthPercent(100)
+				maxW = mygostyle.Percent(100)
 			}
-			prompt.Children(func() {
-				app.threadMessage(c, m)
+			ui.Column().Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.MaxWidth(maxW), mygostyle.MinWidth(0), mygostyle.Background(widgets.Bubble), mygostyle.Radius(16), mygostyle.Padding(14), mygostyle.Gap(8)).Children(func() {
+				app.threadMessage(m)
 			})
 		})
 		return
 	case "assistant":
-		app.assistantText(c, m, streaming && m.Status != "completed")
+		app.assistantText(m, streaming && m.Status != "completed")
 		return
 	}
 	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0
-	expanded := hasDetails && app.Open[m.ID]
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	isExpanded := func() bool { return hasDetails && app.isOpen(m.ID) }
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6)).Children(func() {
 		title := msgfmt.NativeText(presented.Title)
 		if s := subagent.Summary(m.Agents); s != "" {
 			title += " · " + msgfmt.NativeText(s)
 		}
 		var header ui.Element
 		if hasDetails {
-			header = widgets.Quiet(c.Key("header")).Transition(widgets.HoverColors)
+			header = widgets.Quiet().Key("header").Style(widgets.HoverColors)
 		} else {
-			header = ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(8)
+			header = ui.Row().Key("header").Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8))
 		}
-		header.FillWidth().Height(28).PaddingX(0).Label(title)
+		header.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.Padding(0, 0)).Label(title)
 		header.Children(func() {
-			widgets.Icon(c, presented.Icon, 14, widgets.Muted)
+			widgets.Icon(presented.Icon, 14, widgets.Muted)
 			color := widgets.Muted
 			if m.Status == "failed" {
 				color = widgets.Failed
 			}
 			if m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents) {
-				ui.Spinner(c).FontSize(12)
+				ui.Spinner().Style(mygostyle.FontSize(12))
 			}
-			ui.Text(c, title).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12).TextColor(color)
+			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(color))
 			if hasDetails {
-				app.Chevron(c, expanded)
+				app.Chevron(isExpanded)
 			}
 		})
-		if hasDetails && header.Clicked() {
-			app.Open[m.ID] = !expanded
-			app.holdPlace()
-		}
-		if expanded {
-			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).
-				Margin(0, 0, 0, 6).Padding(2, 0, 2, 14).BorderWidth(0, 0, 0, 1).BorderColor(widgets.Line).
-				Transition(widgets.FoldReveal).Children(func() {
-				app.activityDetail(c, m, presented)
+		if hasDetails {
+			rows := app.rows
+			header.OnClick(func() {
+				holdList(rows)
+				app.toggleOpen(m.ID)
 			})
 		}
+		ui.Show(isExpanded, func() {
+			ui.Column().Key("detail").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Margin(0, 0, 0, 6), mygostyle.Padding(2, 0, 2, 14), mygostyle.BorderColor(widgets.Line), mygostyle.BorderWidth(0, 0, 0, 1), widgets.FoldReveal).Children(func() {
+				app.activityDetail(m, presented)
+			})
+		})
 	})
 }
 
@@ -728,20 +1059,20 @@ func stripImagePlaceholders(s string) string {
 	return model.ImagePlaceholder.ReplaceAllString(s, "")
 }
 
-func (app *View) markdown(c *ui.Context, m model.Message, streaming bool) {
+func (app *View) markdown(m model.Message, streaming bool) {
 	content := stripImagePlaceholders(m.Content)
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 		if streaming {
-			markdown.Stream(c, content, &app.Md)
+			markdown.Stream(content, false, &app.Md)
 		} else {
-			markdown.View(c, content, &app.Md)
+			markdown.View(content, &app.Md)
 		}
 	})
 }
 
-func (app *View) activityDetail(c *ui.Context, m model.Message, presentation model.MessagePresentation) {
+func (app *View) activityDetail(m model.Message, presentation model.MessagePresentation) {
 	if len(presentation.Plan) > 0 {
-		ui.Column(c).Gap(8).Padding(12).Background(widgets.Subtle).Radius(8).Children(func() {
+		ui.Column().Style(mygostyle.Gap(8), mygostyle.Padding(12), mygostyle.Background(widgets.Subtle), mygostyle.Radius(8)).Children(func() {
 			for i, p := range presentation.Plan {
 				marker, color := "○", widgets.Muted
 				if p.Status == "completed" {
@@ -749,45 +1080,45 @@ func (app *View) activityDetail(c *ui.Context, m model.Message, presentation mod
 				} else if p.Status == "in_progress" || p.Status == "inProgress" {
 					marker, color = "◉", widgets.Ink
 				}
-				ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, marker).TextColor(color)
-					ui.Text(c, p.Step).Grow(1).MinWidth(0).TextColor(color).FontSize(12)
+				ui.Row().Key(i).Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Start)).Children(func() {
+					ui.Text(marker).Style(mygostyle.TextColor(color))
+					ui.Text(p.Step).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.TextColor(color), mygostyle.FontSize(12))
 				})
 			}
 		})
 		return
 	}
 	if len(m.Agents) > 0 {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-			subAgentList(c, m.Agents)
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8)).Children(func() {
+			subAgentList(m.Agents)
 			// An adapter leaves the content empty when the list says it all.
 			if strings.TrimSpace(m.Content) != "" {
-				app.activityBody(c, presentation)
+				app.activityBody(presentation)
 			}
 		})
 		return
 	}
-	app.activityBody(c, presentation)
+	app.activityBody(presentation)
 }
 
-func (app *View) activityBody(c *ui.Context, presentation model.MessagePresentation) {
+func (app *View) activityBody(presentation model.MessagePresentation) {
 	switch presentation.Format {
 	case "markdown":
-		markdown.View(c, presentation.Content, &app.Md)
+		markdown.View(presentation.Content, &app.Md)
 	case "files":
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
 			for i, f := range presentation.Changes {
-				ui.Column(c.Key(i)).Gap(6).Children(func() {
-					ui.Text(c, f.Path).FontSize(12).Selectable()
-					diffView(c, f.Diff)
+				ui.Column().Key(i).Style(mygostyle.Gap(6)).Children(func() {
+					ui.Text(f.Path).Style(mygostyle.FontSize(12)).Selectable()
+					diffView(f.Diff)
 				})
 			}
 		})
 	case "diff":
-		diffView(c, presentation.Content)
+		diffView(presentation.Content)
 	default:
-		ui.Column(c).FillWidth().MinWidth(0).Background(widgets.CodeBg).Border(1, widgets.CodeBorder).Radius(8).Padding(11, 13).Children(func() {
-			ui.Text(c, msgfmt.NativeText(presentation.Content)).Font(widgets.MonoFont).FontSize(12).LineHeight(1.5).TextColor(widgets.CodeInk).Selectable()
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Background(widgets.CodeBg), mygostyle.BorderWidth(1), mygostyle.BorderColor(widgets.CodeBorder), mygostyle.Radius(8), mygostyle.Padding(11, 13)).Children(func() {
+			ui.Text(msgfmt.NativeText(presentation.Content)).Style(mygostyle.Font(widgets.MonoFont), mygostyle.FontSize(12), mygostyle.LineHeight(1.5), mygostyle.TextColor(widgets.CodeInk)).Selectable()
 		})
 	}
 }
@@ -799,9 +1130,14 @@ func (app *View) listPadding() float32 {
 	return 28
 }
 
-func (app *View) ThreadInput(c *ui.Context, state *InlineThreadInput, raw, owner, label, placeholder string, size, width float32, minLines, maxLines int, changed func(string)) ui.Element {
-	notify := func(text string) { changed(text); c.Invalidate() }
-	state.Style, state.Title = MentionStyle(c, size), app.ReferenceTitle
+func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeholder string, size, width float32, minLines, maxLines int, changed func(string)) ui.Element {
+	c := ui.Current()
+	notify := func(text string) {
+		if changed != nil {
+			changed(text)
+		}
+	}
+	state.Style, state.Title = MentionStyle(size), app.ReferenceTitle
 	if state.Owner != owner {
 		state.Doc, state.Raw, state.Owner = nil, "", owner
 	}
@@ -826,17 +1162,16 @@ func (app *View) ThreadInput(c *ui.Context, state *InlineThreadInput, raw, owner
 			}
 		}
 	}
-	services := c.Services()
 	paste := func() {
 		// File managers and image sources may also offer plain text. Read
 		// attachment formats first, before falling back to that text.
-		clipboard := services.ReadClipboardData(transfer.FileList, transfer.URIList, transfer.PNG, transfer.Text)
+		clipboard := c.Clipboard().Data(transfer.FileList, transfer.URIList, transfer.PNG, transfer.Text)
 		if !app.Mobile && app.PasteAttachments != nil && app.PasteAttachments(clipboard) {
-			services.Invalidate()
 			return
 		}
 		if text, err := clipboard.Read(transfer.Text); err == nil && len(text) > 0 {
 			state.insert(string(text))
+			state.Sync(state.Raw, notify)
 		}
 	}
 	copySelection := func(cut bool) {
@@ -845,9 +1180,10 @@ func (app *View) ThreadInput(c *ui.Context, state *InlineThreadInput, raw, owner
 			return
 		}
 		start, end := min(a, z), max(a, z)
-		services.WriteClipboard(InlineThreadRaw(state.Doc.Text().Slice(start, end)))
+		c.WriteClipboard(InlineThreadRaw(state.Doc.Text().Slice(start, end)))
 		if cut {
 			state.Doc.Edit(func(e *richtext.Edit) { e.ReplaceString(start, end, "", richtext.Attributes{}); e.Select(start, start) })
+			state.Sync(state.Raw, notify)
 		}
 	}
 	var in ui.Element
@@ -855,68 +1191,97 @@ func (app *View) ThreadInput(c *ui.Context, state *InlineThreadInput, raw, owner
 		a, z := state.Doc.Selection()
 		selection := state.Doc.Text().Slice(min(a, z), max(a, z))
 		mentions := model.ThreadMentions(InlineThreadRaw(selection))
-		if menu.Item(tr("Copy session link")).Disabled(len(mentions) != 1).Chosen() && len(mentions) == 1 {
-			services.WriteClipboard(mentions[0].Ref.URL())
-			in.Focus()
-		}
-		if menu.Item(tr("Copy")).Disabled(a == z).Chosen() {
+		menu.Item(tr("Copy session link")).Disabled(len(mentions) != 1).OnClick(func() {
+			if len(mentions) == 1 {
+				c.WriteClipboard(mentions[0].Ref.URL())
+				in.Focus()
+			}
+		})
+		menu.Item(tr("Copy")).Disabled(a == z).OnClick(func() {
 			copySelection(false)
 			in.Focus()
-		}
-		if menu.Item(tr("Cut")).Disabled(a == z).Chosen() {
+		})
+		menu.Item(tr("Cut")).Disabled(a == z).OnClick(func() {
 			copySelection(true)
 			in.Focus()
-		}
-		if menu.Item(tr("Paste")).Chosen() {
+		})
+		menu.Item(tr("Paste")).OnClick(func() {
 			paste()
 			in.Focus()
-		}
-		if menu.Item(tr("Paste as conversation reference")).Chosen() {
+		})
+		menu.Item(tr("Paste as conversation reference")).OnClick(func() {
 			in.Focus()
-			if data, err := services.ReadClipboardData(transfer.Text).Read(transfer.Text); err == nil {
+			if data, err := c.Clipboard().Data(transfer.Text).Read(transfer.Text); err == nil {
 				if ref, ok := model.ParseThreadURL(strings.TrimSpace(string(data))); ok {
 					state.insert(model.ReferenceText(ref, app.ReferenceTitle(ref)))
-				} else {
-					if app.SetNotice != nil {
-						app.SetNotice(tr("No valid session link in the clipboard"))
-					}
+					state.Sync(state.Raw, notify)
+				} else if app.SetNotice != nil {
+					app.SetNotice(tr("No valid session link in the clipboard"))
 				}
 			}
-		}
-		if menu.Item(tr("Select all")).Chosen() {
+		})
+		menu.Item(tr("Select all")).OnClick(func() {
 			state.Doc.SetSelection(0, state.Doc.Text().Len())
 			in.Focus()
-		}
+		})
 	}
-	in = richtext.EditorBase(c, state.Doc, richtext.EditorOptions{
-		OnInput: state.InputHook,
-		Label:   label, Placeholder: placeholder, NoMarkdown: true, Font: state.Style.Font,
-		OnPaste: func() bool { paste(); return true }, Menu: contextMenu,
-		OnCopy:   func(cut bool) bool { copySelection(cut); return true },
-		TagStyle: func(_ string, span *ui.Span) { span.ObjectDescent = size * 0.25 },
-	}).FillWidth().MinWidth(0).FocusRing(false).KeyboardDismiss(ui.KeyboardDismissInteractive)
-	// Reserve holds only before editing. Once focused, the native text proxy
-	// owns touches so caret placement, selection and the paste menu keep working.
-	if state.InputHook != nil && !in.Focused() {
-		in.TouchSelection()
+	in = richtext.EditorBase(state.Doc, richtext.EditorOptions{
+		Label:       label,
+		Placeholder: placeholder,
+		NoMarkdown:  true,
+		Font:        state.Style.Font.Family,
+		FontSize:    state.Style.Font.Size,
+		LineHeight:  state.Style.Font.LineHeight,
+		Menu:        contextMenu,
+		OnKey:       state.OnKey,
+		OnChange: func() {
+			state.Sync(state.Raw, notify)
+			state.anchor, state.caret = state.Doc.Selection()
+		},
+		OnCommand: func(name string) bool {
+			switch name {
+			case "paste":
+				paste()
+				return true
+			case "copy":
+				copySelection(false)
+				return true
+			case "cut":
+				copySelection(true)
+				return true
+			}
+			return false
+		},
+		Spans: func(_ int, _ richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
+			for i := range spans {
+				if spans[i].ObjectWidth > 0 {
+					spans[i].ObjectDescent = size * 0.25
+				}
+			}
+			return spans
+		},
+	})
+	revSig := state.sigRev()
+	heightFn := func() mygostyle.Length {
+		_ = revSig.Get()
+		w := width
+		if sz := in.Size().Get(); sz.Width > 0 {
+			w = sz.Width
+		}
+		spans := InlineThreadSpans(state.Doc.Text(), size)
+		h := ui.ShapeRichText(spans, state.Style.Font.Style(), max(1, w)).Height
+		lineHeight := size * 1.6
+		h = max(float32(minLines)*lineHeight, min(float32(maxLines)*lineHeight, h))
+		return mygostyle.Px(h)
+	}
+	in.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(heightFn)).FocusRing(false).KeyboardDismiss(ui.KeyboardDismissInteractive)
+	if state.OnLongPress != nil {
+		in.OnLongPress(state.OnLongPress)
+	}
+	if state.OnPointer != nil {
+		in.OnPointer(state.OnPointer)
 	}
 	state.EditMenu = contextMenu
-	if measured := in.Bounds().W; measured > 0 {
-		width = measured
-	}
-	spans := InlineThreadSpans(state.Doc.Text(), size)
-	_, height := ui.ShapeRichText(spans, state.Style.Font, max(1, width)).Size()
-	lineHeight := size * 1.6
-	height = max(float32(minLines)*lineHeight, min(float32(maxLines)*lineHeight, height))
-	in.Height(height)
-	if in.Shortcut(ui.Cmd, ui.KeyC) {
-		copySelection(false)
-	}
-	if in.Shortcut(ui.Cmd, ui.KeyX) {
-		copySelection(true)
-	}
-
-	state.Sync(state.Raw, notify)
 	state.anchor, state.caret = state.Doc.Selection()
 	return in
 }
@@ -939,21 +1304,26 @@ func (app *View) ThreadReferenceContent(text string) (string, []threadTag) {
 	return own, tags
 }
 
-func (app *View) threadMessage(c *ui.Context, message model.Message) {
+func (app *View) threadMessage(message model.Message) {
 	if message.Role == "user" {
 		message.Content = msgfmt.WithoutBotIntro(msgfmt.Message(message).Content)
 	}
 	content, tags := app.ThreadReferenceContent(message.Content)
 	if len(tags) == 0 {
 		message.Content = content
-		app.markdown(c, message, false)
+		app.markdown(message, false)
 		return
 	}
-	box := ui.Column(c).MinWidth(0)
-	options := ui.Local(box, "thread-markdown", func() markdown.Options { return markdown.Options{} })
-	options.OnLink, options.LoadImage, options.Theme = app.Md.OnLink, app.Md.LoadImage, app.Md.Theme
-	options.LinkMenu, options.CodeLink, options.Menu = app.Md.LinkMenu, app.Md.CodeLink, app.Md.Menu
-	options.Block = func(c *ui.Context, doc *parser.Document, index int) bool {
+	options := &markdown.Options{
+		OnLink:    app.Md.OnLink,
+		LoadImage: app.Md.LoadImage,
+		Theme:     app.Md.Theme,
+		LinkMenu:  app.Md.LinkMenu,
+		CodeLink:  app.Md.CodeLink,
+		Menu:      app.Md.Menu,
+	}
+	options.Block = func(doc *parser.Document, index int) bool {
+		c := ui.Current()
 		if doc.Block(index).Kind != parser.Paragraph {
 			return false
 		}
@@ -970,7 +1340,7 @@ func (app *View) threadMessage(c *ui.Context, message model.Message) {
 			end = m.End
 		}
 		b.WriteString(raw[end:])
-		style := MentionStyle(c, c.Theme().FontSize)
+		style := MentionStyle(c.Theme().FontSize)
 		type piece struct {
 			span        ui.Span
 			link, label string
@@ -980,18 +1350,22 @@ func (app *View) threadMessage(c *ui.Context, message model.Message) {
 		for _, run := range text.Runs(0, text.Len()) {
 			a := run.Attributes
 			dest := a.Link
-			base := ui.Span{Text: run.Text, Weight: a.Weight, Italic: a.Italic, Underline: a.Underline, Strikethrough: a.Strikethrough}
+			attrs := []mygostyle.Attr{
+				mygostyle.FontWeight(mygostyle.Weight(a.Weight)),
+				mygostyle.Italic(a.Italic),
+				mygostyle.Underline(a.Underline),
+				mygostyle.Strikethrough(a.Strikethrough),
+			}
 			if a.Code {
-				base.Font = widgets.MonoFont
-				base.Background = c.Theme().Text.Alpha(.06)
-				base.Radius = 4
+				attrs = append(attrs, mygostyle.Font(widgets.MonoFont), mygostyle.Background(mygostyle.Palette.Text.Alpha(.06)), mygostyle.Radius(4))
 				if dest == "" && options.CodeLink != nil {
 					if link, ok := options.CodeLink(run.Text); ok {
 						dest = link
-						base.Underline = true
+						attrs = append(attrs, mygostyle.Underline(true))
 					}
 				}
 			}
+			base := ui.Span{Text: run.Text, Style: mygostyle.Of(attrs...)}
 			end := 0
 			for _, match := range mentionPlaceholder.FindAllStringSubmatchIndex(run.Text, -1) {
 				i, _ := strconv.Atoi(run.Text[match[2]:match[3]])
@@ -1002,7 +1376,7 @@ func (app *View) threadMessage(c *ui.Context, message model.Message) {
 				before.Text = run.Text[end:match[0]]
 				title := mentions[i].Title
 				pieces = append(pieces, piece{span: before, link: dest, label: before.Text}, piece{
-					span: ui.Span{Text: " @ " + textutil.ClipRunes(strings.Join(strings.Fields(title), " "), 22) + " ", Weight: 500, Color: style.ink, Background: style.background, Radius: 5},
+					span: ui.Span{Text: " @ " + textutil.ClipRunes(strings.Join(strings.Fields(title), " "), 22) + " ", Style: mygostyle.Of(mygostyle.FontWeight(500), mygostyle.TextColor(style.ink), mygostyle.Background(style.background), mygostyle.Radius(5))},
 					link: mentions[i].Ref.URL(), label: title,
 				})
 				end = match[1]
@@ -1010,26 +1384,29 @@ func (app *View) threadMessage(c *ui.Context, message model.Message) {
 			base.Text = run.Text[end:]
 			pieces = append(pieces, piece{span: base, link: dest, label: base.Text})
 		}
-		ui.RichText(c).MinWidth(0).FontSize(c.Theme().FontSize).LineHeight(1.7).Selectable().Children(func() {
+		ui.RichText(func() {
 			for i, part := range pieces {
+				part := part
 				if part.span.Text == "" {
 					continue
 				}
 				if part.link == "" {
-					ui.RichText(c, part.span)
+					ui.Spans([]ui.Span{part.span})
 					continue
 				}
-				link := ui.Link(c.Key(i), "", "").Label(part.label)
-				link.Children(func() { ui.RichText(c, part.span) })
+				link := ui.Link("", "").Key(i).Label(part.label)
+				link.Children(func() { ui.Spans([]ui.Span{part.span}) })
 				if app.Md.LinkMenu != nil {
 					link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, part.link) })
 				}
-				if link.Clicked() && app.Md.OnLink != nil {
-					app.Md.OnLink(part.link)
-				}
+				link.OnClick(func() {
+					if app.Md.OnLink != nil {
+						app.Md.OnLink(part.link)
+					}
+				})
 			}
-		})
+		}).Style(mygostyle.MinWidth(0), mygostyle.FontSize(func() float32 { return c.Theme().FontSize }), mygostyle.LineHeight(1.7)).Selectable()
 		return true
 	}
-	box.Children(func() { markdown.View(c, strings.TrimRight(content, "\n"), options) })
+	ui.Column().Style(mygostyle.MinWidth(0)).Children(func() { markdown.View(strings.TrimRight(content, "\n"), options) })
 }

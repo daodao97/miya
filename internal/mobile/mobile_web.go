@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	phoneproxy "miya/internal/phone/proxy"
@@ -56,67 +57,82 @@ func (m *App) openLocalWebLink(port int, path string) {
 	}
 }
 
-func (m *App) webPage(c *ui.Context) {
+func (m *App) webPage() {
+	c := ui.Current()
 	p := m.Pal
 	state := m.ProjectWebServices()
 	if state.ref.SessionID != "" {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 	}
 	title := tr("Web services")
 	if m.WebDetails {
 		title = tr("Background tasks")
 	}
-	m.navBar(c, navBarOptions{
+	m.navBar(navBarOptions{
 		Path:          "/web",
 		Title:         title,
 		TrailingCount: 1,
 		Trailing: func() {
-			if m.navAction(c, "refresh-web", tr("Refresh web services"), "refresh").Disabled(!m.Connected || !state.supported || state.Loading).Clicked() {
+			m.navAction("refresh-web", tr("Refresh web services"), "refresh").Disabled(!m.Connected || !state.supported || state.Loading).OnClick(func() {
 				m.clearWebServices()
-			}
+			})
 		},
 	})
-	m.settingsBody(c, func() {
+	m.settingsBody(func() {
 		project := m.project(state.Project)
 		projectHeading := textutil.FirstNonEmpty(project.Name, tr("Current project")) + map[bool]string{true: tr(" · This conversation"), false: tr(" · Project overview")}[state.ref.SessionID != ""]
-		ui.Text(c, projectHeading).FontSize(m.Font(20)).FontWeight(600).PaddingX(4).Wrap()
+		// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(projectHeading).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.Padding(0, 4, 0, 4))
 		if state.ref.SessionID != "" && state.runtimeSupported {
 			tab := 0
 			if m.WebDetails {
 				tab = 1
 			}
-			if next, changed := m.mobileSegmented(c, "web-tab", tr("Web services"), tab, false, tr("Web services"), tr("Background tasks")); changed {
+			if next, changed := m.mobileSegmented("web-tab", tr("Web services"), tab, false, tr("Web services"), tr("Background tasks")); changed {
 				m.WebDetails = next == 1
 			}
 		}
 		if m.WebDetails && state.Runtime != nil {
-			m.runtimeDetails(c, state.Runtime.View)
+			m.runtimeDetails(state.Runtime.View)
 		}
-		m.webServicesList(c, state)
+		m.webServicesList(state)
 		if m.WebDetails {
 			return
 		}
 		if !m.WebManual && state.supported {
-			if m.secondaryActionButton(c, "manual-port", tr("Enter port manually"), false).Clicked() {
+			// TODO(mygo 1.0): this handler changes m.WebManual, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			m.secondaryActionButton("manual-port", tr("Enter port manually"), false).OnClick(func() {
 				m.WebManual = true
-			}
+			})
 			return
 		}
-		m.settingsGroup(c.Key("manual-group"), tr("Enter port manually"), tr("Enter the port of an HTTP service running on your computer, such as 3000, 5173, or 8080."), func() {
-			ui.Column(c).FillWidth().Padding(12, 16).Gap(12).Children(func() {
-				input := m.mobileInput(c, "port", &m.WebPort, tr("Web port"), tr("For example, 3000"), true).
-					MinHeight(48).Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(tr("Enter port manually"), tr("Enter the port of an HTTP service running on your computer, such as 3000, 5173, or 8080."), func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
+				input := m.mobileInput("port", &m.WebPort, tr("Web port"), tr("For example, 3000"), true).
+					Style(s.MinHeight(48)).Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
 				port, err := webservice.ParsePort(strings.TrimSpace(m.WebPort))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if m.WebPort != "" && err != nil {
-					ui.Text(c, err.Error()).FontSize(m.Font(13)).TextColor(p.danger)
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(err.Error()).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !m.Connected {
-					ui.Text(c, tr("Connect to your desktop to open web services.")).FontSize(m.Font(13)).TextColor(p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Connect to your desktop to open web services.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 				} else if !m.State.WebPorts {
-					ui.Text(c, tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.45)
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.45))
 				}
 				canOpen := err == nil && m.Connected && m.State.WebPorts && m.FilesCancel == nil
-				if (m.primaryActionButton(c, "open-web", tr("Open web service"), !canOpen).Clicked() || input.Submitted()) && canOpen {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+				if (m.primaryActionButton("open-web", tr("Open web service"), !canOpen).Clicked() || input.Submitted()) && canOpen {
 					m.openWebPort(port)
 				}
 			})

@@ -4,84 +4,111 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/widgets"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (m *App) conversationActionsSheet(c *ui.Context) {
+func (m *App) conversationActionsSheet() {
 	p := m.Pal
-	m.mobileBottomSheet(c, "conversation-actions", &m.ConversationMenu, tr("Conversation actions"), func(panel ui.Element) {
+	m.mobileBottomSheet("conversation-actions", &m.ConversationMenu, tr("Conversation actions"), func(panel ui.Element) {
 		panel.Gap(8)
 		// Keep Cancel visible while long actions scroll within the safe area.
-		ui.Scroll(c.Key("actions-list")).FillWidth().MinHeight(0).Shrink(1).Radius(mobileRadiusCard).Clip().Background(m.groupedSurface()).Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				ui.Text(c, tr("Conversation actions")).FillWidth().Wrap().TextAlign(ui.Center).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Padding(14, 16)
-				m.conversationActionDivider(c.Key("title-divider"))
+		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Key("actions-list").Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Radius(mobileRadiusCard), s.Overflow(s.Clip), s.Background(m.groupedSurface())).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Conversation actions")).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted), s.Padding(14, 16))
+				// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+				m.conversationActionDivider()
 				thread := m.Viewer.Current()
 				version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
 				if m.Open != 0 && thread.ID == m.Open && version > 0 {
-					clear := m.conversationAction(c.Key("clear-waiting"), tr("Clear waiting status"), !m.Connected)
-					if clear.Clicked() {
+					// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+					clear := m.conversationAction(tr("Clear waiting status"), !m.Connected)
+					clear.OnClick(func() {
 						m.ConversationMenu = false
 						request := m.ThreadRequest("dismiss-waiting", thread.ID)
 						request.WaitingVersion = version
 						m.sendPhoneAction(request)
-					}
-					m.conversationActionDivider(c.Key("clear-waiting-divider"))
+					})
+					// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+					m.conversationActionDivider()
 				}
-				files := m.conversationAction(c.Key("files"), tr("Project files"), !m.Connected || m.conversationMenuProject == "")
-				if files.Clicked() {
+				// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+				files := m.conversationAction(tr("Project files"), !m.Connected || m.conversationMenuProject == "")
+				files.OnClick(func() {
 					m.ConversationMenu = false
 					m.openProjectFiles(m.conversationMenuProject)
-				}
-				m.conversationActionDivider(c.Key("files-divider"))
-				if m.conversationAction(c.Key("git"), tr("Git"), !m.Connected || m.conversationMenuProject == "").Clicked() {
+				})
+				// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+				m.conversationActionDivider()
+				// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+				m.conversationAction(tr("Git"), !m.Connected || m.conversationMenuProject == "").OnClick(func() {
 					m.ConversationMenu = false
 					m.openProjectGit(m.conversationMenuProject)
-				}
-				m.conversationActionDivider(c.Key("git-divider"))
-				if m.conversationAction(c.Key("web"), tr("Web services"), !m.Connected).Clicked() {
+				})
+				// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+				m.conversationActionDivider()
+				// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+				m.conversationAction(tr("Web services"), !m.Connected).OnClick(func() {
 					m.ConversationMenu = false
 					m.OpenWebServices(m.conversationMenuProject)
-				}
-				m.conversationActionDivider(c.Key("web-divider"))
-				if m.conversationAction(c.Key("desktop-control"), tr("Remote desktop"), !m.Connected || m.DesktopRequest != "").Clicked() {
+				})
+				// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+				m.conversationActionDivider()
+				// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+				m.conversationAction(tr("Remote desktop"), !m.Connected || m.DesktopRequest != "").OnClick(func() {
 					m.ConversationMenu = false
 					m.openRemoteDesktop()
-				}
+				})
 				if m.Open != 0 {
-					m.conversationActionDivider(c.Key("desktop-divider"))
-					if m.conversationAction(c.Key("runtime"), tr("Background tasks"), !m.Connected).Clicked() {
+					// TODO(mygo 1.0): conversationActionDivider no longer takes a context: give the key to the element it makes with .Key
+					m.conversationActionDivider()
+					// TODO(mygo 1.0): this handler changes m.WebDetails, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					// TODO(mygo 1.0): conversationAction no longer takes a context: give the key to the element it makes with .Key
+					m.conversationAction(tr("Background tasks"), !m.Connected).OnClick(func() {
 						m.ConversationMenu = false
 						m.OpenWebServices(m.conversationMenuProject)
 						m.WebDetails = true
-					}
+					})
 				}
 			})
 		})
-		cancel := m.phoneButton(c.Key("cancel")).FillWidth().MinHeight(58).Shrink(0).Padding(14, 16).Radius(14).Background(m.settingsSurface()).Justify(ui.Center).Label(tr("Cancel"))
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		// TODO(mygo 1.0): .Background(m.settingsSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		cancel := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(58), s.NoShrink(true), s.Padding(14, 16), s.Radius(14), s.Background(m.settingsSurface()), s.Justify(s.Center)).Label(tr("Cancel"))
 		cancel.Children(func() {
-			ui.Text(c, tr("Cancel")).FontSize(m.Font(20)).FontWeight(600).TextColor(p.link).MinWidth(0).Wrap().TextAlign(ui.Center)
+			// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.TextColor(p.link), s.MinWidth(0), s.TextAlign(s.Center))
 		})
-		if cancel.Clicked() {
+		// TODO(mygo 1.0): this handler changes m.ConversationMenu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		cancel.OnClick(func() {
 			m.ConversationMenu = false
-		}
+		})
 	})
 }
 
-func (m *App) conversationAction(c *ui.Context, label string, disabled bool) ui.Element {
-	button := m.phoneButtonBase(c).FillWidth().MinHeight(58).Shrink(0).Padding(14, 16).Radius(0).Justify(ui.Center).Label(label).Disabled(disabled).Transition(widgets.HoverColors)
+func (m *App) conversationAction(label string, disabled bool) ui.Element {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	button := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(58), s.NoShrink(true), s.Padding(14, 16), s.Radius(0), s.Justify(s.Center)).Label(label).Disabled(disabled).Transition(widgets.HoverColors)
 	color := m.Pal.link
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if disabled {
 		color = m.Pal.muted
 	} else if button.Pressed() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		button.Background(m.Pal.line)
 	}
 	button.Children(func() {
-		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(m.Font(20)).TextColor(color).Wrap().TextAlign(ui.Center)
+		// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(20)), s.TextColor(color), s.TextAlign(s.Center))
 	})
 	return button
 }
 
-func (m *App) conversationActionDivider(c *ui.Context) {
-	m.hairline(c)
+func (m *App) conversationActionDivider() {
+	m.hairline()
 }

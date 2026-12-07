@@ -16,7 +16,7 @@ import (
 // connecting to them reset the desktop state, which dropped what it opens.
 func TestNotificationTappedAtLaunchOpensOnceLoaded(t *testing.T) {
 	m := NewMobileApp()
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	m.DialDesktop = func(ctx context.Context, _ string) (*remote.Conn, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()

@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"image/png"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,7 @@ func DecodePreview(data []byte, template bool) *Graphic {
 }
 
 // Bitmap gives a cropped project graphic the same visual treatment on each client.
-func (g *Graphic) Bitmap(tint ui.Color) *ui.Bitmap {
+func (g *Graphic) Bitmap(tint s.Color) *ui.Bitmap {
 	bounds := g.Image.Bounds()
 	side := max(bounds.Dx(), bounds.Dy())
 	if g.Template {

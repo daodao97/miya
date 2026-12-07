@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	phoneproxy "miya/internal/phone/proxy"
@@ -102,13 +103,13 @@ func (app *App) startHTMLPreview(p *panelProject, rel string, ed *fileEditor) *P
 	return s
 }
 
-func (app *App) htmlPreviewView(c *ui.Context, p *panelProject, rel string, ed *fileEditor) {
+func (app *App) htmlPreviewView(p *panelProject, rel string, ed *fileEditor) {
 	if ed.html == nil {
 		ed.html = app.startHTMLPreview(p, rel, ed)
 	}
 	if ed.html.webErr != "" {
-		panelMessage(c, tr("Browser unavailable"), ed.html.webErr)
+		panelMessage(tr("Browser unavailable"), ed.html.webErr)
 		return
 	}
-	ui.WebView(c.Key("html-preview"), ed.html.web).Grow(1).MinHeight(0)
+	ui.WebView(ed.html.web).Key("html-preview").Style(style.Grow(1), style.MinHeight(0))
 }

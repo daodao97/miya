@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -13,48 +14,46 @@ import (
 
 const ComposerCommandTag = "composer-command"
 
-func (s *InlineThreadInput) Text(raw string) richtext.Text {
-	text := InlineThreadText(raw, true, s.Style, s.Title)
+func (in *InlineThreadInput) Text(raw string) richtext.Text {
+	text := InlineThreadText(raw, true, in.Style, in.Title)
 	// A delimiter confirms the command. Partial names and paths stay editable.
 	end := strings.IndexAny(raw, " \t\r\n")
 	if end <= 1 || raw[0] != '/' {
 		return text
 	}
-	for _, choice := range s.Commands {
+	for _, choice := range in.Commands {
 		if raw[1:end] == choice.Name {
 			return text.ReplaceString(0, utf8.RuneCountInString(raw[:end]), string(richtext.ObjectReplacement), richtext.Attributes{
-				Tag: ComposerCommandTag, Attachment: s.Style.commandAttachment(raw[:end]),
+				Tag: ComposerCommandTag, Attachment: in.Style.commandAttachment(raw[:end]),
 			})
 		}
 	}
 	return text
 }
 
-func (s ThreadMentionStyle) commandAttachment(name string) *richtext.Attachment {
-	font := s.Font
-	font.Family, font.Weight, font.LineHeight = widgets.MonoFont, 600, 0
-	font.Size *= 0.94
-	layout := ui.ShapeText(textutil.ClipRunes(name, 24), font, 0)
-	w, h := layout.Size()
+func (st ThreadMentionStyle) commandAttachment(name string) *richtext.Attachment {
+	attr := s.Of(s.Font(widgets.MonoFont), s.FontSize(st.Font.Size*0.94), s.FontWeight(600))
+	layout := ui.ShapeText(textutil.ClipRunes(name, 24), attr, 0)
+	w, h := layout.Width, layout.Height
 	return &richtext.Attachment{
-		Name: name, Width: w + 16, Height: s.Font.Size * 1.8,
+		Name: name, Width: w + 16, Height: st.Font.Size * 1.8,
 		Draw: func(p *ui.Painter, r ui.Rect) {
-			p.Fill(r, s.background, 6)
-			p.Clip(r, 6, func() { p.TextLayout(layout, r.X+8, r.Y+(r.H-h)/2, s.ink) })
+			p.Fill(r, st.background, 6)
+			p.Clip(r, 6, func() { p.Text(layout, r.X+8, r.Y+(r.H-h)/2, st.ink) })
 		},
 	}
 }
 
-func (s *InlineThreadInput) CommandHint() string {
-	if s.Doc == nil || s.Doc.Text().Len() == 0 {
+func (in *InlineThreadInput) CommandHint() string {
+	if in.Doc == nil || in.Doc.Text().Len() == 0 {
 		return ""
 	}
-	a := s.Doc.Text().AttributesAt(0)
+	a := in.Doc.Text().AttributesAt(0)
 	if a.Tag != ComposerCommandTag || a.Attachment == nil {
 		return ""
 	}
 	name := strings.TrimPrefix(a.Attachment.Name, "/")
-	for _, choice := range s.Commands {
+	for _, choice := range in.Commands {
 		if choice.Name == name {
 			return textutil.FirstNonEmpty(choice.ArgumentHint, choice.Detail)
 		}

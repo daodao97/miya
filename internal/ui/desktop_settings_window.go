@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/uiruntime"
@@ -47,6 +48,7 @@ func (app *App) showSettingsWindow() {
 	if w := settingsWindow; w != nil && !w.IsDestroyed() {
 		w.Show()
 		w.Focus()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 		mygo.App.Focus()
 		return
@@ -92,20 +94,22 @@ func (m *DesktopWorkspaces) settingsWorkspace() *App {
 }
 
 // settingsWindowView shows which workspace the settings apply to.
-func (m *DesktopWorkspaces) settingsWindowView(ctx *ui.Context) {
+func (m *DesktopWorkspaces) settingsWindowView() {
+	ctx := ui.Current()
 	app := m.settingsWorkspace()
 	id := m.idOf(app)
-	widgets.UseInterfaceLanguage(ctx)
+	widgets.UseInterfaceLanguage()
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	ctx = ctx.Key("workspace:" + id)
-	ui.Column(ctx).Fill().Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
-		ui.Row(ctx).FillWidth().Height(52).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).DragWindow().Children(func() {
-			ui.Text(ctx, tr("Settings")+" · "+m.workspaceTitle(id)).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
+			ui.Text(tr("Settings")+" · "+m.workspaceTitle(id)).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
 		})
-		ui.Scroll(ctx.Key("settings-window")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(ctx).Padding(4, 28, 28, 28).Children(func() {
-				app.settingsView(ctx)
+		ui.ScrollView().Key("settings-window").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Padding(4, 28, 28, 28)).Children(func() {
+				app.settingsView()
 			})
 		})
 	})
@@ -113,6 +117,7 @@ func (m *DesktopWorkspaces) settingsWindowView(ctx *ui.Context) {
 	// main window too. The main window never redraws this one from its own
 	// frames, so the two cannot keep each other drawing.
 	if w := mainWindow(); w != nil && !w.IsDestroyed() {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 	}
 }

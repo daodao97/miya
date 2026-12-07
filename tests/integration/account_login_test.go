@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/login"
@@ -22,8 +23,10 @@ func TestNativeLoginCardsShowProviderSpecificCodeDirection(t *testing.T) {
 			codex := desktopui.AccountLoginUI{State: login.State{Agent: "codex", Method: "device", Phase: "waiting", Challenge: login.Challenge{URL: "https://auth.openai.com/codex/device", UserCode: "ABCD-1234"}}}
 			claude := desktopui.AccountLoginUI{State: login.State{Agent: "claude", Method: "browser", Phase: "waiting", Challenge: login.Challenge{URL: "https://claude.ai/oauth/authorize?state=fixture-state"}}}
 			last := ""
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).FillWidth().Padding(20).Gap(16).Children(func() {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					desktopui.NativeLoginCard(c.Key("codex"), "codex", &codex, func(action string) { last = "codex:" + action })
 					desktopui.NativeLoginCard(c.Key("claude"), "claude", &claude, func(action string) { last = "claude:" + action })
 				})

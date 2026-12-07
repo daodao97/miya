@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/automation"
@@ -48,7 +49,7 @@ func (m *App) ReceiveBriefing(data json.RawMessage, message string) {
 
 // automationPhoneBriefing turns the daily briefing on or off and sets its
 // time, under the list of automations.
-func (m *App) automationPhoneBriefing(c *ui.Context) {
+func (m *App) automationPhoneBriefing() {
 	a := &m.Autos
 	m.loadPhoneBriefing()
 	if a.Briefing == nil {
@@ -58,22 +59,27 @@ func (m *App) automationPhoneBriefing(c *ui.Context) {
 	// sliding as they come and go; its time opens under the switch.
 	card := widgets.Reveal
 	card.Position = true
-	ui.Column(c).FillWidth().Transition(card).Children(func() {
-		m.settingsGroup(c.Key("briefing-group"), "", tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say"), func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill)).Transition(card).Children(func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup("", tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say"), func() {
 			on := a.Briefing.Time != ""
-			if m.settingsSwitchRow(c, "on", tr("Daily briefing"), &on, tr("Daily briefing"), !m.Connected) {
+			if m.settingsSwitchRow("on", tr("Daily briefing"), &on, tr("Daily briefing"), !m.Connected) {
 				at := ""
 				if on {
 					at = textutil.FirstNonEmpty(a.BriefingTime, "09:00")
 				}
 				m.setPhoneBriefing(at)
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if on {
-				m.settingsSeparator(c)
-				ui.Row(c.Key("briefing-time")).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Transition(widgets.Disclosure).Children(func() {
-					input := m.mobileInput(c, "time", &a.BriefingTime, tr("Briefing time"), "09:00", true).Grow(1).MinWidth(0).ReturnKey(ui.ReturnDone)
+				m.settingsSeparator()
+				ui.Row().Key("briefing-time").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(10), s.Align(s.Center)).Transition(widgets.Disclosure).Children(func() {
+					input := m.mobileInput("time", &a.BriefingTime, tr("Briefing time"), "09:00", true).Style(s.Grow(1), s.MinWidth(0)).ReturnKey(ui.ReturnDone)
 					canSave := m.Connected && a.BriefingTime != a.Briefing.Time
-					if (m.ApprovalButton(c, "save", tr("Save"), true, !canSave).Clicked() || input.Submitted()) && canSave {
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+					if (m.ApprovalButton("save", tr("Save"), true, !canSave).Clicked() || input.Submitted()) && canSave {
 						m.setPhoneBriefing(a.BriefingTime)
 					}
 				})

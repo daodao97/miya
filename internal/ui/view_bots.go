@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentpolicy "miya/internal/agent/policy"
@@ -165,21 +166,21 @@ func (app *App) openBotChat(id string, fresh bool) {
 	app.closeMenus()
 }
 
-func botTile(c *ui.Context, agent string, paused bool, size float32) {
+func botTile(agent string, paused bool, size float32) {
 	bg := agentTint(agent)
 	icon := "user-circle"
 	if paused {
 		bg = widgets.Muted
 		icon = "player-pause"
 	}
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size * 0.28).Background(bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		widgets.Icon(c, icon, size*0.48, ui.Hex("#ffffff"))
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.28), style.Background(bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		widgets.Icon(icon, size*0.48, style.Hex("#ffffff"))
 	})
 }
 
-func botStatusPill(c *ui.Context, label string, fg, bg ui.Color) {
-	ui.Row(c).Height(22).PaddingX(9).Radius(11).AlignItems(ui.Center).Shrink(0).Background(bg).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+func botStatusPill(label string, fg, bg style.Color) {
+	ui.Row().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(11), style.Align(style.Center), style.NoShrink(true), style.Background(bg)).Children(func() {
+		ui.Text(label).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -187,10 +188,13 @@ func botStatusPill(c *ui.Context, label string, fg, bg ui.Color) {
 // settings button sits flush at Right(0) inside the 12px-padded list so its
 // center aligns pixel-for-pixel with the "+" button above and "folder-plus"
 // button in Projects below.
-func (app *App) sidebarBots(c *ui.Context) {
+func (app *App) sidebarBots() {
+	c := ui.Current()
 	bots := app.C.BotViews()
-	ui.Row(c.Key("bots-heading")).AlignItems(ui.Center).Margin(20, 0, 4, 0).Padding(0, 12, 0, 20).Transition(widgets.Follow).Children(func() {
-		ui.Text(c, tr("Bots")).FontSize(11).TextColor(widgets.Faint).Grow(1)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(20, 0, 4, 0), style.Padding(0, 12, 0, 20)).Transition(widgets.Follow).Children(func() {
+		ui.Text(tr("Bots")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if widgets.ToolButton(c.Key("add-bot"), "plus", tr("New bot")).Clicked() {
 			app.ShowNewBot()
 		}
@@ -198,8 +202,9 @@ func (app *App) sidebarBots(c *ui.Context) {
 	if len(bots) == 0 {
 		return
 	}
-	ui.Column(c.Key("bots-list")).PaddingX(12).Gap(3).Transition(widgets.Follow).Children(func() {
+	ui.Column().Key("bots-list").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Transition(widgets.Follow).Children(func() {
 		cwd := app.C.State().Cwd
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, v := range bots {
 			v := v
 			active := app.Section == "" && cwd == v.HomePath || (app.Section == "Bots" && app.Bots.Mode == "detail" && app.Bots.SelectedID == v.ID)
@@ -207,7 +212,7 @@ func (app *App) sidebarBots(c *ui.Context) {
 			waiting, unread := app.projectAttention(v.HomePath)
 			hasStatus := waiting || busy || unread
 
-			wrap := ui.Box(c.Key("bot:" + v.ID)).FillWidth().Transition(widgets.RowMotion)
+			wrap := ui.Box().Key("bot:" + v.ID).Style(style.Width(style.Fill)).Transition(widgets.RowMotion)
 			wrap.ContextMenu(func(m *ui.Menu) { app.botMenu(m, v) })
 			wrap.Children(func() {
 				row := widgets.Quiet(c.Key("open")).FillWidth().Height(34).Gap(8).FontSize(13).Clip().Transition(widgets.HoverColors)
@@ -226,14 +231,18 @@ func (app *App) sidebarBots(c *ui.Context) {
 					rightClearance = 46
 				}
 				row.Children(func() {
-					widgets.Icon(c, iconName, 16, iconColor)
-					ui.Box(c).Grow(1).MinWidth(0).Clip().Margin(0, rightClearance, 0, 0).Children(func() {
-						nameEl := ui.Text(c, v.Name).SingleLine().Ellipsis("…")
+					widgets.Icon(iconName, 16, iconColor)
+					ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
+						nameEl := ui.Text(v.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
 						if v.Paused {
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 							nameEl.TextColor(widgets.Muted)
 						} else if active {
+							// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 							nameEl.TextColor(widgets.Ink).FontWeight(500)
 						} else {
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 							nameEl.TextColor(widgets.Ink)
 						}
 					})
@@ -242,12 +251,12 @@ func (app *App) sidebarBots(c *ui.Context) {
 					app.openBotChat(v.ID, false)
 				}
 				if hasStatus {
-					ui.Row(c.Key("status")).Absolute().Right(34).Top(1).Size(16, 32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Row().Key("status").Style(style.Position(style.Absolute), style.Right(34), style.Top(1), style.Width(16), style.Height(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						switch {
 						case waiting:
 							widgets.SidebarWaitingDot(c.Key("waiting"), app.Dark, v.Name)
 						case busy:
-							ui.Spinner(c.Key("busy")).Size(14, 14).FontSize(12).Label(tr("Working…"))
+							ui.Spinner().Key("busy").Style(style.Width(14), style.Height(14), style.FontSize(12)).Label(tr("Working…"))
 						case unread:
 							widgets.SidebarUnreadDot(c.Key("unread"), app.Dark, v.Name)
 						}
@@ -263,18 +272,18 @@ func (app *App) sidebarBots(c *ui.Context) {
 }
 
 func (app *App) botMenu(m *ui.Menu, v bot.View) {
-	if m.Item(tr("Open chat")).Chosen() {
+	m.Item(tr("Open chat")).OnClick(func() {
 		app.openBotChat(v.ID, false)
-	}
+	})
 	m.Separator()
-	if m.Item(tr("Bot settings")).Chosen() {
+	m.Item(tr("Bot settings")).OnClick(func() {
 		app.ShowBotDetail(v.ID)
-	}
+	})
 	pauseLabel := tr("Pause")
 	if v.Paused {
 		pauseLabel = tr("Resume")
 	}
-	if m.Item(pauseLabel).Chosen() {
+	m.Item(pauseLabel).OnClick(func() {
 		nextPaused := !v.Paused
 		id, ver := v.ID, v.Version
 		go func() {
@@ -289,70 +298,75 @@ func (app *App) botMenu(m *ui.Menu, v bot.View) {
 				}
 			})
 		}()
-	}
+	})
 }
 
-func (app *App) botsView(c *ui.Context) {
+func (app *App) botsView() {
 	b := &app.Bots
 	if b.Mode == "detail" && b.SelectedID != "" && !b.Loading && (b.Detail == nil || b.Detail.Bot.ID != b.SelectedID) {
 		app.loadBotDetail(b.SelectedID)
 	}
 	switch b.Mode {
 	case "create":
-		app.botCreateView(c)
+		app.botCreateView()
 	case "detail":
-		app.botDetailView(c)
+		app.botDetailView()
 	default:
-		app.botsListView(c)
+		app.botsListView()
 	}
 }
 
-func (app *App) botsListView(c *ui.Context) {
+func (app *App) botsListView() {
+	c := ui.Current()
 	bots := app.C.BotViews()
-	ui.Column(c).FillWidth().MaxWidth(760).AlignSelf(ui.Center).Gap(20).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.End).Gap(16).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, tr("Bots")).FontSize(28).FontWeight(600)
-				ui.Text(c, tr("Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects.")).TextColor(widgets.Muted).LineHeight(1.5)
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(760), style.AlignSelf(style.Center), style.Gap(20)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(16)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+				ui.Text(tr("Bots")).Style(style.FontSize(28), style.FontWeight(600))
+				ui.Text(tr("Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects.")).Style(style.TextColor(widgets.Muted), style.LineHeight(1.5))
 			})
-			if ui.PrimaryButton(c.Key("new-bot-btn"), tr("New bot")).Clicked() {
+			ui.PrimaryButton(tr("New bot")).Key("new-bot-btn").OnClick(func() {
 				app.ShowNewBot()
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(bots) == 0 {
-			ui.Column(c).FillWidth().Padding(48, 28).Gap(10).AlignItems(ui.Center).Background(widgets.Side).Border(1, widgets.Line).Radius(16).Children(func() {
-				ui.Box(c).Size(48, 48).Radius(14).Background(widgets.Panel).Border(1, widgets.Line).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					widgets.Icon(c, "user-circle", 22, widgets.Muted)
+			ui.Column().Style(style.Width(style.Fill), style.Padding(48, 28), style.Gap(10), style.Align(style.Center), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16)).Children(func() {
+				ui.Box().Style(style.Width(48), style.Height(48), style.Radius(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					widgets.Icon("user-circle", 22, widgets.Muted)
 				})
-				ui.Text(c, tr("No bots yet")).FontSize(15).FontWeight(600).Margin(4, 0, 0, 0)
-				ui.Text(c, tr("Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects.")).FontSize(12).TextColor(widgets.Muted).TextAlign(ui.Center)
+				ui.Text(tr("No bots yet")).Style(style.FontSize(15), style.FontWeight(600), style.Margin(4, 0, 0, 0))
+				ui.Text(tr("Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center))
 			})
 			return
 		}
-		ui.Column(c).FillWidth().Background(widgets.Panel).Border(1, widgets.Line).Radius(14).Clip().Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14), style.Overflow(style.Clip)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, v := range bots {
 				v := v
 				if i > 0 {
-					ui.Box(c.Key("sep:" + v.ID)).FillWidth().Padding(0, 0, 0, 64).Children(func() {
-						ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
+					ui.Box().Key("sep:"+v.ID).Style(style.Width(style.Fill), style.Padding(0, 0, 0, 64)).Children(func() {
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
 					})
 				}
-				ui.Row(c.Key("card:"+v.ID)).FillWidth().Padding(14, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-					botTile(c.Key("tile"), v.Agent, v.Paused, 36)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, v.Name).FontSize(14).FontWeight(600).SingleLine().Ellipsis("…")
+				ui.Row().Key("card:"+v.ID).Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(12), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): botTile no longer takes a context: give the key to the element it makes with .Key
+					botTile(v.Agent, v.Paused, 36)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 							if v.Agent != "" {
-								badge(c, model.AgentName(v.Agent))
+								badge(model.AgentName(v.Agent))
 							}
 							if v.Paused {
-								botStatusPill(c, tr("Paused"), autoWarn, autoWarnBg)
+								botStatusPill(tr("Paused"), autoWarn, autoWarnBg)
 							}
 						})
 						if v.Purpose != "" {
-							ui.Text(c, v.Purpose).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							ui.Text(v.Purpose).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					})
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if widgets.SmallButton(c.Key("chat:"+v.ID), tr("Open chat"), false).Clicked() {
 						app.openBotChat(v.ID, false)
 					}
@@ -365,48 +379,57 @@ func (app *App) botsListView(c *ui.Context) {
 	})
 }
 
-func (app *App) botCreateView(c *ui.Context) {
+func (app *App) botCreateView() {
+	c := ui.Current()
 	b := &app.Bots
-	ui.Column(c).FillWidth().MaxWidth(680).AlignSelf(ui.Center).Gap(22).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(680), style.AlignSelf(style.Center), style.Gap(22)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if widgets.Quiet(c.Key("back-bots")).Height(30).PaddingX(8).Gap(4).Children(func() {
-				widgets.Icon(c, "chevron-left", 14, widgets.Muted)
-				ui.Text(c, tr("Bots")).FontSize(12).TextColor(widgets.Muted)
+				widgets.Icon("chevron-left", 14, widgets.Muted)
+				ui.Text(tr("Bots")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			}).Clicked() {
 				b.Mode = ""
 			}
 		})
-		widgets.SettingsHeader(c, tr("New bot"), tr("Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects."), nil)
+		widgets.SettingsHeader(tr("New bot"), tr("Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects."), nil)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.Err != "" {
-			ui.Text(c, b.Err).FontSize(12).TextColor(widgets.Danger).PaddingX(2)
+			ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.Padding(0, 2, 0, 2))
 		}
-		widgets.SettingsGroup(c, tr("Identity"), "",
+		widgets.SettingsGroup(tr("Identity"), "",
 			func() {
-				widgets.SettingRow(c, tr("Name"), tr("Shown in the sidebar and used for its Markdown home folder."), func() {
-					ui.TextInput(c.Key("bot-name"), &b.NewName).Placeholder(tr("For example, Scout")).Label(tr("Name")).Width(240).AutoFocus()
+				widgets.SettingRow(tr("Name"), tr("Shown in the sidebar and used for its Markdown home folder."), func() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.NewName in a *ui.Signal and pass it
+					ui.TextInput(&b.NewName).Placeholder(tr("For example, Scout")).Key("bot-name").Label(tr("Name")).Style(style.Width(240)).AutoFocus()
 				})
 			},
 			func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					widgets.SettingLabel(c, tr("Purpose"), tr("Written to SOUL.md as the bot's starting mission."))
-					ui.TextArea(c.Key("bot-purpose"), &b.NewPurpose).Lines(3, 6).Placeholder(tr("Optional: what this bot is for and how it should work")).Label(tr("Purpose")).FillWidth()
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					widgets.SettingLabel(tr("Purpose"), tr("Written to SOUL.md as the bot's starting mission."))
+					// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep b.NewPurpose in a *ui.Signal and pass it
+					ui.TextArea(&b.NewPurpose).Lines(3, 6).Placeholder(tr("Optional: what this bot is for and how it should work")).Key("bot-purpose").Label(tr("Purpose")).Style(style.Width(style.Fill))
 				})
 			},
 		)
-		app.botAgentList(c.Key("create-agents"), tr("Default agent"), b.NewAgent, func(id string) {
+		// TODO(mygo 1.0): botAgentList no longer takes a context: give the key to the element it makes with .Key
+		app.botAgentList(tr("Default agent"), b.NewAgent, func(id string) {
 			b.NewAgent = id
 		})
-		permissionList(c.Key("create-permissions"), tr("Permission mode"),
+		// TODO(mygo 1.0): permissionList no longer takes a context: give the key to the element it makes with .Key
+		permissionList(tr("Permission mode"),
 			tr("Controls whether this bot asks for approval before running commands or editing files."),
 			agentpolicy.Normalize(b.NewPolicy), func(v string) {
 				b.NewPolicy = v
 			})
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if widgets.SmallButton(c.Key("cancel-create"), tr("Cancel"), b.Saving).Clicked() {
 				b.Mode = ""
 			}
-			create := ui.PrimaryButton(c.Key("create-bot-submit"), tr("Create bot")).Disabled(b.Saving || strings.TrimSpace(b.NewName) == "")
-			if create.Clicked() {
+			create := ui.PrimaryButton(tr("Create bot")).Key("create-bot-submit").Disabled(b.Saving || strings.TrimSpace(b.NewName) == "")
+			// TODO(mygo 1.0): this handler changes b.Saving, b.Err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			create.OnClick(func() {
 				b.Saving = true
 				b.Err = ""
 				in := bot.CreateInput{
@@ -426,148 +449,167 @@ func (app *App) botCreateView(c *ui.Context) {
 						app.openBotChat(v.ID, false)
 					})
 				}()
-			}
+			})
 		})
 	})
 }
 
-func (app *App) botAgentList(c *ui.Context, title, selected string, pick func(string)) {
+func (app *App) botAgentList(title, selected string, pick func(string)) {
 	agents := app.C.EnabledAgents()
 	rows := make([]func(), 0, len(agents))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, id := range agents {
 		id := id
 		rows = append(rows, func() {
-			b := ui.ButtonBase(c.Key("agent:" + id)).Row().FillWidth().MinWidth(0).MinHeight(46).AlignItems(ui.Center).
-				Gap(12).Padding(8, 14).Cursor(ui.CursorPointer).Label(model.AgentName(id))
+			b := ui.ButtonBase().Key("agent:"+id).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(12), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(model.AgentName(id))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Hover)
 			}
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			b.Transition(widgets.HoverColors)
 			b.Children(func() {
-				widgets.AgentIcon(c, id, 18)
-				ui.Text(c, model.AgentName(id)).FontSize(13).TextColor(widgets.Ink).Grow(1)
+				widgets.AgentIcon(id, 18)
+				ui.Text(model.AgentName(id)).Style(style.FontSize(13), style.TextColor(widgets.Ink), style.Grow(1))
 				if selected == id {
-					widgets.Icon(c, "check", 16, widgets.Ink)
+					widgets.Icon("check", 16, widgets.Ink)
 				}
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if b.Clicked() && selected != id {
 				pick(id)
 			}
 		})
 	}
-	widgets.SettingsList(c, title, "", rows...)
+	widgets.SettingsList(title, "", rows...)
 }
 
 // botDetailView follows Miya's macOS System Settings visual language: an
 // identity header and centered icon-over-label toolbar over one 680px column
 // of grouped SettingsGroup panes.
-func (app *App) botDetailView(c *ui.Context) {
+func (app *App) botDetailView() {
+	c := ui.Current()
 	b := &app.Bots
-	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(22).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(680).MinWidth(0).Gap(16).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(22)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(16)).Children(func() {
 			// Top identity bar
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.ToolButton(c.Key("detail-back"), "chevron-left", tr("Bots")).Clicked() {
 					b.Mode = ""
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if b.Detail != nil {
 					d := b.Detail
-					botTile(c.Key("detail-tile"), d.Bot.Agent, d.Bot.Paused, 38)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, d.Bot.Name).FontSize(18).FontWeight(600).SingleLine().Ellipsis("…")
+					// TODO(mygo 1.0): botTile no longer takes a context: give the key to the element it makes with .Key
+					botTile(d.Bot.Agent, d.Bot.Paused, 38)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(d.Bot.Name).Style(style.FontSize(18), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 							if d.Bot.Paused {
-								botStatusPill(c, tr("Paused"), autoWarn, autoWarnBg)
+								botStatusPill(tr("Paused"), autoWarn, autoWarnBg)
 							} else {
-								botStatusPill(c, tr("Active"), autoOK, autoOKBg)
+								botStatusPill(tr("Active"), autoOK, autoOKBg)
 							}
 						})
 						if d.Bot.Agent != "" {
-							ui.Text(c, model.AgentName(d.Bot.Agent)).FontSize(12).TextColor(widgets.Muted).SingleLine()
+							ui.Text(model.AgentName(d.Bot.Agent)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
 						}
 					})
-					if ui.PrimaryButton(c.Key("open-chat"), tr("Open chat")).Clicked() {
+					ui.PrimaryButton(tr("Open chat")).Key("open-chat").OnClick(func() {
 						app.openBotChat(d.Bot.ID, false)
-					}
+					})
 				}
 			})
 
 			if b.Detail != nil {
-				app.botToolbar(c.Key("bot-tabs"), b.Detail)
+				// TODO(mygo 1.0): botToolbar no longer takes a context: give the key to the element it makes with .Key
+				app.botToolbar(b.Detail)
 			}
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.Loading && b.Detail == nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).FontSize(12)
-				ui.Text(c, tr("Loading…")).TextColor(widgets.Muted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner().Style(style.FontSize(12))
+				ui.Text(tr("Loading…")).Style(style.TextColor(widgets.Muted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.Detail == nil {
 			if b.Err != "" {
-				ui.Text(c, b.Err).FontSize(12).TextColor(widgets.Danger)
+				ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 			}
 			return
 		}
 		d := b.Detail
 
-		ui.Column(c.Key(fmt.Sprint("bot-pane:", d.Bot.ID, ":", b.Tab))).FillWidth().MaxWidth(680).MinWidth(0).Gap(22).Transition(widgets.CrossFade).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key(fmt.Sprint("bot-pane:", d.Bot.ID, ":", b.Tab)).Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(22)).Transition(widgets.CrossFade).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b.Err != "" {
-				ui.Row(c.Key("bot-err")).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Background(autoBadBg).Radius(10).Transition(widgets.Reveal).Children(func() {
-					widgets.Icon(c, "alert-circle", 15, widgets.Danger)
-					ui.Text(c, b.Err).FontSize(12).TextColor(widgets.Danger).Grow(1).Selectable()
+				ui.Row().Key("bot-err").Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center), style.Background(autoBadBg), style.Radius(10)).Transition(widgets.Reveal).Children(func() {
+					widgets.Icon("alert-circle", 15, widgets.Danger)
+					ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.Grow(1)).Selectable()
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b.StatusNote != "" {
-				ui.Row(c.Key("bot-note")).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Background(autoOKBg).Radius(10).Transition(widgets.Reveal).Children(func() {
-					widgets.Icon(c, "check", 15, autoOK)
-					ui.Text(c, b.StatusNote).FontSize(12).TextColor(autoOK).Grow(1)
+				ui.Row().Key("bot-note").Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center), style.Background(autoOKBg), style.Radius(10)).Transition(widgets.Reveal).Children(func() {
+					widgets.Icon("check", 15, autoOK)
+					ui.Text(b.StatusNote).Style(style.FontSize(12), style.TextColor(autoOK), style.Grow(1))
 				})
 			}
 
 			switch b.Tab {
 			case BotTabMemory:
-				app.botMemoryPane(c, d)
+				app.botMemoryPane(d)
 			case BotTabRoutines:
-				app.botRoutinesPane(c, d)
+				app.botRoutinesPane(d)
 			case BotTabChannels:
-				app.botChannelsPane(c, d)
+				app.botChannelsPane(d)
 			default:
-				app.botGeneralPane(c, d)
+				app.botGeneralPane(d)
 			}
 		})
 	})
 }
 
-func (app *App) botToolbar(c *ui.Context, d *bot.Detail) {
-	ui.Row(c).FillWidth().Wrap().Justify(ui.Center).Gap(4).Padding(3).Role(ui.RoleTabList).Children(func() {
+func (app *App) botToolbar(d *bot.Detail) {
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.Center), style.Gap(4), style.Padding(3)).Role(ui.RoleTabList).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, pane := range botPanes() {
 			i, pane := i, pane
 			chosen := app.Bots.Tab == i
-			b := ui.ButtonBase(c.Key("tab:" + pane.icon)).Column().AlignItems(ui.Center).Justify(ui.Center).Gap(3).
-				MinWidth(84).Height(54).PaddingX(12).Radius(8).Cursor(ui.CursorPointer).Label(pane.title)
+			b := ui.ButtonBase().Key("tab:"+pane.icon).Style(style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Center), style.Gap(3), style.MinWidth(84), style.Height(54), style.Padding(0, 12, 0, 12), style.Radius(8), style.Cursor(style.CursorPointer)).Label(pane.title)
 			color, weight := widgets.Muted, 400
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			switch {
 			case chosen:
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Chosen)
 				color, weight = widgets.Ink, 500
 			case b.Hovered():
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Hover)
 				color = widgets.Ink
 			}
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			b.Transition(widgets.HoverColors)
 			b.Children(func() {
-				widgets.Icon(c, pane.icon, 21, color)
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-					ui.Text(c, pane.title).FontSize(11).FontWeight(weight).TextColor(color).SingleLine()
+				widgets.Icon(pane.icon, 21, color)
+				ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+					ui.Text(pane.title).Style(style.FontSize(11), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 					if i == BotTabRoutines && len(d.Attention) > 0 {
-						ui.Box(c).Size(6, 6).Radius(3).Background(autoWarn).Shrink(0)
+						ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(autoWarn), style.NoShrink(true))
 					} else if i == BotTabChannels && d.Bot.EnabledChannels > 0 {
-						ui.Box(c).Size(6, 6).Radius(3).Background(autoOK).Shrink(0)
+						ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(autoOK), style.NoShrink(true))
 					}
 				})
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if b.Clicked() && !chosen {
 				app.Bots.Tab = i
 				app.Bots.StatusNote = ""
@@ -577,21 +619,25 @@ func (app *App) botToolbar(c *ui.Context, d *bot.Detail) {
 	})
 }
 
-func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
+func (app *App) botGeneralPane(d *bot.Detail) {
+	c := ui.Current()
 	b := &app.Bots
 
 	// Attention banner when waiting items exist
 	if len(d.Attention) > 0 {
-		app.botAttentionGroup(c, d)
+		app.botAttentionGroup(d)
 	}
 
 	// Identity & state
 	nameDirty := strings.TrimSpace(b.EditName) != "" && strings.TrimSpace(b.EditName) != d.Bot.Name
-	widgets.SettingsGroup(c, tr("Profile & runtime"), "",
+	widgets.SettingsGroup(tr("Profile & runtime"), "",
 		func() {
-			widgets.SettingRow(c, tr("Name"), tr("Display name shown in the sidebar and conversations."), func() {
-				in := ui.TextInput(c.Key("edit-name"), &b.EditName).Label(tr("Name")).Width(220)
+			widgets.SettingRow(tr("Name"), tr("Display name shown in the sidebar and conversations."), func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.EditName in a *ui.Signal and pass it
+				in := ui.TextInput(&b.EditName).Key("edit-name").Label(tr("Name")).Style(style.Width(220))
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				saveClicked := widgets.SmallButton(c.Key("save-name"), tr("Save"), b.Saving || !nameDirty).Clicked()
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 				if (saveClicked || (in.Submitted() && nameDirty)) && !b.Saving {
 					name := strings.TrimSpace(b.EditName)
 					app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Name: &name}, tr("Saved"))
@@ -599,12 +645,12 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 			})
 		},
 		func() {
-			widgets.SettingRow(c, tr("Home folder"), tr("Stores SOUL.md, MEMORY.md, topic notes, and bot skills."), func() {
-				ui.Text(c, d.Bot.HomePath).Font(widgets.MonoFont).FontSize(11).TextColor(widgets.Muted).MaxWidth(320).SingleLine().Ellipsis("…").Selectable()
+			widgets.SettingRow(tr("Home folder"), tr("Stores SOUL.md, MEMORY.md, topic notes, and bot skills."), func() {
+				ui.Text(d.Bot.HomePath).Style(style.Font(widgets.MonoFont), style.FontSize(11), style.TextColor(widgets.Muted), style.MaxWidth(320), style.SingleLine(true), style.Ellipsis("…")).Selectable()
 			})
 		},
 		func() {
-			if next, changed := widgets.SettingSwitch(c, "pause-bot", tr("Pause bot"),
+			if next, changed := widgets.SettingSwitch("pause-bot", tr("Pause bot"),
 				tr("Temporarily stops new turns, Look around checks, and external channels for this bot."),
 				d.Bot.Paused, b.Saving); changed {
 				app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Paused: &next}, "")
@@ -613,7 +659,8 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 	)
 
 	// Default agent picker
-	app.botAgentList(c.Key("detail-agents"), tr("Default agent"), d.Bot.Agent, func(id string) {
+	// TODO(mygo 1.0): botAgentList no longer takes a context: give the key to the element it makes with .Key
+	app.botAgentList(tr("Default agent"), d.Bot.Agent, func(id string) {
 		if b.Saving {
 			return
 		}
@@ -622,7 +669,8 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 	})
 
 	// Permission mode — reuses Miya's native Settings permissionList
-	permissionList(c.Key("detail-permissions"), tr("Permission mode"),
+	// TODO(mygo 1.0): permissionList no longer takes a context: give the key to the element it makes with .Key
+	permissionList(tr("Permission mode"),
 		tr("Controls whether this bot asks for approval before running commands or editing files."),
 		agentpolicy.Normalize(d.Bot.Policy), func(pol string) {
 			if b.Saving {
@@ -633,9 +681,9 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 		})
 
 	// Danger zone
-	widgets.SettingsGroup(c, tr("Danger zone"), "",
+	widgets.SettingsGroup(tr("Danger zone"), "",
 		func() {
-			widgets.SettingRow(c, tr("Reset conversation"),
+			widgets.SettingRow(tr("Reset conversation"),
 				tr("Clear the current chat context and start fresh. Keeps SOUL.md and MEMORY.md."), func() {
 					if widgets.SmallButton(c.Key("reset-bot-chat"), tr("Reset conversation"), b.Saving).Clicked() {
 						app.openBotChat(d.Bot.ID, true)
@@ -643,14 +691,17 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 				})
 		},
 		func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b.ConfirmDelete == d.Bot.ID {
-				widgets.SettingRow(c, tr("Delete this bot and its home folder?"),
+				widgets.SettingRow(tr("Delete this bot and its home folder?"),
 					tr("Removes SOUL.md, MEMORY.md, channel secrets, and linked Look around automation."), func() {
 						if widgets.SmallButton(c.Key("cancel-delete-bot"), tr("Cancel"), b.Saving).Clicked() {
 							b.ConfirmDelete = ""
 						}
 						del := widgets.Quiet(c.Key("confirm-delete-bot")).Height(26).PaddingX(10).Radius(6).Border(1, widgets.Danger).Background(autoBadBg).Disabled(b.Saving)
-						del.Children(func() { ui.Text(c, tr("Confirm delete")).FontSize(12).FontWeight(500).TextColor(widgets.Danger) })
+						del.Children(func() {
+							ui.Text(tr("Confirm delete")).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(widgets.Danger))
+						})
 						if del.Clicked() {
 							id := d.Bot.ID
 							b.Saving = true
@@ -670,10 +721,10 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 						}
 					})
 			} else {
-				widgets.SettingRow(c, tr("Delete bot"),
+				widgets.SettingRow(tr("Delete bot"),
 					tr("Permanently remove this bot and its Markdown files."), func() {
 						btn := widgets.Quiet(c.Key("delete-bot")).Height(26).PaddingX(10).Radius(6).Border(1, widgets.Border).Background(widgets.Panel).Disabled(b.Saving)
-						btn.Children(func() { ui.Text(c, tr("Delete bot")).FontSize(12).TextColor(widgets.Danger) })
+						btn.Children(func() { ui.Text(tr("Delete bot")).Style(style.FontSize(12), style.TextColor(widgets.Danger)) })
 						if btn.Clicked() {
 							b.ConfirmDelete = d.Bot.ID
 						}
@@ -683,26 +734,30 @@ func (app *App) botGeneralPane(c *ui.Context, d *bot.Detail) {
 	)
 }
 
-func (app *App) botMemoryPane(c *ui.Context, d *bot.Detail) {
+func (app *App) botMemoryPane(d *bot.Detail) {
+	c := ui.Current()
 	b := &app.Bots
 
 	// SOUL.md
 	soulDirty := b.SoulText != d.Soul
-	widgets.SettingsGroupActions(c, "SOUL.md",
+	widgets.SettingsGroupActions("SOUL.md",
 		tr("Loaded at the start of every chat and whenever it changes on disk."),
 		func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if soulDirty {
-				if ui.PrimaryButton(c.Key("save-soul"), tr("Save")).Disabled(b.Saving).Clicked() {
+				ui.PrimaryButton(tr("Save")).Key("save-soul").Disabled(b.Saving).OnClick(func() {
 					app.saveBotMarkdown(d.Bot.ID, &b.SoulText, nil)
-				}
+				})
 			} else {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.SmallButton(c.Key("save-soul"), tr("Save"), b.Saving).Clicked() {
 					app.saveBotMarkdown(d.Bot.ID, &b.SoulText, nil)
 				}
 			}
 		},
 		func() {
-			ui.TextArea(c.Key("soul-editor"), &b.SoulText).Lines(8, 18).FillWidth().Font(widgets.MonoFont).FontSize(12).Label("SOUL.md")
+			// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep b.SoulText in a *ui.Signal and pass it
+			ui.TextArea(&b.SoulText).Lines(8, 18).Key("soul-editor").Style(style.Width(style.Fill), style.Font(widgets.MonoFont), style.FontSize(12)).Label("SOUL.md")
 		},
 	)
 
@@ -710,42 +765,45 @@ func (app *App) botMemoryPane(c *ui.Context, d *bot.Detail) {
 	memDirty := b.MemoryText != d.Memory
 	memRows := []func(){
 		func() {
-			ui.TextArea(c.Key("memory-editor"), &b.MemoryText).Lines(8, 18).FillWidth().Font(widgets.MonoFont).FontSize(12).Label("MEMORY.md")
+			// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep b.MemoryText in a *ui.Signal and pass it
+			ui.TextArea(&b.MemoryText).Lines(8, 18).Key("memory-editor").Style(style.Width(style.Fill), style.Font(widgets.MonoFont), style.FontSize(12)).Label("MEMORY.md")
 		},
 		func() {
 			help := tr("Deduplicate repeated facts and redact secret-like lines overnight when idle.")
 			if d.MemoryTidy.LastSummary != "" {
 				help = d.MemoryTidy.LastSummary
 			}
-			if next, changed := widgets.SettingSwitch(c, "toggle-auto-tidy", tr("Nightly auto-tidy"), help, d.MemoryTidy.Enabled, b.Saving); changed {
+			if next, changed := widgets.SettingSwitch("toggle-auto-tidy", tr("Nightly auto-tidy"), help, d.MemoryTidy.Enabled, b.Saving); changed {
 				app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{MemoryTidy: &next}, "")
 			}
 		},
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.MemoryTopics) > 0 {
 		memRows = append(memRows, func() {
-			widgets.SettingRow(c, tr("Topic files"), tr("Additional notes stored in memory/."), func() {
-				ui.Row(c).Wrap().Gap(6).Justify(ui.End).MaxWidth(340).Children(func() {
+			widgets.SettingRow(tr("Topic files"), tr("Additional notes stored in memory/."), func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Justify(style.End), style.MaxWidth(340)).Children(func() {
 					for _, topic := range d.MemoryTopics {
-						badge(c, topic)
+						badge(topic)
 					}
 				})
 			})
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Skills) > 0 {
 		memRows = append(memRows, func() {
-			widgets.SettingRow(c, tr("Bot skills"), tr("Reusable instructions stored in skills/."), func() {
-				ui.Row(c).Wrap().Gap(6).Justify(ui.End).MaxWidth(340).Children(func() {
+			widgets.SettingRow(tr("Bot skills"), tr("Reusable instructions stored in skills/."), func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Justify(style.End), style.MaxWidth(340)).Children(func() {
 					for _, sk := range d.Skills {
-						badge(c, sk)
+						badge(sk)
 					}
 				})
 			})
 		})
 	}
 
-	widgets.SettingsGroupActions(c, "MEMORY.md",
+	widgets.SettingsGroupActions("MEMORY.md",
 		tr("Durable dated facts maintained across chats. Never store API keys or passwords here."),
 		func() {
 			if widgets.SmallButton(c.Key("tidy-memory"), tr("Tidy now"), b.Saving).Clicked() {
@@ -789,10 +847,11 @@ func (app *App) botMemoryPane(c *ui.Context, d *bot.Detail) {
 					}()
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if memDirty {
-				if ui.PrimaryButton(c.Key("save-memory"), tr("Save")).Disabled(b.Saving).Clicked() {
+				ui.PrimaryButton(tr("Save")).Key("save-memory").Disabled(b.Saving).OnClick(func() {
 					app.saveBotMarkdown(d.Bot.ID, nil, &b.MemoryText)
-				}
+				})
 			} else {
 				if widgets.SmallButton(c.Key("save-memory"), tr("Save"), b.Saving).Clicked() {
 					app.saveBotMarkdown(d.Bot.ID, nil, &b.MemoryText)

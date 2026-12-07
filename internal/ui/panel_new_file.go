@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	projectfiles "miya/internal/project/files"
@@ -23,47 +24,55 @@ func (p *panelProject) startNewFile(dir string) {
 	p.newFile = &newFileDraft{dir: dir}
 }
 
-func (p *panelProject) newFileButton(c *ui.Context, dir string) {
-	if widgets.ToolButton(c, "file-plus", tr("Create file")).Height(26).
+func (p *panelProject) newFileButton(dir string) {
+	if widgets.ToolButton("file-plus", tr("Create file")).Height(26).
 		Disabled(p.Cwd == "" || (p.newFile != nil && p.newFile.busy)).Clicked() {
 		p.startNewFile(dir)
 	}
 }
 
-func (app *App) newFileView(c *ui.Context, p *panelProject) {
+func (app *App) newFileView(p *panelProject) {
+	c := ui.Current()
 	draft := p.newFile
 	dir := draft.dir
 	if dir == "" {
 		dir = p.Cwd
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c = c.Key(draft.dir)
-	ui.Column(c).Padding(8, 10).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(widgets.Line).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			widgets.Icon(c, "folder", 14, widgets.Muted)
-			ui.Text(c, dir).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(dir).FontSize(12).TextColor(widgets.Muted)
+	ui.Column().Style(s.Padding(8, 10), s.Gap(4), s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			widgets.Icon("folder", 14, widgets.Muted)
+			ui.Text(dir).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(widgets.Muted)).Tooltip(dir)
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-			in := ui.TextInput(c.Key("name"), &draft.name).Label(tr("File name")).Placeholder(tr("File name")).
-				Grow(1).MinWidth(0).AutoFocus().ReadOnly(draft.busy)
+		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft.name in a *ui.Signal and pass it
+			in := ui.TextInput(&draft.name).Placeholder(tr("File name")).Key("name").Label(tr("File name")).
+				Style(s.Grow(1), s.MinWidth(0)).AutoFocus().ReadOnly(draft.busy)
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if in.Changed() {
 				draft.err = ""
 			}
 			cancel := widgets.ToolButton(c.Key("cancel"), "x", tr("Cancel")).Disabled(draft.busy)
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			if !draft.busy && (cancel.Clicked() || in.Shortcut(0, ui.KeyEscape)) {
 				p.newFile = nil
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if draft.busy {
-				ui.Spinner(c.Key("creating"))
+				ui.Spinner().Key("creating")
 				return
 			}
 			create := widgets.ToolButton(c.Key("create"), "check", tr("Create")).Disabled(strings.TrimSpace(draft.name) == "")
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			if create.Clicked() || in.Submitted() {
 				app.createFile(p, draft)
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if draft.err != "" {
-			ui.Text(c, draft.err).FontSize(12).TextColor(widgets.Danger)
+			ui.Text(draft.err).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}
 	})
 }

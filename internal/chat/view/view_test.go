@@ -12,19 +12,57 @@ import (
 	"miya/internal/interaction"
 )
 
-type snapshotHost struct{ thread model.Thread }
+type snapshotHost struct {
+	thread model.Thread
+	sig    *ui.Signal[model.Thread]
+	rev    *ui.Signal[int]
+}
 
-func (h *snapshotHost) ViewThread() model.Thread           { return h.thread }
-func (*snapshotHost) ViewRevision() int                    { return 0 }
+func newSnapshotHost(t model.Thread) *snapshotHost {
+	return &snapshotHost{
+		thread: t,
+		sig:    ui.NewSignalFunc(t, nil),
+		rev:    ui.NewSignal(0),
+	}
+}
+
+func (h *snapshotHost) set(t model.Thread) {
+	h.thread = t
+	if h.sig != nil {
+		h.sig.Set(t)
+	}
+	if h.rev != nil {
+		h.rev.Update(func(v int) int { return v + 1 })
+	}
+}
+
+func (h *snapshotHost) bump() {
+	h.set(h.thread)
+}
+
+func (h *snapshotHost) ViewThread() model.Thread {
+	if h.sig != nil {
+		return h.sig.Get()
+	}
+	return h.thread
+}
+
+func (h *snapshotHost) ViewRevision() int {
+	if h.rev != nil {
+		return h.rev.Get()
+	}
+	return 0
+}
+
 func (*snapshotHost) ViewApprovals() []interaction.Request { return nil }
-func (h *snapshotHost) ViewSelectThread(t model.Thread)    { h.thread = t }
+func (h *snapshotHost) ViewSelectThread(t model.Thread)    { h.set(t) }
 
 func TestMobileUserGroupPreservesTimestampWithoutDesktopHost(t *testing.T) {
 	m := model.Message{ID: 1, Role: "user", Content: "A phone message"}
 	g := msgfmt.MessageGroup{ID: 1, User: true, Messages: []model.Message{m}, ShowTimestamp: true, Timestamp: time.Now().UnixMilli()}
-	v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1}})
+	v := NewConversationView(newSnapshotHost(model.Thread{ID: 1}))
 	v.Mobile = true
-	tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, g) }, 390, 400)
+	tt := ui.NewTester(func() { v.GroupView(g) }, 390, 400)
 	if !tt.HasText(m.Content) || !tt.HasText(msgfmt.FormatMessageTimestamp(g.Timestamp)) {
 		t.Fatalf("phone user group lost its message or timestamp: %v", tt.Texts())
 	}
@@ -35,22 +73,29 @@ func TestMobileUserGroupPreservesTimestampWithoutDesktopHost(t *testing.T) {
 
 func TestActivityRunsOnlyExpandManually(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
-		name, width := "desktop", 744
+		name, width := "desktop", float32(744)
 		if mobile {
 			name, width = "phone", 390
 		}
 		t.Run(name, func(t *testing.T) {
-			host := &snapshotHost{thread: model.Thread{ID: 1, Busy: true, TurnID: "live", Messages: []model.Message{
+			host := newSnapshotHost(model.Thread{ID: 1, Busy: true, TurnID: "live", Messages: []model.Message{
 				{ID: 1, Role: "user", Content: "current"},
 				{ID: 2, Role: "tool", TurnID: "live", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "first"}},
 				{ID: 3, Role: "tool", TurnID: "live", Kind: "commandExecution", Status: "inProgress", Item: &model.Activity{Command: "second"}},
-			}}}
-			v := NewConversationView(host)
-			v.Mobile = mobile
-			tt := ui.NewTester(func(c *ui.Context) {
-				for _, g := range msgfmt.ThreadMessageGroups(host.thread, msgfmt.GroupMessages(host.thread.Messages)) {
-					v.GroupView(c.Key(g.ID), g)
-				}
+			}})
+			v := ui.NewSignal(NewConversationView(host))
+			v.Peek().Mobile = mobile
+			tt := ui.NewTester(func() {
+				ui.Dynamic(func() {
+					cur := v.Get()
+					th := host.ViewThread()
+					for _, g := range msgfmt.ThreadMessageGroups(th, msgfmt.GroupMessages(th.Messages)) {
+						g := g
+						ui.Column().Key(msgfmt.MessageViewKey(g.Messages[0])).Children(func() {
+							cur.GroupView(g)
+						})
+					}
+				})
 			}, width, 600)
 			assertVisible := func(want bool) {
 				t.Helper()
@@ -66,9 +111,11 @@ func TestActivityRunsOnlyExpandManually(t *testing.T) {
 			// Completion and incoming body text must preserve a manual expansion.
 			host.thread.Messages[2].Status = "completed"
 			host.thread.Messages = append(host.thread.Messages, model.Message{ID: 4, Role: "assistant", TurnID: "live", Content: "Result"})
+			host.bump()
 			tt.Frame()
 			assertVisible(true)
 			host.thread.Busy = false
+			host.bump()
 			tt.Frame()
 			assertVisible(true)
 			if err := tt.Click("Ran 2 commands"); err != nil {
@@ -78,6 +125,7 @@ func TestActivityRunsOnlyExpandManually(t *testing.T) {
 			// Running again, including pending sub-agents, never opens a closed batch.
 			host.thread.Busy = true
 			host.thread.Messages[2].Agents = []model.SubAgent{{ID: "agent", Status: "running"}}
+			host.bump()
 			tt.Frame()
 			assertVisible(false)
 			if err := tt.Click("Ran 2 commands · 1 Running"); err != nil {
@@ -89,8 +137,9 @@ func TestActivityRunsOnlyExpandManually(t *testing.T) {
 			}
 			assertVisible(false)
 			// Reopened history starts collapsed as well.
-			v = NewConversationView(host)
-			v.Mobile = mobile
+			fresh := NewConversationView(host)
+			fresh.Mobile = mobile
+			v.Set(fresh)
 			tt.Frame()
 			assertVisible(false)
 		})
@@ -105,7 +154,7 @@ func TestActivitySummaryFitsNarrowConversation(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"commandActions":[{"type":"read","path":"a.go"},{"type":"read","path":"b.go"},{"type":"search","query":"TODO"}]}`), &exploration); err != nil {
 		t.Fatal(err)
 	}
-	host := &snapshotHost{thread: model.Thread{ID: 1}}
+	host := newSnapshotHost(model.Thread{ID: 1})
 	v := NewConversationView(host)
 	v.Mobile = true
 	messages := []model.Message{
@@ -118,7 +167,7 @@ func TestActivitySummaryFitsNarrowConversation(t *testing.T) {
 		{ID: 7, Role: "tool", Kind: "diff", Content: "+turn-wide\n+stats"},
 	}
 	const width = 250
-	tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, msgfmt.GroupMessages(messages)[0]) }, width, 400)
+	tt := ui.NewTester(func() { v.GroupView(msgfmt.GroupMessages(messages)[0]) }, width, 400)
 	const label = "Edited 2 files · Read 2 files · 1 search · Ran 1 command"
 	header, ok := tt.Find(label)
 	if !ok || header.H < 44 || header.W > width {
@@ -160,16 +209,16 @@ func TestActivitySpacingNextToAssistantText(t *testing.T) {
 	group := msgfmt.GroupMessages(messages)[0]
 	for _, device := range []struct {
 		name   string
-		width  int
+		width  float32
 		mobile bool
 	}{
 		{name: "desktop", width: 744},
 		{name: "phone", width: 390, mobile: true},
 	} {
 		t.Run(device.name, func(t *testing.T) {
-			v := NewConversationView(&snapshotHost{})
+			v := NewConversationView(newSnapshotHost(model.Thread{}))
 			v.Mobile = device.mobile
-			tt := ui.NewTester(func(c *ui.Context) { v.GroupView(c, group) }, device.width, 400)
+			tt := ui.NewTester(func() { v.GroupView(group) }, device.width, 400)
 			bounds := func(label string) ui.Rect {
 				t.Helper()
 				r, ok := tt.Find(label)
@@ -226,9 +275,9 @@ func TestAntigravityActivityHistoryExpands(t *testing.T) {
 				{ID: 2, Role: "activity", Kind: "tool", Status: "completed",
 					Presentation: &model.MessagePresentation{Title: "Read files", Icon: "search"}},
 			}
-			v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1, Agent: "antigravity"}})
+			v := NewConversationView(newSnapshotHost(model.Thread{ID: 1, Agent: "antigravity"}))
 			run := msgfmt.ActivityRun{ID: 1, Activity: true, Messages: messages}
-			tt := ui.NewTester(func(c *ui.Context) { v.activityRunView(c, run, false) }, 744, 400)
+			tt := ui.NewTester(func() { v.activityRunView(run, false) }, 744, 400)
 			if tt.HasText(activity.title) {
 				t.Fatal("activity initially visible")
 			}
@@ -250,20 +299,25 @@ func TestAntigravityActivityHistoryExpands(t *testing.T) {
 
 func TestReasoningVisibleAndExpandable(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
-		name, width := "desktop", 744
+		name, width := "desktop", float32(744)
 		if mobile {
 			name, width = "phone", 390
 		}
 		t.Run(name, func(t *testing.T) {
-			host := &snapshotHost{thread: model.Thread{ID: 1, Busy: true, Messages: []model.Message{
+			host := newSnapshotHost(model.Thread{ID: 1, Busy: true, Messages: []model.Message{
 				{ID: 1, Role: "activity", Kind: "reasoning", Status: "inProgress", Content: "Checking available libraries."},
-			}}}
+			}})
 			v := NewConversationView(host)
 			v.Mobile = mobile
-			tt := ui.NewTester(func(c *ui.Context) {
-				for _, g := range msgfmt.GroupMessages(host.thread.Messages) {
-					v.GroupView(c.Key(g.ID), g)
-				}
+			tt := ui.NewTester(func() {
+				ui.Dynamic(func() {
+					for _, g := range msgfmt.GroupMessages(host.ViewThread().Messages) {
+						g := g
+						ui.Column().Key(msgfmt.MessageViewKey(g.Messages[0])).Children(func() {
+							v.GroupView(g)
+						})
+					}
+				})
 			}, width, 600)
 			if !tt.HasText("Thinking…") {
 				t.Fatalf("reasoning hidden: %v", tt.Texts())
@@ -276,6 +330,7 @@ func TestReasoningVisibleAndExpandable(t *testing.T) {
 			}
 			host.thread.Messages[0].Content += " Found a candidate."
 			host.thread.Messages[0].Status = "completed"
+			host.bump()
 			tt.Frame()
 			if !tt.HasText("Thought") || !tt.HasText("Checking available libraries. Found a candidate.") {
 				t.Fatalf("completed reasoning lost: %v", tt.Texts())
@@ -293,31 +348,37 @@ func TestReasoningVisibleAndExpandable(t *testing.T) {
 func TestReasoningWithoutSummaryHasNoExpandablePlaceholder(t *testing.T) {
 	for _, mobile := range []bool{false, true} {
 		for _, content := range []string{"", "Thinking…", "Thinking...", "思考中…"} {
-			m := model.Message{ID: 1, Role: "activity", Kind: "reasoning", Status: "inProgress", Content: content}
-			v := NewConversationView(&snapshotHost{thread: model.Thread{ID: 1}})
+			msg := ui.NewSignalFunc(model.Message{ID: 1, Role: "activity", Kind: "reasoning", Status: "inProgress", Content: content}, nil)
+			v := NewConversationView(newSnapshotHost(model.Thread{ID: 1}))
 			v.Mobile = mobile
 			// An old view may already have this placeholder expanded.
-			v.Open[m.ID] = true
-			tt := ui.NewTester(func(c *ui.Context) { v.MessageView(c, m, false) }, 390, 600)
+			v.Open[1] = true
+			tt := ui.NewTester(func() {
+				ui.Dynamic(func() { v.MessageView(msg.Get(), false) })
+			}, 390, 600)
 			if !tt.HasText("Thinking…") || tt.HasText("Thinking...") || tt.HasText("思考中…") {
 				t.Fatalf("empty live reasoning lost its status or showed a body: %v", tt.Texts())
 			}
+			m := msg.Peek()
 			m.Status = "completed"
+			msg.Set(m)
 			tt.Frame()
 			if !tt.HasText("Thought") || tt.HasText("Thinking") || tt.HasText("思考中") {
 				t.Fatalf("completed reasoning retained placeholder: %v", tt.Texts())
 			}
-			v.Open[m.ID] = false
+			v.setOpen(m.ID, false)
 			r, ok := tt.Find("Thought")
 			if !ok {
 				t.Fatal("completed status disappeared")
 			}
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			if v.Open[m.ID] {
 				t.Fatal("empty reasoning offered expansion")
 			}
 			// A summary received later restores the normal disclosure control.
+			m = msg.Peek()
 			m.Content = "Checked the macOS build flags."
+			msg.Set(m)
 			tt.Frame()
 			if err := tt.Click("Thought"); err != nil {
 				t.Fatal(err)

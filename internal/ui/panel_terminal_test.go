@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,13 +32,14 @@ func TestPanelTerminalInputSourceFollowsFocus(t *testing.T) {
 		return func() { restores++ }
 	}
 	showTerminal := false
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
 		input.surface = nil
-		ui.Box(c.Key("composer")).Size(100, 20).Focusable().Label("Composer")
+		ui.Box().Key("composer").Style(style.Width(100), style.Height(20)).Focusable().Label("Composer")
 		if showTerminal {
-			panelTerminalView(c.Key(s.Id), s, &input)
+			// TODO(mygo 1.0): panelTerminalView no longer takes a context: give the key to the element it makes with .Key
+			panelTerminalView(s, &input)
 		}
-		input.update(c, selectSource)
+		input.update(selectSource)
 	}, 360, 200)
 	tester.SetWindowActive(false)
 	showTerminal = true

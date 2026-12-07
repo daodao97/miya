@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/account"
@@ -41,18 +42,18 @@ func usageResetExpiryText(r *account.ResetCreditsSummary) (string, string) {
 	return text, strings.Join(details, "\n")
 }
 
-func (a *App) usageResetSection(c *ui.Context, r agentusage.Reading, compact bool) {
+func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 	d := a.Usage
 	if d == nil || r.Resets == nil && d.resetMessage == "" {
 		return
 	}
-	theme := c.Theme()
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Box(c).FillWidth().Height(0.5).Background(theme.Border)
+
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(s.Palette.Border))
 		if r.Resets != nil {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "refresh", 13, theme.TextMuted)
-				ui.Text(c, fmt.Sprintf(tr("%d reset cards"), r.Resets.AvailableCount)).FontSize(12).FontWeight(500).TextColor(theme.Text).Grow(1)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				widgets.Icon("refresh", 13, s.Palette.TextMuted)
+				ui.Textf(tr("%d reset cards"), r.Resets.AvailableCount).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(s.Palette.Text), s.Grow(1))
 				label := tr("Use a card…")
 				retry := d.resetRetry && d.ResetAttempt != nil && d.ResetAttempt.AccountKey == r.AccountKey
 				if retry {
@@ -61,19 +62,23 @@ func (a *App) usageResetSection(c *ui.Context, r agentusage.Reading, compact boo
 				if d.Resetting {
 					label = tr("Using card…")
 				}
-				button := ui.Button(c, label).Label(tr("Use Codex reset")).Disabled(d.Busy || r.Error != "" || r.AccountKey == "" || r.Home == "" || r.Resets.AvailableCount == 0 && !retry)
+				button := ui.Button(label).Label(tr("Use Codex reset")).Disabled(d.Busy || r.Error != "" || r.AccountKey == "" || r.Home == "" || r.Resets.AvailableCount == 0 && !retry)
 				if compact {
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
 					button.FontSize(11).Height(25).Padding(0, 8)
 				}
-				if button.Clicked() {
+				button.OnClick(func() {
 					a.beginUsageReset(r)
-				}
+				})
 			})
 			text, details := usageResetExpiryText(r.Resets)
-			ui.Text(c, text).FontSize(11).TextColor(theme.TextMuted).Tooltip(details)
+			ui.Text(text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted)).Tooltip(details)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.resetMessage != "" {
-			ui.Text(c, d.resetMessage).FillWidth().FontSize(11).LineHeight(1.4).TextColor(theme.TextMuted)
+			ui.Text(d.resetMessage).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
@@ -97,27 +102,28 @@ func (a *App) beginUsageReset(r agentusage.Reading) {
 	a.invalidateUsageViews()
 }
 
-func (a *App) usageResetConfirmation(c *ui.Context, _ agentusage.Reading) {
+func (a *App) usageResetConfirmation(_ agentusage.Reading) {
 	d := a.Usage
 	if d == nil || d.ResetAttempt == nil {
 		return
 	}
 	r := d.resetReading
-	theme := c.Theme()
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
+
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		title := tr("Use a Codex reset card?")
 		if d.resetRetry {
 			title = tr("Retry the last reset?")
 		}
-		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(theme.Text)
+		ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r.Account != "" {
-			ui.Text(c, r.Account).FillWidth().FontSize(11).TextColor(theme.TextMuted).SingleLine().Ellipsis("…").Tooltip(r.Account)
+			ui.Text(r.Account).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Account)
 		}
 		body := tr("Uses 1 card to reset eligible quota cycles. This cannot be undone.")
 		if d.resetRetry {
 			body = tr("The last result is unconfirmed. Retrying the same operation will not use another card.")
 		}
-		ui.Text(c, body).FillWidth().FontSize(11).LineHeight(1.5).TextColor(theme.TextMuted)
+		ui.Text(body).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 		selection := tr("Codex will select an available card.")
 		if d.resetRetry {
 			selection = tr("Only retries the last confirmed operation without selecting another card.")
@@ -127,15 +133,17 @@ func (a *App) usageResetConfirmation(c *ui.Context, _ agentusage.Reading) {
 				selection += "\n" + text
 			}
 		}
-		ui.Text(c, selection).FillWidth().FontSize(11).LineHeight(1.4).TextColor(theme.TextMuted)
+		ui.Text(selection).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.resetMessage != "" && d.resetRetry {
-			ui.Text(c, d.resetMessage).FillWidth().FontSize(11).TextColor(theme.TextMuted)
+			ui.Text(d.resetMessage).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
-		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
-			if ui.Button(c, tr("Cancel")).Label(tr("Cancel Codex reset")).Disabled(d.Resetting).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+			// TODO(mygo 1.0): this handler changes d.ResetOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(tr("Cancel")).Label(tr("Cancel Codex reset")).Disabled(d.Resetting).OnClick(func() {
 				d.ResetOpen = false
 				a.invalidateUsageViews()
-			}
+			})
 			label := tr("Confirm")
 			if d.resetRetry {
 				label = tr("Retry operation")
@@ -143,9 +151,9 @@ func (a *App) usageResetConfirmation(c *ui.Context, _ agentusage.Reading) {
 			if d.Resetting {
 				label = tr("Using card…")
 			}
-			if ui.Button(c, label).Label(tr("Confirm Codex reset")).Disabled(d.Busy).Clicked() {
+			ui.Button(label).Label(tr("Confirm Codex reset")).Disabled(d.Busy).OnClick(func() {
 				a.consumeUsageReset()
-			}
+			})
 		})
 	})
 }

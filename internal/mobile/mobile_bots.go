@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentpolicy "miya/internal/agent/policy"
@@ -200,28 +201,39 @@ func (m *App) openNewBotMobile() {
 // drawerBots lists configured bots directly in the mobile drawer (mirroring
 // the desktop sidebar): tapping a bot opens its chat directly, and the
 // aligned trailing gear button opens its settings detail page.
-func (m *App) drawerBots(c *ui.Context) {
+func (m *App) drawerBots() {
+	c := ui.Current()
 	p := m.Pal
-	ui.Column(c).FillWidth().Margin(0, 0, 14, 0).Transition(widgets.Follow).Children(func() {
-		ui.Row(c.Key("bots-heading")).FillWidth().AlignItems(ui.Center).Padding(0, 0, 0, 10).Margin(0, 0, 4, 0).Children(func() {
-			ui.Text(c, tr("Bots")).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Grow(1)
-			addBtn := m.phoneButtonBase(c.Key("add-bot")).Size(36, 36).Radius(10).AlignItems(ui.Center).Justify(ui.Center).Label(tr("New bot")).Transition(widgets.HoverColors)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Transition(widgets.Follow).Children(func() {
+		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 4, 0)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Bots")).Style(style.FontSize(m.Font(13)), style.FontWeight(500), style.TextColor(p.muted), style.Grow(1))
+			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+			addBtn := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Transition(widgets.HoverColors)
+			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 			if addBtn.Pressed() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				addBtn.Background(p.surface)
 			}
 			addBtn.Children(func() {
-				widgets.Icon(c, "plus", 18, p.muted)
+				widgets.Icon("plus", 18, p.muted)
 			})
-			if addBtn.Clicked() {
+			addBtn.OnClick(func() {
 				m.openNewBotMobile()
-			}
+			})
 		})
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, v := range m.State.Bots {
 			v := v
 			active := m.Selected == v.HomePath
-			ui.Row(c.Key("drawer-bot:"+v.ID)).FillWidth().AlignItems(ui.Center).Transition(widgets.RowMotion).Children(func() {
-				row := m.phoneButtonBase(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0, 10).Gap(10).Radius(10).Label(v.Name).Transition(widgets.HoverColors)
+			ui.Row().Key("drawer-bot:"+v.ID).Style(style.Width(style.Fill), style.Align(style.Center)).Transition(widgets.RowMotion).Children(func() {
+				// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+				row := m.phoneButtonBase().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(0, 10), style.Gap(10), style.Radius(10)).Label(v.Name).Transition(widgets.HoverColors)
+				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 				if row.Pressed() || active {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(p.surface)
 				}
 				iconName := "user-circle"
@@ -231,9 +243,11 @@ func (m *App) drawerBots(c *ui.Context) {
 					iconColor = p.muted
 				}
 				row.Children(func() {
-					widgets.Icon(c, iconName, 19, iconColor)
-					nameEl := ui.Text(c, v.Name).FontSize(m.Font(15)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					widgets.Icon(iconName, 19, iconColor)
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					nameEl := ui.Text(v.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if v.Paused {
+						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 						nameEl.TextColor(p.muted)
 					}
 					var waiting, running, unread bool
@@ -243,32 +257,36 @@ func (m *App) drawerBots(c *ui.Context) {
 						unread = unread || !thread.Busy && !thread.Loading && m.completionUnread(thread)
 					}
 					if waiting || running || unread {
-						ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Row().Key("status").Style(style.Width(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 							switch {
 							case waiting:
+								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, v.Name)
 							case running:
-								ui.Spinner(c.Key("running")).Size(15, 15).Label(tr("Working…"))
+								ui.Spinner().Key("running").Style(style.Width(15), style.Height(15)).Label(tr("Working…"))
 							case unread:
 								widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, v.Name)
 							}
 						})
 					}
 				})
-				if row.Clicked() {
+				row.OnClick(func() {
 					m.openBotChat(v, false)
-				}
-				cfg := m.phoneButtonBase(c.Key("cfg")).Size(36, 36).Radius(10).AlignItems(ui.Center).Justify(ui.Center).Label(tr("Bot settings")).Transition(widgets.HoverColors)
+				})
+				// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+				cfg := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Transition(widgets.HoverColors)
+				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 				if cfg.Pressed() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					cfg.Background(p.surface)
 				}
 				cfg.Children(func() {
-					widgets.Icon(c, "settings", 18, p.muted)
+					widgets.Icon("settings", 18, p.muted)
 				})
-				if cfg.Clicked() {
+				cfg.OnClick(func() {
 					m.openBotDetailMobile(v.ID)
 					m.OpenDrawerPage("/bots")
-				}
+				})
 			})
 		}
 	})
@@ -304,20 +322,23 @@ func (m *App) mobileBotAgents() []string {
 	return out
 }
 
-func (m *App) mobileBotPill(c *ui.Context, label string, fg, bg ui.Color) {
-	ui.Row(c).Height(22).PaddingX(9).Radius(11).AlignItems(ui.Center).Shrink(0).Background(bg).Children(func() {
-		ui.Text(c, label).FontSize(min(m.Font(12), 14)).FontWeight(500).TextColor(fg).SingleLine()
+func (m *App) mobileBotPill(label string, fg, bg style.Color) {
+	ui.Row().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(11), style.Align(style.Center), style.NoShrink(true), style.Background(bg)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(min(m.Font(12), 14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(min(m.Font(12), 14)), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
-func (m *App) mobileBotBanner(c *ui.Context, key, icon, text string, fg, bg ui.Color) {
-	ui.Row(c.Key(key)).FillWidth().Padding(11, 14).Gap(8).AlignItems(ui.Center).Radius(mobileRadiusGroup).Background(bg).Transition(widgets.Reveal).Children(func() {
-		widgets.Icon(c, icon, 16, fg)
-		ui.Text(c, text).FontSize(m.Font(14)).TextColor(fg).Grow(1).MinWidth(0).Wrap()
+func (m *App) mobileBotBanner(key, icon, text string, fg, bg style.Color) {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(11, 14), style.Gap(8), style.Align(style.Center), style.Radius(mobileRadiusGroup), style.Background(bg)).Transition(widgets.Reveal).Children(func() {
+		widgets.Icon(icon, 16, fg)
+		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.FontSize(m.Font(14)), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
 	})
 }
 
-func (m *App) botsPage(c *ui.Context) {
+func (m *App) botsPage() {
 	if m.Open != 0 && !m.Router().Transitioning() {
 		m.leave()
 	}
@@ -345,124 +366,152 @@ func (m *App) botsPage(c *ui.Context) {
 			}
 		}
 	}
-	m.navBar(c, navBarOptions{
+	m.navBar(navBarOptions{
 		Path:          "/bots",
 		Title:         title,
 		Subtitle:      subtitle,
 		TrailingCount: 1,
 		Trailing: func() {
 			if b.Mode == "detail" && b.Detail != nil {
-				if m.navAction(c, "bot-open-chat", tr("Open chat"), "message-circle").Clicked() {
+				m.navAction("bot-open-chat", tr("Open chat"), "message-circle").OnClick(func() {
 					m.openBotChat(b.Detail.Bot, false)
-				}
+				})
 			} else if b.Mode == "create" {
-				if m.navAction(c, "bot-cancel", tr("Cancel"), "x").Clicked() {
+				// TODO(mygo 1.0): this handler changes b.Mode, b.Err, b.StatusNote, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				m.navAction("bot-cancel", tr("Cancel"), "x").OnClick(func() {
 					b.Mode = ""
 					b.Err = ""
 					b.StatusNote = ""
 					m.Home()
-				}
+				})
 			} else {
-				if m.navAction(c, "new-bot", tr("New bot"), "plus").Disabled(!m.Connected || !m.State.BotsSupported).Clicked() {
+				m.navAction("new-bot", tr("New bot"), "plus").Disabled(!m.Connected || !m.State.BotsSupported).OnClick(func() {
 					m.openNewBotMobile()
-				}
+				})
 			}
 		},
 	})
-	m.settingsBody(c, func() {
+	m.settingsBody(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !m.Connected {
-			m.settingsGroup(c.Key("bots-offline"), "", "", func() {
-				ui.Text(c, tr("Connect to your desktop to manage bots.")).Padding(16).FontSize(m.Font(15)).TextColor(p.muted).Wrap()
+			// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+			m.settingsGroup("", "", func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Connect to your desktop to manage bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !m.State.BotsSupported {
-			m.settingsGroup(c.Key("bots-unsupported"), "", "", func() {
-				ui.Text(c, tr("Update the desktop app to use bots.")).Padding(16).FontSize(m.Font(15)).TextColor(p.muted).Wrap()
+			// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+			m.settingsGroup("", "", func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Update the desktop app to use bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
 			})
 			return
 		}
 		if b.Err != "" {
-			m.mobileBotBanner(c, "mbot-err", "alert-circle", b.Err, p.danger, p.danger.Alpha(0.12))
+			m.mobileBotBanner("mbot-err", "alert-circle", b.Err, p.danger, p.danger.Alpha(0.12))
 		}
 		if b.StatusNote != "" {
-			m.mobileBotBanner(c, "mbot-note", "check", b.StatusNote, p.ok, p.ok.Alpha(0.12))
+			m.mobileBotBanner("mbot-note", "check", b.StatusNote, p.ok, p.ok.Alpha(0.12))
 		}
 		switch b.Mode {
 		case "create":
-			m.mobileBotCreateView(c)
+			m.mobileBotCreateView()
 		case "detail":
-			m.mobileBotDetailView(c)
+			m.mobileBotDetailView()
 		default:
-			m.mobileBotsListView(c)
+			m.mobileBotsListView()
 		}
 	})
 }
 
-func (m *App) mobileBotsListView(c *ui.Context) {
+func (m *App) mobileBotsListView() {
 	p := m.Pal
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(m.State.Bots) == 0 {
-		m.settingsGroup(c.Key("no-bots"), "", "", func() {
-			ui.Column(c).FillWidth().Padding(20, 16).Gap(6).Children(func() {
-				ui.Text(c, tr("No bots yet")).FontSize(m.Font(16)).FontWeight(600)
-				ui.Text(c, tr("Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects.")).FontSize(m.Font(14)).TextColor(p.muted).LineHeight(1.45).Wrap()
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup("", "", func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(20, 16), style.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No bots yet")).Style(style.FontSize(m.Font(16)), style.FontWeight(600))
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects.")).Style(style.FontSize(m.Font(14)), style.TextColor(p.muted), style.LineHeight(1.45))
 			})
 		})
 		return
 	}
-	m.settingsGroup(c.Key("bots-list-group"), tr("Bots"), "", func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Bots"), "", func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, v := range m.State.Bots {
 			v := v
 			if i > 0 {
-				m.settingsSeparator(c)
+				m.settingsSeparator()
 			}
-			row := m.settingsButton(c.Key("mbot:"+v.ID), v.Name).Gap(12)
+			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+			row := m.settingsButton(v.Name).Style(style.Gap(12))
 			row.Children(func() {
-				widgets.Icon(c, "user-circle", 22, p.ink)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, v.Name).FontSize(m.Font(16)).FontWeight(500).SingleLine().Ellipsis("…")
+				widgets.Icon("user-circle", 22, p.ink)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(v.Name).Style(style.FontSize(m.Font(16)), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 						if v.Paused {
-							m.mobileBotPill(c, tr("Paused"), p.warn, p.warn.Alpha(0.14))
+							m.mobileBotPill(tr("Paused"), p.warn, p.warn.Alpha(0.14))
 						}
 					})
 					if v.Purpose != "" {
-						ui.Text(c, v.Purpose).FontSize(m.Font(13)).TextColor(p.muted).MaxLines(2)
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(v.Purpose).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.MaxLines(2))
 					}
 				})
-				widgets.Icon(c, "chevron-right", 14, p.muted)
+				widgets.Icon("chevron-right", 14, p.muted)
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				m.openBotDetailMobile(v.ID)
-			}
+			})
 		}
 	})
 }
 
-func (m *App) mobileBotCreateView(c *ui.Context) {
+func (m *App) mobileBotCreateView() {
 	b := &m.Bots
-	m.settingsGroup(c.Key("create-identity"), tr("Identity"), tr("Written to SOUL.md as the bot's starting mission."), func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-			ui.Text(c, tr("Name")).FontSize(m.Font(13)).TextColor(m.Pal.muted)
-			m.mobileInput(c, "mbot-name", &b.NewName, tr("Name"), tr("For example, Scout"), true)
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Identity"), tr("Written to SOUL.md as the bot's starting mission."), func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Name")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
+			m.mobileInput("mbot-name", &b.NewName, tr("Name"), tr("For example, Scout"), true)
 		})
-		m.settingsSeparator(c)
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-			ui.Text(c, tr("Purpose")).FontSize(m.Font(13)).TextColor(m.Pal.muted)
-			m.mobileTextArea(c, "mbot-purpose", &b.NewPurpose, tr("Purpose"), tr("Optional: what this bot is for and how it should work"), 3, 6, true)
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Purpose")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
+			m.mobileTextArea("mbot-purpose", &b.NewPurpose, tr("Purpose"), tr("Optional: what this bot is for and how it should work"), 3, 6, true)
 		})
 	})
 
-	m.mobileBotAgentGroup(c.Key("create-agent"), b.NewAgent, b.Saving, func(id string) {
+	// TODO(mygo 1.0): mobileBotAgentGroup no longer takes a context: give the key to the element it makes with .Key
+	m.mobileBotAgentGroup(b.NewAgent, b.Saving, func(id string) {
 		b.NewAgent = id
 	})
 
-	m.mobileBotPermissionGroup(c.Key("create-policy"), agentpolicy.Normalize(b.NewPolicy), b.Saving, func(pol string) {
+	// TODO(mygo 1.0): mobileBotPermissionGroup no longer takes a context: give the key to the element it makes with .Key
+	m.mobileBotPermissionGroup(agentpolicy.Normalize(b.NewPolicy), b.Saving, func(pol string) {
 		b.NewPolicy = pol
 	})
 
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		if m.primaryActionButton(c, "mbot-create", tr("Create bot"), b.Saving || strings.TrimSpace(b.NewName) == "").Clicked() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		m.primaryActionButton("mbot-create", tr("Create bot"), b.Saving || strings.TrimSpace(b.NewName) == "").OnClick(func() {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "create",
@@ -473,31 +522,36 @@ func (m *App) mobileBotCreateView(c *ui.Context) {
 					Policy:  agentpolicy.Normalize(b.NewPolicy),
 				},
 			})
-		}
-		if m.secondaryActionButton(c, "mbot-cancel", tr("Cancel"), b.Saving).Clicked() {
+		})
+		// TODO(mygo 1.0): this handler changes b.Mode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		m.secondaryActionButton("mbot-cancel", tr("Cancel"), b.Saving).OnClick(func() {
 			b.Mode = ""
 			m.Home()
-		}
+		})
 	})
 }
 
-func (m *App) mobileBotAgentGroup(c *ui.Context, selected string, disabled bool, pick func(string)) {
+func (m *App) mobileBotAgentGroup(selected string, disabled bool, pick func(string)) {
 	agents := m.mobileBotAgents()
-	m.settingsGroup(c, tr("Default agent"), "", func() {
-		ui.Column(c).FillWidth().Role(ui.RoleRadioGroup).Label(tr("Default agent")).Children(func() {
+	m.settingsGroup(tr("Default agent"), "", func() {
+		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Default agent")).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, id := range agents {
 				id := id
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				row := m.settingsButton(c.Key("ag:"+id), model.AgentName(id)).Gap(12).Role(ui.RoleRadio).Checked(selected == id).Disabled(disabled)
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				row := m.settingsButton(model.AgentName(id)).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == id).Disabled(disabled)
 				row.Children(func() {
-					widgets.AgentIcon(c, id, 20)
-					ui.Text(c, model.AgentName(id)).FontSize(m.Font(16)).Grow(1).MinWidth(0).Wrap()
+					widgets.AgentIcon(id, 20)
+					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(model.AgentName(id)).Style(style.FontSize(m.Font(16)), style.Grow(1), style.MinWidth(0))
 					if selected == id {
-						widgets.Icon(c, "check", 18, m.Pal.link)
+						widgets.Icon("check", 18, m.Pal.link)
 					}
 				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if row.Clicked() && selected != id {
 					pick(id)
 				}
@@ -506,7 +560,7 @@ func (m *App) mobileBotAgentGroup(c *ui.Context, selected string, disabled bool,
 	})
 }
 
-func (m *App) mobileBotPermissionGroup(c *ui.Context, selected string, disabled bool, pick func(string)) {
+func (m *App) mobileBotPermissionGroup(selected string, disabled bool, pick func(string)) {
 	p := m.Pal
 	choices := []struct {
 		value, title, detail, icon string
@@ -516,28 +570,35 @@ func (m *App) mobileBotPermissionGroup(c *ui.Context, selected string, disabled 
 		{"on-failure", tr("Automatic approval"), tr("Request approval only for detected risky actions"), "shield", false},
 		{"never", tr("Full access"), tr("Unrestricted access to the internet and any file on your computer"), "shield-exclamation", true},
 	}
-	m.settingsGroup(c, tr("Permission mode"), tr("Controls whether this bot asks for approval before running commands or editing files."), func() {
-		ui.Column(c).FillWidth().Role(ui.RoleRadioGroup).Label(tr("Permission mode")).Children(func() {
+	m.settingsGroup(tr("Permission mode"), tr("Controls whether this bot asks for approval before running commands or editing files."), func() {
+		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Permission mode")).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, ch := range choices {
 				ch := ch
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				row := m.settingsButton(c.Key("pol:"+ch.value), ch.title).Gap(12).Role(ui.RoleRadio).Checked(selected == ch.value).Disabled(disabled)
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				row := m.settingsButton(ch.title).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == ch.value).Disabled(disabled)
 				iconColor, titleColor := p.muted, p.ink
 				if ch.warn {
 					iconColor, titleColor = p.warn, p.warn
 				}
 				row.Children(func() {
-					widgets.Icon(c, ch.icon, 20, iconColor)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, ch.title).FontSize(m.Font(16)).TextColor(titleColor).Wrap()
-						ui.Text(c, ch.detail).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.35).Wrap()
+					widgets.Icon(ch.icon, 20, iconColor)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(titleColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(ch.title).Style(style.FontSize(m.Font(16)), style.TextColor(titleColor))
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(ch.detail).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.LineHeight(1.35))
 					})
 					if selected == ch.value {
-						widgets.Icon(c, "check", 18, p.link)
+						widgets.Icon("check", 18, p.link)
 					}
 				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if row.Clicked() && selected != ch.value {
 					pick(ch.value)
 				}
@@ -546,13 +607,16 @@ func (m *App) mobileBotPermissionGroup(c *ui.Context, selected string, disabled 
 	})
 }
 
-func (m *App) mobileBotDetailView(c *ui.Context) {
+func (m *App) mobileBotDetailView() {
 	b := &m.Bots
 	p := m.Pal
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Loading && b.Detail == nil {
-		ui.Row(c).FillWidth().Gap(10).Padding(16, 4).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, tr("Loading…")).FontSize(m.Font(15)).TextColor(p.muted)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16, 4), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Spinner()
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Loading…")).Style(style.FontSize(m.Font(15)), style.TextColor(p.muted))
 		})
 		return
 	}
@@ -561,66 +625,76 @@ func (m *App) mobileBotDetailView(c *ui.Context) {
 	}
 	d := b.Detail
 
-	if next, changed := m.mobileSegmented(c, "mbot-tabs", tr("Bot settings"), b.Tab, false,
+	if next, changed := m.mobileSegmented("mbot-tabs", tr("Bot settings"), b.Tab, false,
 		tr("General"), tr("Memory"), tr("Routines"), tr("Channels")); changed {
 		b.Tab = next
 		b.Err = ""
 		b.StatusNote = ""
 	}
 
-	ui.Column(c.Key(fmt.Sprint("mbot-pane:", d.Bot.ID, ":", b.Tab))).FillWidth().Gap(22).Transition(widgets.CrossFade).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Key(fmt.Sprint("mbot-pane:", d.Bot.ID, ":", b.Tab)).Style(style.Width(style.Fill), style.Gap(22)).Transition(widgets.CrossFade).Children(func() {
 		switch b.Tab {
 		case mobileBotTabMemory:
-			m.mobileBotMemoryTab(c, d)
+			m.mobileBotMemoryTab(d)
 		case mobileBotTabAutomations:
-			m.mobileBotAutomationsTab(c, d)
+			m.mobileBotAutomationsTab(d)
 		case mobileBotTabChannels:
-			m.mobileBotChannelsTab(c, d)
+			m.mobileBotChannelsTab(d)
 		default:
-			m.mobileBotGeneralTab(c, d)
+			m.mobileBotGeneralTab(d)
 		}
 	})
 }
 
-func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
+func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
 	// Primary quick action — single IM chat entry
-	if m.primaryActionButton(c, "mopen-chat", tr("Open chat"), false).Clicked() {
+	m.primaryActionButton("mopen-chat", tr("Open chat"), false).OnClick(func() {
 		m.openBotChat(d.Bot, false)
-	}
+	})
 
 	if len(d.Attention) > 0 {
-		m.mobileBotAttentionGroup(c, d)
+		m.mobileBotAttentionGroup(d)
 	}
 
 	// Profile & runtime
 	nameDirty := strings.TrimSpace(b.EditName) != "" && strings.TrimSpace(b.EditName) != d.Bot.Name
-	m.settingsGroup(c.Key("mbot-profile"), tr("Profile & runtime"), tr("Temporarily stops new turns, Look around checks, and external channels for this bot."), func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-			ui.Text(c, tr("Name")).FontSize(m.Font(13)).TextColor(p.muted)
-			m.mobileInput(c, "medit-name", &b.EditName, tr("Name"), tr("Name"), true)
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Profile & runtime"), tr("Temporarily stops new turns, Look around checks, and external channels for this bot."), func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Name")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			m.mobileInput("medit-name", &b.EditName, tr("Name"), tr("Name"), true)
 		})
 		if nameDirty {
-			m.settingsSeparator(c)
-			if m.settingsAction(c.Key("msave-name"), tr("Save")).Disabled(b.Saving).Clicked() {
+			m.settingsSeparator()
+			// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+			m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
 				name := strings.TrimSpace(b.EditName)
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{
 					Action: "update",
 					Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Name: &name},
 				})
-			}
+			})
 		}
-		m.settingsSeparator(c)
-		ui.Column(c).FillWidth().Padding(12, 16).Gap(4).Children(func() {
-			ui.Text(c, tr("Home folder")).FontSize(m.Font(13)).TextColor(p.muted)
-			ui.Text(c, d.Bot.HomePath).Font(widgets.MonoFont).FontSize(m.Font(12)).TextColor(p.muted).Wrap()
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16), style.Gap(4)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Home folder")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(d.Bot.HomePath).Style(style.Font(widgets.MonoFont), style.FontSize(m.Font(12)), style.TextColor(p.muted))
 		})
-		m.settingsSeparator(c)
+		m.settingsSeparator()
 		paused := d.Bot.Paused
-		if m.settingsSwitchRow(c, "mpause", tr("Pause bot"), &paused, tr("Pause bot"), b.Saving) {
+		if m.settingsSwitchRow("mpause", tr("Pause bot"), &paused, tr("Pause bot"), b.Saving) {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "update",
@@ -629,7 +703,8 @@ func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
 		}
 	})
 
-	m.mobileBotAgentGroup(c.Key("mbot-agent"), d.Bot.Agent, b.Saving, func(id string) {
+	// TODO(mygo 1.0): mobileBotAgentGroup no longer takes a context: give the key to the element it makes with .Key
+	m.mobileBotAgentGroup(d.Bot.Agent, b.Saving, func(id string) {
 		b.Saving = true
 		b.EditAgent = id
 		m.sendBotRequest(phoneproto.BotRequest{
@@ -638,7 +713,8 @@ func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
 		})
 	})
 
-	m.mobileBotPermissionGroup(c.Key("mbot-policy"), agentpolicy.Normalize(d.Bot.Policy), b.Saving, func(pol string) {
+	// TODO(mygo 1.0): mobileBotPermissionGroup no longer takes a context: give the key to the element it makes with .Key
+	m.mobileBotPermissionGroup(agentpolicy.Normalize(d.Bot.Policy), b.Saving, func(pol string) {
 		b.Saving = true
 		b.EditPolicy = pol
 		m.sendBotRequest(phoneproto.BotRequest{
@@ -648,63 +724,85 @@ func (m *App) mobileBotGeneralTab(c *ui.Context, d *bot.Detail) {
 	})
 
 	// Danger zone
-	m.settingsGroup(c.Key("mbot-danger"), tr("Danger zone"), tr("Resetting clears chat context while keeping SOUL.md and MEMORY.md. Deleting permanently removes this bot and its files."), func() {
-		resetRow := m.settingsButton(c.Key("mreset-chat"), tr("Reset conversation")).Disabled(b.Saving)
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Danger zone"), tr("Resetting clears chat context while keeping SOUL.md and MEMORY.md. Deleting permanently removes this bot and its files."), func() {
+		// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+		resetRow := m.settingsButton(tr("Reset conversation")).Disabled(b.Saving)
 		resetRow.Children(func() {
-			ui.Text(c, tr("Reset conversation")).FontSize(m.Font(17)).TextColor(p.warn)
+			// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Reset conversation")).Style(style.FontSize(m.Font(17)), style.TextColor(p.warn))
 		})
-		if resetRow.Clicked() {
+		resetRow.OnClick(func() {
 			m.openBotChat(d.Bot, true)
-		}
-		m.settingsSeparator(c)
+		})
+		m.settingsSeparator()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.ConfirmDelete == d.Bot.ID {
-			ui.Text(c, tr("Delete this bot and its home folder?")).Padding(14, 16).FontSize(m.Font(14)).TextColor(p.danger).Wrap()
-			m.settingsSeparator(c)
-			confirm := m.settingsButton(c.Key("mconfirm-del"), tr("Confirm delete")).Disabled(b.Saving)
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Delete this bot and its home folder?")).Style(style.Padding(14, 16), style.FontSize(m.Font(14)), style.TextColor(p.danger))
+			m.settingsSeparator()
+			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+			confirm := m.settingsButton(tr("Confirm delete")).Disabled(b.Saving)
 			confirm.Children(func() {
-				ui.Text(c, tr("Confirm delete")).FontSize(m.Font(17)).FontWeight(600).TextColor(p.danger)
+				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Confirm delete")).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextColor(p.danger))
 			})
-			if confirm.Clicked() {
+			confirm.OnClick(func() {
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{Action: "delete", ID: d.Bot.ID, RemoveFiles: true})
-			}
-			m.settingsSeparator(c)
-			if m.settingsAction(c.Key("mcancel-del"), tr("Cancel")).Disabled(b.Saving).Clicked() {
-				b.ConfirmDelete = ""
-			}
-		} else {
-			del := m.settingsButton(c.Key("mdelete"), tr("Delete bot")).Disabled(b.Saving)
-			del.Children(func() {
-				ui.Text(c, tr("Delete bot")).FontSize(m.Font(17)).TextColor(p.danger)
 			})
-			if del.Clicked() {
+			m.settingsSeparator()
+			// TODO(mygo 1.0): this handler changes b.ConfirmDelete, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+			m.settingsAction(tr("Cancel")).Disabled(b.Saving).OnClick(func() {
+				b.ConfirmDelete = ""
+			})
+		} else {
+			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+			del := m.settingsButton(tr("Delete bot")).Disabled(b.Saving)
+			del.Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Delete bot")).Style(style.FontSize(m.Font(17)), style.TextColor(p.danger))
+			})
+			del.OnClick(func() {
 				b.ConfirmDelete = d.Bot.ID
-			}
+			})
 		}
 	})
 }
 
-func (m *App) mobileBotAttentionGroup(c *ui.Context, d *bot.Detail) {
+func (m *App) mobileBotAttentionGroup(d *bot.Detail) {
 	p := m.Pal
-	m.settingsGroup(c.Key("mbot-attention"), tr("Needs you"), "", func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Needs you"), "", func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, att := range d.Attention {
 			att := att
 			if i > 0 {
-				m.settingsSeparator(c)
+				m.settingsSeparator()
 			}
-			row := m.settingsButton(c.Key(fmt.Sprint("att:", i)), att.Title).Gap(12)
+			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+			row := m.settingsButton(att.Title).Style(style.Gap(12))
 			row.Children(func() {
-				widgets.Icon(c, "alert-circle", 18, p.warn)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, att.Title).FontSize(m.Font(15)).FontWeight(500).Wrap()
+				widgets.Icon("alert-circle", 18, p.warn)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(att.Title).Style(style.FontSize(m.Font(15)), style.FontWeight(500))
 					if att.Detail != "" {
-						ui.Text(c, att.Detail).FontSize(m.Font(13)).TextColor(p.muted).MaxLines(2)
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(att.Detail).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.MaxLines(2))
 					}
 				})
 				if att.ThreadID != 0 || att.Automation != "" {
-					widgets.Icon(c, "chevron-right", 14, p.muted)
+					widgets.Icon("chevron-right", 14, p.muted)
 				}
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 			if row.Clicked() {
 				if att.ThreadID != 0 {
 					for _, th := range m.State.BotThreads[d.Bot.HomePath] {
@@ -722,80 +820,95 @@ func (m *App) mobileBotAttentionGroup(c *ui.Context, d *bot.Detail) {
 	})
 }
 
-func (m *App) mobileBotMemoryTab(c *ui.Context, d *bot.Detail) {
+func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
-	m.settingsGroup(c.Key("mbot-soul"), "SOUL.md", tr("Loaded at the start of every chat and whenever it changes on disk."), func() {
-		ui.Box(c).FillWidth().Padding(14, 16).Children(func() {
-			m.mobileTextArea(c, "msoul", &b.SoulText, "SOUL.md", "", 6, 14, true).Font(widgets.MonoFont).FontSize(m.Font(13))
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup("SOUL.md", tr("Loaded at the start of every chat and whenever it changes on disk."), func() {
+		ui.Box().Style(style.Width(style.Fill), style.Padding(14, 16)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			m.mobileTextArea("msoul", &b.SoulText, "SOUL.md", "", 6, 14, true).Style(style.Font(widgets.MonoFont), style.FontSize(m.Font(13)))
 		})
-		m.settingsSeparator(c)
-		if m.settingsAction(c.Key("msave-soul"), tr("Save")).Disabled(b.Saving).Clicked() {
+		m.settingsSeparator()
+		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
 			b.Saving = true
 			s := b.SoulText
 			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Soul: &s}})
-		}
+		})
 	})
 
 	tidyFooter := tr("Durable dated facts maintained across chats. Never store API keys or passwords here.")
 	if d.MemoryTidy.LastSummary != "" {
 		tidyFooter = d.MemoryTidy.LastSummary + "\n" + tidyFooter
 	}
-	m.settingsGroup(c.Key("mbot-memory"), "MEMORY.md", tidyFooter, func() {
-		ui.Box(c).FillWidth().Padding(14, 16).Children(func() {
-			m.mobileTextArea(c, "mmem", &b.MemoryText, "MEMORY.md", "", 6, 14, true).Font(widgets.MonoFont).FontSize(m.Font(13))
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup("MEMORY.md", tidyFooter, func() {
+		ui.Box().Style(style.Width(style.Fill), style.Padding(14, 16)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			m.mobileTextArea("mmem", &b.MemoryText, "MEMORY.md", "", 6, 14, true).Style(style.Font(widgets.MonoFont), style.FontSize(m.Font(13)))
 		})
-		m.settingsSeparator(c)
+		m.settingsSeparator()
 		autoTidy := d.MemoryTidy.Enabled
-		if m.settingsSwitchRow(c, "mauto-tidy", tr("Nightly auto-tidy"), &autoTidy, tr("Nightly auto-tidy"), b.Saving) {
+		if m.settingsSwitchRow("mauto-tidy", tr("Nightly auto-tidy"), &autoTidy, tr("Nightly auto-tidy"), b.Saving) {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "update",
 				Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, MemoryTidy: &autoTidy},
 			})
 		}
-		m.settingsSeparator(c)
-		if m.settingsAction(c.Key("msave-mem"), tr("Save")).Disabled(b.Saving).Clicked() {
+		m.settingsSeparator()
+		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
 			b.Saving = true
 			mem := b.MemoryText
 			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Memory: &mem}})
-		}
-		m.settingsSeparator(c)
-		if m.settingsAction(c.Key("mtidy-mem"), tr("Tidy now")).Disabled(b.Saving).Clicked() {
+		})
+		m.settingsSeparator()
+		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+		m.settingsAction(tr("Tidy now")).Disabled(b.Saving).OnClick(func() {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{Action: "tidy-memory", ID: d.Bot.ID})
-		}
+		})
 		if d.Bot.CanUndoMem {
-			m.settingsSeparator(c)
-			if m.settingsAction(c.Key("mundo-mem"), tr("Undo")).Disabled(b.Saving).Clicked() {
+			m.settingsSeparator()
+			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+			m.settingsAction(tr("Undo")).Disabled(b.Saving).OnClick(func() {
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{Action: "undo-memory", ID: d.Bot.ID})
-			}
+			})
 		}
 	})
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.MemoryTopics) > 0 || len(d.Skills) > 0 {
-		m.settingsGroup(c.Key("mbot-extra-files"), tr("Topic files"), "", func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(tr("Topic files"), "", func() {
 			if len(d.MemoryTopics) > 0 {
-				ui.Column(c).FillWidth().Padding(12, 16).Gap(6).Children(func() {
-					ui.Text(c, tr("Topic files")).FontSize(m.Font(13)).TextColor(p.muted)
-					ui.Row(c).Wrap().Gap(6).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16), style.Gap(6)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Topic files")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+					ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 						for _, topic := range d.MemoryTopics {
-							m.mobileBotPill(c, topic, p.muted, p.surface)
+							m.mobileBotPill(topic, p.muted, p.surface)
 						}
 					})
 				})
 			}
 			if len(d.MemoryTopics) > 0 && len(d.Skills) > 0 {
-				m.settingsSeparator(c)
+				m.settingsSeparator()
 			}
 			if len(d.Skills) > 0 {
-				ui.Column(c).FillWidth().Padding(12, 16).Gap(6).Children(func() {
-					ui.Text(c, tr("Bot skills")).FontSize(m.Font(13)).TextColor(p.muted)
-					ui.Row(c).Wrap().Gap(6).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16), style.Gap(6)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Bot skills")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+					ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 						for _, sk := range d.Skills {
-							m.mobileBotPill(c, sk, p.muted, p.surface)
+							m.mobileBotPill(sk, p.muted, p.surface)
 						}
 					})
 				})
@@ -804,93 +917,113 @@ func (m *App) mobileBotMemoryTab(c *ui.Context, d *bot.Detail) {
 	}
 }
 
-func (m *App) mobileBotAutomationsTab(c *ui.Context, d *bot.Detail) {
+func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
 	if len(d.Attention) > 0 {
-		m.mobileBotAttentionGroup(c, d)
+		m.mobileBotAttentionGroup(d)
 	}
 
-	m.settingsGroup(c.Key("mbot-look"), tr("Look around & automations"), tr("Scheduled read-only scan across registered projects; never edits files or sends external messages."), func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Look around & automations"), tr("Scheduled read-only scan across registered projects; never edits files or sends external messages."), func() {
 		lookOn := b.EditLookOn
-		if m.settingsSwitchRow(c, "mlook-toggle", tr("Scheduled Look around"), &lookOn, tr("Scheduled Look around"), b.Saving) {
+		if m.settingsSwitchRow("mlook-toggle", tr("Scheduled Look around"), &lookOn, tr("Scheduled Look around"), b.Saving) {
 			b.EditLookOn = lookOn
 		}
-		m.settingsSeparator(c)
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-			ui.Text(c, tr("Schedule (cron)")).FontSize(m.Font(13)).TextColor(p.muted)
-			m.mobileInput(c, "mlook-cron", &b.EditLookSchedule, tr("Schedule (cron)"), bot.DefaultLookAroundCron, true).Font(widgets.MonoFont).FontSize(m.Font(14))
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Schedule (cron)")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			m.mobileInput("mlook-cron", &b.EditLookSchedule, tr("Schedule (cron)"), bot.DefaultLookAroundCron, true).Style(style.Font(widgets.MonoFont), style.FontSize(m.Font(14)))
 		})
-		m.settingsSeparator(c)
-		ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-			ui.Text(c, tr("Focus")).FontSize(m.Font(13)).TextColor(p.muted)
-			m.mobileInput(c, "mlook-focus", &b.EditLookFocus, tr("Focus"), tr("Optional: what to watch for"), true)
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Focus")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			m.mobileInput("mlook-focus", &b.EditLookFocus, tr("Focus"), tr("Optional: what to watch for"), true)
 		})
-		m.settingsSeparator(c)
-		if m.settingsAction(c.Key("mlook-save"), tr("Save")).Disabled(b.Saving).Clicked() {
+		m.settingsSeparator()
+		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
 			b.Saving = true
 			sched, focus := b.EditLookSchedule, b.EditLookFocus
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action:     "look-around",
 				LookAround: &bot.LookAroundUpdate{ID: d.Bot.ID, Enabled: b.EditLookOn, Schedule: &sched, Focus: &focus},
 			})
-		}
-		m.settingsSeparator(c)
-		if m.settingsAction(c.Key("mlook-now"), tr("Look now")).Disabled(b.Saving || d.Bot.Paused).Clicked() {
+		})
+		m.settingsSeparator()
+		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+		m.settingsAction(tr("Look now")).Disabled(b.Saving || d.Bot.Paused).OnClick(func() {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{Action: "look-now", ID: d.Bot.ID})
-		}
+		})
 	})
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Automations) > 0 {
-		m.settingsGroup(c.Key("mbot-autos"), tr("Automations"), "", func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(tr("Automations"), "", func() {
 			for i, a := range d.Automations {
 				a := a
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				row := m.settingsButton(c.Key("mauto:"+a.ID), a.Name).Gap(12)
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				row := m.settingsButton(a.Name).Style(style.Gap(12))
 				row.Children(func() {
-					widgets.Icon(c, "clock", 18, p.muted)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, a.Name).FontSize(m.Font(15)).FontWeight(500).SingleLine().Ellipsis("…")
+					widgets.Icon("clock", 18, p.muted)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(a.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 						if a.ScheduleText != "" {
-							ui.Text(c, a.ScheduleText).FontSize(m.Font(13)).TextColor(p.muted).SingleLine().Ellipsis("…")
+							// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(a.ScheduleText).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					})
 					switch {
 					case a.Running:
-						m.mobileBotPill(c, tr("Running"), p.link, p.link.Alpha(0.14))
+						m.mobileBotPill(tr("Running"), p.link, p.link.Alpha(0.14))
 					case !a.Enabled:
-						m.mobileBotPill(c, tr("Paused"), p.muted, p.surface)
+						m.mobileBotPill(tr("Paused"), p.muted, p.surface)
 					default:
-						m.mobileBotPill(c, tr("Enabled"), p.ok, p.ok.Alpha(0.14))
+						m.mobileBotPill(tr("Enabled"), p.ok, p.ok.Alpha(0.14))
 					}
 				})
-				if row.Clicked() {
+				row.OnClick(func() {
 					m.OpenDrawerPage("/automations")
-				}
+				})
 			}
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Threads) > 0 {
-		m.settingsGroup(c.Key("mbot-threads"), tr("Conversations"), "", func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(tr("Conversations"), "", func() {
 			for i, th := range d.Threads {
 				th := th
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				row := m.settingsButton(c.Key(fmt.Sprint("mth:", th.ID)), th.Title).Gap(10)
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				row := m.settingsButton(th.Title).Style(style.Gap(10))
 				row.Children(func() {
-					widgets.Icon(c, "message-circle", 17, p.muted)
-					ui.Text(c, th.Title).FontSize(m.Font(15)).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					widgets.Icon("message-circle", 17, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(th.Title).Style(style.FontSize(m.Font(15)), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if th.IsHome {
-						m.mobileBotPill(c, tr("Home chat"), p.muted, p.surface)
+						m.mobileBotPill(tr("Home chat"), p.muted, p.surface)
 					}
-					widgets.Icon(c, "chevron-right", 14, p.muted)
+					widgets.Icon("chevron-right", 14, p.muted)
 				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 				if row.Clicked() {
 					for _, t := range m.State.BotThreads[d.Bot.HomePath] {
 						if t.ID == th.ID {
@@ -904,40 +1037,48 @@ func (m *App) mobileBotAutomationsTab(c *ui.Context, d *bot.Detail) {
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.ActiveTasks) > 0 {
-		m.settingsGroup(c.Key("mbot-tasks"), tr("Delegated work"), "", func() {
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(tr("Delegated work"), "", func() {
 			for i, task := range d.ActiveTasks {
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				ui.Row(c.Key("mtask:"+task.ID)).FillWidth().MinHeight(48).Padding(10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, "stack-2", 16, p.muted)
-					ui.Text(c, task.Title).FontSize(m.Font(15)).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					m.mobileBotPill(c, task.State, p.muted, p.surface)
+				ui.Row().Key("mtask:"+task.ID).Style(style.Width(style.Fill), style.MinHeight(48), style.Padding(10, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
+					widgets.Icon("stack-2", 16, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(task.Title).Style(style.FontSize(m.Font(15)), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					m.mobileBotPill(task.State, p.muted, p.surface)
 				})
 			}
 		})
 	}
 }
 
-func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
+func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
-	m.settingsGroup(c.Key("mbot-channels"), tr("External channels"), tr("Credentials are stored locally with 0600 permissions and never written to bots.json or synced to state snapshots."), func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("External channels"), tr("Credentials are stored locally with 0600 permissions and never written to bots.json or synced to state snapshots."), func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.Channels) == 0 {
-			ui.Column(c).FillWidth().Padding(16).Gap(4).Children(func() {
-				ui.Text(c, tr("No external channels configured")).FontSize(m.Font(15)).FontWeight(500)
-				ui.Text(c, tr("Connect outbound to Telegram or Slack Socket Mode with no open port. Only listed user IDs can ask this bot.")).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.4).Wrap()
+			ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(4)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No external channels configured")).Style(style.FontSize(m.Font(15)), style.FontWeight(500))
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Connect outbound to Telegram or Slack Socket Mode with no open port. Only listed user IDs can ask this bot.")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.LineHeight(1.4))
 			})
 		} else {
 			for i, ch := range d.Channels {
 				ch := ch
 				if i > 0 {
-					m.settingsSeparator(c)
+					m.settingsSeparator()
 				}
-				ui.Column(c.Key("mch:"+ch.ID)).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+				ui.Column().Key("mch:"+ch.ID).Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
 						platform := "Telegram"
 						switch ch.Kind {
 						case bot.ChannelKindSlack:
@@ -949,15 +1090,16 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						if ch.Label != "" {
 							title = ch.Label
 						}
-						ui.Text(c, title).FontSize(m.Font(16)).FontWeight(500).SingleLine().Ellipsis("…")
-						m.mobileBotPill(c, platform, p.muted, p.surface)
+						// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(title).Style(style.FontSize(m.Font(16)), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
+						m.mobileBotPill(platform, p.muted, p.surface)
 						switch ch.SessionMode {
 						case bot.SessionModeShared:
-							m.mobileBotPill(c, tr("Shared chat"), p.muted, p.surface)
+							m.mobileBotPill(tr("Shared chat"), p.muted, p.surface)
 						case bot.SessionModePerChat:
-							m.mobileBotPill(c, tr("Per chat"), p.muted, p.surface)
+							m.mobileBotPill(tr("Per chat"), p.muted, p.surface)
 						default:
-							m.mobileBotPill(c, tr("Auto"), p.muted, p.surface)
+							m.mobileBotPill(tr("Auto"), p.muted, p.surface)
 						}
 						fg, bg := p.muted, p.surface
 						switch ch.State {
@@ -968,26 +1110,40 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						case "error":
 							fg, bg = p.danger, p.danger.Alpha(0.14)
 						}
-						m.mobileBotPill(c, ch.State, fg, bg)
+						m.mobileBotPill(ch.State, fg, bg)
 					})
 					watchChats := ch.WatchChatLabels()
 					if !ch.HasChatScope() && len(ch.AllowedUsers) == 0 {
-						ui.Text(c, tr("Watch chats and Who can ask are both empty: all external messages are blocked.")).FontSize(m.Font(13)).TextColor(p.warn).Wrap()
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Watch chats and Who can ask are both empty: all external messages are blocked.")).Style(style.FontSize(m.Font(13)), style.TextColor(p.warn))
 					} else {
 						if len(watchChats) > 0 {
-							ui.Text(c, tr("Watch chats: ")+strings.Join(watchChats, ", ")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+							// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Watch chats: ")+strings.Join(watchChats, ", ")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
 						}
 						if len(ch.AllowedUsers) > 0 {
-							ui.Text(c, tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+							// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Who can ask: ")+strings.Join(ch.AllowedUsers, ", ")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
 						}
 					}
 					if ch.Error != "" {
-						ui.Text(c, ch.Error).FontSize(m.Font(13)).TextColor(p.danger).MaxLines(2)
+						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(ch.Error).Style(style.FontSize(m.Font(13)), style.TextColor(p.danger), style.MaxLines(2))
 					}
-					ui.Row(c).FillWidth().Gap(16).Padding(2, 0, 0, 0).Children(func() {
-						editBtn := m.phoneButtonBase(c.Key("medit-ch:"+ch.ID)).MinHeight(34).Padding(4, 2).Disabled(b.Saving)
-						editBtn.Children(func() { ui.Text(c, tr("Edit")).FontSize(m.Font(15)).TextColor(p.link) })
-						if editBtn.Clicked() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Padding(2, 0, 0, 0)).Children(func() {
+						// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+						editBtn := m.phoneButtonBase().Style(style.MinHeight(34), style.Padding(4, 2)).Disabled(b.Saving)
+						editBtn.Children(func() {
+							// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Edit")).Style(style.FontSize(m.Font(15)), style.TextColor(p.link))
+						})
+						// TODO(mygo 1.0): this handler changes b.ChannelEditing, b.ChanID, b.ChanKind, b.ChanLabel, b.ChanBaseURL, b.ChanEnabled, b.ChanChats, b.ChanUsers, b.ChanAccess, b.ChanSessionMode, b.ChanBotToken, b.ChanAppToken, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						editBtn.OnClick(func() {
 							b.ChannelEditing = true
 							b.ChanID = ch.ID
 							b.ChanKind = ch.Kind
@@ -1003,20 +1159,27 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 							}
 							b.ChanBotToken = ""
 							b.ChanAppToken = ""
-						}
-						remBtn := m.phoneButtonBase(c.Key("mdel-ch:"+ch.ID)).MinHeight(34).Padding(4, 2).Disabled(b.Saving)
-						remBtn.Children(func() { ui.Text(c, tr("Remove")).FontSize(m.Font(15)).TextColor(p.danger) })
-						if remBtn.Clicked() {
+						})
+						// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+						remBtn := m.phoneButtonBase().Style(style.MinHeight(34), style.Padding(4, 2)).Disabled(b.Saving)
+						remBtn.Children(func() {
+							// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Remove")).Style(style.FontSize(m.Font(15)), style.TextColor(p.danger))
+						})
+						// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						remBtn.OnClick(func() {
 							b.Saving = true
 							m.sendBotRequest(phoneproto.BotRequest{Action: "delete-channel", ID: d.Bot.ID, ChannelID: ch.ID})
-						}
+						})
 					})
 				})
 			}
 		}
 		if !b.ChannelEditing {
-			m.settingsSeparator(c)
-			if m.settingsAction(c.Key("madd-ch"), tr("Add channel")).Disabled(b.Saving).Clicked() {
+			m.settingsSeparator()
+			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
+			m.settingsAction(tr("Add channel")).Disabled(b.Saving).OnClick(func() {
 				b.ChannelEditing = true
 				b.ChanID = ""
 				b.ChanKind = bot.ChannelKindTelegram
@@ -1029,10 +1192,11 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				b.ChanSessionMode = bot.SessionModeAuto
 				b.ChanBotToken = ""
 				b.ChanAppToken = ""
-			}
+			})
 		}
 	})
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.ChannelEditing {
 		formTitle := tr("Add channel")
 		if b.ChanID != "" {
@@ -1042,9 +1206,12 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 		if b.ChanKind == bot.ChannelKindWebot {
 			formFooter = tr("Use /group/<name> or /dm/<name> in the URL, or fill Watch chats, to follow specific chats; others are silently ignored. Groups respond only when @-mentioned.")
 		}
-		m.settingsGroup(c.Key("mbot-ch-form"), formTitle, formFooter, func() {
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Platform")).FontSize(m.Font(13)).TextColor(p.muted)
+		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+		m.settingsGroup(formTitle, formFooter, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Platform")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
 				kindIdx := 0
 				switch b.ChanKind {
 				case bot.ChannelKindSlack:
@@ -1052,7 +1219,7 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				case bot.ChannelKindWebot:
 					kindIdx = 2
 				}
-				if next, changed := m.mobileSegmented(c, "mch-kind", tr("Platform"), kindIdx, b.Saving, "Telegram", "Slack", "WeChat"); changed {
+				if next, changed := m.mobileSegmented("mch-kind", tr("Platform"), kindIdx, b.Saving, "Telegram", "Slack", "WeChat"); changed {
 					switch next {
 					case 1:
 						b.ChanKind = bot.ChannelKindSlack
@@ -1066,14 +1233,16 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 					}
 				}
 			})
-			m.settingsSeparator(c)
+			m.settingsSeparator()
 			enabled := b.ChanEnabled
-			if m.settingsSwitchRow(c, "mch-enabled", tr("Enabled"), &enabled, tr("Enabled"), b.Saving) {
+			if m.settingsSwitchRow("mch-enabled", tr("Enabled"), &enabled, tr("Enabled"), b.Saving) {
 				b.ChanEnabled = enabled
 			}
-			m.settingsSeparator(c)
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Session routing")).FontSize(m.Font(13)).TextColor(p.muted)
+			m.settingsSeparator()
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Session routing")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
 				modeIdx := 0
 				switch b.ChanSessionMode {
 				case bot.SessionModeShared:
@@ -1081,7 +1250,7 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 				case bot.SessionModePerChat:
 					modeIdx = 2
 				}
-				if next, changed := m.mobileSegmented(c, "mch-session", tr("Session routing"), modeIdx, b.Saving, tr("Auto"), tr("Shared chat"), tr("Per chat")); changed {
+				if next, changed := m.mobileSegmented("mch-session", tr("Session routing"), modeIdx, b.Saving, tr("Auto"), tr("Shared chat"), tr("Per chat")); changed {
 					switch next {
 					case 1:
 						b.ChanSessionMode = bot.SessionModeShared
@@ -1092,55 +1261,68 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 					}
 				}
 			})
-			m.settingsSeparator(c)
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Label")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-label", &b.ChanLabel, tr("Label"), tr("Optional display label"), true)
+			m.settingsSeparator()
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Label")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+				m.mobileInput("mch-label", &b.ChanLabel, tr("Label"), tr("Optional display label"), true)
 			})
 			if b.ChanKind == bot.ChannelKindWebot {
-				m.settingsSeparator(c)
-				ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-					ui.Text(c, tr("Webot API URL")).FontSize(m.Font(13)).TextColor(p.muted)
-					m.mobileInput(c, "mch-base-url", &b.ChanBaseURL, tr("Webot API URL"), bot.DefaultWebotURL, true).Font(widgets.MonoFont).FontSize(m.Font(14))
+				m.settingsSeparator()
+				ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Webot API URL")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					m.mobileInput("mch-base-url", &b.ChanBaseURL, tr("Webot API URL"), bot.DefaultWebotURL, true).Style(style.Font(widgets.MonoFont), style.FontSize(m.Font(14)))
 				})
 			}
-			m.settingsSeparator(c)
+			m.settingsSeparator()
 			tokenLabel := tr("Bot token")
 			tokenPlaceholder := tr("Telegram token or Slack xoxb- token (leave empty to keep existing).")
 			if b.ChanKind == bot.ChannelKindWebot {
 				tokenLabel = tr("API key")
 				tokenPlaceholder = tr("Webot WX_WECHAT_API_KEY (leave empty to keep existing).")
 			}
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tokenLabel).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-bot-token", &b.ChanBotToken, tokenLabel, tokenPlaceholder, true).Password()
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tokenLabel).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+				m.mobileInput("mch-bot-token", &b.ChanBotToken, tokenLabel, tokenPlaceholder, true).Password(true)
 			})
 			if b.ChanKind == bot.ChannelKindSlack {
-				m.settingsSeparator(c)
-				ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-					ui.Text(c, tr("Slack app-level token")).FontSize(m.Font(13)).TextColor(p.muted)
-					m.mobileInput(c, "mch-app-token", &b.ChanAppToken, tr("Slack app-level token"), "xapp-…", true).Password()
+				m.settingsSeparator()
+				ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Slack app-level token")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+					m.mobileInput("mch-app-token", &b.ChanAppToken, tr("Slack app-level token"), "xapp-…", true).Password(true)
 				})
 			}
-			m.settingsSeparator(c)
+			m.settingsSeparator()
 			chatsPlaceholder := "-1001234567890"
 			usersPlaceholder := "123456789"
 			if b.ChanKind == bot.ChannelKindWebot {
 				chatsPlaceholder = tr("e.g. Ops Group, 12345@chatroom, WeChat ID, nickname, wxid_...")
 				usersPlaceholder = tr("WeChat ID, nickname, or wxid_...")
 			}
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Watch chats")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-chats", &b.ChanChats, tr("Watch chats"), chatsPlaceholder, true)
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Watch chats")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+				m.mobileInput("mch-chats", &b.ChanChats, tr("Watch chats"), chatsPlaceholder, true)
 			})
-			m.settingsSeparator(c)
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
-				ui.Text(c, tr("Who can ask")).FontSize(m.Font(13)).TextColor(p.muted)
-				m.mobileInput(c, "mch-users", &b.ChanUsers, tr("Who can ask"), usersPlaceholder, true)
+			m.settingsSeparator()
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Who can ask")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+				m.mobileInput("mch-users", &b.ChanUsers, tr("Who can ask"), usersPlaceholder, true)
 			})
 		})
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			if m.primaryActionButton(c, "mch-save", tr("Save channel"), b.Saving).Clicked() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+			m.primaryActionButton("mch-save", tr("Save channel"), b.Saving).OnClick(func() {
 				b.Saving = true
 				var chats []string
 				for _, part := range strings.FieldsFunc(b.ChanChats, func(r rune) bool { return r == ',' || r == '，' }) {
@@ -1171,10 +1353,10 @@ func (m *App) mobileBotChannelsTab(c *ui.Context, d *bot.Detail) {
 						AppToken:     b.ChanAppToken,
 					},
 				})
-			}
-			if m.secondaryActionButton(c, "mch-cancel", tr("Cancel"), b.Saving).Clicked() {
+			})
+			m.secondaryActionButton("mch-cancel", tr("Cancel"), b.Saving).OnClick(func() {
 				b.ChannelEditing = false
-			}
+			})
 		})
 	}
 }

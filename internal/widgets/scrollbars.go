@@ -6,31 +6,40 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type scrollActivity struct {
-	position ui.ScrollState
-	lastY    float32
-	lastMaxY float32
-	until    time.Time
-}
-
 // ScrollbarsWhileScrolling shows the list's scrollbar only while it moves,
 // instead of on hover, and keeps it briefly after scrolling stops.
-// It also reports the distance to the end and whether the offset advanced
-// while the scroll range stayed the same.
-func ScrollbarsWhileScrolling(c *ui.Context, list ui.Element) (remaining float32, towardEnd bool) {
-	s := ui.Local(list, "scrollbars-while-scrolling", func() scrollActivity { return scrollActivity{} })
-	list.TrackScroll(&s.position)
-	now := c.Now()
-	y, maxY := s.position.Y, s.position.MaxY
-	if s.lastMaxY > 0 && y != s.lastY {
-		s.until = now.Add(600 * time.Millisecond)
-	}
-	towardEnd = maxY > 0 && maxY == s.lastMaxY && y > s.lastY
-	s.lastY, s.lastMaxY = y, maxY
-	visible := now.Before(s.until)
-	list.Scrollbars(visible).KeepScrollbars(visible)
-	if visible {
-		c.After(s.until.Sub(now))
-	}
-	return maxY - y, towardEnd
+// It returns the bound *ui.ScrollState so callers can follow Y() and MaxY().
+func ScrollbarsWhileScrolling(list ui.Element) *ui.ScrollState {
+	c := ui.Current()
+	st := ui.NewScrollState()
+	list.TrackScroll(st)
+	visible := ui.NewSignal(false)
+	var lastY, lastMaxY float32
+	var cancel func()
+	ui.Watch(func() [2]float32 {
+		return [2]float32{st.Y(), st.MaxY()}
+	}, func(pos, _ [2]float32) {
+		y, maxY := pos[0], pos[1]
+		moved := lastMaxY > 0 && y != lastY
+		lastY, lastMaxY = y, maxY
+		if moved {
+			visible.Set(true)
+			if cancel != nil {
+				cancel()
+			}
+			cancel = c.After(600*time.Millisecond, func() {
+				visible.Set(false)
+			})
+		}
+	})
+	ui.Effect(func() {
+		v := visible.Get()
+		list.Scrollbars(v).KeepScrollbars(v)
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	return st
 }

@@ -12,6 +12,7 @@ import (
 	"miya/internal/widgets"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -52,10 +53,15 @@ const translateScheme = "miya-translate:"
 // in place, so the new text comes in through a longer blur than SwapFade's
 // small label, and the old goes at once rather than fade under it, as
 // CrossFade's would, where two texts of other lengths would overlap.
-var translationFade = ui.ElementTransition{
-	Duration: 320 * time.Millisecond,
-	Enter:    &ui.Motion{Opacity: 0, Blur: 3, Y: 4},
-}
+var translationFade = style.Of(
+	style.Enter(style.Opacity(0), style.Blur(3), style.Y(4)),
+	ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+		Pose:      true,
+		Shadow:    true,
+	}),
+)
 
 func (app *View) translatable() bool {
 	return app.Translate != nil && widgets.TranslationEnabled() && (app.CanTranslate == nil || app.CanTranslate())
@@ -105,7 +111,7 @@ func (app *View) hookTranslateLinks() {
 		if strings.HasPrefix(dest, translateScheme) {
 			// Next to invisible: the link has no text, and the line a link
 			// shows under it on hover would underline the icon.
-			return markdown.Color{A: 1}, true
+			return style.RGBA(0, 0, 0, 1.0/255.0), true
 		}
 		if color != nil {
 			return color(dest)
@@ -176,8 +182,10 @@ func (app *View) toggleTranslation(s *translation) {
 	case s.pending:
 	case s.shown:
 		s.shown = false
+		app.bumpTranslate()
 	case s.text != "":
 		s.shown, s.err = true, ""
+		app.bumpTranslate()
 	default:
 		app.startTranslation(s, nil)
 	}
@@ -187,6 +195,7 @@ func (app *View) toggleTranslation(s *translation) {
 // as the answer comes.
 func (app *View) startTranslation(s *translation, done func()) {
 	s.pending, s.err = true, ""
+	app.bumpTranslate()
 	app.Translate(app.C.ViewThread(), s.content, s.target.Tag, func(text string, err error) {
 		s.pending = false
 		if done != nil {
@@ -194,9 +203,11 @@ func (app *View) startTranslation(s *translation, done func()) {
 		}
 		if err != nil {
 			s.err = err.Error()
+			app.bumpTranslate()
 			return
 		}
 		s.text, s.shown = text, true
+		app.bumpTranslate()
 	})
 }
 
@@ -216,6 +227,7 @@ func (app *View) lookupTranslation(s *translation) {
 	if app.LookupTranslations([]string{key}, func(found map[string]string) {
 		if text, ok := found[key]; ok && s.text == "" && !s.pending {
 			s.text, s.shown, s.err = text, true, ""
+			app.bumpTranslate()
 		}
 	}) {
 		s.lookedAt = at
@@ -239,79 +251,116 @@ func (app *View) autoTranslate(s *translation) {
 // switches it to that language and back. The reply's text keeps its place
 // in the tree whether or not the button shows, so a selection survives a
 // reply that turns translatable as it grows.
-func (app *View) assistantText(c *ui.Context, m model.Message, streaming bool) {
+func (app *View) assistantText(m model.Message, streaming bool) {
+	c := ui.Current()
 	content := stripImagePlaceholders(m.Content)
-	var state *translation
-	if target := widgets.TranslationTarget(); !streaming && app.translatable() && translate.Needed(content, target.Tag) {
-		app.hookTranslateLinks()
-		state = app.translationFor(content, target)
-		state.elsewhere = state.text == "" && !state.pending && app.TranslatingElsewhere != nil && app.TranslatingElsewhere(state.key)
-		app.lookupTranslation(state)
-		if widgets.Translation().Auto {
-			app.autoTranslate(state)
+	resolveState := func() *translation {
+		if target := widgets.TranslationTarget(); !streaming && app.translatable() && translate.Needed(content, target.Tag) {
+			app.hookTranslateLinks()
+			st := app.translationFor(content, target)
+			st.elsewhere = st.text == "" && !st.pending && app.TranslatingElsewhere != nil && app.TranslatingElsewhere(st.key)
+			return st
 		}
+		return nil
 	}
-	showing := state != nil && state.shown && state.text != ""
-	ui.Column(c).FillWidth().MinWidth(0).Gap(2).Children(func() {
-		body := ui.Column(c).FillWidth().MinWidth(0)
-		if state != nil {
-			translatingShimmer(c, body, state.pending || state.elsewhere)
-		}
-		body.Children(func() {
-			switch {
-			case showing:
-				ui.Column(c.Key("translation")).FillWidth().MinWidth(0).Transition(translationFade).Children(func() {
-					markdown.View(c, withTranslateButton(state.text, state, tr("Show original")), &app.Md)
-				})
-			case state != nil:
-				label := fmt.Sprintf(tr("Translate to %s"), i18n.Autonym(state.target.Tag))
-				src := withTranslateButton(content, state, label)
-				if state.text == "" {
-					markdown.View(c, src, &app.Md)
-					return
-				}
-				// Back from the translation: the original fades in as it did.
-				ui.Column(c.Key("original")).FillWidth().MinWidth(0).Transition(translationFade).Children(func() {
-					markdown.View(c, src, &app.Md)
-				})
-			case streaming:
-				markdown.Stream(c, content, &app.Md)
-			default:
-				markdown.View(c, content, &app.Md)
+	pendingFn := func() bool {
+		_ = app.sigTranslateRev().Get()
+		st := resolveState()
+		return st != nil && (st.pending || st.elsewhere)
+	}
+	// Trigger lookup / auto-translate outside rendering via a zero-delay timer.
+	if st := resolveState(); st != nil {
+		c.After(0, func() {
+			app.lookupTranslation(st)
+			if widgets.Translation().Auto {
+				app.autoTranslate(st)
 			}
 		})
-		if state != nil && state.err != "" {
-			widgets.MutedText(c.Key("translate-error"), tr(state.err)).FontSize(12).MinWidth(0).Wrap()
-		}
+	}
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2)).Children(func() {
+		body := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0))
+		translatingShimmer(body, pendingFn)
+		body.Children(func() {
+			ui.Dynamic(func() {
+				_ = app.sigTranslateRev().Get()
+				state := resolveState()
+				showing := state != nil && state.shown && state.text != ""
+				switch {
+				case showing:
+					ui.Column().Key("translation").Style(style.Width(style.Fill), style.MinWidth(0), translationFade).Children(func() {
+						markdown.View(withTranslateButton(state.text, state, tr("Show original")), &app.Md)
+					})
+				case state != nil:
+					label := fmt.Sprintf(tr("Translate to %s"), i18n.Autonym(state.target.Tag))
+					src := withTranslateButton(content, state, label)
+					if state.text == "" {
+						markdown.View(src, &app.Md)
+						return
+					}
+					// Back from the translation: the original fades in as it did.
+					ui.Column().Key("original").Style(style.Width(style.Fill), style.MinWidth(0), translationFade).Children(func() {
+						markdown.View(src, &app.Md)
+					})
+				case streaming:
+					markdown.Stream(content, false, &app.Md)
+				default:
+					markdown.View(content, &app.Md)
+				}
+			})
+		})
+		ui.Dynamic(func() {
+			_ = app.sigTranslateRev().Get()
+			state := resolveState()
+			if state != nil && state.err != "" {
+				widgets.MutedText(tr(state.err)).Key("translate-error").Style(style.FontSize(12), style.MinWidth(0), style.Wrap(true))
+			}
+		})
 	})
 }
 
 // translatingShimmer shows that the agent is translating the text of body:
 // it dims, and a band of light sweeps across it, word after word, until
 // the translation comes. Without motion it only dims.
-func translatingShimmer(c *ui.Context, body ui.Element, pending bool) {
-	dim := body.Animate("dim", map[bool]float32{false: 0, true: 1}[pending], widgets.FadeIn)
-	if dim <= 0 {
-		return
-	}
+func translatingShimmer(body ui.Element, pending func() bool) {
+	c := ui.Current()
+	dim := ui.AnimateTo(func() float32 {
+		if pending() {
+			return 1
+		}
+		return 0
+	}, ui.Animation{Duration: widgets.FadeIn, Ease: ui.EaseOut})
 	const low = 0.32
-	base := 1 - (1-low)*dim
-	if c.Preferences().ReduceMotion || !pending {
-		body.Opacity(base)
-		return
-	}
-	// The band crosses from before the start to past the end, so that it
-	// enters and leaves the text.
-	const half = 0.22
-	at := -half + (1+2*half)*body.LoopFPS("shimmer", 1600*time.Millisecond, ui.Linear, 30)
-	black := ui.RGB(0, 0, 0)
-	clamp := func(x float32) float32 { return min(max(x, 0), 1) }
-	stops := []ui.GradientStop{
-		{Color: black.Alpha(base), At: 0},
-		{Color: black.Alpha(base), At: clamp(at - half)},
-		{Color: black, At: clamp(at)},
-		{Color: black.Alpha(base), At: clamp(at + half)},
-		{Color: black.Alpha(base), At: 1},
-	}
-	body.MaskLinearGradient(ui.LinearGradient{Angle: 105, Stops: stops})
+	body.Style(ui.LiveOpacity(func() float32 {
+		d := dim.Get()
+		if d <= 0 {
+			return 1
+		}
+		if !c.Preferences().ReduceMotion && pending() {
+			// Mask controls opacity during shimmer sweep.
+			return 1
+		}
+		return 1 - (1-low)*d
+	}))
+	ui.Show(func() bool {
+		return pending() && !c.Preferences().ReduceMotion
+	}, func() {
+		loop := ui.Loop(1600*time.Millisecond, ui.Linear)
+		const half = 0.22
+		black := style.RGB(0, 0, 0)
+		clamp := func(x float32) float32 { return min(max(x, 0), 1) }
+		ui.Effect(func() {
+			d := dim.Get()
+			base := 1 - (1-low)*d
+			at := -half + (1+2*half)*loop.Get()
+			stops := []ui.GradientStop{
+				{Color: black.Alpha(base), At: 0},
+				{Color: black.Alpha(base), At: clamp(at - half)},
+				{Color: black, At: clamp(at)},
+				{Color: black.Alpha(base), At: clamp(at + half)},
+				{Color: black.Alpha(base), At: 1},
+			}
+			body.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: stops}})
+		})
+		ui.OnCleanup(func() { body.Mask() })
+	})
 }

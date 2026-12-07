@@ -1,10 +1,10 @@
 package desktopui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -13,28 +13,36 @@ import (
 	"miya/internal/widgets"
 )
 
-func (app *App) SidebarView(c *ui.Context) {
+func (app *App) SidebarView() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
 	width := app.sidebarWidth
 	if width <= 0 {
 		width = 260
 	}
-	ui.Column(c.Key("sidebar")).Width(width).Shrink(0).FillHeight().Background(widgets.Side).Clip().Transition(widgets.PaneFadeIn).Children(func() {
-		ui.Row(c).Height(56).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
+	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Key("sidebar").Style(style.Width(width), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Transition(widgets.PaneFadeIn).Children(func() {
+		ui.Row().Style(style.Height(56), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bar.Left > 0 {
-				ui.Box(c).Width(bar.Left)
-				ui.Spacer(c)
+				// TODO(mygo 1.0): .Width(bar.Left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(bar.Left))
+				ui.Spacer()
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("hide-sidebar"), "layout-sidebar", tr("Hide sidebar")).Clicked() {
 				app.Sidebar = false
 			}
 		})
 		// Only the navigation and project list scroll; the footer is a sibling.
-		list := ui.Scroll(c).Grow(1).MinHeight(0)
+		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
 		list.Children(func() {
 			_, inBotWorkspace := app.C.BotForPath(app.C.State().Cwd)
-			ui.Column(c).PaddingX(12).Gap(3).Children(func() {
-				if app.nav(c.Key("nav-new"), "edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).Clicked() {
+			ui.Column().Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
+				// TODO(mygo 1.0): nav no longer takes a context: give the key to the element it makes with .Key
+				app.nav("edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).OnClick(func() {
 					if inBotWorkspace {
 						target := app.ProjectPath
 						_, targetIsBot := app.C.BotForPath(target)
@@ -48,46 +56,52 @@ func (app *App) SidebarView(c *ui.Context) {
 						}
 					}
 					app.newThread()
-				}
-				if app.nav(c.Key("nav-automations"), "clock", tr("Automations"), app.Section == "Automations").Clicked() {
+				})
+				// TODO(mygo 1.0): nav no longer takes a context: give the key to the element it makes with .Key
+				app.nav("clock", tr("Automations"), app.Section == "Automations").OnClick(func() {
 					app.ShowAutomations()
-				}
+				})
 			})
-			app.sidebarBots(c.Key("bots-section"))
-			app.sidebarActivity(c.Key("activity"))
+			// TODO(mygo 1.0): sidebarBots no longer takes a context: give the key to the element it makes with .Key
+			app.sidebarBots()
+			// TODO(mygo 1.0): sidebarActivity no longer takes a context: give the key to the element it makes with .Key
+			app.sidebarActivity()
 			// The heading and the projects slide as activity above them
 			// comes and goes, rather than jumping.
-			ui.Row(c.Key("projects-heading")).AlignItems(ui.Center).Margin(28, 0, 4, 0).Padding(0, 12, 0, 20).Transition(widgets.Follow).Children(func() {
-				ui.Text(c, tr("Projects")).FontSize(11).TextColor(widgets.Faint).Grow(1)
+			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(28, 0, 4, 0), style.Padding(0, 12, 0, 20)).Transition(widgets.Follow).Children(func() {
+				ui.Text(tr("Projects")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
 				if widgets.ToolButton(c.Key("add-project"), "folder-plus", tr("Select project")).Clicked() {
 					app.OpenProjectDialog()
 				}
 			})
-			ui.Column(c.Key("projects")).PaddingX(12).Gap(3).Transition(widgets.Follow).Children(func() {
+			ui.Column().Key("projects").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Transition(widgets.Follow).Children(func() {
 				for _, p := range app.C.State().Projects() {
-					app.projectSection(c.Key("project:"+p.Path), p)
+					// TODO(mygo 1.0): projectSection no longer takes a context: give the key to the element it makes with .Key
+					app.projectSection(p)
 				}
 			})
 		})
-		widgets.ScrollbarsWhileScrolling(c, list)
-		ui.Column(c).Padding(12).Shrink(0).Background(widgets.Side).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+		widgets.ScrollbarsWhileScrolling(list)
+		ui.Column().Style(style.Padding(12), style.NoShrink(true), style.Background(widgets.Side)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(4)).Children(func() {
 				if widgets.ToolButton(c.Key("nav-settings"), "settings", tr("Settings")).Height(34).Tooltip(tr("Settings") + " · " + ShortcutKeys(ui.Cmd, ",")).Clicked() {
 					app.openSettings(-1)
 				}
-				ui.Spacer(c)
-				app.workspaceSelector(c.Key("workspace"))
+				ui.Spacer()
+				// TODO(mygo 1.0): workspaceSelector no longer takes a context: give the key to the element it makes with .Key
+				app.workspaceSelector()
 			})
-			app.workspaceConnectionStatus(c.Key("workspace-status"))
+			// TODO(mygo 1.0): workspaceConnectionStatus no longer takes a context: give the key to the element it makes with .Key
+			app.workspaceConnectionStatus()
 		})
 	})
 }
 
 // Activity spans projects, including conversations hidden by the compact list.
-func (app *App) sidebarActivity(c *ui.Context) {
+func (app *App) sidebarActivity() {
 	waiting, running, completed := app.SidebarActivityThreads()
-	ui.Column(c).PaddingX(12).Children(func() {
-		widgets.SidebarActivity(c, waiting, running, completed, 11, 8, widgets.Faint, app.threadRow)
+	ui.Column().Style(style.Padding(0, 12, 0, 12)).Children(func() {
+		widgets.SidebarActivity(waiting, running, completed, 11, 8, widgets.Faint, app.threadRow)
 	})
 }
 
@@ -146,43 +160,48 @@ func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Th
 
 // sidebarDivider draws the subtle hairline between the sidebar and main
 // canvas, widening its hit target for smooth horizontal resizing.
-func (app *App) sidebarDivider(c *ui.Context) {
+func (app *App) sidebarDivider() {
 	if app.sidebarWidth <= 0 {
 		app.sidebarWidth = 260
 	}
-	divider := ui.Box(c.Key("sidebar-divider")).Width(5).Margin(0, -4, 0, 0).FillHeight().Shrink(0).
-		Cursor(ui.CursorResizeEW).Label(tr("Resize sidebar")).Transition(widgets.PaneFadeIn)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	divider := ui.Box().Key("sidebar-divider").Style(style.Width(5), style.Margin(0, -4, 0, 0), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize sidebar")).Transition(widgets.PaneFadeIn)
+	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	if dx, _, ok := divider.Dragged(); ok {
 		app.sidebarWidth = min(max(app.sidebarWidth+dx, 210), 380)
 	}
 	divider.Children(func() {
 		color := widgets.Line
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 		if divider.Hovered() || divider.Dragging() {
 			color = widgets.Muted
 		}
-		ui.Box(c).Width(1).FillHeight().Background(color)
+		ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(color))
 	})
 }
 
-func (app *App) nav(c *ui.Context, symbol, label string, active bool) ui.Element {
-	b := widgets.Quiet(c).Height(34).Gap(10).FontSize(13).Transition(widgets.HoverColors)
+func (app *App) nav(symbol, label string, active bool) ui.Element {
+	b := widgets.Quiet().Height(34).Gap(10).FontSize(13).Transition(widgets.HoverColors)
 	iconColor, weight := widgets.Muted, 400
 	if active {
 		b.Background(widgets.Chosen)
 		iconColor, weight = widgets.Ink, 500
 	}
 	b.Children(func() {
-		widgets.Icon(c, symbol, 16, iconColor)
-		ui.Text(c, tr(label)).Grow(1).TextColor(widgets.Ink).FontWeight(weight).SingleLine().Ellipsis("…")
+		widgets.Icon(symbol, 16, iconColor)
+		ui.Text(tr(label)).Style(style.Grow(1), style.TextColor(widgets.Ink), style.FontWeight(style.Weight(weight)), style.SingleLine(true), style.Ellipsis("…"))
 	})
 	return b
 }
 
-func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
+func (app *App) projectSection(p projectmodel.Project) {
 	// Each project is a row of the list: it slides as the project above it
 	// opens or closes, and projects added or removed grow in and collapse.
-	ui.Column(c).Gap(2).Transition(widgets.RowMotion).Children(func() {
-		app.projectRow(c, p)
+	c := ui.Current()
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(style.Gap(2)).Transition(widgets.RowMotion).Children(func() {
+		app.projectRow(p)
 		if p.Path != app.ExpandedProject {
 			return
 		}
@@ -192,13 +211,16 @@ func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
 		if isCurrent {
 			threads = s.Threads()
 		}
-		ui.Column(c.Key("threads")).Padding(0, 0, 0, 20).Gap(2).Transition(widgets.Disclosure).Children(func() {
+		ui.Column().Key("threads").Style(style.Padding(0, 0, 0, 20), style.Gap(2)).Transition(widgets.Disclosure).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if isCurrent && len(threads) == 0 && s.HistoryStatus() == tr("Loading conversations…") {
-				ui.Text(c, tr("Loading conversations…")).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
+				ui.Text(tr("Loading conversations…")).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Padding(4, 9))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if isCurrent && (len(threads) == 0 && strings.HasPrefix(s.HistoryStatus(), "Unable to load") || strings.HasPrefix(s.HistoryStatus(), "History")) {
-				ui.Text(c, s.HistoryStatus()).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
-				if widgets.Quiet(c.Key("reconnect-history")).Children(func() { ui.Text(c, tr("Reconnect")).TextColor(widgets.Muted) }).Clicked() {
+				ui.Text(s.HistoryStatus()).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Padding(4, 9))
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				if widgets.Quiet(c.Key("reconnect-history")).Children(func() { ui.Text(tr("Reconnect")).Style(style.TextColor(widgets.Muted)) }).Clicked() {
 					app.C.Connect()
 				}
 			}
@@ -209,19 +231,21 @@ func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
 			threads, runs := msgfmt.SplitAutomationThreads(threads, func(t model.Thread) bool {
 				return t.ID == active || t.Busy || app.C.DesktopThreadUnread(t)
 			})
-			defer app.automationRuns(c, p, runs)
+			defer app.automationRuns(p, runs)
 			expanded := app.threadListExpanded[p.Path]
 			for _, t := range msgfmt.DisplayedThreads(threads, expanded) {
-				app.threadRow(c.Key(t.ID), t)
+				// TODO(mygo 1.0): threadRow no longer takes a context: give the key to the element it makes with .Key
+				app.threadRow(t)
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(threads) > msgfmt.CollapsedThreadCount {
 				label := tr("Expand")
 				if expanded {
 					label = tr("Collapse")
 				}
 				// It slides down as the conversations above it come in.
-				ui.Box(c.Key("more-threads-row")).FillWidth().Transition(widgets.Follow).Children(func() {
-					if widgets.Quiet(c.Key("more-threads")).Children(func() { ui.Text(c, label).TextColor(widgets.Muted).FontSize(12) }).Clicked() {
+				ui.Box().Key("more-threads-row").Style(style.Width(style.Fill)).Transition(widgets.Follow).Children(func() {
+					if widgets.Quiet(c.Key("more-threads")).Children(func() { ui.Text(label).Style(style.TextColor(widgets.Muted), style.FontSize(12)) }).Clicked() {
 						app.threadListExpanded[p.Path] = !expanded
 					}
 				})
@@ -232,17 +256,20 @@ func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
 
 // automationRuns is the row that lists a project's settled automation runs
 // on demand.
-func (app *App) automationRuns(c *ui.Context, p projectmodel.Project, runs []model.Thread) {
+func (app *App) automationRuns(p projectmodel.Project, runs []model.Thread) {
+	c := ui.Current()
 	if len(runs) == 0 {
 		return
 	}
 	shown := app.automationRunsShown[p.Path]
 	var row ui.Element
-	ui.Box(c.Key("automation-runs-row")).FillWidth().Transition(widgets.Follow).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Box().Key("automation-runs-row").Style(style.Width(style.Fill)).Transition(widgets.Follow).Children(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		row = widgets.Quiet(c.Key("automation-runs")).Gap(6)
 		row.Children(func() {
-			widgets.Icon(c, "clock", 12, widgets.Faint)
-			ui.Text(c, fmt.Sprintf(tr("Automation runs (%d)"), len(runs))).TextColor(widgets.Muted).FontSize(12)
+			widgets.Icon("clock", 12, widgets.Faint)
+			ui.Textf(tr("Automation runs (%d)"), len(runs)).Style(style.TextColor(widgets.Muted), style.FontSize(12))
 			widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, widgets.Faint), shown, 90)
 		})
 	})
@@ -251,24 +278,30 @@ func (app *App) automationRuns(c *ui.Context, p projectmodel.Project, runs []mod
 	}
 	if shown {
 		for _, t := range msgfmt.DisplayedThreads(runs, true) {
-			app.threadRow(c.Key(t.ID), t)
+			// TODO(mygo 1.0): threadRow no longer takes a context: give the key to the element it makes with .Key
+			app.threadRow(t)
 		}
 	}
 }
 
 // projectRow shows a project, with its actions while the pointer is on it.
-func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
+func (app *App) projectRow(p projectmodel.Project) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c = c.Key("row")
-	wrap := ui.Box(c).FillWidth()
+	wrap := ui.Box().Style(style.Width(style.Fill))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	showActions := wrap.Hovered()
 	wrap.ContextMenu(func(m *ui.Menu) { app.projectMenu(m, p) })
 	wrap.Children(func() {
 		row := widgets.Quiet(c.Key("open")).FillWidth().Height(34).FontSize(13).Clip()
 		row.Children(func() {
-			app.sidebarProjectIcon(c.Key("icon"), p)
-			ui.Box(c).Grow(1).MinWidth(0).Clip().Children(func() {
-				ui.Text(c, p.Name).SingleLine().Ellipsis("…")
+			// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
+			app.sidebarProjectIcon(p)
+			ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !showActions {
 				// A folded project tells what its conversations would: one
 				// waiting for the person first, then work, then unread.
@@ -279,7 +312,7 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 						widgets.SidebarWaitingDot(c.Key("waiting"), app.Dark, p.Name)
 						return
 					case app.C.ProjectBusy(p.Path):
-						ui.Spinner(c).FontSize(13).Label(tr("Project activity: ") + p.Name)
+						ui.Spinner().Style(style.FontSize(13)).Label(tr("Project activity: ") + p.Name)
 						return
 					case unread:
 						widgets.SidebarUnreadDot(c.Key("unread"), app.Dark, p.Name)
@@ -293,16 +326,17 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 			app.selectProject(p)
 		}
 		// Keep the anchor built while the pointer moves into its menu.
-		actions := ui.Row(c.Key("actions")).Absolute().Right(4).Top(4).Gap(2).Padding(1).Background(widgets.Chosen).Radius(6)
+		actions := ui.Row().Key("actions").Style(style.Position(style.Absolute), style.Right(4), style.Top(4), style.Gap(2), style.Padding(1), style.Background(widgets.Chosen), style.Radius(6))
 		if !showActions {
+			// TODO(mygo 1.0): .Invisible is an attribute now: put s.Invisible(…) in the element's Style, given a signal or a function of the state
 			actions.Invisible()
 		}
 		actions.Children(func() {
-			more := widgets.Quiet(c.Key("more")).Size(28, 26).PaddingX(4).Justify(ui.Center).Label(tr("Project actions")).Tooltip(tr("Project actions"))
-			more.Children(func() { widgets.Icon(c, "dots", 16, widgets.Muted) })
+			more := widgets.Quiet(c.Key("more")).Size(28, 26).PaddingX(4).Justify(style.Center).Label(tr("Project actions")).Tooltip(tr("Project actions"))
+			more.Children(func() { widgets.Icon("dots", 16, widgets.Muted) })
 			more.PopoverMenuButton(func(m *ui.Menu) { app.projectMenu(m, p) })
-			newChat := widgets.Quiet(c.Key("new")).Size(28, 26).PaddingX(4).Justify(ui.Center).Label(tr("New thread")).Tooltip(tr("New thread"))
-			newChat.Children(func() { widgets.Icon(c, "edit", 16, widgets.Ink) })
+			newChat := widgets.Quiet(c.Key("new")).Size(28, 26).PaddingX(4).Justify(style.Center).Label(tr("New thread")).Tooltip(tr("New thread"))
+			newChat.Children(func() { widgets.Icon("edit", 16, widgets.Ink) })
 			if newChat.Clicked() {
 				app.newThreadIn(p)
 			}
@@ -313,40 +347,44 @@ func (app *App) projectRow(c *ui.Context, p projectmodel.Project) {
 func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 	// Archiving hides the project and archives its conversations while keeping
 	// the Codex project trust configuration intact.
-	if m.Item(tr("Archive project")).Chosen() {
+	m.Item(tr("Archive project")).OnClick(func() {
 		app.C.ArchiveProject(p.Path)
-	}
+	})
 	m.Separator()
-	if m.Item(tr("Delete project")).Danger().Chosen() {
+	m.Item(tr("Delete project")).Danger().OnClick(func() {
 		app.C.DeleteProject(p.Path)
-	}
+	})
 }
 
 func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 	if version := app.C.WaitingVersion(t); version > 0 {
-		if m.Item(tr("Clear waiting status")).Chosen() {
+		m.Item(tr("Clear waiting status")).OnClick(func() {
 			app.C.DismissWaiting(t, version)
-		}
+		})
 		m.Separator()
 	}
-	if m.Item(tr("Archive conversation")).Chosen() {
+	m.Item(tr("Archive conversation")).OnClick(func() {
 		app.C.ArchiveThread(t)
-	}
-	if m.Item(tr("Delete conversation")).Danger().Chosen() {
+	})
+	m.Item(tr("Delete conversation")).Danger().OnClick(func() {
 		app.C.DeleteThread(t)
-	}
+	})
 }
 
-func (app *App) threadRow(c *ui.Context, t model.Thread) {
+func (app *App) threadRow(t model.Thread) {
 	// Callers key each row by its conversation: rows slide as the list is
 	// sorted again, and conversations added or archived grow in and collapse.
-	wrap := ui.Box(c).FillWidth().Transition(widgets.RowMotion)
+	c := ui.Current()
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	wrap := ui.Box().Style(style.Width(style.Fill)).Transition(widgets.RowMotion)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := wrap.Hovered()
 	running := t.Busy && !t.Loading
 	unread := !t.Busy && app.C.DesktopThreadUnread(t)
 	waiting := app.C.WaitingThreads().Has(t)
 	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, t) })
 	wrap.Children(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		row := widgets.Quiet(c.Key("row")).FillWidth().Height(32).FontSize(13).Clip()
 		if app.C.State().Active() == t.ID {
 			row.Background(widgets.Chosen)
@@ -354,16 +392,17 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 		row.Children(func() {
 			agent := model.ThreadAgent(t)
 			if t.Automation != "" {
-				widgets.Icon(c, "clock", 14, agentTint(agent))
+				widgets.Icon("clock", 14, agentTint(agent))
 			} else {
-				widgets.AgentIcon(c, agent, 14)
+				widgets.AgentIcon(agent, 14)
 			}
-			title := ui.Box(c).Grow(1).MinWidth(0).Clip()
+			title := ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip))
 			if hovered || running || unread || waiting {
+				// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 				title.Margin(0, 24, 0, 0)
 			}
 			title.Children(func() {
-				ui.Text(c, t.Title).SingleLine().Ellipsis("…").TextColor(widgets.Ink)
+				ui.Text(t.Title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
 			})
 		})
 		if row.Clicked() {
@@ -371,27 +410,28 @@ func (app *App) threadRow(c *ui.Context, t model.Thread) {
 		}
 		// Every conversation shares one trailing slot for status and its
 		// hover menu, including completed conversations without unread status.
-		ui.Row(c.Key("status-actions")).Absolute().Right(5).Top(4).Size(24, 24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Row().Key("status-actions").Style(style.Position(style.Absolute), style.Right(5), style.Top(4), style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !hovered {
 				switch {
 				case waiting:
 					// An approval or a question outranks the work it holds up.
 					widgets.SidebarWaitingDot(c.Key("waiting"), app.Dark, t.Title)
 				case running:
-					ui.Spinner(c.Key("running")).Size(16, 16).FontSize(13).Label(tr("Working…"))
+					ui.Spinner().Key("running").Style(style.Width(16), style.Height(16), style.FontSize(13)).Label(tr("Working…"))
 				case unread:
 					widgets.SidebarUnreadDot(c.Key("unread"), app.Dark, t.Title)
 				}
 			}
 			// Keep the anchor built while the pointer moves into its menu.
-			more := widgets.Quiet(c.Key("more")).Absolute().Top(0).Left(0).Size(24, 24).PaddingX(4).Justify(ui.Center).Background(widgets.Hover).Label(tr("Conversation actions")).Tooltip(tr("More"))
+			more := widgets.Quiet(c.Key("more")).Absolute().Top(0).Left(0).Size(24, 24).PaddingX(4).Justify(style.Center).Background(widgets.Hover).Label(tr("Conversation actions")).Tooltip(tr("More"))
 			if app.C.State().Active() == t.ID {
 				more.Background(widgets.Chosen)
 			}
 			if !hovered {
 				more.Invisible()
 			}
-			more.Children(func() { widgets.Icon(c, "dots", 16, widgets.Muted) })
+			more.Children(func() { widgets.Icon("dots", 16, widgets.Muted) })
 			more.PopoverMenuButton(func(m *ui.Menu) { app.threadMenu(m, t) })
 		})
 	})
@@ -415,11 +455,16 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 
 // header is the title bar: the sidebar toggle, the title and the project
 // shortcuts. It drags the window, and a double click zooms it.
-func (app *App) header(c *ui.Context) {
+func (app *App) header() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
-	ui.Row(c).Height(56).Shrink(0).AlignItems(ui.Center).Padding(0, 30, 0, 18).Gap(8).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(56), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !app.Sidebar {
-			ui.Box(c).Width(max(bar.Left, 52))
+			// TODO(mygo 1.0): .Width(max(bar.Left, 52)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(max(bar.Left, 52)))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("show-sidebar"), "layout-sidebar", tr("Show sidebar")).Clicked() {
 				app.Sidebar = true
 			}
@@ -431,13 +476,13 @@ func (app *App) header(c *ui.Context) {
 		} else if inBot && (title == "" || app.C.Current().ID == 0) {
 			title = activeBot.Name
 		}
-		ui.Text(c, title).FontSize(14).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Text(title).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 		if app.Section == "" && inBot {
 			if widgets.ToolButton(c.Key("bot-settings"), "settings", tr("Bot settings")).Clicked() {
 				app.ShowBotDetail(activeBot.ID)
 			}
 		} else if app.Section == "" {
-			app.headerRepoStatus(c, app.C.Current())
+			app.headerRepoStatus(app.C.Current())
 		}
 		if p := app.Panel(); !p.Visible {
 			if widgets.ToolButton(c.Key("show-panel"), "layout-sidebar-right", tr("Show right panel")).Tooltip(tr("Show right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).Clicked() {
@@ -447,27 +492,32 @@ func (app *App) header(c *ui.Context) {
 	})
 }
 
-func (app *App) sectionView(c *ui.Context) {
+func (app *App) sectionView() {
+	c := ui.Current()
 	pad := float32(40)
 	if app.Section == "Settings" || app.Section == "Bots" {
 		pad = 28
 	}
-	ui.Scroll(c.Key("section:" + app.Section)).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(pad).Gap(20).Children(func() {
+	ui.ScrollView().Key("section:"+app.Section).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Padding(pad), style.Gap(20)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if app.Section != "Settings" && app.Section != "Automations" && app.Section != "Bots" {
-				ui.Text(c, tr(app.Section)).FontSize(26).FontWeight(600).SingleLine().Ellipsis("…")
+				ui.Text(tr(app.Section)).Style(style.FontSize(26), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			}
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch app.Section {
 			case "Automations":
-				app.automationsView(c)
+				app.automationsView()
 			case "Bots":
-				app.botsView(c)
+				app.botsView()
 			case "Skills":
-				ui.Text(c, tr("Reusable instructions for the way you work.")).TextColor(widgets.Muted)
+				ui.Text(tr("Reusable instructions for the way you work.")).Style(style.TextColor(widgets.Muted))
 			case "Settings":
-				app.settingsView(c)
+				app.settingsView()
 			}
-			if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" && widgets.Quiet(c.Key("back")).AlignSelf(ui.Start).Children(func() { ui.Text(c, tr("Back to chat")) }).Clicked() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" && widgets.Quiet(c.Key("back")).AlignSelf(style.Start).Children(func() { ui.Text(tr("Back to chat")) }).Clicked() {
 				app.Section = ""
 			}
 		})

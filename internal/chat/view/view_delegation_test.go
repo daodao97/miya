@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -15,9 +16,9 @@ func TestDelegationCardsInConversation(t *testing.T) {
 	const child = "miya://0123456789abcdef0123456789abcdef/thread/claude-code/child"
 	notice := fmt.Sprintf("%s Read each fixed result with read_task.\n- Review README: completed (task_id: task-0123456789abcdef0123456789abcdef, session: %s)\n- Check links: failed (task_id: task-1123456789abcdef0123456789abcdef, session: )\n",
 		model.DelegationNoticeHeading, child)
-	for _, width := range []int{320, 744} {
+	for _, width := range []float32{320, 744} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			host := &snapshotHost{thread: model.Thread{ID: 1, Messages: []model.Message{
+			host := newSnapshotHost(model.Thread{ID: 1, Messages: []model.Message{
 				{ID: 1, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "pwd"}},
 				{ID: 2, Role: "tool", Kind: "claudeTool", Content: "mcp__miya__start_task\n{\"task\":\"Review the README carefully.\",\"title\":\"Review README\",\"agent\":\"claude\"}", Status: "completed", Delegations: []model.DelegationCard{
 					{TaskID: "task-0123456789abcdef0123456789abcdef", Title: "Review README", Agent: "Claude Code", State: "completed", Request: "Review the README carefully.", Quote: "All links resolve."},
@@ -27,19 +28,24 @@ func TestDelegationCardsInConversation(t *testing.T) {
 					{Title: "Check links", State: "failed"},
 				}},
 				{ID: 4, Role: "assistant", Content: "I checked the result."},
-			}}}
+			}})
 			v := NewConversationView(host)
 			v.Mobile = width == 320
-			v.UserGroup = func(*ui.Context, msgfmt.MessageGroup) {
+			v.UserGroup = func(msgfmt.MessageGroup) {
 				t.Error("automation receipt reached the editable user bubble")
 			}
 			var opened string
 			v.Md.OnLink = func(ref string) { opened = ref }
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					for _, g := range msgfmt.GroupMessages(host.thread.Messages) {
-						v.GroupView(c.Key(g.ID), g)
-					}
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					ui.Dynamic(func() {
+						for _, g := range msgfmt.GroupMessages(host.ViewThread().Messages) {
+							g := g
+							ui.Column().Key(msgfmt.MessageViewKey(g.Messages[0])).Children(func() {
+								v.GroupView(g)
+							})
+						}
+					})
 				})
 			}, width, 580)
 			for _, copy := range []string{"Delegated to Claude Code", "Delegation results", "All links resolve.", "Check links", "I checked the result."} {
@@ -64,6 +70,7 @@ func TestDelegationCardsInConversation(t *testing.T) {
 			}
 
 			host.thread.Messages[2].Delegations = nil
+			host.bump()
 			tt.Frame()
 			if !tt.HasText("Check links") || tt.HasText("read_task") {
 				t.Fatalf("legacy batch receipt could not render: %v", tt.Texts())
@@ -78,11 +85,11 @@ func TestDelegationReceiptFoldsSettledTasks(t *testing.T) {
 		{Title: "Four", State: "completed"}, {Title: "Five", State: "failed", Detail: "Tests failed"},
 	}
 	notice := model.DelegationNoticeHeading + " Read each fixed result with read_task.\n"
-	host := &snapshotHost{thread: model.Thread{ID: 1, Messages: []model.Message{{ID: 1, Role: "user", Content: notice, Delegations: cards}}}}
+	host := newSnapshotHost(model.Thread{ID: 1, Messages: []model.Message{{ID: 1, Role: "user", Content: notice, Delegations: cards}}})
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		for _, g := range msgfmt.GroupMessages(host.thread.Messages) {
-			v.GroupView(c.Key(g.ID), g)
+			v.GroupView(g)
 		}
 	}, 744, 900)
 	if tt.HasText("Four") || !tt.HasText("Five") || !tt.HasText("Tests failed") || !tt.HasText("1 more tasks") {
@@ -111,9 +118,9 @@ func TestDelegationReceiptRevealsItsCall(t *testing.T) {
 		messages = append(messages, model.Message{ID: 2 + i, Role: "assistant", Content: fmt.Sprintf("Working on step %d.", i), TurnID: fmt.Sprint(i)})
 	}
 	messages = append(messages, model.Message{ID: 100, Role: "user", Content: notice, Delegations: []model.DelegationCard{{TaskID: id, Title: "Review README", State: "completed", Quote: "All links resolve."}}})
-	host := &snapshotHost{thread: model.Thread{ID: 1, Messages: messages}}
+	host := newSnapshotHost(model.Thread{ID: 1, Messages: messages})
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) { v.MessageList(c, host.thread) }, 744, 580)
+	tt := ui.NewTester(func() { v.MessageList(host.ViewThread) }, 744, 580)
 	if tt.HasText("Review the README carefully.") {
 		t.Fatalf("call card started open: %v", tt.Texts())
 	}
@@ -131,12 +138,12 @@ func TestDelegationTextRendersMarkdown(t *testing.T) {
 	card := model.DelegationCard{TaskID: "task-0123456789abcdef0123456789abcdef", Title: "Hero", State: "completed", Request: request, Quote: "## Done\nAll **good**."}
 	call := model.Message{ID: 1, Role: "tool", Kind: "claudeTool", Content: "mcp__miya__start_task\n{\"title\":\"Hero\"}", Status: "completed", Delegations: []model.DelegationCard{card}}
 	notice := model.Message{ID: 2, Role: "user", Content: model.DelegationNoticeHeading + " Read each fixed result with read_task.\n", Delegations: []model.DelegationCard{card}}
-	host := &snapshotHost{thread: model.Thread{ID: 1, Messages: []model.Message{call, notice}}}
+	host := newSnapshotHost(model.Thread{ID: 1, Messages: []model.Message{call, notice}})
 	v := NewConversationView(host)
 	v.Open[1] = true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		for _, g := range msgfmt.GroupMessages(host.thread.Messages) {
-			v.GroupView(c.Key(g.ID), g)
+			v.GroupView(g)
 		}
 	}, 744, 900)
 	for _, text := range tt.Texts() {

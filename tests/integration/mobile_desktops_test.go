@@ -81,7 +81,7 @@ func multiDesktopApp(t *testing.T) *mobile.App {
 	m := mobile.NewMobileApp()
 	m.Loaded = true
 	m.DataDir = t.TempDir()
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	m.DialDesktop = func(ctx context.Context, _ string) (*remote.Conn, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()

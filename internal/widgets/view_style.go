@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -18,37 +19,37 @@ import (
 //go:embed assets/icons/*.svg
 var icons embed.FS
 
-var Canvas = ui.Hex("#ffffff")
+var Canvas = style.LightDark(DesktopLight.Canvas, DesktopDark.Canvas)
 
-var Side = ui.Hex("#fafafa")
+var Side = style.LightDark(DesktopLight.side, DesktopDark.side)
 
-var Panel = ui.Hex("#ffffff")
+var Panel = style.LightDark(DesktopLight.panel, DesktopDark.panel)
 
-var Ink = ui.Hex("#202020")
+var Ink = style.LightDark(DesktopLight.Ink, DesktopDark.Ink)
 
-var Muted = ui.Hex("#858585")
+var Muted = style.LightDark(DesktopLight.Muted, DesktopDark.Muted)
 
-var Line = ui.Hex("#e5e5e5")
+var Line = style.LightDark(DesktopLight.Line, DesktopDark.Line)
 
-var Hover = ui.Hex("#f0f0f0")
+var Hover = style.LightDark(DesktopLight.Hover, DesktopDark.Hover)
 
-var Chosen = ui.Hex("#eeeeee")
+var Chosen = style.LightDark(DesktopLight.chosen, DesktopDark.chosen)
 
-var Bubble = ui.Hex("#f4f4f4")
+var Bubble = style.LightDark(DesktopLight.bubble, DesktopDark.bubble)
 
-var Danger = ui.Hex("#b42318")
+var Danger = style.LightDark(DesktopLight.Danger, DesktopDark.Danger)
 
-var Failed = ui.Hex("#e58b84")
+var Failed = style.LightDark(DesktopLight.failed, DesktopDark.failed)
 
-var Added = ui.Hex("#8bc7a1")
+var Added = style.LightDark(DesktopLight.added, DesktopDark.added)
 
-var Hunk = ui.Hex("#8eb6e8")
+var Hunk = style.LightDark(DesktopLight.hunk, DesktopDark.hunk)
 
-var CodeBg = ui.Hex("#f6f7f9")
+var CodeBg = style.LightDark(DesktopLight.codeBg, DesktopDark.codeBg)
 
-var CodeInk = ui.Hex("#24292f")
+var CodeInk = style.LightDark(DesktopLight.codeInk, DesktopDark.codeInk)
 
-var Shadow = ui.RGBA(0, 0, 0, 0.12)
+var Shadow = style.LightDark(DesktopLight.shadow, DesktopDark.shadow)
 
 var MonoFont = defaultMonoFont()
 
@@ -84,18 +85,18 @@ func svgIcon(name string) *ui.SVG {
 // IconSVG is the icon of name, for a Painter to draw.
 func IconSVG(name string) *ui.SVG { return svgIcon(name) }
 
-func Icon(c *ui.Context, name string, size float32, color ui.Color) ui.Element {
-	return ui.Icon(c, svgIcon(name)).FontSize(size).TextColor(color).Shrink(0)
+func Icon(name string, size float32, color style.Color) ui.Element {
+	return ui.Icon(svgIcon(name)).Style(style.FontSize(size), style.TextColor(color), style.NoShrink(true))
 }
 
 // agentImages keeps the decoded bitmap icons of agents, by agent ID.
 var agentImages sync.Map
 
 // agentIcon draws the icon an agent's adapter describes.
-func AgentIcon(c *ui.Context, agent string, size float32) {
+func AgentIcon(agent string, size float32) {
 	spec := AgentSpec(agent)
 	if spec.SVG != "" {
-		Icon(c, spec.SVG, size, ui.Hex(spec.Color))
+		Icon(spec.SVG, size, style.Hex(spec.Color))
 		return
 	}
 	src, ok := agentImages.Load(agent)
@@ -106,37 +107,56 @@ func AgentIcon(c *ui.Context, agent string, size float32) {
 		}
 		src, _ = agentImages.LoadOrStore(agent, img)
 	}
-	ui.Image(c, src.(ui.ImageSource)).Size(size, size).Shrink(0)
+	switch img := src.(type) {
+	case *ui.Bitmap:
+		ui.Image(img).Style(style.Width(size), style.Height(size), style.NoShrink(true))
+	case *ui.SVG:
+		ui.Image(img).Style(style.Width(size), style.Height(size), style.NoShrink(true))
+	}
 }
 
 // Quiet is the app's borderless button: transparent until hovered or pressed.
-func Quiet(c *ui.Context) ui.Element {
-	b := ui.ButtonBase(c).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(8).Height(32).PaddingX(9).Radius(7).
-		TextColor(Ink).FontSize(12).Cursor(ui.CursorPointer)
-	if !b.IsDisabled() {
-		if b.Pressed() {
-			b.Background(Pressed)
-		} else if b.Hovered() {
-			b.Background(Hover)
-		}
-	}
-	return b
+func Quiet() ui.Element {
+	return ui.ButtonBase().Style(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Justify(style.Start),
+		style.Gap(8),
+		style.Height(32),
+		style.Padding(0, 9, 0, 9),
+		style.Radius(7),
+		style.TextColor(Ink),
+		style.FontSize(12),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(Hover)),
+		style.Pressed(style.Background(Pressed)),
+		style.Disabled(style.Background(style.Transparent)),
+	)
 }
 
-// toolButton is a square icon button with a tooltip naming it.
-func ToolButton(c *ui.Context, name, label string) ui.Element {
-	return Quiet(c).Width(32).Justify(ui.Center).PaddingX(0).Label(label).Tooltip(label).Transition(HoverColors).Children(func() {
-		Icon(c, name, 17, Muted)
+// ToolButton is a square icon button with a tooltip naming it.
+func ToolButton(name, label string) ui.Element {
+	return Quiet().Style(style.Width(32), style.Justify(style.Center), style.Padding(0, 0, 0, 0), HoverColors).Label(label).Tooltip(label).Children(func() {
+		Icon(name, 17, Muted)
 	})
 }
 
 func PopupPanel(panel ui.Element, width float32) {
-	panel.Width(width).Padding(14).Gap(10).Background(Canvas).Border(1, Border).Radius(12).
-		Shadow(0, 8, 24, 0, Shadow).Margin(8, 0, 0, 0)
+	panel.Style(
+		style.Width(width),
+		style.Padding(14),
+		style.Gap(10),
+		style.Background(Canvas),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(12),
+		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: Shadow}),
+		style.Margin(8, 0, 0, 0),
+	)
 }
 
-func MutedText(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).TextColor(Muted).FontSize(12)
+func MutedText(s string) ui.Element {
+	return ui.Text(s).Style(style.TextColor(Muted), style.FontSize(12))
 }
 
 var ImageMu sync.Mutex
@@ -221,11 +241,11 @@ func CachedImage(src string) ui.ImageSource {
 // frames while a conversation runs: a third of a core at the display's
 // rate, a fifth at 24 frames a second. The label changes once a second,
 // using tabular numerals so elapsed counters do not jitter horizontally.
-func WorkingLabel(c *ui.Context, symbol, s string) ui.Element {
-	row := ui.Row(c).AlignItems(ui.Center).Gap(8).Label(s)
+func WorkingLabel(symbol, s string) ui.Element {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
-		Icon(c, symbol, 15, Muted).Shrink(0)
-		ui.Text(c, s).MinWidth(0).MaxLines(2).FontSize(12).TextColor(Muted)
+		Icon(symbol, 15, Muted).Style(style.NoShrink(true))
+		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Muted))
 	})
 	return row
 }
@@ -233,14 +253,13 @@ func WorkingLabel(c *ui.Context, symbol, s string) ui.Element {
 // RunningLabel shows an in-progress turn status with a crisp accent indicator
 // dot so live work reads distinctly from completed timestamps without adding
 // continuous frame redraws or shifting layout geometry on completion.
-func RunningLabel(c *ui.Context, s string) ui.Element {
-	row := ui.Row(c).AlignItems(ui.Center).Gap(8).Label(s)
+func RunningLabel(s string) ui.Element {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
-		ui.Row(c).Size(15, 15).Shrink(0).Radius(7.5).Background(Accent.Alpha(0.16)).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(Accent)
+		ui.Row().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Radius(7.5), style.Background(Accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(Accent))
 		})
-		ui.Text(c, s).MinWidth(0).MaxLines(2).FontSize(12).TextColor(Ink).FontFeatures("tnum")
+		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Ink), style.FontFeatures("tnum"))
 	})
 	return row
 }

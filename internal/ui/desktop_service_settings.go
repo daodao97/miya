@@ -3,6 +3,7 @@ package desktopui
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	svcclient "miya/internal/service/client"
@@ -159,34 +160,38 @@ func (app *App) updateServiceRestart() {
 	}()
 }
 
-func (app *App) ServiceSettings(c *ui.Context) {
+func (app *App) ServiceSettings() {
+	c := ui.Current()
 	if app.Mobile {
 		return
 	}
 	app.updateServiceRestart()
 	s := &app.ServiceRestart
 	if s.Pending() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 	}
-	widgets.SettingsGroup(c, tr("Background service"), "", func() {
+	widgets.SettingsGroup(tr("Background service"), "", func() {
 		help := tr("The window reconnects automatically and keeps unsent drafts.")
 		if app.C.State().Remote == nil {
 			help = tr("Standalone mode has no separate background service.")
 		}
-		widgets.SettingRow(c, tr("Restart background service"), help, func() {
+		widgets.SettingRow(tr("Restart background service"), help, func() {
 			label := tr("Restart")
 			if s.Phase.Calling() {
 				label = tr("Working…")
 			}
 			settled := s.Phase == RestartIdle || s.Phase == RestartDone || s.Phase == RestartFailed
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.SmallButton(c.Key("restart-server"), label, !ServiceConnected(app.C.State().Remote) || !settled).Clicked() {
 				app.checkServiceRestart()
 			}
 		})
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch s.Phase {
 		case RestartConfirming:
-			ui.Text(c, tr("Background tasks are still running. Restarting now interrupts tasks across all projects and briefly disconnects phones.")).FontSize(12).TextColor(widgets.WarnInk).LineHeight(1.5)
-			ui.Row(c).Wrap().Gap(8).Children(func() {
+			ui.Text(tr("Background tasks are still running. Restarting now interrupts tasks across all projects and briefly disconnects phones.")).Style(style.FontSize(12), style.TextColor(widgets.WarnInk), style.LineHeight(1.5))
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 				if widgets.SmallButton(c.Key("cancel-restart"), tr("Cancel"), false).Clicked() {
 					s.Phase = s.back
 				}
@@ -198,20 +203,20 @@ func (app *App) ServiceSettings(c *ui.Context) {
 				}
 			})
 		case RestartFailed:
-			ui.Text(c, tr("Restart failed: ")+s.Err).FontSize(12).TextColor(widgets.Danger)
+			ui.Text(tr("Restart failed: ")+s.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 		case RestartRequesting, RestartWaiting, RestartVerifying:
 			text := tr("Restarting the background service; waiting to reconnect…")
 			if s.whenIdle {
 				text = tr("Restart scheduled. The window will reconnect after background tasks finish.")
 			}
-			ui.Text(c, text).FontSize(12).TextColor(widgets.Muted)
+			ui.Text(text).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			if s.Phase == RestartWaiting && s.whenIdle && ServiceConnected(s.Client) {
 				if widgets.SmallButton(c.Key("override-restart"), tr("Restart now…"), false).Clicked() {
 					s.Phase, s.back = RestartConfirming, RestartWaiting
 				}
 			}
 		case RestartDone:
-			ui.Text(c, tr("Background service restarted and reconnected.")).FontSize(12).TextColor(widgets.Success)
+			ui.Text(tr("Background service restarted and reconnected.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
 		}
 	})
 }

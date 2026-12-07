@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/keyboardbar"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop"
@@ -773,6 +774,7 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 		return false
 	}
 	g := &p.pointer
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
@@ -1055,14 +1057,17 @@ func (m *App) desktopSendText(p *MobileDesktopPage) {
 	m.DesktopSend(p, desktop.Input{Kind: "text", Text: text})
 }
 
-func (m *App) DesktopPageView(c *ui.Context) {
+func (m *App) DesktopPageView() {
+	c := ui.Current()
 	p := m.DesktopPage
 	pal := m.Pal
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
-		ui.Column(c).Fill().Background(pal.Bg)
+		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Bg))
 		return
 	}
-	ui.Column(c).Fill().Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		title := tr("Remote desktop")
 		if p.WindowOnly && (p.Window.ID != 0 || p.Phase != "connecting") {
 			title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
@@ -1096,7 +1101,7 @@ func (m *App) DesktopPageView(c *ui.Context) {
 		if showChoose {
 			trailingCount++
 		}
-		m.navBar(c, navBarOptions{
+		m.navBar(navBarOptions{
 			Path:          "/desktop",
 			Title:         title,
 			Subtitle:      subtitle,
@@ -1104,7 +1109,7 @@ func (m *App) DesktopPageView(c *ui.Context) {
 			Divider:       true,
 			Trailing: func() {
 				if showRefresh {
-					if m.navAction(c, "desktop-refresh-windows", tr("Refresh list"), "refresh").Clicked() {
+					m.navAction("desktop-refresh-windows", tr("Refresh list"), "refresh").OnClick(func() {
 						if p.PickerTab == 1 {
 							m.DesktopChooseApps(p)
 						} else if p.PickerTab == 2 {
@@ -1112,9 +1117,10 @@ func (m *App) DesktopPageView(c *ui.Context) {
 						} else {
 							m.desktopChoose(p)
 						}
-					}
+					})
 				}
-				if showMinimize && m.navAction(c, "desktop-minimize", tr("Show as floating window"), "picture-in-picture").Clicked() {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if showMinimize && m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").Clicked() {
 					c.Blur()
 					m.DesktopMinimize(p)
 				}
@@ -1123,13 +1129,13 @@ func (m *App) DesktopPageView(c *ui.Context) {
 					if !p.WindowOnly && p.DisplaysAvailable {
 						label = tr("Switch desktop")
 					}
-					if m.navAction(c, "desktop-choose", label, "stack-2").Clicked() {
+					m.navAction("desktop-choose", label, "stack-2").OnClick(func() {
 						if !p.WindowOnly && p.DisplaysAvailable {
 							m.desktopChooseDisplays(p)
 						} else {
 							m.desktopChoose(p)
 						}
-					}
+					})
 				}
 			},
 		})
@@ -1142,46 +1148,53 @@ func (m *App) DesktopPageView(c *ui.Context) {
 		case "picker":
 			stage = "desktop-picker"
 		}
-		ui.Column(c.Key(stage)).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key(stage).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Transition(widgets.CrossFade).Children(func() {
 			switch stage {
 			case "desktop-live":
-				m.desktopLiveView(c, p)
+				m.desktopLiveView(p)
 			case "desktop-picker":
-				m.desktopPickerView(c, p)
+				m.desktopPickerView(p)
 			default:
-				m.desktopStateView(c, p)
+				m.desktopStateView(p)
 			}
 		})
 	})
 }
 
-func (m *App) desktopStateView(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopStateView(p *MobileDesktopPage) {
 	pal := m.Pal
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(24).Gap(14).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(24), style.Gap(14), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Busy {
-			ui.Spinner(c.Key("busy")).Transition(widgets.CrossFade)
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Spinner().Key("busy").Transition(widgets.CrossFade)
 		}
-		ui.Text(c.Key("title"), p.Title).FontSize(m.Font(20)).FontWeight(600).TextAlign(ui.Center).ContentTransition(ui.ContentTransition{})
+		// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(p.Title).Key("title").Style(style.FontSize(m.Font(20)), style.FontWeight(600), style.TextAlign(style.Center)).ContentTransition(ui.ContentTransition{})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Detail != "" {
-			ui.Text(c.Key("detail"), p.Detail).FontSize(m.Font(15)).TextColor(pal.muted).TextAlign(ui.Center).LineHeight(1.5).
+			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(p.Detail).Key("detail").Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.LineHeight(1.5)).
 				ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
 		}
 		if p.Phase == "error" || p.Phase == "paused" && !p.Busy {
-			if m.pill(c, "desktop-retry", tr("Reconnect"), true).Clicked() {
+			m.pill("desktop-retry", tr("Reconnect"), true).OnClick(func() {
 				m.desktopRetry(p)
-			}
+			})
 		}
 		if p.Phase == "error" || p.Phase == "ended" || p.Phase == "paused" {
-			if m.pill(c, "desktop-return", tr("Back to conversation"), p.Phase == "ended").Clicked() {
+			m.pill("desktop-return", tr("Back to conversation"), p.Phase == "ended").OnClick(func() {
 				m.Router().Back()
-			}
+			})
 		}
 	})
 }
 
-func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
-	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
+func (m *App) desktopPickerView(p *MobileDesktopPage) {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
 			if p.Pickable && (p.AppsAvailable || p.DisplaysAvailable) {
 				var tabLabels []string
 				var tabIDs []int
@@ -1202,7 +1215,7 @@ func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
 						break
 					}
 				}
-				if next, changed := m.mobileSegmented(c, "desktop-picker-tabs", tr("Remote desktop"), selectedIdx, p.Busy, tabLabels...); changed {
+				if next, changed := m.mobileSegmented("desktop-picker-tabs", tr("Remote desktop"), selectedIdx, p.Busy, tabLabels...); changed {
 					switch tabIDs[next] {
 					case 2:
 						m.desktopChooseDisplays(p)
@@ -1214,36 +1227,46 @@ func (m *App) desktopPickerView(c *ui.Context, p *MobileDesktopPage) {
 				}
 			}
 			// Desktops, windows and apps cross over as the tabs change.
-			ui.Column(c.Key(fmt.Sprint("picker-tab-", p.PickerTab))).FillWidth().Gap(10).Transition(widgets.CrossFade).Children(func() {
-				m.desktopPickerTab(c, p)
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Style(style.Width(style.Fill), style.Gap(10)).Transition(widgets.CrossFade).Children(func() {
+				m.desktopPickerTab(p)
 			})
 		})
 	})
 }
 
 // desktopPickerTab lists the desktops, windows or apps of the tab chosen.
-func (m *App) desktopPickerTab(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopPickerTab(p *MobileDesktopPage) {
 	pal := m.Pal
 	if p.PickerTab == 2 {
-		m.desktopDisplayList(c, p)
+		m.desktopDisplayList(p)
 		return
 	}
 	if p.PickerTab == 1 {
-		m.desktopApplicationList(c, p)
+		m.desktopApplicationList(p)
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.appStatus != "" {
-		ui.Text(c, p.appStatus).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
+		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(p.appStatus).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
 	}
-	ui.Text(c, tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).FontSize(m.Font(14)).TextColor(pal.muted).LineHeight(1.5)
+	// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Busy {
-		ui.Spinner(c).Margin(12)
+		ui.Spinner().Style(style.Margin(12))
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(p.Windows) == 0 {
-		ui.Text(c, tr("No shareable windows.")).FontSize(m.Font(15)).TextColor(pal.muted)
+		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("No shareable windows.")).Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted))
 	}
-	m.desktopWindowGrid(c, p)
+	m.desktopWindowGrid(p)
 }
 
 // desktopKeyDef is a key cap: cap is drawn, label is read by VoiceOver.
@@ -1260,14 +1283,17 @@ var desktopLetterKeys = []desktopKeyDef{
 
 var desktopModifiers = []desktopKeyDef{{"command", "⌘", "⌘"}, {"control", "⌃", "⌃"}, {"shift", "⇧", "⇧"}, {"option", "⌥", "⌥"}}
 
-func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopLiveView(p *MobileDesktopPage) {
+	c := ui.Current()
 	pal := m.Pal
-	stage := ui.Box(c.Key("desktop-stage")).FillWidth().Grow(1).MinHeight(0).Clip().Background(pal.Bg)
+	// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	stage := ui.Box().Key("desktop-stage").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip), style.Background(pal.Bg))
 	if b := stage.Bounds(); b.W > 0 && b.H > 0 {
 		p.View = ui.Rect{W: b.W, H: b.H}
 	}
 	taps := p.ActiveTaps(time.Now())
 	if len(taps) > 0 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(16 * time.Millisecond) // animate until the ripples fade
 	}
 	trackpad, cursor := p.Trackpad, p.Cursor
@@ -1279,7 +1305,9 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 	// rather than inside it, so vp.TouchPointer() never hijacks panel scrolling
 	// and touches on panels never leak to the Mac.
 	stage.Children(func() {
-		vp := ui.Column(c.Key("desktop-viewport")).Absolute().Left(0).Top(0).Fill().Clip().Background(pal.Bg).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
+		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		vp := ui.Column().Key("desktop-viewport").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(pal.Bg)).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
+		// TODO(mygo 1.0): .Gestures is not in 1.0: see docs/ui/migration.md
 		m.desktopGestures(p, vp.Gestures())
 		if !p.More && !p.appSwitcher {
 			// Single finger always drives remote input directly (click/scroll/
@@ -1289,6 +1317,7 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 		// Compute image rect after applying this frame's gestures so pinch/pan
 		// updates render immediately without a 1-frame lag or dropped last frame.
 		r, haveImage := p.ImageRect()
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		vp.HandleInput(func(ev ui.InputEvent) bool { return m.DesktopPointerInput(p, ev) })
 		vp.DrawOver(func(painter *ui.Painter, box ui.Rect) {
 			p.frameScale = painter.Scale()
@@ -1301,21 +1330,21 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 					}
 					x, y := box.X+r.X+float32(tap.At.X)*r.W, box.Y+r.Y+float32(tap.At.Y)*r.H
 					radius := 10 + 22*t
-					painter.FillPath(new(ui.Path).Circle(x, y, radius), ui.RGBA(10, 132, 255, 0.25*(1-t)))
-					painter.StrokePath(new(ui.Path).Circle(x, y, radius), 2, ui.RGBA(10, 132, 255, 0.9*(1-t)))
+					painter.FillPath(new(ui.Path).Circle(x, y, radius), style.RGBA(10, 132, 255, 0.25*(1-t)))
+					painter.StrokePath(new(ui.Path).Circle(x, y, radius), 2, style.RGBA(10, 132, 255, 0.9*(1-t)))
 				}
 				if touchHold {
 					x, y := box.X+r.X+float32(dragAt.X)*r.W, box.Y+r.Y+float32(dragAt.Y)*r.H
-					painter.FillPath(new(ui.Path).Circle(x, y, 16), ui.RGBA(10, 132, 255, 0.22))
-					painter.StrokePath(new(ui.Path).Circle(x, y, 16), 2, ui.RGBA(10, 132, 255, 0.92))
+					painter.FillPath(new(ui.Path).Circle(x, y, 16), style.RGBA(10, 132, 255, 0.22))
+					painter.StrokePath(new(ui.Path).Circle(x, y, 16), 2, style.RGBA(10, 132, 255, 0.92))
 				}
 				if !trackpad {
 					return
 				}
 				x, y := box.X+r.X+float32(cursor.X)*r.W, box.Y+r.Y+float32(cursor.Y)*r.H
 				if dragging {
-					painter.FillPath(new(ui.Path).Circle(x, y, 14), ui.RGBA(10, 132, 255, 0.22))
-					painter.StrokePath(new(ui.Path).Circle(x, y, 14), 2, ui.RGBA(10, 132, 255, 0.92))
+					painter.FillPath(new(ui.Path).Circle(x, y, 14), style.RGBA(10, 132, 255, 0.22))
+					painter.StrokePath(new(ui.Path).Circle(x, y, 14), 2, style.RGBA(10, 132, 255, 0.92))
 				}
 				arrow := new(ui.Path).
 					MoveTo(x, y).
@@ -1326,35 +1355,44 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 					LineTo(x+6.6, y+12.2).
 					LineTo(x+12.2, y+12.2).
 					Close()
-				painter.FillPath(arrow, ui.RGB(20, 20, 22))
-				painter.StrokePath(arrow, 1.8, ui.RGB(255, 255, 255))
+				painter.FillPath(arrow, style.RGB(20, 20, 22))
+				painter.StrokePath(arrow, 1.8, style.RGB(255, 255, 255))
 			}
 		})
 		vp.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if haveImage {
-				ui.Image(c, p.Image).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Fit(ui.FillBox)
+				// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(p.Image).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H))
 			} else {
-				ui.Column(c).Fill().Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					if !p.Unlock.Locked {
-						ui.Spinner(c)
+						ui.Spinner()
 					}
-					ui.Text(c, p.Status).FontSize(m.Font(14)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(3)
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(p.Status).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.MaxLines(3))
 				})
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !p.Unlock.Locked && (p.More || p.appSwitcher) {
-			backdrop := ui.Box(c.Key("desktop-overlay-backdrop")).Absolute().Left(0).Top(0).Fill().Background(ui.RGBA(0, 0, 0, 0.08))
+			backdrop := ui.Box().Key("desktop-overlay-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 0.08)))
 			backdrop.HandleInput(func(ev ui.InputEvent) bool {
 				if ev.Kind == ui.InputPointerUp && !ev.Canceled {
 					p.More, p.appSwitcher = false, false
 					c.Blur()
 				}
+				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 				return ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerMove || ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputScroll || ev.Kind == ui.InputZoom
 			})
 		}
 		if !p.Unlock.Locked {
-			m.desktopZoomBadge(c, p)
-			m.desktopControls(c, p)
+			m.desktopZoomBadge(p)
+			m.desktopControls(p)
 		}
 	})
 	hasActions := p.WindowOnly && !p.actionsUnsupported && len(p.actions.Actions) > 0
@@ -1366,28 +1404,32 @@ func (m *App) desktopLiveView(c *ui.Context, p *MobileDesktopPage) {
 	if !hasActions && !unlock && !typing && p.actionStatus == "" {
 		return // the screen keeps the whole page
 	}
-	ui.Column(c).FillWidth().Padding(8, 12, 8, 12).Gap(8).Children(func() {
-		m.desktopUnlockView(c, p)
+	ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 8, 12), style.Gap(8)).Children(func() {
+		m.desktopUnlockView(p)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasActions {
-			ui.Row(c).FillWidth().Wrap().Justify(ui.End).Gap(8).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(8)).Children(func() {
 				for _, a := range p.actions.Actions {
 					primary := a.Default && !a.Cancel
-					if m.ApprovalButton(c, "desktop-action-"+a.ID, a.Label, primary, !a.Enabled || !p.actionsFresh || p.actionPending).Clicked() {
+					m.ApprovalButton("desktop-action-"+a.ID, a.Label, primary, !a.Enabled || !p.actionsFresh || p.actionPending).OnClick(func() {
 						m.desktopPressAction(p, a)
-					}
+					})
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.actionStatus != "" {
-			ui.Text(c, p.actionStatus).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(2)
+			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(p.actionStatus).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(2))
 		}
 		if typing {
-			m.desktopInputBar(c, p)
+			m.desktopInputBar(p)
 		}
 	})
 }
 
-func (m *App) desktopZoomBadge(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopZoomBadge(p *MobileDesktopPage) {
 	if p.View.W == 0 || p.Zoom <= 1.01 {
 		return
 	}
@@ -1395,20 +1437,24 @@ func (m *App) desktopZoomBadge(c *ui.Context, p *MobileDesktopPage) {
 	const w, h = 64, 34
 	x, y := p.View.W-w-12, float32(12)
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
-	badge := m.phoneButton(c.Key("desktop-zoom-reset")).Absolute().Left(x).Top(y).Size(w, h).Padding(0).Radius(h/2).
-		Justify(ui.Center).AlignItems(ui.Center).Background(m.groupedSurface().Alpha(0.92)).Border(0.5, pal.sep).
-		Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.2)).Label(tr("Reset zoom"))
+	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.92)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+	badge := m.phoneButton().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(0), style.Radius(h/2), style.Justify(style.Center), style.Align(style.Center), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: style.RGBA(0, 0, 0, 0.2)})).Label(tr("Reset zoom"))
 	badge.Children(func() {
-		ui.Text(c, fmt.Sprintf("%.1f×", p.Zoom)).FontSize(m.Font(13)).FontWeight(600)
+		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("%.1f×", p.Zoom).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
 	})
-	if badge.Clicked() {
+	badge.OnClick(func() {
 		p.SetZoom(1)
-	}
+	})
 }
 
 // desktopControls floats a small capsule over the bottom of the screen, as
 // remote desktop apps do; the options panel opens above it.
-func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopControls(p *MobileDesktopPage) {
+	c := ui.Current()
 	if p.View.W == 0 {
 		return
 	}
@@ -1422,13 +1468,17 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 		const size = 44
 		x, y := p.View.W-size-14, p.View.H-size-16
 		p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: size, H: size})
-		btn := m.phoneButton(c.Key("desktop-controls-expand")).Absolute().Left(x).Top(y).Size(size, size).Padding(0).Radius(size/2).
-			Justify(ui.Center).AlignItems(ui.Center).Background(m.groupedSurface().Alpha(0.86)).Border(0.5, pal.sep).
-			Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.22)).Label(tr("Show controls"))
-		btn.Children(func() { widgets.Icon(c, "dots", 20, pal.ink) })
-		if btn.Clicked() {
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.86)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+		btn := m.phoneButton().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(size), style.Height(size), style.Padding(0), style.Radius(size/2), style.Justify(style.Center), style.Align(style.Center), style.Background(m.groupedSurface().Alpha(0.86)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: style.RGBA(0, 0, 0, 0.22)})).Label(tr("Show controls"))
+		btn.Children(func() { widgets.Icon("dots", 20, pal.ink) })
+		// TODO(mygo 1.0): this handler changes p.controlsCollapsed, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		btn.OnClick(func() {
 			p.controlsCollapsed = false
-		}
+		})
 		return
 	}
 	hasMore := !p.Trackpad || (p.canUnlock() && p.Unlock.Saved) || (p.Pickable && p.Privacy.Available)
@@ -1452,14 +1502,20 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
 	if p.appSwitcher {
 		pw := min(p.View.W-24, 360)
-		m.desktopAppSwitcherPanel(c, p, (p.View.W-pw)/2, p.View.H-y+10, pw)
+		m.desktopAppSwitcherPanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	} else if p.More {
 		pw := min(p.View.W-24, 340)
-		m.desktopMorePanel(c, p, (p.View.W-pw)/2, p.View.H-y+10, pw)
+		m.desktopMorePanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
-	ui.Row(c.Key("desktop-controls")).Absolute().Left(x).Top(y).Width(w).Height(h).Padding(pad).Gap(gap).AlignItems(ui.Center).
-		Radius(h/2).Background(m.groupedSurface().Alpha(0.92)).Border(0.5, pal.sep).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).Children(func() {
-		if hasApps && m.desktopControl(c, "desktop-apps", "apps", tr("Open app"), p.appSwitcher).Clicked() {
+	// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Radius(h / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.92)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("desktop-controls").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(pad), style.Gap(gap), style.Align(style.Center), style.Radius(h/2), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.24)})).Children(func() {
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		if hasApps && m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).Clicked() {
 			c.Blur()
 			if !p.WindowOnly {
 				m.DesktopToggleAppSwitcher(p)
@@ -1467,75 +1523,88 @@ func (m *App) desktopControls(c *ui.Context, p *MobileDesktopPage) {
 				m.DesktopChooseApps(p)
 			}
 		}
-		if m.desktopControl(c, "desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).Clicked() {
+		// TODO(mygo 1.0): this handler changes p.keyboard, p.More, p.appSwitcher, p.moreKeys, p.focusText, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		m.desktopControl("desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).OnClick(func() {
 			p.keyboard, p.More, p.appSwitcher, p.moreKeys = !p.keyboard, false, false, false
 			p.focusText = p.keyboard
 			if !p.keyboard {
 				c.Blur()
 			}
-		}
+		})
 		label, glyph := tr("Trackpad"), "pointer"
 		if !p.Trackpad {
 			label, glyph = tr("Touch"), "hand-stop"
 		}
-		if m.desktopControl(c, "desktop-pointer", glyph, tr("Switch control mode, currently ")+label, false).Clicked() {
+		// TODO(mygo 1.0): this handler changes p.Trackpad, p.pointer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		m.desktopControl("desktop-pointer", glyph, tr("Switch control mode, currently ")+label, false).OnClick(func() {
 			m.desktopEndLiveDrag(p, p.pointer.dragAt)
 			p.Trackpad, p.pointer = !p.Trackpad, desktopPointer{}
 			prefs := map[bool]string{true: "trackpad", false: "touch"}[p.Trackpad]
 			path := m.desktopPrefsFile()
 			go func() { _ = control.WritePrefs(path, prefs) }()
-		}
-		if hasMore && m.desktopControl(c, "desktop-more-options", "dots", tr("More options"), p.More).Clicked() {
+		})
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		if hasMore && m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).Clicked() {
 			p.More, p.appSwitcher = !p.More, false
 		}
-		if m.desktopControl(c, "desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).Clicked() {
+		m.desktopControl("desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).OnClick(func() {
 			p.controlsCollapsed, p.More, p.appSwitcher = true, false, false
-		}
+		})
 	})
 }
 
 // desktopControl is a round icon button in the floating capsule.
-func (m *App) desktopControl(c *ui.Context, key, glyph, label string, on bool) ui.Element {
+func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 	fg := m.Pal.ink
-	b := m.phoneButton(c.Key(key)).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).Label(label)
+	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+	b := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).Label(label)
 	if on {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(m.Pal.ink)
 		fg = m.Pal.Bg
 	}
-	b.Children(func() { widgets.Icon(c, glyph, 22, fg) })
+	b.Children(func() { widgets.Icon(glyph, 22, fg) })
 	return b
 }
 
 // desktopMorePanel holds the occasional settings: how touches act in touch
 // mode and the saved login password.
-func (m *App) desktopMorePanel(c *ui.Context, p *MobileDesktopPage, left, bottom, width float32) {
+func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32) {
 	pal := m.Pal
-	panel := ui.Column(c.Key("desktop-more-panel")).Absolute().Left(left).Bottom(bottom).Width(width).Padding(14).Gap(12).
-		Radius(mobileRadiusCard).Background(m.groupedSurface().Alpha(0.95)).Border(0.5, pal.sep).Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.26))
+	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.95)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Key("desktop-more-panel").Style(style.Position(style.Absolute), style.Left(left), style.Bottom(bottom), style.Width(width), style.Padding(14), style.Gap(12), style.Radius(mobileRadiusCard), style.Background(m.groupedSurface().Alpha(0.95)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: style.RGBA(0, 0, 0, 0.26)}))
 	if b := panel.Bounds(); b.H > 0 {
 		p.overlays = append(p.overlays, ui.Rect{X: left, Y: p.View.H - bottom - b.H, W: width, H: b.H})
 	}
 	panel.Children(func() {
-		ui.Scroll(c).FillWidth().MaxHeight(max(44, p.View.H-bottom-36)).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
-				m.desktopPrivacyView(c, p)
+		// TODO(mygo 1.0): .MaxHeight(max(44, p.View.H-bottom-36)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(max(44, p.View.H-bottom-36))).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+				m.desktopPrivacyView(p)
 				if !p.Trackpad {
-					if next, changed := m.mobileSegmented(c, "desktop-touch-mode", tr("Touch"), p.TouchMode, false, tr("Click / Scroll"), tr("Drag"), tr("Move screen")); changed {
+					if next, changed := m.mobileSegmented("desktop-touch-mode", tr("Touch"), p.TouchMode, false, tr("Click / Scroll"), tr("Drag"), tr("Move screen")); changed {
 						p.TouchMode = next
 					}
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.canUnlock() && p.Unlock.Saved {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						widgets.Icon(c, "shield-check", 18, pal.ok)
-						ui.Text(c, tr("Password saved for this Mac")).Grow(1).MinWidth(0).FontSize(m.Font(14)).MaxLines(1)
-						forget := m.phoneButton(c.Key("desktop-forget-saved")).PaddingX(8).Justify(ui.Center).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						widgets.Icon("shield-check", 18, pal.ok)
+						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Password saved for this Mac")).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(14)), style.MaxLines(1))
+						// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+						forget := m.phoneButton().Style(style.Padding(0, 8, 0, 8), style.Justify(style.Center)).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
 						forget.Children(func() {
-							ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(pal.danger)
+							// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(pal.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Forget password")).Style(style.FontSize(m.Font(14)), style.FontWeight(500), style.TextColor(pal.danger))
 						})
-						if forget.Clicked() {
+						// TODO(mygo 1.0): this handler changes p.More, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						forget.OnClick(func() {
 							p.More = false
 							m.DesktopForgetUnlock(p)
-						}
+						})
 					})
 				}
 			})
@@ -1545,32 +1614,41 @@ func (m *App) desktopMorePanel(c *ui.Context, p *MobileDesktopPage, left, bottom
 
 // desktopInputBar is a message-style capsule: the lock toggles password
 // entry and the round arrow sends. Keys ride above the system keyboard.
-func (m *App) desktopInputBar(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopInputBar(p *MobileDesktopPage) {
+	c := ui.Current()
 	pal := m.Pal
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c.Services()
 	handler := func(id string) { m.desktopAccessory(p, svc, id) }
 	focused := false
-	ui.Row(c.Key("desktop-input")).FillWidth().MinHeight(46).Padding(0, 2).Gap(2).AlignItems(ui.Center).Background(pal.surface).Radius(23).Children(func() {
+	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("desktop-input").Style(style.Width(style.Fill), style.MinHeight(46), style.Padding(0, 2), style.Gap(2), style.Align(style.Center), style.Background(pal.surface), style.Radius(23)).Children(func() {
 		// A secure field forces iOS's ASCII keyboard without input methods,
 		// so hide the text only when the person chooses password entry.
 		mode, other, glyph := tr("Text"), tr("Password"), "lock-open"
 		if p.Secret {
 			mode, other, glyph = other, mode, "lock"
 		}
-		secret := m.phoneButton(c.Key("desktop-secret")).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).KeepFocus().
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		secret := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().
 			Label(tr("Current: ") + mode + tr(" input, switch to ") + other + tr(" input"))
 		secret.Children(func() {
 			color := pal.muted
 			if p.Secret {
 				color = pal.ink
 			}
-			widgets.Icon(c, glyph, 20, color)
+			widgets.Icon(glyph, 20, color)
 		})
-		if secret.Clicked() {
+		// TODO(mygo 1.0): this handler changes p.Secret, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		secret.OnClick(func() {
 			p.Secret = !p.Secret
-		}
-		field := ui.TextInput(c.Key("desktop-text"), &p.text).Grow(1).MinWidth(0).MinHeight(44).Padding(10, 4).Background(pal.surface).Border(1, pal.surface).
-			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
+		})
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.text in a *ui.Signal and pass it
+		// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+		field := ui.TextInput(&p.text).
+			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo).Key("desktop-text").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 4), style.Background(pal.surface), style.BorderWidth(1), style.BorderColor(pal.surface))
+
 		if p.Secret {
 			field.Password().Label(tr("Password to send to Mac")).Placeholder(tr("Enter password"))
 		} else {
@@ -1583,31 +1661,34 @@ func (m *App) desktopInputBar(c *ui.Context, p *MobileDesktopPage) {
 			uiruntime.Invalidate()
 		}
 		if p.focusText {
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			field.Focus()
 			p.focusText = false
 		}
-		if field.Submitted() {
+		field.OnSubmit(func() {
 			m.desktopSendText(p)
-		}
+		})
 		ready := p.text != ""
-		send := m.phoneButton(c.Key("desktop-send")).Size(44, 44).Padding(0).Radius(22).Justify(ui.Center).KeepFocus().Label(tr("Send")).Disabled(!ready)
+		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+		send := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().Label(tr("Send")).Disabled(!ready)
 		send.Children(func() {
 			bg := pal.line
 			if ready {
 				bg = pal.ink
 			}
-			ui.Row(c).Size(34, 34).Radius(17).Background(bg).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "arrow-up", 18, pal.Bg)
+			// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(style.Width(34), style.Height(34), style.Radius(17), style.Background(bg), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				widgets.Icon("arrow-up", 18, pal.Bg)
 			})
 		})
-		if send.Clicked() {
+		send.OnClick(func() {
 			m.desktopSendText(p)
-		}
+		})
 	})
 	// The keys show while the field has the focus, at the bottom of the page,
 	// which phones lay out above the software keyboard.
 	if focused {
-		keyboardbar.Bar(c, p.accessoryActions(), &p.moreKeys, handler)
+		keyboardbar.Bar(p.accessoryActions(), &p.moreKeys, handler)
 	}
 }
 
@@ -1666,6 +1747,7 @@ func desktopToggleModifier(list, target string) string {
 	return strings.Join(kept, ",")
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (m *App) desktopAccessory(p *MobileDesktopPage, svc ui.Services, id string) {
 	if m.DesktopPage != p {
 		return
@@ -1765,66 +1847,79 @@ func (m *App) desktopLoadThumbs(p *MobileDesktopPage) {
 
 // desktopWindowGrid shows the full desktop, when offered, and the shareable
 // windows as preview cards two to a row.
-func (m *App) desktopWindowGrid(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopWindowGrid(p *MobileDesktopPage) {
 	var cards []func()
 	if p.Pickable && !p.DisplaysAvailable {
-		cards = append(cards, func() { m.desktopFullCard(c, p) })
+		cards = append(cards, func() { m.desktopFullCard(p) })
 	}
 	for _, w := range p.Windows {
-		cards = append(cards, func() { m.desktopWindowCard(c, p, w) })
+		cards = append(cards, func() { m.desktopWindowCard(p, w) })
 	}
 	for i := 0; i < len(cards); i += 2 {
 		row := cards[i:min(i+2, len(cards))]
-		ui.Row(c.Key(fmt.Sprintf("desktop-window-row-%d", i))).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+		ui.Row().Key(fmt.Sprintf("desktop-window-row-%d", i)).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
 			for _, card := range row {
 				card()
 			}
 			if len(row) == 1 {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0)
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
 			}
 		})
 	}
 }
 
-func (m *App) desktopFullCard(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopFullCard(p *MobileDesktopPage) {
 	pal := m.Pal
-	card := m.phoneCard(c.Key("desktop-full")).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12).Label(tr("Full desktop"))
+	// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := m.phoneCard().Style(style.Direction(style.Vertical), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Padding(8), style.Background(pal.surface), style.Radius(12)).Label(tr("Full desktop"))
 	card.Children(func() {
-		ui.Column(c).FillWidth().AspectRatio(1.6).Radius(8).Background(pal.Bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			widgets.Icon(c, "device-desktop", 32, pal.muted)
+		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.AspectRatio(1.6), style.Radius(8), style.Background(pal.Bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			widgets.Icon("device-desktop", 32, pal.muted)
 		})
-		ui.Text(c, tr("Full desktop")).FontSize(m.Font(14)).FontWeight(600).LineHeight(1.3).MaxLines(2)
+		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Full desktop")).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.LineHeight(1.3), style.MaxLines(2))
 	})
-	if card.Clicked() {
+	card.OnClick(func() {
 		m.desktopSelectFull(p)
-	}
+	})
 }
 
-func (m *App) desktopWindowCard(c *ui.Context, p *MobileDesktopPage, w desktop.Window) {
+func (m *App) desktopWindowCard(p *MobileDesktopPage, w desktop.Window) {
 	pal := m.Pal
 	key := desktopWindowKey(w)
 	img, loaded := p.Thumbs[key]
 	title := textutil.FirstNonEmpty(w.Title, w.App, tr("Untitled window"))
-	card := m.phoneCard(c.Key("desktop-window-" + key)).Column().Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(8).Background(pal.surface).Radius(12)
+	// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := m.phoneCard().Style(style.Direction(style.Vertical), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Padding(8), style.Background(pal.surface), style.Radius(12))
 	card.Children(func() {
-		ui.Column(c).FillWidth().AspectRatio(1.6).Radius(8).Clip().Background(pal.Bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.AspectRatio(1.6), style.Radius(8), style.Overflow(style.Clip), style.Background(pal.Bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case img != nil:
-				ui.Image(c, img).Fill().Fit(ui.Contain)
+				ui.Image(img).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill))
 			case !loaded && p.Pickable:
-				ui.Spinner(c)
+				ui.Spinner()
 			default:
-				ui.Text(c, textutil.FirstNonEmpty(w.App, tr("Window"))).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(textutil.FirstNonEmpty(w.App, tr("Window"))).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(1))
 			}
 		})
-		ui.Text(c, title).FontSize(m.Font(14)).FontWeight(600).LineHeight(1.3).MaxLines(2)
+		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.LineHeight(1.3), style.MaxLines(2))
 		if w.Title != "" && w.App != "" {
-			ui.Text(c, w.App).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(1)
+			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(w.App).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(1))
 		}
 	})
-	if card.Clicked() {
+	card.OnClick(func() {
 		m.desktopSelect(p, w)
-	}
+	})
 }
 
 type desktopTap struct {

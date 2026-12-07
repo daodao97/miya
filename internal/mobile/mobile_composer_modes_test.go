@@ -25,7 +25,7 @@ func composerApp(t *testing.T) *App {
 			{Value: "", Label: "Default · Opus", DefaultEffort: "medium", Efforts: []string{"low", "medium", "high"}},
 			{Value: "sonnet", Label: "Sonnet", DefaultEffort: "low", Efforts: []string{"low", "medium", "high"}},
 		}}}}
-	m.Router().Transition = ui.TransitionNone
+	m.Router().Transition = ui.PageNone
 	m.OpenThread(th)
 	m.ShowThread(th)
 	return m

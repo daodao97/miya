@@ -1,24 +1,31 @@
 package desktopui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/widgets"
 )
 
-func (app *App) agentEnvironmentSettings(c *ui.Context) {
+func (app *App) agentEnvironmentSettings() {
+	c := ui.Current()
 	env := app.C.AgentEnvironment()
 	if env.Platform != "windows" {
 		return
 	}
-	widgets.SettingsGroup(c, tr("Agent environment"), tr("Agents are installed and run in the selected environment. Windows and WSL keep separate sign-ins."), func() {
+	widgets.SettingsGroup(tr("Agent environment"), tr("Agents are installed and run in the selected environment. Windows and WSL keep separate sign-ins."), func() {
 		on := env.WSL != ""
-		if ui.Switch(c.Key("wsl"), &on).Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&on).Key("wsl").Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
 			next := ""
 			if on {
 				next = "*"
 			}
 			app.C.SetAgentEnvironment(next)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if on {
 			value := env.WSL
 			if value == "*" {
@@ -27,11 +34,14 @@ func (app *App) agentEnvironmentSettings(c *ui.Context) {
 			if draft, ok := app.settingDrafts["agentWSL"]; ok {
 				value = draft
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				field := ui.TextInput(c.Key("distribution"), &value).Label(tr("WSL distribution")).Placeholder(tr("Default distribution")).Grow(1).Disabled(env.Busy)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
+				field := ui.TextInput(&value).Placeholder(tr("Default distribution")).Key("distribution").Label(tr("WSL distribution")).Style(s.Grow(1)).Disabled(env.Busy)
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 				if field.Changed() {
 					app.settingDrafts["agentWSL"] = value
 				}
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.SmallButton(c.Key("save"), tr("Save"), env.Busy).Clicked() {
 					next := value
 					if next == "" {
@@ -41,10 +51,11 @@ func (app *App) agentEnvironmentSettings(c *ui.Context) {
 					delete(app.settingDrafts, "agentWSL")
 				}
 			})
-			ui.Text(c, tr("Use a distribution already installed in WSL, such as Ubuntu.")).FontSize(11).TextColor(widgets.Muted)
+			ui.Text(tr("Use a distribution already installed in WSL, such as Ubuntu.")).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if env.Busy {
-			ui.Text(c, tr("Finish running tasks before changing the agent environment.")).FontSize(11).TextColor(widgets.Muted)
+			ui.Text(tr("Finish running tasks before changing the agent environment.")).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 		}
 	})
 }

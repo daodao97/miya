@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/account"
@@ -153,7 +154,7 @@ func TestMessageListTextCanBeSelectedAndCopied(t *testing.T) {
 			}}})
 			c.SetActive(1)
 			tt.Frame()
-			app.ListFor(1).ScrollTo(0, ui.Start)
+			app.ListFor(1).ScrollTo(0, s.Start)
 			tt.Frame()
 			for _, text := range []string{"Select this user message 鼠标拖选", "Select this assistant reply 正文复制"} {
 				r, ok := tt.Find(text)
@@ -374,9 +375,9 @@ func TestAccountDetailsAndResetCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, action := range []account.ResetAction{{}, {Attempt: attempt, Confirming: true}, {Attempt: attempt, Confirming: true, Busy: true}} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			desktopui.AccountDetails(c, data)
-			desktopui.ResetCreditCard(c, data, action, true, func() {}, func() {}, func() {})
+		tt := ui.NewTester(func() {
+			desktopui.AccountDetails(data)
+			desktopui.ResetCreditCard(data, action, true, func() {}, func() {}, func() {})
 		}, 800, 900)
 		for _, want := range []string{"4 available", "Codex reset", "Usage"} {
 			if !tt.HasText(want) {

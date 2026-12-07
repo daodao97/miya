@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop"
@@ -13,71 +14,82 @@ import (
 	"miya/internal/widgets"
 )
 
-func (p *peerDesktop) view(c *ui.Context) {
-	widgets.UseInterfaceLanguage(c)
+func (p *peerDesktop) view() {
+	c := ui.Current()
+	widgets.UseInterfaceLanguage()
 	c.SetTheme(p.app.Theme)
-	p.poll(c)
-	ui.Column(c).Fill().Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
-		p.toolbar(c)
+	p.poll()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
+		p.toolbar()
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.picker != "":
-			p.targetPicker(c)
+			p.targetPicker()
 		case p.live:
-			p.screen(c)
+			p.screen()
 		default:
-			ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if p.busy {
-					ui.Spinner(c)
-				} else if ui.Button(c.Key("reconnect"), tr("Reconnect")).Clicked() {
+					ui.Spinner()
+				} else if ui.Button(tr("Reconnect")).Key("reconnect").Clicked() {
 					p.connect()
 				}
 			})
 		}
 		if p.locked && p.picker == "" && p.live {
-			p.unlockBar(c)
+			p.unlockBar()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.status != "" || p.frameError != "" {
-			ui.Text(c, textutil.FirstNonEmpty(p.status, p.frameError)).FillWidth().Padding(8, 14).TextColor(widgets.Muted).MaxLines(3)
+			ui.Text(textutil.FirstNonEmpty(p.status, p.frameError)).Style(s.Width(s.Fill), s.Padding(8, 14), s.TextColor(widgets.Muted), s.MaxLines(3))
 		}
 	})
 }
 
-func (p *peerDesktop) toolbar(c *ui.Context) {
-	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12).Gap(6).AlignItems(ui.Center).Background(widgets.Panel).Children(func() {
-		ui.Text(c, textutil.FirstNonEmpty(p.target, p.name)).MinWidth(0).Grow(1).SingleLine().Ellipsis("…").FontWeight(600)
+func (p *peerDesktop) toolbar() {
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(8, 12), s.Gap(6), s.Align(s.Center), s.Background(widgets.Panel)).Children(func() {
+		ui.Text(textutil.FirstNonEmpty(p.target, p.name)).Style(s.MinWidth(0), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.client != nil && p.session.Pick {
-			target := ui.Button(c.Key("desktop-target"), tr("Full desktop")).Disabled(p.busy)
-			if target.Clicked() {
+			target := ui.Button(tr("Full desktop")).Key("desktop-target").Disabled(p.busy)
+			target.OnClick(func() {
 				if p.session.Displays {
 					p.pick("displays")
 				} else {
 					p.selectTarget(desktop.Display{}, desktop.Window{})
 				}
-			}
-			if ui.Button(c.Key("desktop-windows"), tr("Windows")).Disabled(p.busy).Clicked() {
+			})
+			ui.Button(tr("Windows")).Key("desktop-windows").Disabled(p.busy).OnClick(func() {
 				p.pick("windows")
-			}
-			if p.session.Apps && ui.Button(c.Key("desktop-apps"), tr("Apps")).Disabled(p.busy).Clicked() {
+			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if p.session.Apps && ui.Button(tr("Apps")).Key("desktop-apps").Disabled(p.busy).Clicked() {
 				p.pick("apps")
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.client != nil && p.session.Privacy {
-			button := ui.Button(c.Key("desktop-privacy"), tr("Privacy mode")).Disabled(p.busy || !p.privacy && (p.image == nil || p.locked))
+			button := ui.Button(tr("Privacy mode")).Key("desktop-privacy").Disabled(p.busy || !p.privacy && (p.image == nil || p.locked))
 			if p.privacy {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				button.Background(widgets.Hover)
 			}
-			if button.Clicked() {
+			button.OnClick(func() {
 				p.togglePrivacy()
-			}
+			})
 		}
-		if ui.Button(c.Key("close-desktop"), tr("Close")).Clicked() {
+		ui.Button(tr("Close")).Key("close-desktop").OnClick(func() {
 			p.window.Close()
-		}
+		})
 	})
 }
 
-func (p *peerDesktop) screen(c *ui.Context) {
-	vp := ui.Column(c.Key("peer-screen")).Grow(1).FillWidth().MinHeight(0).Clip().Background(ui.RGB(0, 0, 0)).
+func (p *peerDesktop) screen() {
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
+	// TODO(mygo 1.0): InputMethod is gone: el.TextInputClient(client), or el.TextClient(tc)
+	// TODO(mygo 1.0): TextCaret is gone: the text client reports its caret (el.TextInputClient, el.TextClient)
+	vp := ui.Column().Key("peer-screen").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.Background(s.RGB(0, 0, 0))).
 		Label(tr("Remote desktop")).Focusable().Ref(&p.focus).
 		TextCaret(ui.Rect{W: 1, H: 16}).InputMethod(true).HandleInput(p.handleInput)
 	if bounds := vp.Bounds(); bounds.W > 0 && bounds.H > 0 {
@@ -85,55 +97,71 @@ func (p *peerDesktop) screen(c *ui.Context) {
 	}
 	vp.DrawOver(func(_ *ui.Painter, box ui.Rect) { p.viewport = box })
 	vp.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.image != nil {
 			if r := p.imageRect(); p.zoom > 1 && r.W > 0 && r.H > 0 {
-				ui.Image(c, p.image).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).Fit(ui.FillBox)
+				// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(p.image).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H))
 			} else {
-				ui.Image(c, p.image).Fill().MinHeight(0).MinWidth(0).Fit(ui.Contain)
+				ui.Image(p.image).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0))
 			}
 			return
 		}
-		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.locked {
-				ui.Text(c, tr("Mac is locked")).TextColor(ui.RGB(255, 255, 255))
+				ui.Text(tr("Mac is locked")).Style(s.TextColor(s.RGB(255, 255, 255)))
 			} else {
-				ui.Spinner(c)
-				ui.Text(c, tr("Loading screen…")).TextColor(ui.RGB(255, 255, 255))
+				ui.Spinner()
+				ui.Text(tr("Loading screen…")).Style(s.TextColor(s.RGB(255, 255, 255)))
 			}
 		})
 	})
 }
 
-func (p *peerDesktop) unlockBar(c *ui.Context) {
-	ui.Row(c).FillWidth().Shrink(0).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		input := ui.TextInput(c.Key("unlock-password"), &p.password).Grow(1).Password().Label(tr("Mac login password")).
-			Placeholder(tr("Mac login password")).Disabled(p.busy)
-		if (ui.Button(c.Key("unlock-mac"), tr("Unlock")).Disabled(p.busy || !control.ValidUnlockPassword(p.password)).Clicked() || input.Submitted()) &&
+func (p *peerDesktop) unlockBar() {
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(8, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.password in a *ui.Signal and pass it
+		input := ui.TextInput(&p.password).Password(true).
+			Placeholder(tr("Mac login password")).Key("unlock-password").Style(s.Grow(1)).Label(tr("Mac login password")).
+			Disabled(p.busy)
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if (ui.Button(tr("Unlock")).Key("unlock-mac").Disabled(p.busy || !control.ValidUnlockPassword(p.password)).Clicked() || input.Submitted()) &&
 			!p.busy && control.ValidUnlockPassword(p.password) {
 			p.unlock()
 		}
 	})
 }
 
-func (p *peerDesktop) targetPicker(c *ui.Context) {
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(12, 16).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if p.live && ui.Button(c.Key("picker-back"), tr("Back")).Disabled(p.busy).Clicked() {
+func (p *peerDesktop) targetPicker() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if p.live && ui.Button(tr("Back")).Key("picker-back").Disabled(p.busy).Clicked() {
 				p.picker, p.status, p.frameBackoff = "", "", time.Time{}
 			}
-			if ui.Button(c.Key("picker-refresh"), tr("Refresh")).Disabled(p.busy || p.picker == "").Clicked() {
+			ui.Button(tr("Refresh")).Key("picker-refresh").Disabled(p.busy || p.picker == "").OnClick(func() {
 				p.pick(p.picker)
-			}
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.picker == "apps" {
-				ui.TextInput(c.Key("target-search"), &p.search).Placeholder(tr("Search apps")).Label(tr("Search apps")).Grow(1)
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.search in a *ui.Signal and pass it
+				ui.TextInput(&p.search).Placeholder(tr("Search apps")).Key("target-search").Label(tr("Search apps")).Style(s.Grow(1))
 			}
 		})
-		ui.Scroll(c.Key("targets-" + p.picker)).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(5).Children(func() {
+		ui.ScrollView().Key("targets-"+p.picker).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch p.picker {
 				case "displays":
 					if len(p.displays) == 0 {
-						ui.Text(c, tr("No displays available. Wake your Mac and refresh the list."))
+						ui.Text(tr("No displays available. Wake your Mac and refresh the list."))
 					}
 					for i, display := range p.displays {
 						name := textutil.FirstNonEmpty(display.Name, tr("Unnamed display"))
@@ -142,26 +170,26 @@ func (p *peerDesktop) targetPicker(c *ui.Context) {
 						if display.Main {
 							label += " · " + tr("Main display")
 						}
-						if ui.Button(c.Key(display.UUID), label).FillWidth().Disabled(p.busy).Clicked() {
+						ui.Button(label).Key(display.UUID).Style(s.Width(s.Fill)).Disabled(p.busy).OnClick(func() {
 							p.selectTarget(display, desktop.Window{})
-						}
+						})
 					}
 				case "windows":
 					if len(p.windows) == 0 {
-						ui.Text(c, tr("No shareable windows."))
+						ui.Text(tr("No shareable windows."))
 					}
 					for _, window := range p.windows {
 						key := fmt.Sprintf("%d:%d", window.ID, window.PID)
-						if ui.Button(c.Key(key), peerWindowName(window)).FillWidth().Disabled(p.busy).Clicked() {
+						ui.Button(peerWindowName(window)).Key(key).Style(s.Width(s.Fill)).Disabled(p.busy).OnClick(func() {
 							p.selectTarget(desktop.Display{}, window)
-						}
+						})
 					}
 				case "apps":
 					for _, app := range p.apps {
 						if peerMatches(app.Name, p.search) || peerMatches(app.BundleID, p.search) {
-							if ui.Button(c.Key(app.ID), app.Name).FillWidth().Disabled(p.busy).Clicked() {
+							ui.Button(app.Name).Key(app.ID).Style(s.Width(s.Fill)).Disabled(p.busy).OnClick(func() {
 								p.launch(app)
-							}
+							})
 						}
 					}
 				}

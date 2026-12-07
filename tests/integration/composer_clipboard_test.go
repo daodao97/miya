@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -103,7 +104,7 @@ func TestComposerDoesNotDrawKeyboardFocusBorder(t *testing.T) {
 	app.Appearance = "light"
 	app.ApplyAppearance()
 	// A distinct color makes the default focus ring visible to this pixel check.
-	app.Theme.Focus = ui.Hex("#ff00ff")
+	app.Theme.Focus = s.Hex("#ff00ff")
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
 	tt.Key(ui.Shift, ui.KeyTab)

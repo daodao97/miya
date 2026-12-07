@@ -110,7 +110,7 @@ func TestClaudeSlashCommandDisplayAndEdit(t *testing.T) {
 	m := model.Message{ID: 1, Role: "user", Content: raw}
 	for _, mobile := range []bool{false, true} {
 		app.Mobile = mobile
-		tt := ui.NewTester(func(c *ui.Context) { app.MessageView(c, m, false) }, 390, 560)
+		tt := ui.NewTester(func() { app.MessageView(m, false) }, 390, 560)
 		tt.Frame()
 		text := strings.Join(tt.Texts(), "\n")
 		if strings.Contains(text, "<command-") || !strings.Contains(text, "/simplify") || !strings.Contains(text, "不改变功能") {
@@ -143,8 +143,10 @@ func TestClaudeBackgroundActivityCountsAndFooter(t *testing.T) {
 		c.HandleClaude(1, f)
 	}
 	c.HandleClaude(1, claude.Frame{Type: "result", KeepingAlive: true, WaitingForAgents: true, Result: "审查 agent 已在后台运行，完成后会汇总结果。"})
-	tt := ui.NewTester(func(ctx *ui.Context) {
+	tt := ui.NewTester(func() {
+		ctx := ui.Current()
 		for _, g := range msgfmt.ThreadMessageGroups(c.Current(), msgfmt.GroupMessages(c.Current().Messages)) {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			app.GroupView(ctx.Key(g.ID), g)
 		}
 	}, 744, 500)

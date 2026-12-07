@@ -22,7 +22,7 @@ func TestMobileHistoryReloadReusesMarkdownViews(t *testing.T) {
 	m.OpenThread(desk)
 	m.ShowThread(desk)
 	documents := map[*parser.Document]bool{}
-	m.View.Md.Block = func(_ *ui.Context, d *parser.Document, _ int) bool {
+	m.View.Md.Block = func(d *parser.Document, _ int) bool {
 		documents[d] = true
 		return false
 	}

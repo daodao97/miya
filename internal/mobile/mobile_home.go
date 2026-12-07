@@ -3,6 +3,7 @@ package mobile
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -12,20 +13,21 @@ import (
 	"miya/internal/widgets"
 )
 
-func (m *App) HomeBackground() ui.Color {
+func (m *App) HomeBackground() s.Color {
 	return m.Pal.Bg
 }
 
-func (m *App) homeAccent() ui.Color {
+func (m *App) homeAccent() s.Color {
 	return m.Pal.ink
 }
 
 // Navigation actions keep a full touch target with unified iOS bar chrome.
-func (m *App) homeAction(c *ui.Context, key, label, glyph string) ui.Element {
-	return m.navAction(c, key, label, glyph)
+func (m *App) homeAction(key, label, glyph string) ui.Element {
+	return m.navAction(key, label, glyph)
 }
 
-func (m *App) conversationActions(c *ui.Context, button ui.Element, project string) {
+func (m *App) conversationActions(button ui.Element, project string) {
+	c := ui.Current()
 	if button.Clicked() {
 		c.Blur()
 		m.ConversationMenu = true
@@ -79,34 +81,42 @@ func (m *App) completionUnread(thread model.Thread) bool {
 	return unread
 }
 
-func (m *App) drawerActivity(c *ui.Context) {
+func (m *App) drawerActivity() {
 	waiting, running, completed := m.SidebarActivityThreads()
 	if len(waiting)+len(running)+len(completed) == 0 {
 		return
 	}
 	// Activity opens above the projects as a conversation starts waiting or
 	// running, and closes as the last settles; its rows come and go.
-	ui.Column(c).FillWidth().Margin(0, 0, 16, 0).Transition(widgets.Disclosure).Children(func() {
-		widgets.SidebarActivity(c, waiting, running, completed, m.Font(13), 10, m.Pal.muted, m.drawerThread)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill), s.Margin(0, 0, 16, 0)).Transition(widgets.Disclosure).Children(func() {
+		widgets.SidebarActivity(waiting, running, completed, m.Font(13), 10, m.Pal.muted, m.drawerThread)
 	})
 }
 
-func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
+func (m *App) drawerProject(project model.ProjectSnapshot) {
+	c := ui.Current()
 	p := m.Pal
 	expanded := m.ExpandedProject == project.Path
 	// A project slides as those above it open and close, as an outline
 	// view's rows do.
-	ui.Column(c).FillWidth().Transition(widgets.Follow).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			row := m.phoneButtonBase(c.Key("open")).Grow(1).MinWidth(0).MinHeight(44).Padding(0, 10).Gap(10).Radius(10).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name).
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill)).Transition(widgets.Follow).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+			row := m.phoneButtonBase().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(0, 10), s.Gap(10), s.Radius(10)).Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Project ") + project.Name).
 				Transition(widgets.HoverColors)
+			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 			if row.Pressed() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(p.surface)
 			}
 			row.Children(func() {
-				m.drawProjectIcon(c.Key("project-icon"), project)
-				ui.Text(c, project.Name).FontSize(m.Font(15)).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-				ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				// TODO(mygo 1.0): drawProjectIcon no longer takes a context: give the key to the element it makes with .Key
+				m.drawProjectIcon(project)
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(project.Name).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Row().Key("status").Style(s.Width(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					var waiting, running, unread bool
 					if !expanded {
 						for _, thread := range project.Threads {
@@ -117,9 +127,10 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 					}
 					switch {
 					case waiting:
+						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, project.Name)
 					case running:
-						ui.Spinner(c.Key("running")).Size(16, 16).Label(tr("Project activity: ") + project.Name)
+						ui.Spinner().Key("running").Style(s.Width(16), s.Height(16)).Label(tr("Project activity: ") + project.Name)
 					case unread:
 						widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, project.Name)
 					default:
@@ -127,41 +138,50 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 					}
 				})
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				m.ShowProject(project.Path)
-			}
+			})
 		})
 		if !expanded {
 			return
 		}
 		// Its conversations open down from the project and close back up,
 		// indented slightly to express the iOS/macOS outline hierarchy.
-		ui.Column(c.Key("threads")).FillWidth().Padding(0, 0, 0, 14).Transition(widgets.Disclosure).Children(func() {
+		ui.Column().Key("threads").Style(s.Width(s.Fill), s.Padding(0, 0, 0, 14)).Transition(widgets.Disclosure).Children(func() {
 			if len(project.Threads) == 0 {
-				ui.Text(c, tr("No conversations yet")).Padding(8, 10).FontSize(m.Font(14)).TextColor(p.muted)
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No conversations yet")).Style(s.Padding(8, 10), s.FontSize(m.Font(14)), s.TextColor(p.muted))
 			}
 			// Settled automation runs wait behind one row, as on the desktop.
 			threads, runs := msgfmt.SplitAutomationThreads(project.Threads, func(t model.Thread) bool {
 				return t.ID == m.Open || t.Busy || m.completionUnread(t)
 			})
-			defer m.drawerAutomationRuns(c, project.Path, runs)
+			defer m.drawerAutomationRuns(project.Path, runs)
 			more := m.ThreadListExpanded[project.Path]
 			for _, thread := range msgfmt.DisplayedThreads(threads, more) {
-				m.drawerThread(c.Key(thread.ID), thread)
+				// TODO(mygo 1.0): drawerThread no longer takes a context: give the key to the element it makes with .Key
+				m.drawerThread(thread)
 			}
 			if len(threads) > msgfmt.CollapsedThreadCount {
 				label := tr("Expand")
 				if more {
 					label = tr("Collapse")
 				}
-				button := m.phoneButton(c.Key("more-threads")).FillWidth().MinHeight(44).Padding(0, 10).Radius(10).Role(ui.RoleDisclosure).Expanded(more).Label(label).Transition(widgets.Follow)
-				button.Children(func() { ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted) })
-				if button.Clicked() {
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				button := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 10), s.Radius(10)).Role(ui.RoleDisclosure).Expanded(more).Label(label).Transition(widgets.Follow)
+				button.Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
+				})
+				// TODO(mygo 1.0): this handler changes m.ThreadListExpanded, m.ThreadListExpanded[project.Path], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				button.OnClick(func() {
 					if m.ThreadListExpanded == nil {
 						m.ThreadListExpanded = map[string]bool{}
 					}
 					m.ThreadListExpanded[project.Path] = !more
-				}
+				})
 			}
 		})
 	})
@@ -169,33 +189,42 @@ func (m *App) drawerProject(c *ui.Context, project model.ProjectSnapshot) {
 
 // drawerAutomationRuns is the row that lists a project's settled automation
 // runs on demand.
-func (m *App) drawerAutomationRuns(c *ui.Context, project string, runs []model.Thread) {
+func (m *App) drawerAutomationRuns(project string, runs []model.Thread) {
+	c := ui.Current()
 	if len(runs) == 0 {
 		return
 	}
 	p := m.Pal
 	shown := m.AutomationRunsShown[project]
 	label := fmt.Sprintf(tr("Automation runs (%d)"), len(runs))
-	button := m.phoneButton(c.Key("automation-runs")).FillWidth().MinHeight(44).Padding(0, 10).Gap(8).Radius(10).Role(ui.RoleDisclosure).Expanded(shown).Label(label).Transition(widgets.Follow)
+	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	button := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 10), s.Gap(8), s.Radius(10)).Role(ui.RoleDisclosure).Expanded(shown).Label(label).Transition(widgets.Follow)
 	button.Children(func() {
-		widgets.Icon(c, "clock", 16, p.muted)
-		ui.Text(c, label).FontSize(m.Font(15)).TextColor(p.muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		widgets.Icon("clock", 16, p.muted)
+		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-right", 12, p.muted), shown, 90)
 	})
-	if button.Clicked() {
+	// TODO(mygo 1.0): this handler changes m.AutomationRunsShown, m.AutomationRunsShown[project], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	button.OnClick(func() {
 		if m.AutomationRunsShown == nil {
 			m.AutomationRunsShown = map[string]bool{}
 		}
 		m.AutomationRunsShown[project] = !shown
-	}
+	})
 	if shown {
 		for _, thread := range msgfmt.DisplayedThreads(runs, true) {
-			m.drawerThread(c.Key(thread.ID), thread)
+			// TODO(mygo 1.0): drawerThread no longer takes a context: give the key to the element it makes with .Key
+			m.drawerThread(thread)
 		}
 	}
 }
 
-func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
+func (m *App) drawerThread(thread model.Thread) {
+	c := ui.Current()
 	p := m.Pal
 	title := msgfmt.NativeText(textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation")))
 	// A table view's row: it grows in as a conversation starts, collapses
@@ -203,33 +232,42 @@ func (m *App) drawerThread(c *ui.Context, thread model.Thread) {
 	// touch and the open conversation, fading as they change.
 	motion := widgets.RowMotion
 	motion.Colors = true
-	row := m.phoneButtonBase(c).FillWidth().MinHeight(48).Padding(0, 10).Gap(10).Radius(10).Background(ui.Transparent).Label(title).Transition(motion)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(0, 10), s.Gap(10), s.Radius(10), s.Background(s.Transparent)).Label(title).Transition(motion)
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if thread.ID == m.Open || row.Pressed() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.surface)
 	}
 	row.Children(func() {
-		widgets.AgentIcon(c, model.ThreadAgent(thread), 18)
-		label := ui.Text(c, title).FontSize(m.Font(16)).FontWeight(400).Grow(1).MinWidth(0).Ellipsis("…")
+		widgets.AgentIcon(model.ThreadAgent(thread), 18)
+		// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		label := ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(400), s.Grow(1), s.MinWidth(0), s.Ellipsis("…"))
 		if m.textScale > 1.3 {
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 			row.Padding(8, 10)
+			// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 			label.MaxLines(3)
 		} else {
+			// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(…) in the element's Style, given a signal or a function of the state
 			label.SingleLine()
 		}
-		ui.Row(c.Key("status")).Width(16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Row().Key("status").Style(s.Width(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case m.waitingForReply(thread):
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, title)
 			case thread.Busy && !thread.Loading:
-				ui.Spinner(c.Key("running")).Size(16, 16).Label(tr("Working…"))
+				ui.Spinner().Key("running").Style(s.Width(16), s.Height(16)).Label(tr("Working…"))
 			case !thread.Busy && !thread.Loading && m.completionUnread(thread):
 				widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, title)
 			}
 		})
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		m.OpenThread(thread)
-	}
+	})
 }
 
 type homeActivityItem struct {
@@ -241,7 +279,8 @@ type homeActivityItem struct {
 // homeActivityCards surfaces conversations needing attention (approvals, live
 // runs, and unread completions) directly on the phone's home screen so users
 // checking in away from their desk do not have to hunt through the drawer.
-func (m *App) homeActivityCards(c *ui.Context, waiting, running, completed []model.Thread) {
+func (m *App) homeActivityCards(waiting, running, completed []model.Thread) {
+	c := ui.Current()
 	const maxHomeItems = 4
 	items := make([]homeActivityItem, 0, maxHomeItems)
 	appendItems := func(list []model.Thread, kind, status string) {
@@ -259,39 +298,52 @@ func (m *App) homeActivityCards(c *ui.Context, waiting, running, completed []mod
 		return
 	}
 	p := m.Pal
-	ui.Column(c).FillWidth().MaxWidth(480).Margin(14, 0, 0, 0).Gap(8).Transition(widgets.Reveal).Children(func() {
-		ui.Column(c.Key("card")).FillWidth().Background(m.groupedSurface()).Border(0.5, m.composerEdge()).Radius(mobileRadiusCard).Clip().Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(480), s.Margin(14, 0, 0, 0), s.Gap(8)).Transition(widgets.Reveal).Children(func() {
+		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(m.composerEdge()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("card").Style(s.Width(s.Fill), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(m.composerEdge()), s.Radius(mobileRadiusCard), s.Overflow(s.Clip)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, item := range items {
 				if i > 0 {
-					m.insetSeparator(c.Key(fmt.Sprintf("sep-%d", i)))
+					// TODO(mygo 1.0): insetSeparator no longer takes a context: give the key to the element it makes with .Key
+					m.insetSeparator()
 				}
 				thread := item.thread
 				title := msgfmt.NativeText(textutil.FirstNonEmpty(thread.Title, tr("Untitled conversation")))
-				row := m.phoneButtonBase(c.Key(thread.ID)).FillWidth().MinHeight(56).Padding(10, 14).Gap(10).Radius(0).Background(ui.Transparent).Label(title).Transition(widgets.HoverColors)
+				// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
+				row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 14), s.Gap(10), s.Radius(0), s.Background(s.Transparent)).Label(title).Transition(widgets.HoverColors)
+				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 				if row.Pressed() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(p.line)
 				}
 				row.Children(func() {
-					widgets.AgentIcon(c, model.ThreadAgent(thread), 20)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, title).FontSize(m.Font(15)).FontWeight(500).TextColor(p.ink).SingleLine().Ellipsis("…")
-						ui.Text(c, item.status).FontSize(m.Font(12)).TextColor(p.muted).SingleLine().Ellipsis("…")
+					widgets.AgentIcon(model.ThreadAgent(thread), 20)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(title).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(p.ink), s.SingleLine(true), s.Ellipsis("…"))
+						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(item.status).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 					})
-					ui.Row(c.Key("trailing")).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Row().Key("trailing").Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 						switch item.kind {
 						case "waiting":
+							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 							widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, title)
 						case "running":
-							ui.Spinner(c.Key("running")).Size(15, 15).Label(tr("Working…"))
+							ui.Spinner().Key("running").Style(s.Width(15), s.Height(15)).Label(tr("Working…"))
 						case "completed":
 							widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, title)
 						}
-						widgets.Icon(c, "chevron-right", 14, p.muted)
+						widgets.Icon("chevron-right", 14, p.muted)
 					})
 				})
-				if row.Clicked() {
+				row.OnClick(func() {
 					m.OpenThread(thread)
-				}
+				})
 			}
 		})
 	})

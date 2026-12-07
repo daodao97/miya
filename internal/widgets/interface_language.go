@@ -27,22 +27,21 @@ func SetInterfaceLanguage(tag string) {
 	ApplyInterfaceLanguage(tag)
 }
 
-func UseInterfaceLanguage(c *ui.Context) {
+func UseInterfaceLanguage() {
+	c := ui.Current()
 	locales.SetCurrent(c.Locale())
 }
 
-func LanguageSettings(c *ui.Context) {
-	SettingRow(c, tr("Interface language"), tr("Changes apply immediately on this device."), func() { languageOptions(c) })
+func LanguageSettings() {
+	SettingRow(tr("Interface language"), tr("Changes apply immediately on this device."), func() { languageOptions() })
 }
 
-func languageOptions(c *ui.Context) {
+func languageOptions() {
 	saved := prefs.NormalizeInterfaceLanguage(prefs.Load("interfaceLanguage"))
 	opts := []Option[string]{
 		{Value: "", Label: tr("Follow system")},
 		{Value: "zh-Hans", Label: i18n.Autonym("zh-Hans")},
 		{Value: "en", Label: i18n.Autonym("en")},
 	}
-	if next, changed := SegmentedOption(c.Key("interface-language"), saved, opts, func(el ui.Element) { el.Label(tr("Interface language")) }); changed {
-		SetInterfaceLanguage(next)
-	}
+	SegmentedOption("interface-language", saved, opts, func(el ui.Element) { el.Label(tr("Interface language")) }, SetInterfaceLanguage)
 }

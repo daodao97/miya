@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/richtext"
@@ -21,62 +22,65 @@ const receiptShown = 3
 
 // delegationCall is the task's one home in the timeline: it follows the task
 // from submission to its result. A receipt quotes it rather than repeating it.
-func (app *View) delegationCall(c *ui.Context, id int, task model.DelegationCard) {
+func (app *View) delegationCall(id int, task model.DelegationCard) {
 	title := delegationTitle(task)
 	label := tr("Delegated task")
 	if task.Agent != "" {
 		label = fmt.Sprintf(tr("Delegated to %s"), task.Agent)
 	}
 	expandable := task.Request != "" || task.Quote != "" || task.Detail != "" || task.Blocked != "" || task.Expired
-	expanded := expandable && app.Open[id]
-	delegationFrame(c).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(2).Padding(4).Children(func() {
+	isExpanded := func() bool { return expandable && app.isOpen(id) }
+	delegationFrame().Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4)).Children(func() {
 			var header ui.Element
 			if expandable {
-				header = widgets.Quiet(c.Key("summary")).Role(ui.RoleDisclosure).Expanded(expanded).Transition(widgets.HoverColors)
+				header = widgets.Quiet().Key("summary").Role(ui.RoleDisclosure).Expanded(isExpanded).Style(widgets.HoverColors)
 			} else {
-				header = ui.Row(c.Key("summary"))
+				header = ui.Row().Key("summary")
 			}
-			header.Grow(1).MinWidth(0).Height(0).MinHeight(48).Padding(6, 8).Gap(10).AlignItems(ui.Center).Radius(8).Label(label + " · " + title)
+			header.Style(s.Grow(1), s.MinWidth(0), s.Height(s.Auto), s.MinHeight(48), s.Padding(6, 8), s.Gap(10), s.Align(s.Center), s.Radius(8)).Label(label + " · " + title)
 			header.Children(func() {
-				delegationBadge(c)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, title).FillWidth().FontSize(13).FontWeight(600).TextColor(widgets.Ink).Wrap().MaxLines(2).Ellipsis("…")
-					delegationMeta(c, task.State, label, "")
+				delegationBadge()
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(title).Style(s.Width(s.Fill), s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.MaxLines(2), s.Ellipsis("…"))
+					delegationMeta(task.State, label, "")
 					// Collapsed, the card still says how the task is going.
-					if !expanded {
+					ui.Show(func() bool { return !isExpanded() }, func() {
 						if summary := delegationSummary(task); summary != "" {
-							ui.Text(c, summary).FillWidth().MinWidth(0).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							ui.Text(summary).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(12), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 						}
-					}
+					})
 				})
 				if expandable {
-					app.Chevron(c, expanded)
+					app.Chevron(isExpanded)
 				}
 			})
-			if expandable && header.Clicked() {
-				app.Open[id] = !expanded
-				app.holdPlace()
+			if expandable {
+				rows := app.rows
+				header.OnClick(func() {
+					holdList(rows)
+					app.toggleOpen(id)
+				})
 			}
-			app.delegationThreadLink(c, task.Thread)
+			app.delegationThreadLink(task.Thread)
 		})
-		if expanded {
-			ui.Column(c.Key("detail")).FillWidth().MinWidth(0).Transition(widgets.FoldReveal).Children(func() {
-				delegationDivider(c)
-				ui.Column(c).FillWidth().MinWidth(0).Gap(14).Padding(12, 16, 14, 16).Children(func() {
+		ui.Show(isExpanded, func() {
+			ui.Column().Key("detail").Style(s.Width(s.Fill), s.MinWidth(0), widgets.FoldReveal).Children(func() {
+				delegationDivider()
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(14), s.Padding(12, 16, 14, 16)).Children(func() {
 					if strings.TrimSpace(task.Request) != "" {
-						delegationSection(c.Key("request"), tr("Task brief"), func() { app.delegationMarkdown(c, task.Request) })
+						delegationSection(tr("Task brief"), func() { app.delegationMarkdown(task.Request) })
 					}
-					app.delegationResult(c.Key("result"), task, 0)
+					app.delegationResult(task, 0)
 				})
 			})
-		}
+		})
 	})
 }
 
 // delegationReceipt quotes the calls whose tasks finished, one row each.
 // Each row points back to its call card, which holds the full result.
-func (app *View) delegationReceipt(c *ui.Context, g msgfmt.MessageGroup, tasks []model.DelegationCard) {
+func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.DelegationCard) {
 	folded := func(i int) bool { return i >= receiptShown && !delegationNeedsLook(tasks[i]) }
 	foldable := 0
 	for i := range tasks {
@@ -84,108 +88,115 @@ func (app *View) delegationReceipt(c *ui.Context, g msgfmt.MessageGroup, tasks [
 			foldable++
 		}
 	}
-	all := app.Open[g.ID]
-	delegationFrame(c).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 14).Children(func() {
-			widgets.Icon(c, "stack-2", 14, widgets.Muted)
+	allOpen := func() bool { return app.isOpen(g.ID) }
+	delegationFrame().Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(10, 14)).Children(func() {
+			widgets.Icon("stack-2", 14, widgets.Muted)
 			heading := tr("Delegation results")
 			if len(tasks) > 1 {
 				heading += " · " + fmt.Sprintf(tr("%d tasks"), len(tasks))
 			}
-			ui.Text(c, heading).Grow(1).MinWidth(0).FontSize(12).FontWeight(600).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+			ui.Text(heading).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(600), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 			if g.ShowTimestamp {
-				ui.Text(c, msgfmt.FormatMessageTimestamp(g.Timestamp)).Shrink(0).TextColor(widgets.Muted).FontSize(11)
+				ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(s.NoShrink(true), s.TextColor(widgets.Muted), s.FontSize(11))
 			}
 		})
 		for i, task := range tasks {
-			if !all && folded(i) {
-				continue
+			i, task := i, task
+			isFolded := folded(i)
+			render := func() {
+				item := ui.Column().Key(i).Style(s.Width(s.Fill), s.MinWidth(0))
+				if isFolded {
+					// The tasks "more" shows come in as a fold's content does.
+					item.Style(widgets.FoldReveal)
+				}
+				item.Children(func() {
+					delegationDivider()
+					app.delegationReceiptItem(task)
+				})
 			}
-			c := c.Key(i)
-			item := ui.Column(c).FillWidth().MinWidth(0)
-			if folded(i) {
-				// The tasks "more" shows come in as a fold's content does.
-				item.Transition(widgets.FoldReveal)
+			if isFolded {
+				ui.Show(allOpen, render)
+			} else {
+				render()
 			}
-			item.Children(func() {
-				delegationDivider(c)
-				app.delegationReceiptItem(c, task)
-			})
 		}
 		if foldable > 0 {
-			label := tr("Show fewer tasks")
-			if !all {
-				label = fmt.Sprintf(tr("%d more tasks"), foldable)
+			labelFn := func() string {
+				if !allOpen() {
+					return fmt.Sprintf(tr("%d more tasks"), foldable)
+				}
+				return tr("Show fewer tasks")
 			}
-			delegationDivider(c.Key("more-line"))
-			more := widgets.Quiet(c.Key("more")).FillWidth().Height(36).Justify(ui.Center).Radius(0).Label(label).Transition(widgets.HoverColors)
-			more.Children(func() { ui.Text(c, label).FontSize(12).TextColor(widgets.Muted) })
-			if more.Clicked() {
-				app.Open[g.ID] = !all
-				app.holdPlace()
-			}
+			delegationDivider()
+			more := widgets.Quiet().Key("more").Style(s.Width(s.Fill), s.Height(36), s.Justify(s.Center), s.Radius(0), widgets.HoverColors).Label(labelFn)
+			more.Children(func() { ui.Text(labelFn).Style(s.FontSize(12), s.TextColor(widgets.Muted)) })
+			rows := app.rows
+			more.OnClick(func() {
+				holdList(rows)
+				app.toggleOpen(g.ID)
+			})
 		}
 	})
 }
 
-func (app *View) delegationReceiptItem(c *ui.Context, task model.DelegationCard) {
-	ui.Row(c).FillWidth().MinWidth(0).Gap(12).Padding(10, 6, 12, 14).Children(func() {
-		ui.Box(c).Width(3).Shrink(0).AlignSelf(ui.Stretch).Background(delegationAccent(task)).Radius(2)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			app.delegationReceiptTitle(c, task)
+func (app *View) delegationReceiptItem(task model.DelegationCard) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Padding(10, 6, 12, 14)).Children(func() {
+		ui.Box().Style(s.Width(3), s.NoShrink(true), s.AlignSelf(s.Stretch), s.Background(delegationAccent(task)), s.Radius(2))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			app.delegationReceiptTitle(task)
 			read := ""
 			if task.Read {
 				read = tr("Read by the main agent")
 			}
-			delegationMeta(c, task.State, task.Agent, read)
-			ui.Column(c).FillWidth().MinWidth(0).Padding(2, 0, 0, 0).Children(func() {
-				app.delegationResult(c, task, 3)
+			delegationMeta(task.State, task.Agent, read)
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(2, 0, 0, 0)).Children(func() {
+				app.delegationResult(task, 3)
 			})
 		})
-		app.delegationThreadLink(c, task.Thread)
+		app.delegationThreadLink(task.Thread)
 	})
 }
 
 // delegationReceiptTitle shows the call card the receipt quotes when there is one to find.
-func (app *View) delegationReceiptTitle(c *ui.Context, task model.DelegationCard) {
+func (app *View) delegationReceiptTitle(task model.DelegationCard) {
 	title := delegationTitle(task)
 	text := func() {
-		ui.Text(c, title).Grow(1).MinWidth(0).FontSize(13).FontWeight(600).TextColor(widgets.Ink).Wrap().MaxLines(2).Ellipsis("…")
+		ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.MaxLines(2), s.Ellipsis("…"))
 	}
 	if task.TaskID == "" {
-		ui.Row(c).FillWidth().MinWidth(0).Children(text)
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0)).Children(text)
 		return
 	}
-	reveal := ui.ButtonBase(c.Key("reveal")).Row().FillWidth().MinWidth(0).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+	reveal := ui.ButtonBase().Key("reveal").Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 		Label(tr("Show delegated call") + " · " + title).Tooltip(tr("Show delegated call"))
 	if app.Mobile {
-		reveal.MinHeight(32)
+		reveal.Style(s.MinHeight(32))
 	}
 	reveal.Children(text)
-	if reveal.Clicked() {
-		app.jumpTask = task.TaskID
-		c.After(0)
-	}
+	reveal.OnClick(func() {
+		app.sigJumpTask().Set(task.TaskID)
+	})
 }
 
-func delegationFrame(c *ui.Context) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Border(1, widgets.Line).Radius(12).Background(widgets.Canvas)
+func delegationFrame() ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12), s.Background(widgets.Canvas))
 }
 
-func delegationDivider(c *ui.Context) {
-	ui.Box(c).FillWidth().Height(1).Shrink(0).Background(widgets.Line)
+func delegationDivider() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(widgets.Line))
 }
 
-func delegationBadge(c *ui.Context) {
-	ui.Row(c).Size(30, 30).Shrink(0).Radius(8).Background(widgets.Bubble).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		widgets.Icon(c, "stack-2", 15, widgets.Muted)
+func delegationBadge() {
+	ui.Row().Style(s.Width(30), s.Height(30), s.NoShrink(true), s.Radius(8), s.Background(widgets.Bubble), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		widgets.Icon("stack-2", 15, widgets.Muted)
 	})
 }
 
 // delegationMeta is the line under a title: who, anything else, then the state.
-func delegationMeta(c *ui.Context, state string, parts ...string) {
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
-		dot := func() { ui.Text(c, "·").Shrink(0).FontSize(11).TextColor(widgets.Muted) }
+func delegationMeta(state string, parts ...string) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
+		dot := func() { ui.Text("·").Style(s.NoShrink(true), s.FontSize(11), s.TextColor(widgets.Muted)) }
 		first := true
 		for _, p := range parts {
 			if p == "" {
@@ -195,25 +206,25 @@ func delegationMeta(c *ui.Context, state string, parts ...string) {
 				dot()
 			}
 			first = false
-			ui.Text(c, p).MinWidth(0).FontSize(11).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+			ui.Text(p).Style(s.MinWidth(0), s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 		}
 		if label := delegationStatusLabel(state); label != "" {
 			if !first {
 				dot()
 			}
-			delegationStatus(c, state, label)
+			delegationStatus(state, label)
 		}
 	})
 }
 
-func delegationSection(c *ui.Context, label string, body func()) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(widgets.Muted)
+func delegationSection(label string, body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+		ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted))
 		body()
 	})
 }
 
-func delegationAccent(task model.DelegationCard) ui.Color {
+func delegationAccent(task model.DelegationCard) s.Color {
 	if delegationNeedsLook(task) {
 		return widgets.WarnInk.Alpha(.8)
 	}
@@ -224,17 +235,15 @@ func delegationAccent(task model.DelegationCard) ui.Color {
 }
 
 // revealDelegation scrolls to and opens the call card a receipt pointed at.
-func (app *View) revealDelegation(state *ui.ListState, groups []msgfmt.MessageGroup) {
-	id := app.jumpTask
+func (app *View) revealDelegation(state *ListHandle, groups []msgfmt.MessageGroup, id string) {
 	if id == "" {
 		return
 	}
-	app.jumpTask = ""
 	for i, g := range groups {
 		for _, m := range g.Messages {
 			if len(m.Delegations) > 0 && m.Delegations[0].TaskID == id && msgfmt.IsDelegationCall(m) {
-				app.Open[m.ID] = true
-				state.ScrollTo(i, ui.Start)
+				app.setOpen(m.ID, true)
+				state.ScrollTo(i, s.Start)
 				return
 			}
 		}
@@ -287,47 +296,47 @@ func delegationStatusLabel(state string) string {
 	return ""
 }
 
-func delegationStatus(c *ui.Context, state, label string) {
+func delegationStatus(state, label string) {
 	marker, color := subAgentMarker(state)
 	// The spinner, the marker and the state cross over as the task moves on.
-	ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 		if dg.State(state) == dg.Running {
-			ui.Spinner(c.Key("spinner")).FontSize(11).Transition(widgets.CrossFade)
+			ui.Spinner().Key("spinner").Style(s.FontSize(11), widgets.CrossFade)
 		} else {
-			ui.Text(c.Key("marker"), marker).FontSize(11).TextColor(color).Transition(widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+			ui.Text(marker).Key("marker").Style(s.FontSize(11), s.TextColor(color), widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
 		}
-		ui.Text(c.Key("label"), label).FontSize(11).TextColor(widgets.Muted).SingleLine().ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+		ui.Text(label).Key("label").Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true)).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
 	})
 }
 
 // delegationResult shows the result, failure and blocked actions; maxLines
 // clamps each of them in a receipt and 0 shows them whole, in sections, the
 // result as Markdown.
-func (app *View) delegationResult(c *ui.Context, task model.DelegationCard, maxLines int) {
+func (app *View) delegationResult(task model.DelegationCard, maxLines int) {
 	detail := task.Detail
 	if task.Expired {
 		detail = tr("The saved result has expired")
 	}
 	if maxLines > 0 {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
-			delegationText(c.Key("quote"), plainMarkdown(task.Quote), widgets.Ink, maxLines)
-			delegationText(c.Key("detail"), detail, widgets.Muted, maxLines)
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+			delegationText(plainMarkdown(task.Quote), widgets.Ink, maxLines)
+			delegationText(detail, widgets.Muted, maxLines)
 			if task.Blocked != "" {
-				ui.Text(c, tr("Blocked actions")).FontSize(11).TextColor(widgets.WarnInk)
-				delegationText(c.Key("blocked"), task.Blocked, widgets.Muted, maxLines)
+				ui.Text(tr("Blocked actions")).Style(s.FontSize(11), s.TextColor(widgets.WarnInk))
+				delegationText(task.Blocked, widgets.Muted, maxLines)
 			}
 		})
 		return
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(14).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(14)).Children(func() {
 		if strings.TrimSpace(task.Quote) != "" {
-			delegationSection(c.Key("quote"), tr("Result"), func() { app.delegationMarkdown(c, task.Quote) })
+			delegationSection(tr("Result"), func() { app.delegationMarkdown(task.Quote) })
 		}
-		delegationText(c.Key("detail"), detail, widgets.Muted, 0)
+		delegationText(detail, widgets.Muted, 0)
 		if task.Blocked != "" {
-			ui.Column(c.Key("blocked")).FillWidth().MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, tr("Blocked actions")).FontSize(11).FontWeight(600).TextColor(widgets.WarnInk)
-				delegationText(c, task.Blocked, widgets.Muted, 0)
+			ui.Column().Key("blocked").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+				ui.Text(tr("Blocked actions")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.WarnInk))
+				delegationText(task.Blocked, widgets.Muted, 0)
 			})
 		}
 	})
@@ -335,34 +344,32 @@ func (app *View) delegationResult(c *ui.Context, task model.DelegationCard, maxL
 
 // delegationMarkdown renders the agents' Markdown a size smaller than the
 // conversation, to sit inside a card.
-func (app *View) delegationMarkdown(c *ui.Context, text string) {
+func (app *View) delegationMarkdown(text string) {
+	c := ui.Current()
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	box := ui.Column(c).FillWidth().MinWidth(0)
-	type local struct {
-		options markdown.Options
-		base    *markdown.Theme
-		window  *ui.Theme
+	base := app.Md.Theme
+	if base == nil {
+		base = markdown.DefaultTheme(c.Theme())
 	}
-	l := ui.Local(box, "delegation-markdown", func() local { return local{} })
-	if l.options.Theme == nil || l.base != app.Md.Theme || l.window != c.Theme() {
-		base := app.Md.Theme
-		if base == nil {
-			base = markdown.DefaultTheme(c.Theme())
-		}
-		theme := *base
-		theme.FontSize = 13
-		// Headings inside a card stay under the card's own title.
-		for i := range theme.Headings {
-			h := &theme.Headings[i]
-			h.Size, h.Weight, h.Rule = 1, 600, false
-			h.Top, h.Bottom = 0.9, 0.3
-		}
-		l.options.Theme, l.base, l.window = &theme, app.Md.Theme, c.Theme()
+	theme := *base
+	theme.FontSize = 13
+	// Headings inside a card stay under the card's own title.
+	for i := range theme.Headings {
+		h := &theme.Headings[i]
+		h.Size, h.Weight, h.Rule = 1, 600, false
+		h.Top, h.Bottom = 0.9, 0.3
 	}
-	l.options.OnLink, l.options.LinkMenu, l.options.LoadImage = app.Md.OnLink, app.Md.LinkMenu, app.Md.LoadImage
-	box.Children(func() { markdown.View(c, msgfmt.NativeText(text), &l.options) })
+	opts := markdown.Options{
+		Theme:     &theme,
+		OnLink:    app.Md.OnLink,
+		LinkMenu:  app.Md.LinkMenu,
+		LoadImage: app.Md.LoadImage,
+	}
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+		markdown.View(msgfmt.NativeText(text), &opts)
+	})
 }
 
 // plainMarkdown is the text of Markdown without its marks, for the clamped
@@ -382,17 +389,17 @@ func plainMarkdown(text string) string {
 	return strings.TrimSpace(richtext.ParseMarkdown(text).String())
 }
 
-func delegationText(c *ui.Context, text string, color ui.Color, maxLines int) {
+func delegationText(text string, color s.Color, maxLines int) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	t := ui.Text(c, msgfmt.NativeText(text)).FillWidth().MinWidth(0).Wrap().FontSize(12).LineHeight(1.5).TextColor(color).Selectable()
+	t := ui.Text(msgfmt.NativeText(text)).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(12), s.LineHeight(1.5), s.TextColor(color)).Selectable()
 	if maxLines > 0 {
-		t.MaxLines(maxLines).Ellipsis("…")
+		t.Style(s.MaxLines(maxLines), s.Ellipsis("…"))
 	}
 }
 
-func (app *View) delegationThreadLink(c *ui.Context, raw string) {
+func (app *View) delegationThreadLink(raw string) {
 	ref, ok := model.ParseThreadURL(raw)
 	if !ok || app.Md.OnLink == nil {
 		return
@@ -402,11 +409,11 @@ func (app *View) delegationThreadLink(c *ui.Context, raw string) {
 		size = 44
 	}
 	label := tr("Open target conversation")
-	link := widgets.ToolButton(c.Key("thread"), "arrow-right", label).Size(size, size).Shrink(0)
+	link := widgets.ToolButton("arrow-right", label).Key("thread").Style(s.Width(size), s.Height(size), s.NoShrink(true))
 	if app.Md.LinkMenu != nil {
 		link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, ref.URL()) })
 	}
-	if link.Clicked() {
+	link.OnClick(func() {
 		app.Md.OnLink(ref.URL())
-	}
+	})
 }

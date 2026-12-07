@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/selfupdate"
 	svcclient "miya/internal/service/client"
@@ -25,7 +26,8 @@ type MiyaUpdateUI struct {
 
 var openLocalUpdater func()
 
-func (app *App) syncMiyaUpdate(c *ui.Context) {
+func (app *App) syncMiyaUpdate() {
+	c := ui.Current()
 	if !app.C.RemoteHost() {
 		return
 	}
@@ -71,6 +73,7 @@ func (app *App) syncMiyaUpdate(c *ui.Context) {
 		}()
 	}
 	if u.Calling || u.Status.Phase == "checking" || u.Status.Phase == "installing" || u.Status.Phase == "waiting" {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 		if !u.Calling && time.Now().After(u.NextPoll) {
 			app.callMiyaUpdate("status")
@@ -119,9 +122,11 @@ func (app *App) callMiyaUpdate(action string) {
 	}()
 }
 
-func (app *App) MiyaUpdateSettings(c *ui.Context) {
+func (app *App) MiyaUpdateSettings() {
+	c := ui.Current()
 	if openLocalUpdater != nil {
-		widgets.SettingsGroup(c, "Miya", "", func() {
+		widgets.SettingsGroup("Miya", "", func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.SmallButton(c.Key("check-local-miya-update"), tr("Check for Miya updates"), false).Clicked() {
 				openLocalUpdater()
 			}
@@ -130,40 +135,43 @@ func (app *App) MiyaUpdateSettings(c *ui.Context) {
 	if !app.C.RemoteHost() {
 		return
 	}
-	app.syncMiyaUpdate(c)
+	app.syncMiyaUpdate()
 	u := &app.MiyaUpdate
-	widgets.SettingsGroup(c, tr("Miya on this workspace"), "", func() {
-		ui.Text(c, fmt.Sprintf(tr("Running version: %s"), u.Status.Current)).FontSize(12).TextColor(widgets.Muted)
+	widgets.SettingsGroup(tr("Miya on this workspace"), "", func() {
+		ui.Textf(tr("Running version: %s"), u.Status.Current).Style(s.FontSize(12), s.TextColor(widgets.Muted))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch u.Status.Phase {
 		case "unsupported":
-			widgets.MutedText(c, tr("Install an updated Miya on the target computer once to enable remote upgrades."))
+			widgets.MutedText(tr("Install an updated Miya on the target computer once to enable remote upgrades."))
 		case "available":
-			ui.Text(c, fmt.Sprintf(tr("Available version: %s"), u.Status.Latest)).FontSize(12)
-			widgets.MutedText(c, tr("The target downloads and verifies the release, keeps a backup, and restarts after running tasks finish."))
+			ui.Textf(tr("Available version: %s"), u.Status.Latest).Style(s.FontSize(12))
+			widgets.MutedText(tr("The target downloads and verifies the release, keeps a backup, and restarts after running tasks finish."))
 			if widgets.SmallButton(c.Key("install-miya-update"), tr("Upgrade target"), u.Calling).Clicked() {
 				app.callMiyaUpdate("install")
 			}
 		case "checking":
-			widgets.MutedText(c, tr("Checking for Miya updates…"))
+			widgets.MutedText(tr("Checking for Miya updates…"))
 		case "installing":
-			widgets.MutedText(c, tr("Downloading and verifying Miya on the target…"))
+			widgets.MutedText(tr("Downloading and verifying Miya on the target…"))
 		case "waiting":
-			widgets.MutedText(c, tr("Update installed. Waiting for tasks to finish and the new background service to reconnect…"))
+			widgets.MutedText(tr("Update installed. Waiting for tasks to finish and the new background service to reconnect…"))
 		case "installed":
-			widgets.MutedText(c, tr("Update installed. Reopen Miya on the target computer to finish switching versions."))
+			widgets.MutedText(tr("Update installed. Reopen Miya on the target computer to finish switching versions."))
 		case "done":
-			ui.Text(c, tr("The target is running the requested Miya version.")).FontSize(12).TextColor(widgets.Success)
+			ui.Text(tr("The target is running the requested Miya version.")).Style(s.FontSize(12), s.TextColor(widgets.Success))
 		case "current":
-			widgets.MutedText(c, tr("Miya is up to date on this workspace."))
+			widgets.MutedText(tr("Miya is up to date on this workspace."))
 		}
 		if u.Status.Backup != "" {
-			widgets.MutedText(c, fmt.Sprintf(tr("Backup on target: %s"), u.Status.Backup))
+			widgets.MutedText(fmt.Sprintf(tr("Backup on target: %s"), u.Status.Backup))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if u.Status.Error != "" {
-			ui.Text(c, u.Status.Error).FontSize(12).TextColor(widgets.Danger)
+			ui.Text(u.Status.Error).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if u.Err != "" {
-			ui.Text(c, u.Err).FontSize(12).TextColor(widgets.Danger)
+			ui.Text(u.Err).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}
 		busy := u.Calling || u.Status.Phase == "checking" || u.Status.Phase == "installing" || u.Status.Phase == "waiting" || u.Status.Phase == "installed" || !u.Status.Supported
 		if widgets.SmallButton(c.Key("check-miya-update"), tr("Check for Miya updates"), busy).Clicked() {

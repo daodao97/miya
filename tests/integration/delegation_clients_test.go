@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -77,7 +78,9 @@ func TestCollaborationPhoneDispatchAndDesktopCardsShareFixedTaskData(t *testing.
 			var capability *model.CollaborationStatus
 			f.serv.Do(func() { capability = f.C.CollaborationCapabilities() })
 			view := widgets.CollaborationPanelView{Palette: widgets.TaskPalette{Surface: widgets.Panel, Border: widgets.Line, Ink: widgets.Ink, Muted: widgets.Muted}, Capability: capability, Connected: true, Call: call, OpenThread: func(string) {}}
-			tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).FillWidth().Padding(12).Children(func() { p.Draw(c, view) }) }, width, 750)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(12)).Children(func() { p.Draw(view) })
+			}, width, 750)
 			tt.Frame()
 			if !tt.HasText(task.Title) || !tt.HasText("Claude Code · Completed") || !tt.HasText(task.Result.Text) {
 				t.Fatal("service task data did not reach task cards", tt.Texts())
@@ -138,7 +141,9 @@ func TestCollaborationPhoneAndDesktopCanResolveUnknownNotification(t *testing.T)
 			var cap *model.CollaborationStatus
 			f.serv.Do(func() { cap = f.C.CollaborationCapabilities() })
 			v := widgets.CollaborationPanelView{Palette: widgets.TaskPalette{Surface: widgets.Panel, Border: widgets.Line, Ink: widgets.Ink, Muted: widgets.Muted}, Capability: cap, Connected: true, Call: call}
-			tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Padding(12).Justify(ui.End).Children(func() { p.Draw(c, v) }) }, width, 750)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Justify(style.End)).Children(func() { p.Draw(v) })
+			}, width, 750)
 			tt.Frame()
 			if err := tt.Click("Stop tracking this notification"); err != nil {
 				t.Fatal(err)

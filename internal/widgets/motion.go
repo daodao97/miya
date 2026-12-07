@@ -3,6 +3,7 @@ package widgets
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,46 +40,66 @@ const (
 // quickly. Use it on a panel attached to an anchor, which PopoverBase's
 // is, together with AttachedOrigin:
 //
-//	panel.AttachedOrigin().Transition(widgets.PopoverMotion)
-var PopoverMotion = ui.ElementTransition{
-	Animation:    &SpringQuick,
-	Enter:        &ui.Motion{Opacity: 0, Scale: 0.96, Y: -4, Flip: true},
-	Exit:         &ui.Motion{Opacity: 0, Scale: 0.98},
-	ExitDuration: FadeOut,
-	ExitEase:     ui.EaseOut,
-	// Its place follows the anchor at once; only coming and going moves.
-	Shadows: true,
-}
+//	panel.AttachedOrigin().Style(widgets.PopoverMotion)
+var PopoverMotion = s.Of(
+	s.Enter(s.Opacity(0), s.Scale(0.96), s.Y(-4)),
+	s.Exit(s.Opacity(0), s.Scale(0.98)),
+	ui.Animate(&ui.Transition{
+		Animation:    SpringQuick,
+		ExitDuration: FadeOut,
+		ExitEase:     ui.EaseOut,
+		Flip:         true,
+		Opacity:      true,
+		Pose:         true,
+		Shadow:       true,
+	}),
+)
 
 // DialogMotion gives a DialogBase its motion: the backdrop, and the panel
 // in it, fade in as the panel settles from a little smaller, and fade out
-// together. A panel in a DialogBase cannot take a Transition of its own,
-// as the backdrop around it is new in the frame it opens, so it is posed:
-// call this from the DialogBase's function, before building the panel.
-func DialogMotion(c *ui.Context, backdrop, panel ui.Element) {
-	backdrop.Transition(ui.ElementTransition{
-		Duration:     FadeIn,
-		ExitDuration: FadeOut,
-		Enter:        &ui.Motion{Opacity: 0},
-		Exit:         &ui.Motion{Opacity: 0},
-		// Its colors may change while it shows, as a palette's results
-		// load; nothing else of it moves.
-		Shadows: true,
-	})
-	EnterPose(c, panel, ui.Pose{Scale: 0.96, Y: 6}, SpringSheet)
+// together. Call this from the DialogBase's function, before building the panel.
+func DialogMotion(backdrop, panel ui.Element) {
+	panel.Style(
+		s.Enter(s.Opacity(0), s.Scale(0.96), s.Y(6)),
+		s.Exit(s.Opacity(0)),
+		ui.Animate(&ui.Transition{
+			Animation:    SpringSheet,
+			ExitDuration: FadeOut,
+			ExitEase:     ui.EaseOut,
+			Opacity:      true,
+			Pose:         true,
+			Shadow:       true,
+		}),
+	)
 }
 
 // EnterPose brings e in from pose the first time it is built, and leaves
 // it at its place afterwards, as a sheet or a card arriving in a parent
-// that is itself new, where an ElementTransition's Enter does not play.
-func EnterPose(c *ui.Context, e ui.Element, from ui.Pose, a ui.Animation) {
-	entered := ui.Local(e, "miya-entered", func() bool { return false })
-	p := ui.Pose{}
-	if !*entered {
-		p, *entered = from, true
-		c.Invalidate()
-	}
-	e.AnimatePose(p, a)
+// that is itself new, where an Enter style does not play.
+func EnterPose(e ui.Element, from s.Transform, a ui.Animation) {
+	t := ui.NewAnimated(0, a)
+	t.Set(1)
+	e.Style(s.Pose(func() s.Transform {
+		k := t.Get()
+		if k == 1 {
+			return s.Transform{}
+		}
+		var out s.Transform
+		out.X = from.X * (1 - k)
+		out.Y = from.Y * (1 - k)
+		out.Z = from.Z * (1 - k)
+		out.Rotate = from.Rotate * (1 - k)
+		if from.Scale != 0 {
+			out.Scale = from.Scale + (1-from.Scale)*k
+		}
+		if from.ScaleX != 0 {
+			out.ScaleX = from.ScaleX + (1-from.ScaleX)*k
+		}
+		if from.ScaleY != 0 {
+			out.ScaleY = from.ScaleY + (1-from.ScaleY)*k
+		}
+		return out
+	}))
 }
 
 // Disclosure is the motion of what a disclosure shows: the section grows
@@ -88,107 +109,145 @@ func EnterPose(c *ui.Context, e ui.Element, from ui.Pose, a ui.Animation) {
 // transition of its own, Follow or RowMotion, on the same spring; without
 // one it jumps to its place, so give it to the siblings after the section,
 // and to the section's column where that column's siblings follow it.
-var Disclosure = ui.ElementTransition{
-	Animation: &SpringSmooth,
-	Enter:     &ui.Motion{Opacity: 0, Collapse: true},
-	Exit:      &ui.Motion{Opacity: 0, Collapse: true},
-	Shadows:   true,
-}
+var Disclosure = s.Of(
+	s.Enter(s.Opacity(0), s.Collapse(true)),
+	s.Exit(s.Opacity(0), s.Collapse(true)),
+	ui.Animate(&ui.Transition{
+		Animation: SpringSmooth,
+		Opacity:   true,
+		Shadow:    true,
+	}),
+)
 
 // Follow moves an element to where the layout puts it on the spring of
 // Disclosure and RowMotion, so that it slides as something before it opens,
 // closes, comes or goes, rather than jumping there. Moving with a scroll
 // or a resized window is not a change and does not animate.
-var Follow = ui.ElementTransition{Animation: &SpringSmooth, Position: true}
+var Follow = ui.Animate(&ui.Transition{Animation: SpringSmooth, Position: true})
 
 // RowMotion is a row of a list built in a Column: rows added grow in,
 // rows removed collapse, and the rest slide to their places, as a
 // table view's rows. Give it to every row, so that each slides as those
 // before it change. Rows of a ui.List do not take it; their parts can.
-var RowMotion = ui.ElementTransition{
-	Animation: &SpringSmooth,
-	Position:  true,
-	Enter:     &ui.Motion{Opacity: 0, Collapse: true},
-	Exit:      &ui.Motion{Opacity: 0, Collapse: true},
-}
+var RowMotion = s.Of(
+	s.Enter(s.Opacity(0), s.Collapse(true)),
+	s.Exit(s.Opacity(0), s.Collapse(true)),
+	ui.Animate(&ui.Transition{
+		Animation: SpringSmooth,
+		Position:  true,
+		Opacity:   true,
+	}),
+)
 
 // Reveal is something appearing where it stands, as a banner, a card or a
 // hint: it rises a little as it fades in, and fades away in place. It
 // takes no room on its way out, so put it where what follows may move.
-var Reveal = ui.ElementTransition{
-	Animation:    &SpringSmooth,
-	Enter:        &ui.Motion{Opacity: 0, Y: 6},
-	Exit:         &ui.Motion{Opacity: 0},
-	ExitDuration: FadeOut,
-	Shadows:      true,
-}
+var Reveal = s.Of(
+	s.Enter(s.Opacity(0), s.Y(6)),
+	s.Exit(s.Opacity(0)),
+	ui.Animate(&ui.Transition{
+		Animation:    SpringSmooth,
+		ExitDuration: FadeOut,
+		Opacity:      true,
+		Pose:         true,
+		Shadow:       true,
+	}),
+)
 
 // FoldReveal is what a fold shows inside a row of a ui.List, as a tool
 // call's details in a message: it rises in as Reveal does, and goes at
 // once as the fold closes. A list does not glide its rows as one of them
 // grows, so a section collapsing there would fade over the rows that
 // already moved up into its place.
-var FoldReveal = ui.ElementTransition{
-	Animation: &SpringSmooth,
-	Enter:     &ui.Motion{Opacity: 0, Y: 6},
-	Shadows:   true,
-}
+var FoldReveal = s.Of(
+	s.Enter(s.Opacity(0), s.Y(6)),
+	ui.Animate(&ui.Transition{
+		Animation: SpringSmooth,
+		Opacity:   true,
+		Pose:      true,
+		Shadow:    true,
+	}),
+)
 
 // CrossFade is a view taking another's place in the same slot, as a page
 // of settings or another conversation: the old fades out under the new
 // fading in, neither moving. Key each by what it shows, in a parent that
 // stays, so that a change of key crosses them.
-var CrossFade = ui.ElementTransition{
-	Duration:     FadeIn,
-	ExitDuration: FadeOut,
-	Enter:        &ui.Motion{Opacity: 0},
-	Exit:         &ui.Motion{Opacity: 0},
-	Shadows:      true,
-}
+var CrossFade = s.Of(
+	s.Enter(s.Opacity(0)),
+	s.Exit(s.Opacity(0)),
+	ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: FadeIn, Ease: ui.EaseOut},
+		ExitDuration: FadeOut,
+		Opacity:      true,
+		Shadow:       true,
+	}),
+)
 
 // PaneFadeIn is a pane beside the page opening, as a sidebar or an
 // inspector: it fades in at its place, its width following the layout at
 // once so that nothing lags a divider's drag. It goes at once: the page
 // takes its room in the same frame, and a copy fading under the page
 // would show through it.
-var PaneFadeIn = ui.ElementTransition{
-	Duration: FadeIn,
-	Enter:    &ui.Motion{Opacity: 0},
-	Shadows:  true,
-}
+var PaneFadeIn = s.Of(
+	s.Enter(s.Opacity(0)),
+	ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: FadeIn, Ease: ui.EaseOut},
+		Opacity:   true,
+		Shadow:    true,
+	}),
+)
 
 // SwapFade is a small piece of content changing in place, as a label or a
 // button's icon: through a short blur, the old drifting up and the new up
 // into place.
-var SwapFade = ui.ElementTransition{
-	Duration:     FadeIn,
-	ExitDuration: FadeOut,
-	Enter:        &ui.Motion{Opacity: 0, Y: 3, Blur: 2},
-	Exit:         &ui.Motion{Opacity: 0, Y: -3, Blur: 2},
-	Shadows:      true,
-}
+var SwapFade = s.Of(
+	s.Enter(s.Opacity(0), s.Y(3), s.Blur(2)),
+	s.Exit(s.Opacity(0), s.Y(-3), s.Blur(2)),
+	ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: FadeIn, Ease: ui.EaseOut},
+		ExitDuration: FadeOut,
+		Opacity:      true,
+		Pose:         true,
+		Shadow:       true,
+	}),
+)
 
 // HoverColors fades an element's fill and border as hover or selection
 // changes them, rather than switching them at once.
-var HoverColors = ui.ElementTransition{Colors: true, Duration: HoverFade}
+var HoverColors = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: HoverFade, Ease: ui.EaseOut}})
 
-// Turn returns the angle of a disclosure chevron, turning on a spring to
-// deg while open and back to 0, and rotates e by it.
-func Turn(e ui.Element, open bool, deg float32) ui.Element {
-	target := float32(0)
-	if open {
-		target = deg
+// Turn rotates e by deg while open is true, springing back to 0 when false.
+// open may be a bool, func() bool, or ui.Reader[bool].
+func Turn(e ui.Element, open any, deg float32) ui.Element {
+	switch v := open.(type) {
+	case bool:
+		target := float32(0)
+		if v {
+			target = deg
+		}
+		return e.Style(s.Rotate(target), ui.Animate(&ui.Transition{Animation: SpringQuick, Pose: true}))
+	case func() bool:
+		return e.Style(s.Rotate(func() float32 {
+			if v() {
+				return deg
+			}
+			return 0
+		}), ui.Animate(&ui.Transition{Animation: SpringQuick, Pose: true}))
+	case ui.Reader[bool]:
+		return e.Style(s.Rotate(func() float32 {
+			if v.Get() {
+				return deg
+			}
+			return 0
+		}), ui.Animate(&ui.Transition{Animation: SpringQuick, Pose: true}))
+	default:
+		panic("widgets.Turn: open must be bool, func() bool, or ui.Reader[bool]")
 	}
-	return e.Rotate(e.AnimateTo("miya-turn", target, SpringQuick))
 }
 
 // PressScale shrinks e a little while it is pressed and springs it back
 // once let go, as a touch control on iOS answers a finger.
 func PressScale(e ui.Element) ui.Element {
-	p := ui.Pose{}
-	if e.Pressed() {
-		p = ui.Pose{Scale: 0.96}
-	}
-	e.AnimatePose(p, SpringQuick)
-	return e
+	return e.Style(s.Pressed(s.Scale(0.96)), ui.Animate(&ui.Transition{Animation: SpringQuick, Pose: true}))
 }

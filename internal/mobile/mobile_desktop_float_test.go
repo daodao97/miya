@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop/control"
@@ -22,17 +23,19 @@ func TestDesktopFloatTouchDoesNotScrollUnderneath(t *testing.T) {
 	m.ApplyPalette(false)
 	p := &MobileDesktopPage{Phase: "live", Floating: true}
 	m.DesktopPage = p
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	var scroll ui.ScrollState
 	clicks := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
 			for i := range 80 {
-				if ui.Button(c, fmt.Sprintf("Message %d", i)).Height(60).Clicked() {
+				// TODO(mygo 1.0): this handler changes clicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(fmt.Sprintf("Message %d", i)).Style(s.Height(60)).OnClick(func() {
 					clicks++
-				}
+				})
 			}
 		})
-		m.desktopFloatView(c)
+		m.desktopFloatView()
 	}, 390, 750)
 	tt.UsePointer(ui.PointerTouch, 1)
 	tt.Frame()

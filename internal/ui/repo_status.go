@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -130,7 +131,8 @@ func (app *App) fetchRepoStatus(root string, gen int) {
 	})
 }
 
-func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
+func (app *App) headerRepoStatus(t model.Thread) {
+	c := ui.Current()
 	st := app.currentRepoStatus(app.repoRootFor(t), t.Busy)
 	if !st.IsRepo || st.HeadLabel() == "" {
 		return
@@ -140,35 +142,38 @@ func (app *App) headerRepoStatus(c *ui.Context, t model.Thread) {
 	if st.Detached && st.Tag == "" {
 		icon = "git-commit"
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	b := widgets.Quiet(c.Key("repo-status")).PaddingX(8).Gap(6).
 		MaxWidth(320).MinWidth(0).Shrink(1).Transition(widgets.HoverColors).
 		Label(repoStatusLabel(st)).Tooltip(repoStatusTooltip(st))
 	b.Children(func() {
-		widgets.Icon(c, icon, 13, widgets.Muted)
-		ui.Text(c, head).FontSize(12).TextColor(widgets.Muted).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+		widgets.Icon(icon, 13, widgets.Muted)
+		ui.Text(head).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.Ahead > 0 || st.Behind > 0 {
-			ui.Row(c.Key("commits")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("commits").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 				if st.Ahead > 0 {
-					ui.Text(c, fmt.Sprintf("↑%d", st.Ahead)).FontSize(11).TextColor(widgets.Success).FontFeatures("tnum").Shrink(0)
+					ui.Textf("↑%d", st.Ahead).Style(style.FontSize(11), style.TextColor(widgets.Success), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 				if st.Behind > 0 {
-					ui.Text(c, fmt.Sprintf("↓%d", st.Behind)).FontSize(11).TextColor(widgets.WarnInk).FontFeatures("tnum").Shrink(0)
+					ui.Textf("↓%d", st.Behind).Style(style.FontSize(11), style.TextColor(widgets.WarnInk), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.TotalChanges() > 0 {
-			ui.Row(c.Key("changes")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("changes").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 				if st.Conflicted > 0 {
-					ui.Text(c, fmt.Sprintf("~%d", st.Conflicted)).FontSize(11).TextColor(widgets.Danger).FontFeatures("tnum").Shrink(0)
+					ui.Textf("~%d", st.Conflicted).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 				if st.Staged > 0 {
-					ui.Text(c, fmt.Sprintf("+%d", st.Staged)).FontSize(11).TextColor(widgets.Success).FontFeatures("tnum").Shrink(0)
+					ui.Textf("+%d", st.Staged).Style(style.FontSize(11), style.TextColor(widgets.Success), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 				if st.Unstaged > 0 {
-					ui.Text(c, fmt.Sprintf("!%d", st.Unstaged)).FontSize(11).TextColor(widgets.WarnInk).FontFeatures("tnum").Shrink(0)
+					ui.Textf("!%d", st.Unstaged).Style(style.FontSize(11), style.TextColor(widgets.WarnInk), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 				if st.Untracked > 0 {
-					ui.Text(c, fmt.Sprintf("?%d", st.Untracked)).FontSize(11).TextColor(widgets.LinkInk).FontFeatures("tnum").Shrink(0)
+					ui.Textf("?%d", st.Untracked).Style(style.FontSize(11), style.TextColor(widgets.LinkInk), style.FontFeatures("tnum"), style.NoShrink(true))
 				}
 			})
 		}

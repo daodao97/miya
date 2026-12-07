@@ -3,6 +3,7 @@ package mobile
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/textutil"
@@ -68,12 +69,13 @@ func desktopFloatSize(p *MobileDesktopPage, rootW float32) (float32, float32) {
 }
 
 // desktopFloatView draws the floating window above every page.
-func (m *App) desktopFloatView(c *ui.Context) {
+func (m *App) desktopFloatView() {
+	c := ui.Current()
 	p := m.DesktopPage
 	if p == nil || !p.Floating || m.Router().Path() == "/desktop" {
 		return
 	}
-	root, safe, pal := c.Root().Bounds(), safeAreaOf(c), m.Pal
+	root, safe, pal := c.Root().Bounds(), safeAreaOf(), m.Pal
 	if root.W <= 0 || root.H <= 0 {
 		return
 	}
@@ -87,7 +89,7 @@ func (m *App) desktopFloatView(c *ui.Context) {
 		f.offset, f.placed = ui.Point{X: maxX, Y: max(minY, maxY-96)}, true
 	}
 	ended := p.Phase == "ended"
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		label := tr("Remote desktop floating window. Tap to return; drag to move.")
 		if ended {
 			label = tr("Control session ended. Tap to close.")
@@ -96,7 +98,10 @@ func (m *App) desktopFloatView(c *ui.Context) {
 		// moves away from where the touch began. Its transform also moves the
 		// close button and lets the edge spring settle without rebuilding chat.
 		bounds := ui.Rect{X: minX, Y: minY, W: max(0, maxX-minX), H: max(0, maxY-minY)}
-		window := ui.Column(c.Key("desktop-float")).Absolute().Left(0).Top(0).Width(w).Height(h).
+		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Draggable takes a *ui.Signal[ui.Point] in 1.0, not a pointer: keep f.offset in a signal and pass it
+		window := ui.Column().Key("desktop-float").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(h)).
 			Label(label).Draggable(&f.offset, ui.DraggableOptions{
 			Bounds: &bounds, Rigid: true,
 			Snap: func(at ui.Point) ui.Point {
@@ -109,54 +114,67 @@ func (m *App) desktopFloatView(c *ui.Context) {
 			},
 		})
 		window.Children(func() {
-			card := ui.Column(c.Key("desktop-float-card")).Fill().Radius(mobileRadiusCard).Clip().
-				Background(pal.surface).Border(0.5, pal.sep)
+			// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+			card := ui.Column().Key("desktop-float-card").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(mobileRadiusCard), s.Overflow(s.Clip), s.Background(pal.surface), s.BorderWidth(0.5), s.BorderColor(pal.sep))
+			// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 			if !window.Dragging() {
-				card.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.32))
+				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
+				card.Shadow(0, 8, 24, 0, s.RGBA(0, 0, 0, 0.32))
 			}
 			// It settles into its corner from a little larger as it fades
 			// in, as a picture in picture does; the finger moves the window
 			// around it (Draggable), which nothing here animates.
-			widgets.EnterPose(c, card, ui.Pose{Scale: 1.08, Fade: 1}, widgets.SpringSheet)
+			// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade 1 was left out)
+			widgets.EnterPose(card, s.Transform{Scale: 1.08}, widgets.SpringSheet)
 			card.Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.Image != nil && !ended {
-					ui.Image(c, p.Image).Fill().Fit(ui.Contain)
+					ui.Image(p.Image).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 					return
 				}
-				ui.Column(c).Fill().Padding(8).Gap(6).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					switch {
 					case ended:
-						widgets.Icon(c, "device-desktop", 22, pal.muted)
-						ui.Text(c, tr("Control session ended")).FontSize(m.Font(12)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(2)
+						widgets.Icon("device-desktop", 22, pal.muted)
+						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Control session ended")).Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.TextAlign(s.Center), s.MaxLines(2))
 					case p.Phase == "error" || p.Phase == "paused" && !p.Busy:
-						ui.Text(c, textutil.FirstNonEmpty(p.Title, tr("Connection incomplete"))).FontSize(m.Font(12)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(2)
+						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(textutil.FirstNonEmpty(p.Title, tr("Connection incomplete"))).Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.TextAlign(s.Center), s.MaxLines(2))
 					default:
 						if !p.Unlock.Locked {
-							ui.Spinner(c)
+							ui.Spinner()
 						}
-						ui.Text(c, textutil.FirstNonEmpty(p.Status, p.Title)).FontSize(m.Font(12)).TextColor(pal.muted).TextAlign(ui.Center).MaxLines(2)
+						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(textutil.FirstNonEmpty(p.Status, p.Title)).Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.TextAlign(s.Center), s.MaxLines(2))
 					}
 				})
 			})
 			// A separate hit target keeps a close-button press from dragging. It
 			// sits neatly inside the top-right corner like iOS Picture in Picture.
-			close := m.phoneButton(c.Key("desktop-float-close")).Absolute().Left(w-44).Top(0).Size(44, 44).Padding(0).
-				Justify(ui.Center).AlignItems(ui.Center).ZIndex(1).Label(tr("End remote desktop"))
+			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .Left(w - 44) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			close := m.phoneButton().Style(s.Position(s.Absolute), s.Left(w-44), s.Top(0), s.Width(44), s.Height(44), s.Padding(0), s.Justify(s.Center), s.Align(s.Center), s.ZIndex(1)).Label(tr("End remote desktop"))
 			close.Children(func() {
-				ui.Row(c).Size(24, 24).Radius(12).Background(ui.RGBA(0, 0, 0, 0.58)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, "x", 14, ui.RGB(255, 255, 255))
+				ui.Row().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(s.RGBA(0, 0, 0, 0.58)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					widgets.Icon("x", 14, s.RGB(255, 255, 255))
 				})
 			})
-			if close.Clicked() {
+			close.OnClick(func() {
 				m.CloseDesktopPage(false)
-			}
+			})
 		})
-		if window.Clicked() {
+		window.OnClick(func() {
 			if ended {
 				m.CloseDesktopPage(false)
 			} else {
 				m.DesktopRestore(p)
 			}
-		}
+		})
 	})
 }

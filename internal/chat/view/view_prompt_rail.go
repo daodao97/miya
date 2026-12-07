@@ -1,6 +1,7 @@
 package view
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	msgfmt "miya/internal/chat/presentation"
@@ -17,51 +18,73 @@ const railMarks = 60
 // read longer and brighter. Pointing at one shows the message's start; a
 // click goes to it. It lets the pointer through to the list but on its
 // marks, and shows only with two messages or more.
-func (app *View) promptRail(c *ui.Context, state *ui.ListState, groups []msgfmt.MessageGroup) {
-	var rows []int
-	for i, g := range groups {
-		if g.User && len(msgfmt.DelegationResults(g.Messages[0])) == 0 && msgfmt.MessageSourceOf(g.Messages[0]) == nil {
-			rows = append(rows, i)
-		}
-	}
-	if len(rows) < 2 {
-		return
-	}
-	rows = railSample(rows, railMarks)
-	first, _ := state.Visible()
-	reading := 0
-	for k, row := range rows {
-		if row <= first {
-			reading = k
-		}
-	}
-	height, gap := float32(8), float32(2)
-	if len(rows) > 30 {
-		height, gap = 5, 1
-	}
-	ui.Column(c.Key("prompt-rail")).Absolute().Left(6).Top(0).Bottom(0).Width(20).Justify(ui.Center).Gap(gap).PassThrough().Children(func() {
-		for k, row := range rows {
-			content := msgfmt.Message(groups[row].Messages[0]).Content
-			preview := textutil.CompactClip(content, 90)
-			mark := ui.ButtonBase(c.Key(row)).Size(20, height).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-				Label(preview).Tooltip(preview)
-			width, color := float32(8), widgets.Faint
-			switch {
-			case mark.Hovered():
-				width, color = 16, widgets.Ink
-			case k == reading:
-				width, color = 14, widgets.Muted
-			}
-			// The mark grows and brightens on a spring as it is pointed at
-			// or read, rather than switch.
-			mark.Children(func() {
-				bar := ui.Box(c).Height(2).Radius(1).Background(color).Transition(widgets.HoverColors)
-				bar.Width(bar.AnimateTo("width", width, widgets.SpringQuick))
-			})
-			if mark.Clicked() {
-				state.ScrollTo(row, ui.Start)
+func (app *View) promptRail(state *ListHandle, groupsFn func() []msgfmt.MessageGroup) {
+	ui.Dynamic(func() {
+		groups := groupsFn()
+		var rows []int
+		for i, g := range groups {
+			if g.User && len(msgfmt.DelegationResults(g.Messages[0])) == 0 && msgfmt.MessageSourceOf(g.Messages[0]) == nil {
+				rows = append(rows, i)
 			}
 		}
+		if len(rows) < 2 {
+			return
+		}
+		rows = railSample(rows, railMarks)
+		reading := ui.NewMemo(func() int {
+			first, _ := state.visibleTracked()
+			idx := 0
+			for k, row := range rows {
+				if row <= first {
+					idx = k
+				}
+			}
+			return idx
+		})
+		height, gap := float32(8), float32(2)
+		if len(rows) > 30 {
+			height, gap = 5, 1
+		}
+		ui.Column().Key("prompt-rail").Style(s.Position(s.Absolute), s.Left(6), s.Top(0), s.Bottom(0), s.Width(20), s.Justify(s.Center), s.Gap(gap)).PassThrough(true).Children(func() {
+			for k, row := range rows {
+				k, row := k, row
+				content := msgfmt.Message(groups[row].Messages[0]).Content
+				preview := textutil.CompactClip(content, 90)
+				hovered := ui.NewSignal(false)
+				mark := ui.ButtonBase().Key(row).Style(s.Width(20), s.Height(height), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+					Label(preview).Tooltip(preview).OnHover(func(in bool) { hovered.Set(in) })
+				// The mark grows and brightens on a spring as it is pointed at
+				// or read, rather than switch.
+				mark.Children(func() {
+					ui.Box().Style(
+						s.Height(2),
+						s.Radius(1),
+						s.Width(func() s.Length {
+							if hovered.Get() {
+								return s.Px(16)
+							}
+							if k == reading.Get() {
+								return s.Px(14)
+							}
+							return s.Px(8)
+						}),
+						s.Background(func() s.Color {
+							if hovered.Get() {
+								return widgets.Ink
+							}
+							if k == reading.Get() {
+								return widgets.Muted
+							}
+							return widgets.Faint
+						}),
+						ui.Animate(&ui.Transition{Animation: widgets.SpringQuick, Width: true, Colors: true}),
+					)
+				})
+				mark.OnClick(func() {
+					state.ScrollTo(row, s.Start)
+				})
+			}
+		})
 	})
 }
 

@@ -226,23 +226,26 @@ func (m *App) recentGitConversation(dir string) func() {
 	return nil
 }
 
-func (m *App) projectGitPage(c *ui.Context) {
-	m.navBar(c, navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
+func (m *App) projectGitPage() {
+	c := ui.Current()
+	m.navBar(navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
 	g := m.Git
 	if g == nil || g.link != m.Link {
-		widgets.MutedText(c, tr("Not connected to desktop")).Padding(16).Wrap()
+		widgets.MutedText(tr("Not connected to desktop")).Padding(16).Wrap()
 		return
 	}
 	for op, request := range g.pending {
 		if wait := time.Until(request.deadline); wait > 0 && m.Connected && request.conn == m.Conn {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(wait)
 		} else {
 			m.failGitRequest(op)
 		}
 	}
 	if !m.Connected {
-		widgets.MutedText(c, tr("Not connected to desktop")).Padding(8, 10).Wrap()
+		widgets.MutedText(tr("Not connected to desktop")).Padding(8, 10).Wrap()
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.GitHeader(c.Key("repo"), g.project, g.status, true)
 	_, scanning := g.pending[phoneproto.GitWorktrees]
 	widgets.GitTabs(c.Key("tabs"), &g.tab, true, scanning || !m.Connected, m.refreshGitWorktrees)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop"
@@ -68,7 +69,8 @@ func (s *remoteControlUI) accessibilityStatus() (status permissionflow.Status, r
 	}
 }
 
-func (app *App) remoteControlSettings(c *ui.Context) {
+func (app *App) remoteControlSettings() {
+	c := ui.Current()
 	cl := app.C.State().Remote
 	connected := cl == nil || cl.Connected()
 	localMac := runtime.GOOS == "darwin" && !app.C.RemoteHost()
@@ -82,6 +84,7 @@ func (app *App) remoteControlSettings(c *ui.Context) {
 		if !now.Before(s.nextCheck) {
 			app.checkRemotePermissions(s, now)
 		} else {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(s.nextCheck.Sub(now))
 		}
 	}
@@ -101,13 +104,14 @@ func (app *App) remoteControlSettings(c *ui.Context) {
 	}
 
 	actions := func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if widgets.SmallButton(c.Key("check-remote-permissions"), tr("Check again"), !connected || s.checking).Clicked() {
 			app.checkRemotePermissions(s, c.Now())
 		}
 	}
 	if status != "" {
-		widgets.SettingsGroupActions(c, tr("Remote Control"), "", actions, func() {
-			ui.Text(c, status).FontSize(13).TextColor(color)
+		widgets.SettingsGroupActions(tr("Remote Control"), "", actions, func() {
+			ui.Text(status).Style(style.FontSize(13), style.TextColor(color))
 		})
 		return
 	}
@@ -131,17 +135,19 @@ func (app *App) remoteControlSettings(c *ui.Context) {
 			note = tr("Allow Miya in System Settings. If the screen recording permission has yet to take effect, restart the background service from Advanced.")
 		}
 	}
-	widgets.SettingsGroupActions(c, tr("Remote Control"), note, actions, func() {
-		remotePermissionRow(c, s, permissionflow.ScreenRecording, tr("Screen Recording"), tr("Share the Mac screen with your phone."), s.permissions.ScreenRecording, false)
+	widgets.SettingsGroupActions(tr("Remote Control"), note, actions, func() {
+		remotePermissionRow(s, permissionflow.ScreenRecording, tr("Screen Recording"), tr("Share the Mac screen with your phone."), s.permissions.ScreenRecording, false)
 	}, func() {
-		remotePermissionRow(c, s, permissionflow.Accessibility, tr("Accessibility"), tr("Control the Mac keyboard and pointer from your phone."), accessibility, restartRequired)
+		remotePermissionRow(s, permissionflow.Accessibility, tr("Accessibility"), tr("Control the Mac keyboard and pointer from your phone."), accessibility, restartRequired)
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.settingsErr != nil {
-		ui.Text(c, tr("Could not open System Settings.")).FontSize(12).TextColor(widgets.Danger)
+		ui.Text(tr("Could not open System Settings.")).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 	}
 }
 
-func remotePermissionRow(c *ui.Context, s *remoteControlUI, p permissionflow.Permission, title, help string, status permissionflow.Status, restartRequired bool) {
+func remotePermissionRow(s *remoteControlUI, p permissionflow.Permission, title, help string, status permissionflow.Status, restartRequired bool) {
+	c := ui.Current()
 	label, color := tr("Unknown"), widgets.Muted
 	switch {
 	case restartRequired:
@@ -151,8 +157,9 @@ func remotePermissionRow(c *ui.Context, s *remoteControlUI, p permissionflow.Per
 	case status == permissionflow.Denied || status == permissionflow.NotDetermined:
 		label, color = tr("Not granted"), widgets.WarnInk
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingRow(c.Key(p.String()), title, help, func() {
-		ui.Text(c, label).FontSize(12).TextColor(color)
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(color))
 		if s.localMac && status != permissionflow.Granted {
 			if widgets.SmallButton(c.Key("open-permission-settings"), tr("Open System Settings"), false).Clicked() {
 				s.settingsErr = permissionflow.OpenSettings(p)

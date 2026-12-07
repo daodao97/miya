@@ -12,7 +12,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	nativeupdater "github.com/egoist/mygo/plugins/updater/native"
+
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -49,9 +50,9 @@ type App struct {
 	noticeText      string
 	noticeAt        time.Time
 	focusComposer   bool
-	ShortcutsOpen  bool
-	Switcher       conversationSwitcher
-	CommandPalette desktopCommandPalette
+	ShortcutsOpen   bool
+	Switcher        conversationSwitcher
+	CommandPalette  desktopCommandPalette
 
 	Workspace, ProjectName, ProjectPath string
 	ExpandedProject                     string
@@ -115,6 +116,86 @@ type App struct {
 	chromeDefaultProfile string
 	chromeProfilesLoaded bool
 	panelNamespace       string
+
+	rev *ui.Signal[uint64]
+}
+
+// Bump notifies reactive views bound to App's mutable UI fields.
+func (app *App) Bump() {
+	if app == nil {
+		return
+	}
+	app.revSignal().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+// Refresh notifies reactive views after external or test mutations of App fields.
+func (app *App) Refresh() { app.Bump() }
+
+func (app *App) revSignal() *ui.Signal[uint64] {
+	if app.rev == nil {
+		app.rev = ui.NewSignal[uint64](0)
+	}
+	return app.rev
+}
+
+func (app *App) ensureSignals() {
+	app.revSignal()
+}
+
+// track subscribes the current reactive scope to App UI revisions and, when
+// attached, controller state revisions.
+func (app *App) track() {
+	app.revSignal().Get()
+	if app.C != nil && app.C.State() != nil && app.C.State().Revision != nil {
+		app.C.State().Revision()
+	}
+}
+
+func (app *App) setNotice(msg string) {
+	app.Notice = msg
+	app.Bump()
+}
+
+// boundString creates a *ui.Signal[string] synchronized bidirectionally with
+// plain string storage on App. Call in a component body (never inside a binding).
+func (app *App) boundString(read func() string, write func(string)) *ui.Signal[string] {
+	sig := ui.NewSignal(read())
+	ui.Watch(func() string {
+		app.revSignal().Get()
+		return read()
+	}, func(v, _ string) {
+		if sig.Peek() != v {
+			sig.Set(v)
+		}
+	})
+	ui.Watch(sig.Get, func(v, _ string) {
+		if read() != v {
+			write(v)
+			app.Bump()
+		}
+	})
+	return sig
+}
+
+// boundBool creates a *ui.Signal[bool] synchronized bidirectionally with plain
+// bool storage on App. Call in a component body (never inside a binding).
+func (app *App) boundBool(read func() bool, write func(bool)) *ui.Signal[bool] {
+	sig := ui.NewSignal(read())
+	ui.Watch(func() bool {
+		app.revSignal().Get()
+		return read()
+	}, func(v, _ bool) {
+		if sig.Peek() != v {
+			sig.Set(v)
+		}
+	})
+	ui.Watch(sig.Get, func(v, _ bool) {
+		if read() != v {
+			write(v)
+			app.Bump()
+		}
+	})
+	return sig
 }
 
 func newChatApp() *App {
@@ -141,12 +222,13 @@ func NewChatAppWithController(c Host) *App {
 		settingDrafts:       map[string]string{},
 		Appearance:          prefs.NormalizeAppearance(prefs.Load("appearance")),
 		showProjectIcons:    prefs.ProjectIconsShown(),
+		rev:                 ui.NewSignal[uint64](0),
 	}
 	c.SetPanelHandler(app.handlePanelRequest)
 	app.ResolveTitle = app.desktopReferenceTitle
 	app.OnRetry = func(req appmodel.RetryRequest) {
 		if err := c.RetryResponse(req); err != nil {
-			app.Notice = err.Error()
+			app.setNotice(err.Error())
 		}
 	}
 	app.OnHandoff = app.HandoffToNewThread
@@ -154,7 +236,7 @@ func NewChatAppWithController(c Host) *App {
 	app.UserGroup = app.userGroupView
 	app.MemoryNotice = app.memoryNoticeView
 	app.PasteAttachments = app.pasteAttachmentsData
-	app.SetNotice = func(s string) { app.Notice = s }
+	app.SetNotice = app.setNotice
 	app.LookupTranslations = func(keys []string, done func(map[string]string)) bool {
 		go func() {
 			found, err := c.TranslationLookup(keys)
@@ -175,7 +257,7 @@ func NewChatAppWithController(c Host) *App {
 			c.Dispatch(func() { done(out, err) })
 		}()
 	}
-	app.NeedsReadFrame = func(t model.Thread, state *ui.ListState, groups int) bool {
+	app.NeedsReadFrame = func(t model.Thread, state *conversation.ListHandle, groups int) bool {
 		return !app.ProjectDialog && !app.Switcher.Open && !app.ShortcutsOpen && !app.CommandPalette.Open && !t.Busy && !t.Loading && t.HistoryLoaded && groups > 0 && c.DesktopThreadUnread(t) && state.AtEnd()
 	}
 	app.Md = markdown.Options{
@@ -202,7 +284,7 @@ func DesktopMain() {
 	var firstLaunch *FirstLaunch
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		mygo.Updater.SetKeepPreviousBundles(true)
-		mygo.Use(nativeupdater.Plugin)
+		mygo.Use(updater.Plugin)
 		openLocalUpdater = updater.CheckForUpdates
 	}
 	widgets.ConfigureInterfaceLanguage()
@@ -325,6 +407,7 @@ func (app *App) inConversation() bool { return app.Section == "" }
 
 func (app *App) closeMenus() {
 	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false
+	app.Bump()
 }
 
 func (app *App) newThread() {
@@ -332,6 +415,7 @@ func (app *App) newThread() {
 	app.Section = ""
 	app.closeMenus()
 	app.focusComposer = true
+	app.Bump()
 }
 
 func (app *App) switchWorkspace(path string) bool {
@@ -339,12 +423,13 @@ func (app *App) switchWorkspace(path string) bool {
 		return true
 	}
 	if err := app.C.ChangeWorkspace(path); err != nil {
-		app.Notice = tr("Project selection failed") + ": " + err.Error()
+		app.setNotice(tr("Project selection failed") + ": " + err.Error())
 		return false
 	}
 	if _, isBot := app.C.BotForPath(path); isBot {
 		app.Workspace = path
 		app.ExpandedProject = ""
+		app.Bump()
 		return true
 	}
 	app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
@@ -354,6 +439,7 @@ func (app *App) switchWorkspace(path string) bool {
 			break
 		}
 	}
+	app.Bump()
 	return true
 }
 
@@ -364,7 +450,7 @@ func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound fu
 		}
 		if project := app.C.ThreadWorkspace(t.ID); project != app.C.State().Cwd {
 			if err := app.C.ChangeWorkspace(project); err != nil {
-				app.Notice = err.Error()
+				app.setNotice(err.Error())
 				return
 			}
 			app.Workspace = project
@@ -379,9 +465,10 @@ func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound fu
 		}
 		app.Section = ""
 		app.C.SelectThread(t)
+		app.Bump()
 		return
 	}
-	app.Notice = notFound
+	app.setNotice(notFound)
 }
 
 func (app *App) SelectThread(t model.Thread) {
@@ -397,6 +484,7 @@ func (app *App) SelectThread(t model.Thread) {
 	app.Section = ""
 	app.closeMenus()
 	app.focusComposer = true
+	app.Bump()
 }
 
 // send runs a slash command or sends the draft.
@@ -409,20 +497,20 @@ func (app *App) SendDraft(steer bool) {
 	// In a Claude Code conversation, the commands Miya does not run itself
 	// (skills, custom commands, /compact…) go to Claude Code as messages.
 	if command, ok := composer.SlashCommand(c.State().Draft()); ok && !c.CurrentAgentControls().Commands(c.State().Cwd, false).TakesCommand(command) {
-		app.Notice = ""
+		app.setNotice("")
 		clear := func() { c.RememberDraft("") }
 		if name, rest, _ := strings.Cut(command, " "); name == "goal" {
-			app.Notice = c.RunThreadCommand(command)
+			app.setNotice(c.RunThreadCommand(command))
 			return
 		} else if name == "btw" || name == "aside" {
 			question := strings.TrimSpace(rest)
 			if question == "" {
-				app.Notice = tr("Usage: /btw <question>")
+				app.setNotice(tr("Usage: /btw <question>"))
 				return
 			}
 			clear()
 			if id, err := c.AskAside(c.Current().ID, question); err != nil {
-				app.Notice = err.Error()
+				app.setNotice(err.Error())
 			} else if id != 0 {
 				app.ListFor(id).ScrollToEnd()
 			}
@@ -434,7 +522,7 @@ func (app *App) SendDraft(steer bool) {
 		case "fork":
 			clear()
 			if id, err := c.ForkThread(c.Current().ID, 0); err != nil {
-				app.Notice = err.Error()
+				app.setNotice(err.Error())
 			} else if id != 0 {
 				app.ListFor(id).ScrollToEnd()
 			}
@@ -442,26 +530,28 @@ func (app *App) SendDraft(steer bool) {
 			clear()
 			app.effortOpen = false
 			app.modelOpen = true
+			app.Bump()
 		case "permissions":
 			clear()
 			app.openSettings(-1)
 		case "mention":
 			c.RememberDraft("@")
 			app.Complete.edit(app, "@")
+			app.Bump()
 		case "diff":
 			clear()
 			app.openSurface(app.Panel(), surfaceDiff)
 		case "status":
 			clear()
 			controls := c.CurrentAgentControls()
-			app.Notice = fmt.Sprintf("Model: %s · Thinking: %s · Permissions: %s · Tokens: %d", controls.Model(), controls.Effort(), permissionChoiceTitle(c.CurrentPermissionPolicy()), c.Current().Tokens)
+			app.setNotice(fmt.Sprintf("Model: %s · Thinking: %s · Permissions: %s · Tokens: %d", controls.Model(), controls.Effort(), permissionChoiceTitle(c.CurrentPermissionPolicy()), c.Current().Tokens))
 		case "fast", "fast on", "fast off":
 			clear()
-			app.Notice = c.RunThreadCommand(command)
+			app.setNotice(c.RunThreadCommand(command))
 		case "compact", "review":
-			app.Notice = c.RunThreadCommand(command)
+			app.setNotice(c.RunThreadCommand(command))
 		default:
-			app.Notice = "Unknown command. Type / to choose a supported command."
+			app.setNotice("Unknown command. Type / to choose a supported command.")
 		}
 		return
 	}
@@ -477,6 +567,7 @@ func (app *App) SendDraft(steer bool) {
 		app.Notice = c.State().LastSubmitError
 	}
 	app.Section = ""
+	app.Bump()
 }
 
 func (app *App) attachFiles() {
@@ -550,6 +641,7 @@ func (app *App) browseProject() {
 		app.C.Dispatch(func() {
 			if err != nil {
 				app.ProjectError = "Folder selection failed: " + err.Error()
+				app.Bump()
 				return
 			}
 			if len(paths) > 0 {
@@ -557,6 +649,7 @@ func (app *App) browseProject() {
 				if strings.TrimSpace(app.ProjectName) == "" {
 					app.ProjectName = filepath.Base(paths[0])
 				}
+				app.Bump()
 			}
 		})
 	}()
@@ -568,10 +661,12 @@ func (app *App) confirmProject() {
 	name := strings.TrimSpace(app.ProjectName)
 	if name == "" {
 		app.ProjectError = "Enter a project name."
+		app.Bump()
 		return
 	}
 	if err := c.ChangeWorkspace(path); err != nil {
 		app.ProjectError = err.Error()
+		app.Bump()
 		return
 	}
 	app.Workspace = c.State().Cwd
@@ -581,16 +676,18 @@ func (app *App) confirmProject() {
 	app.ProjectDialog = false
 	app.ProjectError = ""
 	app.Section = ""
+	app.Bump()
 }
 
 func (app *App) selectProject(p projectmodel.Project) {
 	c := app.C
 	if p.Path == app.Workspace && app.ExpandedProject == p.Path {
 		app.ExpandedProject = ""
+		app.Bump()
 		return
 	}
 	if err := c.ChangeWorkspace(p.Path); err != nil {
-		app.Notice = tr("Project selection failed") + ": " + err.Error()
+		app.setNotice(tr("Project selection failed") + ": " + err.Error())
 		return
 	}
 	app.Workspace = c.State().Cwd
@@ -604,7 +701,7 @@ func (app *App) selectProject(p projectmodel.Project) {
 func (app *App) newThreadIn(p projectmodel.Project) {
 	c := app.C
 	if err := c.ChangeWorkspace(p.Path); err != nil {
-		app.Notice = tr("Project selection failed") + ": " + err.Error()
+		app.setNotice(tr("Project selection failed") + ": " + err.Error())
 		return
 	}
 	app.Workspace = c.State().Cwd
@@ -614,73 +711,115 @@ func (app *App) newThreadIn(p projectmodel.Project) {
 	app.newThread()
 }
 
-// view is the window: the sidebar beside the conversation.
-func (app *App) Render(ctx *ui.Context) {
-	app.activeWorkspaceApp().syncMiyaUpdate(ctx)
-	if !app.Mobile {
-		hub := app.EnsureDesktopWorkspaces()
-		if hub.Active != app {
-			hub.Active.Render(ctx)
-			return
-		}
-		ctx = ctx.Key("workspace:" + hub.Store.Active)
+// Render is the window: the sidebar beside the conversation.
+func (app *App) Render() {
+	app.ensureSignals()
+	if app.Mobile {
+		app.renderWorkspace()
+		return
 	}
-	app.renderWorkspace(ctx)
+	hub := app.EnsureDesktopWorkspaces()
+	ui.DynamicOn(func() string {
+		app.revSignal().Get()
+		hub.revSignal().Get()
+		return hub.Store.Active
+	}, func(id string) {
+		active := hub.Active
+		if active == nil {
+			active = app
+		}
+		active.ensureSignals()
+		ui.Column().Key("workspace:" + id).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			active.renderWorkspace()
+		})
+	})
 }
 
 // renderWorkspace draws this workspace's window: the main window, or one of
 // its own.
-func (app *App) renderWorkspace(ctx *ui.Context) {
-	app.terminalInput.surface = nil
-	widgets.UseInterfaceLanguage(ctx)
-	app.Md.LinkMenu = widgets.MessageLinkMenu(ctx, app.C.State().Cwd)
-	app.MarkVisibleThreadRead()
-	// Reply translation is the service's, shared with the phones.
-	widgets.SetTranslationSettings(app.C.State().Translation)
-	widgets.SaveTranslationSettings = app.C.SetTranslationSettings
-	if app.MemoryRevisionSeen != app.C.State().MemoryRevision {
-		app.MemoryRevisionSeen = app.C.State().MemoryRevision
-		app.MemoryNotes = nil
-		app.Memories.List.Entries = nil
-		app.Memories.LoadedAt = time.Time{}
-	}
+func (app *App) renderWorkspace() {
+	ctx := ui.Current()
+	app.ensureSignals()
+	widgets.UseInterfaceLanguage()
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
-	ui.Row(ctx).Fill().AlignItems(ui.Stretch).Background(widgets.Canvas).TextColor(widgets.Ink).FontSize(13).Children(func() {
-		if app.Sidebar {
-			app.SidebarView(ctx)
-			app.sidebarDivider(ctx)
+	ui.Watch(func() bool {
+		app.revSignal().Get()
+		widgets.SystemDarkSignal.Get()
+		return app.wantsDark()
+	}, func(_, _ bool) {
+		app.ApplyAppearance()
+		ctx.SetTheme(app.Theme)
+	})
+	ui.Watch(func() uint64 {
+		app.track()
+		if app.C != nil && app.C.State() != nil {
+			return uint64(app.C.State().Revision()) + app.revSignal().Get()
 		}
-		ui.Column(ctx).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			app.header(ctx)
-			// The page crosses to another, keyed by what it shows: the
-			// conversation, or a section such as Settings.
-			page := "chat"
-			if app.Section != "" {
-				page = "section:" + app.Section
-			}
-			ui.Column(ctx.Key("page:" + page)).FillWidth().Grow(1).MinHeight(0).Transition(widgets.CrossFade).Children(func() {
-				if app.Section != "" {
-					app.sectionView(ctx)
-				} else {
-					app.chatView(ctx)
-				}
-			})
-			app.toastOverlay(ctx)
-		})
-		if p := app.Panel(); p.Visible {
-			app.rightPanel(ctx, p)
+		return app.revSignal().Get()
+	}, func(_, _ uint64) {
+		app.syncMiyaUpdate()
+		app.Md.LinkMenu = widgets.MessageLinkMenu(app.C.State().Cwd)
+		app.MarkVisibleThreadRead()
+		// Reply translation is the service's, shared with the phones.
+		widgets.SetTranslationSettings(app.C.State().Translation)
+		widgets.SaveTranslationSettings = app.C.SetTranslationSettings
+		if app.MemoryRevisionSeen != app.C.State().MemoryRevision {
+			app.MemoryRevisionSeen = app.C.State().MemoryRevision
+			app.MemoryNotes = nil
+			app.Memories.List.Entries = nil
+			app.Memories.LoadedAt = time.Time{}
 		}
 	})
-	app.projectDialogView(ctx)
+	ui.Effect(func() {
+		ctx.WindowActive().Get()
+		app.revSignal().Get()
+		app.terminalInput.update(selectTerminalInputSource)
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
+		ui.Show(func() bool {
+			app.revSignal().Get()
+			return app.Sidebar
+		}, func() {
+			app.SidebarView()
+			app.sidebarDivider()
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+			app.header()
+			// The page crosses to another, keyed by what it shows: the
+			// conversation, or a section such as Settings.
+			ui.DynamicOn(func() string {
+				app.revSignal().Get()
+				if app.Section != "" {
+					return "section:" + app.Section
+				}
+				return "chat"
+			}, func(page string) {
+				ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
+					if page != "chat" {
+						app.sectionView()
+					} else {
+						app.chatView()
+					}
+				})
+			})
+			app.toastOverlay()
+		})
+		ui.Show(func() bool {
+			app.revSignal().Get()
+			return app.Panel().Visible
+		}, func() {
+			app.rightPanel(app.Panel())
+		})
+	})
+	app.projectDialogView()
 	if hub := app.WorkspaceHub; hub != nil && hub.dialogHost() == app {
-		hub.dialog(ctx)
+		hub.dialog()
 	}
-	app.conversationSwitcherView(ctx)
-	app.shortcutHelpView(ctx)
-	app.commandPaletteView(ctx)
-	app.registerDesktopShortcuts(ctx)
-	app.terminalInput.update(ctx, selectTerminalInputSource)
+	app.conversationSwitcherView()
+	app.shortcutHelpView()
+	app.commandPaletteView()
+	app.registerDesktopShortcuts()
 }
 
 // The account view and composer quota read through the controller's client.

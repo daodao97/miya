@@ -4,17 +4,17 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
-// The controller was written against getter/setter pairs. In MyGo's
-// immediate-mode UI the view reads them on every frame, so a signal only
-// needs to hold its value and ask the window for a new frame when it
-// changes. Every setter runs on the main thread (through dispatch), as do
-// the views that read it.
+// CreateSignal wraps a MyGo 1.0 reactive signal as a getter/setter pair.
+// Reading the getter inside a binding, memo, or effect subscribes to updates;
+// every setter runs on the UI thread (through RunOnMain / w.Update / handlers).
 func CreateSignal[T any](initial T) (func() T, func(T)) {
-	value := initial
-	return func() T { return value }, func(next T) {
-		value = next
+	sig := ui.NewSignalFunc[T](initial, nil)
+	return sig.Get, func(next T) {
+		sig.Set(next)
 		Invalidate()
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
@@ -59,28 +60,31 @@ const (
 
 // settingsView lays Settings out like a macOS settings window: a centered
 // toolbar of panes over one centered column of grouped settings.
-func (app *App) settingsView(c *ui.Context) {
-	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(28).Children(func() {
-		app.settingsToolbar(c.Key("settings-tabs"))
+func (app *App) settingsView() {
+	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(28)).Children(func() {
+		// TODO(mygo 1.0): settingsToolbar no longer takes a context: give the key to the element it makes with .Key
+		app.settingsToolbar()
 		// Each pane crosses to the next, as a settings window's do.
-		ui.Column(c.Key(fmt.Sprint("pane:", app.SettingsTab))).FillWidth().MaxWidth(680).MinWidth(0).Gap(28).Transition(widgets.CrossFade).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key(fmt.Sprint("pane:", app.SettingsTab)).Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(28)).Transition(widgets.CrossFade).Children(func() {
 			switch app.SettingsTab {
 			case AgentsSettingsTab:
-				app.agentsPane(c)
+				app.agentsPane()
 			case AccountSettingsTab:
-				app.account.view(c)
+				app.account.view()
 			case PhoneSettingsTab:
-				app.phoneSettings(c)
-				app.remoteControlSettings(c.Key("remote-control"))
+				app.phoneSettings()
+				// TODO(mygo 1.0): remoteControlSettings no longer takes a context: give the key to the element it makes with .Key
+				app.remoteControlSettings()
 			case MemorySettingsTab:
-				app.memoryView(c)
+				app.memoryView()
 			case BrowserSettingsTab:
-				app.browserSettings(c)
+				app.browserSettings()
 			case AdvancedSettingsTab:
-				app.ServiceSettings(c)
-				app.webhookSettings(c)
+				app.ServiceSettings()
+				app.webhookSettings()
 			default:
-				app.generalSettings(c)
+				app.generalSettings()
 			}
 		})
 	})
@@ -88,27 +92,32 @@ func (app *App) settingsView(c *ui.Context) {
 
 // settingsToolbar is the row of panes: an icon over its name, the chosen
 // one on a soft fill, as in Safari's and Mail's settings.
-func (app *App) settingsToolbar(c *ui.Context) {
-	ui.Row(c).Wrap().Justify(ui.Center).Gap(2).Padding(3).Role(ui.RoleTabList).Children(func() {
+func (app *App) settingsToolbar() {
+	ui.Row().Style(style.Wrap(true), style.Justify(style.Center), style.Gap(2), style.Padding(3)).Role(ui.RoleTabList).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, pane := range settingsPanes() {
 			i, pane := i, pane
 			chosen := app.SettingsTab == i
-			b := ui.ButtonBase(c.Key(pane.icon)).Column().AlignItems(ui.Center).Justify(ui.Center).Gap(3).
-				MinWidth(76).Height(54).PaddingX(10).Radius(8).Cursor(ui.CursorPointer).Label(pane.title)
+			b := ui.ButtonBase().Key(pane.icon).Style(style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Center), style.Gap(3), style.MinWidth(76), style.Height(54), style.Padding(0, 10, 0, 10), style.Radius(8), style.Cursor(style.CursorPointer)).Label(pane.title)
 			color, weight := widgets.Muted, 400
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			switch {
 			case chosen:
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Chosen)
 				color, weight = widgets.Ink, 500
 			case b.Hovered():
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Hover)
 				color = widgets.Ink
 			}
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			b.Transition(widgets.HoverColors)
 			b.Children(func() {
-				widgets.Icon(c, pane.icon, 22, color)
-				ui.Text(c, pane.title).FontSize(11).FontWeight(weight).TextColor(color).SingleLine()
+				widgets.Icon(pane.icon, 22, color)
+				ui.Text(pane.title).Style(style.FontSize(11), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if b.Clicked() && !chosen {
 				app.SettingsTab = i
 				if i == remoteControlSettingsTab {
@@ -122,33 +131,37 @@ func (app *App) settingsToolbar(c *ui.Context) {
 }
 
 // generalSettings is how Miya itself looks, speaks and keeps current.
-func (app *App) generalSettings(c *ui.Context) {
+func (app *App) generalSettings() {
 	rows := []func(){
-		func() { widgets.LanguageSettings(c) },
-		func() { app.appearanceSettings(c) },
+		func() { widgets.LanguageSettings() },
+		func() { app.appearanceSettings() },
 	}
 	if !app.Mobile {
 		rows = append(rows,
-			func() { app.projectIconSettings(c) },
-			func() { workspaceWindowSettings(c) },
+			func() { app.projectIconSettings() },
+			func() { workspaceWindowSettings() },
 		)
 	}
-	widgets.SettingsGroup(c, tr("General"), "", rows...)
-	widgets.NotificationSettings(c, false)
-	app.notificationPolicySettings(c)
-	app.MiyaUpdateSettings(c)
+	widgets.SettingsGroup(tr("General"), "", rows...)
+	widgets.NotificationSettings(false)
+	app.notificationPolicySettings()
+	app.MiyaUpdateSettings()
 }
 
 // agentsPane is everything about the agents conversations run on: which
 // are offered, what they may do, how they reach models, and how their
 // replies are translated.
-func (app *App) agentsPane(c *ui.Context) {
+func (app *App) agentsPane() {
+	c := ui.Current()
 	cc := app.C
-	app.agentSettings(c)
-	permissionList(c.Key("default-permissions"), tr("Default permissions for new conversations"),
+	app.agentSettings()
+	// TODO(mygo 1.0): permissionList no longer takes a context: give the key to the element it makes with .Key
+	permissionList(tr("Default permissions for new conversations"),
 		tr("Change them for the current conversation from the composer."),
 		cc.SelectedPermissionPolicy(), cc.State().SetPermissionPolicy)
-	app.providerSettings(c.Key("model-providers"))
+	// TODO(mygo 1.0): providerSettings no longer takes a context: give the key to the element it makes with .Key
+	app.providerSettings()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.TranslationSettings(c.Key("reply-translation"), func(agent string) []widgets.TranslationModel {
 		var models []widgets.TranslationModel
 		for _, m := range cc.AgentModels(agent) {
@@ -162,38 +175,41 @@ func (app *App) agentsPane(c *ui.Context) {
 
 // permissionList offers the permission policies as a single-choice list,
 // the chosen one marked with a check at the trailing edge.
-func permissionList(c *ui.Context, title, footnote, selected string, pick func(string)) {
+func permissionList(title, footnote, selected string, pick func(string)) {
 	choices := permissionChoices()
 	rows := make([]func(), 0, len(choices))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, choice := range choices {
 		choice := choice
 		rows = append(rows, func() {
-			b := ui.ButtonBase(c.Key(choice.value)).Row().FillWidth().MinWidth(0).MinHeight(52).AlignItems(ui.Center).
-				Gap(12).Padding(9, 14).Cursor(ui.CursorPointer).Label(choice.title)
+			b := ui.ButtonBase().Key(choice.value).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(52), style.Align(style.Center), style.Gap(12), style.Padding(9, 14), style.Cursor(style.CursorPointer)).Label(choice.title)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if b.Hovered() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				b.Background(widgets.Hover)
 			}
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			b.Transition(widgets.HoverColors)
 			titleColor := widgets.Ink
 			if choice.value == "never" {
 				titleColor = choice.color
 			}
 			b.Children(func() {
-				widgets.Icon(c, choice.icon, 20, choice.color)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, choice.title).FontSize(13).TextColor(titleColor)
-					ui.Text(c, choice.detail).FontSize(11).TextColor(widgets.Muted)
+				widgets.Icon(choice.icon, 20, choice.color)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(choice.title).Style(style.FontSize(13), style.TextColor(titleColor))
+					ui.Text(choice.detail).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				})
 				if choice.value == selected {
-					widgets.Icon(c, "check", 16, widgets.Ink)
+					widgets.Icon("check", 16, widgets.Ink)
 				}
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				pick(choice.value)
-			}
+			})
 		})
 	}
-	widgets.SettingsList(c, title, footnote, rows...)
+	widgets.SettingsList(title, footnote, rows...)
 }
 
 // accountView shows the account the controller reads, from when the tab
@@ -211,39 +227,39 @@ type accountView struct {
 
 func (s *accountView) init(app *App) { s.app = app }
 
-func (s *accountView) view(c *ui.Context) {
+func (s *accountView) view() {
 	cc := s.app.C
 	// Read again when the tab opens and when the connection changes.
 	if !s.shown || s.ready != cc.State().Ready() {
 		s.shown, s.ready = true, cc.State().Ready()
 		cc.RefreshAccount()
 	}
-	ui.Column(c).FillWidth().Gap(16).Children(func() {
-		s.loginViews(c)
-		s.subscriptionSettings(c)
-		s.app.usageMenuBarSettings(c)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+		s.loginViews()
+		s.subscriptionSettings()
+		s.app.usageMenuBarSettings()
 	})
 }
 
-func badge(c *ui.Context, value string) {
-	ui.Text(c, value).FontSize(11).TextColor(widgets.Muted).Padding(3, 6).Background(widgets.Bubble).Radius(4)
+func badge(value string) {
+	ui.Text(value).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Padding(3, 6), style.Background(widgets.Bubble), style.Radius(4))
 }
 
-func AccountDetails(c *ui.Context, data account.Display) {
-	widgets.SettingsCard(c).Children(func() {
+func AccountDetails(data account.Display) {
+	widgets.SettingsCard().Children(func() {
 		if data.Notice != "" {
-			widgets.MutedText(c, data.Notice)
+			widgets.MutedText(data.Notice)
 		}
 		switch {
 		case data.Loading:
-			ui.Text(c, tr("Loading account and usage…")).TextColor(widgets.Muted)
+			ui.Text(tr("Loading account and usage…")).Style(style.TextColor(widgets.Muted))
 			return
 		case data.Error != "":
-			ui.Text(c, data.Error).TextColor(widgets.Muted)
+			ui.Text(data.Error).Style(style.TextColor(widgets.Muted))
 			return
 		case data.Identity == nil:
-			ui.Text(c, tr("Not signed in")).FontWeight(600)
-			ui.Text(c, tr("Use the sign-in controls above to connect your Codex account.")).TextColor(widgets.Muted)
+			ui.Text(tr("Not signed in")).Style(style.FontWeight(600))
+			ui.Text(tr("Use the sign-in controls above to connect your Codex account.")).Style(style.TextColor(widgets.Muted))
 			return
 		}
 		a := data.Identity
@@ -253,28 +269,28 @@ func AccountDetails(c *ui.Context, data account.Display) {
 		} else if a.Type != "chatgpt" {
 			kind = a.Type
 		}
-		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Row(c).Wrap().AlignItems(ui.Center).Grow(1).MinWidth(0).Gap(8).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 				if a.Email != "" {
-					ui.Text(c, a.Email).FontSize(14).FontWeight(500)
+					ui.Text(a.Email).Style(style.FontSize(14), style.FontWeight(500))
 				}
-				badge(c, kind)
+				badge(kind)
 				if a.PlanType != "" {
-					badge(c, strings.ToUpper(a.PlanType))
+					badge(strings.ToUpper(a.PlanType))
 				}
 			})
 			if !data.Updated.IsZero() {
-				ui.Text(c, tr("Updated at ")+data.Updated.Local().Format("15:04:05")).FontSize(11).TextColor(widgets.Muted)
+				ui.Text(tr("Updated at ")+data.Updated.Local().Format("15:04:05")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 			}
 		})
-		ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
-		ui.Text(c, tr("Usage")).FontSize(12).FontWeight(600).TextColor(widgets.Muted)
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
+		ui.Text(tr("Usage")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted))
 		if a.Type != "chatgpt" {
-			ui.Text(c, tr("This sign-in method does not provide ChatGPT plan quota.")).TextColor(widgets.Muted)
+			ui.Text(tr("This sign-in method does not provide ChatGPT plan quota.")).Style(style.TextColor(widgets.Muted))
 			return
 		}
 		if data.UsageError != "" {
-			ui.Text(c, data.UsageError).TextColor(widgets.Muted)
+			ui.Text(data.UsageError).Style(style.TextColor(widgets.Muted))
 		}
 		var snapshots []account.QuotaSnapshot
 		keys := make([]string, 0, len(data.Limits.ByID))
@@ -293,7 +309,7 @@ func AccountDetails(c *ui.Context, data account.Display) {
 			snapshots = append(snapshots, *data.Limits.RateLimits)
 		}
 		count := 0
-		ui.Row(c).Wrap().Gap(12).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
 			for i, q := range snapshots {
 				windows := []*account.QuotaWindow{}
 				for _, w := range []*account.QuotaWindow{q.Primary, q.Secondary} {
@@ -305,13 +321,14 @@ func AccountDetails(c *ui.Context, data account.Display) {
 					continue
 				}
 				count += len(windows)
-				ui.Column(c.Key(i)).Grow(1).Basis(260).MinWidth(0).Padding(14).Gap(10).Background(widgets.Side).Radius(10).Children(func() {
+				ui.Column().Key(i).Style(style.Grow(1), style.Basis(260), style.MinWidth(0), style.Padding(14), style.Gap(10), style.Background(widgets.Side), style.Radius(10)).Children(func() {
 					if q.LimitName != "" {
-						ui.Text(c, q.LimitName).FontSize(12).FontWeight(600)
+						ui.Text(q.LimitName).Style(style.FontSize(12), style.FontWeight(600))
 					}
-					ui.Row(c).Wrap().Gap(10).Children(func() {
+					ui.Row().Style(style.Wrap(true), style.Gap(10)).Children(func() {
 						for j, w := range windows {
-							quotaBar(c.Key(j), w, j)
+							// TODO(mygo 1.0): quotaBar no longer takes a context: give the key to the element it makes with .Key
+							quotaBar(w, j)
 						}
 					})
 					if q.Credits != nil {
@@ -324,85 +341,88 @@ func AccountDetails(c *ui.Context, data account.Display) {
 						} else if q.Credits.HasCredits {
 							text = tr("Credits available")
 						}
-						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, tr("Extra credits")).FontSize(11).TextColor(widgets.Muted)
-							ui.Text(c, text).FontSize(12).FontWeight(500)
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(tr("Extra credits")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+							ui.Text(text).Style(style.FontSize(12), style.FontWeight(500))
 						})
 					}
 				})
 			}
 		})
 		if count == 0 && data.UsageError == "" {
-			ui.Text(c, tr("No usage data available.")).TextColor(widgets.Muted)
+			ui.Text(tr("No usage data available.")).Style(style.TextColor(widgets.Muted))
 		}
 	})
 }
 
-func progressBar(c *ui.Context, used float64, color ui.Color) {
-	ui.Box(c).Height(4).FillWidth().Background(widgets.Chosen).Radius(2).Clip().Children(func() {
-		ui.Box(c).Height(4).WidthPercent(float32(used)).Background(color).Radius(2)
+func progressBar(used float64, color style.Color) {
+	ui.Box().Style(style.Height(4), style.Width(style.Fill), style.Background(widgets.Chosen), style.Radius(2), style.Overflow(style.Clip)).Children(func() {
+		ui.Box().Style(style.Height(4), style.Width(style.Percent(float32(used))), style.Background(color), style.Radius(2))
 	})
 }
 
-func quotaBar(c *ui.Context, w *account.QuotaWindow, index int) {
+func quotaBar(w *account.QuotaWindow, index int) {
 	used := math.Max(0, math.Min(100, w.UsedPercent))
 	color := widgets.Ink
 	if used >= 90 {
 		color = widgets.Danger
 	}
-	ui.Column(c).Grow(1).Basis(230).MinWidth(0).Gap(4).Children(func() {
-		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, account.QuotaLabel(w, index)).FontSize(12).Grow(1)
-			ui.Text(c, fmt.Sprintf(tr("%.0f%% used · %.0f%% remaining"), used, 100-used)).FontSize(11).TextColor(widgets.Muted)
+	ui.Column().Style(style.Grow(1), style.Basis(230), style.MinWidth(0), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+			ui.Text(account.QuotaLabel(w, index)).Style(style.FontSize(12), style.Grow(1))
+			ui.Textf(tr("%.0f%% used · %.0f%% remaining"), used, 100-used).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 		})
-		progressBar(c, used, color)
+		progressBar(used, color)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if w.ResetsAt != nil && *w.ResetsAt > 0 {
-			ui.Text(c, tr("Resets: ")+time.Unix(*w.ResetsAt, 0).Local().Format("01-02 15:04")).FontSize(11).TextColor(widgets.Muted)
+			ui.Text(tr("Resets: ")+time.Unix(*w.ResetsAt, 0).Local().Format("01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 		}
 	})
 }
 
-func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAction, connected bool, ask, cancel, use func()) {
+func ResetCreditCard(data account.Display, action account.ResetAction, connected bool, ask, cancel, use func()) {
+	c := ui.Current()
 	summary := data.Limits.ResetCredits
 	credit := summary.Next()
 	retry := action.Attempt != nil && action.Attempt.Submitted && action.Attempt.Matches(data)
-	widgets.SettingsCard(c).Gap(10).Children(func() {
-		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, tr("Reset cards")).FontSize(14).FontWeight(600)
+	widgets.SettingsCard().Gap(10).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(tr("Reset cards")).Style(style.FontSize(14), style.FontWeight(600))
 			if summary != nil {
-				badge(c, fmt.Sprintf(tr("%d available"), summary.AvailableCount))
+				badge(fmt.Sprintf(tr("%d available"), summary.AvailableCount))
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if credit != nil || retry {
 				label := tr("Use a card")
 				if retry {
 					label = tr("Check last reset result")
 				}
 				disabled := !connected || action.Busy || data.Refreshing || data.UsageError != "" || data.Notice != ""
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if widgets.SmallButton(c.Key("ask"), label, disabled).Clicked() {
 					ask()
 				}
 			}
 		})
 		if summary == nil {
-			widgets.MutedText(c, tr("Reset card data unavailable."))
+			widgets.MutedText(tr("Reset card data unavailable."))
 		} else if credit != nil {
-			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 				if credit.Title != "" {
-					ui.Text(c, credit.Title).FontSize(12).FontWeight(500)
+					ui.Text(credit.Title).Style(style.FontSize(12), style.FontWeight(500))
 				}
 				if credit.Description != "" {
-					ui.Text(c, credit.Description).FontSize(11).TextColor(widgets.Muted).Grow(1).MinWidth(0)
+					ui.Text(credit.Description).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Grow(1), style.MinWidth(0))
 				}
 			})
-			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Text(c, account.ResetExpiryText(*credit)).FontSize(11).TextColor(widgets.Muted)
+			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(12)).Children(func() {
+				ui.Text(account.ResetExpiryText(*credit)).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				if credit.GrantedAt > 0 {
-					ui.Text(c, tr("Received ")+time.Unix(credit.GrantedAt, 0).Local().Format("2006-01-02 15:04")).FontSize(11).TextColor(widgets.Muted)
+					ui.Text(tr("Received ")+time.Unix(credit.GrantedAt, 0).Local().Format("2006-01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 				}
 			})
 		} else if summary.AvailableCount > 0 {
-			widgets.MutedText(c, tr("Reset card details unavailable. Refresh before using."))
+			widgets.MutedText(tr("Reset card details unavailable. Refresh before using."))
 		}
 		if action.Confirming && action.Attempt.Matches(data) {
 			label := tr("Confirm")
@@ -413,9 +433,10 @@ func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAc
 				label = tr("Using card…")
 			}
 			who := textutil.FirstNonEmpty(action.Attempt.Account.Email, tr("Current account"))
-			ui.Column(c.Key("confirm")).Padding(12).Gap(8).Background(widgets.Subtle).Radius(8).Transition(widgets.Reveal).Children(func() {
-				ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, tr("Use a reset card?")).FontWeight(600).Grow(1)
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Column().Key("confirm").Style(style.Padding(12), style.Gap(8), style.Background(widgets.Subtle), style.Radius(8)).Transition(widgets.Reveal).Children(func() {
+				ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Text(tr("Use a reset card?")).Style(style.FontWeight(600), style.Grow(1))
 					if widgets.SmallButton(c.Key("cancel"), tr("Cancel"), action.Busy).Clicked() {
 						cancel()
 					}
@@ -423,8 +444,8 @@ func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAc
 						use()
 					}
 				})
-				ui.Text(c, who+tr(" quota windows will reset immediately. This cannot be undone.")).FontSize(11).TextColor(widgets.Muted)
-				ui.Text(c, account.ResetExpiryText(action.Attempt.Credit)).FontSize(11).TextColor(widgets.Muted)
+				ui.Text(who+tr(" quota windows will reset immediately. This cannot be undone.")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+				ui.Text(account.ResetExpiryText(action.Attempt.Credit)).Style(style.FontSize(11), style.TextColor(widgets.Muted))
 			})
 		}
 		if action.Notice != "" {
@@ -432,50 +453,58 @@ func ResetCreditCard(c *ui.Context, data account.Display, action account.ResetAc
 			if action.Failed {
 				color = widgets.Danger
 			}
-			ui.Text(c, action.Notice).FontSize(12).TextColor(color)
+			ui.Text(action.Notice).Style(style.FontSize(12), style.TextColor(color))
 		}
 	})
 }
 
-func (app *App) projectDialogView(c *ui.Context) {
-	ui.DialogBase(c, &app.ProjectDialog, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(c, backdrop, box)
+func (app *App) projectDialogView() {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep app.ProjectDialog in a *ui.Signal and pass it
+	ui.DialogBase(&app.ProjectDialog, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(backdrop, box)
 		// A light backdrop keeps the app legible behind the dialog.
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
+		backdrop.Background(style.RGBA(0, 0, 0, 0.30))
 		box.Width(520).MaxWidthPercent(90).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).
-			Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.18)).TextColor(widgets.Ink)
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr("Select project")).FontSize(18).FontWeight(600).Grow(1)
+			Shadow(0, 18, 48, 0, style.RGBA(0, 0, 0, 0.18)).TextColor(widgets.Ink)
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text(tr("Select project")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("close"), "x", tr("Close")).Clicked() {
 				app.ProjectDialog = false
 			}
 		})
-		widgets.MutedText(c, tr("Add a project name and choose its working folder."))
-		ui.Field(c, tr("Project name"), func() {
-			if ui.TextInput(c.Key("name"), &app.ProjectName).Placeholder(tr("My project")).AutoFocus().Submitted() {
+		widgets.MutedText(tr("Add a project name and choose its working folder."))
+		ui.Field(tr("Project name"), func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep app.ProjectName in a *ui.Signal and pass it
+			ui.TextInput(&app.ProjectName).Placeholder(tr("My project")).OnSubmit(func() {
 				app.confirmProject()
-			}
+			}).Key("name").AutoFocus()
+
 		})
-		ui.Field(c, tr("Project folder"), func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if ui.TextInput(c.Key("path"), &app.ProjectPath).Placeholder("/path/to/project").Grow(1).Submitted() {
+		ui.Field(tr("Project folder"), func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep app.ProjectPath in a *ui.Signal and pass it
+				ui.TextInput(&app.ProjectPath).Placeholder("/path/to/project").OnSubmit(func() {
 					app.confirmProject()
-				}
-				if ui.Button(c.Key("browse"), tr("Browse…")).Clicked() {
+				}).Key("path").Style(style.Grow(1))
+
+				ui.Button(tr("Browse…")).Key("browse").OnClick(func() {
 					app.browseProject()
-				}
+				})
 			})
 		}).Error(app.ProjectError)
 		if app.projectBrowse {
-			app.serverProjectFolders(c)
+			app.serverProjectFolders()
 		}
-		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			if ui.Button(c.Key("cancel"), tr("Cancel")).Clicked() {
+		ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this handler changes app.ProjectDialog, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 				app.ProjectDialog = false
-			}
-			if ui.PrimaryButton(c.Key("confirm"), tr("Select project")).Clicked() {
+			})
+			ui.PrimaryButton(tr("Select project")).Key("confirm").OnClick(func() {
 				app.confirmProject()
-			}
+			})
 		})
 	})
 }
@@ -501,11 +530,13 @@ func usageTokenCount(n int) string {
 }
 
 // agentSettings shows the settings agents declare, without knowing them.
-func (app *App) agentSettings(c *ui.Context) {
+func (app *App) agentSettings() {
+	c := ui.Current()
 	if app.settingDrafts == nil {
 		app.settingDrafts = map[string]string{}
 	}
-	app.agentSwitches(c.Key("agent-switches"))
+	// TODO(mygo 1.0): agentSwitches no longer takes a context: give the key to the element it makes with .Key
+	app.agentSwitches()
 	settings := app.C.AgentSettings()
 	if len(settings) == 0 {
 		return
@@ -513,15 +544,18 @@ func (app *App) agentSettings(c *ui.Context) {
 	rows := make([]func(), 0, len(settings))
 	for _, s := range settings {
 		s := s
-		rows = append(rows, func() { app.agentSetting(c, s) })
+		rows = append(rows, func() { app.agentSetting(s) })
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingsGroup(c.Key("agent-settings"), "", "", rows...)
 }
 
 // agentSwitches lists every agent, one row each, with whether its CLI is
 // installed and a switch for offering it to new conversations.
-func (app *App) agentSwitches(c *ui.Context) {
-	app.agentEnvironmentSettings(c.Key("environment"))
+func (app *App) agentSwitches() {
+	c := ui.Current()
+	// TODO(mygo 1.0): agentEnvironmentSettings no longer takes a context: give the key to the element it makes with .Key
+	app.agentEnvironmentSettings()
 	app.C.EnsureAgentUpdates()
 	updates := app.C.AgentUpdates()
 	updating := app.C.AgentUpdateBusy()
@@ -533,21 +567,22 @@ func (app *App) agentSwitches(c *ui.Context) {
 		}
 	}
 	rows := make([]func(), 0, len(agents))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, a := range agents {
 		a := a
 		rows = append(rows, func() {
-			ui.Row(c.Key("agent:" + a.ID)).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(30, 30).Shrink(0).Radius(7).Background(widgets.Bubble).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					widgets.AgentIcon(c, a.ID, 18)
+			ui.Row().Key("agent:"+a.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Radius(7), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					widgets.AgentIcon(a.ID, 18)
 				})
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, a.Name).FontSize(13).TextColor(widgets.Ink)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(a.Name).Style(style.FontSize(13), style.TextColor(widgets.Ink))
 					if a.Installed() {
-						ui.Text(c, processenv.DisplayBinary(a.Path)).TextColor(widgets.Muted).FontSize(11).Font(widgets.MonoFont).SingleLine().Ellipsis("…").Selectable()
+						ui.Text(processenv.DisplayBinary(a.Path)).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Font(widgets.MonoFont), style.SingleLine(true), style.Ellipsis("…")).Selectable()
 					} else {
-						ui.Text(c, textutil.FirstNonEmpty(a.Problem, tr("Not installed"))).TextColor(widgets.Danger).FontSize(11).Selectable()
+						ui.Text(textutil.FirstNonEmpty(a.Problem, tr("Not installed"))).Style(style.TextColor(widgets.Danger), style.FontSize(11)).Selectable()
 					}
-					app.agentUpdateStatus(c, updates[a.ID])
+					app.agentUpdateStatus(updates[a.ID])
 				})
 				info := updates[a.ID]
 				if info.Update || info.Install || info.Updating {
@@ -561,19 +596,23 @@ func (app *App) agentSwitches(c *ui.Context) {
 							label = tr("Installing…")
 						}
 					}
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if widgets.SmallButton(c.Key("upgrade"), label, updating || info.Checking || (info.Install && info.Command == "")).Clicked() {
 						app.C.UpgradeAgent(a.ID)
 					}
 				}
 				on := a.Enabled
 				// The last enabled agent stays on, so a conversation can start.
-				if ui.Switch(c.Key("on"), &on).Label(tr("Enable ") + a.Name).Disabled(a.Enabled && enabled <= 1).Shrink(0).Changed() {
+				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if ui.Switch(&on).Key("on").Label(tr("Enable ") + a.Name).Disabled(a.Enabled && enabled <= 1).Style(style.NoShrink(true)).Changed() {
 					app.C.SetAgentEnabled(a.ID, on)
 				}
 			})
 		})
 	}
-	widgets.SettingsGroupActions(c, tr("Agents"),
+	widgets.SettingsGroupActions(tr("Agents"),
 		tr("Turn agents on or off for new conversations. Existing conversations keep their agent."),
 		func() {
 			if widgets.SmallButton(c.Key("recheck"), tr("Check again"), updating).Clicked() {
@@ -583,21 +622,25 @@ func (app *App) agentSwitches(c *ui.Context) {
 }
 
 // agentSetting is one agent-declared setting: an input saved on demand.
-func (app *App) agentSetting(c *ui.Context, s agent.Setting) {
-	ui.Column(c.Key("setting:" + s.ID)).FillWidth().Gap(10).Children(func() {
-		widgets.SettingLabel(c, s.Title, s.Help)
+func (app *App) agentSetting(s agent.Setting) {
+	ui.Column().Key("setting:"+s.ID).Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		widgets.SettingLabel(s.Title, s.Help)
 		current := s.Value()
 		draft, ok := app.settingDrafts[s.ID]
 		if !ok {
 			draft = current
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(c.Key("input"), &draft).Placeholder(s.Placeholder).Label(s.Title).Grow(1).Font(widgets.MonoFont).FontSize(12)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			in := ui.TextInput(&draft).Placeholder(s.Placeholder).Key("input").Label(s.Title).Style(style.Grow(1), style.Font(widgets.MonoFont), style.FontSize(12))
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if in.Changed() {
 				app.settingDrafts[s.ID] = draft
 			}
 			changed := strings.TrimSpace(draft) != current
-			save := ui.Button(c.Key("save"), tr("Save")).Disabled(!changed).Clicked()
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			save := ui.Button(tr("Save")).Key("save").Disabled(!changed).Clicked()
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			if (save || in.Submitted()) && changed {
 				s.Save(draft)
 				delete(app.settingDrafts, s.ID)
@@ -617,24 +660,25 @@ func (app *App) agentSetting(c *ui.Context, s agent.Setting) {
 		}
 		msg = strings.Join(kept, "\n")
 		if bad {
-			ui.Text(c, msg).TextColor(widgets.Danger).FontSize(11)
+			ui.Text(msg).Style(style.TextColor(widgets.Danger), style.FontSize(11))
 		} else if msg != "" {
-			ui.Text(c, msg).TextColor(widgets.Muted).FontSize(11).Font(widgets.MonoFont).Selectable()
+			ui.Text(msg).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Font(widgets.MonoFont)).Selectable()
 		}
 	})
 }
 
 // workspaceWindowSettings chooses whether a workspace picked from the
 // switcher replaces the current window's or opens in a window of its own.
-func workspaceWindowSettings(c *ui.Context) {
+func workspaceWindowSettings() {
 	title := tr("Open workspaces in")
-	widgets.SettingRow(c, title, "", func() {
+	widgets.SettingRow(title, "", func() {
 		i := 0
 		if prefs.Load(workspaceWindowPref) == "window" {
 			i = 1
 		}
 		before := i
-		ui.Segmented(c.Key("workspace-open-in"), &i, tr("Current window"), tr("New window")).Label(title)
+		// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep i in a *ui.Signal and pass it
+		ui.Segmented(&i, tr("Current window"), tr("New window")).Key("workspace-open-in").Label(title)
 		if i != before {
 			value := ""
 			if i == 1 {

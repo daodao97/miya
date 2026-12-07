@@ -3,6 +3,7 @@ package view
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -14,22 +15,22 @@ import (
 
 // subAgentList shows the sub-agents an activity tracks, whichever agent's
 // adapter reported them: each one's state, name and latest step.
-func subAgentList(c *ui.Context, agents []model.SubAgent) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Padding(12).Background(widgets.Subtle).Radius(8).Children(func() {
+func subAgentList(agents []model.SubAgent) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Padding(12), s.Background(widgets.Subtle), s.Radius(8)).Children(func() {
 		for i, a := range agents {
 			marker, color := subAgentMarker(a.Status)
-			ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Start).Children(func() {
+			ui.Row().Key(i).Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 				// Markers and the spinner share one width, so names line up;
 				// they cross over as the agent ends.
-				ui.Box(c).Size(16, 16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					if a.Status == subagent.Running {
-						ui.Spinner(c.Key("spinner")).FontSize(12).Transition(widgets.CrossFade)
+						ui.Spinner().Key("spinner").Style(s.FontSize(12), widgets.CrossFade)
 					} else {
-						ui.Text(c.Key("marker"), marker).FontSize(12).TextColor(color).Transition(widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: &widgets.SpringQuick})
+						ui.Text(marker).Key("marker").Style(s.FontSize(12), s.TextColor(color), widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
 					}
 				})
-				ui.Column(c).FillWidth().MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, msgfmt.NativeText(textutil.FirstNonEmpty(a.Name, a.ID))).FontSize(12).TextColor(widgets.Ink).SingleLine().Ellipsis("…")
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(msgfmt.NativeText(textutil.FirstNonEmpty(a.Name, a.ID))).Style(s.FontSize(12), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…"))
 					line := subagent.StatusLabel(a.Status)
 					if a.Steps > 0 {
 						line += fmt.Sprintf(tr(" · %d steps"), a.Steps)
@@ -37,14 +38,14 @@ func subAgentList(c *ui.Context, agents []model.SubAgent) {
 					if a.Detail != "" {
 						line += " · " + a.Detail
 					}
-					ui.Text(c, msgfmt.NativeText(line)).FontSize(12).TextColor(color).Selectable()
+					ui.Text(msgfmt.NativeText(line)).Style(s.FontSize(12), s.TextColor(color)).Selectable()
 				})
 			})
 		}
 	})
 }
 
-func subAgentMarker(status string) (string, ui.Color) {
+func subAgentMarker(status string) (string, s.Color) {
 	switch status {
 	case subagent.Completed:
 		return "✓", widgets.Success

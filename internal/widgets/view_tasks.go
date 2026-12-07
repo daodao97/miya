@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -13,7 +14,7 @@ import (
 	"miya/internal/textutil"
 )
 
-type TaskPalette struct{ Surface, Border, Ink, Muted ui.Color }
+type TaskPalette struct{ Surface, Border, Ink, Muted s.Color }
 
 // TaskStatusBar is shared by the desktop and phone composers. Besides loops
 // and goals it lists the sub-agents still running, whichever agent started
@@ -21,7 +22,7 @@ type TaskPalette struct{ Surface, Border, Ink, Muted ui.Color }
 // leaves once its agent ends. Only a working conversation lists them: a
 // launch snapshot that never got a final state must not linger after the
 // turn (Claude keeps the conversation busy while background agents run).
-func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, action func(string, string)) {
+func TaskStatusBar(t model.Thread, approval bool, p TaskPalette, action func(string, string)) {
 	var agents []model.SubAgent
 	if t.Busy {
 		agents = subagent.ActiveAgents(t.Messages)
@@ -31,20 +32,21 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 	}
 	// The bar comes in over the composer as a card does, and its rows
 	// come, go and make room as a table's.
-	ui.Column(c.Key("task-status")).FillWidth().MinWidth(0).Background(p.Surface).Border(1, p.Border).Radius(12).Transition(Reveal).Children(func() {
-		ui.Scroll(c.Key("task-rows")).FillWidth().MaxHeight(174).Children(func() {
+	ui.Column().Key("task-status").Style(s.Width(s.Fill), s.MinWidth(0), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border), s.Radius(12), Reveal).Children(func() {
+		ui.ScrollView().Key("task-rows").Style(s.Width(s.Fill), s.MaxHeight(174)).Children(func() {
 			// Keyed by the conversation, so that showing another one shows
 			// its rows at once, rather than collapse and grow them.
-			ui.Column(c.Key(t.ID)).FillWidth().Gap(2).Padding(8, 12).Children(func() {
+			ui.Column().Key(t.ID).Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 12)).Children(func() {
 				for _, task := range t.Tasks {
-					ui.Row(c.Key(task.ID)).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Transition(RowMotion).Children(func() {
+					task := task
+					ui.Row().Key(task.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(40), s.Gap(10), s.Align(s.Center), RowMotion).Children(func() {
 						label := appmodel.TaskStatusLabel(t, task, approval)
-						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-							ui.Row(c).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
 								if label == tr("Running") || label == tr("Starting") {
-									ui.Spinner(c).FontSize(12).TextColor(p.Ink)
+									ui.Spinner().Style(s.FontSize(12), s.TextColor(p.Ink))
 								} else {
-									Icon(c, "clock", 13, p.Muted)
+									Icon("clock", 13, p.Muted)
 								}
 								kind := tr("Goal")
 								if task.Kind == "loop" {
@@ -54,26 +56,28 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 								} else if task.Kind == "auto_resume" {
 									kind = tr("Auto-resume")
 								}
-								ui.Text(c, kind+" · "+label).FontSize(12).FontWeight(600).TextColor(p.Ink).Shrink(0)
-								ui.Text(c, msgfmt.NativeText(task.Title)).FontSize(12).TextColor(p.Ink).SingleLine().Ellipsis("…").Tooltip(task.Title).Grow(1).MinWidth(0)
+								ui.Text(kind+" · "+label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Ink), s.NoShrink(true))
+								ui.Text(msgfmt.NativeText(task.Title)).Style(s.FontSize(12), s.TextColor(p.Ink), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).Tooltip(task.Title)
 							})
 							if detail := appmodel.TaskDetail(task); detail != "" {
-								ui.Text(c, msgfmt.NativeText(detail)).FontSize(11).TextColor(p.Muted).SingleLine().Ellipsis("…").Tooltip(detail)
+								ui.Text(msgfmt.NativeText(detail)).Style(s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…")).Tooltip(detail)
 							}
 						})
 						// glyph turns the button into a square icon button; name stays
 						// its accessible label and tooltip.
 						button := func(name, command, glyph string) {
-							b := ui.ButtonBase(c.Key(command)).MinHeight(44).Padding(4, 10).Radius(10).Label(name).Disabled(t.ReadOnly || t.TaskPending || t.TaskStopping).Shrink(0)
+							b := ui.ButtonBase().Key(command).Style(s.MinHeight(44), s.Padding(4, 10), s.Radius(10), s.NoShrink(true)).Label(name).Disabled(t.ReadOnly || t.TaskPending || t.TaskStopping)
 							if glyph != "" {
-								b.Width(44).Padding(0, 0).Row().AlignItems(ui.Center).Justify(ui.Center).Tooltip(name)
-								b.Children(func() { Icon(c, glyph, 17, p.Muted) })
+								b.Style(s.Width(44), s.Padding(0, 0), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center)).Tooltip(name)
+								b.Children(func() { Icon(glyph, 17, p.Muted) })
 							} else {
-								b.Children(func() { ui.Text(c, name).FontSize(12).TextColor(p.Muted) })
+								b.Children(func() {
+									ui.Text(name).Style(s.FontSize(12), s.TextColor(p.Muted))
+								})
 							}
-							if b.Clicked() {
+							b.OnClick(func() {
 								action(task.ID, command)
-							}
+							})
 						}
 						if task.Kind == "follow_up" {
 							if task.Status == "blocked" {
@@ -103,25 +107,29 @@ func TaskStatusBar(c *ui.Context, t model.Thread, approval bool, p TaskPalette, 
 					})
 				}
 				for i, a := range agents {
-					subAgentStatusRow(c.Key("agent:"+textutil.FirstNonEmpty(a.ID, string(rune('0'+i%10)))), a, p)
+					subAgentStatusRow(i, a, p)
 				}
 			})
 		})
 	})
 }
 
-func subAgentStatusRow(c *ui.Context, a model.SubAgent, p TaskPalette) {
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(40).Gap(10).AlignItems(ui.Center).Transition(RowMotion).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+func subAgentStatusRow(i int, a model.SubAgent, p TaskPalette) {
+	key := a.ID
+	if key == "" {
+		key = fmt.Sprintf("subagent-%d", i)
+	}
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(40), s.Gap(10), s.Align(s.Center), RowMotion).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if a.Status == subagent.Running {
-					ui.Spinner(c).FontSize(12).TextColor(p.Ink)
+					ui.Spinner().Style(s.FontSize(12), s.TextColor(p.Ink))
 				} else {
-					Icon(c, "clock", 13, p.Muted)
+					Icon("clock", 13, p.Muted)
 				}
-				ui.Text(c, tr("Subagent")+" · "+subagent.StatusLabel(a.Status)).FontSize(12).FontWeight(600).TextColor(p.Ink).Shrink(0)
+				ui.Text(tr("Subagent")+" · "+subagent.StatusLabel(a.Status)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Ink), s.NoShrink(true))
 				name := textutil.FirstNonEmpty(a.Name, a.ID)
-				ui.Text(c, msgfmt.NativeText(name)).FontSize(12).TextColor(p.Ink).SingleLine().Ellipsis("…").Tooltip(name).Grow(1).MinWidth(0)
+				ui.Text(msgfmt.NativeText(name)).Style(s.FontSize(12), s.TextColor(p.Ink), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).Tooltip(name)
 			})
 			var parts []string
 			if a.Steps > 0 {
@@ -131,7 +139,7 @@ func subAgentStatusRow(c *ui.Context, a model.SubAgent, p TaskPalette) {
 				parts = append(parts, textutil.FirstLine(a.Detail))
 			}
 			if detail := strings.Join(parts, " · "); detail != "" {
-				ui.Text(c, msgfmt.NativeText(detail)).FontSize(11).TextColor(p.Muted).SingleLine().Ellipsis("…").Tooltip(detail)
+				ui.Text(msgfmt.NativeText(detail)).Style(s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…")).Tooltip(detail)
 			}
 		})
 	})

@@ -30,7 +30,7 @@ func TestSidebarProjectIconReplacesFolderAfterLoading(t *testing.T) {
 	defer host.Cancel()
 	app := NewChatAppWithController(host)
 	project := projectmodel.Project{Name: "Project", Path: root}
-	view := ui.NewTester(func(c *ui.Context) { app.projectRow(c, project) }, 240, 40)
+	view := ui.NewTester(func() { app.projectRow(project) }, 240, 40)
 	if app.projectIcons[root] != nil || app.projectIconsShown() {
 		t.Fatal("the project row must default to a folder")
 	}

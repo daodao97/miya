@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/biometrics"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/desktop/control"
@@ -240,61 +241,84 @@ func (m *App) DesktopForgetUnlock(p *MobileDesktopPage) {
 	})
 }
 
-func (m *App) desktopUnlockView(c *ui.Context, p *MobileDesktopPage) {
+func (m *App) desktopUnlockView(p *MobileDesktopPage) {
 	if !p.canUnlock() || (!p.Unlock.Locked && p.Unlock.Status == "") {
 		return
 	}
 	pal := m.Pal
 	// Unlocked, only a short status line remains; the saved password lives
 	// in the toolbar so it never takes a row of its own.
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !p.Unlock.Locked {
-		ui.Text(c.Key("desktop-unlock-status"), p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(2).
+		// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Text(p.Unlock.Status).Key("desktop-unlock-status").Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.MaxLines(2)).
 			ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
 		return
 	}
 	// The card rises in as the Mac locks, and fades once it is unlocked.
-	ui.Column(c.Key("desktop-unlock")).FillWidth().Padding(14).Gap(10).Background(pal.surface).Border(0.5, pal.sep).Radius(mobileRadiusCard).Transition(widgets.Reveal).Children(func() {
+	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("desktop-unlock").Style(s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Background(pal.surface), s.BorderWidth(0.5), s.BorderColor(pal.sep), s.Radius(mobileRadiusCard)).Transition(widgets.Reveal).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Unlock.Locked {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "lock", 18, pal.ink)
-				ui.Text(c, tr("Mac is locked")).FontSize(m.Font(15)).FontWeight(600)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				widgets.Icon("lock", 18, pal.ink)
+				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Mac is locked")).Style(s.FontSize(m.Font(15)), s.FontWeight(600))
 			})
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				field := ui.TextInput(c.Key("desktop-unlock-text"), &p.Unlock.Text).Grow(1).MinWidth(0).MinHeight(44).Padding(10, 14).Background(m.groupedSurface()).Border(0.5, pal.line).Radius(mobileRadiusControl).
-					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.Unlock.Text in a *ui.Signal and pass it
+				// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Border(pal.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
+				field := ui.TextInput(&p.Unlock.Text).
+					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo).Key("desktop-unlock-text").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(10, 14), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(pal.line), s.Radius(mobileRadiusControl))
+
 				field.Password().Label(tr("Mac login password")).Placeholder(tr("Enter Mac login password")).Disabled(p.Unlock.Busy)
 				canUnlock := !p.Unlock.Busy && control.ValidUnlockPassword(p.Unlock.Text)
-				if (m.ApprovalButton(c, "desktop-unlock", tr("Unlock"), true, !canUnlock).Clicked() || field.Submitted()) && canUnlock {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+				if (m.ApprovalButton("desktop-unlock", tr("Unlock"), true, !canUnlock).Clicked() || field.Submitted()) && canUnlock {
 					m.DesktopUnlock(p)
 				}
 			})
 			if p.Unlock.Saved {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					if m.ApprovalButton(c, "desktop-unlock-saved", tr("Verify and unlock"), false, p.Unlock.Busy).Grow(1).MinWidth(0).Clicked() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					m.ApprovalButton("desktop-unlock-saved", tr("Verify and unlock"), false, p.Unlock.Busy).Style(s.Grow(1), s.MinWidth(0)).OnClick(func() {
 						m.desktopBeginUnlock(p, true)
-					}
-					forget := m.phoneButton(c.Key("desktop-unlock-forget")).PaddingX(10).Justify(ui.Center).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
+					})
+					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+					forget := m.phoneButton().Style(s.Padding(0, 10, 0, 10), s.Justify(s.Center)).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
 					forgetColor := pal.danger
 					if p.Unlock.Busy {
 						forgetColor = pal.muted
 					}
 					forget.Children(func() {
-						ui.Text(c, tr("Forget password")).FontSize(m.Font(14)).FontWeight(500).TextColor(forgetColor)
+						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(forgetColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Forget password")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(forgetColor))
 					})
-					if forget.Clicked() {
+					forget.OnClick(func() {
 						m.DesktopForgetUnlock(p)
-					}
+					})
 				})
 			}
 			if m.Store != nil && p.Unlock.Key != "" {
-				ui.Row(c.Key("desktop-unlock-save-row")).FillWidth().MinHeight(44).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, tr("Save password for automatic unlock after identity verification")).FontSize(m.Font(13)).TextColor(pal.muted).Grow(1).MinWidth(0).Wrap()
-					m.PhoneSwitch(c.Key("desktop-unlock-save"), &p.Unlock.Remember, tr("Save password for automatic unlock after identity verification")).Disabled(p.Unlock.Busy)
+				ui.Row().Key("desktop-unlock-save-row").Style(s.Width(s.Fill), s.MinHeight(44), s.Gap(12), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Save password for automatic unlock after identity verification")).Style(s.FontSize(m.Font(13)), s.TextColor(pal.muted), s.Grow(1), s.MinWidth(0))
+					// TODO(mygo 1.0): PhoneSwitch no longer takes a context: give the key to the element it makes with .Key
+					m.PhoneSwitch(&p.Unlock.Remember, tr("Save password for automatic unlock after identity verification")).Disabled(p.Unlock.Busy)
 				})
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Unlock.Status != "" {
-			ui.Text(c.Key("status"), p.Unlock.Status).FontSize(m.Font(12)).TextColor(pal.muted).MaxLines(3).
+			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(p.Unlock.Status).Key("status").Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.MaxLines(3)).
 				ContentTransition(ui.ContentTransition{}).Transition(widgets.Reveal)
 		}
 	})

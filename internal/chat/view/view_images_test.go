@@ -17,24 +17,24 @@ func TestMessageImagePreview(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name  string
-		width int
+		width float32
 	}{
 		{"desktop", 744},
 		{"phone", 320},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			host := &snapshotHost{thread: model.Thread{ID: 1, Messages: []model.Message{
+			host := newSnapshotHost(model.Thread{ID: 1, Messages: []model.Message{
 				{ID: 1, Role: "user", Content: "Sent an image", Images: []string{"sent.png"}},
-			}}}
+			}})
 			v := NewConversationView(host)
 			v.Mobile = tc.name == "phone"
 			v.ImagePreview = func(string) ui.ImageSource { return img }
-			showConversation := true
+			showConversation := ui.NewSignal(true)
 			const height = 480
-			tt := ui.NewTester(func(c *ui.Context) {
-				if showConversation {
-					v.MessageList(c, host.thread)
-				}
+			tt := ui.NewTester(func() {
+				ui.Show(showConversation, func() {
+					v.MessageList(host.ViewThread)
+				})
 			}, tc.width, height)
 			if v.Mobile {
 				tt.SetExtendIntoSafeArea(true)
@@ -51,11 +51,11 @@ func TestMessageImagePreview(t *testing.T) {
 				}
 				// The dialog comes in with DialogMotion: not at once, and
 				// settled once its spring has.
-				if got := tt.Image().RGBAAt(tc.width/2, height/2); got == (color.RGBA{R: 255, A: 255}) {
+				if got := tt.Image().RGBAAt(int(tc.width)/2, height/2); got == (color.RGBA{R: 255, A: 255}) {
 					t.Fatalf("dialog showed at once, without its motion: %v", got)
 				}
 				tt.Advance(time.Second)
-				if got := tt.Image().RGBAAt(tc.width/2, height/2); got != (color.RGBA{R: 255, A: 255}) {
+				if got := tt.Image().RGBAAt(int(tc.width)/2, height/2); got != (color.RGBA{R: 255, A: 255}) {
 					t.Fatalf("dialog center did not show the sent image: %v", got)
 				}
 			}
@@ -76,16 +76,16 @@ func TestMessageImagePreview(t *testing.T) {
 
 			open()
 			if v.Mobile {
-				tt.ClickAt(4, 4)
+				tt.ClickAt(ui.Point{X: 4, Y: 4})
 			} else {
 				tt.Key(0, ui.KeyEscape)
 			}
 			assertClosed()
 
 			open()
-			showConversation = false
+			showConversation.Set(false)
 			tt.Frame()
-			showConversation = true
+			showConversation.Set(true)
 			tt.Frame()
 			assertClosed()
 		})

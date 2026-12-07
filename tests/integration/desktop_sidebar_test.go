@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -256,7 +257,7 @@ func TestDesktopDisplayedReadWaitsForLatestAndVisibleConversation(t *testing.T) 
 	c.DesktopUnread[key] = 100
 	tt.Frame()
 	list := app.ListFor(1)
-	list.ScrollTo(10, ui.Center)
+	list.ScrollTo(10, style.Center)
 	tt.Frame()
 	app.MarkDisplayedThreadRead()
 	if list.AtEnd() || !c.DesktopThreadUnread(c.Current()) {

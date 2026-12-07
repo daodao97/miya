@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -126,7 +127,8 @@ func (m *App) InterruptAutomationForm() {
 	}
 }
 
-func (m *App) automationCreatePage(c *ui.Context) {
+func (m *App) automationCreatePage() {
+	c := ui.Current()
 	f, p := &m.Autos.Form, m.Pal
 	if f.Pending != "" {
 		limit := 150 * time.Second
@@ -136,53 +138,67 @@ func (m *App) automationCreatePage(c *ui.Context) {
 		if time.Since(f.requestedAt) > limit {
 			f.Pending, f.err = "", tr("Request timed out. Try again.")
 		}
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 	}
 	locked := f.Pending != "" || f.CreateKey != ""
-	m.navBar(c, navBarOptions{
+	m.navBar(navBarOptions{
 		Path:  "/automation/new",
 		Title: tr("New automation"),
 	})
-	ui.Scroll(c.Key("automation-form")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 16, 28, 16).Gap(20).Children(func() {
+	ui.ScrollView().Key("automation-form").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(20)).Children(func() {
 			name := f.Project
 			for _, project := range m.State.Projects {
 				if project.Path == f.Project {
 					name = project.Name
 				}
 			}
-			m.settingsGroup(c.Key("target"), "", "", func() {
-				pick := m.settingsButton(c.Key("project"), tr("Automation project")).Gap(12).Disabled(locked)
+			// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+			m.settingsGroup("", "", func() {
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				pick := m.settingsButton(tr("Automation project")).Style(s.Gap(12)).Disabled(locked)
 				pick.Children(func() {
-					ui.Text(c, tr("Projects")).FontSize(m.Font(17)).Shrink(0)
-					ui.Text(c, name).Grow(1).MinWidth(0).FontSize(m.Font(16)).TextColor(p.muted).TextAlign(ui.End).SingleLine().Ellipsis("…")
-					widgets.Icon(c, "chevron-down", 14, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Projects")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+					widgets.Icon("chevron-down", 14, p.muted)
 				})
 				pick.PopoverMenuButton(func(menu *ui.Menu) {
 					for _, project := range m.State.Projects {
-						if menu.Item(project.Name).Radio(project.Path == f.Project).Chosen() {
+						// TODO(mygo 1.0): this handler changes f.Project, f.Draft, f.err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						menu.Item(project.Name).Radio(project.Path == f.Project).OnClick(func() {
 							f.Project, f.Draft, f.err = project.Path, nil, ""
-						}
+						})
 					}
 				})
-				m.settingsSeparator(c)
-				agentPick := m.settingsButton(c.Key("agent"), tr("Agent")).Gap(12).Disabled(locked)
+				m.settingsSeparator()
+				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
+				agentPick := m.settingsButton(tr("Agent")).Style(s.Gap(12)).Disabled(locked)
 				agentPick.Children(func() {
-					ui.Text(c, tr("Agent")).FontSize(m.Font(17)).Shrink(0)
-					ui.Text(c, appmodel.AgentName(f.Agent)).Grow(1).MinWidth(0).FontSize(m.Font(16)).TextColor(p.muted).TextAlign(ui.End).SingleLine().Ellipsis("…")
-					widgets.Icon(c, "chevron-down", 14, p.muted)
+					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Agent")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(appmodel.AgentName(f.Agent)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+					widgets.Icon("chevron-down", 14, p.muted)
 				})
 				agentPick.PopoverMenuButton(func(menu *ui.Menu) {
 					for _, agent := range model.Backends {
+						// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 						if menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).Chosen() && f.Agent != agent {
 							f.Agent, f.Draft, f.err = agent, nil, ""
 						}
 					}
 				})
 			})
-			m.settingsGroup(c.Key("request-group"), "", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
-				ui.Column(c).FillWidth().Padding(12, 16).Gap(12).Children(func() {
-					input := m.mobileTextArea(c, "request", &f.Request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).MinHeight(100).Disabled(locked)
+			// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+			m.settingsGroup("", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
+					input := m.mobileTextArea("request", &f.Request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).Style(s.MinHeight(100)).Disabled(locked)
+					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 					if input.Changed() {
 						f.Draft, f.err = nil, ""
 					}
@@ -190,62 +206,80 @@ func (m *App) automationCreatePage(c *ui.Context) {
 					if f.Pending != "" && f.Op == "automation-draft" {
 						label = tr("Generating…")
 					}
-					if m.secondaryActionButton(c, "draft", label, locked || !m.Connected || !m.State.AutomationCreate || strings.TrimSpace(f.Request) == "").Clicked() {
+					m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || strings.TrimSpace(f.Request) == "").OnClick(func() {
 						m.sendAutomationForm("automation-draft")
-					}
+					})
 				})
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if f.Draft != nil {
 				// The settings rise in once generated, and fade as the
 				// request changes.
-				ui.Column(c.Key("generated")).FillWidth().Gap(20).Transition(widgets.Reveal).Children(func() {
+				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+				ui.Column().Key("generated").Style(s.Width(s.Fill), s.Gap(20)).Transition(widgets.Reveal).Children(func() {
 					scheduleHelp := tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")
 					if f.Draft.Schedule != "" {
 						scheduleHelp = automation.DescribeCron(f.Draft.Schedule) + tr(" · Desktop local time") + "\n" + scheduleHelp
 					}
-					m.settingsGroup(c.Key("generated-fields"), tr("Generated settings"), scheduleHelp, func() {
-						ui.Column(c).FillWidth().Padding(12, 16).Gap(14).Children(func() {
+					// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+					m.settingsGroup(tr("Generated settings"), scheduleHelp, func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(14)).Children(func() {
 							if f.Draft.TimeMissing {
-								ui.Text(c, tr("No time specified. Using 9:00 AM daily; you can change it below.")).FontSize(m.Font(13)).TextColor(p.warn).LineHeight(1.4)
+								// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tr("No time specified. Using 9:00 AM daily; you can change it below.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn), s.LineHeight(1.4))
 							}
-							m.automationCreateField(c, "name", tr("Name"), &f.Draft.Name, false, locked)
-							m.automationCreateField(c, "schedule", tr("Schedule"), &f.Draft.Schedule, false, locked)
+							m.automationCreateField("name", tr("Name"), &f.Draft.Name, false, locked)
+							m.automationCreateField("schedule", tr("Schedule"), &f.Draft.Schedule, false, locked)
 							if len(f.Draft.Triggers) > 0 || f.Draft.Policy.Gate != nil {
-								ui.Text(c, tr("Wakes: ")+automation.WakeText(f.Draft.Automation, nil)+" · "+automation.PolicyText(f.Draft.Policy)).FontSize(m.Font(13)).TextColor(p.muted).LineHeight(1.5)
+								// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tr("Wakes: ")+automation.WakeText(f.Draft.Automation, nil)+" · "+automation.PolicyText(f.Draft.Policy)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5))
 							}
-							m.automationCreateField(c, "instructions", tr("Task instructions"), &f.Draft.Instructions, true, locked)
-							m.automationCreateField(c, "check", tr("Check command (optional)"), &f.Draft.Check, false, locked)
-							ui.Column(c).FillWidth().Gap(6).Children(func() {
-								ui.Text(c, tr("Maximum turns")).FontSize(m.Font(13)).TextColor(p.muted)
+							m.automationCreateField("instructions", tr("Task instructions"), &f.Draft.Instructions, true, locked)
+							m.automationCreateField("check", tr("Check command (optional)"), &f.Draft.Check, false, locked)
+							ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+								// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tr("Maximum turns")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 								selectedTurn := max(0, min(4, f.Draft.Rounds-1))
-								if idx, changed := m.mobileSegmented(c, "rounds", tr("Maximum turns"), selectedTurn, locked || f.Draft.Check == "", "1", "2", "3", "4", "5"); changed {
+								if idx, changed := m.mobileSegmented("rounds", tr("Maximum turns"), selectedTurn, locked || f.Draft.Check == "", "1", "2", "3", "4", "5"); changed {
 									f.Draft.Rounds = idx + 1
 								}
 							})
 						})
 					})
-					m.settingsGroup(c.Key("generated-options"), "", "", func() {
-						m.settingsSwitchRow(c, "enabled", tr("Enable after saving"), &f.Enabled, tr("Enable after saving"), locked)
-						m.settingsSeparator(c)
+					// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+					m.settingsGroup("", "", func() {
+						m.settingsSwitchRow("enabled", tr("Enable after saving"), &f.Enabled, tr("Enable after saving"), locked)
+						m.settingsSeparator()
 						carry := !f.Draft.NoCarryOver
-						if m.settingsSwitchRow(c, "carry", tr("Include previous result"), &carry, tr("Include previous result"), locked) {
+						if m.settingsSwitchRow("carry", tr("Include previous result"), &carry, tr("Include previous result"), locked) {
 							f.Draft.NoCarryOver = !carry
 						}
-						m.settingsSeparator(c)
-						m.settingsSwitchRow(c, "worktree", tr("Run in a separate worktree"), &f.Draft.Worktree, tr("Run in a separate worktree"), locked)
+						m.settingsSeparator()
+						m.settingsSwitchRow("worktree", tr("Run in a separate worktree"), &f.Draft.Worktree, tr("Run in a separate worktree"), locked)
 					})
 				})
 			}
 		})
 	})
-	m.bottomActionBar(c, m.settingsBackground(), func() {
+	m.bottomActionBar(m.settingsBackground(), func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !m.Connected {
-			ui.Text(c, tr("Connect to your desktop to continue creating")).FontSize(m.Font(13)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Connect to your desktop to continue creating")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 		} else if !m.State.AutomationCreate {
-			ui.Text(c, tr("Update the desktop app to create automations")).FontSize(m.Font(13)).TextColor(p.muted)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Update the desktop app to create automations")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if f.err != "" {
-			ui.Text(c.Key("error"), f.err).FontSize(m.Font(13)).TextColor(p.danger).Transition(widgets.Reveal)
+			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(f.err).Key("error").Style(s.FontSize(m.Font(13)), s.TextColor(p.danger)).Transition(widgets.Reveal)
 		}
 		label := tr("Create")
 		if f.CreateKey != "" {
@@ -254,20 +288,22 @@ func (m *App) automationCreatePage(c *ui.Context) {
 		if f.Pending != "" && f.Op == "automation-create" {
 			label = tr("Saving…")
 		}
-		if m.primaryActionButton(c, "save", label, f.Draft == nil || f.Pending != "" || !m.Connected || !m.State.AutomationCreate).Clicked() {
+		m.primaryActionButton("save", label, f.Draft == nil || f.Pending != "" || !m.Connected || !m.State.AutomationCreate).OnClick(func() {
 			m.sendAutomationForm("automation-create")
-		}
+		})
 	})
 }
 
-func (m *App) automationCreateField(c *ui.Context, key, label string, value *string, multiline, locked bool) {
-	ui.Column(c.Key(key)).FillWidth().Gap(6).Children(func() {
-		ui.Text(c, label).FontSize(m.Font(13)).TextColor(m.Pal.muted)
+func (m *App) automationCreateField(key, label string, value *string, multiline, locked bool) {
+	ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted))
 		var input ui.Element
 		if multiline {
-			input = m.mobileTextArea(c, "input", value, label, "", 3, 8, true).Disabled(locked)
+			input = m.mobileTextArea("input", value, label, "", 3, 8, true).Disabled(locked)
 		} else {
-			input = m.mobileInput(c, "input", value, label, "", true).Disabled(locked)
+			input = m.mobileInput("input", value, label, "", true).Disabled(locked)
 		}
 		if key == "schedule" && input.Changed() {
 			m.Autos.Form.Draft.TimeMissing = false

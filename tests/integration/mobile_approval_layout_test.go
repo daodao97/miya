@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	codex "miya/internal/agent/codex/native"
@@ -221,9 +222,10 @@ func TestMobileAuthorizationAllowClearlyDiffersFromDisabled(t *testing.T) {
 		m := testMobileApp()
 		m.ApplyPalette(dark)
 		pressed, enabled := 0, false
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Padding(20).Background(m.Pal.Bg).Children(func() {
-				if m.ApprovalButton(c, "allow", "允许访问", true, !enabled).Clicked() {
+		tt := ui.NewTester(func() {
+			// TODO(mygo 1.0): .Background(m.Pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(m.Pal.Bg)).Children(func() {
+				if m.ApprovalButton("allow", "允许访问", true, !enabled).Clicked() {
 					pressed++
 				}
 			})

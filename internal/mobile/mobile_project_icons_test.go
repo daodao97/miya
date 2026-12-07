@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -77,10 +78,12 @@ func TestPhoneProjectIconAppearsInDrawerAndPicker(t *testing.T) {
 	}
 	state.shown = true
 	state.entries = map[string]*mobileProjectIcon{root: {name: project.Name, graphic: graphic}}
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Children(func() {
-			m.drawerProject(c.Key("drawer"), project)
-			m.projectPickerRow(c.Key("picker"), project, false)
+	view := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): drawerProject no longer takes a context: give the key to the element it makes with .Key
+			m.drawerProject(project)
+			// TODO(mygo 1.0): projectPickerRow no longer takes a context: give the key to the element it makes with .Key
+			m.projectPickerRow(project, false)
 		})
 	}, 280, 100)
 	withIcon := view.Image()

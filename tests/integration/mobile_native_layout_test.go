@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,9 +90,9 @@ func TestMobileLanguageChoicesFitLargeText(t *testing.T) {
 func TestMobileSwitchHasFullHeightTouchTarget(t *testing.T) {
 	m := testMobileApp()
 	on := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			_ = m.PhoneSwitch(c, &on, "Notifications").Changed()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			_ = m.PhoneSwitch(&on, "Notifications").Changed()
 		})
 	}, 200, 100)
 	tt.Frame()

@@ -9,9 +9,9 @@ import (
 // quoteMenu is the item a message's text adds to its context menu: what is
 // selected in it goes to the composer as a quote, to reply to.
 func (app *App) quoteMenu(m *ui.Menu, selection string) {
-	if m.Item(tr("Quote in Reply")).Disabled(strings.TrimSpace(selection) == "").Chosen() {
+	m.Item(tr("Quote in Reply")).Disabled(strings.TrimSpace(selection) == "").OnClick(func() {
 		app.quoteInReply(selection)
-	}
+	})
 }
 
 // quoteInReply puts selection in the composer as a Markdown quote, after
@@ -24,6 +24,7 @@ func (app *App) quoteInReply(selection string) {
 	app.C.RememberDraft(draft)
 	app.Complete.Input.SetRaw(draft)
 	app.focusComposer = true
+	app.Bump()
 }
 
 // quotedDraft is draft with selection quoted after it, and an empty line

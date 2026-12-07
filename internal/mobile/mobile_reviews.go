@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/automation"
@@ -61,7 +62,7 @@ func (m *App) ReceiveAutomationReview(data json.RawMessage, message string) {
 
 // automationPhoneReviews shows an automation's actions waiting for review,
 // to approve or deny, and what the person allowed it, to revoke.
-func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
+func (m *App) automationPhoneReviews(v automation.View) {
 	p, a := m.Pal, &m.Autos
 	if len(v.Reviews) == 0 && len(v.Grants) == 0 {
 		return
@@ -76,29 +77,37 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 			note = new(string)
 			a.reviewNotes[r.ID] = note
 		}
-		ui.Column(c.Key("review:"+r.ID)).FillWidth().Padding(14, 16).Gap(10).Radius(mobileRadiusGroup).Background(m.groupedSurface()).Children(func() {
-			ui.Text(c, tr("Waiting for your review")).FontSize(m.Font(16)).FontWeight(600)
-			ui.Text(c, r.Action).FontSize(m.Font(14)).Font(widgets.MonoFont).Selectable().Wrap()
+		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("review:"+r.ID).Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Children(func() {
+			// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Waiting for your review")).Style(s.FontSize(m.Font(16)), s.FontWeight(600))
+			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(r.Action).Style(s.FontSize(m.Font(14)), s.Font(widgets.MonoFont)).Selectable()
 			if r.Dir != "" {
-				ui.Text(c, fmt.Sprintf(tr("Runs in %s"), r.Dir)).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf(tr("Runs in %s"), r.Dir).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
 			if r.Instructions != "" {
-				ui.Text(c, fmt.Sprintf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300))).FontSize(m.Font(13)).TextColor(p.muted).Wrap()
+				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
-			m.mobileInput(c, "note", note, tr("Note to the automation (optional)"), tr("Note to the automation (optional)"), true)
-			ui.Row(c).FillWidth().Gap(10).Children(func() {
-				if m.ApprovalButton(c, "deny", tr("Deny"), false, !can).Grow(1).Clicked() {
+			m.mobileInput("note", note, tr("Note to the automation (optional)"), tr("Note to the automation (optional)"), true)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+				m.ApprovalButton("deny", tr("Deny"), false, !can).Style(s.Grow(1)).OnClick(func() {
 					m.sendPhoneReview(r.ID, "deny", "", *note)
-				}
-				if m.ApprovalButton(c, "once", tr("Approve once"), true, !can).Grow(1).Clicked() {
+				})
+				m.ApprovalButton("once", tr("Approve once"), true, !can).Style(s.Grow(1)).OnClick(func() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeOnce, *note)
-				}
+				})
 			})
 			if r.Key != "" && r.Key != r.Action {
-				if m.secondaryActionButton(c, "kind", fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key), !can).Clicked() {
+				m.secondaryActionButton("kind", fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key), !can).OnClick(func() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeKind, *note)
-				}
-				if r.Project != "" && m.secondaryActionButton(c, "project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).Clicked() {
+				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if r.Project != "" && m.secondaryActionButton("project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).Clicked() {
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeProject, *note)
 				}
 			}
@@ -107,10 +116,12 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 	if len(v.Grants) == 0 {
 		return
 	}
-	m.settingsGroup(c.Key("grants"), tr("Allowed actions"), "", func() {
+	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
+	m.settingsGroup(tr("Allowed actions"), "", func() {
 		for i, g := range v.Grants {
 			if i > 0 {
-				m.settingsSeparator(c.Key(i))
+				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
+				m.settingsSeparator()
 			}
 			text := fmt.Sprintf(tr("Allowed %s until %s"), g.Key, automation.FormatTime(g.Expires))
 			if g.Scope == automation.ScopeOnce {
@@ -119,19 +130,23 @@ func (m *App) automationPhoneReviews(c *ui.Context, v automation.View) {
 			if g.Scope == automation.ScopeProject {
 				text = fmt.Sprintf(tr("Allowed %s in %s until %s"), g.Key, g.Project, automation.FormatTime(g.Expires))
 			}
-			ui.Row(c.Key("grant:" + g.Review)).FillWidth().Padding(12, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, text).Grow(1).MinWidth(0).FontSize(m.Font(14)).Wrap()
-				revoke := m.phoneButton(c.Key("revoke")).PaddingX(10).Justify(ui.Center).Label(tr("Revoke")).Disabled(!can)
+			ui.Row().Key("grant:"+g.Review).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(14)))
+				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+				revoke := m.phoneButton().Style(s.Padding(0, 10, 0, 10), s.Justify(s.Center)).Label(tr("Revoke")).Disabled(!can)
 				revokeColor := p.danger
 				if !can {
 					revokeColor = p.muted
 				}
 				revoke.Children(func() {
-					ui.Text(c, tr("Revoke")).FontSize(m.Font(15)).FontWeight(500).TextColor(revokeColor)
+					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(revokeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Revoke")).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(revokeColor))
 				})
-				if revoke.Clicked() {
+				revoke.OnClick(func() {
 					m.sendPhoneReview(g.Review, "revoke", "", "")
-				}
+				})
 			})
 		}
 	})

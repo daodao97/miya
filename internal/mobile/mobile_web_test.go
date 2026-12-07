@@ -24,8 +24,8 @@ func TestMobileMessageOpensDesktopWebLink(t *testing.T) {
 				opened = link
 				m.openMessageLink(link)
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				m.View.MessageView(c, model.Message{ID: 1, Role: tc.role, Content: tc.content}, false)
+			tt := ui.NewTester(func() {
+				m.View.MessageView(model.Message{ID: 1, Role: tc.role, Content: tc.content}, false)
 			}, 390, 250)
 			if err := tt.Click(tc.label); err != nil {
 				t.Fatal(err)

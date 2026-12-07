@@ -2,8 +2,6 @@
 
 package desktopui
 
-import "github.com/egoist/mygo/ui"
-
 // panelTerminal stands for the desktop panel's terminal on phones, which
 // have no libghostty-vt for plugins/terminal: the panel says it is
 // unavailable.
@@ -18,6 +16,6 @@ func (app *App) startTerminal(s *PanelSurface, dir string) {
 
 func terminalExited(*panelTerminal) bool { return true }
 
-func panelTerminalView(*ui.Context, *PanelSurface, *terminalInputSession) {}
-func agentTerminalSend(*panelTerminal, string)                            {}
-func agentTerminalText(*panelTerminal) string                             { return "" }
+func panelTerminalView(*PanelSurface, *terminalInputSession) {}
+func agentTerminalSend(*panelTerminal, string)               {}
+func agentTerminalText(*panelTerminal) string                { return "" }

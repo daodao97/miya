@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -32,7 +33,7 @@ type mobileProjectIcon struct {
 	expires time.Time
 	graphic *projecticon.Graphic
 	bitmap  *ui.Bitmap
-	tint    ui.Color
+	tint    s.Color
 }
 
 func (m *App) projectIconState() *mobileProjectIcons {
@@ -47,11 +48,11 @@ func (m *App) projectIconState() *mobileProjectIcons {
 	return state
 }
 
-func (m *App) projectIconSetting(c *ui.Context) {
+func (m *App) projectIconSetting() {
 	shown := m.projectIconsShown()
 	title := tr("Show project icons")
 	shared := m.State.ProjectIconsShown != nil
-	if !m.settingsSwitchRow(c, "project-icons", title, &shown, title, shared && (!m.Connected || m.Conn == nil)) {
+	if !m.settingsSwitchRow("project-icons", title, &shown, title, shared && (!m.Connected || m.Conn == nil)) {
 		return
 	}
 	if shared {
@@ -70,16 +71,17 @@ func (m *App) projectIconsShown() bool {
 	return m.projectIconState().shown
 }
 
-func (m *App) drawProjectIcon(c *ui.Context, project model.ProjectSnapshot) {
+func (m *App) drawProjectIcon(project model.ProjectSnapshot) {
 	tint := m.Pal.muted
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if entry := m.loadProjectIcon(project); entry != nil && entry.graphic != nil {
 		if entry.bitmap == nil || entry.graphic.Template && entry.tint != tint {
 			entry.bitmap, entry.tint = entry.graphic.Bitmap(tint), tint
 		}
-		ui.Image(c, entry.bitmap).Width(18).Height(18).Shrink(0).Fit(ui.Contain).Radius(3)
+		ui.Image(entry.bitmap).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(3))
 		return
 	}
-	widgets.Icon(c, "folder", 18, tint)
+	widgets.Icon("folder", 18, tint)
 }
 
 func (m *App) loadProjectIcon(project model.ProjectSnapshot) *mobileProjectIcon {

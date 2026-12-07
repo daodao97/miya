@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -12,42 +13,45 @@ import (
 )
 
 // queueView lists the messages waiting for the running turn to end.
-func (app *App) queueView(c *ui.Context, t model.Thread) {
+func (app *App) queueView(t model.Thread) {
+	c := ui.Current()
 	if len(t.Queue) == 0 {
 		return
 	}
 	paused := !t.Busy && t.StopRequested
-	ui.Column(c.Key("queue")).Gap(4).Padding(8, 10).Background(widgets.Subtle).Border(1, widgets.Line).Radius(12).Transition(widgets.Reveal).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			widgets.Icon(c, "clock", 13, widgets.Muted)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Key("queue").Style(s.Gap(4), s.Padding(8, 10), s.Background(widgets.Subtle), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12)).Transition(widgets.Reveal).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			widgets.Icon("clock", 13, widgets.Muted)
 			title := fmt.Sprintf(tr("%d queued · Sent together when the current turn ends"), len(t.Queue))
 			if paused {
 				title = fmt.Sprintf(tr("%d queued · Sending paused"), len(t.Queue))
 			}
-			widgets.MutedText(c, title).Grow(1).MinWidth(0)
+			widgets.MutedText(title).Grow(1).MinWidth(0)
 			if paused {
-				widgets.Quiet(c.Key("resume-queue")).Height(24).Children(func() { ui.Text(c, tr("Continue sending")) }).OnClick(func() { app.C.ResumeQueue(t.ID) })
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				widgets.Quiet(c.Key("resume-queue")).Height(24).Children(func() { ui.Text(tr("Continue sending")) }).OnClick(func() { app.C.ResumeQueue(t.ID) })
 			}
 		})
 		for i, q := range t.Queue {
 			// Messages queued grow in and those sent or removed collapse.
-			ui.Row(c.Key(q.ID)).AlignItems(ui.Center).Gap(6).Transition(widgets.RowMotion).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d.", i+1)).FontSize(12).TextColor(widgets.Muted)
+			ui.Row().Key(q.ID).Style(s.Align(s.Center), s.Gap(6)).Transition(widgets.RowMotion).Children(func() {
+				ui.Textf("%d.", i+1).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				text := strings.Join(strings.Fields(appmodel.ThreadContextDisplay(q.Text)), " ")
 				if n := len(q.Attachments); n > 0 {
 					text += fmt.Sprintf(" · 📎 %d", n)
 				}
-				ui.Text(c, text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12)
+				ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12))
 				if t.Busy && !t.Loading {
-					now := widgets.Quiet(c.Key("steer")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn"))
-					now.Children(func() { widgets.Icon(c, "arrow-up", 13, widgets.Muted) })
+					now := widgets.Quiet(c.Key("steer")).Size(24, 24).PaddingX(4).Justify(s.Center).Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn"))
+					now.Children(func() { widgets.Icon("arrow-up", 13, widgets.Muted) })
 					now.OnClick(func() { app.C.SteerQueued(t.ID, q.ID) })
 				}
-				edit := widgets.Quiet(c.Key("edit")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Edit queued message")).Tooltip(tr("Move to input to edit"))
-				edit.Children(func() { widgets.Icon(c, "edit", 13, widgets.Muted) })
+				edit := widgets.Quiet(c.Key("edit")).Size(24, 24).PaddingX(4).Justify(s.Center).Label(tr("Edit queued message")).Tooltip(tr("Move to input to edit"))
+				edit.Children(func() { widgets.Icon("edit", 13, widgets.Muted) })
 				edit.OnClick(func() { app.editQueued(t.ID, q) })
-				x := widgets.Quiet(c.Key("remove")).Size(24, 24).PaddingX(4).Justify(ui.Center).Label(tr("Delete queued message")).Tooltip(tr("Delete"))
-				x.Children(func() { widgets.Icon(c, "x", 13, widgets.Muted) })
+				x := widgets.Quiet(c.Key("remove")).Size(24, 24).PaddingX(4).Justify(s.Center).Label(tr("Delete queued message")).Tooltip(tr("Delete"))
+				x.Children(func() { widgets.Icon("x", 13, widgets.Muted) })
 				x.OnClick(func() { app.C.RemoveQueued(t.ID, q.ID) })
 			})
 		}

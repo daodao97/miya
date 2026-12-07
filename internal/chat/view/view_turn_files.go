@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	msgfmt "miya/internal/chat/presentation"
@@ -14,71 +15,72 @@ import (
 
 // turnFilesView is the line under a reply that changed files: its files and
 // lines added and removed, opening to a row a file, which opens to its diff.
-func (app *View) turnFilesView(c *ui.Context, g msgfmt.MessageGroup) {
+func (app *View) turnFilesView(g msgfmt.MessageGroup) {
 	if len(g.Files) == 0 {
 		return
 	}
-	if app.filesOpen == nil {
-		app.filesOpen = map[string]bool{}
-	}
 	key := strconv.Itoa(g.ID)
-	open := app.filesOpen[key]
+	isOpen := func() bool { return app.isFileOpen(key) }
 	height := app.activityRowHeight()
 	label := fmt.Sprintf(tr("%d files changed"), len(g.Files))
 	if len(g.Files) == 1 {
 		label = filepath.Base(g.Files[0].Path)
 	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		header := widgets.Quiet(c.Key("header")).Height(height).PaddingX(0).Gap(6).AlignSelf(ui.Start).
-			Role(ui.RoleDisclosure).Expanded(open).Label(label).Transition(widgets.HoverColors)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		header := widgets.Quiet().Key("header").Style(s.Height(height), s.Padding(0, 0), s.Gap(6), s.AlignSelf(s.Start), widgets.HoverColors).
+			Role(ui.RoleDisclosure).Expanded(isOpen).Label(label)
 		header.Children(func() {
-			widgets.Icon(c, "file-diff", 14, widgets.Muted)
-			widgets.MutedText(c, label).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-			diffStatsView(c.Key("stats"), msgfmt.FilesStats(g.Files), false)
-			app.Chevron(c, open)
+			widgets.Icon("file-diff", 14, widgets.Muted)
+			widgets.MutedText(label).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
+			diffStatsView(msgfmt.FilesStats(g.Files), false)
+			app.Chevron(isOpen)
 		})
 		if len(g.Files) == 1 {
 			header.Tooltip(g.Files[0].Path)
 		}
-		if header.Clicked() {
-			app.filesOpen[key] = !open
-			app.holdPlace()
-		}
-		if !open {
-			return
-		}
-		if len(g.Files) == 1 {
-			// The line names the one file: it opens to its diff.
-			if f := g.Files[0]; f.Diff != "" {
-				ui.Column(c.Key("diff")).FillWidth().Padding(0, 0, 4, 20).Transition(widgets.FoldReveal).Children(func() { diffView(c, f.Diff) })
+		rows := app.rows
+		header.OnClick(func() {
+			holdList(rows)
+			app.toggleFileOpen(key)
+		})
+		ui.Show(isOpen, func() {
+			if len(g.Files) == 1 {
+				// The line names the one file: it opens to its diff.
+				if f := g.Files[0]; f.Diff != "" {
+					ui.Column().Key("diff").Style(s.Width(s.Fill), s.Padding(0, 0, 4, 20), widgets.FoldReveal).Children(func() { diffView(f.Diff) })
+				}
+				return
 			}
-			return
-		}
-		ui.Column(c.Key("files")).FillWidth().Gap(2).Transition(widgets.FoldReveal).Children(func() { app.turnFileRows(c, g, key, height) })
+			ui.Column().Key("files").Style(s.Width(s.Fill), s.Gap(2), widgets.FoldReveal).Children(func() { app.turnFileRows(g, key, height) })
+		})
 	})
 }
 
 // turnFileRows are the files of a reply, each opening to its diff.
-func (app *View) turnFileRows(c *ui.Context, g msgfmt.MessageGroup, key string, height float32) {
+func (app *View) turnFileRows(g msgfmt.MessageGroup, key string, height float32) {
 	for _, f := range g.Files {
+		f := f
 		fileKey := key + ":" + f.Path
-		shown := app.filesOpen[fileKey]
-		row := widgets.Quiet(c.Key(fileKey)).FillWidth().Height(height).Padding(0, 8, 0, 20).Gap(8).
-			Role(ui.RoleDisclosure).Expanded(shown).Label(f.Path).Tooltip(f.Path).Transition(widgets.HoverColors)
+		isShown := func() bool { return app.isFileOpen(fileKey) }
+		row := widgets.Quiet().Key(fileKey).Style(s.Width(s.Fill), s.Height(height), s.Padding(0, 8, 0, 20), s.Gap(8), widgets.HoverColors).
+			Role(ui.RoleDisclosure).Expanded(isShown).Label(f.Path).Tooltip(f.Path)
 		row.Children(func() {
-			ui.Text(c, filepath.Base(f.Path)).FontSize(12).TextColor(widgets.Ink).Shrink(0).SingleLine()
+			ui.Text(filepath.Base(f.Path)).Style(s.FontSize(12), s.TextColor(widgets.Ink), s.NoShrink(true), s.SingleLine(true))
 			if dir := filepath.Dir(f.Path); dir != "." {
-				ui.Text(c, chattext.ShortPath(dir)).FontSize(12).TextColor(widgets.Muted).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(chattext.ShortPath(dir)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
-			ui.Spacer(c)
-			diffStatsView(c.Key("stats"), f.Stats, false)
+			ui.Spacer()
+			diffStatsView(f.Stats, false)
 		})
-		if row.Clicked() && f.Diff != "" {
-			app.filesOpen[fileKey] = !shown
-			app.holdPlace()
-		}
-		if shown && f.Diff != "" {
-			ui.Column(c.Key(fileKey+":diff")).FillWidth().Padding(0, 0, 4, 20).Transition(widgets.FoldReveal).Children(func() { diffView(c, f.Diff) })
-		}
+		rows := app.rows
+		row.OnClick(func() {
+			if f.Diff != "" {
+				holdList(rows)
+				app.toggleFileOpen(fileKey)
+			}
+		})
+		ui.Show(func() bool { return isShown() && f.Diff != "" }, func() {
+			ui.Column().Key(fileKey+":diff").Style(s.Width(s.Fill), s.Padding(0, 0, 4, 20), widgets.FoldReveal).Children(func() { diffView(f.Diff) })
+		})
 	}
 }

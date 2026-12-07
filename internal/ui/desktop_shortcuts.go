@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
@@ -65,8 +66,10 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 	}
 }
 
-func (app *App) registerDesktopShortcuts(c *ui.Context) {
+func (app *App) registerDesktopShortcuts() {
+	c := ui.Current()
 	for _, shortcut := range app.desktopShortcuts() {
+		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(shortcut.mods, shortcut.key, shortcut.run)
 	}
 }
@@ -115,6 +118,7 @@ func (app *App) cycleConversation(step int) {
 	app.SelectThread(threads[index])
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type conversationSwitcher struct {
 	Open     bool
 	Query    string
@@ -154,17 +158,21 @@ func switcherChoices(projects []model.ProjectSnapshot, query string) []appmodel.
 	return choices
 }
 
-func (app *App) conversationSwitcherView(c *ui.Context) {
+func (app *App) conversationSwitcherView() {
+	c := ui.Current()
 	s := &app.Switcher
-	ui.DialogBase(c.Key("conversation-switcher"), &s.Open, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(c, backdrop, box)
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.Open in a *ui.Signal and pass it
+	ui.DialogBase(&s.Open, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(backdrop, box)
+		backdrop.Background(style.RGBA(0, 0, 0, 0.30))
 		box.Column().Width(560).MaxWidthPercent(90).Padding(20).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
-		ui.Text(c, tr("Switch conversations")).FontSize(18).FontWeight(600)
-		input := ui.TextInput(c.Key("query"), &s.Query).FillWidth().Label(tr("Search all conversations")).Placeholder(tr("Search by title, project, or conversation ID")).AutoFocus()
+		ui.Text(tr("Switch conversations")).Style(style.FontSize(18), style.FontWeight(600))
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Query in a *ui.Signal and pass it
+		input := ui.TextInput(&s.Query).Placeholder(tr("Search by title, project, or conversation ID")).Key("query").Style(style.Width(style.Fill)).Label(tr("Search all conversations")).AutoFocus()
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if input.Changed() {
 			s.selected = 0
-			s.list.ScrollTo(0, ui.Start)
+			s.list.ScrollTo(0, style.Start)
 		}
 		choices := app.SwitcherChoices(s.Query)
 		s.selected = max(0, min(s.selected, len(choices)-1))
@@ -172,9 +180,11 @@ func (app *App) conversationSwitcherView(c *ui.Context) {
 			s.Open = false
 			app.SelectThread(choices[index].Thread)
 		}
+		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 		if input.Shortcut(ui.Cmd, ui.KeyK) {
 			s.Open = false
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(choices) > 0 {
 			for _, key := range []ui.Key{ui.KeyUp, ui.KeyDown} {
 				if input.Shortcut(0, key) {
@@ -186,48 +196,56 @@ func (app *App) conversationSwitcherView(c *ui.Context) {
 					s.list.ScrollIntoView(s.selected)
 				}
 			}
-			if input.Submitted() {
+			input.OnSubmit(func() {
 				choose(s.selected)
-			}
+			})
 			s.list.Key = func(i int) any { return choices[i].ID }
-			ui.List(c.Key("results"), &s.list, len(choices), func(i int) {
+			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+			// TODO(mygo 1.0): .Height(float32(min(6, len(choices)) * 56)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.List(&s.list, len(choices), func(i int) {
 				choice := choices[i]
-				row := widgets.Quiet(c.Key(choice.ID)).Column().FillWidth().Height(56).Padding(8, 12).Gap(4).AlignItems(ui.Start).Label(appmodel.ThreadRefTitle(choice.Thread))
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				row := widgets.Quiet(c.Key(choice.ID)).Column().FillWidth().Height(56).Padding(8, 12).Gap(4).AlignItems(style.Start).Label(appmodel.ThreadRefTitle(choice.Thread))
 				if i == s.selected {
 					row.Background(widgets.Chosen)
 				}
 				row.Children(func() {
-					ui.Text(c, appmodel.ThreadRefTitle(choice.Thread)).FillWidth().SingleLine().Ellipsis("…")
-					ui.Text(c, choice.ProjectName+" · "+model.AgentName(model.ThreadAgent(choice.Thread))).FontSize(11).TextColor(widgets.Muted).SingleLine()
+					ui.Text(appmodel.ThreadRefTitle(choice.Thread)).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Text(choice.ProjectName+" · "+model.AgentName(model.ThreadAgent(choice.Thread))).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
 				})
 				if row.Clicked() {
 					choose(i)
 				}
-			}).FillWidth().Height(float32(min(6, len(choices)) * 56))
+			}).Key("results").
+				Style(style.Width(style.Fill), style.Height(float32(min(6, len(choices))*56)))
 		} else {
-			widgets.MutedText(c, tr("No matching conversations")).Padding(16)
+			widgets.MutedText(tr("No matching conversations")).Padding(16)
 		}
-		widgets.MutedText(c, tr("↑ ↓ Select · Enter Open · Esc Cancel")).FontSize(11)
-	})
+		widgets.MutedText(tr("↑ ↓ Select · Enter Open · Esc Cancel")).FontSize(11)
+	}).Key("conversation-switcher")
+
 }
 
-func (app *App) shortcutHelpView(c *ui.Context) {
-	ui.DialogBase(c.Key("keyboard-shortcuts"), &app.ShortcutsOpen, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(c, backdrop, box)
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.30))
+func (app *App) shortcutHelpView() {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep app.ShortcutsOpen in a *ui.Signal and pass it
+	ui.DialogBase(&app.ShortcutsOpen, func(backdrop, box ui.Element) {
+		widgets.DialogMotion(backdrop, box)
+		backdrop.Background(style.RGBA(0, 0, 0, 0.30))
 		box.Column().Width(560).MaxWidthPercent(90).MaxHeightPercent(85).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr("Keyboard shortcuts")).FontSize(18).FontWeight(600).Grow(1)
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+			ui.Text(tr("Keyboard shortcuts")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("close"), "x", tr("Close keyboard shortcuts")).Clicked() {
 				app.ShortcutsOpen = false
 			}
 		})
-		ui.Scroll(c.Key("bindings")).FillWidth().MaxHeight(440).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
+		ui.ScrollView().Key("bindings").Style(style.Width(style.Fill), style.MaxHeight(440), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 				row := func(title, keys string) {
-					ui.Row(c).FillWidth().Gap(16).Children(func() {
-						ui.Text(c, title).Grow(1)
-						ui.Text(c, keys).TextColor(widgets.Muted).Shrink(0)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+						ui.Text(title).Style(style.Grow(1))
+						ui.Text(keys).Style(style.TextColor(widgets.Muted), style.NoShrink(true))
 					})
 				}
 				for _, shortcut := range app.desktopShortcuts() {
@@ -239,5 +257,6 @@ func (app *App) shortcutHelpView(c *ui.Context) {
 				row(tr("Close dialog / Dismiss suggestions"), "Esc")
 			})
 		})
-	})
+	}).Key("keyboard-shortcuts")
+
 }

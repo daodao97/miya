@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/automation"
@@ -80,42 +81,43 @@ func triggerState(t automation.Trigger, st automation.TriggerState, ok bool) str
 
 // triggersView lists how an automation wakes besides its schedule, with
 // what each trigger saw, a switch for each, and the latest wakes.
-func (app *App) triggersView(c *ui.Context, v automation.View) {
-	app.automationReviews(c, v)
+func (app *App) triggersView(v automation.View) {
+	app.automationReviews(v)
 	if !v.Stalled.IsZero() {
-		ui.Row(c.Key("stalled")).FillWidth().Gap(8).Padding(10, 12, 10, 12).Border(1, widgets.Line).Radius(10).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, "player-pause", 14, widgets.Muted)
-			ui.Text(c, tr("Stalled since ")+automation.FormatTime(v.Stalled)+" · "+tr("Triggered runs wait until you edit it or run it now.")).FontSize(13).Grow(1).MinWidth(0)
+		ui.Row().Key("stalled").Style(s.Width(s.Fill), s.Gap(8), s.Padding(10, 12, 10, 12), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(10), s.Align(s.Center)).Children(func() {
+			widgets.Icon("player-pause", 14, widgets.Muted)
+			ui.Text(tr("Stalled since ")+automation.FormatTime(v.Stalled)+" · "+tr("Triggered runs wait until you edit it or run it now.")).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0))
 		})
 	}
 	if len(v.Triggers) > 0 || v.Policy.Gate != nil {
-		ui.Column(c.Key("triggers")).FillWidth().Gap(10).Padding(16).Border(1, widgets.Line).Radius(12).Children(func() {
-			ui.Text(c, tr("Triggers")).FontSize(12).TextColor(widgets.Muted)
+		ui.Column().Key("triggers").Style(s.Width(s.Fill), s.Gap(10), s.Padding(16), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12)).Children(func() {
+			ui.Text(tr("Triggers")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 			for i, t := range v.Triggers {
-				app.triggerRow(c.Key("trigger:"+t.ID), v, i)
+				// TODO(mygo 1.0): triggerRow no longer takes a context: give the key to the element it makes with .Key
+				app.triggerRow(v, i)
 			}
 			if g := v.Policy.Gate; g != nil {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, "shield-check", 14, widgets.Muted)
-					ui.Text(c, tr("Runs only ")+automation.DescribeTrigger(automation.Trigger{Kind: automation.TriggerCondition, Condition: g}, nil)).FontSize(13)
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					widgets.Icon("shield-check", 14, widgets.Muted)
+					ui.Text(tr("Runs only ") + automation.DescribeTrigger(automation.Trigger{Kind: automation.TriggerCondition, Condition: g}, nil)).Style(s.FontSize(13))
 				})
 			}
-			ui.Text(c, automation.PolicyText(v.Policy)).FontSize(12).TextColor(widgets.Muted)
+			ui.Text(automation.PolicyText(v.Policy)).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		})
 	}
 	if len(v.Wakes) == 0 {
 		return
 	}
-	ui.Text(c.Key("wakes-title"), tr("Recent wakes")).FontWeight(600).Margin(8, 0, 0, 0)
-	ui.Column(c.Key("wakes")).FillWidth().Gap(2).Children(func() {
+	ui.Text(tr("Recent wakes")).Key("wakes-title").Style(s.FontWeight(600), s.Margin(8, 0, 0, 0))
+	ui.Column().Key("wakes").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		shown := 0
 		for i := len(v.Wakes) - 1; i >= 0 && shown < wakeLogShown; i-- {
 			w := v.Wakes[i]
 			shown++
-			ui.Row(c.Key(i)).FillWidth().Gap(10).Padding(6, 4, 6, 4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, automation.FormatTime(w.At)).FontSize(12).TextColor(widgets.Muted).Width(120).Shrink(0).SingleLine()
-				ui.Text(c, automation.SourceLabel(w.Source)).FontSize(12).Width(110).Shrink(0).SingleLine().Ellipsis("…")
-				ui.Text(c, w.Reason).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Row().Key(i).Style(s.Width(s.Fill), s.Gap(10), s.Padding(6, 4, 6, 4), s.Align(s.Center)).Children(func() {
+				ui.Text(automation.FormatTime(w.At)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Width(120), s.NoShrink(true), s.SingleLine(true))
+				ui.Text(automation.SourceLabel(w.Source)).Style(s.FontSize(12), s.Width(110), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(w.Reason).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 				outcome := automation.OutcomeLabel(w.Outcome)
 				if w.Detail != "" {
 					outcome += " · " + w.Detail
@@ -124,25 +126,29 @@ func (app *App) triggersView(c *ui.Context, v automation.View) {
 				if w.Outcome == automation.WakeStarted {
 					color = widgets.Ink
 				}
-				ui.Text(c, outcome).FontSize(12).TextColor(color).Width(220).Shrink(0).SingleLine().Ellipsis("…")
+				ui.Text(outcome).Style(s.FontSize(12), s.TextColor(color), s.Width(220), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"))
 			})
 		}
 	})
 }
 
-func (app *App) triggerRow(c *ui.Context, v automation.View, i int) {
+func (app *App) triggerRow(v automation.View, i int) {
 	t := v.Triggers[i]
 	st, ok := v.TriggerStates[t.ID]
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, triggerIcon(t), 14, widgets.Muted)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			widgets.Icon(triggerIcon(t), 14, widgets.Muted)
 			text := v.TriggerTexts[t.ID]
 			if text == "" {
 				text = automation.DescribeTrigger(t, nil)
 			}
-			ui.Text(c, text).FontSize(13).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(text).Style(s.FontSize(13), s.FontWeight(500), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 			on := !t.Disabled
-			if ui.Switch(c.Key("on"), &on).Shrink(0).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&on).Key("on").Style(s.NoShrink(true)).Changed() {
 				next := v.Automation
 				next.Triggers = append([]automation.Trigger(nil), v.Triggers...)
 				next.Triggers[i].Disabled = !on
@@ -158,37 +164,40 @@ func (app *App) triggerRow(c *ui.Context, v automation.View, i int) {
 		if t.Kind == automation.TriggerIngress && !t.Disabled {
 			state = tr("Uses the shared Miya webhook")
 		}
-		ui.Text(c, state).FontSize(12).TextColor(widgets.Muted)
+		ui.Text(state).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		if t.Kind != automation.TriggerIngress || t.Disabled {
 			return
 		}
 
 		if v.WakeCommand != "" {
-			ui.Text(c, v.WakeCommand+" [-data text|@file|-]").FontSize(12).Font(widgets.MonoFont).Selectable()
+			ui.Text(v.WakeCommand+" [-data text|@file|-]").Style(s.FontSize(12), s.Font(widgets.MonoFont)).Selectable()
 		}
 		if url := v.WakeURLs[t.ID]; url != "" {
-			ui.Text(c, fmt.Sprintf("curl -X POST -H 'Authorization: Bearer %s' --data @payload.json %s", t.Token, url)).FontSize(12).Font(widgets.MonoFont).Selectable()
+			ui.Textf("curl -X POST -H 'Authorization: Bearer %s' --data @payload.json %s", t.Token, url).Style(s.FontSize(12), s.Font(widgets.MonoFont)).Selectable()
 		}
 	})
 }
 
 // draftScheduleRow is a draft's schedule, with its next times.
-func (app *App) draftScheduleRow(c *ui.Context, d *automation.View) {
-	app.draftRow(c, "schedule", "clock", tr("Schedule"), d.Schedule, d.TimeMissing, func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+func (app *App) draftScheduleRow(d *automation.View) {
+	app.draftRow("schedule", "clock", tr("Schedule"), d.Schedule, d.TimeMissing, func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if d.TimeMissing {
-					ui.Text(c, tr("No time specified. Using ")+automation.DescribeCron(d.Schedule)).TextColor(autoWarn)
+					ui.Text(tr("No time specified. Using ") + automation.DescribeCron(d.Schedule)).Style(s.TextColor(autoWarn))
 				} else {
-					ui.Text(c, automation.DescribeCron(d.Schedule)).FontWeight(500)
+					ui.Text(automation.DescribeCron(d.Schedule)).Style(s.FontWeight(500))
 				}
-				codeChip(c, d.Schedule)
+				codeChip(d.Schedule)
 			})
-			ui.Row(c).Gap(6).Children(func() {
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, t := range d.Upcoming {
-					chip := ui.Text(c.Key(i), fmt.Sprintf(tr("%d/%d %s %s"), t.Month(), t.Day(), tr(automation.WeekdayNames[t.Weekday()]), t.Format("15:04"))).
-						FontSize(12).Padding(1, 8, 1, 8).Radius(6).Background(widgets.Subtle).TextColor(widgets.Muted)
+					chip := ui.Textf(tr("%d/%d %s %s"), t.Month(), t.Day(), tr(automation.WeekdayNames[t.Weekday()]), t.Format("15:04")).Key(i).
+						Style(s.FontSize(12), s.Padding(1, 8, 1, 8), s.Radius(6), s.Background(widgets.Subtle), s.TextColor(widgets.Muted))
 					if i == 0 {
+						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 						chip.TextColor(widgets.Ink)
 					}
 				}
@@ -218,30 +227,32 @@ func recipeSummary(r automation.Recipe) string {
 
 // recipesView lists the ready-made triggers a request can ask for, where to
 // put more of them, and the recipe files that cannot be used.
-func (app *App) recipesView(c *ui.Context) {
+func (app *App) recipesView() {
 	a := &app.Autos
-	ui.Column(c.Key("recipes")).FillWidth().Gap(8).Padding(14, 16, 14, 16).Border(1, widgets.Line).Radius(12).Children(func() {
-		ui.Text(c, tr("Triggers you can ask for")).FontSize(12).TextColor(widgets.Muted)
+	ui.Column().Key("recipes").Style(s.Width(s.Fill), s.Gap(8), s.Padding(14, 16, 14, 16), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12)).Children(func() {
+		ui.Text(tr("Triggers you can ask for")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, r := range a.recipes {
-			ui.Row(c.Key("recipe:" + r.Name)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-				widgets.Icon(c, "bulb", 14, widgets.Muted)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, r.Name).FontSize(13).FontWeight(500).Font(widgets.MonoFont)
+			ui.Row().Key("recipe:"+r.Name).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+				widgets.Icon("bulb", 14, widgets.Muted)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text(r.Name).Style(s.FontSize(13), s.FontWeight(500), s.Font(widgets.MonoFont))
 						if !r.Bundled {
-							ui.Text(c, tr("Added by you")).FontSize(11).TextColor(widgets.Muted)
+							ui.Text(tr("Added by you")).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 						}
 					})
 					if text := recipeSummary(r); text != "" {
-						ui.Text(c, text).FontSize(12).TextColor(widgets.Muted).LineHeight(1.5)
+						ui.Text(text).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.LineHeight(1.5))
 					}
 				})
 			})
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, p := range a.recipeProblems {
-			ui.Text(c.Key(i), tr("Cannot be used: ")+p).FontSize(12).TextColor(autoWarn).LineHeight(1.5).Selectable()
+			ui.Text(tr("Cannot be used: ")+p).Key(i).Style(s.FontSize(12), s.TextColor(autoWarn), s.LineHeight(1.5)).Selectable()
 		}
-		ui.Text(c, tr("Mention one in your request. To add a kind of trigger, put a .json file in ")+automation.RecipeDir()).FontSize(12).TextColor(widgets.Muted).LineHeight(1.5).Selectable()
+		ui.Text(tr("Mention one in your request. To add a kind of trigger, put a .json file in ")+automation.RecipeDir()).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.LineHeight(1.5)).Selectable()
 	})
 }
 
@@ -264,28 +275,31 @@ func trialText(t automation.Trial) string {
 
 // draftTriggersRow shows what else wakes a drafted automation. Changing it
 // means rewording the request and drafting again.
-func draftTriggersRow(c *ui.Context, d *automation.View) {
-	ui.Row(c).FillWidth().Gap(12).Padding(12, 16, 12, 16).AlignItems(ui.Start).Children(func() {
-		widgets.Icon(c, "bulb", 14, widgets.Muted)
-		ui.Text(c, tr("Wakes")).FontSize(13).TextColor(widgets.Muted).Width(110).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+func draftTriggersRow(d *automation.View) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Padding(12, 16, 12, 16), s.Align(s.Start)).Children(func() {
+		widgets.Icon("bulb", 14, widgets.Muted)
+		ui.Text(tr("Wakes")).Style(s.FontSize(13), s.TextColor(widgets.Muted), s.Width(110), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, t := range d.Triggers {
-				ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).Children(func() {
-					widgets.Icon(c, triggerIcon(t), 12, widgets.Muted)
-					ui.Text(c, automation.DescribeTrigger(t, nil)).FontWeight(500)
+				ui.Row().Key(i).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					widgets.Icon(triggerIcon(t), 12, widgets.Muted)
+					ui.Text(automation.DescribeTrigger(t, nil)).Style(s.FontWeight(500))
 				})
 				if trial, ok := d.Trials[t.ID]; ok {
-					ui.Text(c.Key("trial:"+t.ID), trialText(trial)).FontSize(12).TextColor(widgets.Muted)
+					ui.Text(trialText(trial)).Key("trial:"+t.ID).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if g := d.Policy.Gate; g != nil {
-				ui.Text(c, tr("Runs only ")+automation.DescribeTrigger(automation.Trigger{Kind: automation.TriggerCondition, Condition: g}, nil)).FontWeight(500)
+				ui.Text(tr("Runs only ") + automation.DescribeTrigger(automation.Trigger{Kind: automation.TriggerCondition, Condition: g}, nil)).Style(s.FontWeight(500))
 				if trial, ok := d.Trials[automation.GateTrial]; ok {
-					ui.Text(c.Key("trial:gate"), trialText(trial)).FontSize(12).TextColor(widgets.Muted)
+					ui.Text(trialText(trial)).Key("trial:gate").Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if d.HasTrigger(automation.TriggerIngress) || d.HasTrigger(automation.TriggerFile) {
-				ui.Text(c, tr("Can be woken from outside Miya; what comes with a wake reaches the agent as data. Consider running it in a separate worktree.")).FontSize(12).TextColor(autoWarn)
+				ui.Text(tr("Can be woken from outside Miya; what comes with a wake reaches the agent as data. Consider running it in a separate worktree.")).Style(s.FontSize(12), s.TextColor(autoWarn))
 			}
 		})
 	})

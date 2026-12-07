@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/chat/model"
@@ -45,7 +46,9 @@ func TestClaudeBackgroundShellRemainsVisibleAfterReply(t *testing.T) {
 			if mobile {
 				width = 390
 			}
-			tt := ui.NewTester(func(ctx *ui.Context) { ui.Column(ctx).Fill().Children(func() { view.MessageList(ctx, thread) }) }, width, 600)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(thread) })
+			}, width, 600)
 			assertWaiting := func(count int, name string) {
 				t.Helper()
 				tt.Frame()
@@ -111,7 +114,9 @@ func TestClaudeBackgroundShellHiddenWhileTurnRuns(t *testing.T) {
 			c.SetActive(1)
 			view := conversation.NewConversationView(c)
 			view.Mobile = mobile
-			tt := ui.NewTester(func(ctx *ui.Context) { ui.Column(ctx).Fill().Children(func() { view.MessageList(ctx, thread) }) }, 744, 600)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(thread) })
+			}, 744, 600)
 			tt.Frame()
 			if text := strings.Join(tt.Texts(), "\n"); strings.Contains(text, "Background tasks running") {
 				t.Fatalf("busy turn repeated its tools as background work: %s", text)

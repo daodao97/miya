@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
@@ -67,13 +69,52 @@ type CollaborationPanel struct {
 	Pending                        *appmodel.CollaborationRequest
 	Busy                           bool
 	actionGeneration               uint64
+	rev                            *ui.Signal[uint64]
+	openSig                        *ui.Signal[bool]
+	reasonSig                      *ui.Signal[string]
+}
+
+func (p *CollaborationPanel) sigRev() *ui.Signal[uint64] {
+	if p.rev == nil {
+		p.rev = ui.NewSignal[uint64](0)
+	}
+	return p.rev
+}
+
+func (p *CollaborationPanel) sigOpen() *ui.Signal[bool] {
+	if p.openSig == nil {
+		p.openSig = ui.NewSignal(p.Open)
+	}
+	return p.openSig
+}
+
+func (p *CollaborationPanel) sigReason() *ui.Signal[string] {
+	if p.reasonSig == nil {
+		p.reasonSig = ui.NewSignal(p.reason)
+	}
+	return p.reasonSig
+}
+
+func (p *CollaborationPanel) bump() {
+	if p.rev != nil {
+		p.rev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
+
+// SetOpen sets the popover open state and updates any bound view.
+func (p *CollaborationPanel) SetOpen(open bool) {
+	p.Open = open
+	if p.openSig != nil {
+		p.openSig.Set(open)
+	}
+	p.bump()
 }
 
 // Navigation dismisses task overlays on both the outgoing and destination
 // conversations; cached task details may remain, but must not cover the page.
 func (u *CollaborationUI) ClosePopovers() {
 	for _, pane := range u.panes {
-		pane.Open = false
+		pane.SetOpen(false)
 	}
 }
 
@@ -100,6 +141,7 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 		return
 	}
 	p.loading = true
+	p.bump()
 	p.loadGeneration++
 	gen := p.loadGeneration
 	args := map[string]any{"limit": 25}
@@ -110,6 +152,7 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 		if p.loadGeneration != gen {
 			return
 		}
+		defer p.bump()
 		p.loading = false
 		p.LoadedAt = time.Now()
 		if err != nil {
@@ -177,10 +220,12 @@ func (p *CollaborationPanel) Read(id string, call collaborationCall) {
 	p.detailGeneration++
 	gen := p.detailGeneration
 	p.loadingDetail = true
+	p.bump()
 	call(appmodel.CollaborationRequest{Operation: "read_task", From: p.From, Arguments: CollaborationArgsJSON(map[string]any{"task_id": id})}, func(raw json.RawMessage, err error) {
 		if p.detailGeneration != gen {
 			return
 		}
+		defer p.bump()
 		p.loadingDetail = false
 		if err != nil {
 			p.Err = err.Error()
@@ -219,6 +264,7 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 	}
 	p.Busy = true
 	p.Err = ""
+	p.bump()
 	p.actionGeneration++
 	gen := p.actionGeneration
 	request := *p.Pending
@@ -226,6 +272,7 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 		if p.actionGeneration != gen {
 			return
 		}
+		defer p.bump()
 		p.Busy = false
 		if err != nil {
 			p.Err = err.Error()
@@ -266,6 +313,9 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 		p.Err = ""
 		p.abandon = ""
 		p.reason = ""
+		if p.reasonSig != nil {
+			p.reasonSig.Set("")
+		}
 		if request.Operation == "resume" {
 			p.paused = *accepted.Paused
 		}

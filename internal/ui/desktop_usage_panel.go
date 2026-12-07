@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -95,6 +96,7 @@ func (app *App) toggleUsagePanel() {
 
 func (app *App) invalidateUsageViews() {
 	if w := uiruntime.CurrentWindow(); w != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 	}
 	if d := app.Usage; d != nil && d.panel != nil {
@@ -108,17 +110,19 @@ func (app *App) invalidateUsageViews() {
 
 // The tray has its own theme so drawing it cannot change the main window's
 // shared palette. System material supplies the background on macOS.
-func (app *App) usageTheme(c *ui.Context) (*ui.Theme, widgets.DesktopPalette) {
+func (app *App) usageTheme() (*ui.Theme, widgets.DesktopPalette) {
+	c := ui.Current()
 	dark := c.Theme().Dark
 	if app.Appearance != "" {
 		dark = app.Appearance == "dark"
 	}
 	t, p := *ui.LightTheme(), widgets.DesktopLight
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if dark {
 		t, p = *ui.DarkTheme(), widgets.DesktopDark
-		p.Muted = ui.Hex("#9b9ba2")
+		p.Muted = s.Hex("#9b9ba2")
 	} else {
-		p.Muted = ui.Hex("#6d6d72")
+		p.Muted = s.Hex("#6d6d72")
 	}
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Canvas, p.Subtle, p.Hover, p.Line
 	t.Text, t.TextMuted, t.Danger = p.Ink, p.Muted, p.Danger
@@ -126,18 +130,22 @@ func (app *App) usageTheme(c *ui.Context) (*ui.Theme, widgets.DesktopPalette) {
 	return &t, p
 }
 
-func usageIconButton(c *ui.Context, glyph, label string) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Size(28, 28).Padding(0).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
+func usageIconButton(glyph, label string) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(6), s.Align(s.Center), s.Justify(s.Center)).Label(label).Tooltip(label)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
 	if b.Hovered() && !b.IsDisabled() {
-		b.Background(t.SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(s.Palette.SurfaceHover)
 	}
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	b.Transition(widgets.HoverColors)
-	return b.Children(func() { widgets.Icon(c, glyph, 15, t.TextMuted) })
+	return b.Children(func() { widgets.Icon(glyph, 15, s.Palette.TextMuted) })
 }
 
-func (app *App) UsagePanelView(c *ui.Context) {
-	widgets.UseInterfaceLanguage(c)
+func (app *App) UsagePanelView() {
+	c := ui.Current()
+	widgets.UseInterfaceLanguage()
 	d := app.Usage
 	if d == nil {
 		return
@@ -145,29 +153,43 @@ func (app *App) UsagePanelView(c *ui.Context) {
 	if d.PanelAgent == "" {
 		d.PanelAgent = agentmeta.Usage()[0].UsageID
 	}
-	t, p := app.usageTheme(c)
+	t, p := app.usageTheme()
 	c.SetTheme(t)
-	c.Root().Background(ui.Transparent)
+	c.Root().Style(s.Background(s.Transparent))
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(time.Minute)
-	box := ui.Column(c).Fill().TextColor(t.Text).FontSize(13).Label(tr("Usage panel"))
+	// TODO(mygo 1.0): .TextColor(t.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(t.Text), s.FontSize(13)).Label(tr("Usage panel"))
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if !c.Vibrancy() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		box.Background(t.Background)
 		if runtime.GOOS != "windows" {
+			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 			box.Radius(12).Border(1, t.Border)
 		}
 	}
 	box.Children(func() {
-		ui.Row(c).FillWidth().Height(UsagePanelHeader).Padding(10, 12).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelHeader), s.Padding(10, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
 			agents, selected := usageAgents(), 0
 			for i, id := range agents {
 				if id == d.PanelAgent {
 					selected = i
 				}
 			}
-			tabs := ui.TabsBase(c, &selected, len(agents))
+			// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep selected in a *ui.Signal and pass it
+			tabs := ui.TabsBase(&selected)
 			tabs.List.Gap(4).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, agent := range agents {
-					tab := tabs.Tab(i).Height(30).Padding(0, 10).Gap(6).Radius(6).AlignItems(ui.Center).Label(tr("View ") + agentusage.AgentName(agent) + tr(" usage"))
+					// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
+					// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+					tab := tabs.Tab().Height(30).Padding(0, 10).Gap(6).Radius(6).AlignItems(s.Center).Label(tr("View ") + agentusage.AgentName(agent) + tr(" usage"))
 					color := t.TextMuted
 					if i == selected {
 						tab.Background(t.SurfaceHover)
@@ -176,8 +198,9 @@ func (app *App) UsagePanelView(c *ui.Context) {
 						tab.Background(t.Surface)
 					}
 					tab.Children(func() {
-						widgets.AgentIcon(c, agentmeta.UsageFor(agent).ID, 14)
-						ui.Text(c, agentusage.AgentName(agent)).FontSize(12).FontWeight(500).TextColor(color)
+						widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 14)
+						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(agentusage.AgentName(agent)).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(color))
 					})
 				}
 			})
@@ -185,42 +208,49 @@ func (app *App) UsagePanelView(c *ui.Context) {
 				d.PanelAgent = agents[selected]
 				app.invalidateUsageViews()
 			}
-			ui.Box(c).Grow(1)
-			if usageIconButton(c, "settings", tr("Account")).Clicked() {
+			ui.Box().Style(s.Grow(1))
+			usageIconButton("settings", tr("Account")).OnClick(func() {
 				app.openAccountSettingsFromPanel()
-			}
+			})
 		})
 		r := d.reading(d.PanelAgent)
 		// Another agent's usage crosses over the one shown.
-		ui.Scroll(c.Key("usage-"+d.PanelAgent)).FillWidth().Grow(1).MinHeight(0).Padding(12, 18, 20, 18).Gap(22).Transition(widgets.CrossFade).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.ScrollView().Key("usage-"+d.PanelAgent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(22)).Transition(widgets.CrossFade).Children(func() {
 			if agentmeta.UsageFor(d.PanelAgent).UsageReset && d.ResetOpen {
-				app.usageResetConfirmation(c, r)
+				app.usageResetConfirmation(r)
 				return
 			}
 			if len(r.Windows) == 0 && r.Resets == nil {
-				usagePanelEmpty(c, r, d.Busy)
+				usagePanelEmpty(r, d.Busy)
 			}
 			for _, w := range r.Windows {
-				usagePanelWindow(c, w, p)
+				usagePanelWindow(w, p)
 			}
 			if agentmeta.UsageFor(d.PanelAgent).UsageReset {
-				app.usageResetSection(c, r, true)
+				app.usageResetSection(r, true)
 			}
 		})
-		ui.Box(c).FillWidth().Height(0.5).Background(t.Border)
-		ui.Row(c).FillWidth().Height(UsagePanelFooter).Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Background(t.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
+		ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelFooter), s.Padding(0, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if r.Plan != "" {
-				ui.Text(c, r.Plan).FontSize(10).FontWeight(500).TextColor(t.TextMuted).Padding(3, 6).Radius(4).Background(t.SurfaceHover).MaxWidth(84).SingleLine().Ellipsis("…").Tooltip(r.Plan)
+				// TODO(mygo 1.0): .TextColor(t.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(t.SurfaceHover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(r.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(3, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(84), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Plan)
 			}
-			ui.Text(c, UsagePanelStatus(r, d.Busy, c.Now())).FontSize(11).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			if usageIconButton(c, "refresh", tr("Refresh usage")).Disabled(d.Busy).Clicked() {
+			// TODO(mygo 1.0): .TextColor(t.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(UsagePanelStatus(r, d.Busy, c.Now())).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+			usageIconButton("refresh", tr("Refresh usage")).Disabled(d.Busy).OnClick(func() {
 				app.refreshUsage()
-			}
+			})
 		})
 	})
 }
 
-func usagePanelWindow(c *ui.Context, w agentusage.Window, p widgets.DesktopPalette) {
+func usagePanelWindow(w agentusage.Window, p widgets.DesktopPalette) {
+	c := ui.Current()
 	color := p.Ink
 	if agentusage.RemainingUsage(w.Used) <= 20 {
 		color = p.WarnInk
@@ -231,29 +261,43 @@ func usagePanelWindow(c *ui.Context, w agentusage.Window, p widgets.DesktopPalet
 	elapsed, timed := agentusage.TimeProgress(w, c.Now())
 	used := agentusage.Percent(w.Used)
 	name := agentusage.WindowLabel(w.Name)
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Height(30).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).FontSize(12).TextColor(p.Muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(name)
-			ui.Text(c, fmt.Sprintf("%.0f%%", used)).Label(fmt.Sprintf(tr("%.0f%% used"), used)).FontSize(26).FontWeight(600).TextColor(color).Shrink(0)
-			ui.Text(c, tr("Used")).FontSize(11).TextColor(p.Muted).Shrink(0)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Gap(6), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(name).Style(s.FontSize(12), s.TextColor(p.Muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(name)
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%.0f%%", used).Label(fmt.Sprintf(tr("%.0f%% used"), used)).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(color), s.NoShrink(true))
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Used")).Style(s.FontSize(11), s.TextColor(p.Muted), s.NoShrink(true))
 		})
-		ui.Box(c).FillWidth().Height(6).Radius(3).Clip().Background(p.Line).Label(tr("Quota progress ") + name).Children(func() {
-			ui.Box(c).WidthPercent(float32(used)).FillHeight().Background(color).Radius(3)
+		// TODO(mygo 1.0): .Background(p.Line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Overflow(s.Clip), s.Background(p.Line)).Label(tr("Quota progress ") + name).Children(func() {
+			// TODO(mygo 1.0): .WidthPercent(float32(used)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.WidthPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(s.Percent(float32(used))), s.Height(s.Fill), s.Background(color), s.Radius(3))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if timed {
-				ui.Box(c).Absolute().Left(1).Right(1).Top(0).Height(6).Children(func() {
-					ui.Box(c).Absolute().LeftPercent(float32(elapsed)).Top(0).Size(2, 6).Translate(-1, 0).Background(p.Ink).Shadow(0, 0, 0, 1, p.Canvas).
+				ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Right(1), s.Top(0), s.Height(6)).Children(func() {
+					// TODO(mygo 1.0): .LeftPercent(float32(elapsed)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.LeftPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Background(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Shadow(p.Canvas) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+					ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(float32(elapsed))), s.Top(0), s.Width(2), s.Height(6), s.Background(p.Ink), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: p.Canvas})).Translate(-1, 0).
 						Label(tr("Time progress ") + name).Tooltip(fmt.Sprintf(tr("%.0f%% of cycle elapsed"), elapsed))
 				})
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if timed || w.Reset != "" {
-			ui.Row(c).FillWidth().Height(16).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(16), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if timed {
-					ui.Text(c, UsagePaceText(used, elapsed)).FontSize(10).TextColor(p.Muted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
+					// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(UsagePaceText(used, elapsed)).Style(s.FontSize(10), s.TextColor(p.Muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).
 						Tooltip(tr("Reference usage at a steady pace over the billing cycle, not the actual request rate."))
 				}
 				if w.Reset != "" {
-					ui.Text(c, w.Reset+tr(" reset")).FontSize(10).TextColor(p.Muted).Shrink(0).SingleLine().Tooltip(w.Reset + tr(" reset"))
+					// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(w.Reset+tr(" reset")).Style(s.FontSize(10), s.TextColor(p.Muted), s.NoShrink(true), s.SingleLine(true)).Tooltip(w.Reset + tr(" reset"))
 				}
 			})
 		}
@@ -272,7 +316,7 @@ func UsagePaceText(used, elapsed float64) string {
 	return fmt.Sprintf(tr("Steady pace %d%% · On pace"), pace)
 }
 
-func usagePanelEmpty(c *ui.Context, r agentusage.Reading, busy bool) {
+func usagePanelEmpty(r agentusage.Reading, busy bool) {
 	title, message := tr("No usage data"), tr("Refresh to read local accounts.")
 	if r.Error != "" {
 		title, message = tr("Failed to load"), tr(r.Error)
@@ -280,14 +324,14 @@ func usagePanelEmpty(c *ui.Context, r agentusage.Reading, busy bool) {
 	if busy {
 		title, message = tr("Loading"), tr("Checking ")+agentusage.AgentName(r.Agent)+tr(" account.")
 	}
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			if busy {
-				ui.Spinner(c).FontSize(14).TextColor(c.Theme().TextMuted)
+				ui.Spinner().Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Text(c, title).FontSize(13).FontWeight(500)
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(500))
 		})
-		ui.Text(c, message).FillWidth().FontSize(12).LineHeight(1.5).TextColor(c.Theme().TextMuted)
+		ui.Text(message).Style(s.Width(s.Fill), s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

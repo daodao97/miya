@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -30,13 +31,13 @@ func longReplyThread() model.Thread {
 // shows its end.
 func TestUnreadReplyOpensAtItsStart(t *testing.T) {
 	for _, reveal := range []bool{false, true} {
-		host := &snapshotHost{thread: longReplyThread()}
+		host := newSnapshotHost(longReplyThread())
 		v := NewConversationView(host)
 		if reveal {
 			v.RevealLatestReply(1)
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 		}, 744, 400)
 		tt.Frame()
 		// The reply is one row: what shows is where its lines are.
@@ -53,15 +54,15 @@ func TestUnreadReplyOpensAtItsStart(t *testing.T) {
 func TestReplyListsItsFiles(t *testing.T) {
 	edit, _ := json.Marshal(map[string]any{"file_path": "/p/internal/a.go", "old_string": "a", "new_string": "b\nc"})
 	write, _ := json.Marshal(map[string]any{"file_path": "/p/README.md", "content": "hi"})
-	host := &snapshotHost{thread: model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
+	host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
 		{ID: 1, Role: "user", Content: "fix"},
 		{ID: 2, Role: "tool", Kind: "claudeTool", Content: "Edit\n" + string(edit), Status: "completed"},
 		{ID: 3, Role: "tool", Kind: "claudeTool", Content: "Write\n" + string(write), Status: "completed"},
 		{ID: 4, Role: "assistant", Kind: "agentMessage", Content: "Done.", Status: "completed"},
-	}}}
+	}})
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 600)
 	header := fmt.Sprintf(tr("%d files changed"), 2)
 	if !tt.HasText(header) || !tt.HasText("+3") || !tt.HasText("−1") {
@@ -97,10 +98,10 @@ func TestOpeningAFoldKeepsTheLineClicked(t *testing.T) {
 	thread.Messages = append(thread.Messages, model.Message{ID: 9, Role: "user", Content: "again"})
 	thread.Messages = append(thread.Messages, steps...)
 	thread.Messages = append(thread.Messages, model.Message{ID: 30, Role: "assistant", Kind: "agentMessage", Content: "Short answer.", Status: "completed"})
-	host := &snapshotHost{thread: thread}
+	host := newSnapshotHost(thread)
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 400)
 	tt.Frame()
 	var header string
@@ -125,7 +126,7 @@ func TestOpeningAFoldKeepsTheLineClicked(t *testing.T) {
 func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		width  int
+		width  float32
 		mobile bool
 	}{
 		{name: "desktop", width: 744},
@@ -135,34 +136,34 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 			thread := longReplyThread()
 			thread.Busy = true
 			thread.TurnID = "live"
-			host := &snapshotHost{thread: thread}
+			host := newSnapshotHost(thread)
 			v := NewConversationView(host)
 			v.Mobile = tc.mobile
 			if tc.mobile {
 				v.BottomInset = 100
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					v.MessageList(c, host.thread)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					v.MessageList(host.ViewThread)
 					v.Footer()
 				})
 			}, tc.width, 400)
 			tt.Advance(time.Second)
 			state := v.ListFor(thread.ID)
 			scroll := func(dy float32) {
-				x, y := float32(tc.width)/2, float32(170)
+				x, y := tc.width/2, float32(170)
 				if tc.mobile {
 					start := y - 12
 					if dy < 0 {
 						start = y + 12
 					}
-					tt.FingerDown(x, y)
-					tt.FingerMove(x, start)
-					tt.FingerMove(x, start-dy)
+					tt.FingerDown(ui.Point{X: x, Y: y})
+					tt.FingerMove(ui.Point{X: x, Y: start})
+					tt.FingerMove(ui.Point{X: x, Y: start - dy})
 					tt.Advance(300 * time.Millisecond)
-					tt.FingerUp(x, start-dy)
+					tt.FingerUp(ui.Point{X: x, Y: start - dy})
 				} else {
-					tt.Scroll(x, y, 0, dy)
+					tt.Scroll(ui.Point{X: x, Y: y}, 0, dy)
 				}
 				tt.Advance(time.Second)
 			}
@@ -180,6 +181,7 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 				model.Message{ID: 3, Role: "assistant", TurnID: "live", Kind: "agentMessage", Content: strings.Repeat("More output.\n\n", 20)},
 				model.Message{ID: 4, Role: "tool", TurnID: "live", Kind: "commandExecution", Status: "inProgress", Item: &model.Activity{Command: "latest step"}},
 			)
+			host.bump()
 			tt.Frame()
 			tt.Advance(time.Second)
 			r, ok := tt.Find("Running latest step")
@@ -192,14 +194,14 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 
 func TestOneFileOpensToItsDiff(t *testing.T) {
 	edit, _ := json.Marshal(map[string]any{"file_path": "/p/a.go", "old_string": "old", "new_string": "new"})
-	host := &snapshotHost{thread: model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
+	host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
 		{ID: 1, Role: "user", Content: "fix"},
 		{ID: 2, Role: "tool", Kind: "claudeTool", Content: "Edit\n" + string(edit), Status: "completed"},
 		{ID: 3, Role: "assistant", Kind: "agentMessage", Content: "Done.", Status: "completed"},
-	}}}
+	}})
 	v := NewConversationView(host)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { v.MessageList(c, host.thread) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
 	}, 744, 600)
 	if err := tt.Click("a.go"); err != nil {
 		t.Fatal(err)

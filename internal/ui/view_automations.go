@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/async"
@@ -61,30 +62,30 @@ type automationsUI struct {
 	recipeProblems []string
 }
 
-var autoOK = ui.Hex("#15803d")
+var autoOK = style.Hex("#15803d")
 
-var autoBad = ui.Hex("#dc2626")
+var autoBad = style.Hex("#dc2626")
 
-var autoRun = ui.Hex("#2563eb")
+var autoRun = style.Hex("#2563eb")
 
-var autoWarn = ui.Hex("#b45309")
+var autoWarn = style.Hex("#b45309")
 
-var autoOKBg = ui.RGBA(21, 128, 61, 0.1)
+var autoOKBg = style.RGBA(21, 128, 61, 0.1)
 
-var autoBadBg = ui.RGBA(220, 38, 38, 0.1)
+var autoBadBg = style.RGBA(220, 38, 38, 0.1)
 
-var autoRunBg = ui.RGBA(37, 99, 235, 0.1)
+var autoRunBg = style.RGBA(37, 99, 235, 0.1)
 
-var autoWarnBg = ui.RGBA(217, 119, 6, 0.12)
+var autoWarnBg = style.RGBA(217, 119, 6, 0.12)
 
-var autoGrayBg = ui.RGBA(120, 120, 128, 0.12)
+var autoGrayBg = style.RGBA(120, 120, 128, 0.12)
 
 // agentTint is the color an agent's adapter gives its icon.
-func agentTint(agent string) ui.Color {
+func agentTint(agent string) style.Color {
 	if spec := widgets.AgentSpec(agent); spec.Color != "" {
-		return ui.Hex(spec.Color)
+		return style.Hex(spec.Color)
 	}
-	return ui.Hex("#7c6cf6")
+	return style.Hex("#7c6cf6")
 }
 
 // autoCall runs an automation operation and then done on the main thread,
@@ -160,33 +161,35 @@ func (app *App) briefingCall(action, at string) {
 	})
 }
 
-func (app *App) automationsView(c *ui.Context) {
+func (app *App) automationsView() {
 	a := &app.Autos
 	if !a.loading && time.Since(a.loadedAt) > 5*time.Second {
 		app.loadAutomations()
 	}
 	// The list, an automation and the form cross to one another, keyed by
 	// the page and the automation it shows.
-	ui.Column(c.Key("automations-page:" + a.Page + ":" + a.Detail)).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Gap(18).Transition(widgets.CrossFade).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	ui.Column().Key("automations-page:"+a.Page+":"+a.Detail).Style(style.Width(style.Fill), style.MaxWidth(880), style.AlignSelf(style.Center), style.Gap(18)).Transition(widgets.CrossFade).Children(func() {
 		switch a.Page {
 		case "form":
-			app.automationForm(c)
+			app.automationForm()
 		case "detail":
-			app.automationDetail(c)
+			app.automationDetail()
 		default:
-			app.automationList(c)
+			app.automationList()
 		}
 	})
 }
 
-func autoTile(c *ui.Context, agent string, size float32) {
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size * 0.28).Background(agentTint(agent)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		widgets.Icon(c, "clock", size*0.46, ui.Hex("#ffffff"))
+func autoTile(agent string, size float32) {
+	// TODO(mygo 1.0): .Background(agentTint(agent)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.28), style.Background(agentTint(agent)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		widgets.Icon("clock", size*0.46, style.Hex("#ffffff"))
 	})
 }
 
 // runBadge says how a run went, or that it runs.
-func runBadge(c *ui.Context, run automation.Run, has, running bool) {
+func runBadge(run automation.Run, has, running bool) {
 	label, fg, bg := tr("Not run yet"), widgets.Muted, autoGrayBg
 	switch {
 	case running:
@@ -205,11 +208,11 @@ func runBadge(c *ui.Context, run automation.Run, has, running bool) {
 	default:
 		label = automation.ResultLabel(run.Result)
 	}
-	ui.Row(c).Height(22).PaddingX(9).Gap(5).Radius(11).AlignItems(ui.Center).AlignSelf(ui.Start).Background(bg).Children(func() {
+	ui.Row().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Gap(5), style.Radius(11), style.Align(style.Center), style.AlignSelf(style.Start), style.Background(bg)).Children(func() {
 		if running {
-			ui.Spinner(c).FontSize(10)
+			ui.Spinner().Style(style.FontSize(10))
 		}
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -223,74 +226,83 @@ func automationSubline(v automation.View) string {
 	return strings.Join(parts, " · ")
 }
 
-func (app *App) automationList(c *ui.Context) {
+func (app *App) automationList() {
+	c := ui.Current()
 	a := &app.Autos
-	ui.Row(c).FillWidth().AlignItems(ui.End).Gap(16).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Text(c, tr("Automations")).FontSize(28).FontWeight(600)
-			ui.Text(c, tr("Start a new conversation in the project on schedule, then send the result to your phone.")).TextColor(widgets.Muted).LineHeight(1.5)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(16)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+			ui.Text(tr("Automations")).Style(style.FontSize(28), style.FontWeight(600))
+			ui.Text(tr("Start a new conversation in the project on schedule, then send the result to your phone.")).Style(style.TextColor(widgets.Muted), style.LineHeight(1.5))
 		})
-		ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			webhook := widgets.Quiet(c.Key("webhook")).Height(32).PaddingX(12).Gap(6).Border(1, widgets.Line).Label(tr("Webhook")).Tooltip(widgets.WebhookHelp())
 			webhook.Children(func() {
-				widgets.Icon(c, "webhook", 15, widgets.Muted)
-				ui.Text(c, tr("Webhook")).FontSize(12)
+				widgets.Icon("webhook", 15, widgets.Muted)
+				ui.Text(tr("Webhook")).Style(style.FontSize(12))
 			})
 			if webhook.Clicked() {
 				app.ShowWebhookSettings()
 			}
-			if ui.PrimaryButton(c.Key("new"), tr("New")).Clicked() {
+			ui.PrimaryButton(tr("New")).Key("new").OnClick(func() {
 				app.OpenAutomationForm(nil)
-			}
+			})
 		})
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.err != "" {
-		ui.Text(c.Key("error"), a.err).FontSize(12).TextColor(widgets.Failed).Transition(widgets.Reveal)
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Text(a.err).Key("error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Transition(widgets.Reveal)
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !a.loaded:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).FontSize(12)
-			ui.Text(c, tr("Loading…")).TextColor(widgets.Muted)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Spinner().Style(style.FontSize(12))
+			ui.Text(tr("Loading…")).Style(style.TextColor(widgets.Muted))
 		})
 	case len(a.list) == 0:
-		ui.Column(c).FillWidth().Padding(48, 28).Gap(10).AlignItems(ui.Center).Background(widgets.Side).Border(1, widgets.Line).Radius(16).Children(func() {
-			ui.Box(c).Size(48, 48).Radius(14).Background(widgets.Panel).Border(1, widgets.Line).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				widgets.Icon(c, "clock", 22, widgets.Muted)
+		ui.Column().Style(style.Width(style.Fill), style.Padding(48, 28), style.Gap(10), style.Align(style.Center), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16)).Children(func() {
+			ui.Box().Style(style.Width(48), style.Height(48), style.Radius(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				widgets.Icon("clock", 22, widgets.Muted)
 			})
-			ui.Text(c, tr("No automations yet")).FontSize(15).FontWeight(600).Margin(4, 0, 0, 0)
-			ui.Text(c, tr("Click New to describe a task, or ask an agent to create one in any conversation.")).FontSize(12).TextColor(widgets.Muted).TextAlign(ui.Center)
+			ui.Text(tr("No automations yet")).Style(style.FontSize(15), style.FontWeight(600), style.Margin(4, 0, 0, 0))
+			ui.Text(tr("Click New to describe a task, or ask an agent to create one in any conversation.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center))
 		})
 	default:
-		app.automationAttention(c.Key("attention"), a.list)
-		automationOverview(c.Key("overview"), a.list)
-		app.briefingSetting(c.Key("briefing"))
-		ui.Column(c).FillWidth().Background(widgets.Panel).Border(1, widgets.Line).Radius(14).Clip().Children(func() {
+		// TODO(mygo 1.0): automationAttention no longer takes a context: give the key to the element it makes with .Key
+		app.automationAttention(a.list)
+		// TODO(mygo 1.0): automationOverview no longer takes a context: give the key to the element it makes with .Key
+		automationOverview(a.list)
+		// TODO(mygo 1.0): briefingSetting no longer takes a context: give the key to the element it makes with .Key
+		app.briefingSetting()
+		ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14), style.Overflow(style.Clip)).Children(func() {
 			// Each automation, with the line above it, is a row keyed by
 			// its id: those added grow in, those deleted collapse, and the
 			// rest slide.
 			for i, v := range a.list {
-				ui.Column(c.Key("automation:" + v.ID)).FillWidth().Transition(widgets.RowMotion).Children(func() {
+				ui.Column().Key("automation:" + v.ID).Style(style.Width(style.Fill)).Transition(widgets.RowMotion).Children(func() {
 					if i > 0 {
-						ui.Box(c.Key("sep")).FillWidth().Padding(0, 0, 0, 68).Children(func() {
-							ui.Box(c).FillWidth().Height(1).Background(widgets.Line)
+						ui.Box().Key("sep").Style(style.Width(style.Fill), style.Padding(0, 0, 0, 68)).Children(func() {
+							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
 						})
 					}
-					app.automationRow(c.Key(v.ID), v)
+					// TODO(mygo 1.0): automationRow no longer takes a context: give the key to the element it makes with .Key
+					app.automationRow(v)
 				})
 			}
 		})
 	}
-	ui.Row(c).FillWidth().Gap(10).Padding(12, 14).Background(widgets.Bubble).Radius(12).AlignItems(ui.Start).Children(func() {
-		widgets.Icon(c, "message-circle", 15, widgets.Muted).Margin(1, 0, 0, 0)
-		ui.Text(c, tr("Describe a recurring task in any conversation. It appears here after confirmation. Enabled automations keep running when the window is closed.")).
-			Grow(1).MinWidth(0).FontSize(12).LineHeight(1.6).TextColor(widgets.Muted)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(12, 14), style.Background(widgets.Bubble), style.Radius(12), style.Align(style.Start)).Children(func() {
+		widgets.Icon("message-circle", 15, widgets.Muted).Margin(1, 0, 0, 0)
+		ui.Text(tr("Describe a recurring task in any conversation. It appears here after confirmation. Enabled automations keep running when the window is closed.")).
+			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.LineHeight(1.6), style.TextColor(widgets.Muted))
 	})
 }
 
 // automationOverview sums the list up: how many are on, how many run now,
 // and when the next one starts.
-func automationOverview(c *ui.Context, list []automation.View) {
+func automationOverview(list []automation.View) {
 	enabled, running := 0, 0
 	var next time.Time
 	for _, v := range list {
@@ -309,70 +321,82 @@ func automationOverview(c *ui.Context, list []automation.View) {
 	if !next.IsZero() {
 		nextText = automation.FormatTime(next)
 	}
-	ui.Row(c).FillWidth().Gap(10).Children(func() {
-		overviewTile(c.Key("enabled"), tr("Enabled"), fmt.Sprintf("%d / %d", enabled, len(list)), widgets.Ink, 0)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
+		overviewTile(tr("Enabled"), fmt.Sprintf("%d / %d", enabled, len(list)), widgets.Ink, 0)
 		runningColor := widgets.Muted
 		if running > 0 {
 			runningColor = autoRun
 		}
-		overviewTile(c.Key("running"), tr("Running"), strconv.Itoa(running), runningColor, 0)
-		overviewTile(c.Key("next"), tr("Next run"), nextText, widgets.Ink, 1.6)
+		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
+		overviewTile(tr("Running"), strconv.Itoa(running), runningColor, 0)
+		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
+		overviewTile(tr("Next run"), nextText, widgets.Ink, 1.6)
 	})
 }
 
-func overviewTile(c *ui.Context, label, value string, color ui.Color, grow float32) {
-	tile := ui.Column(c).Grow(1).MinWidth(0).Gap(4).Padding(12, 14).Background(widgets.Side).Border(1, widgets.Line).Radius(12)
+func overviewTile(label, value string, color style.Color, grow float32) {
+	tile := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Padding(12, 14), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12))
 	if grow > 0 {
+		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 		tile.Grow(grow)
 	}
 	tile.Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(widgets.Muted).SingleLine()
-		ui.Text(c, value).FontSize(18).FontWeight(600).TextColor(color).SingleLine().Ellipsis("…")
+		ui.Text(label).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
+		ui.Text(value).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
-func (app *App) automationRow(c *ui.Context, v automation.View) {
+func (app *App) automationRow(v automation.View) {
+	c := ui.Current()
 	a := &app.Autos
 	last, has := widgets.LastAutomationRun(v)
-	ui.Row(c).FillWidth().Gap(14).Padding(14, 16).AlignItems(ui.Center).Children(func() {
-		tile := ui.Box(c.Key("tile")).Shrink(0)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Padding(14, 16), style.Align(style.Center)).Children(func() {
+		tile := ui.Box().Key("tile").Style(style.NoShrink(true))
 		if !v.Enabled {
-			tile.Opacity(0.45)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			tile.Style(ui.LiveOpacity(0.45))
 		}
-		tile.Children(func() { autoTile(c, v.Agent, 38) })
-		open := widgets.Quiet(c.Key("open")).Grow(1).MinWidth(0).Height(0).MinHeight(40).Padding(0).Column().AlignItems(ui.Start).Justify(ui.Center).Gap(3).Background(ui.Transparent).Label(v.Name)
+		tile.Children(func() { autoTile(v.Agent, 38) })
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		open := widgets.Quiet(c.Key("open")).Grow(1).MinWidth(0).Height(0).MinHeight(40).Padding(0).Column().AlignItems(style.Start).Justify(style.Center).Gap(3).Background(style.Transparent).Label(v.Name)
 		open.Children(func() {
-			name := ui.Text(c, v.Name).FontSize(14).FontWeight(600).SingleLine().Ellipsis("…")
+			name := ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			if !v.Enabled {
+				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				name.TextColor(widgets.Muted)
 			}
-			ui.Text(c, automationSubline(v)).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+			ui.Text(automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		if open.Clicked() {
 			a.Page, a.Detail, a.confirmDelete = "detail", v.ID, ""
 		}
-		ui.Column(c).Width(170).Shrink(0).Gap(3).Children(func() {
-			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				widgets.Icon(c, "clock", 12, widgets.Muted)
-				ui.Text(c, v.ScheduleText).FontSize(12).FontWeight(500).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Column().Style(style.Width(170), style.NoShrink(true), style.Gap(3)).Children(func() {
+			ui.Row().Style(style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
+				widgets.Icon("clock", 12, widgets.Muted)
+				ui.Text(v.ScheduleText).Style(style.FontSize(12), style.FontWeight(500), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			})
 			next := nextRunText(v)
 			if v.Enabled && v.Schedule != "" {
 				next = tr("Next ") + next
 			}
-			ui.Text(c, next).FontSize(11).TextColor(widgets.Muted).SingleLine()
+			ui.Text(next).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
 		})
-		ui.Column(c).Width(132).Shrink(0).Children(func() {
+		ui.Column().Style(style.Width(132), style.NoShrink(true)).Children(func() {
 			if v.Running {
 				last, has = v.Runs[len(v.Runs)-1], true
 			}
-			runBadge(c, last, has, v.Running)
+			runBadge(last, has, v.Running)
 		})
 		on := v.Enabled
-		if ui.Switch(c.Key("on"), &on).Shrink(0).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&on).Key("on").Style(style.NoShrink(true)).Changed() {
 			app.toggleAutomation(v.ID, on)
 		}
-		ui.Row(c).Width(64).Shrink(0).Justify(ui.End).Gap(2).Children(func() {
+		ui.Row().Style(style.Width(64), style.NoShrink(true), style.Justify(style.End), style.Gap(2)).Children(func() {
 			if !v.Running && widgets.ToolButton(c.Key("run"), "player-play", tr("Run now")).Clicked() {
 				app.runAutomationNow(v.ID)
 			}
@@ -425,16 +449,19 @@ func (app *App) openAutomationThread(project string, id int) {
 	app.Section = ""
 }
 
-func backLink(c *ui.Context, label string) bool {
-	b := widgets.Quiet(c.Key("back")).AlignSelf(ui.Start).PaddingX(6).Gap(4).Label(label)
+func backLink(label string) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+	b := widgets.Quiet(c.Key("back")).AlignSelf(style.Start).PaddingX(6).Gap(4).Label(label)
 	b.Children(func() {
-		widgets.Icon(c, "arrow-left", 14, widgets.Muted)
-		ui.Text(c, label).TextColor(widgets.Muted)
+		widgets.Icon("arrow-left", 14, widgets.Muted)
+		ui.Text(label).Style(style.TextColor(widgets.Muted))
 	})
 	return b.Clicked()
 }
 
-func (app *App) automationDetail(c *ui.Context) {
+func (app *App) automationDetail() {
+	c := ui.Current()
 	a := &app.Autos
 	var v automation.View
 	found := false
@@ -443,33 +470,39 @@ func (app *App) automationDetail(c *ui.Context) {
 			v, found = x, true
 		}
 	}
-	if backLink(c, "Automations") || (!found && a.loaded) {
+	if backLink("Automations") || (!found && a.loaded) {
 		a.Page = ""
 		return
 	}
 	if !found {
 		return
 	}
-	ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
-		autoTile(c, v.Agent, 48)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, v.Name).FontSize(24).FontWeight(600).SingleLine().Ellipsis("…")
-			ui.Text(c, filepath.Base(v.Project)+" · "+model.AgentName(v.Agent)+" · "+v.ScheduleText).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Align(style.Center)).Children(func() {
+		autoTile(v.Agent, 48)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(v.Name).Style(style.FontSize(24), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(filepath.Base(v.Project)+" · "+model.AgentName(v.Agent)+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		on := v.Enabled
-		if ui.Switch(c.Key("on"), &on).Shrink(0).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&on).Key("on").Style(style.NoShrink(true)).Changed() {
 			app.toggleAutomation(v.ID, on)
 		}
-		if ui.Button(c.Key("edit"), tr("Edit")).Clicked() {
+		ui.Button(tr("Edit")).Key("edit").OnClick(func() {
 			app.OpenAutomationForm(&v)
-		}
-		if ui.PrimaryButton(c.Key("run"), tr("Run now")).Disabled(v.Running).Clicked() {
+		})
+		ui.PrimaryButton(tr("Run now")).Key("run").Disabled(v.Running).OnClick(func() {
 			app.runAutomationNow(v.ID)
-		}
+		})
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.confirmDelete == v.ID {
-			if ui.Button(c.Key("delete-confirm"), tr("Confirm deletion")).Clicked() {
+			ui.Button(tr("Confirm deletion")).Key("delete-confirm").OnClick(func() {
 				app.deleteAutomation(v.ID)
-			}
+			})
 		} else if widgets.ToolButton(c.Key("delete"), "trash-2", tr("Delete")).Clicked() {
 			a.confirmDelete = v.ID
 		}
@@ -485,34 +518,34 @@ func (app *App) automationDetail(c *ui.Context) {
 			passed++
 		}
 	}
-	ui.Row(c).FillWidth().Gap(10).Children(func() {
-		stat(c, tr("Next run"), nextRunText(v))
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		stat(tr("Next run"), nextRunText(v))
 		if total > 0 {
-			stat(c, fmt.Sprintf(tr("Last %d runs"), total), fmt.Sprintf(tr("%d passed"), passed))
-			stat(c, tr("Average"), fmt.Sprintf(tr("%.1f turns"), float64(rounds)/float64(total)))
+			stat(fmt.Sprintf(tr("Last %d runs"), total), fmt.Sprintf(tr("%d passed"), passed))
+			stat(tr("Average"), fmt.Sprintf(tr("%.1f turns"), float64(rounds)/float64(total)))
 		} else {
-			stat(c, tr("Run history"), tr("No runs yet"))
+			stat(tr("Run history"), tr("No runs yet"))
 		}
 	})
-	ui.Column(c).FillWidth().Gap(10).Padding(16).Border(1, widgets.Line).Radius(12).Children(func() {
-		ui.Text(c, tr("Instructions")).FontSize(12).TextColor(widgets.Muted)
-		ui.Text(c, v.Instructions).FontSize(14).LineHeight(1.7).Selectable()
-		ui.Row(c).Gap(8).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
+		ui.Text(tr("Instructions")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+		ui.Text(v.Instructions).Style(style.FontSize(14), style.LineHeight(1.7)).Selectable()
+		ui.Row().Style(style.Gap(8)).Children(func() {
 			if v.Schedule != "" {
-				settingChip(c, "clock", v.Schedule)
+				settingChip("clock", v.Schedule)
 			}
 			if v.Check != "" {
-				settingChip(c, "terminal-2", v.Check)
-				settingChip(c, "refresh", fmt.Sprintf(tr("Up to %d turns"), v.Rounds))
+				settingChip("terminal-2", v.Check)
+				settingChip("refresh", fmt.Sprintf(tr("Up to %d turns"), v.Rounds))
 			} else {
-				settingChip(c, "refresh", tr("Single turn"))
+				settingChip("refresh", tr("Single turn"))
 			}
 		})
 		if v.Request != "" && v.Request != v.Instructions {
-			ui.Text(c, tr("Original request: ")+v.Request).FontSize(12).TextColor(widgets.Muted).LineHeight(1.5)
+			ui.Text(tr("Original request: ")+v.Request).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
 		}
 	})
-	app.triggersView(c, v)
+	app.triggersView(v)
 	save := func(mutate func(*automation.Automation)) {
 		next := v.Automation
 		mutate(&next)
@@ -523,21 +556,29 @@ func (app *App) automationDetail(c *ui.Context) {
 			app.loadAutomations()
 		})
 	}
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		carry := !v.NoCarryOver
-		if ui.Switch(c.Key("carry"), &carry).Label(tr("Include previous result")).Shrink(0).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep carry in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&carry).Key("carry").Label(tr("Include previous result")).Style(style.NoShrink(true)).Changed() {
 			save(func(a *automation.Automation) { a.NoCarryOver = !carry })
 		}
-		ui.Text(c, tr("Include the previous structured result with each run so the agent can compare changes")).FontSize(12).TextColor(widgets.Muted)
+		ui.Text(tr("Include the previous structured result with each run so the agent can compare changes")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		isolated := v.Worktree
-		if ui.Switch(c.Key("worktree"), &isolated).Label(tr("Run in a separate worktree")).Shrink(0).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep isolated in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&isolated).Key("worktree").Label(tr("Run in a separate worktree")).Style(style.NoShrink(true)).Changed() {
 			save(func(a *automation.Automation) { a.Worktree = isolated })
 		}
-		ui.Text(c, tr("Each run works on its own Git branch, so it cannot collide with your edits; merge or discard its changes afterwards")).FontSize(12).TextColor(widgets.Muted)
+		ui.Text(tr("Each run works on its own Git branch, so it cannot collide with your edits; merge or discard its changes afterwards")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		const (
 			notifyAttention = iota
 			notifyEvery
@@ -554,15 +595,15 @@ func (app *App) automationDetail(c *ui.Context) {
 			{Value: notifyAttention, Label: tr("When it needs you")},
 			{Value: notifyNever, Label: tr("Never")},
 		}
-		ui.Text(c, tr("Notify")).Shrink(0)
+		ui.Text(tr("Notify")).Style(style.NoShrink(true))
 		if next, changed := widgets.SelectOption(c.Key("notify"), cur, opts, func(el ui.Element) { el.Label(tr("Notify")).Shrink(0) }); changed {
 			save(func(a *automation.Automation) {
 				a.NotifyEveryRun, a.NotifyNever = next == notifyEvery, next == notifyNever
 			})
 		}
-		ui.Text(c, tr("A run that passes with nothing new stays in the history quietly. With Never no run notifies; one that fails or needs you still waits for you here")).FontSize(12).TextColor(widgets.Muted)
+		ui.Text(tr("A run that passes with nothing new stays in the history quietly. With Never no run notifies; one that fails or needs you still waits for you here")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		values := []automation.Access{"", automation.AccessRead, automation.AccessEdit, automation.AccessExternal, automation.AccessFull}
 		opts := make([]widgets.Option[automation.Access], len(values))
 		for i, a := range values {
@@ -571,55 +612,62 @@ func (app *App) automationDetail(c *ui.Context) {
 		if next, changed := widgets.SelectOption(c.Key("access"), v.Access, opts, func(el ui.Element) { el.Label(tr("Access")).FontSize(12).Shrink(0) }); changed {
 			save(func(a *automation.Automation) { a.Access = next })
 		}
-		ui.Text(c, tr("What runs may do without you. Outside actions include git push, opening pull requests, sending messages and network writes")).FontSize(12).TextColor(widgets.Muted)
+		ui.Text(tr("What runs may do without you. Outside actions include git push, opening pull requests, sending messages and network writes")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
 	if v.Worktree && v.Check != "" {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			recheck := v.Recheck
-			if ui.Switch(c.Key("recheck"), &recheck).Label(tr("Recheck in a clean checkout")).Shrink(0).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep recheck in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&recheck).Key("recheck").Label(tr("Recheck in a clean checkout")).Style(style.NoShrink(true)).Changed() {
 				save(func(a *automation.Automation) { a.Recheck = recheck })
 			}
-			ui.Text(c, tr("Before you merge, run the check again on only the changes; files git ignores, such as installed dependencies, are not there")).FontSize(12).TextColor(widgets.Muted)
+			ui.Text(tr("Before you merge, run the check again on only the changes; files git ignores, such as installed dependencies, are not there")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		})
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.End).Margin(8, 0, 0, 0).Children(func() {
-		ui.Text(c, tr("Run history")).FontWeight(600).Grow(1)
-		ui.Text(c, fmt.Sprintf(tr("Last %d runs"), automation.RunHistory)).FontSize(12).TextColor(widgets.Muted)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Margin(8, 0, 0, 0)).Children(func() {
+		ui.Text(tr("Run history")).Style(style.FontWeight(600), style.Grow(1))
+		ui.Textf(tr("Last %d runs"), automation.RunHistory).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
 	if len(v.Runs) == 0 {
-		ui.Text(c, tr("No runs yet.")).TextColor(widgets.Muted)
+		ui.Text(tr("No runs yet.")).Style(style.TextColor(widgets.Muted))
 		return
 	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
 		// Each run is a row keyed by when it started: a new run grows in at
 		// the top, and the rest slide down, and as a result above them opens.
 		for i := len(v.Runs) - 1; i >= 0; i-- {
-			ui.Column(c.Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano()))).FillWidth().Transition(widgets.RowMotion).Children(func() {
-				app.runRow(c.Key("row"), v, v.Runs[i], v.Running && i == len(v.Runs)-1)
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Column().Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano())).Style(style.Width(style.Fill)).Transition(widgets.RowMotion).Children(func() {
+				// TODO(mygo 1.0): runRow no longer takes a context: give the key to the element it makes with .Key
+				app.runRow(v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 				if rep := v.Runs[i].Report; rep != nil {
-					app.reportView(c.Key("report"), v.Runs[i], i == latestReportIndex(v.Runs))
+					// TODO(mygo 1.0): reportView no longer takes a context: give the key to the element it makes with .Key
+					app.reportView(v.Runs[i], i == latestReportIndex(v.Runs))
 				}
 			})
 		}
 	})
 }
 
-func stat(c *ui.Context, label, value string) {
-	ui.Column(c).Grow(1).MinWidth(0).Gap(2).Padding(12, 14, 12, 14).Border(1, widgets.Line).Radius(12).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(widgets.Muted)
-		ui.Text(c, value).FontSize(17).FontWeight(600).SingleLine().Ellipsis("…")
+func stat(label, value string) {
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(12, 14, 12, 14), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+		ui.Text(value).Style(style.FontSize(17), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
-func settingChip(c *ui.Context, symbol, text string) {
-	ui.Row(c).Gap(5).Height(24).PaddingX(9).Radius(7).Border(1, widgets.Line).AlignItems(ui.Center).Children(func() {
-		widgets.Icon(c, symbol, 12, widgets.Muted)
-		ui.Text(c, text).FontSize(12).Font(widgets.MonoFont).SingleLine()
+func settingChip(symbol, text string) {
+	ui.Row().Style(style.Gap(5), style.Height(24), style.Padding(0, 9, 0, 9), style.Radius(7), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center)).Children(func() {
+		widgets.Icon(symbol, 12, widgets.Muted)
+		ui.Text(text).Style(style.FontSize(12), style.Font(widgets.MonoFont), style.SingleLine(true))
 	})
 }
 
-func (app *App) runRow(c *ui.Context, v automation.View, r automation.Run, running bool) {
-	color, title := ui.Color(widgets.Muted), r.Summary
+func (app *App) runRow(v automation.View, r automation.Run, running bool) {
+	color, title := style.Color(widgets.Muted), r.Summary
 	switch {
 	case running:
 		color, title = autoRun, fmt.Sprintf(tr("Running · Turn %d/%d"), max(r.Round, 1), max(r.Rounds, 1))
@@ -647,30 +695,33 @@ func (app *App) runRow(c *ui.Context, v automation.View, r automation.Run, runni
 		}
 	}
 	// The caller keys each row.
-	row := widgets.Quiet(c).FillWidth().Height(0).MinHeight(52).Padding(8, 12, 8, 12).Gap(12).AlignItems(ui.Center).Label(title)
+	row := widgets.Quiet().FillWidth().Height(0).MinHeight(52).Padding(8, 12, 8, 12).Gap(12).AlignItems(style.Center).Label(title)
 	row.Children(func() {
-		ui.Box(c).Size(9, 9).Radius(4.5).Shrink(0).Background(color)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			t := ui.Text(c, title).FontWeight(500).SingleLine().Ellipsis("…")
+		ui.Box().Style(style.Width(9), style.Height(9), style.Radius(4.5), style.NoShrink(true), style.Background(color))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			t := ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 			if r.Result == automation.Skipped {
+				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				t.TextColor(widgets.Muted)
 			}
-			ui.Text(c, meta).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+			ui.Text(meta).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		if r.Thread != 0 {
-			ui.Text(c, tr("Open conversation")).FontSize(12).TextColor(widgets.Muted)
-			widgets.Icon(c, "arrow-right", 12, widgets.Muted)
+			ui.Text(tr("Open conversation")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+			widgets.Icon("arrow-right", 12, widgets.Muted)
 		}
 	})
 	if row.Clicked() && r.Thread != 0 {
 		app.openAutomationThread(automation.Workspace(v.Project, r), r.Thread)
 	}
-	app.worktreeRow(c.Key("worktree"), v, r)
+	// TODO(mygo 1.0): worktreeRow no longer takes a context: give the key to the element it makes with .Key
+	app.worktreeRow(v, r)
 }
 
 // worktreeRow shows what a run left in its worktree and, while it waits,
 // merges or discards it.
-func (app *App) worktreeRow(c *ui.Context, v automation.View, r automation.Run) {
+func (app *App) worktreeRow(v automation.View, r automation.Run) {
+	c := ui.Current()
 	label := automation.WorktreeLabel(r)
 	if label == "" {
 		return
@@ -678,9 +729,9 @@ func (app *App) worktreeRow(c *ui.Context, v automation.View, r automation.Run) 
 	if automation.WorktreePending(r) && (r.Changes.Commits > 0 || r.Changes.Files > 0) {
 		label += fmt.Sprintf(tr(" · %d commits, %d uncommitted files"), r.Changes.Commits, r.Changes.Files)
 	}
-	ui.Row(c).FillWidth().Gap(8).Padding(0, 12, 6, 33).AlignItems(ui.Center).Children(func() {
-		widgets.Icon(c, "git-branch", 12, widgets.Muted)
-		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Padding(0, 12, 6, 33), style.Align(style.Center)).Children(func() {
+		widgets.Icon("git-branch", 12, widgets.Muted)
+		ui.Text(label).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		if !automation.WorktreePending(r) {
 			return
 		}
@@ -692,17 +743,19 @@ func (app *App) worktreeRow(c *ui.Context, v automation.View, r automation.Run) 
 				app.loadAutomations()
 			})
 		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if widgets.Quiet(c.Key("discard")).PaddingX(8).Label(tr("Discard")).Children(func() {
-			ui.Text(c, tr("Discard")).FontSize(12)
+			ui.Text(tr("Discard")).Style(style.FontSize(12))
 		}).Clicked() {
 			act(automation.WorktreeDiscard)
 		}
-		if ui.PrimaryButton(c.Key("merge"), tr("Merge")).Clicked() {
+		ui.PrimaryButton(tr("Merge")).Key("merge").OnClick(func() {
 			act(automation.WorktreeMerge)
-		}
+		})
 	})
 	if r.WorktreeError != "" {
-		ui.Text(c, r.WorktreeError).Padding(0, 12, 6, 33).FontSize(12).TextColor(widgets.Danger)
+		ui.Text(r.WorktreeError).Style(style.Padding(0, 12, 6, 33), style.FontSize(12), style.TextColor(widgets.Danger))
 	}
 }
 
@@ -772,10 +825,10 @@ func (app *App) startDraft() {
 	})
 }
 
-func (app *App) automationForm(c *ui.Context) {
+func (app *App) automationForm() {
 	a := &app.Autos
-	ui.Column(c).FillWidth().MaxWidth(680).AlignSelf(ui.Center).Gap(16).Children(func() {
-		if backLink(c, "Automations") {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(680), style.AlignSelf(style.Center), style.Gap(16)).Children(func() {
+		if backLink("Automations") {
 			a.Page = ""
 			if a.editID != "" {
 				a.Page = "detail"
@@ -786,12 +839,12 @@ func (app *App) automationForm(c *ui.Context) {
 		if a.editID != "" {
 			title = tr("Edit automation")
 		}
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(24).FontWeight(600)
-			ui.Text(c, tr("Describe what to do and when, then click Generate settings to organize the schedule, completion criteria, and turn limit.")).TextColor(widgets.Muted)
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			ui.Text(title).Style(style.FontSize(24), style.FontWeight(600))
+			ui.Text(tr("Describe what to do and when, then click Generate settings to organize the schedule, completion criteria, and turn limit.")).Style(style.TextColor(widgets.Muted))
 		})
-		app.automationComposer(c)
-		app.draftStatus(c)
+		app.automationComposer()
+		app.draftStatus()
 		// The ideas, the skeleton and the settings generated cross to one
 		// another; the buttons below slide to where they end.
 		draft := "recipes"
@@ -801,71 +854,82 @@ func (app *App) automationForm(c *ui.Context) {
 		case a.Drafting:
 			draft = "skeleton"
 		}
-		ui.Column(c.Key("draft:" + draft)).FillWidth().Gap(16).Transition(widgets.CrossFade).Children(func() {
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Column().Key("draft:"+draft).Style(style.Width(style.Fill), style.Gap(16)).Transition(widgets.CrossFade).Children(func() {
 			switch draft {
 			case "preview":
-				app.draftPreview(c, a.Draft)
+				app.draftPreview(a.Draft)
 			case "skeleton":
-				draftSkeleton(c)
+				draftSkeleton()
 			default:
-				app.recipesView(c)
+				app.recipesView()
 			}
 		})
-		ui.Row(c.Key("form-actions")).FillWidth().Gap(8).AlignItems(ui.Center).Margin(4, 0, 0, 0).Transition(widgets.Follow).Children(func() {
-			ui.Switch(c.Key("enable"), &a.enable).Label(tr("Enable after saving")).Shrink(0)
-			ui.Text(c, tr("Enable after saving")).TextColor(widgets.Muted)
-			ui.Spacer(c)
-			if ui.Button(c.Key("cancel"), tr("Cancel")).Clicked() {
+		ui.Row().Key("form-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(4, 0, 0, 0)).Transition(widgets.Follow).Children(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.enable in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&a.enable).Key("enable").Label(tr("Enable after saving")).Style(style.NoShrink(true))
+			ui.Text(tr("Enable after saving")).Style(style.TextColor(widgets.Muted))
+			ui.Spacer()
+			// TODO(mygo 1.0): this handler changes a.Page, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 				a.Page = ""
 				if a.editID != "" {
 					a.Page = "detail"
 				}
-			}
+			})
 			blocked := a.Draft == nil || a.Drafting || a.Saving || a.editing != ""
-			if ui.Button(c.Key("save-run"), tr("Save and run once")).Disabled(blocked).Clicked() {
+			ui.Button(tr("Save and run once")).Key("save-run").Disabled(blocked).OnClick(func() {
 				app.saveAutomationForm(true)
-			}
+			})
 			label := tr("Create")
 			if a.editID != "" {
 				label = tr("Save")
 			}
-			if ui.PrimaryButton(c.Key("save"), label).Disabled(blocked).Clicked() {
+			ui.PrimaryButton(label).Key("save").Disabled(blocked).OnClick(func() {
 				app.saveAutomationForm(false)
-			}
+			})
 		})
 	})
 }
 
-func (app *App) automationComposer(c *ui.Context) {
+func (app *App) automationComposer() {
+	c := ui.Current()
 	a := &app.Autos
-	ui.Column(c).FillWidth().Border(1, widgets.Line).Radius(16).Background(widgets.Canvas).Children(func() {
-		in := ui.TextAreaBase(c.Key("request"), &a.Request).Label(tr("What to do")).
+	ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16), style.Background(widgets.Canvas)).Children(func() {
+		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep a.Request in a *ui.Signal and pass it
+		in := ui.TextAreaBase(&a.Request).
 			Placeholder(tr("For example: Check new issues every weekday at 9 AM, fix what you can and pass go test, then list anything unresolved")).
-			Lines(3, 8).FillWidth().Padding(16, 18, 6, 18).FontSize(15).LineHeight(1.6)
+			Lines(3, 8).Key("request").Label(tr("What to do")).
+			Style(style.Width(style.Fill), style.Padding(16, 18, 6, 18), style.FontSize(15), style.LineHeight(1.6))
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if in.Changed() {
 			app.invalidateDraft()
 		}
-		ui.Row(c).FillWidth().Gap(4).Padding(4, 10, 10, 10).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			pb := widgets.Quiet(c.Key("project")).Height(28).Gap(6).PaddingX(9).Label(tr("Projects"))
 			pb.Children(func() {
-				widgets.Icon(c, "folder", 14, widgets.Muted)
-				ui.Text(c, filepath.Base(a.project)).FontWeight(500).SingleLine()
-				widgets.Icon(c, "chevron-down", 12, widgets.Muted)
+				widgets.Icon("folder", 14, widgets.Muted)
+				ui.Text(filepath.Base(a.project)).Style(style.FontWeight(500), style.SingleLine(true))
+				widgets.Icon("chevron-down", 12, widgets.Muted)
 			})
 			if pb.Clicked() {
 				a.projectOpen = !a.projectOpen
 			}
-			ui.PopoverBase(c, pb, &a.projectOpen, func(panel ui.Element) {
+			// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.projectOpen in a *ui.Signal and pass it
+			ui.PopoverBase(pb, &a.projectOpen, func(panel ui.Element) {
 				widgets.PopupPanel(panel, 300)
 				panel.AttachedOrigin().Transition(widgets.PopoverMotion)
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, p := range app.C.State().Projects() {
 					row := widgets.Quiet(c.Key("p:" + p.Path)).FillWidth().Gap(8).Label(p.Path)
 					if p.Path == a.project {
 						row.Background(widgets.SelectedBg)
 					}
 					row.Children(func() {
-						widgets.Icon(c, "folder", 14, widgets.Muted)
-						ui.Text(c, filepath.Base(p.Path)).Grow(1).SingleLine().Ellipsis("…")
+						widgets.Icon("folder", 14, widgets.Muted)
+						ui.Text(filepath.Base(p.Path)).Style(style.Grow(1), style.SingleLine(true), style.Ellipsis("…"))
 					})
 					if row.Clicked() {
 						changed := a.project != p.Path
@@ -885,58 +949,62 @@ func (app *App) automationComposer(c *ui.Context) {
 					b.Background(widgets.SelectedBg)
 				}
 				b.Children(func() {
-					widgets.AgentIcon(c, ag, 14)
-					ui.Text(c, model.AgentName(ag)).FontWeight(500).SingleLine()
+					widgets.AgentIcon(ag, 14)
+					ui.Text(model.AgentName(ag)).Style(style.FontWeight(500), style.SingleLine(true))
 				})
 				if b.Clicked() && a.Agent != ag {
 					a.Agent = ag
 					app.invalidateDraft()
 				}
 			}
-			ui.Spacer(c)
-			ui.Text(c, tr("Type @ to select and reference other conversations")).FontSize(12).TextColor(widgets.Muted).SingleLine()
+			ui.Spacer()
+			ui.Text(tr("Type @ to select and reference other conversations")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
 		})
 	})
 }
 
-func (app *App) draftStatus(c *ui.Context) {
+func (app *App) draftStatus() {
 	a := &app.Autos
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Margin(6, 2, 0, 2).Children(func() {
-		widgets.Icon(c, "check", 14, widgets.Ink)
-		ui.Text(c, tr("Generated settings")).FontWeight(600).Grow(1)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(6, 2, 0, 2)).Children(func() {
+		widgets.Icon("check", 14, widgets.Ink)
+		ui.Text(tr("Generated settings")).Style(style.FontWeight(600), style.Grow(1))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.Drafting:
-			ui.Spinner(c).FontSize(11)
-			ui.Text(c, tr("Generating…")).FontSize(12).TextColor(widgets.Muted)
+			ui.Spinner().Style(style.FontSize(11))
+			ui.Text(tr("Generating…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		case a.Draft != nil && a.Draft.TimeMissing:
-			ui.Text(c, tr("Schedule needed")).FontSize(12).TextColor(autoWarn)
+			ui.Text(tr("Schedule needed")).Style(style.FontSize(12), style.TextColor(autoWarn))
 		case a.Draft != nil:
-			ui.Text(c, tr("Ready")).FontSize(12).TextColor(autoOK)
+			ui.Text(tr("Ready")).Style(style.FontSize(12), style.TextColor(autoOK))
 		default:
-			ui.Text(c, tr("Click Generate settings when you are ready")).FontSize(12).TextColor(widgets.Muted)
+			ui.Text(tr("Click Generate settings when you are ready")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		}
 		label := tr("Generate settings")
 		if a.DraftErr != "" {
 			label = tr("Retry")
 		}
-		if ui.Button(c.Key("generate"), label).Disabled(strings.TrimSpace(a.Request) == "" || a.Drafting || a.Saving).Clicked() {
+		ui.Button(label).Key("generate").Disabled(strings.TrimSpace(a.Request) == "" || a.Drafting || a.Saving).OnClick(func() {
 			app.startDraft()
-		}
+		})
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.DraftErr != "" {
-		ui.Text(c.Key("draft-error"), a.DraftErr).FontSize(12).TextColor(widgets.Failed).LineHeight(1.5).Selectable().Transition(widgets.Reveal)
+		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		ui.Text(a.DraftErr).Key("draft-error").Style(style.FontSize(12), style.TextColor(widgets.Failed), style.LineHeight(1.5)).Selectable().Transition(widgets.Reveal)
 	}
 }
 
-func draftSkeleton(c *ui.Context) {
+func draftSkeleton() {
 	widths := [][]float32{{140}, {200, 320}, {160}, {90}, {420, 300}}
-	ui.Column(c).FillWidth().Border(1, widgets.Line).Radius(14).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14)).Children(func() {
 		for i, ws := range widths {
-			ui.Row(c.Key(i)).FillWidth().Gap(12).Padding(14).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Size(70, 10).Radius(5).Background(widgets.Subtle)
-				ui.Column(c).Gap(8).Children(func() {
+			ui.Row().Key(i).Style(style.Width(style.Fill), style.Gap(12), style.Padding(14), style.Align(style.Start)).Children(func() {
+				ui.Box().Style(style.Width(70), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
+				ui.Column().Style(style.Gap(8)).Children(func() {
 					for j, w := range ws {
-						ui.Box(c.Key(j)).Size(w, 10).Radius(5).Background(widgets.Subtle)
+						// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(…), s.Height(…), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Key(j).Style(style.Width(w), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
 					}
 				})
 			})
@@ -944,55 +1012,60 @@ func draftSkeleton(c *ui.Context) {
 	})
 }
 
-func (app *App) draftPreview(c *ui.Context, d *automation.View) {
-	ui.Column(c).FillWidth().Border(1, widgets.Line).Radius(14).Clip().Children(func() {
-		app.draftRow(c, "name", "edit", tr("Name"), d.Name, false, func() {
-			ui.Text(c, d.Name).Grow(1).MinWidth(0)
+func (app *App) draftPreview(d *automation.View) {
+	ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14), style.Overflow(style.Clip)).Children(func() {
+		app.draftRow("name", "edit", tr("Name"), d.Name, false, func() {
+			ui.Text(d.Name).Style(style.Grow(1), style.MinWidth(0))
 		})
 		if len(d.Triggers) > 0 || d.Policy.Gate != nil {
-			draftTriggersRow(c.Key("triggers"), d)
+			// TODO(mygo 1.0): draftTriggersRow no longer takes a context: give the key to the element it makes with .Key
+			draftTriggersRow(d)
 		}
 		if d.Schedule != "" || len(d.Triggers) == 0 {
-			app.draftScheduleRow(c, d)
+			app.draftScheduleRow(d)
 		}
-		app.draftRow(c, "check", "terminal-2", tr("Completion check"), d.Check, false, func() {
+		app.draftRow("check", "terminal-2", tr("Completion check"), d.Check, false, func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if d.Check == "" {
-				ui.Text(c, tr("No check; finish after one turn")).TextColor(widgets.Muted).Grow(1)
+				ui.Text(tr("No check; finish after one turn")).Style(style.TextColor(widgets.Muted), style.Grow(1))
 				return
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					codeChip(c, d.Check)
-					ui.Text(c, tr("Passed"))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					codeChip(d.Check)
+					ui.Text(tr("Passed"))
 				})
-				ui.Text(c, tr("If the check fails, send the output back to the same conversation to continue fixing")).FontSize(12).TextColor(widgets.Muted)
+				ui.Text(tr("If the check fails, send the output back to the same conversation to continue fixing")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			})
 		})
-		app.draftRow(c, "rounds", "refresh", tr("Turns"), strconv.Itoa(d.Rounds), false, func() {
+		app.draftRow("rounds", "refresh", tr("Turns"), strconv.Itoa(d.Rounds), false, func() {
 			text := tr("1 turn")
 			if d.Check != "" {
 				text = fmt.Sprintf(tr("Up to %d turns"), d.Rounds)
 			}
-			ui.Text(c, text).Grow(1)
+			ui.Text(text).Style(style.Grow(1))
 		})
-		app.draftRow(c, "instructions", "file-text", tr("Instructions"), d.Instructions, false, func() {
-			ui.Text(c, d.Instructions).Grow(1).MinWidth(0).TextColor(widgets.Muted).LineHeight(1.6).Selectable()
+		app.draftRow("instructions", "file-text", tr("Instructions"), d.Instructions, false, func() {
+			ui.Text(d.Instructions).Style(style.Grow(1), style.MinWidth(0), style.TextColor(widgets.Muted), style.LineHeight(1.6)).Selectable()
 		})
 	})
 }
 
-func codeChip(c *ui.Context, text string) {
-	ui.Text(c, text).Font(widgets.MonoFont).FontSize(12).Padding(1, 6, 1, 6).Radius(5).Background(widgets.Subtle).SingleLine()
+func codeChip(text string) {
+	ui.Text(text).Style(style.Font(widgets.MonoFont), style.FontSize(12), style.Padding(1, 6, 1, 6), style.Radius(5), style.Background(widgets.Subtle), style.SingleLine(true))
 }
 
 // draftRow is one setting of the draft, which the person can change.
-func (app *App) draftRow(c *ui.Context, key, symbol, label, raw string, warn bool, value func()) {
+func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()) {
+	c := ui.Current()
 	a := &app.Autos
-	row := ui.Row(c.Key(key)).FillWidth().Gap(10).Padding(12, 14, 12, 14).AlignItems(ui.Start).BorderWidth(1, 0, 0, 0).BorderColor(widgets.Line)
+	row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Gap(10), style.Padding(12, 14, 12, 14), style.Align(style.Start), style.BorderColor(widgets.Line), style.BorderWidth(1, 0, 0, 0))
 	if key == "name" {
+		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
 		row.BorderWidth(0, 0, 0, 0)
 	}
 	if warn {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(autoWarnBg)
 	}
 	row.Children(func() {
@@ -1000,21 +1073,24 @@ func (app *App) draftRow(c *ui.Context, key, symbol, label, raw string, warn boo
 		if warn {
 			color = autoWarn
 		}
-		widgets.Icon(c, symbol, 14, color)
-		ui.Text(c, label).Width(64).Shrink(0).TextColor(color)
+		widgets.Icon(symbol, 14, color)
+		ui.Text(label).Style(style.Width(64), style.NoShrink(true), style.TextColor(color))
 		if a.editing != key {
 			value()
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if widgets.ToolButton(c.Key("edit"), "edit", tr("Change")+label).Clicked() {
 				a.editing, a.editText, a.editErr = key, raw, ""
 			}
 			return
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 			var in ui.Element
 			if key == "instructions" {
-				in = ui.TextArea(c.Key("input"), &a.editText).Lines(2, 8).FillWidth()
+				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep a.editText in a *ui.Signal and pass it
+				in = ui.TextArea(&a.editText).Lines(2, 8).Key("input").Style(style.Width(style.Fill))
 			} else {
-				in = ui.TextInput(c.Key("input"), &a.editText).FillWidth().AutoFocus()
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.editText in a *ui.Signal and pass it
+				in = ui.TextInput(&a.editText).Key("input").Style(style.Width(style.Fill)).AutoFocus()
 				if key == "schedule" || key == "check" {
 					in.Font(widgets.MonoFont).FontSize(12)
 				}
@@ -1026,18 +1102,22 @@ func (app *App) draftRow(c *ui.Context, key, symbol, label, raw string, warn boo
 						hint = automation.DescribeCron(s)
 					}
 				}
-				ui.Text(c, hint).FontSize(12).TextColor(widgets.Muted)
+				ui.Text(hint).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.editErr != "" {
-				ui.Text(c, a.editErr).FontSize(12).TextColor(widgets.Failed)
+				ui.Text(a.editErr).Style(style.FontSize(12), style.TextColor(widgets.Failed))
 			}
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c.Key("done"), tr("Done")).Clicked() || in.Submitted() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if ui.PrimaryButton(tr("Done")).Key("done").Clicked() || in.Submitted() {
 					app.applyDraftEdit(key)
 				}
-				if ui.Button(c.Key("cancel"), tr("Cancel")).Clicked() {
+				// TODO(mygo 1.0): this handler changes a.editing, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 					a.editing = ""
-				}
+				})
 			})
 		})
 	})
@@ -1132,7 +1212,8 @@ func latestReportIndex(runs []automation.Run) int {
 
 // reportView shows a run's structured result under its row; older ones
 // open on a click.
-func (app *App) reportView(c *ui.Context, r automation.Run, latest bool) {
+func (app *App) reportView(r automation.Run, latest bool) {
+	c := ui.Current()
 	a := &app.Autos
 	if a.openReports == nil {
 		a.openReports = map[int64]bool{}
@@ -1141,46 +1222,49 @@ func (app *App) reportView(c *ui.Context, r automation.Run, latest bool) {
 	open := latest != a.openReports[key]
 	rep := r.Report
 	// Indented under the run row, within the page width.
-	ui.Row(c).FillWidth().Padding(0, 0, 6, 33).Children(func() {
-		ui.Column(c.Key("body")).Grow(1).MinWidth(0).Gap(8).Padding(10, 14, 12, 14).Background(widgets.Subtle).Radius(10).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 6, 33)).Children(func() {
+		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(10, 14, 12, 14), style.Background(widgets.Subtle), style.Radius(10)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			head := widgets.Quiet(c.Key("head")).FillWidth().Height(0).MinHeight(24).Padding(0).Gap(6).Label(tr("Structured result"))
 			head.Children(func() {
 				label := tr("Structured result")
 				if rep.Auto {
 					label = tr("Automatic summary · Agent did not report a result")
 				}
-				ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(widgets.Muted)
+				ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted))
 				if rep.NeedsUser {
-					ui.Text(c, tr("Needs attention")).FontSize(11).Padding(1, 8, 1, 8).Radius(8).Background(autoWarnBg).TextColor(autoWarn)
+					ui.Text(tr("Needs attention")).Style(style.FontSize(11), style.Padding(1, 8, 1, 8), style.Radius(8), style.Background(autoWarnBg), style.TextColor(autoWarn))
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, widgets.Muted), open, 180)
 			})
 			if head.Clicked() {
 				a.openReports[key] = !a.openReports[key]
 			}
 			// The first line folds open into the whole result, and back.
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !open {
-				ui.Text(c.Key("summary-line"), textutil.FirstLine(rep.Summary)).FontSize(12).SingleLine().Ellipsis("…").Transition(widgets.Disclosure)
+				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+				ui.Text(textutil.FirstLine(rep.Summary)).Key("summary-line").Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…")).Transition(widgets.Disclosure)
 				return
 			}
-			ui.Column(c.Key("result")).FillWidth().Gap(8).Transition(widgets.Disclosure).Children(func() {
-				ui.Text(c, rep.Summary).FontSize(13).LineHeight(1.6).Selectable()
+			ui.Column().Key("result").Style(style.Width(style.Fill), style.Gap(8)).Transition(widgets.Disclosure).Children(func() {
+				ui.Text(rep.Summary).Style(style.FontSize(13), style.LineHeight(1.6)).Selectable()
 				if len(rep.Metrics) > 0 {
-					ui.Row(c).Gap(6).Children(func() {
+					ui.Row().Style(style.Gap(6)).Children(func() {
 						for i, m := range rep.Metrics {
-							ui.Column(c.Key(i)).Gap(1).Padding(6, 10, 6, 10).Radius(8).Background(widgets.Canvas).Children(func() {
-								ui.Text(c, m.Name).FontSize(11).TextColor(widgets.Muted).SingleLine()
-								ui.Text(c, string(m.Value)+m.Unit).FontSize(14).FontWeight(600).SingleLine()
+							ui.Column().Key(i).Style(style.Gap(1), style.Padding(6, 10, 6, 10), style.Radius(8), style.Background(widgets.Canvas)).Children(func() {
+								ui.Text(m.Name).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
+								ui.Text(string(m.Value)+m.Unit).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true))
 							})
 						}
 					})
 				}
 				for i, f := range rep.Findings {
-					ui.Text(c.Key(fmt.Sprintf("f%d", i)), "· "+f).FontSize(12).LineHeight(1.5).Selectable()
+					ui.Text("· "+f).Key(fmt.Sprintf("f%d", i)).Style(style.FontSize(12), style.LineHeight(1.5)).Selectable()
 				}
 				if len(rep.Artifacts) > 0 {
-					ui.Text(c, tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).FontSize(12).TextColor(widgets.Muted).Selectable()
+					ui.Text(tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
 				}
 			})
 		})
@@ -1189,36 +1273,39 @@ func (app *App) reportView(c *ui.Context, r automation.Run, latest bool) {
 
 // automationAttention lists, across all automations, what waits for the
 // person, most pressing first; each opens its automation.
-func (app *App) automationAttention(c *ui.Context, list []automation.View) {
+func (app *App) automationAttention(list []automation.View) {
+	c := ui.Current()
 	items := automation.NeedsAttention(list)
 	if len(items) == 0 {
 		return
 	}
 	a := &app.Autos
-	ui.Column(c).FillWidth().Gap(2).Padding(12, 8, 8, 8).Background(widgets.Panel).Border(1, widgets.Line).Radius(14).Children(func() {
-		ui.Row(c).Gap(8).Padding(0, 8, 6, 8).AlignItems(ui.Center).Children(func() {
-			widgets.Icon(c, "alert-circle", 15, autoBad)
-			ui.Text(c, tr("Needs you")).FontSize(13).FontWeight(600)
-			ui.Text(c, fmt.Sprint(len(items))).FontSize(12).TextColor(widgets.Muted)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(12, 8, 8, 8), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Padding(0, 8, 6, 8), style.Align(style.Center)).Children(func() {
+			widgets.Icon("alert-circle", 15, autoBad)
+			ui.Text(tr("Needs you")).Style(style.FontSize(13), style.FontWeight(600))
+			ui.Text(fmt.Sprint(len(items))).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		})
 		for i, it := range items {
-			ui.Row(c.Key(fmt.Sprint("item", i, it.ID, it.Kind))).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				row := widgets.Quiet(c.Key(fmt.Sprint(i, it.ID, it.Kind))).Grow(1).MinWidth(0).Height(0).MinHeight(44).Padding(6, 8, 6, 8).Gap(10).AlignItems(ui.Center).Label(it.Name)
+			ui.Row().Key(fmt.Sprint("item", i, it.ID, it.Kind)).Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				row := widgets.Quiet(c.Key(fmt.Sprint(i, it.ID, it.Kind))).Grow(1).MinWidth(0).Height(0).MinHeight(44).Padding(6, 8, 6, 8).Gap(10).AlignItems(style.Center).Label(it.Name)
 				row.Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, it.Name+" · "+automation.AttentionLabel(it.Kind)).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…")
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+						ui.Text(it.Name+" · "+automation.AttentionLabel(it.Kind)).Style(style.FontSize(13), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 						if it.Detail != "" {
-							ui.Text(c, it.Detail).FontSize(12).TextColor(widgets.Muted).SingleLine().Ellipsis("…")
+							ui.Text(it.Detail).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					})
-					ui.Text(c, filepath.Base(it.Project)).FontSize(12).TextColor(widgets.Muted).Shrink(0)
-					widgets.Icon(c, "arrow-right", 12, widgets.Muted)
+					ui.Text(filepath.Base(it.Project)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.NoShrink(true))
+					widgets.Icon("arrow-right", 12, widgets.Muted)
 				})
 				if row.Clicked() {
 					a.Page, a.Detail, a.confirmDelete = "detail", it.ID, ""
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !it.Run.IsZero() && widgets.Quiet(c.Key(fmt.Sprint("handled", i, it.ID))).PaddingX(8).Label(tr("Mark handled")).Children(func() {
-					ui.Text(c, tr("Mark handled")).FontSize(12)
+					ui.Text(tr("Mark handled")).Style(style.FontSize(12))
 				}).Clicked() {
 					app.autoCall("automationReview", automation.Request{ID: it.ID, Started: it.Run, Action: "handled"}, func(_ json.RawMessage, err error) {
 						if err != nil {
@@ -1233,27 +1320,34 @@ func (app *App) automationAttention(c *ui.Context, list []automation.View) {
 }
 
 // briefingSetting turns the daily briefing on or off and sets its time.
-func (app *App) briefingSetting(c *ui.Context) {
+func (app *App) briefingSetting() {
 	a := &app.Autos
 	if a.briefing == nil {
 		return
 	}
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 		on := a.briefing.Time != ""
-		if ui.Switch(c.Key("on"), &on).Label(tr("Daily briefing")).Shrink(0).Changed() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Switch(&on).Key("on").Label(tr("Daily briefing")).Style(style.NoShrink(true)).Changed() {
 			at := ""
 			if on {
 				at = textutil.FirstNonEmpty(a.briefingTime, "09:00")
 			}
 			app.briefingCall("set", at)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if on {
-			ui.TextInput(c.Key("time"), &a.briefingTime).Label(tr("Briefing time")).Placeholder("09:00").Width(90).FontSize(12)
-			if a.briefingTime != a.briefing.Time && ui.Button(c.Key("save"), tr("Save")).Clicked() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.briefingTime in a *ui.Signal and pass it
+			ui.TextInput(&a.briefingTime).Placeholder("09:00").Key("time").Label(tr("Briefing time")).Style(style.Width(90), style.FontSize(12))
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if a.briefingTime != a.briefing.Time && ui.Button(tr("Save")).Key("save").Clicked() {
 				app.briefingCall("set", a.briefingTime)
 			}
 		}
-		ui.Text(c, tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say")).FontSize(12).TextColor(widgets.Muted).Grow(1).MinWidth(0)
+		ui.Text(tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.Grow(1), style.MinWidth(0))
 	})
 }
 

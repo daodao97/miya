@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appdir"
@@ -81,7 +82,10 @@ func (app *App) ensureChromeCookieScheduler() {
 	stop := chromeSyncManager().Start(
 		chromeCookieReader().ReadProfile,
 		applyDirectCookies,
-		func() { uiruntime.Invalidate() },
+		func() {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
+			uiruntime.Invalidate()
+		},
 	)
 	chromeSchedulerStop = stop
 	uiruntime.OnCleanup(func() {
@@ -115,6 +119,7 @@ func (app *App) setChromeCookieSync(disabled bool, minutes int, profile string) 
 	if !disabled && minutes > 0 {
 		app.ensureChromeCookieScheduler()
 	}
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	uiruntime.Invalidate()
 }
 
@@ -142,7 +147,8 @@ func (app *App) syncChromeCookiesNow(profile string) {
 	}()
 }
 
-func (app *App) browserSettings(c *ui.Context) {
+func (app *App) browserSettings() {
+	c := ui.Current()
 	if !app.chromeProfilesLoaded {
 		app.refreshChromeProfiles()
 	}
@@ -155,11 +161,11 @@ func (app *App) browserSettings(c *ui.Context) {
 	hasProfiles := len(app.chromeProfiles) > 0
 	enabled := !state.Disabled && state.Minutes > 0
 
-	widgets.SettingsGroup(c, tr("Chrome cookies"), app.chromeCookieSyncNote,
+	widgets.SettingsGroup(tr("Chrome cookies"), app.chromeCookieSyncNote,
 		func() {
 			title := tr("Enable Chrome cookie sync")
 			help := tr("Import cookies directly from Chrome on this Mac without installing an extension. On first sync, macOS prompts for Keychain access to Chrome Safe Storage.")
-			if on, changed := widgets.SettingSwitch(c, "chrome-sync-enabled", title, help, enabled, state.Running || (!enabled && !hasProfiles)); changed {
+			if on, changed := widgets.SettingSwitch("chrome-sync-enabled", title, help, enabled, state.Running || (!enabled && !hasProfiles)); changed {
 				app.setChromeCookieSync(!on, minutes, activeProfile)
 			}
 		}, func() {
@@ -168,10 +174,12 @@ func (app *App) browserSettings(c *ui.Context) {
 			if !hasProfiles {
 				help = tr("No local Chrome profiles with cookies were found on this Mac.")
 			}
-			widgets.SettingRow(c, title, help, func() {
+			widgets.SettingRow(title, help, func() {
 				if !hasProfiles {
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					if widgets.SmallButton(c.Key("chrome-sync-refresh"), tr("Refresh"), state.Running).Clicked() {
 						app.refreshChromeProfiles()
+						// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 						uiruntime.Invalidate()
 					}
 					return
@@ -188,8 +196,8 @@ func (app *App) browserSettings(c *ui.Context) {
 			})
 		}, func() {
 			title := tr("Scheduled sync")
-			widgets.SettingRow(c, title, chromeSyncSummary(state, hasProfiles), func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			widgets.SettingRow(title, chromeSyncSummary(state, hasProfiles), func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					opts := make([]widgets.Option[int], len(chromecookiesync.Intervals))
 					for i, interval := range chromecookiesync.Intervals {
 						opts[i] = widgets.Option[int]{Value: interval, Label: fmt.Sprintf(tr("Every %d minutes"), interval)}
@@ -228,6 +236,7 @@ func chromeSyncSummary(state chromecookiesync.State, hasProfiles bool) string {
 }
 
 func applyDirectCookies(ctx context.Context, input []chromecookiesync.Cookie) (chromecookiesync.Report, error) {
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	uiruntime.Invalidate()
 	cookies, err := mygo.Cookies.List(mygo.CookieFilter{})
 	if err != nil {

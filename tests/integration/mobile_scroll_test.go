@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -26,7 +27,7 @@ func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 			tt.Frame()
 			list := m.View.ListFor(th.ID)
-			list.ScrollTo(20, ui.Center)
+			list.ScrollTo(20, s.Center)
 			tt.Frame()
 			bubble, ok := tt.Find("消息 20")
 			if !ok || bubble.X < 80 {

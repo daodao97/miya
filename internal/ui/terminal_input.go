@@ -3,15 +3,16 @@ package desktopui
 import "github.com/egoist/mygo/ui"
 
 type terminalInputSession struct {
-	view    ui.Handle
+	view    ui.Element
 	surface *PanelSurface // The terminal rendered in the current pass, if any.
 	focused *PanelSurface
 	restore func()
 }
 
-func (s *terminalInputSession) update(c *ui.Context, selectSource func() func()) {
+func (s *terminalInputSession) update(selectSource func() func()) {
+	c := ui.Current()
 	var focused *PanelSurface
-	if s.surface != nil && c.WindowActive() && c.Resolve(s.view).Focused() {
+	if s.surface != nil && c.WindowActive().Get() && s.view.Valid() && s.view.Focused() {
 		focused = s.surface
 	}
 	if focused == s.focused {

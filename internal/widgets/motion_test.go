@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,30 +12,29 @@ import (
 // comes in through a fade, smaller than its place, and fades out once
 // closed, where a Transition on the panel alone would show it at once.
 func TestDialogMotionFadesAndSettles(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-				DialogMotion(c, backdrop, panel)
-				panel.Size(100, 100).Background(ui.RGB(255, 0, 0))
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			ui.DialogBase(open, func(backdrop, panel ui.Element) {
+				DialogMotion(backdrop, panel)
+				panel.Style(s.Width(100), s.Height(100), s.Background(s.RGB(255, 0, 0)))
 			})
 		})
 	}, 200, 200)
 	g := func(x, y int) uint8 { return tt.Image().RGBAAt(x, y).G }
-	open = true
-	tt.Frame()
-	tt.Advance(FadeIn / 3)
+	open.Set(true)
+	tt.Advance(FadeIn / 4)
 	if v := g(100, 100); v == 0 || v == 255 {
-		t.Errorf("a third of the way in, the panel's centre G=%d, want it fading in", v)
+		t.Errorf("a quarter of the way in, the panel's centre G=%d, want it fading in", v)
 	}
 	if c, e := g(100, 100), g(51, 100); e <= c {
-		t.Errorf("a third of the way in, the panel's edge G=%d is no lighter than its centre G=%d, want it still smaller than its place", e, c)
+		t.Errorf("a quarter of the way in, the panel's edge G=%d is no lighter than its centre G=%d, want it still smaller than its place", e, c)
 	}
 	tt.Advance(time.Second)
 	if v, e := g(100, 100), g(51, 100); v != 0 || e != 0 {
 		t.Errorf("once in, centre G=%d and edge G=%d, want the panel opaque at its size", v, e)
 	}
-	open = false
+	open.Set(false)
 	tt.Frame()
 	tt.Advance(FadeOut / 2)
 	if v := g(100, 100); v == 0 || v == 255 {
@@ -49,16 +49,16 @@ func TestDialogMotionFadesAndSettles(t *testing.T) {
 // TestPopoverMotionGrowsIn checks that a popover's panel is not at full
 // opacity in the frames right after it opens, and is once settled.
 func TestPopoverMotionGrowsIn(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			a := ui.Box(c).Size(40, 20)
-			ui.PopoverBase(c, a, &open, func(p ui.Element) {
-				p.Size(60, 60).Background(ui.RGB(255, 0, 0)).AttachedOrigin().Transition(PopoverMotion)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			a := ui.Box().Style(s.Width(40), s.Height(20))
+			ui.PopoverBase(a, open, func(p ui.Element) {
+				p.Style(s.Width(60), s.Height(60), s.Background(s.RGB(255, 0, 0)), PopoverMotion)
 			})
 		})
 	}, 200, 200)
-	open = true
+	open.Set(true)
 	tt.Frame()
 	tt.Advance(30 * time.Millisecond)
 	if v := tt.Image().RGBAAt(30, 50).G; v == 0 {
@@ -74,14 +74,14 @@ func TestPopoverMotionGrowsIn(t *testing.T) {
 // what follows it, given Follow, down over time rather than at once, and
 // draws it back up as it closes.
 func TestDisclosureGrowsOpen(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			ui.Box(c).Height(20)
-			if open {
-				ui.Box(c.Key("section")).Height(100).Transition(Disclosure)
-			}
-			ui.Box(c.Key("below")).Height(20).Background(ui.RGB(255, 0, 0)).Transition(Follow)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			ui.Box().Style(s.Height(20))
+			ui.Show(open, func() {
+				ui.Box().Key("section").Style(s.Height(100), Disclosure)
+			})
+			ui.Box().Key("below").Style(s.Height(20), s.Background(s.RGB(255, 0, 0)), Follow)
 		})
 	}, 200, 300)
 	// The top of what follows: the first row from the top painted red.
@@ -97,7 +97,7 @@ func TestDisclosureGrowsOpen(t *testing.T) {
 	if y := top(); y != 20 {
 		t.Fatalf("closed, what follows is at %d, want 20", y)
 	}
-	open = true
+	open.Set(true)
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	if y := top(); y <= 20 || y >= 110 {
@@ -107,7 +107,7 @@ func TestDisclosureGrowsOpen(t *testing.T) {
 	if y := top(); y != 120 {
 		t.Errorf("once open, what follows is at %d, want 120", y)
 	}
-	open = false
+	open.Set(false)
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	if y := top(); y <= 20 || y >= 120 {

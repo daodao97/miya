@@ -103,7 +103,7 @@ func TestNeutralMessagePresentationOverridesNativePayload(t *testing.T) {
 	}
 	view := conversation.NewConversationView(newViewerController())
 	view.Open[1] = true
-	tt := ui.NewTester(func(c *ui.Context) { view.MessageView(c, message, false) }, 600, 300)
+	tt := ui.NewTester(func() { view.MessageView(message, false) }, 600, 300)
 	if !tt.HasText("External tool") || !tt.HasText("normalized result") || tt.HasText("opaque provider envelope") {
 		t.Fatalf("view decoded native data: %v", tt.Texts())
 	}

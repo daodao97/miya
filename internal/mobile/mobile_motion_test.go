@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,9 +13,10 @@ import (
 func TestPhoneButtonDimsAtOnceAndFadesBack(t *testing.T) {
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	m := NewMobileApp()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Padding(40).Children(func() {
-			m.phoneButton(c.Key("b")).Size(120, 60).Background(ui.RGB(0, 0, 0)).Label("Pressable")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)), s.Padding(40)).Children(func() {
+			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+			m.phoneButton().Style(s.Width(120), s.Height(60), s.Background(s.RGB(0, 0, 0))).Label("Pressable")
 		})
 	}, 300, 200)
 	tt.Frame()

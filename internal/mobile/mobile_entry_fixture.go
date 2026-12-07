@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/speech"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -52,14 +53,15 @@ func MobileEntry() {
 		m.voiceStart = newInputFixtureVoice
 	}
 	mygo.App.WhenReady(func() {
-		m.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Miya Input Tests"), Width: 390, Height: 844, ExtendIntoSafeArea: true, Content: ui.View(func(c *ui.Context) {
-			m.ViewRoot(c)
+		m.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Miya Input Tests"), Width: 390, Height: 844, ExtendIntoSafeArea: true, Content: ui.View(func() {
+			m.ViewRoot()
 			// Expose editor commands in this test harness so native selection
 			// and clipboard tests do not depend on an attached hardware keyboard.
 			// This control is never part of the production composer.
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.InlineInput.EditMenu != nil {
-				ui.ButtonBase(c.Key("test-edit")).Absolute().Top(120).Right(12).MinHeight(44).Padding(8).Label(tr("Edit text")).Children(func() {
-					ui.Text(c, tr("Edit text"))
+				ui.ButtonBase().Key("test-edit").Style(style.Position(style.Absolute), style.Top(120), style.Right(12), style.MinHeight(44), style.Padding(8)).Label(tr("Edit text")).Children(func() {
+					ui.Text(tr("Edit text"))
 				}).PopoverMenuButton(m.InlineInput.EditMenu)
 			}
 		})})

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -55,8 +56,8 @@ func TestFilesPanelCreatesFileFromToolbarAndFolderMenu(t *testing.T) {
 		}
 	}
 	waitFor(func() bool { return p.loading[""] == 0 })
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { app.filesView(c, p) })
+	view := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.filesView(p) })
 	}, 430, 420)
 
 	if err := view.Click(tr("Create file")); err != nil {

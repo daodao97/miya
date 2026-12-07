@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/interaction"
@@ -18,7 +19,9 @@ func TestTakeoverPageUsesRequestActionsWithoutAFormSchema(t *testing.T) {
 			a := interaction.Request{ID: json.RawMessage(`"manual"`), Category: interaction.DesktopControl, Reason: "Finish browser sign-in"}
 			m.State = phoneproto.State{Approvals: []interaction.Request{a}}
 			m.approvalID = a.ID
-			tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { m.approvalPage(c) }) }, 390, 700)
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { m.approvalPage() })
+			}, 390, 700)
 			for _, name := range []string{"Done, continue", "Cancel takeover"} {
 				r, ok := tt.Find(name)
 				if !ok || r.Y+r.H > 700 || r.H < 44 {
