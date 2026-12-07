@@ -58,7 +58,7 @@ func (h memoryHost) Projects() (string, []string) {
 		}
 	}
 	cwd := h.c.Cwd
-	if legacyContactWorkspace(cwd) {
+	if h.c.isInternalWorkspace(cwd) {
 		cwd = ""
 	}
 	return cwd, paths

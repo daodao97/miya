@@ -17,6 +17,7 @@ import (
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/provider"
 	"miya/internal/appdir"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	projectmodel "miya/internal/project/model"
@@ -57,7 +58,9 @@ type Answer struct {
 type State struct {
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
-	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
+	MemoryRevision uint64 `json:"memoryRevision,omitempty"`
+	BotsRevision   uint64 `json:"botsRevision,omitempty"`
+	Bots           []bot.View `json:"bots,omitempty"`
 	// TranslationRevision counts the replies translated (translationLookup).
 	TranslationRevision uint64 `json:"translationRevision,omitempty"`
 	// Translation is how replies translate (translationSettings sets it),

@@ -32,14 +32,16 @@ func (app *App) SidebarView(c *ui.Context) {
 		// Only the navigation and project list scroll; the footer is a sibling.
 		list := ui.Scroll(c).Grow(1).MinHeight(0)
 		list.Children(func() {
+			_, inBotWorkspace := app.C.BotForPath(app.C.State().Cwd)
 			ui.Column(c).PaddingX(12).Gap(3).Children(func() {
-				if app.nav(c.Key("nav-new"), "edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0).Clicked() {
+				if app.nav(c.Key("nav-new"), "edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).Clicked() {
 					app.newThread()
 				}
 				if app.nav(c.Key("nav-automations"), "clock", tr("Automations"), app.Section == "Automations").Clicked() {
 					app.ShowAutomations()
 				}
 			})
+			app.sidebarBots(c.Key("bots-section"))
 			app.sidebarActivity(c.Key("activity"))
 			// The heading and the projects slide as activity above them
 			// comes and goes, rather than jumping.
@@ -88,6 +90,17 @@ func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Th
 		}
 		projects = append(projects, model.ProjectSnapshot{Threads: threads})
 		seen[project.Path] = true
+	}
+	for _, b := range app.C.BotViews() {
+		if b.HomePath == "" || seen[b.HomePath] {
+			continue
+		}
+		threads := s.ProjectCache[b.HomePath]
+		if b.HomePath == s.Cwd {
+			threads = s.Threads()
+		}
+		projects = append(projects, model.ProjectSnapshot{Threads: threads})
+		seen[b.HomePath] = true
 	}
 	// Keep equal-time activity in project order, independent of selection.
 	// Daily chats have no project row, so append their paths in stable order.
@@ -161,13 +174,18 @@ func (app *App) projectSection(c *ui.Context, p projectmodel.Project) {
 		if p.Path != app.ExpandedProject {
 			return
 		}
-		threads := app.C.State().Threads()
+		s := app.C.State()
+		isCurrent := p.Path == s.Cwd
+		threads := s.ProjectCache[p.Path]
+		if isCurrent {
+			threads = s.Threads()
+		}
 		ui.Column(c.Key("threads")).Padding(0, 0, 0, 20).Gap(2).Transition(widgets.Disclosure).Children(func() {
-			if len(threads) == 0 && app.C.State().HistoryStatus() == tr("Loading conversations…") {
+			if isCurrent && len(threads) == 0 && s.HistoryStatus() == tr("Loading conversations…") {
 				ui.Text(c, tr("Loading conversations…")).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
 			}
-			if len(threads) == 0 && strings.HasPrefix(app.C.State().HistoryStatus(), "Unable to load") || strings.HasPrefix(app.C.State().HistoryStatus(), "History") {
-				ui.Text(c, app.C.State().HistoryStatus()).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
+			if isCurrent && (len(threads) == 0 && strings.HasPrefix(s.HistoryStatus(), "Unable to load") || strings.HasPrefix(s.HistoryStatus(), "History")) {
+				ui.Text(c, s.HistoryStatus()).TextColor(widgets.Muted).FontSize(11).Padding(4, 9)
 				if widgets.Quiet(c.Key("reconnect-history")).Children(func() { ui.Text(c, tr("Reconnect")).TextColor(widgets.Muted) }).Clicked() {
 					app.C.Connect()
 				}
@@ -395,11 +413,21 @@ func (app *App) header(c *ui.Context) {
 			}
 		}
 		title := strings.Join(strings.Fields(app.C.Current().Title), " ")
+		activeBot, inBot := app.C.BotForPath(app.C.State().Cwd)
 		if app.Section != "" {
 			title = tr(app.Section)
+		} else if inBot && (title == "" || app.C.Current().ID == 0) {
+			title = activeBot.Name
 		}
 		ui.Text(c, title).FontSize(14).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-		if app.Section == "" {
+		if app.Section == "" && inBot {
+			if widgets.ToolButton(c.Key("bot-new-chat"), "edit", tr("New chat")).Clicked() {
+				app.openBotChat(activeBot.ID, true)
+			}
+			if widgets.ToolButton(c.Key("bot-settings"), "settings", tr("Bot settings")).Clicked() {
+				app.ShowBotDetail(activeBot.ID)
+			}
+		} else if app.Section == "" {
 			app.headerRepoStatus(c, app.C.Current())
 		}
 		if p := app.Panel(); !p.Visible {
@@ -412,23 +440,25 @@ func (app *App) header(c *ui.Context) {
 
 func (app *App) sectionView(c *ui.Context) {
 	pad := float32(40)
-	if app.Section == "Settings" {
+	if app.Section == "Settings" || app.Section == "Bots" {
 		pad = 28
 	}
 	ui.Scroll(c.Key("section:" + app.Section)).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(pad).Gap(20).Children(func() {
-			if app.Section != "Settings" && app.Section != "Automations" {
+			if app.Section != "Settings" && app.Section != "Automations" && app.Section != "Bots" {
 				ui.Text(c, tr(app.Section)).FontSize(26).FontWeight(600).SingleLine().Ellipsis("…")
 			}
 			switch app.Section {
 			case "Automations":
 				app.automationsView(c)
+			case "Bots":
+				app.botsView(c)
 			case "Skills":
 				ui.Text(c, tr("Reusable instructions for the way you work.")).TextColor(widgets.Muted)
 			case "Settings":
 				app.settingsView(c)
 			}
-			if app.Section != "Automations" && app.Section != "Settings" && widgets.Quiet(c.Key("back")).AlignSelf(ui.Start).Children(func() { ui.Text(c, tr("Back to chat")) }).Clicked() {
+			if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" && widgets.Quiet(c.Key("back")).AlignSelf(ui.Start).Children(func() { ui.Text(c, tr("Back to chat")) }).Clicked() {
 				app.Section = ""
 			}
 		})

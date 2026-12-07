@@ -39,6 +39,7 @@ var ReadOnly = map[string]any{"readOnlyHint": true, "openWorldHint": false}
 type Request struct {
 	TaskID    string `json:"taskId,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
+	Project   string `json:"project,omitempty"`
 	// Tool is the miya tool being called, by which the service finds the
 	// conversation calling it.
 	Tool        string `json:"tool,omitempty"`
@@ -65,6 +66,13 @@ type ThreadInfo struct {
 	Status    string `json:"status"`
 	// Card is the conversation's state card, when it has one.
 	Card *statecard.Card `json:"card,omitempty"`
+}
+
+type ProjectInfo struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Busy    bool   `json:"busy,omitempty"`
+	Threads int    `json:"threads"`
 }
 
 type ThreadsResult struct {
@@ -112,6 +120,7 @@ type Error struct {
 type AutomationArgs struct {
 	ID             string  `json:"id,omitempty"`
 	Name           string  `json:"name,omitempty"`
+	Project        string  `json:"project,omitempty"`
 	Schedule       string  `json:"schedule,omitempty"`
 	Instructions   string  `json:"instructions,omitempty"`
 	Check          string  `json:"check,omitempty"`

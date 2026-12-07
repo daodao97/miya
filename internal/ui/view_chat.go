@@ -17,6 +17,32 @@ func (app *App) chatView(c *ui.Context) {
 }
 
 func (app *App) home(c *ui.Context) {
+	if b, ok := app.C.BotForPath(app.C.State().Cwd); ok {
+		var purpose string
+		for _, v := range app.C.BotViews() {
+			if v.ID == b.ID {
+				purpose = v.Purpose
+				break
+			}
+		}
+		ui.Column(c).Grow(1).MinHeight(100).AlignItems(ui.Center).Justify(ui.Center).Gap(10).Padding(0, 24, 36, 24).Children(func() {
+			widgets.Icon(c, "user-circle", 46, widgets.Muted)
+			ui.Text(c, b.Name).FontSize(26).FontWeight(600)
+			if purpose != "" {
+				ui.Text(c, purpose).FontSize(13).TextColor(widgets.Muted).MaxWidth(480)
+			}
+			if b.Paused {
+				ui.Text(c, tr("Paused")).FontSize(12).TextColor(autoWarn)
+			}
+			if widgets.Quiet(c.Key("open-bot-detail")).Height(32).PaddingX(12).Gap(6).Children(func() {
+				widgets.Icon(c, "file-text", 14, widgets.Muted)
+				ui.Text(c, tr("SOUL.md & MEMORY.md")).FontSize(12).TextColor(widgets.Muted)
+			}).Clicked() {
+				app.ShowBotDetail(b.ID)
+			}
+		})
+		return
+	}
 	ui.Column(c).Grow(1).MinHeight(100).AlignItems(ui.Center).Justify(ui.Center).Gap(10).Padding(0, 0, 36, 0).Children(func() {
 		widgets.AgentIcon(c, app.C.CurrentAgent(), 46)
 		ui.Text(c, tr("Let’s build")).FontSize(28).FontWeight(600)

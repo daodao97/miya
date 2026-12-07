@@ -29,7 +29,8 @@ func (app *App) composerArea(c *ui.Context) {
 			// What shows above the composer comes and goes in place: the
 			// ideas, the requests, the queue. Each is keyed, so that one
 			// leaving does not make another look new.
-			if cur.ID == 0 {
+			_, inBotWorkspace := cc.BotForPath(cc.State().Cwd)
+			if cur.ID == 0 && !inBotWorkspace {
 				st := app.currentRepoStatus(app.repoRootFor(cur), false)
 				ui.Column(c.Key("suggestions")).FillWidth().Gap(8).Transition(widgets.Reveal).Children(func() {
 					ui.Text(c, tr("A few ideas to get started")).AlignSelf(ui.Start).FontSize(11).TextColor(widgets.Faint).PaddingX(2)

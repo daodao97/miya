@@ -17,6 +17,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/async"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/desktop"
 	"miya/internal/interaction"
@@ -55,6 +56,7 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.Memories().Engine = NewMemoryEngine(c)
 	c.Collaboration = NewCollaboration(c, filepath.Join(appdir.Dir(), "delegations"))
 	c.StartStateCards(statecard.Dir())
+	c.startBotServices()
 	return s
 }
 
@@ -127,6 +129,88 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		}
 		p := c.providerToFetch(e)
 		return async.Reply(func() (any, error) { return provider.FetchModels(context.Background(), p) }), nil
+	case "botsList":
+		return c.BotViews(), nil
+	case "botDetail":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return c.BotDetail(value)
+	case "botCreate":
+		var in bot.CreateInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.CreateBot(in)
+	case "botUpdate":
+		var in bot.UpdateInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.UpdateBot(in)
+	case "botSaveFiles":
+		var in bot.FilesUpdate
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.SaveBotFiles(in)
+	case "botUndoMemory":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return c.UndoBotMemory(value)
+	case "botNewChat":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return nil, c.ResetBotChat(value)
+	case "botDelete":
+		var in struct {
+			ID          string `json:"id"`
+			RemoveFiles bool   `json:"removeFiles"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.DeleteBot(in.ID, in.RemoveFiles)
+	case "botLookAround":
+		var in bot.LookAroundUpdate
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.ConfigureBotLookAround(in)
+	case "botLookNow":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return nil, c.RunBotLookAroundNow(value)
+	case "botTidyMemory":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		detail, res, err := c.TidyBotMemory(value)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			Detail bot.Detail     `json:"detail"`
+			Result bot.TidyResult `json:"result"`
+		}{Detail: detail, Result: res}, nil
+	case "botSaveChannel":
+		var in bot.ChannelSaveInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.SaveBotChannel(in)
+	case "botDeleteChannel":
+		var in struct {
+			BotID     string `json:"botId"`
+			ChannelID string `json:"channelId"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.DeleteBotChannel(in.BotID, in.ChannelID)
 	case "host":
 		var r svcproto.HostRequest
 		if err := arg(&r); err != nil {
@@ -499,6 +583,7 @@ func (c *Controller) ServiceStop() {
 	c.stopIdleCompactions()
 	c.stopCheckpoints()
 	c.stopAutoResumes()
+	c.stopBotRuntime()
 	if c.logins != nil {
 		c.logins.Close()
 	}
@@ -515,7 +600,7 @@ func (c *Controller) ServicePause() {
 	}
 }
 func (c *Controller) ServiceKeepAlive() bool {
-	return DesktopPhone.Connected() || c.Auto.Enabled() ||
+	return DesktopPhone.Connected() || c.Auto.Enabled() || c.hasActiveBotChannels() ||
 		c.Collaboration != nil && c.Collaboration.Manager != nil && c.Collaboration.Manager.HasPendingFollowUps()
 }
 
@@ -546,6 +631,11 @@ func (c *Controller) SnapshotState() svcproto.State {
 			busy[p.Path] = true
 		}
 	}
+	for _, b := range c.BotViews() {
+		if c.ProjectBusy(b.HomePath) {
+			busy[b.HomePath] = true
+		}
+	}
 	threads := make([]model.Thread, len(c.Threads()))
 	for i, t := range c.Threads() {
 		draft := t.Draft
@@ -572,6 +662,8 @@ func (c *Controller) SnapshotState() svcproto.State {
 		Collaboration:       c.CollaborationCapabilities(),
 		ReferenceSource:     c.ReferenceSource,
 		MemoryRevision:      c.MemoryRevision,
+		BotsRevision:        c.BotsRevision,
+		Bots:                c.BotViews(),
 		TranslationRevision: c.TranslationRevision,
 		Translation:         &translation,
 		ProjectIconsShown:   c.ProjectIconsShown,
@@ -596,6 +688,9 @@ func (c *Controller) SnapshotState() svcproto.State {
 
 func (c *Controller) knownProject(path string) bool {
 	if path == c.Cwd {
+		return true
+	}
+	if _, ok := c.BotForPath(path); ok {
 		return true
 	}
 	if c.Projects != nil {

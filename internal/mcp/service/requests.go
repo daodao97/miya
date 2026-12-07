@@ -13,6 +13,9 @@ func (api *Service) Handle(op string, r mcpproto.Request) (any, error) {
 	if op == "mcpCollaboration" {
 		return api.collaboration(r)
 	}
+	if op == "mcpBot" {
+		return api.botTool(r)
+	}
 	if c.Collaboration() != nil && (op == "mcpThreads" || op == "mcpRead" || op == "mcpStatus" || op == "mcpDelegate" || op == "mcpLegacyTask") {
 		if len(r.Arguments) == 0 {
 			return nil, errors.New("CALLER_UNAVAILABLE: Restart the agent to use verified conversation tools")
@@ -22,7 +25,7 @@ func (api *Service) Handle(op string, r mcpproto.Request) (any, error) {
 			return nil, err
 		}
 		if op == "mcpThreads" {
-			return api.mcpThreadsFor(caller, c.ThreadWorkspace(caller.ID)), nil
+			return api.threadsForRequest(caller, r.Project)
 		}
 		if op == "mcpDelegate" {
 			return api.LegacyDelegate(r, caller)
@@ -75,7 +78,7 @@ func (api *Service) Handle(op string, r mcpproto.Request) (any, error) {
 	case "mcpMemory":
 		return api.Memory(r)
 	case "mcpThreads":
-		return api.Threads(r), nil
+		return api.Threads(r)
 	case "mcpRead":
 		return api.Read(r)
 	case "mcpStatus":

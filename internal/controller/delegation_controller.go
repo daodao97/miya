@@ -40,6 +40,8 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
 	}
+	callerWorkspace := c.ThreadWorkspace(caller.ID)
+	callerIsBot := c.BotIDForWorkspace(callerWorkspace) != ""
 	var target model.Thread
 	if a.Thread != "" {
 		var ok bool
@@ -48,7 +50,8 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("THREAD_NOT_FOUND: Target is unavailable")
 		}
 		agent = model.ThreadAgent(target)
-		if c.ThreadWorkspace(target.ID) != c.ThreadWorkspace(caller.ID) {
+		targetWorkspace := c.ThreadWorkspace(target.ID)
+		if targetWorkspace != callerWorkspace && !(callerIsBot && c.IsRegisteredProject(targetWorkspace)) {
 			return dg.StartInput{}, errors.New("ACCESS_DENIED: Target belongs to another project")
 		}
 		if target.Busy || target.Loading || target.TaskPending || target.ReadOnly || len(target.Queue) > 0 {
@@ -108,9 +111,17 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if effort == "" && b.Effort != "" && slices.Contains(effortChoices, b.Effort) {
 		effort = b.Effort
 	}
-	workspace := c.ThreadWorkspace(caller.ID)
+	workspace := callerWorkspace
 	if target.ID != 0 {
 		workspace = c.ThreadWorkspace(target.ID)
+	} else if a.Project != "" && a.Project != callerWorkspace {
+		if !callerIsBot {
+			return dg.StartInput{}, errors.New("ACCESS_DENIED: Only a Bot conversation can start tasks in another project")
+		}
+		if !c.IsRegisteredProject(a.Project) {
+			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+		}
+		workspace = a.Project
 	}
 	policy := textutil.FirstNonEmpty(a.Access, c.permissionForThread(target))
 	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}

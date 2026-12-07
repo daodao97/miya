@@ -6,6 +6,7 @@ import (
 	"miya/internal/uiruntime"
 
 	"miya/internal/agent/account"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	projectmodel "miya/internal/project/model"
@@ -20,6 +21,8 @@ type WindowState struct {
 	Agent        func() string
 	Approvals    func() []interaction.Request
 	Attachments  func() []string
+	Bots         func() []bot.View
+	BotsRevision uint64
 	Cancel       context.CancelFunc
 	// CommandsChanged refreshes completions when project commands arrive.
 	CommandsChanged func()

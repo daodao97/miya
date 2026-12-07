@@ -30,7 +30,19 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 		if !ok {
 			return nil, errors.New(mcpproto.CallerUnknown)
 		}
-		a := automation.Automation{Name: args.Name, Project: c.ThreadWorkspace(caller.ID), Agent: textutil.FirstNonEmpty(args.Agent, model.ThreadAgent(caller)),
+		callerWorkspace := c.ThreadWorkspace(caller.ID)
+		botID := c.BotIDForWorkspace(callerWorkspace)
+		targetProject := callerWorkspace
+		if args.Project != "" && args.Project != callerWorkspace {
+			if botID == "" {
+				return nil, errors.New("ACCESS_DENIED: Only a Bot conversation can create an automation in another project")
+			}
+			if !c.IsRegisteredProject(args.Project) {
+				return nil, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+			}
+			targetProject = args.Project
+		}
+		a := automation.Automation{Name: args.Name, Project: targetProject, BotID: botID, Agent: textutil.FirstNonEmpty(args.Agent, model.ThreadAgent(caller)),
 			Instructions: args.Instructions, Schedule: args.Schedule, Check: args.Check, Rounds: args.Rounds, Enabled: true, Access: automation.AccessEdit}
 		if a.Rounds == 0 {
 			a.Rounds = 3

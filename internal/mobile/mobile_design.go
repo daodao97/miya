@@ -22,7 +22,7 @@ func mobileGroupedPage(path string) bool {
 		return true
 	}
 	switch path {
-	case "/desktops", "/automations", "/automation", "/automation/new", "/web", "/memory", "/approval":
+	case "/desktops", "/bots", "/automations", "/automation", "/automation/new", "/web", "/memory", "/approval":
 		return true
 	}
 	return false

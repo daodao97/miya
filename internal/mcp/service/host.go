@@ -8,6 +8,7 @@ import (
 
 	"miya/internal/async"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
@@ -57,6 +58,12 @@ type Host interface {
 	// the conversation's own tool call wrote.
 	StateCard(model.Thread) (statecard.Card, bool)
 	WriteStateCard(model.Thread, model.Message, statecard.Card) (statecard.Card, error)
+	// Bot helpers for cross-project discovery and Markdown bot memory.
+	BotIDForWorkspace(string) string
+	IsRegisteredProject(string) bool
+	RegisteredProjects() []mcpproto.ProjectInfo
+	BotsList() []bot.View
+	ForgetBotMemory(workspace, fact string) (bool, error)
 }
 
 type Service struct{ host Host }

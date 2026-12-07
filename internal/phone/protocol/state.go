@@ -8,6 +8,7 @@ import (
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	"miya/internal/memory/manager"
@@ -20,7 +21,11 @@ type State struct {
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`
 	DesktopControl bool                       `json:"desktopControl,omitempty"`
-	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
+	MemoryRevision uint64 `json:"memoryRevision,omitempty"`
+	BotsRevision   uint64 `json:"botsRevision,omitempty"`
+	BotsSupported  bool   `json:"botsSupported,omitempty"`
+	Bots           []bot.View                `json:"bots,omitempty"`
+	BotThreads     map[string][]model.Thread `json:"botThreads,omitempty"`
 	// TranslationRevision counts the replies the desktop translated: the
 	// phone asks for those it shows untranslated (translation-lookup) as it
 	// changes.
@@ -156,6 +161,27 @@ type TranslationLookupResult struct {
 type TranslateResult struct {
 	RequestID string `json:"requestId"`
 	Text      string `json:"text,omitempty"`
+}
+
+type BotRequest struct {
+	Action      string                `json:"action"`
+	ID          string                `json:"id,omitempty"`
+	ChannelID   string                `json:"channelId,omitempty"`
+	RemoveFiles bool                  `json:"removeFiles,omitempty"`
+	Create      *bot.CreateInput      `json:"create,omitempty"`
+	Update      *bot.UpdateInput      `json:"update,omitempty"`
+	Files       *bot.FilesUpdate      `json:"files,omitempty"`
+	LookAround  *bot.LookAroundUpdate `json:"lookAround,omitempty"`
+	Channel     *bot.ChannelSaveInput `json:"channel,omitempty"`
+}
+
+type BotReply struct {
+	RequestID string          `json:"requestId"`
+	Action    string          `json:"action,omitempty"`
+	Bot       *bot.View       `json:"bot,omitempty"`
+	Detail    *bot.Detail     `json:"detail,omitempty"`
+	Tidy      *bot.TidyResult `json:"tidy,omitempty"`
+	Bots      []bot.View      `json:"bots,omitempty"`
 }
 
 type AutomationFormResult struct {

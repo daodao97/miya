@@ -36,6 +36,9 @@ func (c *Controller) RecordDesktopCompletion(old, next model.Thread) {
 	if _, completed := notification.Completion(old, next); !completed {
 		return
 	}
+	if c.isBotDelegatedCompletion(old, next) {
+		return
+	}
 	key := appmodel.DesktopUnreadKey(next)
 	if next.CompletedAtMs > c.DesktopUnread[key] {
 		c.DesktopUnread[key] = next.CompletedAtMs

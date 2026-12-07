@@ -78,6 +78,7 @@ type Request struct {
 	// not advertise delegationV1 and must never receive this operation.
 	Collaboration json.RawMessage `json:"collaboration,omitempty"`
 	Automation    json.RawMessage `json:"automation,omitempty"`
+	Bot           json.RawMessage `json:"bot,omitempty"`
 	Git           json.RawMessage `json:"git,omitempty"`
 	DesktopAction string          `json:"desktopAction,omitempty"`
 	WindowOnly    bool            `json:"windowOnly,omitempty"`

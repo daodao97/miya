@@ -163,7 +163,10 @@ func TestMCPCreateAutomationFromBackgroundProject(t *testing.T) {
 	if a := h.s.Store.Automations[0]; a.Project != other || a.Agent != appmodel.AgentCodex {
 		t.Fatalf("automation not in the caller's project: %+v", a)
 	}
-	list := h.c.MCP().Threads(mcpproto.Request{Tool: "create_automation"})
+	list, err := h.c.MCP().Threads(mcpproto.Request{Tool: "create_automation"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, th := range list.Threads {
 		if th.ID == 77 {
 			t.Fatal("the caller listed itself")

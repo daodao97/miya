@@ -10,6 +10,7 @@ import (
 	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
 	"miya/internal/interaction"
@@ -55,6 +56,21 @@ type Host interface {
 	AskAccountReset()
 	AttachService(cl *svcclient.Client, st svcproto.State)
 	AutomationOp(op string, r automation.Request) (any, error)
+	BotViews() []bot.View
+	BotForPath(path string) (bot.Bot, bool)
+	BotDetail(id string) (bot.Detail, error)
+	CreateBot(bot.CreateInput) (bot.View, error)
+	UpdateBot(bot.UpdateInput) (bot.View, error)
+	SaveBotFiles(bot.FilesUpdate) (bot.Detail, error)
+	UndoBotMemory(id string) (bot.Detail, error)
+	ResetBotChat(id string) error
+	DeleteBot(id string, removeFiles bool) error
+	OpenBot(id string, fresh bool) error
+	ConfigureBotLookAround(bot.LookAroundUpdate) (bot.Detail, error)
+	RunBotLookAroundNow(id string) error
+	TidyBotMemory(id string) (bot.Detail, bot.TidyResult, error)
+	SaveBotChannel(bot.ChannelSaveInput) (bot.Detail, error)
+	DeleteBotChannel(botID, channelID string) (bot.Detail, error)
 	// Translate puts a reply into the language r.Lang with an agent.
 	// It waits for the agent: call it off the main thread.
 	Translate(r translate.Request) (string, error)

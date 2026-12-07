@@ -93,6 +93,7 @@ type App struct {
 	Memories           MemoryUI
 	MemoryNotes        map[string]*MemoryNoticeUI
 	MemoryRevisionSeen uint64
+	Bots               botsUI
 	Autos              automationsUI
 	NotifPolicy        notificationPolicyUI
 	Webhook            webhookUI
@@ -341,6 +342,11 @@ func (app *App) switchWorkspace(path string) bool {
 		app.Notice = tr("Project selection failed") + ": " + err.Error()
 		return false
 	}
+	if _, isBot := app.C.BotForPath(path); isBot {
+		app.Workspace = path
+		app.ExpandedProject = ""
+		return true
+	}
 	app.Workspace, app.ProjectPath, app.ExpandedProject = path, path, path
 	for _, p := range app.C.State().Projects() {
 		if p.Path == path {
@@ -360,6 +366,12 @@ func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound fu
 			if err := app.C.ChangeWorkspace(project); err != nil {
 				app.Notice = err.Error()
 				return
+			}
+			app.Workspace = project
+			if _, isBot := app.C.BotForPath(project); isBot {
+				app.ExpandedProject = ""
+			} else {
+				app.ExpandedProject = project
 			}
 		}
 		if onFound != nil {

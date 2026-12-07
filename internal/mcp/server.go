@@ -40,8 +40,10 @@ const instructions = "Miya runs several coding-agent conversations in this works
 var allTools = []mcpproto.Tool{
 	{Name: "request_desktop_control", Description: "Ask the person to take over the target authorization window on the paired Mac from this conversation, for login or other manual UI steps. Shows a phone takeover card and waits up to 10 minutes for explicit completion. The phone previews only the target window; tap it to enter control. Supply window_app and window_title when known to identify a password or authorization dialog. Never put passwords in reason or arguments. This tool never grants OS permissions.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"window_app": map[string]any{"type": "string", "maxLength": 256, "description": "Visible application name or bundle ID owning the authorization dialog"}, "window_title": map[string]any{"type": "string", "maxLength": 1000, "description": "Distinctive part of the authorization window title; ambiguous matches require user selection"}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000, "description": "The visible app/page and what the person should do; do not include credentials"}}, "required": []string{"reason"}}, Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}},
 	{Name: "runtime_info", Description: "Read this conversation's verified background tasks, OS processes and listening services. Native task identifiers are not OS PIDs; unknown observations are explicit.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}, Annotations: mcpproto.ReadOnly},
-	{Name: "list_threads", Description: "List the other conversations of this workspace in Miya: session link, title, agent, whether each is running and, where its agent wrote one, a line of its state card.",
-		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}, Annotations: mcpproto.ReadOnly},
+	{Name: "list_threads", Description: "List the other conversations of this workspace in Miya (or of a registered project when called by a Bot): session link, title, agent, whether each is running and, where its agent wrote one, a line of its state card.",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+			"project": map[string]any{"type": "string", "description": "Optional registered project path from list_projects (for Bot conversations inspecting another project)."},
+		}}, Annotations: mcpproto.ReadOnly},
 	{Name: "read_thread", Description: "Read a conversation's context: its first and latest requests, latest conclusions, changed files and sub-agents.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"id": map[string]any{"type": "string", "description": "Full miya:// session link from list_threads"},
@@ -306,6 +308,7 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 		WindowApp      string `json:"window_app"`
 		WindowTitle    string `json:"window_title"`
 		ID             string `json:"id"`
+		Project        string `json:"project"`
 		Reason         string `json:"reason"`
 		Task           string `json:"task"`
 		Agent          string `json:"agent"`
@@ -344,6 +347,7 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 		err := s.CallService("mcpReportResult", req, &text)
 		return text, err
 	case "list_threads":
+		req.Project = a.Project
 		var res mcpproto.ThreadsResult
 		if err := s.CallService("mcpThreads", req, &res); err != nil {
 			return "", err

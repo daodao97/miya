@@ -228,7 +228,10 @@ func TestMCPDelegateNeedsAVisibleCaller(t *testing.T) {
 
 func TestMCPListReadAndStatus(t *testing.T) {
 	c := mcpHost(t)
-	list := c.MCP().Threads(mcpproto.Request{Tool: "delegate"})
+	list, err := c.MCP().Threads(mcpproto.Request{Tool: "delegate"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(list.Threads) != 1 || list.Threads[0].ID != 2 || list.Threads[0].Status != subagent.Running {
 		t.Fatalf("bad list (the caller must be left out): %+v", list)
 	}

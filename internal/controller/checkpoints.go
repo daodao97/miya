@@ -46,7 +46,7 @@ func checkpointConvKey(t model.Thread) string {
 }
 
 func (c *Controller) checkpointBeforeSend(t model.Thread, req *model.SendRequest, cwd string) (tempKey string) {
-	if c.Remote != nil || cwd == "" || req == nil {
+	if c.Remote != nil || cwd == "" || req == nil || c.isInternalWorkspace(cwd) {
 		return ""
 	}
 	// Skip pure slash commands like /compact or /fast; they don't start an edit turn.

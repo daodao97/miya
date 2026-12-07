@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/memory"
 )
@@ -41,7 +42,7 @@ func (mg *Manager) PrepareInput(t model.Thread, req model.SendRequest, project, 
 		return base
 	}
 	base.note = req.TurnNote
-	if mg.Store == nil || req.KeepSessionSettings || t.MemoryDisabled || t.Automation != "" || req.MemoryControl {
+	if mg.Store == nil || req.KeepSessionSettings || t.MemoryDisabled || t.Automation != "" || req.MemoryControl || bot.IsHomePath(project) {
 		return base
 	}
 	scope, err := memory.ProjectScope(project)

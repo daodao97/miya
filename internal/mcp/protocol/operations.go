@@ -11,7 +11,7 @@ var operations = map[string]bool{
 	"mcpDesktopControl": true, "mcpMemory": false, "mcpThreads": false, "mcpRead": false,
 	"mcpStatus": false, "mcpDelegate": false, "mcpLegacyTask": false, "mcpCollaboration": false,
 	"mcpAutomationList": false, "mcpAutomationCreate": true, "mcpAutomationUpdate": true, "mcpAutomationWake": true,
-	"mcpReportResult": false, "mcpRuntime": false, "mcpStateCard": false, "mcpFollowUp": false,
+	"mcpReportResult": false, "mcpRuntime": false, "mcpStateCard": false, "mcpFollowUp": false, "mcpBot": false,
 }
 
 func IsOperation(name string) bool  { _, ok := operations[name]; return ok }

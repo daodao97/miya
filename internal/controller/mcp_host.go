@@ -6,10 +6,12 @@ import (
 
 	"miya/internal/appmodel"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/interaction"
+	mcpproto "miya/internal/mcp/protocol"
 	mcpservice "miya/internal/mcp/service"
 )
 
@@ -62,7 +64,18 @@ func (h mcpHost) WaitUserContext(ctx context.Context, id json.RawMessage, ch cha
 	return h.waitUserContext(ctx, id, ch)
 }
 func (h mcpHost) OnMain(f func() (any, error)) (any, error) { return h.onMain(f) }
-func (h mcpHost) Approvals() []interaction.Request          { return h.Controller.Approvals() }
-func (h mcpHost) SetApprovals(v []interaction.Request)      { h.Controller.SetApprovals(v) }
+func (h mcpHost) Approvals() []interaction.Request     { return h.Controller.Approvals() }
+func (h mcpHost) SetApprovals(v []interaction.Request) { h.Controller.SetApprovals(v) }
+func (h mcpHost) BotIDForWorkspace(path string) string { return h.Controller.BotIDForWorkspace(path) }
+func (h mcpHost) IsRegisteredProject(path string) bool {
+	return h.Controller.IsRegisteredProject(path)
+}
+func (h mcpHost) RegisteredProjects() []mcpproto.ProjectInfo {
+	return h.Controller.RegisteredProjects()
+}
+func (h mcpHost) BotsList() []bot.View { return h.Controller.BotViews() }
+func (h mcpHost) ForgetBotMemory(workspace, fact string) (bool, error) {
+	return h.Controller.ForgetBotMemory(workspace, fact)
+}
 
 var _ mcpservice.Host = mcpHost{}

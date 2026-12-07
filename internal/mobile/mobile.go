@@ -139,6 +139,7 @@ type App struct {
 	Link, Host         string
 	State              phoneproto.State
 	Memories           MobileMemory
+	Bots               MobileBots
 	Autos              mobileAutomations
 	Git                *mobileGitState
 	Collaborations     widgets.CollaborationUI
@@ -805,6 +806,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		case "memory":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveMemory(data, message) })
+		case "bots":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveBots(data, message) })
 		case "automation-briefing":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveBriefing(data, message) })
@@ -1640,6 +1644,8 @@ func (m *App) listPage(c *ui.Context, path string) {
 				switch path {
 				case "/thread":
 					m.threadView(c)
+				case "/bots":
+					m.botsPage(c)
 				case "/memory":
 					m.memoryPage(c)
 				case "/automations":
@@ -1767,6 +1773,9 @@ func (m *App) drawerContent(c *ui.Context) {
 				m.OpenDrawerPage("/automations")
 			}
 			ui.Box(c.Key("navigation-separator")).Height(16)
+			if m.State.BotsSupported {
+				m.drawerBots(c.Key("bots-section"))
+			}
 			m.drawerActivity(c.Key("activity"))
 			ui.Text(c.Key("projects-title"), tr("Projects")).FontSize(m.Font(13)).FontWeight(500).TextColor(p.muted).Padding(0, 10).Margin(0, 0, 6, 0).Transition(widgets.Follow)
 			if !m.projectsExpanded && len(m.State.Projects) > 0 {
@@ -2429,4 +2438,14 @@ func (m *App) ApplyThread(d phoneproto.ThreadDelta) {
 	m.ShowThread(t)
 }
 
-func (m *App) allPhoneProjects() []model.ProjectSnapshot { return m.State.Projects }
+func (m *App) allPhoneProjects() []model.ProjectSnapshot {
+	if len(m.State.Bots) == 0 {
+		return m.State.Projects
+	}
+	out := make([]model.ProjectSnapshot, 0, len(m.State.Projects)+len(m.State.Bots))
+	out = append(out, m.State.Projects...)
+	for _, b := range m.State.Bots {
+		out = append(out, model.ProjectSnapshot{Name: b.Name, Path: b.HomePath, Threads: m.State.BotThreads[b.HomePath]})
+	}
+	return out
+}

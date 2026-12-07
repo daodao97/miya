@@ -1,0 +1,572 @@
+package bot
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"miya/internal/fsutil"
+)
+
+const storeFileName = "bots.json"
+
+type storeFile struct {
+	Version int   `json:"version"`
+	Bots    []Bot `json:"bots"`
+}
+
+// Store persists bot records in <root>/bots.json and manages each bot's home
+// directory under <root>/<folder>/.
+type Store struct {
+	mu   sync.Mutex
+	root string
+	bots []Bot
+	now  func() time.Time
+}
+
+// NewStore opens or initializes a bot store at root.
+func NewStore(root string) (*Store, error) {
+	if root == "" {
+		root = DefaultDir()
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{root: abs, now: time.Now}
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Root() string { return s.root }
+
+func (s *Store) HomePath(b Bot) string {
+	return filepath.Join(s.root, b.Folder)
+}
+
+func (s *Store) IsHomePath(path string) bool {
+	return IsHomePathIn(s.root, path)
+}
+
+func (s *Store) load() error {
+	path := filepath.Join(s.root, storeFileName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var doc storeFile
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("parse bots store: %w", err)
+	}
+	if doc.Version > FormatVersion {
+		return fmt.Errorf("unsupported bots store version %d", doc.Version)
+	}
+	s.bots = doc.Bots
+	return nil
+}
+
+func (s *Store) saveLocked() error {
+	doc := storeFile{Version: FormatVersion, Bots: s.bots}
+	if doc.Bots == nil {
+		doc.Bots = []Bot{}
+	}
+	return fsutil.WritePrivateJSON(filepath.Join(s.root, storeFileName), doc)
+}
+
+func (s *Store) viewLocked(b Bot) View {
+	home := s.HomePath(b)
+	files := ReadHomeFiles(home)
+	enabledChannels := 0
+	for _, ch := range b.Channels {
+		if ch.Enabled {
+			enabledChannels++
+		}
+	}
+	return View{
+		ID:              b.ID,
+		Version:         b.Version,
+		Name:            b.Name,
+		Folder:          b.Folder,
+		HomePath:        home,
+		Purpose:         PurposeFromSoul(files.Soul),
+		Agent:           b.Agent,
+		Model:           b.Model,
+		Effort:          b.Effort,
+		Policy:          b.Policy,
+		Paused:          b.Paused,
+		FirstRun:        b.FirstRun,
+		HomeServerID:    b.HomeServerID,
+		HomeAgent:       b.HomeAgent,
+		CanUndoMem:      HasMemoryUndo(home),
+		LookAroundOn:    b.LookAround.Enabled,
+		MemoryTidyOn:    b.MemoryTidy.Enabled,
+		EnabledChannels: enabledChannels,
+		CreatedAt:       b.CreatedAt,
+		UpdatedAt:       b.UpdatedAt,
+	}
+}
+
+// All returns a shallow copy of all stored Bot records.
+func (s *Store) All() []Bot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Bot, len(s.bots))
+	copy(out, s.bots)
+	return out
+}
+
+// List returns views of all configured bots, ordered by name.
+func (s *Store) List() []View {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]View, 0, len(s.bots))
+	for _, b := range s.bots {
+		out = append(out, s.viewLocked(b))
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+// Get looks up a bot by ID.
+func (s *Store) Get(id string) (Bot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.bots {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return Bot{}, false
+}
+
+// ByName looks up a bot by ID or case-insensitive name.
+func (s *Store) ByName(selector string) (Bot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return Bot{}, false
+	}
+	for _, b := range s.bots {
+		if b.ID == selector {
+			return b, true
+		}
+	}
+	for _, b := range s.bots {
+		if strings.EqualFold(b.Name, selector) {
+			return b, true
+		}
+	}
+	return Bot{}, false
+}
+
+// ByHomePath returns the bot whose home directory matches path.
+func (s *Store) ByHomePath(path string) (Bot, bool) {
+	if path == "" {
+		return Bot{}, false
+	}
+	clean := normalizePath(path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.bots {
+		if normalizePath(s.HomePath(b)) == clean {
+			return b, true
+		}
+	}
+	return Bot{}, false
+}
+
+func normalizePath(path string) string {
+	clean := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	return clean
+}
+
+// Detail returns the bot's view along with its SOUL.md, MEMORY.md, and topic list.
+func (s *Store) Detail(id string) (Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return Detail{}, ErrNotFound
+	}
+	b := s.bots[idx]
+	home := s.HomePath(b)
+	files := ReadHomeFiles(home)
+	return Detail{
+		Bot:          s.viewLocked(b),
+		Soul:         files.Soul,
+		Memory:       files.Memory,
+		MemoryTopics: files.Topics,
+		Skills:       files.Skills,
+		LookAround:   b.LookAround,
+		MemoryTidy:   b.MemoryTidy,
+	}, nil
+}
+
+// Create creates a new bot record and initializes its home folder.
+func (s *Store) Create(in CreateInput) (View, error) {
+	name, err := ValidateName(in.Name)
+	if err != nil {
+		return View{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.bots {
+		if strings.EqualFold(existing.Name, name) {
+			return View{}, ErrNameExists
+		}
+	}
+	folder := s.reserveFolderLocked(Slugify(name))
+	now := s.now().UTC()
+	b := Bot{
+		ID:        newID(),
+		Version:   1,
+		Name:      name,
+		Folder:    folder,
+		Agent:     strings.TrimSpace(in.Agent),
+		Model:     strings.TrimSpace(in.Model),
+		Effort:    strings.TrimSpace(in.Effort),
+		Policy:    strings.TrimSpace(in.Policy),
+		FirstRun:  true,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := EnsureHome(s.HomePath(b), b, in.Purpose); err != nil {
+		return View{}, err
+	}
+	s.bots = append(s.bots, b)
+	if err := s.saveLocked(); err != nil {
+		s.bots = s.bots[:len(s.bots)-1]
+		return View{}, err
+	}
+	return s.viewLocked(b), nil
+}
+
+func (s *Store) reserveFolderLocked(base string) string {
+	used := map[string]bool{}
+	for _, b := range s.bots {
+		used[b.Folder] = true
+	}
+	candidate := base
+	for i := 2; ; i++ {
+		if !used[candidate] {
+			// Also avoid colliding with a leftover directory owned by another bot.
+			if err := assertOwnsHome(filepath.Join(s.root, candidate), ""); err == nil {
+				if _, statErr := os.Stat(filepath.Join(s.root, candidate)); os.IsNotExist(statErr) {
+					return candidate
+				}
+			}
+		}
+		candidate = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// Update modifies a bot's metadata and persists both bots.json and its home bot.json.
+func (s *Store) Update(in UpdateInput) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(in.ID)
+	if idx < 0 {
+		return View{}, ErrNotFound
+	}
+	b := s.bots[idx]
+	if in.Version != 0 && in.Version != b.Version {
+		return View{}, ErrVersion
+	}
+	if in.Name != nil {
+		name, err := ValidateName(*in.Name)
+		if err != nil {
+			return View{}, err
+		}
+		for i, other := range s.bots {
+			if i != idx && strings.EqualFold(other.Name, name) {
+				return View{}, ErrNameExists
+			}
+		}
+		b.Name = name
+	}
+	if in.Agent != nil {
+		b.Agent = strings.TrimSpace(*in.Agent)
+	}
+	if in.Model != nil {
+		b.Model = strings.TrimSpace(*in.Model)
+	}
+	if in.Effort != nil {
+		b.Effort = strings.TrimSpace(*in.Effort)
+	}
+	if in.Policy != nil {
+		b.Policy = strings.TrimSpace(*in.Policy)
+	}
+	if in.Paused != nil {
+		b.Paused = *in.Paused
+	}
+	if in.MemoryTidy != nil {
+		b.MemoryTidy.Enabled = *in.MemoryTidy
+	}
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	if err := EnsureHome(s.HomePath(b), b, ""); err != nil {
+		return View{}, err
+	}
+	s.bots[idx] = b
+	if err := s.saveLocked(); err != nil {
+		return View{}, err
+	}
+	return s.viewLocked(b), nil
+}
+
+// MarkFirstRunDone clears FirstRun after the bot handles its first owner turn.
+func (s *Store) MarkFirstRunDone(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 || !s.bots[idx].FirstRun {
+		return nil
+	}
+	s.bots[idx].FirstRun = false
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	return s.saveLocked()
+}
+
+// SetHomeThread records (or clears, when serverID is empty) the bot's primary Home Chat.
+func (s *Store) SetHomeThread(id, serverID, agent string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return ErrNotFound
+	}
+	if s.bots[idx].HomeServerID == serverID && s.bots[idx].HomeAgent == agent {
+		return nil
+	}
+	s.bots[idx].HomeServerID = serverID
+	s.bots[idx].HomeAgent = agent
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	return s.saveLocked()
+}
+
+// SaveFiles updates SOUL.md and/or MEMORY.md for a bot.
+func (s *Store) SaveFiles(in FilesUpdate) (Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(in.ID)
+	if idx < 0 {
+		return Detail{}, ErrNotFound
+	}
+	b := s.bots[idx]
+	home := s.HomePath(b)
+	if err := EnsureHome(home, b, ""); err != nil {
+		return Detail{}, err
+	}
+	if in.Soul != nil {
+		if err := WriteSoul(home, *in.Soul); err != nil {
+			return Detail{}, err
+		}
+	}
+	if in.Memory != nil {
+		if err := WriteMemory(home, *in.Memory); err != nil {
+			return Detail{}, err
+		}
+	}
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	s.bots[idx] = b
+	_ = s.saveLocked()
+	files := ReadHomeFiles(home)
+	return Detail{
+		Bot:          s.viewLocked(b),
+		Soul:         files.Soul,
+		Memory:       files.Memory,
+		MemoryTopics: files.Topics,
+		Skills:       files.Skills,
+		LookAround:   b.LookAround,
+		MemoryTidy:   b.MemoryTidy,
+	}, nil
+}
+
+// ForgetMemory removes lines matching fact from the bot's MEMORY.md.
+func (s *Store) ForgetMemory(id, fact string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return false, ErrNotFound
+	}
+	home := s.HomePath(s.bots[idx])
+	removed, err := ForgetMemoryLine(home, fact)
+	if err != nil || !removed {
+		return removed, err
+	}
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	_ = s.saveLocked()
+	return true, nil
+}
+
+// UndoMemory restores the bot's previous MEMORY.md snapshot.
+func (s *Store) UndoMemory(id string) (Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return Detail{}, ErrNotFound
+	}
+	b := s.bots[idx]
+	home := s.HomePath(b)
+	if err := UndoMemory(home); err != nil {
+		return Detail{}, err
+	}
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	s.bots[idx] = b
+	_ = s.saveLocked()
+	files := ReadHomeFiles(home)
+	return Detail{
+		Bot:          s.viewLocked(b),
+		Soul:         files.Soul,
+		Memory:       files.Memory,
+		MemoryTopics: files.Topics,
+		Skills:       files.Skills,
+		LookAround:   b.LookAround,
+		MemoryTidy:   b.MemoryTidy,
+	}, nil
+}
+
+// UpdateLookAround saves a bot's LookAround settings and linked automation ID.
+func (s *Store) UpdateLookAround(id string, cfg LookAroundConfig) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return View{}, ErrNotFound
+	}
+	if strings.TrimSpace(cfg.Schedule) == "" {
+		cfg.Schedule = DefaultLookAroundCron
+	}
+	s.bots[idx].LookAround = cfg
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	if err := s.saveLocked(); err != nil {
+		return View{}, err
+	}
+	return s.viewLocked(s.bots[idx]), nil
+}
+
+// SaveChannel creates or updates one external channel config on a bot.
+func (s *Store) SaveChannel(botID string, ch ChannelConfig) (ChannelConfig, View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(botID)
+	if idx < 0 {
+		return ChannelConfig{}, View{}, ErrNotFound
+	}
+	ch.Kind = strings.ToLower(strings.TrimSpace(ch.Kind))
+	if ch.Kind != ChannelKindTelegram && ch.Kind != ChannelKindSlack {
+		return ChannelConfig{}, View{}, fmt.Errorf("Unsupported channel kind %q", ch.Kind)
+	}
+	if strings.TrimSpace(ch.Access) == "" {
+		ch.Access = DefaultChannelAccess
+	}
+	cleanedUsers := make([]string, 0, len(ch.AllowedUsers))
+	seen := map[string]bool{}
+	for _, u := range ch.AllowedUsers {
+		u = strings.TrimSpace(u)
+		if u != "" && !seen[u] {
+			seen[u] = true
+			cleanedUsers = append(cleanedUsers, u)
+		}
+	}
+	ch.AllowedUsers = cleanedUsers
+	b := &s.bots[idx]
+	if ch.ID == "" {
+		ch.ID = "ch_" + newID()[4:]
+		b.Channels = append(b.Channels, ch)
+	} else {
+		replaced := false
+		for i := range b.Channels {
+			if b.Channels[i].ID == ch.ID {
+				b.Channels[i] = ch
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			b.Channels = append(b.Channels, ch)
+		}
+	}
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	if err := s.saveLocked(); err != nil {
+		return ChannelConfig{}, View{}, err
+	}
+	return ch, s.viewLocked(*b), nil
+}
+
+// DeleteChannel removes a channel config from a bot.
+func (s *Store) DeleteChannel(botID, channelID string) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(botID)
+	if idx < 0 {
+		return View{}, ErrNotFound
+	}
+	b := &s.bots[idx]
+	kept := b.Channels[:0]
+	for _, ch := range b.Channels {
+		if ch.ID != channelID {
+			kept = append(kept, ch)
+		}
+	}
+	b.Channels = kept
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	if err := s.saveLocked(); err != nil {
+		return View{}, err
+	}
+	return s.viewLocked(*b), nil
+}
+
+// Delete removes the bot record and optionally deletes its home folder.
+func (s *Store) Delete(id string, removeFiles bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return ErrNotFound
+	}
+	home := s.HomePath(s.bots[idx])
+	s.bots = append(s.bots[:idx], s.bots[idx+1:]...)
+	if err := s.saveLocked(); err != nil {
+		return err
+	}
+	if removeFiles && IsHomePathIn(s.root, home) {
+		_ = os.RemoveAll(home)
+	}
+	return nil
+}
+
+func (s *Store) indexLocked(id string) int {
+	for i, b := range s.bots {
+		if b.ID == id {
+			return i
+		}
+	}
+	return -1
+}

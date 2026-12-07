@@ -34,6 +34,7 @@ type Args struct {
 	Thread         string `json:"thread_id,omitempty"`
 	PreviousTaskID string `json:"previous_task_id,omitempty"`
 	Agent          string `json:"agent,omitempty"`
+	Project        string `json:"project,omitempty"`
 	Title          string `json:"title,omitempty"`
 	Task    string `json:"task,omitempty"`
 	Context string `json:"context,omitempty"`
@@ -74,6 +75,7 @@ func init() {
 			if name == "start_task" {
 				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit"}, "description": "What the new conversation may do, answered by Miya so it never waits on an approval: read (read only) or edit (change files in the workspace and run local commands, no network). Actions outside the workspace, such as git push or posting, are refused and listed in the result for you to do here. edit needs this conversation to allow edits itself. Omit to use the window's permission choice."}
 				props["agent"] = str("Agent ID from list_agents; defaults to this conversation's agent.")
+				props["project"] = str("Optional registered project path from list_projects. Only a Bot conversation may start tasks in another registered project.")
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")
 				props["previous_task_id"] = taskID

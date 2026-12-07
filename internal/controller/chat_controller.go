@@ -24,6 +24,7 @@ import (
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	threadlist "miya/internal/chat/history"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -143,6 +144,7 @@ type Controller struct {
 	SetDraftPermission func(string)
 
 	SetProjects func([]projectmodel.Project)
+	SetBots     func([]bot.View)
 
 	SetThreads func([]model.Thread)
 
@@ -180,6 +182,7 @@ type Controller struct {
 	idleCompaction     idleCompactionState
 	checkpoints        checkpointControllerState
 	autoResume         autoResumeState
+	botsState          botControllerState
 
 	SetRevision func(int)
 }
@@ -200,6 +203,7 @@ func newChatController() *Controller {
 		setProjects(projects)
 		projectregistry.SaveProjectOrder(projects)
 	}
+	c.InitBots("")
 	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
 	c.InstallNotifications()
 	c.Active, c.SetActive = uiruntime.CreateSignal(0)
@@ -265,7 +269,7 @@ func newChatController() *Controller {
 	}
 	sort.Strings(cachedPaths)
 	for _, path := range cachedPaths {
-		if legacyContactWorkspace(path) {
+		if c.isInternalWorkspace(path) {
 			continue
 		}
 		found := false
@@ -281,7 +285,7 @@ func newChatController() *Controller {
 	}
 	visibleProjects := projects[:0]
 	for _, p := range projects {
-		if !legacyContactWorkspace(p.Path) {
+		if !c.isInternalWorkspace(p.Path) {
 			visibleProjects = append(visibleProjects, p)
 		}
 	}
@@ -313,7 +317,7 @@ func (c *Controller) SelectedPermissionPolicy() string {
 }
 
 func (c *Controller) rememberProject(path string) {
-	if legacyContactWorkspace(path) {
+	if c.isInternalWorkspace(path) {
 		return
 	}
 	if items, added := projectregistry.Remember(c.Projects(), path); added {
@@ -530,7 +534,7 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 		threadlist.Persist(c.ProjectCache)
 	}
 	c.stateChanged()
-	if !active {
+	if !active && next.Automation == "" && !c.isBotDelegatedCompletion(old, *next) {
 		if n, ok := notification.Completion(old, *next); ok {
 			c.deliverNotice(n, "completion")
 		}
@@ -542,6 +546,7 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 	c.idleCompactionOnThreadUpdate(old, *next)
 	c.checkpointOnThreadUpdate(old, *next, path)
 	c.autoResumeOnThreadUpdate(old, *next, path)
+	c.botOnThreadUpdate(old, *next, path)
 	if active && len(c.Handoffs) > 0 {
 		c.refreshHandoffs(next.ID)
 	}
@@ -887,7 +892,9 @@ func (c *Controller) ChangeWorkspace(path string) error {
 	}
 	c.ProjectCache[c.Cwd] = cached
 	c.Cwd = abs
-	prefs.Save(lastWorkspaceKey, abs)
+	if !c.isInternalWorkspace(abs) {
+		prefs.Save(lastWorkspaceKey, abs)
+	}
 	c.rememberProject(abs)
 	cachedThreads := append([]model.Thread(nil), c.ProjectCache[abs]...)
 	c.SetThreads(cachedThreads)

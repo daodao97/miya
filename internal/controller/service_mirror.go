@@ -12,6 +12,7 @@ import (
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/appmodel"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/prefs"
 	projectmodel "miya/internal/project/model"
@@ -135,6 +136,7 @@ func NewMirrorController() *Controller {
 	c.Agent, c.SetAgent = uiruntime.CreateSignal(c.Adapters()[0].ID())
 	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
 	c.Projects, c.SetProjects = uiruntime.CreateSignal([]projectmodel.Project{})
+	c.Bots, c.SetBots = uiruntime.CreateSignal([]bot.View{})
 	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
 	c.InstallNotifications()
 	c.Active, c.Mirror.SetActive = uiruntime.CreateSignal(0)
@@ -281,6 +283,9 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	for _, p := range s.Projects {
 		known = known || p.Path == windowCwd
 	}
+	for _, b := range s.Bots {
+		known = known || b.HomePath == windowCwd
+	}
 	for path, threads := range projects {
 		known = known || path == windowCwd
 		for _, t := range threads {
@@ -296,6 +301,10 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.CollaborationRemote = s.Collaboration
 	c.ReferenceSource = s.ReferenceSource
 	c.MemoryRevision = s.MemoryRevision
+	c.BotsRevision = s.BotsRevision
+	if c.SetBots != nil {
+		c.SetBots(s.Bots)
+	}
 	c.TranslationRevision = s.TranslationRevision
 	c.ProjectIconsShown = s.ProjectIconsShown
 	if s.Translation != nil {

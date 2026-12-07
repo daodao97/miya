@@ -24387,3 +24387,945 @@ func FirstLaunchInstallingBackground() string {
 func (msgs Messages) FirstLaunchInstallingBackground() string {
 	return Catalog.Format(msgs.locale, "firstLaunchInstallingBackground", nil)
 }
+
+// BotsTitle says "Bots"
+// in the language the app shows.
+func BotsTitle() string { return In(i18n.Locale()).BotsTitle() }
+
+// BotsTitle says "Bots"
+// in the language of msgs.
+func (msgs Messages) BotsTitle() string {
+	return Catalog.Format(msgs.locale, "botsTitle", nil)
+}
+
+// BotsNew says "New bot"
+// in the language the app shows.
+func BotsNew() string { return In(i18n.Locale()).BotsNew() }
+
+// BotsNew says "New bot"
+// in the language of msgs.
+func (msgs Messages) BotsNew() string {
+	return Catalog.Format(msgs.locale, "botsNew", nil)
+}
+
+// BotsNewChat says "New chat"
+// in the language the app shows.
+func BotsNewChat() string { return In(i18n.Locale()).BotsNewChat() }
+
+// BotsNewChat says "New chat"
+// in the language of msgs.
+func (msgs Messages) BotsNewChat() string {
+	return Catalog.Format(msgs.locale, "botsNewChat", nil)
+}
+
+// BotsSettings says "Bot settings"
+// in the language the app shows.
+func BotsSettings() string { return In(i18n.Locale()).BotsSettings() }
+
+// BotsSettings says "Bot settings"
+// in the language of msgs.
+func (msgs Messages) BotsSettings() string {
+	return Catalog.Format(msgs.locale, "botsSettings", nil)
+}
+
+// BotsSoulAndMemory says "SOUL.md & MEMORY.md"
+// in the language the app shows.
+func BotsSoulAndMemory() string { return In(i18n.Locale()).BotsSoulAndMemory() }
+
+// BotsSoulAndMemory says "SOUL.md & MEMORY.md"
+// in the language of msgs.
+func (msgs Messages) BotsSoulAndMemory() string {
+	return Catalog.Format(msgs.locale, "botsSoulAndMemory", nil)
+}
+
+// BotsSubtitle says "Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects."
+// in the language the app shows.
+func BotsSubtitle() string { return In(i18n.Locale()).BotsSubtitle() }
+
+// BotsSubtitle says "Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects."
+// in the language of msgs.
+func (msgs Messages) BotsSubtitle() string {
+	return Catalog.Format(msgs.locale, "botsSubtitle", nil)
+}
+
+// BotsEmptyTitle says "No bots yet"
+// in the language the app shows.
+func BotsEmptyTitle() string { return In(i18n.Locale()).BotsEmptyTitle() }
+
+// BotsEmptyTitle says "No bots yet"
+// in the language of msgs.
+func (msgs Messages) BotsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "botsEmptyTitle", nil)
+}
+
+// BotsEmptyBody says "Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects."
+// in the language the app shows.
+func BotsEmptyBody() string { return In(i18n.Locale()).BotsEmptyBody() }
+
+// BotsEmptyBody says "Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects."
+// in the language of msgs.
+func (msgs Messages) BotsEmptyBody() string {
+	return Catalog.Format(msgs.locale, "botsEmptyBody", nil)
+}
+
+// BotsOpenChat says "Open chat"
+// in the language the app shows.
+func BotsOpenChat() string { return In(i18n.Locale()).BotsOpenChat() }
+
+// BotsOpenChat says "Open chat"
+// in the language of msgs.
+func (msgs Messages) BotsOpenChat() string {
+	return Catalog.Format(msgs.locale, "botsOpenChat", nil)
+}
+
+// BotsManage says "Manage"
+// in the language the app shows.
+func BotsManage() string { return In(i18n.Locale()).BotsManage() }
+
+// BotsManage says "Manage"
+// in the language of msgs.
+func (msgs Messages) BotsManage() string {
+	return Catalog.Format(msgs.locale, "botsManage", nil)
+}
+
+// BotsNamePlaceholder says "For example, Scout"
+// in the language the app shows.
+func BotsNamePlaceholder() string { return In(i18n.Locale()).BotsNamePlaceholder() }
+
+// BotsNamePlaceholder says "For example, Scout"
+// in the language of msgs.
+func (msgs Messages) BotsNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsNamePlaceholder", nil)
+}
+
+// BotsPurpose says "Purpose"
+// in the language the app shows.
+func BotsPurpose() string { return In(i18n.Locale()).BotsPurpose() }
+
+// BotsPurpose says "Purpose"
+// in the language of msgs.
+func (msgs Messages) BotsPurpose() string {
+	return Catalog.Format(msgs.locale, "botsPurpose", nil)
+}
+
+// BotsPurposePlaceholder says "Optional: what this bot is for and how it should work"
+// in the language the app shows.
+func BotsPurposePlaceholder() string { return In(i18n.Locale()).BotsPurposePlaceholder() }
+
+// BotsPurposePlaceholder says "Optional: what this bot is for and how it should work"
+// in the language of msgs.
+func (msgs Messages) BotsPurposePlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsPurposePlaceholder", nil)
+}
+
+// BotsDefaultAgent says "Default agent"
+// in the language the app shows.
+func BotsDefaultAgent() string { return In(i18n.Locale()).BotsDefaultAgent() }
+
+// BotsDefaultAgent says "Default agent"
+// in the language of msgs.
+func (msgs Messages) BotsDefaultAgent() string {
+	return Catalog.Format(msgs.locale, "botsDefaultAgent", nil)
+}
+
+// BotsCreateSubmit says "Create bot"
+// in the language the app shows.
+func BotsCreateSubmit() string { return In(i18n.Locale()).BotsCreateSubmit() }
+
+// BotsCreateSubmit says "Create bot"
+// in the language of msgs.
+func (msgs Messages) BotsCreateSubmit() string {
+	return Catalog.Format(msgs.locale, "botsCreateSubmit", nil)
+}
+
+// BotsProfileRuntime says "Profile & runtime"
+// in the language the app shows.
+func BotsProfileRuntime() string { return In(i18n.Locale()).BotsProfileRuntime() }
+
+// BotsProfileRuntime says "Profile & runtime"
+// in the language of msgs.
+func (msgs Messages) BotsProfileRuntime() string {
+	return Catalog.Format(msgs.locale, "botsProfileRuntime", nil)
+}
+
+// BotsPause says "Pause"
+// in the language the app shows.
+func BotsPause() string { return In(i18n.Locale()).BotsPause() }
+
+// BotsPause says "Pause"
+// in the language of msgs.
+func (msgs Messages) BotsPause() string {
+	return Catalog.Format(msgs.locale, "botsPause", nil)
+}
+
+// BotsResume says "Resume"
+// in the language the app shows.
+func BotsResume() string { return In(i18n.Locale()).BotsResume() }
+
+// BotsResume says "Resume"
+// in the language of msgs.
+func (msgs Messages) BotsResume() string {
+	return Catalog.Format(msgs.locale, "botsResume", nil)
+}
+
+// BotsSaveSettings says "Save settings"
+// in the language the app shows.
+func BotsSaveSettings() string { return In(i18n.Locale()).BotsSaveSettings() }
+
+// BotsSaveSettings says "Save settings"
+// in the language of msgs.
+func (msgs Messages) BotsSaveSettings() string {
+	return Catalog.Format(msgs.locale, "botsSaveSettings", nil)
+}
+
+// BotsUndo says "Undo"
+// in the language the app shows.
+func BotsUndo() string { return In(i18n.Locale()).BotsUndo() }
+
+// BotsUndo says "Undo"
+// in the language of msgs.
+func (msgs Messages) BotsUndo() string {
+	return Catalog.Format(msgs.locale, "botsUndo", nil)
+}
+
+// BotsRestoredMemory says "Restored previous MEMORY.md"
+// in the language the app shows.
+func BotsRestoredMemory() string { return In(i18n.Locale()).BotsRestoredMemory() }
+
+// BotsRestoredMemory says "Restored previous MEMORY.md"
+// in the language of msgs.
+func (msgs Messages) BotsRestoredMemory() string {
+	return Catalog.Format(msgs.locale, "botsRestoredMemory", nil)
+}
+
+// BotsMemoryTopicsPrefix says "Topic files in memory/: "
+// in the language the app shows.
+func BotsMemoryTopicsPrefix() string { return In(i18n.Locale()).BotsMemoryTopicsPrefix() }
+
+// BotsMemoryTopicsPrefix says "Topic files in memory/: "
+// in the language of msgs.
+func (msgs Messages) BotsMemoryTopicsPrefix() string {
+	return Catalog.Format(msgs.locale, "botsMemoryTopicsPrefix", nil)
+}
+
+// BotsSkillsPrefix says "Bot skills: "
+// in the language the app shows.
+func BotsSkillsPrefix() string { return In(i18n.Locale()).BotsSkillsPrefix() }
+
+// BotsSkillsPrefix says "Bot skills: "
+// in the language of msgs.
+func (msgs Messages) BotsSkillsPrefix() string {
+	return Catalog.Format(msgs.locale, "botsSkillsPrefix", nil)
+}
+
+// BotsDelete says "Delete bot"
+// in the language the app shows.
+func BotsDelete() string { return In(i18n.Locale()).BotsDelete() }
+
+// BotsDelete says "Delete bot"
+// in the language of msgs.
+func (msgs Messages) BotsDelete() string {
+	return Catalog.Format(msgs.locale, "botsDelete", nil)
+}
+
+// BotsDeleteConfirmPrompt says "Delete this bot and its home folder?"
+// in the language the app shows.
+func BotsDeleteConfirmPrompt() string { return In(i18n.Locale()).BotsDeleteConfirmPrompt() }
+
+// BotsDeleteConfirmPrompt says "Delete this bot and its home folder?"
+// in the language of msgs.
+func (msgs Messages) BotsDeleteConfirmPrompt() string {
+	return Catalog.Format(msgs.locale, "botsDeleteConfirmPrompt", nil)
+}
+
+// BotsMobileConnect says "Connect to your desktop to manage bots."
+// in the language the app shows.
+func BotsMobileConnect() string { return In(i18n.Locale()).BotsMobileConnect() }
+
+// BotsMobileConnect says "Connect to your desktop to manage bots."
+// in the language of msgs.
+func (msgs Messages) BotsMobileConnect() string {
+	return Catalog.Format(msgs.locale, "botsMobileConnect", nil)
+}
+
+// BotsMobileUpdateDesktop says "Update the desktop app to use bots."
+// in the language the app shows.
+func BotsMobileUpdateDesktop() string { return In(i18n.Locale()).BotsMobileUpdateDesktop() }
+
+// BotsMobileUpdateDesktop says "Update the desktop app to use bots."
+// in the language of msgs.
+func (msgs Messages) BotsMobileUpdateDesktop() string {
+	return Catalog.Format(msgs.locale, "botsMobileUpdateDesktop", nil)
+}
+
+// BotsMobileResponseError says "Failed to read bot response"
+// in the language the app shows.
+func BotsMobileResponseError() string { return In(i18n.Locale()).BotsMobileResponseError() }
+
+// BotsMobileResponseError says "Failed to read bot response"
+// in the language of msgs.
+func (msgs Messages) BotsMobileResponseError() string {
+	return Catalog.Format(msgs.locale, "botsMobileResponseError", nil)
+}
+
+// BotsHomeChat says "Home chat"
+// in the language the app shows.
+func BotsHomeChat() string { return In(i18n.Locale()).BotsHomeChat() }
+
+// BotsHomeChat says "Home chat"
+// in the language of msgs.
+func (msgs Messages) BotsHomeChat() string {
+	return Catalog.Format(msgs.locale, "botsHomeChat", nil)
+}
+
+// BotsDelegatedWork says "Delegated work"
+// in the language the app shows.
+func BotsDelegatedWork() string { return In(i18n.Locale()).BotsDelegatedWork() }
+
+// BotsDelegatedWork says "Delegated work"
+// in the language of msgs.
+func (msgs Messages) BotsDelegatedWork() string {
+	return Catalog.Format(msgs.locale, "botsDelegatedWork", nil)
+}
+
+// BotsTidyNow says "Tidy now"
+// in the language the app shows.
+func BotsTidyNow() string { return In(i18n.Locale()).BotsTidyNow() }
+
+// BotsTidyNow says "Tidy now"
+// in the language of msgs.
+func (msgs Messages) BotsTidyNow() string {
+	return Catalog.Format(msgs.locale, "botsTidyNow", nil)
+}
+
+// BotsTidiedMemory says "Tidied MEMORY.md"
+// in the language the app shows.
+func BotsTidiedMemory() string { return In(i18n.Locale()).BotsTidiedMemory() }
+
+// BotsTidiedMemory says "Tidied MEMORY.md"
+// in the language of msgs.
+func (msgs Messages) BotsTidiedMemory() string {
+	return Catalog.Format(msgs.locale, "botsTidiedMemory", nil)
+}
+
+// BotsMemoryAlreadyTidy says "MEMORY.md is already tidy"
+// in the language the app shows.
+func BotsMemoryAlreadyTidy() string { return In(i18n.Locale()).BotsMemoryAlreadyTidy() }
+
+// BotsMemoryAlreadyTidy says "MEMORY.md is already tidy"
+// in the language of msgs.
+func (msgs Messages) BotsMemoryAlreadyTidy() string {
+	return Catalog.Format(msgs.locale, "botsMemoryAlreadyTidy", nil)
+}
+
+// BotsAutoTidyOff says "Nightly auto-tidy: Off"
+// in the language the app shows.
+func BotsAutoTidyOff() string { return In(i18n.Locale()).BotsAutoTidyOff() }
+
+// BotsAutoTidyOff says "Nightly auto-tidy: Off"
+// in the language of msgs.
+func (msgs Messages) BotsAutoTidyOff() string {
+	return Catalog.Format(msgs.locale, "botsAutoTidyOff", nil)
+}
+
+// BotsAutoTidyOn says "Nightly auto-tidy: On"
+// in the language the app shows.
+func BotsAutoTidyOn() string { return In(i18n.Locale()).BotsAutoTidyOn() }
+
+// BotsAutoTidyOn says "Nightly auto-tidy: On"
+// in the language of msgs.
+func (msgs Messages) BotsAutoTidyOn() string {
+	return Catalog.Format(msgs.locale, "botsAutoTidyOn", nil)
+}
+
+// BotsLookAroundHeading says "Look around & automations"
+// in the language the app shows.
+func BotsLookAroundHeading() string { return In(i18n.Locale()).BotsLookAroundHeading() }
+
+// BotsLookAroundHeading says "Look around & automations"
+// in the language of msgs.
+func (msgs Messages) BotsLookAroundHeading() string {
+	return Catalog.Format(msgs.locale, "botsLookAroundHeading", nil)
+}
+
+// BotsLookAroundDesc says "Scheduled read-only scan across registered projects; never edits files or sends external messages."
+// in the language the app shows.
+func BotsLookAroundDesc() string { return In(i18n.Locale()).BotsLookAroundDesc() }
+
+// BotsLookAroundDesc says "Scheduled read-only scan across registered projects; never edits files or sends external messages."
+// in the language of msgs.
+func (msgs Messages) BotsLookAroundDesc() string {
+	return Catalog.Format(msgs.locale, "botsLookAroundDesc", nil)
+}
+
+// BotsTurnOn says "Turn on"
+// in the language the app shows.
+func BotsTurnOn() string { return In(i18n.Locale()).BotsTurnOn() }
+
+// BotsTurnOn says "Turn on"
+// in the language of msgs.
+func (msgs Messages) BotsTurnOn() string {
+	return Catalog.Format(msgs.locale, "botsTurnOn", nil)
+}
+
+// BotsLookNow says "Look now"
+// in the language the app shows.
+func BotsLookNow() string { return In(i18n.Locale()).BotsLookNow() }
+
+// BotsLookNow says "Look now"
+// in the language of msgs.
+func (msgs Messages) BotsLookNow() string {
+	return Catalog.Format(msgs.locale, "botsLookNow", nil)
+}
+
+// BotsStartedLook says "Started Look around check"
+// in the language the app shows.
+func BotsStartedLook() string { return In(i18n.Locale()).BotsStartedLook() }
+
+// BotsStartedLook says "Started Look around check"
+// in the language of msgs.
+func (msgs Messages) BotsStartedLook() string {
+	return Catalog.Format(msgs.locale, "botsStartedLook", nil)
+}
+
+// BotsScheduleCron says "Schedule (cron)"
+// in the language the app shows.
+func BotsScheduleCron() string { return In(i18n.Locale()).BotsScheduleCron() }
+
+// BotsScheduleCron says "Schedule (cron)"
+// in the language of msgs.
+func (msgs Messages) BotsScheduleCron() string {
+	return Catalog.Format(msgs.locale, "botsScheduleCron", nil)
+}
+
+// BotsFocus says "Focus"
+// in the language the app shows.
+func BotsFocus() string { return In(i18n.Locale()).BotsFocus() }
+
+// BotsFocus says "Focus"
+// in the language of msgs.
+func (msgs Messages) BotsFocus() string {
+	return Catalog.Format(msgs.locale, "botsFocus", nil)
+}
+
+// BotsFocusPlaceholder says "Optional: what to watch for"
+// in the language the app shows.
+func BotsFocusPlaceholder() string { return In(i18n.Locale()).BotsFocusPlaceholder() }
+
+// BotsFocusPlaceholder says "Optional: what to watch for"
+// in the language of msgs.
+func (msgs Messages) BotsFocusPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsFocusPlaceholder", nil)
+}
+
+// BotsExternalChannels says "External channels"
+// in the language the app shows.
+func BotsExternalChannels() string { return In(i18n.Locale()).BotsExternalChannels() }
+
+// BotsExternalChannels says "External channels"
+// in the language of msgs.
+func (msgs Messages) BotsExternalChannels() string {
+	return Catalog.Format(msgs.locale, "botsExternalChannels", nil)
+}
+
+// BotsExternalChannelsDesc says "Connect outbound to Telegram or Slack Socket Mode with no open port. Only listed user IDs can ask this bot."
+// in the language the app shows.
+func BotsExternalChannelsDesc() string { return In(i18n.Locale()).BotsExternalChannelsDesc() }
+
+// BotsExternalChannelsDesc says "Connect outbound to Telegram or Slack Socket Mode with no open port. Only listed user IDs can ask this bot."
+// in the language of msgs.
+func (msgs Messages) BotsExternalChannelsDesc() string {
+	return Catalog.Format(msgs.locale, "botsExternalChannelsDesc", nil)
+}
+
+// BotsAddChannel says "Add channel"
+// in the language the app shows.
+func BotsAddChannel() string { return In(i18n.Locale()).BotsAddChannel() }
+
+// BotsAddChannel says "Add channel"
+// in the language of msgs.
+func (msgs Messages) BotsAddChannel() string {
+	return Catalog.Format(msgs.locale, "botsAddChannel", nil)
+}
+
+// BotsWhoCanAskEmpty says "Who can ask is empty: all external senders are blocked."
+// in the language the app shows.
+func BotsWhoCanAskEmpty() string { return In(i18n.Locale()).BotsWhoCanAskEmpty() }
+
+// BotsWhoCanAskEmpty says "Who can ask is empty: all external senders are blocked."
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAskEmpty() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAskEmpty", nil)
+}
+
+// BotsWhoCanAskPrefix says "Who can ask: "
+// in the language the app shows.
+func BotsWhoCanAskPrefix() string { return In(i18n.Locale()).BotsWhoCanAskPrefix() }
+
+// BotsWhoCanAskPrefix says "Who can ask: "
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAskPrefix() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAskPrefix", nil)
+}
+
+// BotsWhoCanAsk says "Who can ask"
+// in the language the app shows.
+func BotsWhoCanAsk() string { return In(i18n.Locale()).BotsWhoCanAsk() }
+
+// BotsWhoCanAsk says "Who can ask"
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAsk() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAsk", nil)
+}
+
+// BotsWhoCanAskPlaceholder says "Comma-separated user IDs (e.g. 123456789 or U01234567)"
+// in the language the app shows.
+func BotsWhoCanAskPlaceholder() string { return In(i18n.Locale()).BotsWhoCanAskPlaceholder() }
+
+// BotsWhoCanAskPlaceholder says "Comma-separated user IDs (e.g. 123456789 or U01234567)"
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAskPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAskPlaceholder", nil)
+}
+
+// BotsChannelRemove says "Remove"
+// in the language the app shows.
+func BotsChannelRemove() string { return In(i18n.Locale()).BotsChannelRemove() }
+
+// BotsChannelRemove says "Remove"
+// in the language of msgs.
+func (msgs Messages) BotsChannelRemove() string {
+	return Catalog.Format(msgs.locale, "botsChannelRemove", nil)
+}
+
+// BotsChannelPlatform says "Platform"
+// in the language the app shows.
+func BotsChannelPlatform() string { return In(i18n.Locale()).BotsChannelPlatform() }
+
+// BotsChannelPlatform says "Platform"
+// in the language of msgs.
+func (msgs Messages) BotsChannelPlatform() string {
+	return Catalog.Format(msgs.locale, "botsChannelPlatform", nil)
+}
+
+// BotsChannelLabel says "Label"
+// in the language the app shows.
+func BotsChannelLabel() string { return In(i18n.Locale()).BotsChannelLabel() }
+
+// BotsChannelLabel says "Label"
+// in the language of msgs.
+func (msgs Messages) BotsChannelLabel() string {
+	return Catalog.Format(msgs.locale, "botsChannelLabel", nil)
+}
+
+// BotsChannelLabelPlaceholder says "Optional display label"
+// in the language the app shows.
+func BotsChannelLabelPlaceholder() string { return In(i18n.Locale()).BotsChannelLabelPlaceholder() }
+
+// BotsChannelLabelPlaceholder says "Optional display label"
+// in the language of msgs.
+func (msgs Messages) BotsChannelLabelPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsChannelLabelPlaceholder", nil)
+}
+
+// BotsChannelBotToken says "Bot token"
+// in the language the app shows.
+func BotsChannelBotToken() string { return In(i18n.Locale()).BotsChannelBotToken() }
+
+// BotsChannelBotToken says "Bot token"
+// in the language of msgs.
+func (msgs Messages) BotsChannelBotToken() string {
+	return Catalog.Format(msgs.locale, "botsChannelBotToken", nil)
+}
+
+// BotsChannelBotTokenPlaceholder says "Telegram token or Slack xoxb- token (leave empty to keep existing)"
+// in the language the app shows.
+func BotsChannelBotTokenPlaceholder() string {
+	return In(i18n.Locale()).BotsChannelBotTokenPlaceholder()
+}
+
+// BotsChannelBotTokenPlaceholder says "Telegram token or Slack xoxb- token (leave empty to keep existing)"
+// in the language of msgs.
+func (msgs Messages) BotsChannelBotTokenPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botsChannelBotTokenPlaceholder", nil)
+}
+
+// BotsChannelSlackAppToken says "Slack app-level token"
+// in the language the app shows.
+func BotsChannelSlackAppToken() string { return In(i18n.Locale()).BotsChannelSlackAppToken() }
+
+// BotsChannelSlackAppToken says "Slack app-level token"
+// in the language of msgs.
+func (msgs Messages) BotsChannelSlackAppToken() string {
+	return Catalog.Format(msgs.locale, "botsChannelSlackAppToken", nil)
+}
+
+// BotsChannelSave says "Save channel"
+// in the language the app shows.
+func BotsChannelSave() string { return In(i18n.Locale()).BotsChannelSave() }
+
+// BotsChannelSave says "Save channel"
+// in the language of msgs.
+func (msgs Messages) BotsChannelSave() string {
+	return Catalog.Format(msgs.locale, "botsChannelSave", nil)
+}
+
+// BotsTabChannels says "Channels"
+// in the language the app shows.
+func BotsTabChannels() string { return In(i18n.Locale()).BotsTabChannels() }
+
+// BotsTabChannels says "Channels"
+// in the language of msgs.
+func (msgs Messages) BotsTabChannels() string {
+	return Catalog.Format(msgs.locale, "botsTabChannels", nil)
+}
+
+// BotsIdentityHeading says "Identity"
+// in the language the app shows.
+func BotsIdentityHeading() string { return In(i18n.Locale()).BotsIdentityHeading() }
+
+// BotsIdentityHeading says "Identity"
+// in the language of msgs.
+func (msgs Messages) BotsIdentityHeading() string {
+	return Catalog.Format(msgs.locale, "botsIdentityHeading", nil)
+}
+
+// BotsNameHelp says "Shown in the sidebar and used for its Markdown home folder."
+// in the language the app shows.
+func BotsNameHelp() string { return In(i18n.Locale()).BotsNameHelp() }
+
+// BotsNameHelp says "Shown in the sidebar and used for its Markdown home folder."
+// in the language of msgs.
+func (msgs Messages) BotsNameHelp() string {
+	return Catalog.Format(msgs.locale, "botsNameHelp", nil)
+}
+
+// BotsPurposeHelp says "Written to SOUL.md as the bot's starting mission."
+// in the language the app shows.
+func BotsPurposeHelp() string { return In(i18n.Locale()).BotsPurposeHelp() }
+
+// BotsPurposeHelp says "Written to SOUL.md as the bot's starting mission."
+// in the language of msgs.
+func (msgs Messages) BotsPurposeHelp() string {
+	return Catalog.Format(msgs.locale, "botsPurposeHelp", nil)
+}
+
+// BotsPermissionHelp says "Controls whether this bot asks for approval before running commands or editing files."
+// in the language the app shows.
+func BotsPermissionHelp() string { return In(i18n.Locale()).BotsPermissionHelp() }
+
+// BotsPermissionHelp says "Controls whether this bot asks for approval before running commands or editing files."
+// in the language of msgs.
+func (msgs Messages) BotsPermissionHelp() string {
+	return Catalog.Format(msgs.locale, "botsPermissionHelp", nil)
+}
+
+// BotsDisplayNameHelp says "Display name shown in the sidebar and conversations."
+// in the language the app shows.
+func BotsDisplayNameHelp() string { return In(i18n.Locale()).BotsDisplayNameHelp() }
+
+// BotsDisplayNameHelp says "Display name shown in the sidebar and conversations."
+// in the language of msgs.
+func (msgs Messages) BotsDisplayNameHelp() string {
+	return Catalog.Format(msgs.locale, "botsDisplayNameHelp", nil)
+}
+
+// BotsHomeFolder says "Home folder"
+// in the language the app shows.
+func BotsHomeFolder() string { return In(i18n.Locale()).BotsHomeFolder() }
+
+// BotsHomeFolder says "Home folder"
+// in the language of msgs.
+func (msgs Messages) BotsHomeFolder() string {
+	return Catalog.Format(msgs.locale, "botsHomeFolder", nil)
+}
+
+// BotsHomeFolderHelp says "Stores SOUL.md, MEMORY.md, topic notes, and bot skills."
+// in the language the app shows.
+func BotsHomeFolderHelp() string { return In(i18n.Locale()).BotsHomeFolderHelp() }
+
+// BotsHomeFolderHelp says "Stores SOUL.md, MEMORY.md, topic notes, and bot skills."
+// in the language of msgs.
+func (msgs Messages) BotsHomeFolderHelp() string {
+	return Catalog.Format(msgs.locale, "botsHomeFolderHelp", nil)
+}
+
+// BotsPauseBot says "Pause bot"
+// in the language the app shows.
+func BotsPauseBot() string { return In(i18n.Locale()).BotsPauseBot() }
+
+// BotsPauseBot says "Pause bot"
+// in the language of msgs.
+func (msgs Messages) BotsPauseBot() string {
+	return Catalog.Format(msgs.locale, "botsPauseBot", nil)
+}
+
+// BotsPauseBotHelp says "Temporarily stops new turns, Look around checks, and external channels for this bot."
+// in the language the app shows.
+func BotsPauseBotHelp() string { return In(i18n.Locale()).BotsPauseBotHelp() }
+
+// BotsPauseBotHelp says "Temporarily stops new turns, Look around checks, and external channels for this bot."
+// in the language of msgs.
+func (msgs Messages) BotsPauseBotHelp() string {
+	return Catalog.Format(msgs.locale, "botsPauseBotHelp", nil)
+}
+
+// BotsDangerZone says "Danger zone"
+// in the language the app shows.
+func BotsDangerZone() string { return In(i18n.Locale()).BotsDangerZone() }
+
+// BotsDangerZone says "Danger zone"
+// in the language of msgs.
+func (msgs Messages) BotsDangerZone() string {
+	return Catalog.Format(msgs.locale, "botsDangerZone", nil)
+}
+
+// BotsDeleteConfirmHelp says "Removes SOUL.md, MEMORY.md, channel secrets, and linked Look around automation."
+// in the language the app shows.
+func BotsDeleteConfirmHelp() string { return In(i18n.Locale()).BotsDeleteConfirmHelp() }
+
+// BotsDeleteConfirmHelp says "Removes SOUL.md, MEMORY.md, channel secrets, and linked Look around automation."
+// in the language of msgs.
+func (msgs Messages) BotsDeleteConfirmHelp() string {
+	return Catalog.Format(msgs.locale, "botsDeleteConfirmHelp", nil)
+}
+
+// BotsDeleteHelp says "Permanently remove this bot and its Markdown files."
+// in the language the app shows.
+func BotsDeleteHelp() string { return In(i18n.Locale()).BotsDeleteHelp() }
+
+// BotsDeleteHelp says "Permanently remove this bot and its Markdown files."
+// in the language of msgs.
+func (msgs Messages) BotsDeleteHelp() string {
+	return Catalog.Format(msgs.locale, "botsDeleteHelp", nil)
+}
+
+// BotsSoulHelp says "Loaded at the start of every chat and whenever it changes on disk."
+// in the language the app shows.
+func BotsSoulHelp() string { return In(i18n.Locale()).BotsSoulHelp() }
+
+// BotsSoulHelp says "Loaded at the start of every chat and whenever it changes on disk."
+// in the language of msgs.
+func (msgs Messages) BotsSoulHelp() string {
+	return Catalog.Format(msgs.locale, "botsSoulHelp", nil)
+}
+
+// BotsNightlyAutoTidy says "Nightly auto-tidy"
+// in the language the app shows.
+func BotsNightlyAutoTidy() string { return In(i18n.Locale()).BotsNightlyAutoTidy() }
+
+// BotsNightlyAutoTidy says "Nightly auto-tidy"
+// in the language of msgs.
+func (msgs Messages) BotsNightlyAutoTidy() string {
+	return Catalog.Format(msgs.locale, "botsNightlyAutoTidy", nil)
+}
+
+// BotsNightlyAutoTidyHelp says "Deduplicate repeated facts and redact secret-like lines overnight when idle."
+// in the language the app shows.
+func BotsNightlyAutoTidyHelp() string { return In(i18n.Locale()).BotsNightlyAutoTidyHelp() }
+
+// BotsNightlyAutoTidyHelp says "Deduplicate repeated facts and redact secret-like lines overnight when idle."
+// in the language of msgs.
+func (msgs Messages) BotsNightlyAutoTidyHelp() string {
+	return Catalog.Format(msgs.locale, "botsNightlyAutoTidyHelp", nil)
+}
+
+// BotsTopicFiles says "Topic files"
+// in the language the app shows.
+func BotsTopicFiles() string { return In(i18n.Locale()).BotsTopicFiles() }
+
+// BotsTopicFiles says "Topic files"
+// in the language of msgs.
+func (msgs Messages) BotsTopicFiles() string {
+	return Catalog.Format(msgs.locale, "botsTopicFiles", nil)
+}
+
+// BotsTopicFilesHelp says "Additional notes stored in memory/."
+// in the language the app shows.
+func BotsTopicFilesHelp() string { return In(i18n.Locale()).BotsTopicFilesHelp() }
+
+// BotsTopicFilesHelp says "Additional notes stored in memory/."
+// in the language of msgs.
+func (msgs Messages) BotsTopicFilesHelp() string {
+	return Catalog.Format(msgs.locale, "botsTopicFilesHelp", nil)
+}
+
+// BotsSkillsTitle says "Bot skills"
+// in the language the app shows.
+func BotsSkillsTitle() string { return In(i18n.Locale()).BotsSkillsTitle() }
+
+// BotsSkillsTitle says "Bot skills"
+// in the language of msgs.
+func (msgs Messages) BotsSkillsTitle() string {
+	return Catalog.Format(msgs.locale, "botsSkillsTitle", nil)
+}
+
+// BotsSkillsHelp says "Reusable instructions stored in skills/."
+// in the language the app shows.
+func BotsSkillsHelp() string { return In(i18n.Locale()).BotsSkillsHelp() }
+
+// BotsSkillsHelp says "Reusable instructions stored in skills/."
+// in the language of msgs.
+func (msgs Messages) BotsSkillsHelp() string {
+	return Catalog.Format(msgs.locale, "botsSkillsHelp", nil)
+}
+
+// BotsMemoryHelp says "Durable dated facts maintained across chats. Never store API keys or passwords here."
+// in the language the app shows.
+func BotsMemoryHelp() string { return In(i18n.Locale()).BotsMemoryHelp() }
+
+// BotsMemoryHelp says "Durable dated facts maintained across chats. Never store API keys or passwords here."
+// in the language of msgs.
+func (msgs Messages) BotsMemoryHelp() string {
+	return Catalog.Format(msgs.locale, "botsMemoryHelp", nil)
+}
+
+// BotsScheduledLookAround says "Scheduled Look around"
+// in the language the app shows.
+func BotsScheduledLookAround() string { return In(i18n.Locale()).BotsScheduledLookAround() }
+
+// BotsScheduledLookAround says "Scheduled Look around"
+// in the language of msgs.
+func (msgs Messages) BotsScheduledLookAround() string {
+	return Catalog.Format(msgs.locale, "botsScheduledLookAround", nil)
+}
+
+// BotsScheduledLookAroundHelp says "Automatically wakes this bot on schedule to review projects and report anything that needs attention."
+// in the language the app shows.
+func BotsScheduledLookAroundHelp() string { return In(i18n.Locale()).BotsScheduledLookAroundHelp() }
+
+// BotsScheduledLookAroundHelp says "Automatically wakes this bot on schedule to review projects and report anything that needs attention."
+// in the language of msgs.
+func (msgs Messages) BotsScheduledLookAroundHelp() string {
+	return Catalog.Format(msgs.locale, "botsScheduledLookAroundHelp", nil)
+}
+
+// BotsScheduleCronHelp says "Local time 5-field cron expression, e.g. 0 9 * * 1-5."
+// in the language the app shows.
+func BotsScheduleCronHelp() string { return In(i18n.Locale()).BotsScheduleCronHelp() }
+
+// BotsScheduleCronHelp says "Local time 5-field cron expression, e.g. 0 9 * * 1-5."
+// in the language of msgs.
+func (msgs Messages) BotsScheduleCronHelp() string {
+	return Catalog.Format(msgs.locale, "botsScheduleCronHelp", nil)
+}
+
+// BotsFocusHelp says "Optional areas, metrics, or projects to prioritize during each scan."
+// in the language the app shows.
+func BotsFocusHelp() string { return In(i18n.Locale()).BotsFocusHelp() }
+
+// BotsFocusHelp says "Optional areas, metrics, or projects to prioritize during each scan."
+// in the language of msgs.
+func (msgs Messages) BotsFocusHelp() string {
+	return Catalog.Format(msgs.locale, "botsFocusHelp", nil)
+}
+
+// BotsNoChannels says "No external channels configured"
+// in the language the app shows.
+func BotsNoChannels() string { return In(i18n.Locale()).BotsNoChannels() }
+
+// BotsNoChannels says "No external channels configured"
+// in the language of msgs.
+func (msgs Messages) BotsNoChannels() string {
+	return Catalog.Format(msgs.locale, "botsNoChannels", nil)
+}
+
+// BotsChannelSecretsNote says "Credentials are stored locally with 0600 permissions and never written to bots.json or synced to state snapshots."
+// in the language the app shows.
+func BotsChannelSecretsNote() string { return In(i18n.Locale()).BotsChannelSecretsNote() }
+
+// BotsChannelSecretsNote says "Credentials are stored locally with 0600 permissions and never written to bots.json or synced to state snapshots."
+// in the language of msgs.
+func (msgs Messages) BotsChannelSecretsNote() string {
+	return Catalog.Format(msgs.locale, "botsChannelSecretsNote", nil)
+}
+
+// BotsEditChannel says "Edit channel"
+// in the language the app shows.
+func BotsEditChannel() string { return In(i18n.Locale()).BotsEditChannel() }
+
+// BotsEditChannel says "Edit channel"
+// in the language of msgs.
+func (msgs Messages) BotsEditChannel() string {
+	return Catalog.Format(msgs.locale, "botsEditChannel", nil)
+}
+
+// BotsChannelPlatformHelp says "Outbound connection with no public webhook required."
+// in the language the app shows.
+func BotsChannelPlatformHelp() string { return In(i18n.Locale()).BotsChannelPlatformHelp() }
+
+// BotsChannelPlatformHelp says "Outbound connection with no public webhook required."
+// in the language of msgs.
+func (msgs Messages) BotsChannelPlatformHelp() string {
+	return Catalog.Format(msgs.locale, "botsChannelPlatformHelp", nil)
+}
+
+// BotsChannelEnabledHelp says "Keep this channel connected while Miya runs."
+// in the language the app shows.
+func BotsChannelEnabledHelp() string { return In(i18n.Locale()).BotsChannelEnabledHelp() }
+
+// BotsChannelEnabledHelp says "Keep this channel connected while Miya runs."
+// in the language of msgs.
+func (msgs Messages) BotsChannelEnabledHelp() string {
+	return Catalog.Format(msgs.locale, "botsChannelEnabledHelp", nil)
+}
+
+// BotsChannelLabelHelp says "Optional name shown in the channel list."
+// in the language the app shows.
+func BotsChannelLabelHelp() string { return In(i18n.Locale()).BotsChannelLabelHelp() }
+
+// BotsChannelLabelHelp says "Optional name shown in the channel list."
+// in the language of msgs.
+func (msgs Messages) BotsChannelLabelHelp() string {
+	return Catalog.Format(msgs.locale, "botsChannelLabelHelp", nil)
+}
+
+// BotsChannelBotTokenHelp says "Telegram token or Slack xoxb- token (leave empty to keep existing)."
+// in the language the app shows.
+func BotsChannelBotTokenHelp() string { return In(i18n.Locale()).BotsChannelBotTokenHelp() }
+
+// BotsChannelBotTokenHelp says "Telegram token or Slack xoxb- token (leave empty to keep existing)."
+// in the language of msgs.
+func (msgs Messages) BotsChannelBotTokenHelp() string {
+	return Catalog.Format(msgs.locale, "botsChannelBotTokenHelp", nil)
+}
+
+// BotsChannelSlackAppTokenHelp says "Socket Mode token with connections:write scope."
+// in the language the app shows.
+func BotsChannelSlackAppTokenHelp() string { return In(i18n.Locale()).BotsChannelSlackAppTokenHelp() }
+
+// BotsChannelSlackAppTokenHelp says "Socket Mode token with connections:write scope."
+// in the language of msgs.
+func (msgs Messages) BotsChannelSlackAppTokenHelp() string {
+	return Catalog.Format(msgs.locale, "botsChannelSlackAppTokenHelp", nil)
+}
+
+// BotsWhoCanAskHelp says "Comma-separated user IDs (e.g. 123456789 or U01234567). Empty blocks everyone."
+// in the language the app shows.
+func BotsWhoCanAskHelp() string { return In(i18n.Locale()).BotsWhoCanAskHelp() }
+
+// BotsWhoCanAskHelp says "Comma-separated user IDs (e.g. 123456789 or U01234567). Empty blocks everyone."
+// in the language of msgs.
+func (msgs Messages) BotsWhoCanAskHelp() string {
+	return Catalog.Format(msgs.locale, "botsWhoCanAskHelp", nil)
+}
+
+// BotsSavedChannel says "Saved channel"
+// in the language the app shows.
+func BotsSavedChannel() string { return In(i18n.Locale()).BotsSavedChannel() }
+
+// BotsSavedChannel says "Saved channel"
+// in the language of msgs.
+func (msgs Messages) BotsSavedChannel() string {
+	return Catalog.Format(msgs.locale, "botsSavedChannel", nil)
+}
+
+// BotsTabRoutines says "Routines"
+// in the language the app shows.
+func BotsTabRoutines() string { return In(i18n.Locale()).BotsTabRoutines() }
+
+// BotsTabRoutines says "Routines"
+// in the language of msgs.
+func (msgs Messages) BotsTabRoutines() string {
+	return Catalog.Format(msgs.locale, "botsTabRoutines", nil)
+}

@@ -25,7 +25,7 @@ func (ps *phoneSession) onProjectGit(r remote.Request) bool {
 func (ps *phoneSession) projectGitFrame(r remote.Request) remote.Frame {
 	reply := phoneproto.ProjectGitReply{RequestID: r.RequestID}
 	ok, alive := async.OnMain(ps.ctx, ps.c.Dispatch, func() bool {
-		return !legacyContactWorkspace(r.Project) && ps.c.hasHostProject(r.Project)
+		return !ps.c.isInternalWorkspace(r.Project) && ps.c.hasHostProject(r.Project)
 	})
 	if !alive {
 		return gitReplyFrame(reply, "Could not read Git information. Try again.")

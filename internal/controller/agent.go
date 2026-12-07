@@ -391,9 +391,24 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	} else if req.Project != "" {
 		cwd = req.Project
 	}
+	botID, tempBotTurnKey, botErr := c.prepareBotTurn(t, &req, cwd)
+	if botErr != nil {
+		c.LastSubmitError = botErr.Error()
+		if c.SetStatus != nil {
+			c.SetStatus(botErr.Error())
+		}
+		return 0
+	}
+	if t.ID == 0 {
+		b = c.BackendFor(req.Agent)
+		if !b.Ready() {
+			return 0
+		}
+	}
 	tempCheckpointKey := c.checkpointBeforeSend(t, &req, cwd)
 	id := b.Send(req)
 	c.checkpointAfterSend(tempCheckpointKey, id)
+	c.finishBotTurnSend(botID, tempBotTurnKey, id)
 	return id
 }
 

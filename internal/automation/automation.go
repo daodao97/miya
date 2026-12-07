@@ -30,7 +30,9 @@ type Automation struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Project string `json:"project"`
-	Agent   string `json:"agent"`
+	// BotID links an automation to the personal agent (Bot) that owns it.
+	BotID string `json:"botId,omitempty"`
+	Agent string `json:"agent"`
 	// Request is what the person wrote; the agent made the rest of it.
 	Request      string `json:"request,omitempty"`
 	Instructions string `json:"instructions"`

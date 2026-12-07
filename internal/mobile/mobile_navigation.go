@@ -13,7 +13,7 @@ import (
 // the navigation stack. Rendering, buttons and edge gestures share this rule.
 func mobilePageHasDrawer(path string) bool {
 	switch path {
-	case "/", "/thread", "/automations", "/memory", "/settings", "/desktops":
+	case "/", "/thread", "/bots", "/automations", "/memory", "/settings", "/desktops":
 		return true
 	}
 	return false

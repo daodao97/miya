@@ -29,8 +29,9 @@ func (c *Controller) InstallNotifications() {
 			if old, ok := previous[t.ID]; ok {
 				c.RecordDesktopCompletion(old, t)
 			}
-			// An automation tells how its whole run ended instead.
-			if old, ok := previous[t.ID]; ok && t.Automation == "" {
+			// An automation tells how its whole run ended instead; a bot-delegated
+			// worker wakes its coordinator bot, which summarizes for the user.
+			if old, ok := previous[t.ID]; ok && t.Automation == "" && !c.isBotDelegatedCompletion(old, t) {
 				if n, yes := notification.Completion(old, t); yes {
 					c.deliverNotice(n, "completion")
 				}

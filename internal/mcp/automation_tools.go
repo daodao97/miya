@@ -12,6 +12,7 @@ import (
 
 var automationToolProps = map[string]any{
 	"name":     map[string]any{"type": "string", "description": "Short name, in the user's language"},
+	"project":  map[string]any{"type": "string", "description": "Optional registered project path from list_projects (for Bot conversations creating an automation in a target project)"},
 	"schedule": map[string]any{"type": "string", "description": "5-field cron in local time, e.g. 0 9 * * 1-5. Leave empty when only triggers wake it"},
 	"triggers": map[string]any{"type": "array", "description": "Other ways it wakes, any of which starts a run. " +
 		"condition: a shell command Miya runs in the project. Miya does not know what it looks at, so thresholds and comparisons belong in the command. Give a recipe, which is a ready-made command with params, or a command of your own. Recipes (the .json files in " + automation.RecipeDir() + "): " + automation.RecipeHints() + ". E.g. {kind:condition, condition:{recipe:disk_free, params:{VOLUME:\"/\", BELOW_GB:\"5\"}}} for free disk space under 5 GB. " +
