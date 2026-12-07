@@ -322,16 +322,18 @@ func (m *App) pendingSendStatus() {
 		// The status fades in under the message, its stage crossing over as
 		// it changes, and fades out once the conversation shows the message.
 		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		ui.Column().Key(fmt.Sprintf("pending-send-status:%d", p.Message.ID)).Style(s.Width(s.Fill), s.Gap(6), s.Padding(6, 12)).Transition(widgets.CrossFade).Children(func() {
+		ui.Column().Key(fmt.Sprintf("pending-send-status:%d", p.Message.ID)).Style(s.Width(s.Fill), s.Gap(6), s.Padding(6, 12)).Style(widgets.CrossFade).Children(func() {
 			if p.failure != "" {
 				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(p.failure).Style(s.FontSize(m.Font(12)), s.TextColor(widgets.Danger), s.Width(s.Fill), s.MaxLines(2))
 				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 					m.pill("retry", tr("Retry send"), false).Disabled(m.Sending).OnClick(func() {
+						defer m.Refresh()
 						m.retrySend(p)
 					})
 					// TODO(mygo 1.0): this handler changes edit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					m.pill("edit", tr("Edit message"), false).Disabled(m.Sending || m.Draft != "" || len(m.Images) != 0).OnClick(func() {
+						defer m.Refresh()
 						edit = p
 					})
 				})

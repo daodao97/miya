@@ -136,9 +136,9 @@ func (m *App) translationSettingsPage() {
 		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup("", widgets.TranslationFootnote(), func() {
 			on := choice.On
-			if m.settingsSwitchRow("toggle", tr("Translate replies"), &on, tr("Translate replies"), false) {
+			m.settingsSwitchRow("toggle", tr("Translate replies"), &on, tr("Translate replies"), false, func() {
 				widgets.SetTranslationEnabled(on)
-			}
+			})
 		})
 		if !choice.On {
 			return
@@ -146,9 +146,9 @@ func (m *App) translationSettingsPage() {
 		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup("", tr("Translates replies in another language as they show, without a click."), func() {
 			on := choice.Auto
-			if m.settingsSwitchRow("toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false) {
+			m.settingsSwitchRow("toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false, func() {
 				widgets.SetTranslationAuto(on)
-			}
+			})
 		})
 		targets := make([]translationOption, len(translate.Targets))
 		for i, t := range translate.Targets {
@@ -193,7 +193,7 @@ func hasTranslationOption(options []translationOption, value string) bool {
 
 // translationChoices is a group of options of which one is chosen.
 func (m *App) translationChoices(title string, options []translationOption, selected string, pick func(string)) {
-	c := ui.Current()
+
 	m.settingsGroup(title, "", func() {
 		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(title).Children(func() {
 			for i, o := range options {
@@ -207,10 +207,11 @@ func (m *App) translationChoices(title string, options []translationOption, sele
 					ui.Text(o.label).Style(style.FontSize(m.Font(17)), style.Grow(1), style.MinWidth(0))
 					if selected == o.value {
 						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-						widgets.Icon(c.Key("check"), "check", 18, m.Pal.link).Transition(widgets.CrossFade)
+						widgets.Icon("check", 18, m.Pal.link).Key("check").Style(widgets.CrossFade)
 					}
 				})
 				row.OnClick(func() {
+					defer m.Refresh()
 					pick(o.value)
 				})
 			}

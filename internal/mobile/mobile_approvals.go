@@ -150,7 +150,7 @@ func (m *App) approvalBody(v appmodel.ApprovalView, well s.Color, compact bool) 
 		t := ui.Text(v.Summary).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.LineHeight(1.4)).Selectable()
 		if compact {
 			// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
-			t.MaxLines(4)
+			t.Style(s.MaxLines(4))
 		}
 	}
 	code, changes := float32(140), float32(180)
@@ -226,6 +226,7 @@ func (m *App) approvalCard(a interaction.Request) {
 			}
 			// TODO(mygo 1.0): this handler changes m.approvalID, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.ApprovalButton("open", label, true, false).Style(s.Width(s.Fill)).OnClick(func() {
+				defer m.Refresh()
 				m.approvalID = a.ID
 				m.Router().Push("/approval")
 			})
@@ -235,9 +236,11 @@ func (m *App) approvalCard(a interaction.Request) {
 			// The default action sits on the right, as in iOS alerts.
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				m.ApprovalButton("deny", tr("Deny"), false, pending).Style(s.Grow(1)).OnClick(func() {
+					defer m.Refresh()
 					m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
 				})
 				m.ApprovalButton("allow", tr("Allow once"), true, pending).Style(s.Grow(1)).OnClick(func() {
+					defer m.Refresh()
 					m.submitApproval(a, interaction.Response{Action: interaction.Allow}, false)
 				})
 			})
@@ -252,7 +255,7 @@ func (m *App) requestError(id string) {
 		return
 	}
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Row().Key("error").Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Transition(widgets.Reveal).Children(func() {
+	ui.Row().Key("error").Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Style(widgets.Reveal).Children(func() {
 		widgets.Icon("alert-circle", 16, widgets.Danger)
 		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(message).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(3), s.FontSize(m.Font(13)), s.TextColor(widgets.Danger))
@@ -266,9 +269,11 @@ func (m *App) takeoverRequestActions(a interaction.Request) {
 	pending := m.ApprovalPending[string(a.ID)]
 	ui.Row().Key("takeover-request-actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
 		m.ApprovalButton("cancel", tr("Cancel takeover"), false, pending).Style(s.Grow(1)).OnClick(func() {
+			defer m.Refresh()
 			m.submitApproval(a, interaction.Response{Action: interaction.Cancel}, false)
 		})
 		m.ApprovalButton("done", tr("Done, continue"), true, pending).Style(s.Grow(1)).OnClick(func() {
+			defer m.Refresh()
 			m.submitApproval(a, interaction.Response{Action: interaction.Allow}, false)
 		})
 	})
@@ -332,7 +337,7 @@ func (m *App) approvalPage() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.ApprovalPending[string(a.ID)] {
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.Row().Key("submitting").Style(s.Gap(8), s.Align(s.Center)).Transition(widgets.Reveal).Children(func() {
+			ui.Row().Key("submitting").Style(s.Gap(8), s.Align(s.Center)).Style(widgets.Reveal).Children(func() {
 				ui.Spinner()
 				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -358,9 +363,8 @@ type mobileChoice struct {
 // choiceList is an inset grouped list, as iOS settings draw choices: one
 // row per answer, a checkmark on the chosen one. It returns the index of
 // the row tapped, or -1.
-func (m *App) choiceList(choices []mobileChoice) int {
+func (m *App) choiceList(choices []mobileChoice, choose func(int)) {
 	p := m.Pal
-	tapped := -1
 	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Radius(mobileRadiusGroup), s.Overflow(s.Clip), s.Background(m.groupedSurface())).Children(func() {
 		for i, choice := range choices {
@@ -370,12 +374,9 @@ func (m *App) choiceList(choices []mobileChoice) int {
 			}
 			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			b := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(11, 16), s.Radius(0), s.Gap(12)).Label(choice.label).Transition(widgets.HoverColors)
+			b := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(11, 16), s.Radius(0), s.Gap(12)).Label(choice.label).Style(widgets.HoverColors)
 			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if b.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(p.line)
-			}
+			b.Style(s.Pressed(s.Background(p.line)))
 			b.Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -394,11 +395,11 @@ func (m *App) choiceList(choices []mobileChoice) int {
 			})
 			// TODO(mygo 1.0): this handler changes tapped, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			b.OnClick(func() {
-				tapped = i
+				defer m.Refresh()
+				choose(i)
 			})
 		}
 	})
-	return tapped
 }
 
 func (m *App) questionFields(a interaction.Request) {
@@ -426,9 +427,9 @@ func (m *App) questionFields(a interaction.Request) {
 					choices[j] = mobileChoice{option.Label, option.Description, fields[q.ID] == option.Label}
 				}
 				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
-				if j := m.choiceList(choices); j >= 0 {
+				m.choiceList(choices, func(j int) {
 					fields[q.ID] = q.Options[j].Label
-				}
+				})
 			}
 			value := fields[q.ID]
 			if q.HasOption(value) {
@@ -439,14 +440,15 @@ func (m *App) questionFields(a interaction.Request) {
 			if len(q.Options) > 0 {
 				placeholder = tr("You can also enter your own answer")
 			}
-			input := m.mobileInput("answer", &value, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false).Style(s.MinHeight(48))
+			input := m.mobileInput("answer", &value, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false)
+			input.Style(s.MinHeight(48))
 			if q.IsSecret {
-				input.Password()
+				input.Password(true)
 			}
 			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if input.Changed() {
+			input.OnChange(func() {
 				fields[q.ID] = value
-			}
+			})
 		})
 	}
 }
@@ -465,6 +467,7 @@ func (m *App) questionActions(a interaction.Request) {
 		skip = tr("Skip questions")
 	}
 	m.ApprovalButton("submit", submit, true, !complete || pending).Style(s.Width(s.Fill)).OnClick(func() {
+		defer m.Refresh()
 		answers := map[string]string{}
 		for _, q := range a.Questions {
 			answers[q.ID] = fields[q.ID]
@@ -472,6 +475,7 @@ func (m *App) questionActions(a interaction.Request) {
 		m.submitApproval(a, interaction.Response{Action: interaction.Submit, Answers: answers}, false)
 	})
 	m.textButton("skip", skip, pending).OnClick(func() {
+		defer m.Refresh()
 		m.submitApproval(a, interaction.Response{Action: interaction.Skip}, false)
 	})
 }
@@ -540,22 +544,22 @@ func (m *App) elicitationFields(a interaction.Request) {
 					choices[i] = mobileChoice{label: fmt.Sprint(value), chosen: fields[key] == string(raw)}
 				}
 				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
-				if i := m.choiceList(choices); i >= 0 {
+				m.choiceList(choices, func(i int) {
 					fields[key] = string(field.Enum[i])
-				}
+				})
 			case field.Type == "boolean":
 				values := []string{"true", "false"}
 				choices := []mobileChoice{{label: tr("Yes"), chosen: fields[key] == "true"}, {label: tr("No"), chosen: fields[key] == "false"}}
 				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
-				if i := m.choiceList(choices); i >= 0 {
+				m.choiceList(choices, func(i int) {
 					fields[key] = values[i]
-				}
+				})
 			default:
 				value := fields[key]
 				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				if m.mobileInput("value", &value, name, "", false).Style(s.MinHeight(48)).Changed() {
+				m.mobileInput("value", &value, name, "", false).Style(s.MinHeight(48)).OnChange(func() {
 					fields[key] = value
-				}
+				})
 			}
 		})
 	}
@@ -572,10 +576,12 @@ func (m *App) elicitationActions(a interaction.Request) {
 	// The default action sits on the right, as in iOS alerts.
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		m.ApprovalButton("decline", tr("Deny"), false, pending).Style(s.Grow(1)).OnClick(func() {
+			defer m.Refresh()
 			m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
 		})
 		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-		if m.ApprovalButton("confirm", label, true, pending).Style(s.Grow(1)).Clicked() {
+		m.ApprovalButton("confirm", label, true, pending).Style(s.Grow(1)).OnClick(func() {
+			defer m.Refresh()
 			result := interaction.Response{Action: interaction.Allow}
 			if a.Mode != "url" {
 				content, err := phoneproto.ValidateMobileForm(a, fields)
@@ -586,13 +592,17 @@ func (m *App) elicitationActions(a interaction.Request) {
 				result.Content = content
 			}
 			m.submitApproval(a, result, false)
-		}
+		})
 	})
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if mcpaccess.Rememberable(a) && m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).Clicked() {
-		m.submitApproval(a, interaction.Response{Action: interaction.Allow}, true)
-	}
+	m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).OnClick(func() {
+		defer m.Refresh()
+		if mcpaccess.Rememberable(a) {
+			m.submitApproval(a, interaction.Response{Action: interaction.Allow}, true)
+		}
+	})
 	m.textButton("cancel", tr("Cancel request"), pending).OnClick(func() {
+		defer m.Refresh()
 		m.submitApproval(a, interaction.Response{Action: interaction.Cancel}, false)
 	})
 }

@@ -64,7 +64,7 @@ func TestMessageFileLinkCopiesFullPath(t *testing.T) {
 			if !ok {
 				t.Fatal("file link missing")
 			}
-			tt.RightClickAt(r.X+12, r.Y+r.H/2)
+			tt.RightClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 			for _, item := range []string{"Copy path", "Copy", "Select All"} {
 				if !slices.Contains(tt.Menu(), item) {
 					t.Fatalf("missing %q: %v", item, tt.Menu())
@@ -98,7 +98,7 @@ func TestMobileMessageFileLinkCopiesDesktopPath(t *testing.T) {
 	if !ok {
 		t.Fatal("file link missing")
 	}
-	tt.RightClickAt(r.X+12, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 	if err := tt.ChooseMenuItem("Copy path"); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestMobileLocalFileLinkClickReachesDesktopPreview(t *testing.T) {
 			if !ok {
 				t.Fatal("file link missing")
 			}
-			tt.ClickAt(r.X+12, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 			if m.SendErr != "Not connected to desktop" {
 				t.Fatalf("file click was ignored instead of reaching desktop preview: %q", m.SendErr)
 			}
@@ -156,7 +156,7 @@ func TestMessageFileLinkMenusAcrossRenderers(t *testing.T) {
 			if !ok {
 				t.Fatal("file link missing")
 			}
-			tt.RightClickAt(r.X+12, r.Y+r.H/2)
+			tt.RightClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 			if err := tt.ChooseMenuItem("Copy path"); err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +182,7 @@ func TestReportLinkOpensFilesPanel(t *testing.T) {
 			t.Fatal("report link missing")
 		}
 		// Find returns the full paragraph; the link occupies its first words.
-		tt.ClickAt(r.X+12, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 	}
 	clickReport()
 	p := app.Panel()
@@ -215,7 +215,7 @@ func TestMessageThreadLinkOpensConversation(t *testing.T) {
 	if !ok {
 		t.Fatal("missing conversation link")
 	}
-	tt.ClickAt(r.X+12, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 	tt.Frame()
 	if app.C.(*controller.Controller).Active() != target.ID || app.Collaborations.Pane(app.C.(*controller.Controller).ThreadRef(target).URL()).Open {
 		t.Fatal("message link did not open target or retained task popover")

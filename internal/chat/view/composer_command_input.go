@@ -33,6 +33,7 @@ func (in *InlineThreadInput) Text(raw string) richtext.Text {
 
 func (st ThreadMentionStyle) commandAttachment(name string) *richtext.Attachment {
 	attr := s.Of(s.Font(widgets.MonoFont), s.FontSize(st.Font.Size*0.94), s.FontWeight(600))
+	// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 	layout := ui.ShapeText(textutil.ClipRunes(name, 24), attr, 0)
 	w, h := layout.Width, layout.Height
 	return &richtext.Attachment{

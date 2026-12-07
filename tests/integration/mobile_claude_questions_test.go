@@ -44,7 +44,7 @@ func TestMobileClaudeQuestionRoutesFromControllerToForm(t *testing.T) {
 			}
 			m.OpenThread(th)
 			m.ShowThread(th)
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			r, ok := tt.Find("Enter your answer")
 			if !ok || r.Y < 0 || r.Y+r.H > 750 {

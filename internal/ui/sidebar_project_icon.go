@@ -13,7 +13,6 @@ import (
 	projectmodel "miya/internal/project/model"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
-	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
@@ -31,7 +30,7 @@ func (app *App) setProjectIconsShown(show bool) {
 	}
 	app.projectIconPreferences().showProjectIcons = show
 	prefs.SaveProjectIconsShown(show)
-	uiruntime.Invalidate()
+	app.Bump()
 }
 
 func (app *App) projectIconsShown() bool {
@@ -58,14 +57,16 @@ type projectIconEntry struct {
 }
 
 func (app *App) sidebarProjectIcon(p projectmodel.Project) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if app.projectIconsShown() {
-		if icon := app.projectIcon(p, widgets.Faint); icon != nil {
-			ui.Image(icon).Fit(ui.Contain).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(3))
-			return
+	ui.Dynamic(func() {
+		app.track()
+		if app.projectIconsShown() {
+			if icon := app.projectIcon(p, widgets.Faint); icon != nil {
+				ui.Image(icon).Fit(ui.Contain).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(3))
+				return
+			}
 		}
-	}
-	widgets.Icon("folder", 16, widgets.Faint)
+		widgets.Icon("folder", 16, widgets.Faint)
+	})
 }
 
 func (app *App) projectIcon(p projectmodel.Project, tint s.Color) *ui.Bitmap {
@@ -98,7 +99,11 @@ func (app *App) projectIcon(p projectmodel.Project, tint s.Color) *ui.Bitmap {
 		app.projectIcons = make(map[string]*projectIconEntry)
 	}
 	app.projectIcons[p.Path] = next
-	go next.load(ctx, state.Remote, key)
+	view := ui.Current()
+	go func() {
+		next.load(ctx, state.Remote, key)
+		view.Post(app.Bump)
+	}()
 	return next.bitmap
 }
 
@@ -121,7 +126,6 @@ func (entry *projectIconEntry) load(ctx context.Context, client *svcclient.Clien
 	}
 	entry.expires = time.Now().Add(ttl)
 	close(entry.done)
-	uiruntime.Invalidate()
 }
 
 func decodeRemoteProjectIcon(result json.RawMessage) *projecticon.Graphic {

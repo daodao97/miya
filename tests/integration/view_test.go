@@ -101,7 +101,7 @@ func TestConversationStreamsAndOffersCopyAfterTurn(t *testing.T) {
 	if !ok {
 		t.Fatalf("final reply missing: %q", tt.Texts())
 	}
-	tt.Move(r.X+4, r.Y+4)
+	tt.MoveTo(ui.Point{X: r.X + 4, Y: r.Y + 4})
 	tt.Frame()
 	if err := tt.Click("Copy response"); err != nil {
 		t.Fatalf("no copy action after the turn: %v", err)
@@ -161,12 +161,12 @@ func TestMessageListTextCanBeSelectedAndCopied(t *testing.T) {
 				if !ok {
 					t.Fatalf("message missing: %v", tt.Texts())
 				}
-				tt.Press(r.X+1, r.Y+r.H/2)
+				tt.Press(ui.Point{X: r.X + 1, Y: r.Y + r.H/2}, 0)
 				// Native windows can repaint while a drag is in progress.
 				tt.Frame()
-				tt.Move(r.X+r.W-1, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 				tt.Frame()
-				tt.Release(r.X+r.W-1, r.Y+r.H/2)
+				tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 				tt.Key(ui.Cmd, ui.KeyC)
 				if got := tt.Clipboard(); got != text {
 					t.Fatalf("drag-selected message copied %q, want %q", got, text)
@@ -190,14 +190,14 @@ func TestMessageSelectionStaysPutWhileResponseGrows(t *testing.T) {
 	if !ok {
 		t.Fatal("reply missing")
 	}
-	tt.Press(r.X+1, r.Y+r.H/2)
+	tt.Press(ui.Point{X: r.X + 1, Y: r.Y + r.H/2}, 0)
 	c.Update(1, func(th *model.Thread) {
 		th.Messages[1].Content += "\n\n" + strings.Repeat("More output arrives while selecting.\n\n", 40)
 	})
 	tt.Frame()
 	tt.Advance(time.Second)
-	tt.Move(r.X+r.W-1, r.Y+r.H/2)
-	tt.Release(r.X+r.W-1, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if got := tt.Clipboard(); got != text {
 		t.Fatalf("new output disrupted selection: copied %q", got)
@@ -275,12 +275,12 @@ func TestSidebarSelectsAndArchivesThreads(t *testing.T) {
 	if c.Active() != 2 || c.CurrentAgent() != "claude-code" {
 		t.Fatalf("thread not selected: active %d agent %s", c.Active(), c.CurrentAgent())
 	}
-	tt.Move(1100, 780)
+	tt.MoveTo(ui.Point{X: 1100, Y: 780})
 	if tt.HasText("Conversation actions") || !tt.HasText(appmodel.Tr("Working…")) {
 		t.Fatal("run status should stay visible while conversation actions wait for hover")
 	}
 	first, _ := tt.Find("First thread")
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	if !tt.HasText("Conversation actions") {
 		t.Fatal("hovering hid the more button")
 	}
@@ -311,12 +311,12 @@ func TestSidebarSelectsAndArchivesThreads(t *testing.T) {
 	}
 	completedTitle := strings.Repeat("已完成的长标题会话", 8)
 	c.Update(2, func(thread *model.Thread) { thread.Title = completedTitle })
-	tt.Move(1100, 780)
+	tt.MoveTo(ui.Point{X: 1100, Y: 780})
 	second, ok := tt.Find(completedTitle)
 	if !ok {
 		t.Fatal("completed conversation is missing")
 	}
-	tt.Move(second.X+4, second.Y+second.H/2)
+	tt.MoveTo(ui.Point{X: second.X + 4, Y: second.Y + second.H/2})
 	if more, ok := tt.Find("Conversation actions"); !ok || more.Y >= second.Y+second.H || more.Y+more.H <= second.Y {
 		t.Fatal("hovering a completed conversation should show its more icon")
 	}
@@ -343,7 +343,7 @@ func TestSettingsGeneralAndAccount(t *testing.T) {
 		t.Fatalf("agent settings missing: %q", tt.Texts())
 	}
 	// The agent list comes first; the permissions sit below it.
-	tt.Scroll(600, 400, 0, 600)
+	tt.Scroll(ui.Point{X: 600, Y: 400}, 0, 600)
 	tt.Frame()
 	if err := tt.Click("Full access"); err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestSettingsGeneralAndAccount(t *testing.T) {
 		t.Fatalf("default permission %q", app.C.(*controller.Controller).PermissionPolicy())
 	}
 	app.C.(*controller.Controller).SetLocale("zh")
-	tt.Scroll(600, 400, 0, -600)
+	tt.Scroll(ui.Point{X: 600, Y: 400}, 0, -600)
 	tt.Frame()
 	if err := tt.Click("General"); err != nil {
 		t.Fatal(err)

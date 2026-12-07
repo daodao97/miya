@@ -132,7 +132,7 @@ func (app *App) fetchRepoStatus(root string, gen int) {
 }
 
 func (app *App) headerRepoStatus(t model.Thread) {
-	c := ui.Current()
+
 	st := app.currentRepoStatus(app.repoRootFor(t), t.Busy)
 	if !st.IsRepo || st.HeadLabel() == "" {
 		return
@@ -143,8 +143,8 @@ func (app *App) headerRepoStatus(t model.Thread) {
 		icon = "git-commit"
 	}
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	b := widgets.Quiet(c.Key("repo-status")).PaddingX(8).Gap(6).
-		MaxWidth(320).MinWidth(0).Shrink(1).Transition(widgets.HoverColors).
+	b := widgets.Quiet().Key("repo-status").Style(style.PaddingX(8)).Style(style.Gap(6)).
+		Style(style.MaxWidth(320)).Style(style.MinWidth(0)).Style(style.Shrink(1)).Style(widgets.HoverColors).
 		Label(repoStatusLabel(st)).Tooltip(repoStatusTooltip(st))
 	b.Children(func() {
 		widgets.Icon(icon, 13, widgets.Muted)
@@ -178,9 +178,10 @@ func (app *App) headerRepoStatus(t model.Thread) {
 			})
 		}
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
+		defer app.Bump()
 		app.openSurface(app.Panel(), surfaceDiff)
-	}
+	})
 }
 
 func repoStatusLabel(st projectgit.RepoStatus) string {

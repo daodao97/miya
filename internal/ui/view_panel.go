@@ -131,6 +131,7 @@ type panelState struct {
 // A project keeps its file tree, unsaved buffers and review selection when
 // the conversation switches to a different project.
 type panelProject struct {
+	changed  *ui.Signal[uint64]
 	Cwd      string
 	lastBusy bool
 
@@ -142,12 +143,24 @@ type panelProject struct {
 	dirLoad  int
 	newFile  *newFileDraft
 	Editors  map[string]*fileEditor
-	tree     ui.ListState
 
 	Changes        widgets.GitChangesState
 	diffGen        int
 	worktrees      worktreesViewState
 	worktreeAction widgets.GitWorktreeActionState
+}
+
+func (p *panelProject) version() *ui.Signal[uint64] {
+	if p.changed == nil {
+		p.changed = ui.NewSignal[uint64](0)
+	}
+	return p.changed
+}
+
+func (p *panelProject) update() {
+	if p.changed != nil {
+		p.changed.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 func newPanelProject(cwd string) *panelProject {
@@ -341,7 +354,6 @@ func (p *panelState) Dirty(s *PanelSurface) bool {
 // rightPanel is the panel beside the conversation, with a divider that
 // resizes it.
 func (app *App) rightPanel(p *panelState) {
-	c := ui.Current()
 	if app.panelWidth <= 0 {
 		app.panelWidth = 460
 	}
@@ -355,26 +367,18 @@ func (app *App) rightPanel(p *panelState) {
 	// The panel fades in as it opens; its place and width follow the
 	// divider at once, so nothing of it lags a drag.
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Transition(widgets.PaneFadeIn)
+	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
 	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-	if dx, _, ok := divider.Dragged(); ok {
+	widgets.ResizeDivider(divider, 4, func(dx float32) {
 		app.panelWidth = min(max(app.panelWidth-dx, 320), 960)
-	}
-	divider.Children(func() {
-		color := widgets.Line
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-		if divider.Hovered() || divider.Dragging() {
-			color = widgets.Muted
-		}
-		ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Margin(0, 0, 0, 4), style.Background(color))
+		app.Bump()
 	})
 	// TODO(mygo 1.0): .Width(app.panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("right-panel").Style(style.Width(app.panelWidth), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Transition(widgets.PaneFadeIn).Children(func() {
+	ui.Column().Key("right-panel").Style(style.Width(func() float32 { app.revSignal().Get(); return app.panelWidth }), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
 		app.panelHeader(p)
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Active < 0 || p.Active >= len(p.Surfaces) {
-			ui.Column().Key("surface:chooser").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Transition(widgets.CrossFade).Children(func() {
+			ui.Column().Key("surface:chooser").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Style(widgets.CrossFade).Children(func() {
 				app.panelChooser(p)
 			})
 			return
@@ -385,22 +389,22 @@ func (app *App) rightPanel(p *panelState) {
 		// goes at once.
 		surface := ui.Column().Key(fmt.Sprint("surface:", s.Id)).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 		if s.Kind != surfaceBrowser {
-			surface.Transition(widgets.CrossFade)
+			surface.Style(widgets.CrossFade)
 		}
 		surface.Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c := c.Key(s.Id)
+
 			switch s.Kind {
 			case surfaceBrowser:
-				app.browserView(c, s)
+				app.browserView(s)
 			case SurfaceTerminal:
-				app.terminalView(c, s)
+				app.terminalView(s)
 			case SurfaceFiles:
-				app.filesView(c.Key(p.Project.Cwd), p.Project)
+				app.filesView(p.Project)
 			case surfaceDiff:
-				app.gitSurface(c.Key(p.Project.Cwd), p.Project, s)
+				app.gitSurface(p.Project, s)
 			case SurfaceRuntime:
-				app.runtimeSurface(c, p, s)
+				app.runtimeSurface(p, s)
 			}
 		})
 	})
@@ -417,7 +421,7 @@ func (app *App) workspaceChanged(p *panelState) {
 }
 
 func (app *App) panelHeader(p *panelState) {
-	c := ui.Current()
+
 	ui.Row().Style(style.Height(56), style.NoShrink(true), style.Align(style.Center), style.Gap(6), style.Padding(0, 14, 0, 10)).DragWindow().Children(func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0)).Key("tabs").Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -426,7 +430,7 @@ func (app *App) panelHeader(p *panelState) {
 					// Tabs opened grow in, those closed collapse, and the
 					// rest slide over.
 					// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-					ui.Box().Key(fmt.Sprint("tab:", s.Id)).Transition(widgets.RowMotion).Children(func() {
+					ui.Box().Key(fmt.Sprint("tab:", s.Id)).Style(widgets.RowMotion).Children(func() {
 						// TODO(mygo 1.0): panelTab no longer takes a context: give the key to the element it makes with .Key
 						app.panelTab(p, i, s)
 					})
@@ -435,22 +439,26 @@ func (app *App) panelHeader(p *panelState) {
 		})
 		if len(p.Surfaces) > 0 {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			add := widgets.ToolButton(c.Key("add-surface"), "plus", tr("Add panel tab"))
+			add := widgets.ToolButton("plus", tr("Add panel tab")).Key("add-surface")
 			add.PopoverMenuButton(func(m *ui.Menu) {
 				for _, k := range surfaceKinds {
 					item := m.Item(k.label())
 					if k.single() && p.find(k) != nil {
 						item.Checked(true)
 					}
-					if item.Chosen() {
-						app.openSurface(p, k)
+					{
+						onActivate := func() {
+							app.openSurface(p, k)
+						}
+						item.OnClick(onActivate)
 					}
 				}
 			})
 		}
-		if widgets.ToolButton(c.Key("hide-panel"), "layout-sidebar-right", tr("Hide right panel")).Tooltip(tr("Hide right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).Clicked() {
+		widgets.ToolButton("layout-sidebar-right", tr("Hide right panel")).Key("hide-panel").Tooltip(tr("Hide right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).OnClick(func() {
+			defer app.Bump()
 			app.HidePanel(p)
-		}
+		})
 	})
 }
 
@@ -464,13 +472,12 @@ func (app *App) panelTab(p *panelState, i int, s *PanelSurface) {
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if active {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		tab.Background(widgets.Chosen)
-	} else if tab.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		tab.Background(widgets.Hover)
+		tab.Style(style.Background(widgets.Chosen))
+	} else {
+		tab.Style(style.Hover(style.Background(widgets.Hover)))
 	}
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	tab.Transition(widgets.HoverColors)
+	tab.Style(widgets.HoverColors)
 	tab.Children(func() {
 		widgets.Icon(symbol, 13, widgets.Muted)
 		color := widgets.Muted
@@ -484,16 +491,14 @@ func (app *App) panelTab(p *panelState, i int, s *PanelSurface) {
 		}
 		x := ui.ButtonBase().Key("close").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).Label(tr("Close") + label)
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if x.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			x.Background(widgets.Chosen)
-		}
-		x.Transition(widgets.HoverColors)
+		x.Style(style.Hover(style.Background(widgets.Chosen)))
+		x.Style(widgets.HoverColors)
 		x.Children(func() { widgets.Icon("x", 10, widgets.Muted) })
 		x.OnClick(func() { app.closeSurface(p, i) })
 	})
 	// TODO(mygo 1.0): this handler changes p.Active, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	tab.OnClick(func() {
+		defer app.Bump()
 		p.Active = i
 	})
 }
@@ -526,18 +531,9 @@ func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 	card := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(11, 12), style.Radius(10), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Background(widgets.Panel), style.Cursor(style.CursorPointer)).Label(k.label())
 	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case card.Pressed():
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		card.Background(widgets.Pressed).BorderColor(widgets.Border)
-	case card.Hovered():
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		card.Background(widgets.Canvas).BorderColor(widgets.Border)
-	}
+	card.Style(style.Hover(style.Background(widgets.Canvas), style.BorderColor(widgets.Border)), style.Pressed(style.Background(widgets.Pressed), style.BorderColor(widgets.Border)))
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	card.Transition(widgets.HoverColors)
+	card.Style(widgets.HoverColors)
 	card.Children(func() {
 		ui.Row().Style(style.Width(34), style.Height(34), style.NoShrink(true), style.Radius(8), style.Background(widgets.Subtle), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			widgets.Icon(k.icon(), 17, widgets.Ink)
@@ -553,6 +549,7 @@ func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 		}
 	})
 	card.OnClick(func() {
+		defer app.Bump()
 		app.openSurface(p, k)
 	})
 }
@@ -601,23 +598,27 @@ func (app *App) navigate(s *PanelSurface) {
 }
 
 func (app *App) browserView(s *PanelSurface) {
-	c := ui.Current()
+
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		panelBar(func() {
 			if s.web != nil {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if widgets.ToolButton(c.Key("back"), "arrow-left", tr("Back")).Clicked() {
+				widgets.ToolButton("arrow-left", tr("Back")).Key("back").OnClick(func() {
+					defer app.Bump()
 					s.web.Page().GoBack()
-				}
-				if widgets.ToolButton(c.Key("forward"), "arrow-right", tr("Forward")).Clicked() {
+				})
+				widgets.ToolButton("arrow-right", tr("Forward")).Key("forward").OnClick(func() {
+					defer app.Bump()
 					s.web.Page().GoForward()
-				}
-				if widgets.ToolButton(c.Key("reload"), "refresh", tr("Reload")).Clicked() {
+				})
+				widgets.ToolButton("refresh", tr("Reload")).Key("reload").OnClick(func() {
+					defer app.Bump()
 					s.web.Page().Reload()
-				}
+				})
 			}
 			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.address in a *ui.Signal and pass it
-			in := ui.TextInput(&s.address).Placeholder(tr("Enter a URL or localhost port")).Key("address").Label(tr("Address")).Style(style.Grow(1), style.FontSize(12))
+			in := ui.TextInput(widgets.ValueSignal(&s.address)).Placeholder(tr("Enter a URL or localhost port"))
+			in.Key("address").Label(tr("Address")).Style(style.Grow(1), style.FontSize(12))
 			if !s.suppressFocus && s.loaded == "" {
 				in.AutoFocus()
 			}
@@ -644,6 +645,7 @@ func (app *App) terminalView(s *PanelSurface) {
 			}
 			// TODO(mygo 1.0): this handler changes s.Term, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(tr("Restart")).Key("restart").OnClick(func() {
+				defer app.Bump()
 				if s.Term != nil {
 					go s.Term.Close()
 					s.Term = nil
@@ -710,6 +712,7 @@ func (app *App) reloadDir(p *panelProject, rel string, files projectaccess.Files
 	uiruntime.GoAsync(func() {
 		entries, err := files.ReadDir(root, rel)
 		app.C.Dispatch(func() {
+			defer p.update()
 			// A refresh after creation supersedes any earlier read.
 			if p.loading[rel] != load {
 				return
@@ -727,6 +730,7 @@ func (app *App) reloadDir(p *panelProject, rel string, files projectaccess.Files
 }
 
 func (app *App) openFile(p *panelProject, rel string) {
+	defer p.update()
 	if p.Selected != rel {
 		p.closeFilePreviews()
 	}
@@ -759,6 +763,7 @@ func (app *App) openFile(p *panelProject, rel string) {
 			}
 		}
 		app.C.Dispatch(func() {
+			defer p.update()
 			ed.loading = false
 			if err != nil {
 				ed.err = err.Error()
@@ -818,6 +823,10 @@ func (app *App) saveFile(p *panelProject, rel string, ed *fileEditor) {
 }
 
 func (app *App) filesView(p *panelProject) {
+	ui.DynamicOn(p.version().Get, func(_ uint64) { app.renderFilesView(p) })
+}
+
+func (app *App) renderFilesView(p *panelProject) {
 	if p.Selected != "" {
 		// TODO(mygo 1.0): fileEditorView no longer takes a context: give the key to the element it makes with .Key
 		app.fileEditorView(p, p.Selected)
@@ -834,15 +843,11 @@ func (app *App) filesView(p *panelProject) {
 		app.newFileView(p)
 	}
 	rows := p.treeRows()
-	p.tree.Key = func(i int) any { return rows[i].entry.Rel }
-	// Rows below a folder opened or closed glide to their places.
-	p.tree.MoveAnimation = &widgets.SpringSmooth
-	p.tree.Label = func(i int) string { return rows[i].entry.Name }
 	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	ui.List(&p.tree, len(rows), func(i int) {
-		app.treeRowView(p, rows[i])
-	}).Key("tree").
-		Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8)).Children(func() {
+	list := ui.List(rows, func(row treeRow) string { return row.entry.Rel }, func(row treeRow, _ ui.ListRow) {
+		app.treeRowView(p, row)
+	}).MoveAnimation(widgets.SpringSmooth).RowLabel(func(row treeRow) string { return row.entry.Name })
+	list.Key("tree").Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8)).Children(func() {
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.dirErr[""] != "":
@@ -860,12 +865,15 @@ func (app *App) filesView(p *panelProject) {
 
 func (app *App) treeRowView(p *panelProject, r treeRow) {
 	e := r.entry
-	row := widgets.Quiet().FillWidth().Height(26).Gap(6).PaddingX(0).PaddingStart(6 + float32(r.depth)*14).Label(e.Name)
+	row := widgets.Quiet().Style(style.Width(style.Fill)).Style(style.Height(26)).Style(style.Gap(6)).Style(style.PaddingX(0)).Style(style.PaddingStart(6 + float32(r.depth)*14)).Label(e.Name)
 	if e.Dir {
 		row.ContextMenu(func(m *ui.Menu) {
 			item := m.Item(tr("Create file")).Disabled(p.newFile != nil && p.newFile.busy)
-			if item.Chosen() {
-				p.startNewFile(e.Rel)
+			{
+				onActivate := func() {
+					p.startNewFile(e.Rel)
+				}
+				item.OnClick(onActivate)
 			}
 		})
 	}
@@ -882,29 +890,31 @@ func (app *App) treeRowView(p *panelProject, r treeRow) {
 		if e.Dir && p.loading[e.Rel] != 0 {
 			ui.Spinner().Style(style.FontSize(11))
 		}
-		if e.Dir && row.Hovered() {
+		if e.Dir {
 			// TODO(mygo 1.0): newFileButton no longer takes a context: give the key to the element it makes with .Key
 			p.newFileButton(e.Rel)
 		}
 	})
-	if !row.Clicked() {
-		return
-	}
-	if !e.Dir {
-		app.openFile(p, e.Rel)
-		return
-	}
-	p.expanded[e.Rel] = !p.expanded[e.Rel]
-	if p.expanded[e.Rel] {
-		app.loadDir(p, e.Rel)
-	}
+	row.OnClick(func() {
+		defer app.Bump()
+		if !e.Dir {
+			app.openFile(p, e.Rel)
+			return
+		}
+		p.expanded[e.Rel] = !p.expanded[e.Rel]
+		if p.expanded[e.Rel] {
+			app.loadDir(p, e.Rel)
+		}
+		app.Bump()
+	})
 }
 
 func (app *App) fileEditorView(p *panelProject, rel string) {
-	c := ui.Current()
+
 	ed := p.Editors[rel]
 	if ed == nil {
 		p.Selected = ""
+		p.update()
 		return
 	}
 	markdownFile := strings.EqualFold(path.Ext(rel), ".md")
@@ -913,17 +923,20 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		panelBar(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.ToolButton(c.Key("back"), "arrow-left", tr("Back to file list")).Clicked() {
+			widgets.ToolButton("arrow-left", tr("Back to file list")).Key("back").OnClick(func() {
+				defer app.Bump()
 				ed.closeHTMLPreview()
 				p.Selected = ""
-			}
+				p.update()
+			})
 			ui.Text(rel).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(12), style.TextColor(widgets.Muted))
 			if (markdownFile || htmlFile || imageKind == "svg") && ed.State != nil {
 				label, symbol := tr("Preview"), "eye"
 				if ed.Preview {
 					label, symbol = tr("Source"), "code"
 				}
-				if widgets.ToolButton(c.Key("preview"), symbol, label).Clicked() {
+				widgets.ToolButton(symbol, label).Key("preview").OnClick(func() {
+					defer app.Bump()
 					ed.Preview = !ed.Preview
 					if !ed.Preview {
 						ed.closeHTMLPreview()
@@ -931,17 +944,19 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 					if ed.Preview && imageKind == "svg" {
 						ed.image = svgPreview(ed.State.Buffer.String())
 					}
-				}
+				})
 			}
 			if htmlFile && ed.Preview && ed.State != nil {
-				if widgets.ToolButton(c.Key("reload"), "refresh", tr("Reload")).Clicked() {
+				widgets.ToolButton("refresh", tr("Reload")).Key("reload").OnClick(func() {
+					defer app.Bump()
 					ed.closeHTMLPreview()
-				}
+				})
 			}
 			if ed.State != nil && ed.State.Buffer.Modified() {
-				if widgets.ToolButton(c.Key("save"), "device-floppy", tr("Save (⌘S)")).Disabled(ed.saving).Clicked() {
+				widgets.ToolButton("device-floppy", tr("Save (⌘S)")).Key("save").Disabled(ed.saving).OnClick(func() {
+					defer app.Bump()
 					app.saveFile(p, rel, ed)
-				}
+				})
 			}
 		})
 		if p.Selected != rel {
@@ -970,7 +985,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 			w, h := ui.ImageSize(ed.image)
 			ui.Column().Key("image").Style(style.Grow(1), style.MinHeight(0), style.Padding(16), style.Gap(8), style.Background(widgets.Canvas)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-					ui.Image(ed.image).Fit(ui.ScaleDown).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(path.Base(rel))
+					ui.Image(func() ui.ImageSource { return ed.image }).Fit(ui.ScaleDown).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(path.Base(rel))
 				})
 				ui.Textf("%d × %d", int(w+0.5), int(h+0.5)).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.TextAlign(style.Center), style.Width(style.Fill))
 			})
@@ -983,7 +998,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 				})
 			})
 		default:
-			editor.View(c.Key("editor"), ed.State).Grow(1).FillWidth().Background(widgets.Canvas).
+			editor.View(ed.State).Key("editor").Style(style.Grow(1)).Style(style.Width(style.Fill)).Style(style.Background(widgets.Canvas)).
 				OnShortcut(ui.Cmd, ui.KeyS, func() { app.saveFile(p, rel, ed) })
 		}
 	})
@@ -1049,13 +1064,13 @@ func (app *App) loadDiffFile(p *panelProject, i int) {
 }
 
 func (app *App) gitSurface(p *panelProject, s *PanelSurface) {
-	c := ui.Current()
+
 	status := app.currentRepoStatus(p.Cwd, app.C.Current().Busy)
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		widgets.GitHeader(c.Key("repo"), p.Cwd, status, false)
+		widgets.GitHeader(p.Cwd, status, false)
 		if !app.C.RemoteHost() {
-			widgets.GitTabs(c.Key("tabs"), &s.gitView, false, p.worktrees.busy, func() {
+			widgets.GitTabs(widgets.ValueSignal(&s.gitView), false, func() bool { return p.worktrees.busy }, func() {
 				app.refreshWorktrees(p)
 				app.forceRefreshRepoStatus(p.Cwd)
 			})
@@ -1064,7 +1079,7 @@ func (app *App) gitSurface(p *panelProject, s *PanelSurface) {
 			// TODO(mygo 1.0): worktreesView no longer takes a context: give the key to the element it makes with .Key
 			app.worktreesView(p)
 		} else {
-			widgets.GitChanges(c.Key("changes"), &p.Changes, false,
+			widgets.GitChanges(&p.Changes, false,
 				func() { app.refreshDiff(p) },
 				func(i int) { app.loadDiffFile(p, i) })
 		}

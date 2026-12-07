@@ -1,5 +1,7 @@
 package mobile
 
+import mygostyle "github.com/egoist/mygo/style"
+
 import (
 	"encoding/json"
 	"path/filepath"
@@ -80,6 +82,7 @@ func (m *App) sendGit(request phoneproto.ProjectGitRequest) {
 }
 
 func (m *App) refreshGitChanges() {
+	defer m.Refresh()
 	g := m.Git
 	if g.changes.Path == "" {
 		delete(g.pending, phoneproto.GitFile)
@@ -89,6 +92,7 @@ func (m *App) refreshGitChanges() {
 }
 
 func (m *App) refreshGitWorktrees() {
+	defer m.Refresh()
 	g := m.Git
 	g.worktreesRead, g.worktreesErr = true, ""
 	m.sendGit(phoneproto.ProjectGitRequest{Operation: phoneproto.GitWorktrees})
@@ -125,6 +129,7 @@ func (m *App) failGitRequest(op phoneproto.GitOperation) {
 }
 
 func (m *App) finishGit(op phoneproto.GitOperation, reply phoneproto.ProjectGitReply, problem string) {
+	defer m.Refresh()
 	g := m.Git
 	if g == nil {
 		return
@@ -176,6 +181,7 @@ func (m *App) finishGit(op phoneproto.GitOperation, reply phoneproto.ProjectGitR
 }
 
 func (m *App) reviewGitWorktree(row worktree.Integration) {
+	defer m.Refresh()
 	g := m.Git
 	if g.action.Directory == row.Directory {
 		g.action = widgets.GitWorktreeActionState{}
@@ -186,6 +192,7 @@ func (m *App) reviewGitWorktree(row worktree.Integration) {
 }
 
 func (m *App) confirmGitWorktree(row worktree.Integration, push bool) {
+	defer m.Refresh()
 	g, conn, gen := m.Git, m.Conn, m.Generation
 	g.action = widgets.GitWorktreeActionState{Directory: row.Directory, Busy: true}
 	title, message := widgets.GitWorktreeConfirmation(row, push)
@@ -193,6 +200,7 @@ func (m *App) confirmGitWorktree(row worktree.Integration, push bool) {
 	go func() {
 		choice, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Title: title, Message: message, Buttons: []string{tr("Cancel"), title}})
 		uiruntime.RunOnMain(func() {
+			defer m.Refresh()
 			if m.Git != g {
 				return
 			}
@@ -227,39 +235,51 @@ func (m *App) recentGitConversation(dir string) func() {
 }
 
 func (m *App) projectGitPage() {
-	c := ui.Current()
-	m.navBar(navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
-	g := m.Git
-	if g == nil || g.link != m.Link {
-		widgets.MutedText(tr("Not connected to desktop")).Padding(16).Wrap()
-		return
-	}
-	for op, request := range g.pending {
-		if wait := time.Until(request.deadline); wait > 0 && m.Connected && request.conn == m.Conn {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(wait)
-		} else {
-			m.failGitRequest(op)
+	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+
+		m.navBar(navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
+		g := m.Git
+		if g == nil || g.link != m.Link {
+			widgets.MutedText(tr("Not connected to desktop")).Style(mygostyle.Padding(16)).Style(mygostyle.Wrap(true))
+			return
 		}
-	}
-	if !m.Connected {
-		widgets.MutedText(tr("Not connected to desktop")).Padding(8, 10).Wrap()
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	widgets.GitHeader(c.Key("repo"), g.project, g.status, true)
-	_, scanning := g.pending[phoneproto.GitWorktrees]
-	widgets.GitTabs(c.Key("tabs"), &g.tab, true, scanning || !m.Connected, m.refreshGitWorktrees)
-	if g.tab == 0 {
-		widgets.GitChanges(c.Key("changes"), &g.changes, true, m.refreshGitChanges, m.selectGitFile)
-		return
-	}
-	if !g.worktreesRead && m.Connected {
-		m.refreshGitWorktrees()
-		_, scanning = g.pending[phoneproto.GitWorktrees]
-	}
-	actions := widgets.GitWorktreeActions{Touch: true, Recent: m.recentGitConversation}
-	if m.Connected && m.State.ProjectGitReview {
-		actions.Review, actions.Apply = m.reviewGitWorktree, m.confirmGitWorktree
-	}
-	widgets.GitWorktrees(c.Key("worktrees"), g.rows, scanning, g.worktreesErr, g.action, actions)
+		for op, request := range g.pending {
+			if wait := time.Until(request.deadline); wait > 0 && m.Connected && request.conn == m.Conn {
+				// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
+				after(wait)
+			} else {
+				m.failGitRequest(op)
+			}
+		}
+		if !m.Connected {
+			widgets.MutedText(tr("Not connected to desktop")).Style(mygostyle.Padding(8, 10)).Style(mygostyle.Wrap(true))
+		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		widgets.GitHeader(g.project, g.status, true)
+		_, scanning := g.pending[phoneproto.GitWorktrees]
+		tab := ui.NewSignal(g.tab)
+		ui.Watch(tab.Get, func(selected, _ int) {
+			if selected != g.tab {
+				g.tab = selected
+				m.Refresh()
+			}
+		})
+		widgets.GitTabs(tab, true, func() bool { return scanning || !m.Connected }, m.refreshGitWorktrees)
+		if g.tab == 0 {
+			widgets.GitChanges(&g.changes, true, m.refreshGitChanges, m.selectGitFile)
+			return
+		}
+		if !g.worktreesRead && m.Connected {
+			ui.Current().After(0, func() {
+				if m.Git == g && m.Router().Path() == "/git" && g.tab == 1 && !g.worktreesRead {
+					m.refreshGitWorktrees()
+				}
+			})
+		}
+		actions := widgets.GitWorktreeActions{Touch: true, Recent: m.recentGitConversation}
+		if m.Connected && m.State.ProjectGitReview {
+			actions.Review, actions.Apply = m.reviewGitWorktree, m.confirmGitWorktree
+		}
+		widgets.GitWorktrees(g.rows, scanning, g.worktreesErr, g.action, actions)
+	})
 }

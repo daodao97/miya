@@ -30,13 +30,13 @@ func TestMobileMarkdownTableScrollKeepsConversation(t *testing.T) {
 		}
 		// A text tap focuses the selection proxy on iOS. Its native pan
 		// forwards the same precise scroll events as this call.
-		tt.ClickAt(first.X+12, first.Y+first.H/2)
-		tt.Scroll(first.X+12, first.Y+first.H/2, 240, 0)
+		tt.ClickAt(ui.Point{X: first.X + 12, Y: first.Y + first.H/2})
+		tt.Scroll(ui.Point{X: first.X + 12, Y: first.Y + first.H/2}, 240, 0)
 		moved, ok := tt.Find("Second value")
 		if !ok || moved.X >= second.X-100 || moved.Y != second.Y {
 			t.Fatalf("table did not scroll independently: before=%v after=%v", second, moved)
 		}
-		tt.Scroll(160, first.Y+first.H/2, -240, 0)
+		tt.Scroll(ui.Point{X: 160, Y: first.Y + first.H/2}, -240, 0)
 		restored, _ := tt.Find("First value")
 		if restored.X != first.X || m.Router().Path() != "/thread" || m.Open != th.ID {
 			t.Fatal("scrolling back lost the table position or navigated away")

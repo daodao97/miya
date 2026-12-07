@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/speech"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -65,7 +66,7 @@ func TestVoiceReleaseWaitsAndInsertsAtSelectionWithoutSending(t *testing.T) {
 		t.Fatalf("unexpected final state: draft=%q", m.Draft)
 	}
 	// The dictated replacement remains one ordinary editor undo step.
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyZ)
@@ -130,17 +131,23 @@ func TestVoiceUsesSharedInputEvents(t *testing.T) {
 	m.cancelVoice()
 	f := &fakeVoice{results: make(chan speech.Result)}
 	m.voiceStart = func(context.Context) (mobileVoiceSession, error) { return f, nil }
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	if !m.voiceInput(ui.InputEvent{Kind: ui.InputLongPress}) || m.voice == nil {
+	tester := ui.NewTester(func() {
+		el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Voice input")
+		m.bindVoice(el)
+	}, 120, 120)
+	at := ui.Point{X: 60, Y: 60}
+	tester.FingerDown(at)
+	tester.Advance(time.Second)
+	if m.voice == nil {
 		t.Fatal("shared long press did not start capture")
 	}
-	if m.voiceInput(ui.InputEvent{Kind: ui.InputText, Text: "x"}) {
-		t.Fatal("voice consumed ordinary text input")
-	}
-	if !m.voiceInput(ui.InputEvent{Kind: ui.InputPointerUp}) || !f.stopped {
+	tester.FingerUp(at)
+	if !f.stopped {
 		t.Fatal("shared release did not finalize capture")
 	}
-	if !m.voiceInput(ui.InputEvent{Kind: ui.InputPointerUp, Canceled: true}) || !f.canceled || m.voice != nil {
+	tester.FingerDown(at)
+	tester.FingerCancel()
+	if !f.canceled || m.voice != nil {
 		t.Fatal("shared cancellation did not release capture")
 	}
 	close(f.results)
@@ -167,16 +174,16 @@ func TestVoiceHoldOnlyBeforeComposerFocus(t *testing.T) {
 			t.Fatal("missing composer")
 		}
 		x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-		tt.FingerDown(x, y)
+		tt.FingerDown(ui.Point{X: x, Y: y})
 		tt.Advance(time.Second)
-		tt.FingerUp(x, y)
+		tt.FingerUp(ui.Point{X: x, Y: y})
 	}
 	hold()
 	if starts != 1 || m.voice == nil || !f.stopped || tt.Focused("Message") {
 		t.Fatal("an unfocused hold must capture voice without opening the editor")
 	}
 	m.cancelVoice()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.Focused("Message") {
@@ -250,9 +257,9 @@ func TestVoiceHoldWorksAcrossExpandedComposerWithImages(t *testing.T) {
 		m.cancelVoice()
 		tt.Frame()
 		before := starts
-		tt.FingerDown(x, y)
+		tt.FingerDown(ui.Point{X: x, Y: y})
 		tt.Advance(600 * time.Millisecond)
-		tt.FingerUp(x, y)
+		tt.FingerUp(ui.Point{X: x, Y: y})
 		return starts > before && m.voice != nil && f.stopped
 	}
 
@@ -297,7 +304,7 @@ func TestVoiceHoldWorksAcrossExpandedComposerWithImages(t *testing.T) {
 	} {
 		m.cancelVoice()
 		tt.Frame()
-		if err := tt.Click("Message"); err != nil {
+		if err := pressMobileComposer(tt); err != nil {
 			t.Fatal(err)
 		}
 		if _, active := tt.TextCaret(); !active {
@@ -309,7 +316,7 @@ func TestVoiceHoldWorksAcrossExpandedComposerWithImages(t *testing.T) {
 	}
 
 	// After leaving focus, holding the expanded composer works again.
-	tt.ClickAt(195, 200)
+	tt.ClickAt(ui.Point{X: 195, Y: 200})
 	if _, active := tt.TextCaret(); active {
 		t.Fatal("tapping outside must leave editing")
 	}
@@ -412,14 +419,14 @@ func TestVoiceAutoSendSwitchPersistsOnThisDevice(t *testing.T) {
 	saveVoiceSnapshot(t, tt, "voice-auto-send-off-dark")
 	tt.SetDark(false)
 	tt.SetLocale("en")
-	tt.SetSize(320, 844)
+	tt.Resize(320, 844)
 	tt.SetPreferences(ui.Preferences{TextScale: 2})
 	control, ok := tt.Find("Enable sending after voice recognition")
 	if !ok || control.W < 44 || control.H < 44 || control.X < 16 || control.X+control.W > 304 {
 		t.Fatalf("auto-send switch leaves the narrow screen at large text size: %v", control)
 	}
 	saveVoiceSnapshot(t, tt, "voice-auto-send-large")
-	tt.SetSize(390, 750)
+	tt.Resize(390, 750)
 	tt.SetPreferences(ui.Preferences{TextScale: 1})
 	if err := tt.Click("Enable sending after voice recognition"); err != nil {
 		t.Fatal(err)
@@ -441,4 +448,16 @@ func saveVoiceSnapshot(t *testing.T, tt *ui.Tester, name string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func pressMobileComposer(tt *ui.Tester) error {
+	box, ok := tt.Find("Message")
+	if !ok {
+		return errors.New("composer is missing")
+	}
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+	if !tt.Focused("Message") {
+		return errors.New("composer did not receive focus")
+	}
+	return nil
 }

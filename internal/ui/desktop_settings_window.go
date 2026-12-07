@@ -20,6 +20,7 @@ var settingsWindow *mygo.Window
 // openSettings shows Settings, on tab when tab is not negative. It reports
 // whether Settings opened in its own window.
 func (app *App) openSettings(tab int) bool {
+	defer app.Bump()
 	app.closeMenus()
 	if tab >= 0 {
 		app.SettingsTab = tab
@@ -35,6 +36,9 @@ func (app *App) openSettings(tab int) bool {
 		hub.settingsSource = nil
 		if hub.windowShowing(app) != nil {
 			hub.settingsSource = app
+		}
+		if hub.settingsTarget != nil {
+			hub.settingsTarget.Set(hub.settingsWorkspace())
 		}
 		settingsWindowOpener(app)
 		return true
@@ -95,21 +99,27 @@ func (m *DesktopWorkspaces) settingsWorkspace() *App {
 
 // settingsWindowView shows which workspace the settings apply to.
 func (m *DesktopWorkspaces) settingsWindowView() {
+	if m.settingsTarget == nil {
+		m.settingsTarget = ui.NewSignal(m.settingsWorkspace())
+	}
+	ui.DynamicOn(m.settingsTarget.Get, m.renderSettingsWindow)
+}
+
+func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	ctx := ui.Current()
-	app := m.settingsWorkspace()
 	id := m.idOf(app)
 	widgets.UseInterfaceLanguage()
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	ctx = ctx.Key("workspace:" + id)
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
+
+	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
 			ui.Text(tr("Settings")+" · "+m.workspaceTitle(id)).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
 		})
 		ui.ScrollView().Key("settings-window").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Padding(4, 28, 28, 28)).Children(func() {
-				app.settingsView()
+				ui.Dynamic(func() { app.track(); app.settingsView() })
 			})
 		})
 	})

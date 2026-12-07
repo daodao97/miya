@@ -122,7 +122,7 @@ func TestMobileCommandSelectionUsesInlineChip(t *testing.T) {
 			m := testMobileApp()
 			m.StartConversation("/a", appmodel.AgentCodex)
 			m.Draft = "/go"
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			if err := tt.Click("/goal"); err != nil {
 				t.Fatal(err)
@@ -132,7 +132,7 @@ func TestMobileCommandSelectionUsesInlineChip(t *testing.T) {
 			if m.Draft != "/goal " || doc.Text().AttributesAt(0).Tag != conversation.ComposerCommandTag {
 				t.Fatal("phone selection is not a chip", m.Draft)
 			}
-			if err := tt.Click("Message"); err != nil {
+			if err := pressMobileComposer(tt); err != nil {
 				t.Fatal(err)
 			}
 			tt.Type("修复通知文案")

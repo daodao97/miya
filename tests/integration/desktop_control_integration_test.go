@@ -19,10 +19,10 @@ import (
 	"miya/internal/desktop"
 )
 
-var nativeQAText string // UI thread only
+var nativeQAText = ui.NewSignal("") // UI thread only
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-var nativeQAScroll ui.ScrollState
+var nativeQAScroll = ui.NewScrollState()
 var nativeQAScrollRect ui.Rect
 var nativeQAWindow *mygo.Window
 var nativeQAAction atomic.Int32
@@ -38,8 +38,8 @@ func TestMain(m *testing.M) {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(16)).Children(func() {
 				ui.Text("Remote desktop input fixture").Style(s.FontSize(22))
 				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep nativeQAText in a *ui.Signal and pass it
-				ui.TextArea(&nativeQAText).Placeholder("Disposable test input").Style(s.Grow(1), s.Width(s.Fill)).Label("QA input")
-				list := ui.ScrollView().Style(s.Width(s.Fill), s.Height(80), s.NoShrink(true)).TrackScroll(&nativeQAScroll)
+				ui.TextArea(nativeQAText).Placeholder("Disposable test input").Style(s.Grow(1), s.Width(s.Fill)).Label("QA input")
+				list := ui.ScrollView().Style(s.Width(s.Fill), s.Height(80), s.NoShrink(true)).TrackScroll(nativeQAScroll)
 				nativeQAScrollRect = list.Bounds()
 				list.Children(func() {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -106,7 +106,7 @@ func TestDesktopNativeQA(t *testing.T) {
 	send(desktop.Input{Kind: "text", Text: text})
 	waitFor("Unicode text input", func() bool {
 		var got string
-		mygo.RunOnMain(func() { got = nativeQAText })
+		mygo.RunOnMain(func() { got = nativeQAText.Peek() })
 		return got == text
 	})
 	t.Log("window click and multi-chunk Unicode input verified")
@@ -114,7 +114,7 @@ func TestDesktopNativeQA(t *testing.T) {
 	send(desktop.Input{Kind: "text", Text: "replacement verified"})
 	waitFor("command-key selection", func() bool {
 		var got string
-		mygo.RunOnMain(func() { got = nativeQAText })
+		mygo.RunOnMain(func() { got = nativeQAText.Peek() })
 		return got == "replacement verified"
 	})
 	d, err := desktop.WindowDialog(window)
@@ -149,7 +149,7 @@ func TestDesktopNativeQA(t *testing.T) {
 	send(desktop.Input{Kind: "scroll", X: scrollX, Y: scrollY, DeltaY: -80})
 	waitFor("native list scroll", func() bool {
 		var offset float32
-		mygo.RunOnMain(func() { offset = nativeQAScroll.Y })
+		mygo.RunOnMain(func() { offset = nativeQAScroll.Y() })
 		return offset > 0
 	})
 	t.Log("native wheel event scrolled the fixture list")

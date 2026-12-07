@@ -43,7 +43,7 @@ func TestDesktopPrivacyPanelLayoutAndCapability(t *testing.T) {
 			p := liveTestDesktopPage(t, m)
 			p.Phase, p.Pickable, p.Privacy.Available, p.Privacy.Known, p.More = "live", true, true, true, true
 			m.Router().Push("/desktop")
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			tt.Frame()
 			for _, text := range []string{"Privacy mode", "Enable privacy mode", "Control–Option–Command–P"} {
@@ -58,7 +58,7 @@ func TestDesktopPrivacyPanelLayoutAndCapability(t *testing.T) {
 			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("desktop-privacy-%d", width))
 			// The sheet remains reachable when the software keyboard leaves a
 			// short viewport and the person uses larger text.
-			short := ui.NewTester(m.ViewRoot, width, 440)
+			short := ui.NewTester(m.ViewRoot, float32(width), 440)
 			short.SetPreferences(ui.Preferences{TextScale: 1.6})
 			short.Frame()
 			short.Frame()

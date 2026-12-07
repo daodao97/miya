@@ -98,61 +98,56 @@ func (m *App) drawerQuotas() {
 	// When quotas arrive, the row opens under the desktop switcher and the
 	// projects slide down with it (drawerContent).
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(4), style.Padding(0, 10, 0, 6), style.Align(style.Center)).Transition(widgets.Disclosure).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(4), style.Padding(0, 10, 0, 6), style.Align(style.Center)).Style(widgets.Disclosure).Children(func() {
 		for _, q := range quotas {
 			name := m.agentDescriptor(q.Agent).Name
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			cc := c.Key(q.Agent)
 			remaining := math.Max(0, math.Min(100, 100-q.Windows[0].UsedPercent))
-			button := m.phoneButton(cc).Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center), style.Align(style.Center)).
+			button := m.phoneButton().Key(q.Agent).Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center), style.Align(style.Center)).
 				Label(name + tr(" quota")).Value(fmt.Sprintf("%.0f%%", remaining))
 			button.Children(func() {
 				track, fill := m.quotaRingColors(remaining)
 				const ringSize, iconSize = 36, 17
-				ui.Box(cc).Style(style.Width(ringSize), style.Height(ringSize), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					ui.Image(cc.Key("track"), mobileQuotaRingSVG(100, track)).Style(style.Width(ringSize), style.Height(ringSize), style.Position(style.Absolute), style.Left(0), style.Top(0))
-					ui.Image(cc.Key("remaining"), mobileQuotaRingSVG(remaining, fill)).Style(style.Width(ringSize), style.Height(ringSize), style.Position(style.Absolute), style.Left(0), style.Top(0))
-					widgets.AgentIcon(cc, q.Agent, iconSize)
+				ui.Box().Style(style.Width(ringSize), style.Height(ringSize), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Image(mobileQuotaRingSVG(100, track)).Key("track").Style(style.Width(ringSize), style.Height(ringSize), style.Position(style.Absolute), style.Left(0), style.Top(0))
+					ui.Image(mobileQuotaRingSVG(remaining, fill)).Key("remaining").Style(style.Width(ringSize), style.Height(ringSize), style.Position(style.Absolute), style.Left(0), style.Top(0))
+					widgets.AgentIcon(q.Agent, iconSize)
 				})
 			})
 			// TODO(mygo 1.0): this handler changes m.QuotaOpen, m.quotaAgent, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			open := ui.NewSignal(m.QuotaOpen && m.quotaAgent == q.Agent)
 			button.OnClick(func() {
+				defer m.Refresh()
 				m.QuotaOpen = !m.QuotaOpen || m.quotaAgent != q.Agent
 				m.quotaAgent = q.Agent
+				open.Set(m.QuotaOpen)
 			})
-			if m.quotaAgent != q.Agent {
-				continue
-			}
 			// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep m.QuotaOpen in a *ui.Signal and pass it
-			ui.PopoverBase(cc, button, &m.QuotaOpen, func(tip ui.Element) {
-				popW := min(float32(280), max(float32(200), c.Root().Bounds().W-32))
-				tip.AttachTo(button, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 8, 0).
-					AttachedOrigin().Transition(widgets.PopoverMotion).
-					Width(popW).Padding(14, 16).Gap(12).Radius(mobileRadiusCard).Background(m.groupedSurface()).Border(0.5, p.sep).
-					Shadow(0, 6, 20, 0, style.RGBA(0, 0, 0, 0.22)).TextColor(p.ink)
-				ui.Row(cc.Key("head")).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-					widgets.AgentIcon(cc, q.Agent, 16)
+			ui.PopoverBase(button, open, func(tip ui.Element) {
+				tip.Style(style.Width(func() float32 { return min(280, max(200, c.Size().Get().Width-32)) }), style.Padding(14, 16), style.Gap(12), style.Radius(mobileRadiusCard), style.Background(m.groupedSurface()), style.BorderWidth(0.5), style.BorderColor(p.sep), style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.22)}), style.TextColor(p.ink), widgets.PopoverMotion)
+				ui.Row().Key("head").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					widgets.AgentIcon(q.Agent, 16)
 					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(cc, name).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.TextColor(p.ink))
+					ui.Text(name).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.TextColor(p.ink))
 				})
 				for i, w := range q.Windows {
-					wc := cc.Key(i)
-					ui.Row(wc).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+
+					ui.Row().Key(i).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(wc, quota.WindowLabel(w.Label)).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(13)), style.TextColor(p.muted))
+						ui.Text(quota.WindowLabel(w.Label)).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(13)), style.TextColor(p.muted))
 						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(wc, fmt.Sprintf(tr("%.0f%% used"), w.UsedPercent)).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
+						ui.Text(fmt.Sprintf(tr("%.0f%% used"), w.UsedPercent)).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
 						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if reset := quotaResetLabel(w.ResetsAt); reset != "" {
 							// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(wc, reset).Style(style.FontSize(m.Font(12)), style.TextColor(p.muted))
+							ui.Text(reset).Style(style.FontSize(m.Font(12)), style.TextColor(p.muted))
 						}
 					})
 				}
-			})
+			}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
 		}
 	})
 }

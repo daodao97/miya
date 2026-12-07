@@ -24,11 +24,11 @@ func TestNativeLoginCardsShowProviderSpecificCodeDirection(t *testing.T) {
 			claude := desktopui.AccountLoginUI{State: login.State{Agent: "claude", Method: "browser", Phase: "waiting", Challenge: login.Challenge{URL: "https://claude.ai/oauth/authorize?state=fixture-state"}}}
 			last := ""
 			tt := ui.NewTester(func() {
-				c := ui.Current()
+
 				ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					desktopui.NativeLoginCard(c.Key("codex"), "codex", &codex, func(action string) { last = "codex:" + action })
-					desktopui.NativeLoginCard(c.Key("claude"), "claude", &claude, func(action string) { last = "claude:" + action })
+					desktopui.NativeLoginCard("codex", &codex, func(action string) { last = "codex:" + action })
+					desktopui.NativeLoginCard("claude", &claude, func(action string) { last = "claude:" + action })
 				})
 			}, 720, 750)
 			tt.SetDark(dark)

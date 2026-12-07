@@ -50,7 +50,7 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 				if surface == "phone-320" {
 					width = 320
 				}
-				tt = ui.NewTester(m.ViewRoot, width, 750)
+				tt = ui.NewTester(m.ViewRoot, float32(width), 750)
 			}
 			pane.Loaded, pane.LoadedAt = true, time.Now()
 			pane.Rows = []widgets.CollaborationTaskView{{ID: "review", Title: "Review", Agent: appmodel.AgentCodex}}
@@ -144,7 +144,7 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 				t.Fatalf("popover displaced status/composer: %v / %v", r, toggleAfter)
 			}
 			saveMobileNativeSnapshot(t, tt, "agent-task-popover-"+surface)
-			tt.ClickAt(1, 1)
+			tt.ClickAt(ui.Point{X: 1, Y: 1})
 			tt.Frame()
 			if pane.Open || tt.HasText("Refresh") {
 				t.Fatal("outside press did not dismiss tasks")

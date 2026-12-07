@@ -525,7 +525,7 @@ func (m *App) ResetDesktopState() {
 	m.View.C = m.Viewer
 	m.View.Groups = conversation.GroupCache{}
 	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	m.View.Lists = map[int]*ui.ListState{}
+	m.View.Lists = map[int]*conversation.ListHandle{}
 	m.View.Copied, m.View.Open = map[int]bool{}, map[int]bool{}
 
 	m.FormErrors = map[string]string{}

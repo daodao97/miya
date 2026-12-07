@@ -39,7 +39,7 @@ func TestMobileRuntimeIsConversationScopedAndHasBackgroundDetails(t *testing.T) 
 		m.State.WebServices = true
 		m.OpenThread(m.State.Projects[1].Threads[0])
 		m.Draft = "保留草稿"
-		tt := ui.NewTester(m.ViewRoot, width, 844)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 		tt.Frame()
 		if err := tt.Click("More"); err != nil {

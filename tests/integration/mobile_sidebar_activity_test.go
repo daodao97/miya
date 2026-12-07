@@ -179,7 +179,7 @@ func TestMobileDrawerActivityFitsAccessibleLayouts(t *testing.T) {
 					m.OpenThread(running)
 					m.State.Waiting = map[string]string{appmodel.DesktopUnreadKey(first): ""}
 					m.State.CompletionUnread = map[string]int64{appmodel.DesktopUnreadKey(done): 100}
-					tt := ui.NewTester(m.ViewRoot, width, 852)
+					tt := ui.NewTester(m.ViewRoot, float32(width), 852)
 					tt.SetDark(dark)
 					setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 					tt.SetPreferences(ui.Preferences{TextScale: scale})

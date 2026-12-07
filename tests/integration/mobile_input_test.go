@@ -16,7 +16,7 @@ func TestMobileMessagePasteReplacesSelectionAndKeepsCaret(t *testing.T) {
 	m.Draft = "你好👋尾"
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyEnd)
@@ -61,7 +61,7 @@ func TestMobileComposerEditMenuRetainsCopyPasteAndSelection(t *testing.T) {
 	m.Draft = "description"
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	choose := func(label string) {
@@ -101,7 +101,7 @@ func TestMobileComposerExpandsWithoutLosingFocus(t *testing.T) {
 	if !ok {
 		t.Fatal("message input missing")
 	}
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("这是一段足够长的消息，会自动换行，换行后文字应该铺满整个输入框的宽度。")

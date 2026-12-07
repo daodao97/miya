@@ -721,7 +721,6 @@ func (app *App) Render() {
 	hub := app.EnsureDesktopWorkspaces()
 	ui.DynamicOn(func() string {
 		app.revSignal().Get()
-		hub.revSignal().Get()
 		return hub.Store.Active
 	}, func(id string) {
 		active := hub.Active
@@ -729,7 +728,7 @@ func (app *App) Render() {
 			active = app
 		}
 		active.ensureSignals()
-		ui.Column().Key("workspace:" + id).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Key("workspace:"+id).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			active.renderWorkspace()
 		})
 	})
@@ -785,7 +784,7 @@ func (app *App) renderWorkspace() {
 			app.sidebarDivider()
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
-			app.header()
+			ui.Dynamic(func() { app.track(); app.header() })
 			// The page crosses to another, keyed by what it shows: the
 			// conversation, or a section such as Settings.
 			ui.DynamicOn(func() string {
@@ -797,13 +796,13 @@ func (app *App) renderWorkspace() {
 			}, func(page string) {
 				ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
 					if page != "chat" {
-						app.sectionView()
+						ui.Dynamic(func() { app.track(); app.sectionView() })
 					} else {
 						app.chatView()
 					}
 				})
 			})
-			app.toastOverlay()
+			ui.Dynamic(func() { app.revSignal().Get(); app.toastOverlay() })
 		})
 		ui.Show(func() bool {
 			app.revSignal().Get()

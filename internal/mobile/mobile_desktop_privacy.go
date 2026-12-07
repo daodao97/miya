@@ -115,7 +115,7 @@ func (m *App) desktopPrivacyView(p *MobileDesktopPage) {
 			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(pal.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.Text(p.Privacy.message).Key("message").Style(style.FontSize(m.Font(13)), style.TextColor(pal.warn), style.LineHeight(1.4)).Transition(widgets.Reveal)
+			ui.Text(p.Privacy.message).Key("message").Style(style.FontSize(m.Font(13)), style.TextColor(pal.warn), style.LineHeight(1.4)).Style(widgets.Reveal)
 		}
 		label := tr("Enable privacy mode")
 		if p.Privacy.Enabled || !p.Privacy.Known {
@@ -123,6 +123,7 @@ func (m *App) desktopPrivacyView(p *MobileDesktopPage) {
 		}
 		disabled := p.Privacy.Busy || (!p.Privacy.Enabled && p.Privacy.Known && (!p.Active || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy))
 		m.pill("desktop-privacy-toggle", label, !p.Privacy.Enabled).Style(style.Width(style.Fill)).Disabled(disabled).OnClick(func() {
+			defer m.Refresh()
 			m.DesktopSetPrivacy(p)
 		})
 	})

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,7 @@ func TestComposerDropsFilesWithoutEditingOrSendingDraft(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing drop target %q", target)
 			}
-			if !tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, paths...) {
+			if !tt.DropFiles(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, paths...) {
 				t.Fatal("composer rejected dropped files")
 			}
 			tt.Frame()
@@ -68,7 +69,7 @@ func TestComposerDoesNotDropFilesWhileLoadingOrReadOnly(t *testing.T) {
 				th.ReadOnly = state == "read-only"
 			})
 			tt.Frame()
-			if tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, "/tmp/context.txt") || len(c.Attachments()) != 0 {
+			if tt.DropFiles(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, "/tmp/context.txt") || len(c.Attachments()) != 0 {
 				t.Fatal("unavailable composer accepted dropped files")
 			}
 		})

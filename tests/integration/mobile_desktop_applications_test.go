@@ -86,7 +86,7 @@ func TestDesktopApplicationPickerSearchAndLayout(t *testing.T) {
 			p.Phase = "picker"
 			m.Router().Push("/desktop")
 			p.Apps = []desktop.Application{{ID: "/Applications/Notes.app", Name: "Notes"}, {ID: "/Applications/Terminal.app", Name: "Terminal"}, {ID: finderApplicationForTest, Name: "Finder"}, {ID: "/Applications/Long.app", Name: "A long application name"}}
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			tt.Frame()
 			for _, s := range []string{"Windows", "Apps", "Search apps", "Notes", "Terminal", "Finder"} {

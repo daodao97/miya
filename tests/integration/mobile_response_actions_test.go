@@ -28,8 +28,8 @@ func TestMobileResponseActionsWorkWithoutHover(t *testing.T) {
 				m.State.Projects[0].Threads[0] = th
 				m.OpenThread(th)
 				m.ShowThread(th)
-				tt := ui.NewTester(m.ViewRoot, width, 750)
-				tt.Move(-1, -1)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
+				tt.MoveTo(ui.Point{X: -1, Y: -1})
 				tt.Frame()
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("response-actions-%d-%s", width, agent))
 				status, ok := tt.Find("Worked for 3s")
@@ -48,7 +48,7 @@ func TestMobileResponseActionsWorkWithoutHover(t *testing.T) {
 				if err := tt.Click("Copy response"); err != nil {
 					t.Fatal(err)
 				}
-				tt.Move(-1, -1)
+				tt.MoveTo(ui.Point{X: -1, Y: -1})
 				tt.Frame()
 				if tt.Clipboard() != "第一段回复\n\n第二段回复" {
 					t.Fatalf("copy did not reach phone clipboard: %q", tt.Clipboard())

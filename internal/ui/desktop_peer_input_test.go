@@ -24,7 +24,7 @@ func TestPeerDesktopScreenFocusAndCoordinates(t *testing.T) {
 	if !ok {
 		t.Fatal("remote screen has no hit target")
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+15)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + 15})
 	if len(p.queue) != 0 {
 		t.Fatal("click in the letterbox reached the remote desktop")
 	}
@@ -62,16 +62,16 @@ func TestPeerDesktopTrackpad(t *testing.T) {
 		t.Fatal("remote screen has no hit target")
 	}
 	x, y := box.X+box.W*0.4, box.Y+box.H*0.5
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	p.queue = nil
 	for range 3 {
-		tt.Wheel(x, y, -0.25, 0.25)
+		tt.Wheel(ui.Point{X: x, Y: y}, -0.25, 0.25, true, 0)
 	}
 	if len(p.queue) != 0 {
 		t.Fatalf("subpixel scroll emitted premature events: %+v", p.queue)
 	}
 	for range 9 {
-		tt.Wheel(x, y, -0.25, 0.25)
+		tt.Wheel(ui.Point{X: x, Y: y}, -0.25, 0.25, true, 0)
 	}
 	if len(p.queue) != 1 || p.queue[0].Kind != "scroll" || p.queue[0].DeltaX != 3 || p.queue[0].DeltaY != -3 {
 		t.Fatalf("fractional trackpad gesture did not reach the input queue: %+v", p.queue)
@@ -88,19 +88,19 @@ func TestPeerDesktopTrackpad(t *testing.T) {
 		t.Fatalf("idle viewer did not return to its normal profile: %+v, interactive=%v", options, fast)
 	}
 	p.discardInput()
-	tt.Pinch(x, y, 2)
+	tt.Pinch(ui.Point{X: x, Y: y}, 2)
 	if p.zoom != 2 || len(p.queue) != 0 {
 		t.Fatalf("pinch should zoom the viewer on the local screen: zoom=%v queue=%+v", p.zoom, p.queue)
 	}
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	if len(p.queue) != 1 || p.queue[0].Kind != "rightClick" ||
 		math.Abs(p.queue[0].X-0.4) > 0.0001 || p.queue[0].Y != 0.5 {
 		t.Fatalf("pinch moved the point under the trackpad cursor: %+v", p.queue)
 	}
 	p.discardInput()
-	tt.Press(x, y)
-	tt.Move(x+80, y-40)
-	tt.Release(x+80, y-40)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 80, Y: y - 40})
+	tt.Release(ui.Point{X: x + 80, Y: y - 40})
 	if len(p.queue) != 1 || p.queue[0].Kind != "drag" ||
 		math.Abs(p.queue[0].ToX-0.45) > 0.0001 || math.Abs(p.queue[0].ToY-0.45) > 0.0001 {
 		t.Fatalf("drag did not use zoomed screen coordinates: %+v", p.queue)

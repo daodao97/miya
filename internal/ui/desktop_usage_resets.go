@@ -67,7 +67,7 @@ func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-					button.FontSize(11).Height(25).Padding(0, 8)
+					button.Style(s.FontSize(11)).Style(s.Height(25)).Style(s.Padding(0, 8))
 				}
 				button.OnClick(func() {
 					a.beginUsageReset(r)

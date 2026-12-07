@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"miya/internal/widgets"
 	"testing"
 	"time"
 
@@ -30,8 +31,8 @@ func liveTestDesktopPage(t *testing.T, m *mobile.App) *mobile.MobileDesktopPage 
 }
 
 func tap(m *mobile.App, p *mobile.MobileDesktopPage, x, y float32) {
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: x, Y: y})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: x, Y: y})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: x, Y: y})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: x, Y: y})
 }
 
 func TestDesktopPageQueueCoalescesMovesAndScrolls(t *testing.T) {
@@ -83,25 +84,25 @@ func TestDesktopPageTouchModes(t *testing.T) {
 		t.Fatal("tap outside the image was sent")
 	}
 	p.Queue = nil
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx + 30, Y: cy - 20})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx + 30, Y: cy - 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy - 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy - 20})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaX != 60 || p.Queue[0].DeltaY != -40 {
 		t.Fatal("swipe did not scroll", p.Queue)
 	}
 	p.Queue, p.TouchMode = nil, 1
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx + 30, Y: cy})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
 	if len(p.Queue) != 3 || p.Queue[0].Kind != "dragStart" || p.Queue[1].Kind != "dragMove" || p.Queue[2].Kind != "dragEnd" || p.Queue[2].X <= p.Queue[0].X {
 		t.Fatal("drag mode did not stream live drag", p.Queue)
 	}
 	p.Queue, p.TouchMode = nil, 2
 	p.SetZoom(2)
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx + 30, Y: cy})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
 	if len(p.Queue) != 0 || p.PanX == 0 {
 		t.Fatal("pan mode sent input or did not move the view", p.Queue, p.PanX)
 	}
@@ -117,10 +118,10 @@ func TestDesktopPageTrackpadTapsAndCursor(t *testing.T) {
 		t.Fatal("trackpad taps did not click at the cursor", p.Queue)
 	}
 	p.Queue = nil
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: 100, Y: 100})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: 140, Y: 100})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 140, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: 140, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: 140, Y: 100})
 	if p.Cursor.X <= .5 || len(p.Queue) != 1 || p.Queue[0].Kind != "move" || p.Queue[0].X != p.Cursor.X {
 		t.Fatal("cursor did not follow the finger", p.Cursor, p.Queue)
 	}
@@ -298,7 +299,7 @@ func TestDesktopPageTapOnRenderedImageReachesViewport(t *testing.T) {
 	if !found {
 		t.Fatal("viewport not found")
 	}
-	tt.ClickAt(vp.X+r.X+r.W/2, vp.Y+r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: vp.X + r.X + r.W/2, Y: vp.Y + r.Y + r.H/2})
 	tt.Frame()
 	t.Logf("viewport=%v image=%v queue=%v", vp, r, p.Queue)
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "click" || p.Queue[0].X < .45 || p.Queue[0].X > .55 {
@@ -320,10 +321,10 @@ func TestDesktopPageTapRippleMarksQueuedClicks(t *testing.T) {
 		t.Fatal("ripple not at the click", p.Taps)
 	}
 	p.TouchMode = 1
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: r.X + 20, Y: r.Y + 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: r.X + 20, Y: r.Y + 20})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: r.X + 80, Y: r.Y + 20})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: r.X + 80, Y: r.Y + 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: r.X + 80, Y: r.Y + 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: r.X + 80, Y: r.Y + 20})
 	if len(p.Taps) != 3 {
 		t.Fatal("drag did not mark both ends", p.Taps)
 	}
@@ -381,17 +382,17 @@ func TestDesktopPageTouchScrollsContinuouslyThroughViewport(t *testing.T) {
 	r, _ := p.ImageRect()
 	x, y := vp.X+r.X+r.W/2, vp.Y+r.Y+r.H/2
 	tt.UsePointer(ui.PointerTouch, 1)
-	tt.Press(x, y)
-	tt.Move(x, y-30)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: y - 30})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -60 {
 		t.Fatalf("finger move did not scroll: %+v", p.Queue)
 	}
 	tt.Frame()
-	tt.Move(x, y-60)
+	tt.MoveTo(ui.Point{X: x, Y: y - 60})
 	if len(p.Queue) != 1 || p.Queue[0].DeltaY != -120 {
 		t.Fatalf("continuous scroll was lost: %+v", p.Queue)
 	}
-	tt.Release(x, y-60)
+	tt.Release(ui.Point{X: x, Y: y - 60})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -120 {
 		t.Fatalf("release duplicated scroll or clicked: %+v", p.Queue)
 	}
@@ -405,7 +406,7 @@ func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	for range 5 {
 		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputScroll, X: x, Y: y, DY: 0.2})
+		m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportScroll, X: x, Y: y, DY: 0.2})
 	}
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -2 {
 		t.Fatal("native scroll lost fractional deltas", p.Queue)
@@ -413,7 +414,7 @@ func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	p.Queue = nil
 	p.TouchMode = 2
 	p.SetZoom(2)
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputScroll, X: x, Y: y, DY: 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportScroll, X: x, Y: y, DY: 20})
 	if len(p.Queue) != 0 {
 		t.Fatal("move-screen mode scrolled the Mac")
 	}
@@ -429,10 +430,10 @@ func TestDesktopPageTouchSingleFingerScrollsWhenZoomedAndCollapsesControls(t *te
 		t.Fatal("no image rect")
 	}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: cx, Y: cy - 30})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx, Y: cy - 30})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY >= 0 {
 		t.Fatalf("single-finger swipe while zoomed did not scroll remote app: %+v", p.Queue)
 	}

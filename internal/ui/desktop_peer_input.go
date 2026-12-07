@@ -3,6 +3,7 @@ package desktopui
 import (
 	"context"
 	"math"
+	"miya/internal/widgets"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -39,7 +40,7 @@ func (p *peerDesktop) point(x, y float32, clamp bool) (float64, float64, bool) {
 	return float64(max(0, min(1, nx))), float64(max(0, min(1, ny))), true
 }
 
-func (p *peerDesktop) handleInput(ev ui.InputEvent) bool {
+func (p *peerDesktop) handleInput(ev widgets.ViewportInput) bool {
 	if p.busy || !p.live || p.image == nil || p.locked || p.picker != "" || p.session.FrameStream && p.stream == nil {
 		return false
 	}
@@ -52,10 +53,12 @@ func (p *peerDesktop) handleInput(ev ui.InputEvent) bool {
 		p.focus.Focus()
 		p.press = &ev
 		return true
-	case ui.InputPointerMove:
+	case widgets.ViewportMove:
 		x, y, ok := p.point(ev.X, ev.Y, false)
 		if ok && ev.Button < 0 && p.press == nil {
-			p.enqueue(desktop.Input{Kind: "move", X: x, Y: y})
+			if len(p.queue) == 0 || p.queue[len(p.queue)-1].Kind != "move" || p.queue[len(p.queue)-1].X != x || p.queue[len(p.queue)-1].Y != y {
+				p.enqueue(desktop.Input{Kind: "move", X: x, Y: y})
+			}
 		}
 		return ok || p.press != nil
 	case ui.InputPointerUp:
@@ -80,7 +83,7 @@ func (p *peerDesktop) handleInput(ev ui.InputEvent) bool {
 		}
 		p.enqueue(desktop.Input{Kind: kind, X: x, Y: y, ToX: toX, ToY: toY})
 		return true
-	case ui.InputScroll:
+	case widgets.ViewportScroll:
 		x, y, ok := p.point(ev.X, ev.Y, false)
 		if ok {
 			// Precise trackpad events often carry less than one pixel. Convert
@@ -93,7 +96,7 @@ func (p *peerDesktop) handleInput(ev ui.InputEvent) bool {
 			}
 		}
 		return ok
-	case ui.InputZoom:
+	case widgets.ViewportZoom:
 		x, y, ok := p.point(ev.X, ev.Y, false)
 		if !ok || p.press != nil || ev.Scale <= 0 || ev.Scale == 1 {
 			return false
@@ -128,7 +131,7 @@ var peerShortcutKeys = map[ui.Key]string{
 	ui.KeyA: "a", ui.KeyC: "c", ui.KeyV: "v", ui.KeyZ: "z", ui.KeyL: "l",
 }
 
-func peerKey(ev ui.InputEvent) (desktop.Input, bool) {
+func peerKey(ev widgets.ViewportInput) (desktop.Input, bool) {
 	key := peerNavigationKeys[ev.Key]
 	if key == "" && (ev.Mods == ui.Ctrl || ev.Mods == ui.Super) {
 		key = peerShortcutKeys[ev.Key]

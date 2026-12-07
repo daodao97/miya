@@ -46,54 +46,49 @@ func (m *App) phoneCard() ui.Element {
 // pressDimFade is how far a pressed button fades, to UIKit's highlight.
 const pressDimFade = 0.35
 
-// pressState is what pressDim keeps of a button between frames.
-type pressState struct{ posed, pressed bool }
-
-// pressDim dims b at once while it is pressed, and fades it back once let
-// go, as a UIKit button's highlight. It poses the button only while the
-// press shows, so that the many buttons at rest cost nothing.
-func pressDim(b ui.Element) {
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	st := ui.Local(b, "miya-press-dim", func() pressState { return pressState{} })
-	pressed := b.Pressed() && !b.IsDisabled()
-	if pressed || st.posed {
-		p := s.Transform{}
-		if pressed {
-			// Not posed the frame before, it shows dimmed at once.
-			p.Fade = pressDimFade
+func pressDim(button ui.Element) {
+	opacity := ui.NewAnimated(1, ui.Animation{Duration: widgets.FadeIn, Ease: ui.Linear})
+	button.Style(ui.LiveOpacity(opacity.Get))
+	button.OnPress(func(down bool) {
+		if down {
+			opacity.Jump(1 - pressDimFade)
+		} else {
+			opacity.Set(1)
 		}
-		b.AnimatePose(p, ui.Animation{Duration: widgets.FadeIn})
-	}
-	// Keep posing it until the fade back has played out: an element left
-	// unposed jumps to rest.
-	st.posed = pressed || st.posed && (st.pressed || b.Transitioning())
-	st.pressed = pressed
+	})
 }
 
 // The switch track stays compact inside a full-height finger target, matching
 // UISwitch proportions, knob elevation, and haptics.
 func (m *App) PhoneSwitch(on *bool, label string) ui.Element {
-	sw := ui.SwitchBase(on).Style(s.Width(51), s.Height(44), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Label(label)
+	value := ui.NewSignal(*on)
+	sw := ui.SwitchBase(value).Style(s.Width(51), s.Height(44), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Label(label)
 	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if sw.Changed() {
+	sw.OnChange(func() {
+		*on = value.Peek()
 		mobileFeedback(mygo.Haptics.Light)
-	}
-	target := float32(0)
+	})
+	pos := ui.NewAnimated(0, ui.Animation{Duration: 160 * time.Millisecond})
 	if *on {
-		target = 1
+		pos.Jump(1)
 	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	pos := sw.Animate("knob", target, 160*time.Millisecond)
+	ui.Watch(value.Get, func(on, _ bool) {
+		if on {
+			pos.Set(1)
+		} else {
+			pos.Set(0)
+		}
+	})
 	offTrack := s.RGBA(120, 120, 128, 0.16)
 	if m.Dark {
 		offTrack = s.RGBA(120, 120, 128, 0.32)
 	}
-	background := offTrack.Mix(m.Pal.ok, pos)
+	background := func() s.Color { return offTrack.Mix(m.Pal.ok, pos.Get()) }
 	sw.Children(func() {
 		// TODO(mygo 1.0): .Background(background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(51), s.Height(31), s.Radius(16), s.Background(background)).Children(func() {
 			// TODO(mygo 1.0): .Left(2 + 20*pos) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Left(2+20*pos), s.Width(27), s.Height(27), s.Radius(14), s.Background(s.RGB(255, 255, 255)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.24)}))
+			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Left(func() float32 { return 2 + 20*pos.Get() }), s.Width(27), s.Height(27), s.Radius(14), s.Background(s.RGB(255, 255, 255)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.24)}))
 		})
 	})
 	return sw
@@ -115,7 +110,7 @@ func (m *App) ApprovalButton(key, label string, primary, disabled bool) ui.Eleme
 	b := m.phoneButton().Disabled(disabled).Style(s.MinHeight(46), s.Padding(11, 16), s.Radius(mobileRadiusCard), s.Background(bg), s.Justify(s.Center)).Label(label)
 	if !primary && !disabled {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		b.Border(0.5, p.sep)
+		b.Style(s.BorderWidth(0.5), s.BorderColor(p.sep))
 	}
 	b.Children(func() {
 		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

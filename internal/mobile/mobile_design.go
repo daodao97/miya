@@ -60,10 +60,10 @@ func (m *App) navBar(o navBarOptions) {
 				title := ui.Text(o.Title).Style(style.FontSize(min(m.Font(16), 22)), style.FontWeight(600), style.TextAlign(style.Center), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
 				if o.Subtitle != "" || o.SubtitleView != nil {
 					// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(…) in the element's Style, given a signal or a function of the state
-					title.SingleLine()
+					title.Style(style.SingleLine(true))
 				} else {
 					// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
-					title.MaxLines(2)
+					title.Style(style.MaxLines(2))
 				}
 				if o.SubtitleView != nil {
 					o.SubtitleView()
@@ -110,7 +110,7 @@ func (m *App) navCircle(key, label, glyph string, size float32, path string) ui.
 	b := m.phoneCard().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Background(m.navCircleSurface(path)), style.BorderWidth(0.5), style.BorderColor(m.composerEdge()), style.Justify(style.Center)).Label(label)
 	if !m.Dark {
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
-		b.Shadow(0, 2, 8, 0, style.RGBA(0, 0, 0, 0.06))
+		b.Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: style.RGBA(0, 0, 0, 0.06)}))
 	}
 	b.Children(func() { widgets.Icon(glyph, size, m.Pal.ink) })
 	return b
@@ -121,13 +121,10 @@ func (m *App) navCircle(key, label, glyph string, size float32, path string) ui.
 func (m *App) navActionTinted(key, label, glyph string, size float32, color style.Color) ui.Element {
 	// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	b := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Background(style.Transparent), style.Justify(style.Center)).Label(label).Transition(widgets.HoverColors)
+	b := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Background(style.Transparent), style.Justify(style.Center)).Label(label).Style(widgets.HoverColors)
 	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
-	if b.Pressed() && !b.IsDisabled() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(m.Pal.line)
-	}
+	b.Style(style.Pressed(style.Background(m.Pal.line)))
 	b.Children(func() { widgets.Icon(glyph, size, color) })
 	return b
 }
@@ -180,15 +177,16 @@ func (m *App) groupedFieldBackground(insideCard bool) style.Color {
 }
 
 // mobileInput creates a consistently styled iOS text field.
-func (m *App) mobileInput(key string, value *string, label, placeholder string, insideCard bool) ui.Element {
+func (m *App) mobileInput(key string, value *string, label, placeholder string, insideCard bool) *ui.TextInputElement {
 	bg := m.groupedFieldBackground(insideCard)
 	// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(m.Pal.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-	return ui.TextInput(value).
-		Placeholder(placeholder).Key(key).
+	input := ui.TextInput(widgets.ValueSignal(value)).Placeholder(placeholder)
+	input.Key(key).
 		Label(label).
 		Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(10, 14), style.FontSize(m.Font(16)), style.Background(bg), style.BorderWidth(0.5), style.BorderColor(m.Pal.line), style.Radius(mobileRadiusControl))
+	return input
 }
 
 // mobileTextArea creates a consistently styled iOS multiline text area.
@@ -197,7 +195,7 @@ func (m *App) mobileTextArea(key string, value *string, label, placeholder strin
 	// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(m.Pal.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-	return ui.TextAreaBase(value).
+	return ui.TextAreaBase(widgets.ValueSignal(value)).
 		Placeholder(placeholder).
 		Lines(minLines, maxLines).Key(key).
 		Label(label).
@@ -206,8 +204,7 @@ func (m *App) mobileTextArea(key string, value *string, label, placeholder strin
 
 // settingsSwitchRow draws a standard iOS Inset Grouped toggle row: title on the
 // leading side, 51×31 UISwitch inside a 44pt touch target on the trailing side.
-func (m *App) settingsSwitchRow(key, title string, on *bool, accessibleLabel string, disabled bool) bool {
-	changed := false
+func (m *App) settingsSwitchRow(key, title string, on *bool, accessibleLabel string, disabled bool, action ...func()) {
 	ui.Row().Key(key).Style(style.Width(style.Fill), style.MinHeight(52), style.Padding(4, 16), style.Gap(16), style.Align(style.Center)).Children(func() {
 		labelColor := m.Pal.ink
 		if disabled {
@@ -218,18 +215,20 @@ func (m *App) settingsSwitchRow(key, title string, on *bool, accessibleLabel str
 		ui.Text(title).Style(style.FontSize(m.Font(17)), style.TextColor(labelColor), style.Grow(1), style.MinWidth(0))
 		// TODO(mygo 1.0): PhoneSwitch no longer takes a context: give the key to the element it makes with .Key
 		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if m.PhoneSwitch(on, accessibleLabel).Disabled(disabled).Changed() {
-			changed = true
-		}
+		m.PhoneSwitch(on, accessibleLabel).Disabled(disabled).OnChange(func() {
+			for _, fn := range action {
+				fn()
+			}
+			m.Refresh()
+		})
 	})
-	return changed
 }
 
 // mobileSegmented draws an iOS UISegmentedControl: rounded translucent track
 // with an elevated selected pill, subtle shadow, and selection haptics.
-func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled bool, items ...string) (int, bool) {
+func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled bool, choose func(int), items ...string) {
 	if len(items) == 0 {
-		return selected, false
+		return
 	}
 	trackBg := style.RGBA(118, 118, 128, 0.12)
 	thumbBg := style.Hex("#ffffff")
@@ -237,7 +236,6 @@ func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled boo
 		trackBg = style.RGBA(118, 118, 128, 0.24)
 		thumbBg = style.Hex("#636366")
 	}
-	next, changed := selected, false
 	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(3), style.Gap(2), style.Radius(10), style.Background(trackBg), style.Align(style.Stretch)).Role(ui.RoleRadioGroup).Label(groupLabel).Children(func() {
 		for i, label := range items {
 			active := i == selected
@@ -247,10 +245,9 @@ func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled boo
 			if active {
 				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(thumbBg).Shadow(0, 1, 3, 0, style.RGBA(0, 0, 0, 0.14))
-			} else if b.Pressed() && !disabled {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(trackBg)
+				b.Style(style.Background(thumbBg)).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.14)}))
+			} else {
+				b.Style(style.Pressed(style.Background(trackBg)))
 			}
 			weight := 500
 			if active {
@@ -262,13 +259,16 @@ func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled boo
 				ui.Text(label).Style(style.FontSize(min(m.Font(14), 18)), style.FontWeight(style.Weight(weight)), style.TextColor(m.Pal.ink), style.SingleLine(true), style.Ellipsis("…"))
 			})
 			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if b.Clicked() && !active {
-				mobileFeedback(mygo.Haptics.Selection)
-				next, changed = i, true
-			}
+			b.OnClick(func() {
+				defer m.Refresh()
+				if !active {
+					mobileFeedback(mygo.Haptics.Selection)
+					choose(i)
+					m.Refresh()
+				}
+			})
 		}
 	})
-	return next, changed
 }
 
 // primaryActionButton renders a full-width iOS prominent button (systemBlue
@@ -321,34 +321,34 @@ func (m *App) bottomActionBar(bg style.Color, content func()) {
 
 // mobileBottomSheet shares the safe-area anchoring and motion of phone sheets.
 func (m *App) mobileBottomSheet(key string, open *bool, title string, content func(ui.Element)) {
-	c := ui.Current()
-	target := float32(0)
-	if *open {
-		target = 1
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	shown := c.Root().AnimateTo(key, target, widgets.SpringSheet)
-	visible := *open || shown > 0.001
-	safe := safeAreaOf()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep visible in a *ui.Signal and pass it
-	ui.DialogBase(&visible, func(backdrop, panel ui.Element) {
-		backdrop.Background(style.RGBA(0, 0, 0, 0.35*max(0, min(shown, 1)))).AlignItems(style.Center).Justify(style.End).
-			Padding(safe.Top+12, safe.Right+12, safe.Bottom+8, safe.Left+12)
-		// The previous height carries the whole sheet past the bottom on exit.
-		hidden := height
-		if h := panel.Bounds().H; h > 0 {
-			hidden = h + safe.Bottom + 8
+	ctx := ui.Current()
+	visible := ui.NewSignal(*open)
+	ui.Watch(func() bool {
+		m.revision().Get()
+		return *open
+	}, func(value, _ bool) { visible.Set(value) })
+	ui.Watch(visible.Get, func(value, _ bool) {
+		if *open != value {
+			*open = value
+			m.Refresh()
 		}
-		panel.Column().FillWidth().MaxWidth(520).MaxHeight(max(0, height-safe.Top-safe.Bottom-20)).MinHeight(0).
-			Translate(0, hidden*(1-shown)).Disabled(!*open).Label(title)
+	})
+	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
+		widgets.DialogMotion(backdrop, panel)
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)), style.Align(style.Center), style.Justify(style.End),
+			style.Dynamic(func() style.Attr {
+				safe := safeAreaOf()
+				return style.Padding(safe.Top+12, safe.Right+12, safe.Bottom+8, safe.Left+12)
+			}))
+		panel.Key(key).Style(style.Direction(style.Vertical), style.Width(style.Fill), style.MaxWidth(520), style.MinHeight(0),
+			style.MaxHeight(func() float32 {
+				safe := safeAreaOf()
+				return max(0, ctx.Size().Get().Height-safe.Top-safe.Bottom-20)
+			}),
+			ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: widgets.SpringSheet}),
+			style.Enter(style.TranslatePercent(0, 100)), style.Exit(style.TranslatePercent(0, 100))).Label(title)
 		content(panel)
-	}).Key(key)
-
-	if !visible {
-		*open = false
-	}
+	})
 }
 
 // mobileAlertConfirm shows an iOS-style centered confirmation dialog for
@@ -358,11 +358,11 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 		return
 	}
 	p := m.Pal
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+	visible := widgets.ValueSignal(open)
+	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
 		widgets.DialogMotion(backdrop, panel)
-		backdrop.Background(style.RGBA(0, 0, 0, 0.4)).AlignItems(style.Center).Justify(style.Center).Padding(24)
-		panel.Column().Width(270).MaxWidth(320).Radius(14).Clip().Background(m.groupedSurface()).
-			Shadow(0, 12, 32, 0, style.RGBA(0, 0, 0, 0.25)).Label(title)
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.4))).Style(style.Align(style.Center)).Style(style.Justify(style.Center)).Style(style.Padding(24))
+		panel.Key(key).Style(style.Direction(style.Vertical), style.Width(270), style.MaxWidth(320), style.Radius(14), style.Overflow(style.Clip), style.Background(m.groupedSurface()), style.Shadow(style.BoxShadow{Y: 12, Blur: 32, Color: style.RGBA(0, 0, 0, 0.25)})).Label(title)
 		ui.Column().Style(style.Width(style.Fill), style.Padding(20, 16, 16, 16), style.Gap(6), style.Align(style.Center)).Children(func() {
 			// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(title).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextAlign(style.Center))
@@ -377,12 +377,9 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			cancel := m.phoneButtonBase().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 8), style.Radius(0), style.Justify(style.Center)).Label(tr("Cancel")).Transition(widgets.HoverColors)
+			cancel := m.phoneButtonBase().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 8), style.Radius(0), style.Justify(style.Center)).Label(tr("Cancel")).Style(widgets.HoverColors)
 			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if cancel.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				cancel.Background(p.line)
-			}
+			cancel.Style(style.Pressed(style.Background(p.line)))
 			cancel.Children(func() {
 				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -390,7 +387,8 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 			})
 			// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			cancel.OnClick(func() {
-				*open = false
+				defer m.Refresh()
+				visible.Set(false)
 			})
 			// TODO(mygo 1.0): .Background(p.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(0.5), style.Height(style.Fill), style.Background(p.sep))
@@ -399,22 +397,20 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 				confirmColor = p.danger
 			}
 			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
-			confirm := m.phoneButtonBase().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 8), style.Radius(0), style.Justify(style.Center)).Label(confirmLabel).Transition(widgets.HoverColors)
+			confirm := m.phoneButtonBase().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 8), style.Radius(0), style.Justify(style.Center)).Label(confirmLabel).Style(widgets.HoverColors)
 			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if confirm.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				confirm.Background(p.line)
-			}
+			confirm.Style(style.Pressed(style.Background(p.line)))
 			confirm.Children(func() {
 				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(confirmColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(confirmLabel).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextColor(confirmColor), style.SingleLine(true), style.Ellipsis("…"))
 			})
 			confirm.OnClick(func() {
-				*open = false
+				defer m.Refresh()
+				visible.Set(false)
 				onConfirm()
 			})
 		})
-	}).Key(key)
+	})
 
 }

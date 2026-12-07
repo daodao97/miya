@@ -62,15 +62,14 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 				app.C.Stop()
 			}
 		}},
-		{0, ui.KeyF1, "F1", "Show shortcuts", func() { app.closeMenus(); app.ShortcutsOpen = true }},
+		{0, ui.KeyF1, "F1", "Show shortcuts", func() { app.closeMenus(); app.ShortcutsOpen = true; app.Bump() }},
 	}
 }
 
 func (app *App) registerDesktopShortcuts() {
-	c := ui.Current()
 	for _, shortcut := range app.desktopShortcuts() {
 		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-		c.OnShortcut(shortcut.mods, shortcut.key, shortcut.run)
+		ui.Shortcut(shortcut.mods, shortcut.key, func() { shortcut.run(); app.Bump() })
 	}
 }
 
@@ -123,12 +122,12 @@ type conversationSwitcher struct {
 	Open     bool
 	Query    string
 	selected int
-	list     ui.ListState
 }
 
 func (app *App) openConversationSwitcher() {
 	app.closeMenus()
 	app.Switcher = conversationSwitcher{Open: true}
+	app.Bump()
 }
 
 // Search only metadata, including conversations whose first send is still
@@ -159,86 +158,89 @@ func switcherChoices(projects []model.ProjectSnapshot, query string) []appmodel.
 }
 
 func (app *App) conversationSwitcherView() {
-	c := ui.Current()
-	s := &app.Switcher
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.Open in a *ui.Signal and pass it
-	ui.DialogBase(&s.Open, func(backdrop, box ui.Element) {
+	switcher := &app.Switcher
+	open := app.boundBool(func() bool { return switcher.Open }, func(v bool) { switcher.Open = v })
+	ui.DialogBase(open, func(backdrop, box ui.Element) {
 		widgets.DialogMotion(backdrop, box)
-		backdrop.Background(style.RGBA(0, 0, 0, 0.30))
-		box.Column().Width(560).MaxWidthPercent(90).Padding(20).Gap(12).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.30)))
+		box.Key("conversation-switcher").Style(style.Direction(style.Vertical), style.Width(560), style.MaxWidth(style.Percent(90)), style.Padding(20), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.TextColor(widgets.Ink))
 		ui.Text(tr("Switch conversations")).Style(style.FontSize(18), style.FontWeight(600))
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Query in a *ui.Signal and pass it
-		input := ui.TextInput(&s.Query).Placeholder(tr("Search by title, project, or conversation ID")).Key("query").Style(style.Width(style.Fill)).Label(tr("Search all conversations")).AutoFocus()
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if input.Changed() {
-			s.selected = 0
-			s.list.ScrollTo(0, style.Start)
-		}
-		choices := app.SwitcherChoices(s.Query)
-		s.selected = max(0, min(s.selected, len(choices)-1))
-		choose := func(index int) {
-			s.Open = false
-			app.SelectThread(choices[index].Thread)
-		}
-		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-		if input.Shortcut(ui.Cmd, ui.KeyK) {
-			s.Open = false
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(choices) > 0 {
-			for _, key := range []ui.Key{ui.KeyUp, ui.KeyDown} {
-				if input.Shortcut(0, key) {
-					step := 1
-					if key == ui.KeyUp {
-						step = -1
-					}
-					s.selected = (s.selected + step + len(choices)) % len(choices)
-					s.list.ScrollIntoView(s.selected)
-				}
-			}
-			input.OnSubmit(func() {
-				choose(s.selected)
-			})
-			s.list.Key = func(i int) any { return choices[i].ID }
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			// TODO(mygo 1.0): .Height(float32(min(6, len(choices)) * 56)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.List(&s.list, len(choices), func(i int) {
-				choice := choices[i]
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				row := widgets.Quiet(c.Key(choice.ID)).Column().FillWidth().Height(56).Padding(8, 12).Gap(4).AlignItems(style.Start).Label(appmodel.ThreadRefTitle(choice.Thread))
-				if i == s.selected {
-					row.Background(widgets.Chosen)
-				}
-				row.Children(func() {
-					ui.Text(appmodel.ThreadRefTitle(choice.Thread)).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"))
-					ui.Text(choice.ProjectName+" · "+model.AgentName(model.ThreadAgent(choice.Thread))).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
-				})
-				if row.Clicked() {
-					choose(i)
-				}
-			}).Key("results").
-				Style(style.Width(style.Fill), style.Height(float32(min(6, len(choices))*56)))
-		} else {
-			widgets.MutedText(tr("No matching conversations")).Padding(16)
-		}
-		widgets.MutedText(tr("↑ ↓ Select · Enter Open · Esc Cancel")).FontSize(11)
-	}).Key("conversation-switcher")
 
+		query := ui.NewSignal(switcher.Query)
+		selected := ui.NewSignal(0)
+		choices := ui.NewMemoFunc(func() []appmodel.ThreadReference {
+			app.track()
+			return app.SwitcherChoices(query.Get())
+		}, nil)
+		input := ui.TextInput(query).Placeholder(tr("Search by title, project, or conversation ID"))
+		input.Key("query").Style(style.Width(style.Fill)).Label(tr("Search all conversations")).AutoFocus()
+		choose := func(choice appmodel.ThreadReference) {
+			open.Set(false)
+			app.SelectThread(choice.Thread)
+		}
+		input.OnSubmit(func() {
+			results := choices.Get()
+			if len(results) > 0 {
+				choose(results[min(selected.Peek(), len(results)-1)])
+			}
+		})
+		input.OnShortcut(ui.Cmd, ui.KeyK, func() { open.Set(false) })
+		var list *ui.ListElement[appmodel.ThreadReference, int]
+		for _, direction := range []struct {
+			key  ui.Key
+			step int
+		}{{ui.KeyUp, -1}, {ui.KeyDown, 1}} {
+			input.OnShortcut(0, direction.key, func() {
+				if n := len(choices.Get()); n > 0 {
+					index := (selected.Peek() + direction.step + n) % n
+					selected.Set(index)
+					if list != nil {
+						list.ScrollTo(index, style.Center)
+					}
+				}
+			})
+		}
+		input.OnChange(func() {
+			switcher.Query = query.Peek()
+			selected.Set(0)
+			if list != nil {
+				list.ScrollTo(0, style.Start)
+			}
+		})
+		ui.Show(func() bool { return len(choices.Get()) > 0 }, func() {
+			list = ui.List(choices, func(choice appmodel.ThreadReference) int { return choice.ID },
+				func(choice appmodel.ThreadReference, r ui.ListRow) {
+					row := widgets.Quiet().Key(choice.ID).Label(appmodel.ThreadRefTitle(choice.Thread)).
+						Style(style.Direction(style.Vertical), style.Width(style.Fill), style.Height(56), style.Padding(8, 12), style.Gap(4), style.Align(style.Start),
+							style.When(func() bool { return r.Index() == selected.Get() }, style.Background(widgets.Chosen)))
+					row.Children(func() {
+						ui.Text(appmodel.ThreadRefTitle(choice.Thread)).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"))
+						ui.Text(choice.ProjectName+" · "+model.AgentName(model.ThreadAgent(choice.Thread))).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
+					})
+					row.OnClick(func() { choose(choice) })
+				}).RowHeight(56).Style(style.Width(style.Fill), style.Height(func() float32 { return float32(min(6, len(choices.Get())) * 56) }))
+			list.Element.Key("results")
+			ui.OnCleanup(func() { list = nil })
+		}, func() {
+			widgets.MutedText(tr("No matching conversations")).Style(style.Padding(16))
+		})
+		widgets.MutedText(tr("↑ ↓ Select · Enter Open · Esc Cancel")).Style(style.FontSize(11))
+	})
 }
 
 func (app *App) shortcutHelpView() {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep app.ShortcutsOpen in a *ui.Signal and pass it
-	ui.DialogBase(&app.ShortcutsOpen, func(backdrop, box ui.Element) {
+	open := app.boundBool(func() bool { return app.ShortcutsOpen }, func(v bool) { app.ShortcutsOpen = v })
+	ui.DialogBase(open, func(backdrop, box ui.Element) {
 		widgets.DialogMotion(backdrop, box)
-		backdrop.Background(style.RGBA(0, 0, 0, 0.30))
-		box.Column().Width(560).MaxWidthPercent(90).MaxHeightPercent(85).Padding(24).Gap(16).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).TextColor(widgets.Ink)
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.30)))
+		box.Key("keyboard-shortcuts").Style(style.Direction(style.Vertical), style.Width(560), style.MaxWidth(style.Percent(90)), style.MaxHeight(style.Percent(85)), style.Padding(24), style.Gap(16), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.TextColor(widgets.Ink))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			ui.Text(tr("Keyboard shortcuts")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.ToolButton(c.Key("close"), "x", tr("Close keyboard shortcuts")).Clicked() {
-				app.ShortcutsOpen = false
-			}
+			widgets.ToolButton("x", tr("Close keyboard shortcuts")).Key("close").OnClick(func() {
+				defer app.Bump()
+				open.Set(false)
+			})
 		})
 		ui.ScrollView().Key("bindings").Style(style.Width(style.Fill), style.MaxHeight(440), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
@@ -257,6 +259,6 @@ func (app *App) shortcutHelpView() {
 				row(tr("Close dialog / Dismiss suggestions"), "Esc")
 			})
 		})
-	}).Key("keyboard-shortcuts")
+	})
 
 }

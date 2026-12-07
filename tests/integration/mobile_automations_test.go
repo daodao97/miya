@@ -79,7 +79,7 @@ func TestMobileAutomationCreateCompatibilityAndSmallScreens(t *testing.T) {
 		m.State.Automations = true
 		m.Autos.Loaded = true
 		m.Router().Push("/automations")
-		tt := ui.NewTester(m.ViewRoot, width, 844)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 		tt.Frame()
 		if !tt.HasText("Update the desktop app to create automations on your phone") {
 			t.Fatal("old desktop did not explain the missing creation capability")
@@ -104,10 +104,10 @@ func TestMobileAutomationCreateCompatibilityAndSmallScreens(t *testing.T) {
 				}
 			}
 			automationSnapshot(t, tt, fmt.Sprintf("mobile-automation-create-%d-dark-%v", width, dark))
-			tt.Scroll(float32(width/2), 500, 0, 1200)
+			tt.Scroll(ui.Point{X: float32(width / 2), Y: 500}, 0, 1200)
 			tt.Frame()
 			automationSnapshot(t, tt, fmt.Sprintf("mobile-automation-create-bottom-%d-dark-%v", width, dark))
-			tt.Scroll(float32(width/2), 500, 0, -2000)
+			tt.Scroll(ui.Point{X: float32(width / 2), Y: 500}, 0, -2000)
 		}
 	}
 }
@@ -333,7 +333,7 @@ func TestMobileAutomationsLongContentAndTextScaling(t *testing.T) {
 			running.ID, running.Name, running.Running = "running", "检查部署状态", true
 			m.Autos.List, m.Autos.Loaded = []automation.View{v, paused, running}, true
 			m.Router().Push("/automations")
-			tt := ui.NewTester(m.ViewRoot, width, 844)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 			tt.SetDark(dark)
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 			tt.Frame()

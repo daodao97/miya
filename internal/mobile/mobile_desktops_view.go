@@ -39,12 +39,14 @@ func (m *App) drawerDesktopSwitcher() {
 			})
 		})
 		b.OnClick(func() {
+			defer m.Refresh()
 			m.openDesktopManager()
 		})
 		if update := m.appUpdate; update.version != "" {
 			label := fmt.Sprintf(tr("Available version: %s"), update.version)
 			// TODO(mygo 1.0): .Background(p.link.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			m.navActionTinted("miya-update", label, "arrow-up", 18, p.link).Style(s.Background(p.link.Alpha(0.12))).OnClick(func() {
+				defer m.Refresh()
 				go mygo.Shell.OpenExternal(update.url)
 			})
 		}
@@ -59,6 +61,7 @@ func (m *App) desktopsView() {
 		TrailingCount: 1,
 		Trailing: func() {
 			m.navAction("add-desktop", tr("Add desktop"), "plus").OnClick(func() {
+				defer m.Refresh()
 				m.addDesktop()
 			})
 		},
@@ -69,15 +72,16 @@ func (m *App) desktopsView() {
 			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.Text(m.DesktopNotice).Key("notice").Style(s.FontSize(m.Font(14)), s.TextColor(p.muted), s.LineHeight(1.4), s.Padding(0, 16, 0, 16)).Transition(widgets.Reveal)
+			ui.Text(m.DesktopNotice).Key("notice").Style(s.FontSize(m.Font(14)), s.TextColor(p.muted), s.LineHeight(1.4), s.Padding(0, 16, 0, 16)).Style(widgets.Reveal)
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.desktopError != "" {
-			ui.Column().Key("error-wrap").Style(s.Width(s.Fill), s.Gap(10), s.Padding(0, 16, 0, 16)).Transition(widgets.Reveal).Children(func() {
+			ui.Column().Key("error-wrap").Style(s.Width(s.Fill), s.Gap(10), s.Padding(0, 16, 0, 16)).Style(widgets.Reveal).Children(func() {
 				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(m.desktopError).Key("error").Style(s.FontSize(m.Font(14)), s.TextColor(p.danger))
 				m.secondaryActionButton("retry-save", tr("Retry"), false).OnClick(func() {
+					defer m.Refresh()
 					if m.desktopLoadFailed {
 						go m.loadSaved()
 					} else {
@@ -98,6 +102,7 @@ func (m *App) desktopsView() {
 				})
 			})
 			m.primaryActionButton("add-desktop-empty", tr("Add desktop"), false).OnClick(func() {
+				defer m.Refresh()
 				m.addDesktop()
 			})
 			return
@@ -115,7 +120,7 @@ func (m *App) desktopsView() {
 					continue
 				}
 				// Desktops come, go and make room as inset grouped table rows.
-				ui.Row().Key(desktop.ID).Style(s.Width(s.Fill), s.Padding(4, 6, 4, 0), s.Gap(4), s.Align(s.Center)).Transition(widgets.RowMotion).Children(func() {
+				ui.Row().Key(desktop.ID).Style(s.Width(s.Fill), s.Padding(4, 6, 4, 0), s.Gap(4), s.Align(s.Center)).Style(widgets.RowMotion).Children(func() {
 					current := desktop.Link == m.Link
 					// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
 					row := m.settingsButton(tr("Connect to desktop ")+desktop.Name).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(60), s.Padding(10, 12, 10, 16), s.Gap(12))
@@ -138,23 +143,27 @@ func (m *App) desktopsView() {
 						})
 						if current && m.Connected {
 							// TODO(mygo 1.0): .Background(p.ok) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Box().Key("connected").Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.ok)).Transition(widgets.CrossFade)
+							ui.Box().Key("connected").Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.ok)).Style(widgets.CrossFade)
 						}
 					})
 					row.OnClick(func() {
+						defer m.Refresh()
 						m.SwitchDesktop(desktop.ID)
 					})
 					more := m.navActionTinted("more", tr("Desktop actions ")+desktop.Name, "dots", 20, p.muted)
 					more.PopoverMenuButton(func(menu *ui.Menu) {
 						menu.Item(tr("Share connection link")).OnClick(func() {
+							defer m.Refresh()
 							go m.shareDesktopLink(desktop.Link)
 						})
 						// TODO(mygo 1.0): this handler changes m.renamingDesktop, m.desktopNameDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						menu.Item(tr("Rename desktop")).OnClick(func() {
+							defer m.Refresh()
 							m.renamingDesktop, m.desktopNameDraft = desktop.ID, desktop.Name
 						})
 						// TODO(mygo 1.0): this handler changes m.confirmRemoveDesktop, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						menu.Item(tr("Remove desktop")).OnClick(func() {
+							defer m.Refresh()
 							m.confirmRemoveDesktop = desktop.ID
 						})
 					})
@@ -196,20 +205,26 @@ func (m *App) shareDesktopLink(raw string) {
 func (m *App) desktopRenameRow(desktop phonecache.Desktop) {
 	c := ui.Current()
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Key("rename:"+desktop.ID).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(10)).Transition(widgets.RowMotion).Children(func() {
-		input := m.mobileInput("name", &m.desktopNameDraft, tr("Desktop name"), desktop.Name, true).AutoFocus().ReturnKey(ui.ReturnDone)
+	ui.Column().Key("rename:"+desktop.ID).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(10)).Style(widgets.RowMotion).Children(func() {
+		input := m.mobileInput("name", &m.desktopNameDraft, tr("Desktop name"), desktop.Name, true).ReturnKey(ui.ReturnDone)
+		input.AutoFocus()
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): this handler changes m.renamingDesktop, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.ApprovalButton("cancel-rename", tr("Cancel"), false, false).Style(s.Grow(1)).OnClick(func() {
+				defer m.Refresh()
 				m.renamingDesktop = ""
 				c.Blur()
 			})
 			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			if m.ApprovalButton("save-rename", tr("Save"), true, false).Style(s.Grow(1)).Clicked() || input.Submitted() {
-				m.RenameDesktop(desktop.ID, m.desktopNameDraft)
-				m.renamingDesktop = ""
-				c.Blur()
+			{
+				onActivate := func() {
+					m.RenameDesktop(desktop.ID, m.desktopNameDraft)
+					m.renamingDesktop = ""
+					c.Blur()
+				}
+				m.ApprovalButton("save-rename", tr("Save"), true, false).Style(s.Grow(1)).OnClick(onActivate)
+				input.OnSubmit(onActivate)
 			}
 		})
 	})

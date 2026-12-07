@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"image"
+	"miya/internal/widgets"
 	"testing"
 	"time"
 
@@ -159,8 +160,8 @@ func TestDesktopTwoFingerViewportAndCooldown(t *testing.T) {
 	}
 
 	// A stray single-finger tap immediately after lifting two fingers must be ignored.
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 200, Y: 150})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 200, Y: 150})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: 200, Y: 150})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: 200, Y: 150})
 	if len(p.Queue) != 0 {
 		t.Fatalf("trailing finger lift after two-finger gesture sent stray input: %+v", p.Queue)
 	}
@@ -184,12 +185,12 @@ func TestDesktopTwoFingerViewportAndCooldown(t *testing.T) {
 	// Clicking then immediately moving in trackpad mode must move cursor, never drag.
 	p.Queue = nil
 	p.gestureCooldownUntil = time.Time{}
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 100, Y: 100})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerDown, X: 100, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: 100, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: 100, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: 100, Y: 100})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerMove, X: 150, Y: 100})
-	m.DesktopPointerInput(p, ui.InputEvent{Kind: ui.InputPointerUp, X: 150, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: 150, Y: 100})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: 150, Y: 100})
 	for _, in := range p.Queue {
 		if in.Kind == "dragStart" || in.Kind == "dragMove" || in.Kind == "dragEnd" || in.Kind == "drag" {
 			t.Fatalf("moving cursor right after a tap accidentally dragged: %+v", p.Queue)

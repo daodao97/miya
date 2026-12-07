@@ -58,7 +58,7 @@ func TestReconnectStateReachesDesktopAndPhone(t *testing.T) {
 			before := tt.Image()
 			tt.Advance(300 * time.Millisecond)
 			frame()
-			if !tt.FramePending() && string(before.Pix) == string(tt.Image().Pix) {
+			if string(before.Pix) == string(tt.Image().Pix) {
 				t.Fatal("reconnecting indicator does not animate")
 			}
 			saveReconnectSnapshot(t, tt, surface+"-reconnecting")

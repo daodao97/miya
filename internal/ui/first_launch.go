@@ -2,10 +2,12 @@ package desktopui
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -98,6 +100,7 @@ func fileExists(path string) bool {
 // install/sign-in or remote workspace connection, picking a first project,
 // and handing off to the main window.
 type FirstLaunch struct {
+	viewContext atomic.Pointer[ui.Context]
 	app         *App
 	step        firstLaunchStep
 	failReason  string
@@ -850,6 +853,9 @@ func (fl *FirstLaunch) activeInstallName() string {
 }
 
 func (fl *FirstLaunch) invalidate() {
+	if ctx := fl.viewContext.Load(); ctx != nil {
+		ctx.Post(fl.app.Bump)
+	}
 	if fl.window != nil && !fl.window.IsDestroyed() {
 		fl.window.Invalidate()
 	}

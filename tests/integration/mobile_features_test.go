@@ -92,7 +92,7 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 	if !ok {
 		t.Fatal("composer did not show the effort track")
 	}
-	tt.ClickAt(track.X+track.W*0.95, track.Y+track.H/2)
+	tt.ClickAt(ui.Point{X: track.X + track.W*0.95, Y: track.Y + track.H/2})
 	tt.Advance(time.Second)
 	if err := tt.Click("Model settings"); err != nil {
 		t.Fatal(err)

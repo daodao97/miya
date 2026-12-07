@@ -23,7 +23,7 @@ func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 			m.OpenThread(th)
 			m.ShowThread(th)
 			m.Draft = "保留草稿"
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 			tt.Frame()
 			list := m.View.ListFor(th.ID)
@@ -34,25 +34,25 @@ func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 				t.Fatalf("short message has no left blank space: %v", bubble)
 			}
 			x, y := float32(60), bubble.Y+bubble.H/2
-			tt.Press(x, y)
-			tt.Move(x, y-40)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: x, Y: y - 40})
 			tt.Frame()
 			if m.DrawerDragging || m.DrawerOffset.X != 0 || m.Menu {
 				t.Fatal("vertical movement in message whitespace was captured by the drawer")
 			}
 			// Native touch scrolling delivers precise scroll events after
 			// the press yields; exercise both directions at the same origin.
-			tt.Scroll(x, y, 0, -100)
+			tt.Scroll(ui.Point{X: x, Y: y}, 0, -100)
 			moved, ok := tt.Find("消息 20")
 			if !ok || moved.Y < bubble.Y+50 {
 				t.Fatalf("blank space did not scroll toward earlier messages: before=%v after=%v", bubble, moved)
 			}
-			tt.Scroll(x, y, 0, 100)
+			tt.Scroll(ui.Point{X: x, Y: y}, 0, 100)
 			restored, ok := tt.Find("消息 20")
 			if !ok || restored.Y != bubble.Y {
 				t.Fatalf("blank space did not scroll back: before=%v after=%v", bubble, restored)
 			}
-			tt.Release(x, y-40)
+			tt.Release(ui.Point{X: x, Y: y - 40})
 			tt.Advance(time.Second)
 			if m.Router().Path() != "/thread" || m.Open != th.ID || m.Menu || m.Draft != "保留草稿" {
 				t.Fatal("scrolling changed the conversation, drawer or draft")

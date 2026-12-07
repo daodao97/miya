@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -184,14 +185,14 @@ func drag(tt *ui.Tester, x0, x1, y float32) { dragOver(tt, x0, x1, y, 16*time.Mi
 // dragOver drags in 8 steps of step each: slowly, the drawer settles by
 // where it is; quickly, a throw carries it on.
 func dragOver(tt *ui.Tester, x0, x1, y float32, step time.Duration) {
-	tt.Press(x0, y)
+	tt.Press(ui.Point{X: x0, Y: y}, 0)
 	tt.Frame()
 	for i := 1; i <= 8; i++ {
 		tt.Advance(step)
-		tt.Move(x0+(x1-x0)*float32(i)/8, y)
+		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*float32(i)/8, Y: y})
 		tt.Frame()
 	}
-	tt.Release(x1, y)
+	tt.Release(ui.Point{X: x1, Y: y})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -232,7 +233,7 @@ func TestMobileDrawerScrim(t *testing.T) {
 	tt.Frame()
 	// The list is pushed right; a tap on it closes the drawer and opens
 	// nothing.
-	tt.ClickAt(370, 110)
+	tt.ClickAt(ui.Point{X: 370, Y: 110})
 	tt.Frame()
 	if m.Menu || m.Open != 0 {
 		t.Fatalf("a tap beside the drawer should only close it: menu = %v, open = %d", m.Menu, m.Open)
@@ -248,10 +249,10 @@ func TestMobileDrawerScrimTouch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	tt.Press(370, 500)
+	tt.Press(ui.Point{X: 370, Y: 500}, 0)
 	tt.Frame()
-	tt.Release(370, 500)
-	tt.Move(-50, -50)
+	tt.Release(ui.Point{X: 370, Y: 500})
+	tt.MoveTo(ui.Point{X: -50, Y: -50})
 	tt.Frame()
 	if m.Menu {
 		t.Fatal("a tap on the scrim should close the drawer")
@@ -267,12 +268,12 @@ func TestMobileDrawerScrimWobblyTap(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	tt.Press(360, 500)
+	tt.Press(ui.Point{X: 360, Y: 500}, 0)
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
-	tt.Move(354, 502)
+	tt.MoveTo(ui.Point{X: 354, Y: 502})
 	tt.Frame()
-	tt.Release(354, 502)
+	tt.Release(ui.Point{X: 354, Y: 502})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -306,14 +307,14 @@ func TestMobileDrawerThrowStopsAtItsEdges(t *testing.T) {
 	}
 	throw := func(x0, x1 float32, lo, hi float32) {
 		t.Helper()
-		tt.FingerDown(x0, 400)
+		tt.FingerDown(ui.Point{X: x0, Y: 400})
 		tt.Frame()
 		for i := 1; i <= 4; i++ {
 			tt.Advance(8 * time.Millisecond)
-			tt.FingerMove(x0+(x1-x0)*float32(i)/4, 400)
+			tt.FingerMove(ui.Point{X: x0 + (x1-x0)*float32(i)/4, Y: 400})
 			tt.Frame()
 		}
-		tt.FingerUp(x1, 400)
+		tt.FingerUp(ui.Point{X: x1, Y: 400})
 		tt.Frame()
 		for i := 0; i < 60; i++ {
 			tt.Advance(16 * time.Millisecond)
@@ -336,4 +337,16 @@ func TestMobileDrawerThrowStopsAtItsEdges(t *testing.T) {
 	if !m.Menu {
 		t.Fatal("a throw to the right should open the drawer")
 	}
+}
+
+func pressMobileComposer(tt *ui.Tester) error {
+	box, ok := tt.Find("Message")
+	if !ok {
+		return errors.New("composer is missing")
+	}
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+	if !tt.Focused("Message") {
+		return errors.New("composer did not receive focus")
+	}
+	return nil
 }

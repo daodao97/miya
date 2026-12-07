@@ -148,7 +148,7 @@ func (app *App) syncChromeCookiesNow(profile string) {
 }
 
 func (app *App) browserSettings() {
-	c := ui.Current()
+
 	if !app.chromeProfilesLoaded {
 		app.refreshChromeProfiles()
 	}
@@ -165,9 +165,9 @@ func (app *App) browserSettings() {
 		func() {
 			title := tr("Enable Chrome cookie sync")
 			help := tr("Import cookies directly from Chrome on this Mac without installing an extension. On first sync, macOS prompts for Keychain access to Chrome Safe Storage.")
-			if on, changed := widgets.SettingSwitch("chrome-sync-enabled", title, help, enabled, state.Running || (!enabled && !hasProfiles)); changed {
+			widgets.SettingSwitch("chrome-sync-enabled", title, help, enabled, state.Running || (!enabled && !hasProfiles), func(on bool) {
 				app.setChromeCookieSync(!on, minutes, activeProfile)
-			}
+			})
 		}, func() {
 			title := tr("Chrome profile")
 			help := tr("Choose which local Chrome profile to import cookies from.")
@@ -177,22 +177,23 @@ func (app *App) browserSettings() {
 			widgets.SettingRow(title, help, func() {
 				if !hasProfiles {
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					if widgets.SmallButton(c.Key("chrome-sync-refresh"), tr("Refresh"), state.Running).Clicked() {
+					widgets.SmallButton(tr("Refresh"), state.Running).Key("chrome-sync-refresh").OnClick(func() {
+						defer app.Bump()
 						app.refreshChromeProfiles()
 						// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 						uiruntime.Invalidate()
-					}
+					})
 					return
 				}
 				opts := make([]widgets.Option[string], len(app.chromeProfiles))
 				for i, p := range app.chromeProfiles {
 					opts[i] = widgets.Option[string]{Value: p.Dir, Label: p.Label}
 				}
-				if next, changed := widgets.SelectOption(c.Key("chrome-sync-profile"), activeProfile, opts, func(el ui.Element) {
+				widgets.SelectOption("chrome-sync-profile", activeProfile, opts, func(el ui.Element) {
 					el.Label(title).Disabled(state.Running)
-				}); changed {
+				}, func(next string) {
 					app.setChromeCookieSync(state.Disabled, minutes, next)
-				}
+				})
 			})
 		}, func() {
 			title := tr("Scheduled sync")
@@ -202,14 +203,15 @@ func (app *App) browserSettings() {
 					for i, interval := range chromecookiesync.Intervals {
 						opts[i] = widgets.Option[int]{Value: interval, Label: fmt.Sprintf(tr("Every %d minutes"), interval)}
 					}
-					if next, changed := widgets.SelectOption(c.Key("chrome-sync-interval"), minutes, opts, func(el ui.Element) {
+					widgets.SelectOption("chrome-sync-interval", minutes, opts, func(el ui.Element) {
 						el.Label(title).Disabled(!enabled || state.Running)
-					}); changed {
+					}, func(next int) {
 						app.setChromeCookieSync(false, next, activeProfile)
-					}
-					if widgets.SmallButton(c.Key("chrome-sync-now"), tr("Sync now"), state.Running || activeProfile == "").Clicked() {
+					})
+					widgets.SmallButton(tr("Sync now"), state.Running || activeProfile == "").Key("chrome-sync-now").OnClick(func() {
+						defer app.Bump()
 						app.syncChromeCookiesNow(activeProfile)
-					}
+					})
 				})
 			})
 		},

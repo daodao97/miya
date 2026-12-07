@@ -15,7 +15,7 @@ import (
 // automationReviews lists the actions an automation sent for review, to
 // approve or deny, and what the person allowed it, to revoke.
 func (app *App) automationReviews(v automation.View) {
-	c := ui.Current()
+
 	if len(v.Reviews) == 0 && len(v.Grants) == 0 {
 		return
 	}
@@ -45,30 +45,34 @@ func (app *App) automationReviews(v automation.View) {
 				ui.Text("").Style(s.Grow(1))
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if widgets.Quiet(c.Key("deny")).PaddingX(8).Label(tr("Deny")).Children(func() {
+				widgets.Quiet().Key("deny").Style(s.PaddingX(8)).Label(tr("Deny")).Children(func() {
 					ui.Text(tr("Deny")).Style(s.FontSize(12))
-				}).Clicked() {
+				}).OnClick(func() {
+					defer app.Bump()
 					call(r.ID, "deny", "")
-				}
+				})
 				if r.Key != "" && r.Key != r.Action {
 					kind := fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key)
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if widgets.Quiet(c.Key("kind")).PaddingX(8).Label(kind).Children(func() {
+					widgets.Quiet().Key("kind").Style(s.PaddingX(8)).Label(kind).Children(func() {
 						ui.Text(kind).Style(s.FontSize(12))
-					}).Clicked() {
+					}).OnClick(func() {
+						defer app.Bump()
 						call(r.ID, "approve", automation.ScopeKind)
-					}
+					})
 					if r.Project != "" {
 						project := fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key)
 						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if widgets.Quiet(c.Key("project")).PaddingX(8).Label(project).Children(func() {
+						widgets.Quiet().Key("project").Style(s.PaddingX(8)).Label(project).Children(func() {
 							ui.Text(project).Style(s.FontSize(12))
-						}).Clicked() {
+						}).OnClick(func() {
+							defer app.Bump()
 							call(r.ID, "approve", automation.ScopeProject)
-						}
+						})
 					}
 				}
 				ui.PrimaryButton(tr("Approve once")).Key("once").OnClick(func() {
+					defer app.Bump()
 					call(r.ID, "approve", automation.ScopeOnce)
 				})
 			})
@@ -90,11 +94,12 @@ func (app *App) automationReviews(v automation.View) {
 			ui.Row().Key("grant:"+g.Review).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(text).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if widgets.Quiet(c.Key("revoke")).PaddingX(8).Label(tr("Revoke")).Children(func() {
+				widgets.Quiet().Key("revoke").Style(s.PaddingX(8)).Label(tr("Revoke")).Children(func() {
 					ui.Text(tr("Revoke")).Style(s.FontSize(12))
-				}).Clicked() {
+				}).OnClick(func() {
+					defer app.Bump()
 					call(g.Review, "revoke", "")
-				}
+				})
 			})
 		}
 	})

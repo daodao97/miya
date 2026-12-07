@@ -55,25 +55,26 @@ func (app *App) loadWebhook(action string) {
 }
 
 func (app *App) webhookSettings() {
-	c := ui.Current()
-	w := &app.Webhook
-	if !w.loading && time.Since(w.loadedAt) > 5*time.Second {
-		app.loadWebhook("")
-	}
-	if w.View != nil || w.loading {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(5 * time.Second)
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	widgets.WebhookSettings(c.Key("webhook"), w.View, func(enabled bool) {
-		action := "disable"
-		if enabled {
-			action = "enable"
+	widgets.TimedView(app.track, func(after func(time.Duration)) {
+		w := &app.Webhook
+		if !w.loading && time.Since(w.loadedAt) > 5*time.Second {
+			app.loadWebhook("")
 		}
-		app.loadWebhook(action)
+		if w.View != nil || w.loading {
+			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
+			after(5 * time.Second)
+		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		widgets.WebhookSettings(w.View, func(enabled bool) {
+			action := "disable"
+			if enabled {
+				action = "enable"
+			}
+			app.loadWebhook(action)
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if w.err != "" {
+			ui.Text(w.err).Style(s.FontSize(12), s.TextColor(widgets.Danger), s.Padding(0, 2, 0, 2))
+		}
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if w.err != "" {
-		ui.Text(w.err).Style(s.FontSize(12), s.TextColor(widgets.Danger), s.Padding(0, 2, 0, 2))
-	}
 }

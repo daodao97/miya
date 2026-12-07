@@ -125,7 +125,7 @@ func TestMobileProjectPickerSearchesLongLists(t *testing.T) {
 	tt.SetDark(true)
 	tt.Frame()
 	saveMobileNativeSnapshot(t, tt, "project-picker-dark")
-	tt.Scroll(row.X+row.W/2, row.Y+row.H/2, 0, 1800)
+	tt.Scroll(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2}, 0, 1800)
 	tt.Advance(time.Second)
 	if last, ok := tt.Find(target); !ok || last.Y+last.H > 534 {
 		t.Fatalf("project list did not scroll to its last row: %v", last)
@@ -295,7 +295,7 @@ func TestMobileDrawerSettingsKeepsConnectionControls(t *testing.T) {
 func TestMobileDrawerFooterAtLargeTextSize(t *testing.T) {
 	for _, width := range []int{320, 390} {
 		m := mobileHomeFixture()
-		tt := ui.NewTester(m.ViewRoot, width, 844)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 		tt.SetPreferences(ui.Preferences{TextScale: 1.8})
 		openMobileDrawer(t, tt)

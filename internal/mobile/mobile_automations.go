@@ -125,111 +125,117 @@ func (m *App) ReceiveAutomations(data json.RawMessage, message string) {
 }
 
 func (m *App) automationsPage(detail bool) {
-	c := ui.Current()
-	p, a := m.Pal, &m.Autos
-	if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
-		a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
-		a.RequestedAt = time.Time{}
-	}
-	if m.Router().Path() != "/thread" && !m.Router().Transitioning() && m.Open != 0 {
-		m.leave()
-	}
-	if a.Loading && time.Since(a.RequestedAt) > 10*time.Second {
-		a.Loading, a.Err = false, tr("Read timed out. Try again.")
-		a.RequestedAt = time.Now()
-	}
-	if time.Since(a.RequestedAt) >= 5*time.Second {
-		m.loadPhoneAutomations()
-	}
-	if m.Connected && m.State.Automations {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
-	}
-	path, title, trailingCount := "/automations", tr("Automations"), 2
-	if detail {
-		path, title, trailingCount = "/automation", tr("Automation details"), 1
-	}
-	m.navBar(navBarOptions{
-		Path:          path,
-		Title:         title,
-		TrailingCount: trailingCount,
-		Trailing: func() {
-			m.navAction("refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).OnClick(func() {
-				m.loadPhoneAutomations()
-			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if !detail && m.navAction("create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).Clicked() {
-				m.OpenAutomationCreate()
-			}
-		},
-	})
-	ui.ScrollView().Key("automations-content").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(16)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			switch {
-			case !m.Connected:
-				message := tr("Connect to your desktop to view automations.")
-				if a.Loaded {
-					message = tr("Disconnected. Showing the last synced content.")
-				}
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
-			case !m.State.Automations:
-				m.automationPhoneEmpty(tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
-				return
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.Err != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.Err).Style(s.FontSize(m.Font(14)), s.TextColor(widgets.Danger))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !detail && m.Connected && !m.State.AutomationCreate {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Update the desktop app to create automations on your phone")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !a.Loaded {
-				if a.Loading {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Spinner()
-						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(tr("Loading…")).Style(s.TextColor(p.muted))
-					})
-				}
-				return
-			}
-			if detail {
-				for _, v := range a.List {
-					if v.ID == a.Detail {
-						m.automationPhoneDetail(v)
-						return
+	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+
+		p, a := m.Pal, &m.Autos
+		if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
+			a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
+			a.RequestedAt = time.Time{}
+		}
+		if m.Router().Path() != "/thread" && !m.Router().Transitioning() && m.Open != 0 {
+			m.leave()
+		}
+		if a.Loading && time.Since(a.RequestedAt) > 10*time.Second {
+			a.Loading, a.Err = false, tr("Read timed out. Try again.")
+			a.RequestedAt = time.Now()
+		}
+		if time.Since(a.RequestedAt) >= 5*time.Second {
+			m.loadPhoneAutomations()
+		}
+		if m.Connected && m.State.Automations {
+			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
+			after(time.Second)
+		}
+		path, title, trailingCount := "/automations", tr("Automations"), 2
+		if detail {
+			path, title, trailingCount = "/automation", tr("Automation details"), 1
+		}
+		m.navBar(navBarOptions{
+			Path:          path,
+			Title:         title,
+			TrailingCount: trailingCount,
+			Trailing: func() {
+				m.navAction("refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).OnClick(func() {
+					defer m.Refresh()
+					m.loadPhoneAutomations()
+				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				m.navAction("create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).OnClick(func() {
+					defer m.Refresh()
+					if !detail {
+						m.OpenAutomationCreate()
 					}
+				})
+			},
+		})
+		ui.ScrollView().Key("automations-content").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(16)).Children(func() {
+				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				switch {
+				case !m.Connected:
+					message := tr("Connect to your desktop to view automations.")
+					if a.Loaded {
+						message = tr("Disconnected. Showing the last synced content.")
+					}
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
+				case !m.State.Automations:
+					m.automationPhoneEmpty(tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
+					return
 				}
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("This automation was deleted")).Style(s.TextColor(p.muted))
-				return
-			}
-			if len(a.List) == 0 {
-				message := tr("Tap the top-right button to create a task and schedule.")
-				if !m.State.AutomationCreate {
-					message = tr("Create one on your desktop or in a conversation.")
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if a.Err != "" {
+					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.Err).Style(s.FontSize(m.Font(14)), s.TextColor(widgets.Danger))
 				}
-				m.automationPhoneEmpty(tr("No automations yet"), message)
-				return
-			}
-			// TODO(mygo 1.0): automationPhoneAttention no longer takes a context: give the key to the element it makes with .Key
-			m.automationPhoneAttention(a.List)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-				for _, v := range a.List {
-					// TODO(mygo 1.0): automationPhoneRow no longer takes a context: give the key to the element it makes with .Key
-					m.automationPhoneRow(v)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if !detail && m.Connected && !m.State.AutomationCreate {
+					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Update the desktop app to create automations on your phone")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if !a.Loaded {
+					if a.Loading {
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Spinner()
+							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Loading…")).Style(s.TextColor(p.muted))
+						})
+					}
+					return
+				}
+				if detail {
+					for _, v := range a.List {
+						if v.ID == a.Detail {
+							m.automationPhoneDetail(v)
+							return
+						}
+					}
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("This automation was deleted")).Style(s.TextColor(p.muted))
+					return
+				}
+				if len(a.List) == 0 {
+					message := tr("Tap the top-right button to create a task and schedule.")
+					if !m.State.AutomationCreate {
+						message = tr("Create one on your desktop or in a conversation.")
+					}
+					m.automationPhoneEmpty(tr("No automations yet"), message)
+					return
+				}
+				// TODO(mygo 1.0): automationPhoneAttention no longer takes a context: give the key to the element it makes with .Key
+				m.automationPhoneAttention(a.List)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					for _, v := range a.List {
+						// TODO(mygo 1.0): automationPhoneRow no longer takes a context: give the key to the element it makes with .Key
+						m.automationPhoneRow(v)
+					}
+				})
+				// TODO(mygo 1.0): automationPhoneBriefing no longer takes a context: give the key to the element it makes with .Key
+				m.automationPhoneBriefing()
 			})
-			// TODO(mygo 1.0): automationPhoneBriefing no longer takes a context: give the key to the element it makes with .Key
-			m.automationPhoneBriefing()
 		})
 	})
 }
@@ -254,7 +260,7 @@ func (m *App) automationPhoneRow(v automation.View) {
 	// a table's row.
 	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	b := m.phoneCard().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(16), s.Gap(12), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Label(v.Name).Transition(widgets.RowMotion)
+	b := m.phoneCard().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(16), s.Gap(12), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Label(v.Name).Style(widgets.RowMotion)
 	label, color := tr("Not run yet"), p.muted
 	last, has := widgets.LastAutomationRun(v)
 	switch {
@@ -279,7 +285,7 @@ func (m *App) automationPhoneRow(v automation.View) {
 				name := ui.Text(v.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.MaxLines(2))
 				if !v.Enabled {
 					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-					name.TextColor(p.muted)
+					name.Style(s.TextColor(p.muted))
 				}
 				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -288,7 +294,7 @@ func (m *App) automationPhoneRow(v automation.View) {
 			widgets.Icon("chevron-right", 14, p.muted)
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
-			widgets.Icon("clock", 14, p.muted).Margin(3, 0, 0, 0)
+			widgets.Icon("clock", 14, p.muted).Style(s.Margin(3, 0, 0, 0))
 			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3))
 		})
@@ -317,6 +323,7 @@ func (m *App) automationPhoneRow(v automation.View) {
 	})
 	// TODO(mygo 1.0): this handler changes m.Autos.Detail, m.Autos.InstructionsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	b.OnClick(func() {
+		defer m.Refresh()
 		m.Autos.Detail, m.Autos.InstructionsOpen = v.ID, false
 		m.Router().Push("/automation")
 	})
@@ -345,7 +352,7 @@ func (m *App) automationPhoneProject(v automation.View) string {
 }
 
 func (m *App) automationPhoneDetail(v automation.View) {
-	c := ui.Current()
+
 	p := m.Pal
 	ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 0, 4), s.Gap(6)).Children(func() {
 		// TODO(mygo 1.0): .FontSize(m.Font(26)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -399,6 +406,7 @@ func (m *App) automationPhoneDetail(v automation.View) {
 				label = tr("Starting…")
 			}
 			m.primaryActionButton("run", label, !m.Connected || !m.State.AutomationRun || v.Running || m.Autos.RunRequest != "").OnClick(func() {
+				defer m.Refresh()
 				m.runPhoneAutomation(v.ID)
 			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -431,10 +439,11 @@ func (m *App) automationPhoneDetail(v automation.View) {
 					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Task instructions")).Style(s.Grow(1), s.FontSize(m.Font(16)), s.FontWeight(600))
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 14, p.muted), m.Autos.InstructionsOpen, 180)
+					widgets.Turn(widgets.Icon("chevron-down", 14, p.muted).Key("chevron"), m.Autos.InstructionsOpen, 180)
 				})
 				// TODO(mygo 1.0): this handler changes m.Autos.InstructionsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				b.OnClick(func() {
+					defer m.Refresh()
 					m.Autos.InstructionsOpen = !m.Autos.InstructionsOpen
 				})
 			} else {
@@ -445,7 +454,7 @@ func (m *App) automationPhoneDetail(v automation.View) {
 			body := ui.Text(msgfmt.NativeText(v.Instructions)).Style(s.FontSize(m.Font(15)), s.LineHeight(1.55)).Selectable()
 			if long && !m.Autos.InstructionsOpen {
 				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
-				body.MaxLines(3)
+				body.Style(s.MaxLines(3))
 			}
 			if v.Check != "" {
 				// TODO(mygo 1.0): .Background(m.groupedFieldBackground(true)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -501,7 +510,7 @@ func (m *App) automationPhoneRunColor(result string) s.Color {
 }
 
 func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bool) {
-	c := ui.Current()
+
 	p := m.Pal
 	key := v.ID + ":" + r.Started.Format(time.RFC3339Nano)
 	expanded := m.Autos.openRuns[key]
@@ -517,7 +526,7 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 	expandable := hasDetails || len([]rune(summary)) > 60 || strings.Contains(summary, "\n")
 	// Runs slide as one above them opens or closes its report.
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Transition(widgets.Follow).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Style(widgets.Follow).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			meta := r.Started.Format("01/02 15:04")
 			if r.Rounds > 1 {
@@ -556,7 +565,7 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 			t := ui.Text(msgfmt.NativeText(summary)).Style(s.FontSize(m.Font(15)), s.LineHeight(1.5)).Selectable()
 			if expandable && !expanded {
 				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
-				t.MaxLines(2)
+				t.Style(s.MaxLines(2))
 			}
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -564,7 +573,7 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 			// The report opens down under the summary; what follows it in
 			// the run, and the runs after, slide with it.
 			report := r.Report
-			ui.Column().Key("report").Style(s.Width(s.Fill), s.Gap(10)).Transition(widgets.Disclosure).Children(func() {
+			ui.Column().Key("report").Style(s.Width(s.Fill), s.Gap(10)).Style(widgets.Disclosure).Children(func() {
 				if report.Summary != "" && strings.TrimSpace(report.Summary) != strings.TrimSpace(summary) {
 					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(msgfmt.NativeText(report.Summary)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.6)).Selectable()
@@ -594,7 +603,7 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 				}
 			})
 		}
-		ui.Row().Key("run-actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24)).Transition(widgets.Follow).Children(func() {
+		ui.Row().Key("run-actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24)).Style(widgets.Follow).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if expandable {
 				label := tr("View result")
@@ -607,10 +616,11 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(label).Style(s.FontSize(m.Font(14))).ContentTransition(ui.ContentTransition{})
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 12, p.muted), expanded, 180)
+					widgets.Turn(widgets.Icon("chevron-down", 12, p.muted).Key("chevron"), expanded, 180)
 				})
 				// TODO(mygo 1.0): this handler changes m.Autos.openRuns, m.Autos.openRuns[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				b.OnClick(func() {
+					defer m.Refresh()
 					if m.Autos.openRuns == nil {
 						m.Autos.openRuns = map[string]bool{}
 					}
@@ -627,6 +637,7 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 					ui.Text(tr("Open conversation")).Style(s.FontSize(m.Font(14)))
 				})
 				b.OnClick(func() {
+					defer m.Refresh()
 					m.OpenThread(t)
 				})
 			} else if r.Thread != 0 || r.ServerID != "" {
@@ -675,11 +686,11 @@ func (m *App) automationPhoneAttention(list []automation.View) {
 	p := m.Pal
 	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Transition(widgets.Reveal).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Style(widgets.Reveal).Children(func() {
 		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(p.warn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Needs you")+" · "+fmt.Sprint(len(items))).Style(s.FontSize(m.Font(13)), s.FontWeight(600), s.TextColor(p.warn))
-		for i, it := range items {
+		for _, it := range items {
 			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 			b := m.phoneButton().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(0), s.Gap(2), s.Background(s.Transparent)).Label(it.Name)
 			b.Children(func() {
@@ -693,6 +704,7 @@ func (m *App) automationPhoneAttention(list []automation.View) {
 			})
 			// TODO(mygo 1.0): this handler changes m.Autos.Detail, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			b.OnClick(func() {
+				defer m.Refresh()
 				m.Autos.Detail = it.ID
 				m.Router().Push("/automation")
 			})
@@ -706,6 +718,7 @@ func (m *App) automationPhoneAttention(list []automation.View) {
 					ui.Text(tr("Mark handled")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn))
 				})
 				h.OnClick(func() {
+					defer m.Refresh()
 					m.sendPhoneHandled(it.ID, it.Run)
 				})
 			}

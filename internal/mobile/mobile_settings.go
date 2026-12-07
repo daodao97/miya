@@ -72,13 +72,10 @@ func (m *App) settingsSeparator() {
 func (m *App) settingsButton(label string) ui.Element {
 	// A table view's cell: its fill shows the touch, and fades once let go.
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(52), s.Padding(12, 16), s.Radius(0)).Label(label).Transition(widgets.HoverColors)
+	row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(52), s.Padding(12, 16), s.Radius(0)).Label(label).Style(widgets.HoverColors)
 	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
-	if row.Pressed() && !row.IsDisabled() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(m.Pal.line)
-	}
+	row.Style(s.Pressed(s.Background(m.Pal.line)))
 	return row
 }
 
@@ -93,14 +90,14 @@ func (m *App) settingsNavigation(label, value string) ui.Element {
 			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
-			content.Column().Gap(4).AlignItems(s.Start)
+			content.Style(s.Direction(s.Vertical)).Style(s.Gap(4)).Style(s.Align(s.Start))
 		}
 		content.Children(func() {
 			// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			text := ui.Text(label).Style(s.FontSize(m.Font(17)), s.MinWidth(0))
 			if !large {
 				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-				text.Grow(1)
+				text.Style(s.Grow(1))
 			}
 			if value != "" {
 				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -109,7 +106,7 @@ func (m *App) settingsNavigation(label, value string) ui.Element {
 				if !large {
 					// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-					valueText.MaxWidth(c.Root().Bounds().W * 0.4).TextAlign(s.End)
+					valueText.Style(s.MaxWidth(c.Size().Get().Width * 0.4)).Style(s.TextAlign(s.End))
 				}
 			}
 		})
@@ -132,11 +129,13 @@ func (m *App) settingsView() {
 		m.settingsGroup(tr("General"), "", func() {
 			// TODO(mygo 1.0): settingsNavigation no longer takes a context: give the key to the element it makes with .Key
 			m.settingsNavigation(tr("Language"), m.interfaceLanguageName()).OnClick(func() {
+				defer m.Refresh()
 				m.Router().Push("/settings/language")
 			})
 			m.settingsSeparator()
 			// TODO(mygo 1.0): settingsNavigation no longer takes a context: give the key to the element it makes with .Key
 			m.settingsNavigation(tr("Voice input"), tr("WeChat")).OnClick(func() {
+				defer m.Refresh()
 				m.Router().Push("/settings/voice")
 			})
 			m.settingsSeparator()
@@ -146,16 +145,19 @@ func (m *App) settingsView() {
 		m.settingsGroup(tr("Desktop connections"), m.desktopConnectionsFooter(), func() {
 			// TODO(mygo 1.0): settingsNavigation no longer takes a context: give the key to the element it makes with .Key
 			m.settingsNavigation(tr("Manage desktops"), textutil.FirstNonEmpty(m.DesktopName(), tr("Desktop"))).OnClick(func() {
+				defer m.Refresh()
 				m.openDesktopManager()
 			})
 			m.settingsSeparator()
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Reconnect")).OnClick(func() {
+				defer m.Refresh()
 				m.ForceReconnect()
 			})
 			m.settingsSeparator()
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Add desktop")).OnClick(func() {
+				defer m.Refresh()
 				m.addDesktop()
 			})
 		})
@@ -163,6 +165,7 @@ func (m *App) settingsView() {
 		m.settingsGroup(tr("Conversations"), "", func() {
 			// TODO(mygo 1.0): settingsNavigation no longer takes a context: give the key to the element it makes with .Key
 			m.settingsNavigation(tr("Reply translation"), translationSettingValue()).OnClick(func() {
+				defer m.Refresh()
 				m.Router().Push("/settings/translation")
 			})
 		})
@@ -170,9 +173,9 @@ func (m *App) settingsView() {
 		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup(tr("Notifications"), footer, func() {
 			enabled := !m.PushDisabled
-			if m.settingsSwitchRow("push", tr("Mobile notifications"), &enabled, tr("Enable mobile notifications"), false) {
+			m.settingsSwitchRow("push", tr("Mobile notifications"), &enabled, tr("Enable mobile notifications"), false, func() {
 				m.setPushEnabled(enabled)
-			}
+			})
 			m.settingsSeparator()
 			readAllDisabled := len(m.State.Notifications.Unread) == 0 || !m.Connected
 			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
@@ -190,6 +193,7 @@ func (m *App) settingsView() {
 				ui.Textf("%d", len(m.State.Notifications.Unread)).Label(fmt.Sprintf(tr("%d unread conversations"), len(m.State.Notifications.Unread))).Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.NoShrink(true))
 			})
 			row.OnClick(func() {
+				defer m.Refresh()
 				m.markAllRead()
 			})
 		})
@@ -220,7 +224,7 @@ func (m *App) voiceSettingsPage() {
 	m.settingsHeader("/settings/voice", tr("Voice input"))
 	m.settingsBody(func() {
 		// TODO(mygo 1.0): voiceSettings no longer takes a context: give the key to the element it makes with .Key
-		m.voiceSettings()
+		ui.DynamicOn(m.revision().Get, func(_ uint64) { m.voiceSettings() })
 	})
 }
 
@@ -243,6 +247,7 @@ func (m *App) languageSettings() {
 					}
 				})
 				row.OnClick(func() {
+					defer m.Refresh()
 					widgets.SetInterfaceLanguage(choice.tag)
 				})
 			}

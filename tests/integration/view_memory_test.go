@@ -44,7 +44,7 @@ func TestMemoryManagementPageAndPromotionPreview(t *testing.T) {
 				}
 			}
 			automationSnapshot(t, tt, fmt.Sprintf("memory-list-dark-%v", dark))
-			tt.Scroll(700, 500, 0, 400)
+			tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
 			tt.Frame()
 			if err := tt.Click("Edit"); err != nil {
 				t.Fatal(err)

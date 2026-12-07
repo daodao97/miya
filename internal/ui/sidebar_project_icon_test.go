@@ -37,14 +37,14 @@ func TestSidebarProjectIconReplacesFolderAfterLoading(t *testing.T) {
 	settingsApp := NewChatAppWithController(host)
 	settingsApp.WorkspaceHub = &DesktopWorkspaces{root: app}
 	const settingsWidth = 500
-	settings := ui.NewTester(settingsApp.projectIconSettings, settingsWidth, 100)
+	settings := ui.NewTester(settingsApp.projectIconSettings, float32(settingsWidth), 100)
 	switchIcons := func() {
 		t.Helper()
 		label, ok := settings.Find(tr("Show project icons"))
 		if !ok {
 			t.Fatal("project icon setting is missing")
 		}
-		settings.ClickAt(settingsWidth-12, label.Y+label.H/2)
+		settings.ClickAt(ui.Point{X: settingsWidth - 12, Y: label.Y + label.H/2})
 		view.Frame()
 	}
 	switchIcons()

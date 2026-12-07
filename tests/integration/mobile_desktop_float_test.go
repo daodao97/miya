@@ -67,17 +67,17 @@ func TestDesktopFloatDragFollowsPointerAcrossFrames(t *testing.T) {
 		t.Fatal("floating window missing")
 	}
 	x, y := r.X+30, r.Y+30
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for _, distance := range []float32{25, 60, 150, 170, 50, 150} {
 		tt.Advance(16 * time.Millisecond)
-		tt.Move(x-distance, y-20)
+		tt.MoveTo(ui.Point{X: x - distance, Y: y - 20})
 		tt.Frame()
 		next, found := tt.Find(label)
 		if !found || math.Abs(float64(next.X-(r.X-distance))) > 1 || math.Abs(float64(next.Y-(r.Y-20))) > 1 {
 			t.Fatalf("drag at %v did not follow the pointer: initial=%v next=%v", distance, r, next)
 		}
 	}
-	tt.Release(x-150, y-20)
+	tt.Release(ui.Point{X: x - 150, Y: y - 20})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame() // Refresh accessibility bounds after the paint-only spring.

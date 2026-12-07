@@ -45,7 +45,7 @@ func TestMobileTaskOpensTargetConversation(t *testing.T) {
 				destination.Rows = pane.Rows
 				destination.Selected = "review"
 				destination.Details["review"] = pane.Details["review"]
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.Frame()
 				if err := tt.Click("Agent tasks (1)"); err != nil {
 					t.Fatal(err)
@@ -116,14 +116,14 @@ func TestMobileMessageLinksOpenConversation(t *testing.T) {
 				source.HistoryLoaded = true
 				m.OpenThread(source)
 				m.ShowThread(source)
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.Frame()
 				r, ok := tt.Find("Target conversation")
 				if !ok {
 					t.Fatal("missing target link", tt.Texts())
 				}
 				// Markdown exposes its containing paragraph to Find. Tap its words.
-				tt.ClickAt(r.X+12, r.Y+r.H/2)
+				tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
 				tt.Frame()
 				if m.Open != target.ID || m.Selected != "/b" {
 					t.Fatalf("link did not navigate: open=%d err=%q", m.Open, m.SendErr)

@@ -47,35 +47,24 @@ var morphSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Mil
 // its place and its size on one spring, so that it grows up from its
 // bottom, which stays on the page's. Only then: as the page lays out
 // again, as the keyboard comes, the box is where it goes at once.
-func (m *App) composerMorph() ui.ElementTransition {
-	c := ui.Current()
-	if c.Now().Before(m.morphUntil) {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(m.morphUntil.Sub(c.Now()))
-		return ui.ElementTransition{Animation: &morphSpring}
+func (m *App) composerMorph() s.Attr {
+	if ui.Current().Now().Before(m.morphUntil) {
+		return ui.Animate(&ui.Transition{Animation: morphSpring, Position: true, Size: true})
 	}
-	return ui.ElementTransition{Duration: -1}
+	return s.Of()
 }
 
-// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-// crossFade is how what the composer shows comes and goes as it changes:
-// each fades through a little blur where it stands, and moves no other
-// way. Only a change of what it shows fades in; what is there as the page
-// opens is there at once, to be touched at once.
-func (m *App) crossFade() ui.ElementTransition {
-	// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
-	t := ui.ElementTransition{
-		// Shadows alone, which these have none of: nothing else animates,
-		// as their place and size follow the layout at once.
-		Shadows:      true,
-		Exit:         &ui.Motion{Opacity: 0, Blur: 2},
-		Duration:     180 * time.Millisecond,
+// crossFade controls the presence of the pieces swapped by the composer.
+func (m *App) crossFade() s.Attr {
+	motion := ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 180 * time.Millisecond},
 		ExitDuration: 120 * time.Millisecond,
-	}
+		Shadow:       true,
+	})
 	if m.morphing {
-		t.Enter = &ui.Motion{Opacity: 0, Blur: 2}
+		return s.Of(motion, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 	}
-	return t
+	return s.Of(motion, s.Exit(s.Opacity(0)))
 }
 
 // noteCompose notes, once a frame, whether what the composer shows changed
@@ -102,5 +91,5 @@ func fadeX(e ui.Element, start, end float32) ui.Element {
 	if start > 0 {
 		stops = []ui.GradientStop{{Color: s.Transparent, At: 0}, {Color: black, At: start}, {Color: black, At: 1 - end}, {Color: s.Transparent, At: 1}}
 	}
-	return e.MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: stops})
+	return e.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: stops}})
 }

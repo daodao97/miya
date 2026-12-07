@@ -37,8 +37,8 @@ func TestComposerKeepsFocusAsKeyboardRises(t *testing.T) {
 		if !ok {
 			t.Fatalf("%d messages: no composer", n)
 		}
-		tt.FingerDown(b.X+b.W/2, b.Y+b.H/2)
-		tt.FingerUp(b.X+b.W/2, b.Y+b.H/2)
+		tt.FingerDown(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		tt.FingerUp(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Frame()
 		for step, bottom := range []float32{374, 374, 34, 374} {
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: bottom})
@@ -76,19 +76,19 @@ func TestComposerSendPutsKeyboardAway(t *testing.T) {
 		tt := ui.NewTester(m.ViewRoot, 390, 844)
 		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 		b, _ := tt.Find("Message")
-		tt.FingerDown(b.X+b.W/2, b.Y+b.H/2)
-		tt.FingerUp(b.X+b.W/2, b.Y+b.H/2)
+		tt.FingerDown(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		tt.FingerUp(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
 		send, ok := tt.Find("Send")
 		if !ok {
 			t.Fatal("no Send button")
 		}
 		x, y := send.X+send.W/2, send.Y+send.H/2
-		tt.FingerDown(x, y)
+		tt.FingerDown(ui.Point{X: x, Y: y})
 		if _, active := tt.TextCaret(); !active || !tt.Focused("Message") {
 			t.Fatalf("connected=%v: pressing Send took the focus", connected)
 		}
-		tt.FingerUp(x, y)
+		tt.FingerUp(ui.Point{X: x, Y: y})
 		tt.Frame()
 		_, active := tt.TextCaret()
 		if connected {

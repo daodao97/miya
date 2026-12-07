@@ -10,6 +10,7 @@ import (
 // selected in it goes to the composer as a quote, to reply to.
 func (app *App) quoteMenu(m *ui.Menu, selection string) {
 	m.Item(tr("Quote in Reply")).Disabled(strings.TrimSpace(selection) == "").OnClick(func() {
+		defer app.Bump()
 		app.quoteInReply(selection)
 	})
 }

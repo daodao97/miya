@@ -52,16 +52,15 @@ func (m *App) projectIconSetting() {
 	shown := m.projectIconsShown()
 	title := tr("Show project icons")
 	shared := m.State.ProjectIconsShown != nil
-	if !m.settingsSwitchRow("project-icons", title, &shown, title, shared && (!m.Connected || m.Conn == nil)) {
-		return
-	}
-	if shared {
-		conn := m.Conn
-		go func() { _ = conn.Send(remote.Request{Op: "project-icons", ProjectIconsShown: &shown}) }()
-		return
-	}
-	m.projectIconState().shown = shown
-	prefs.SaveProjectIconsShown(shown)
+	m.settingsSwitchRow("project-icons", title, &shown, title, shared && (!m.Connected || m.Conn == nil), func() {
+		if shared {
+			conn := m.Conn
+			go func() { _ = conn.Send(remote.Request{Op: "project-icons", ProjectIconsShown: &shown}) }()
+			return
+		}
+		m.projectIconState().shown = shown
+		prefs.SaveProjectIconsShown(shown)
+	})
 }
 
 func (m *App) projectIconsShown() bool {

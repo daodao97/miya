@@ -96,20 +96,26 @@ func (m *App) automationPhoneReviews(v automation.View) {
 			m.mobileInput("note", note, tr("Note to the automation (optional)"), tr("Note to the automation (optional)"), true)
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				m.ApprovalButton("deny", tr("Deny"), false, !can).Style(s.Grow(1)).OnClick(func() {
+					defer m.Refresh()
 					m.sendPhoneReview(r.ID, "deny", "", *note)
 				})
 				m.ApprovalButton("once", tr("Approve once"), true, !can).Style(s.Grow(1)).OnClick(func() {
+					defer m.Refresh()
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeOnce, *note)
 				})
 			})
 			if r.Key != "" && r.Key != r.Action {
 				m.secondaryActionButton("kind", fmt.Sprintf(tr("Approve all %s for 7 days"), r.Key), !can).OnClick(func() {
+					defer m.Refresh()
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeKind, *note)
 				})
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if r.Project != "" && m.secondaryActionButton("project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).Clicked() {
-					m.sendPhoneReview(r.ID, "approve", automation.ScopeProject, *note)
-				}
+				m.secondaryActionButton("project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).OnClick(func() {
+					defer m.Refresh()
+					if r.Project != "" {
+						m.sendPhoneReview(r.ID, "approve", automation.ScopeProject, *note)
+					}
+				})
 			}
 		})
 	}
@@ -145,6 +151,7 @@ func (m *App) automationPhoneReviews(v automation.View) {
 					ui.Text(tr("Revoke")).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(revokeColor))
 				})
 				revoke.OnClick(func() {
+					defer m.Refresh()
 					m.sendPhoneReview(g.Review, "revoke", "", "")
 				})
 			})

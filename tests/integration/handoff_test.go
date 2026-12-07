@@ -168,7 +168,7 @@ func TestMobileComposerOffersGlobalConversationsAfterAt(t *testing.T) {
 	m.ShowThread(th)
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("参考 @登")

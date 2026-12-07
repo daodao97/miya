@@ -72,7 +72,7 @@ func TestDesktopCommandPaletteDismissalAndModalSafety(t *testing.T) {
 	for _, dismiss := range []string{"escape", "outside", "toggle", "empty"} {
 		t.Run(dismiss, func(t *testing.T) {
 			app, tt := testApp(t)
-			tt.SetSize(780, 580)
+			tt.Resize(780, 580)
 			tt.Type("Keep this draft")
 			tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 			tt.Key(ui.Cmd, ui.KeyN)
@@ -84,7 +84,7 @@ func TestDesktopCommandPaletteDismissalAndModalSafety(t *testing.T) {
 			case "escape":
 				tt.Key(0, ui.KeyEscape)
 			case "outside":
-				tt.ClickAt(20, 40)
+				tt.ClickAt(ui.Point{X: 20, Y: 40})
 			case "toggle":
 				tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 			case "empty":

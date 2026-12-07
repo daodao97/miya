@@ -83,14 +83,14 @@ func TestMobileWindowTakeoverEnabledWhileDesktopFloats(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
 	for _, label := range []string{"Control permission window", "Enter permission details"} {
-		info, found := tt.Access(label)
+		info, found := tt.AccessNamed(label)
 		if !found || info.Disabled {
 			t.Fatalf("floating session blocked %q: %+v", label, info)
 		}
 	}
 	m.FilesCancel = func() {}
 	tt.Frame()
-	info, _ := tt.Access("Control permission window")
+	info, _ := tt.AccessNamed("Control permission window")
 	if !info.Disabled {
 		t.Fatal("an open native browser must still block takeover")
 	}

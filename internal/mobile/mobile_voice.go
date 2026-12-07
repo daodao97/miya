@@ -37,23 +37,19 @@ type mobileVoice struct {
 
 // Touch arbitration, the hold threshold and pointer capture belong to MyGo's
 // shared UI. Both phone platforms deliver the same events here.
-func (m *App) voiceInput(ev ui.InputEvent) bool {
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	switch ev.Kind {
-	case ui.InputLongPress:
-		m.beginVoice()
-		return true
-	case ui.InputPointerUp:
-		if m.voice != nil {
-			if ev.Canceled {
-				m.cancelVoice()
-			} else {
-				m.endVoice()
-			}
-			return true
+func (m *App) bindVoice(el ui.Element) {
+	el.OnLongPress(m.beginVoice)
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if m.voice == nil {
+			return
 		}
-	}
-	return false
+		switch ev.Kind {
+		case ui.PointerCancel:
+			m.cancelVoice()
+		case ui.PointerRelease:
+			m.endVoice()
+		}
+	})
 }
 
 func (m *App) voiceOwner() string {
@@ -61,6 +57,7 @@ func (m *App) voiceOwner() string {
 }
 
 func (m *App) beginVoice() {
+	defer m.Refresh()
 	if m.voice != nil || m.Sending || !m.voicePage() || m.Menu || m.ConversationMenu {
 		return
 	}
@@ -102,6 +99,7 @@ func (m *App) beginVoice() {
 				if m.voice != v {
 					return
 				}
+				defer m.Refresh()
 				if r.Final {
 					if v.released || r.Err != nil {
 						m.finishVoice(v, r)
@@ -118,6 +116,7 @@ func (m *App) beginVoice() {
 }
 
 func (m *App) endVoice() {
+	defer m.Refresh()
 	if v := m.voice; v != nil && !v.released {
 		v.released = true
 		if v.final != nil {
@@ -136,6 +135,7 @@ func (m *App) endVoice() {
 }
 
 func (m *App) cancelVoice() {
+	defer m.Refresh()
 	if v := m.voice; v != nil {
 		m.voice = nil
 		v.cancel()
@@ -146,6 +146,7 @@ func (m *App) cancelVoice() {
 }
 
 func (m *App) finishVoice(v *mobileVoice, r speech.Result) {
+	defer m.Refresh()
 	if m.voice != v {
 		return
 	}
@@ -196,20 +197,8 @@ func (m *App) voicePage() bool {
 // smaller as a sheet does, and fades out with the last words once it ends.
 func (m *App) voiceStatus() {
 	c := ui.Current()
-	target, fade := float32(0), ui.Animation{Duration: widgets.FadeOut}
-	if m.voice != nil {
-		m.voiceShown, target, fade = m.voice, 1, ui.Animation{Duration: widgets.FadeIn}
-	}
-	// Built with every composer, so that it rests hidden before a voice
-	// starts and fades in from there.
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	shown := c.Root().AnimateTo("voice-overlay", target, fade)
-	v := m.voiceShown
+	v := m.voice
 	if v == nil {
-		return
-	}
-	if m.voice == nil && shown <= 0.001 {
-		m.voiceShown = nil
 		return
 	}
 	live := m.voice == v
@@ -224,7 +213,8 @@ func (m *App) voiceStatus() {
 			label = tr("Recognizing… Will send when ready")
 		}
 	}
-	root := c.Root().Bounds()
+	window := c.Size().Get()
+	root := ui.Rect{W: window.Width, H: window.Height}
 	safe := safeAreaOf()
 	scrim := s.RGBA(0, 0, 0, 0.35)
 	if m.Dark {
@@ -235,7 +225,7 @@ func (m *App) voiceStatus() {
 		// TODO(mygo 1.0): .Height(root.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Padding(safe.Top + 24) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Opacity(max(0, min(shown, 1))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("voice-overlay").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(root.W), s.Height(root.H), s.Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24), s.Background(scrim), s.Opacity(max(0, min(shown, 1))), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		ui.Column().Key("voice-overlay").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(root.W), s.Height(root.H), s.Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24), s.Background(scrim), widgets.CrossFade, s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
 			// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Border(p.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 			card := ui.Column().Key("voice-card").Style(s.Width(s.Fill), s.MaxWidth(440), s.Padding(18, 20, 14, 20), s.Gap(14), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(24), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}))
@@ -286,6 +276,7 @@ func (m *App) voiceStatus() {
 							// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(15)), s.TextColor(p.link))
 						}).OnClick(func() {
+							defer m.Refresh()
 							m.cancelVoice()
 						})
 					})
@@ -306,6 +297,7 @@ func (m *App) voiceSettings() {
 		m.settingsSeparator()
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Allow microphone")).OnClick(func() {
+			defer m.Refresh()
 			go func() {
 				status, err := permissionflow.Request(context.Background(), permissionflow.Microphone)
 				uiruntime.RunOnMain(func() {
@@ -324,9 +316,9 @@ func (m *App) voiceSettings() {
 	}
 	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup("", help, func() {
-		if m.settingsSwitchRow("voice-auto-send", tr("Send when done speaking"), &m.VoiceAutoSend, tr("Enable sending after voice recognition"), false) {
+		m.settingsSwitchRow("voice-auto-send", tr("Send when done speaking"), &m.VoiceAutoSend, tr("Enable sending after voice recognition"), false, func() {
 			m.setVoiceAutoSend(m.VoiceAutoSend)
-		}
+		})
 	})
 }
 

@@ -75,7 +75,8 @@ func (m *App) desktopFloatView() {
 	if p == nil || !p.Floating || m.Router().Path() == "/desktop" {
 		return
 	}
-	root, safe, pal := c.Root().Bounds(), safeAreaOf(), m.Pal
+	size := c.Size().Get()
+	root, safe, pal := ui.Rect{W: size.Width, H: size.Height}, safeAreaOf(), m.Pal
 	if root.W <= 0 || root.H <= 0 {
 		return
 	}
@@ -101,9 +102,10 @@ func (m *App) desktopFloatView() {
 		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Height(h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Draggable takes a *ui.Signal[ui.Point] in 1.0, not a pointer: keep f.offset in a signal and pass it
+		dragging := ui.NewSignal(false)
 		window := ui.Column().Key("desktop-float").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(h)).
-			Label(label).Draggable(&f.offset, ui.DraggableOptions{
-			Bounds: &bounds, Rigid: true,
+			Label(label).Draggable(widgets.ValueSignal(&f.offset), ui.DraggableOptions{
+			Bounds: &bounds, Rigid: true, Dragging: dragging,
 			Snap: func(at ui.Point) ui.Point {
 				if at.X-minX < maxX-at.X {
 					at.X = minX
@@ -118,10 +120,8 @@ func (m *App) desktopFloatView() {
 			// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 			card := ui.Column().Key("desktop-float-card").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(mobileRadiusCard), s.Overflow(s.Clip), s.Background(pal.surface), s.BorderWidth(0.5), s.BorderColor(pal.sep))
 			// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-			if !window.Dragging() {
-				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
-				card.Shadow(0, 8, 24, 0, s.RGBA(0, 0, 0, 0.32))
-			}
+			card.Style(s.When(func() bool { return !dragging.Get() }, s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.32)})))
+
 			// It settles into its corner from a little larger as it fades
 			// in, as a picture in picture does; the finger moves the window
 			// around it (Draggable), which nothing here animates.
@@ -130,7 +130,7 @@ func (m *App) desktopFloatView() {
 			card.Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.Image != nil && !ended {
-					ui.Image(p.Image).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+					ui.Image(func() ui.ImageSource { return p.Image }).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 					return
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -166,10 +166,12 @@ func (m *App) desktopFloatView() {
 				})
 			})
 			close.OnClick(func() {
+				defer m.Refresh()
 				m.CloseDesktopPage(false)
 			})
 		})
 		window.OnClick(func() {
+			defer m.Refresh()
 			if ended {
 				m.CloseDesktopPage(false)
 			} else {

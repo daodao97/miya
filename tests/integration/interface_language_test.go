@@ -113,7 +113,7 @@ func TestMobileLanguageChoiceFitsNarrowScreen(t *testing.T) {
 			t.Cleanup(func() { locales.SetCurrent("en") })
 			m := testMobileApp()
 			m.Router().Push("/settings")
-			tt := ui.NewTester(m.ViewRoot, width, 844)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 			tt.SetLocale("zh-Hans")
 			if err := tt.Click("语言"); err != nil {
 				t.Fatal(err)

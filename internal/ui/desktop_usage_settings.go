@@ -60,7 +60,7 @@ func (app *App) usageMenuBarSettings() {
 					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if ui.Switch(&show).Label(tr("Show menu bar usage")).Changed() {
+					ui.Switch(widgets.ValueSignal(&show), "").Label(tr("Show menu bar usage")).OnChange(func() {
 						d.Prefs.Hidden = !show
 						value := "on"
 						if !show {
@@ -68,7 +68,7 @@ func (app *App) usageMenuBarSettings() {
 						}
 						prefs.Save("usageTray", value)
 						app.syncUsageTray()
-					}
+					})
 				})
 			},
 			func() {
@@ -79,11 +79,11 @@ func (app *App) usageMenuBarSettings() {
 					for i, id := range agents[1:] {
 						opts[i+1] = widgets.Option[string]{Value: id, Label: agentusage.AgentName(id)}
 					}
-					if next, changed := widgets.SegmentedOption(d.Prefs.Agent, opts, func(el ui.Element) { el.Label(tr("Tray account")) }); changed {
+					widgets.SegmentedOption("tray-account", d.Prefs.Agent, opts, func(el ui.Element) { el.Label(tr("Tray account")) }, func(next string) {
 						d.Prefs.Agent = next
 						prefs.Save("usageTrayAgent", d.Prefs.Agent)
 						app.syncUsageTray()
-					}
+					})
 				})
 			},
 			func() {
@@ -92,7 +92,7 @@ func (app *App) usageMenuBarSettings() {
 						{Value: false, Label: "Miya"},
 						{Value: true, Label: tr("Agent")},
 					}
-					if next, changed := widgets.SegmentedOption(d.Prefs.AgentIcon, opts, func(el ui.Element) { el.Label(tr("Tray icon")) }); changed {
+					widgets.SegmentedOption("tray-icon", d.Prefs.AgentIcon, opts, func(el ui.Element) { el.Label(tr("Tray icon")) }, func(next bool) {
 						d.Prefs.AgentIcon = next
 						value := "miya"
 						if next {
@@ -100,7 +100,7 @@ func (app *App) usageMenuBarSettings() {
 						}
 						prefs.Save("usageTrayIcon", value)
 						app.syncUsageTray()
-					}
+					})
 				})
 			})
 	})
@@ -111,7 +111,7 @@ func (app *App) subscriptionUsageCard(agent string) {
 	d := app.EnsureUsage()
 	r := d.reading(agent)
 	_, palette := app.usageTheme()
-	widgets.SettingsCard().Gap(14).Children(func() {
+	widgets.SettingsCard().Style(style.Gap(14)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 18)
 			ui.Text(agentusage.AgentName(agent)).Style(style.Grow(1), style.FontSize(14), style.FontWeight(600))

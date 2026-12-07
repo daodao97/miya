@@ -25,13 +25,13 @@ func TestPhoneButtonDimsAtOnceAndFadesBack(t *testing.T) {
 	if v := red(); v > 10 {
 		t.Fatalf("the resting button is not opaque: %d", v)
 	}
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	pressed := red()
 	if pressed < 60 {
 		t.Fatalf("the pressed button did not dim at once: %d", pressed)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()

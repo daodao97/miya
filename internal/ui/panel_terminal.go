@@ -2,6 +2,8 @@
 
 package desktopui
 
+import mygostyle "github.com/egoist/mygo/style"
+
 import (
 	"github.com/egoist/mygo/plugins/terminal"
 
@@ -14,7 +16,7 @@ type panelTerminal = terminal.Terminal
 
 func panelTerminalView(s *PanelSurface, input *terminalInputSession) {
 	input.surface = s
-	view := terminal.View(s.Term).Fill().Bind(&input.view)
+	view := terminal.View(s.Term).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Ref(&input.view)
 	if !s.suppressFocus {
 		view.AutoFocus()
 	}

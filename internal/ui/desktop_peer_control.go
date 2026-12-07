@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"miya/internal/widgets"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -50,8 +51,8 @@ type peerDesktop struct {
 	password                       string
 
 	viewport         ui.Rect
-	focus            ui.Ref
-	press            *ui.InputEvent
+	focus            ui.Element
+	press            *widgets.ViewportInput
 	queue            []desktop.Input
 	scrollX, scrollY float32
 	zoom, panX, panY float32
@@ -308,7 +309,7 @@ func (p *peerDesktop) poll() {
 	}
 	if now.Before(due) {
 		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(due.Sub(now))
+		c.After(due.Sub(now), p.poll)
 		return
 	}
 	p.polling = true

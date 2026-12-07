@@ -31,7 +31,7 @@ func TestMobileToolPermissionKeepsActionsVisibleWithoutUnrelatedPreview(t *testi
 		a := codex.Approval{ID: json.RawMessage(`"tool-consent"`), ThreadID: th.ServerID, Method: "mcpServer/elicitation/request", Mode: "form", Message: "Allow Computer Use to use Miya Window QA? " + strings.Repeat("这是一段需要滚动查看的工具权限说明。", 100), RequestedSchema: json.RawMessage(`{"type":"object","properties":{}}`)}
 		m.State.Approvals = []codex.Approval{a}
 		m.DesktopPreviews = map[string]*mobile.MobileWindowPreview{string(a.ID): {Version: phoneproto.ApprovalFingerprint(a), Dialog: desktop.Dialog{Title: "无关的 Apple 账户", Message: "Wi-Fi\n蓝牙\n网络\n侧栏内容"}}}
-		tt := ui.NewTester(m.ViewRoot, width, 700)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 700)
 		tt.SetDark(true)
 		tt.Frame()
 		for _, label := range []string{"无关的 Apple 账户", "侧栏内容", "Control permission window"} {
@@ -92,7 +92,7 @@ func TestMobileTakeoverAlwaysOffersCompletionAndCancellation(t *testing.T) {
 				if mode != "missing" {
 					m.DesktopPreviews = map[string]*mobile.MobileWindowPreview{string(a.ID): p}
 				}
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.Frame()
 				for _, label := range []string{"Done, continue", "Cancel takeover"} {
 					r, ok := tt.Find(label)
@@ -167,7 +167,7 @@ func TestMobileMCPAccessActionsStayInConversation(t *testing.T) {
 				a.ThreadID = "s1"
 				m.State.Approvals = []codex.Approval{a}
 				m.OpenThread(m.State.Projects[0].Threads[0])
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.SetDark(dark)
 				tt.Frame()
 				for _, label := range []string{"Allow once", "Deny", "Always allow in this conversation"} {
@@ -221,13 +221,12 @@ func TestMobileAuthorizationAllowClearlyDiffersFromDisabled(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		m := testMobileApp()
 		m.ApplyPalette(dark)
-		pressed, enabled := 0, false
+		pressed := 0
+		enabled := ui.NewSignal(false)
 		tt := ui.NewTester(func() {
 			// TODO(mygo 1.0): .Background(m.Pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(m.Pal.Bg)).Children(func() {
-				if m.ApprovalButton("allow", "允许访问", true, !enabled).Clicked() {
-					pressed++
-				}
+				ui.Dynamic(func() { m.ApprovalButton("allow", "允许访问", true, !enabled.Get()).OnClick(func() { pressed++ }) })
 			})
 		}, 320, 160)
 		tt.Frame()
@@ -239,7 +238,7 @@ func TestMobileAuthorizationAllowClearlyDiffersFromDisabled(t *testing.T) {
 		if pressed != 0 {
 			t.Fatal("disabled authorization action accepted a click")
 		}
-		enabled = true
+		enabled.Set(true)
 		tt.Frame()
 		r, _ = tt.Find("允许访问")
 		activeColor := tt.Image().RGBAAt(int(r.X+10), int(r.Y+r.H/2))
@@ -272,7 +271,7 @@ func TestMobileAuthorizationOffersInputBeforeAllow(t *testing.T) {
 					}}}
 				m.State.Approvals = []codex.Approval{a}
 				m.DesktopPreviews = map[string]*mobile.MobileWindowPreview{string(a.ID): p}
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.SetDark(dark)
 				tt.Frame()
 				r, ok := tt.Find("Enter permission details")
@@ -330,7 +329,7 @@ func TestMobileAuthorizationLongCopyDoesNotBuryNativeButtons(t *testing.T) {
 		a := codex.Approval{ID: json.RawMessage(`"auth"`), ThreadID: th.ServerID, Method: "miya/desktopControl"}
 		m.State.Approvals = []codex.Approval{a}
 		m.DesktopPreviews = map[string]*mobile.MobileWindowPreview{string(a.ID): {Version: phoneproto.ApprovalFingerprint(a), Image: img, Dialog: desktop.Dialog{Title: strings.Repeat("这是很长的授权窗口标题", 10), Message: strings.Repeat("权限的完整说明。\n", 40), Actions: []desktop.Action{{ID: "allow", Default: true, Label: "允许访问", Enabled: true}, {ID: "deny", Cancel: true, Label: "不允许", Enabled: true}}}}}
-		tt := ui.NewTester(m.ViewRoot, width, 750)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 		tt.SetDark(true)
 		tt.Frame()
 		for _, label := range []string{"Control permission window", "允许访问", "不允许", "Full description"} {

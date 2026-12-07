@@ -252,7 +252,7 @@ func TestDesktopUnlockLayout(t *testing.T) {
 				p.Phase, p.Status, p.Image = "live", "Mac is locked", nil
 				p.Unlock = mobile.DesktopUnlockState{Locked: true, Key: "mac", Saved: saved, Status: "Identity verification incomplete. Unlock manually or retry the saved password."}
 				m.Router().Push("/desktop")
-				tt := ui.NewTester(m.ViewRoot, width, 700)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 700)
 				tt.Frame()
 				tt.Frame()
 				for _, text := range []string{"Mac is locked", "Unlock", "Save password for automatic unlock after identity verification"} {
@@ -274,7 +274,7 @@ func TestDesktopUnlockLayout(t *testing.T) {
 					}
 				}
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("desktop-unlock-%d-saved-%v", width, saved))
-				tt.SetSize(width, 440) // Remaining content height above the phone keyboard.
+				tt.Resize(float32(width), 440) // Remaining content height above the phone keyboard.
 				tt.SetPreferences(ui.Preferences{TextScale: 1.6})
 				tt.Frame()
 				for _, label := range labels {

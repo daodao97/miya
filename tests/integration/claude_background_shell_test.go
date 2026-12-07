@@ -47,8 +47,8 @@ func TestClaudeBackgroundShellRemainsVisibleAfterReply(t *testing.T) {
 				width = 390
 			}
 			tt := ui.NewTester(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(thread) })
-			}, width, 600)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(func() model.Thread { return thread }) })
+			}, float32(width), 600)
 			assertWaiting := func(count int, name string) {
 				t.Helper()
 				tt.Frame()
@@ -115,7 +115,7 @@ func TestClaudeBackgroundShellHiddenWhileTurnRuns(t *testing.T) {
 			view := conversation.NewConversationView(c)
 			view.Mobile = mobile
 			tt := ui.NewTester(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(thread) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(func() model.Thread { return thread }) })
 			}, 744, 600)
 			tt.Frame()
 			if text := strings.Join(tt.Texts(), "\n"); strings.Contains(text, "Background tasks running") {

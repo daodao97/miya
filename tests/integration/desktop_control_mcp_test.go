@@ -197,7 +197,7 @@ func TestDesktopMobileTakeoverEntry(t *testing.T) {
 		m.ShowThread(th)
 		a := codex.Approval{ID: json.RawMessage(`"miya:1:1"`), Method: "miya/desktopControl", ThreadID: th.ServerID, Reason: "登录授权"}
 		m.State.Approvals = []codex.Approval{a}
-		tt := ui.NewTester(m.ViewRoot, width, 844)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 		tt.Frame()
 		for _, label := range []string{"Open remote desktop", "Done, continue", "Cancel takeover"} {
 			r, ok := tt.Find(label)

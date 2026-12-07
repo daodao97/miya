@@ -234,7 +234,7 @@ func GitChanges(p *GitChangesState, touch bool, refresh func(), openFile func(in
 			case p.SideNote != "":
 				gitMessage(path.Base(p.Path), p.SideNote)
 			case p.View != nil:
-				editor.DiffView(p.View).Key("diff:" + p.Path).Style(style.Grow(1), style.Width(style.Fill), style.Background(Canvas))
+				editor.DiffView(p.View).Key("diff:"+p.Path).Style(style.Grow(1), style.Width(style.Fill), style.Background(Canvas))
 			default:
 				ui.Row().Style(style.Grow(1), style.Justify(style.Center), style.Align(style.Center)).Children(func() { ui.Spinner() })
 			}

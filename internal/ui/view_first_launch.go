@@ -79,28 +79,33 @@ func (fl *FirstLaunch) openWindow() *mygo.Window {
 
 func (fl *FirstLaunch) Render() {
 	c := ui.Current()
+	fl.viewContext.Store(c)
+	ui.OnCleanup(func() { fl.viewContext.CompareAndSwap(c, nil) })
 	widgets.UseInterfaceLanguage()
 	fl.app.ApplyAppearance()
 	c.SetTheme(fl.app.Theme)
-	fl.syncAgentTransitions()
+	ui.Dynamic(func() {
+		fl.app.track()
+		fl.syncAgentTransitions()
 
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		ui.Column().Key(fmt.Sprint("fl-step:", fl.step)).Style(style.Width(style.Fill), style.Height(style.Fill)).Transition(widgets.CrossFade).Children(func() {
-			switch fl.step {
-			case flOpening:
-				fl.renderOpening()
-			case flFailed:
-				fl.renderFailed()
-			case flAgents:
-				fl.renderAgents()
-			case flRemote:
-				fl.renderRemote()
-			case flProject:
-				fl.renderProject()
-			case flDone:
-				fl.renderDone()
-			}
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
+			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+			ui.Column().Key(fmt.Sprint("fl-step:", fl.step)).Style(style.Width(style.Fill), style.Height(style.Fill)).Style(widgets.CrossFade).Children(func() {
+				switch fl.step {
+				case flOpening:
+					fl.renderOpening()
+				case flFailed:
+					fl.renderFailed()
+				case flAgents:
+					fl.renderAgents()
+				case flRemote:
+					fl.renderRemote()
+				case flProject:
+					fl.renderProject()
+				case flDone:
+					fl.renderDone()
+				}
+			})
 		})
 	})
 }
@@ -109,7 +114,7 @@ func (fl *FirstLaunch) renderBrandIcon(size, radius float32) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if img := miyaBrandIcon(); img != nil {
 		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(radius), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
-			ui.Image(img).Style(style.Width(size), style.Height(size))
+			ui.Image(func() ui.ImageSource { return img }).Style(style.Width(size), style.Height(size))
 		})
 		return
 	}
@@ -140,7 +145,7 @@ func (fl *FirstLaunch) renderOpening() {
 }
 
 func (fl *FirstLaunch) renderFailed() {
-	c := ui.Current()
+
 	fl.renderHeader(tr("Background service did not start"), "")
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 48), style.Gap(10)).Children(func() {
 		widgets.Icon("alert-circle", 28, widgets.Danger)
@@ -149,12 +154,12 @@ func (fl *FirstLaunch) renderFailed() {
 	fl.renderFooter(func() {
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if widgets.Quiet(c.Key("fl-failed-remote")).Label(tr("Connect to a remote server")).Children(func() {
+		widgets.Quiet().Key("fl-failed-remote").Label(tr("Connect to a remote server")).Children(func() {
 			widgets.Icon("server", 14, widgets.Muted)
 			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		}).Clicked() {
+		}).OnClick(func() {
 			fl.OpenRemote()
-		}
+		})
 	}, func() {
 		ui.PrimaryButton(tr("Retry")).Key("fl-retry").OnClick(func() {
 			fl.Begin()
@@ -163,7 +168,7 @@ func (fl *FirstLaunch) renderFailed() {
 }
 
 func (fl *FirstLaunch) renderAgents() {
-	c := ui.Current()
+
 	shown, hiddenCount := fl.visibleAgents()
 	updates := fl.app.C.AgentUpdates()
 	updating := fl.app.C.AgentUpdateBusy()
@@ -195,14 +200,14 @@ func (fl *FirstLaunch) renderAgents() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
 				ui.Text(tr("Coding agents")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if widgets.SmallButton(c.Key("fl-recheck"), tr("Check again"), updating).Clicked() {
+				widgets.SmallButton(tr("Check again"), updating).Key("fl-recheck").OnClick(func() {
 					fl.RecheckAgents()
-				}
+				})
 			})
 			ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 				for i, a := range shown {
 					if i > 0 {
-						widgets.SettingsSeparator(c.Key(fmt.Sprint("sep-", i)))
+						widgets.SettingsSeparator()
 					}
 					// TODO(mygo 1.0): renderAgentRow no longer takes a context: give the key to the element it makes with .Key
 					fl.renderAgentRow(a, updates[a.ID], updating)
@@ -211,11 +216,11 @@ func (fl *FirstLaunch) renderAgents() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if hiddenCount > 0 {
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
-					if widgets.Quiet(c.Key("fl-more-agents")).Height(26).PaddingX(10).Children(func() {
+					widgets.Quiet().Key("fl-more-agents").Style(style.Height(26)).Style(style.PaddingX(10)).Children(func() {
 						ui.Text(tr("Show more agents")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
-					}).Clicked() {
+					}).OnClick(func() {
 						fl.showMoreAgents = true
-					}
+					})
 				})
 			}
 		})
@@ -228,12 +233,12 @@ func (fl *FirstLaunch) renderAgents() {
 	}
 	fl.renderFooter(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if widgets.Quiet(c.Key("fl-open-remote")).Label(tr("Connect to a remote server")).Children(func() {
+		widgets.Quiet().Key("fl-open-remote").Label(tr("Connect to a remote server")).Children(func() {
 			widgets.Icon("server", 14, widgets.Muted)
 			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		}).Clicked() {
+		}).OnClick(func() {
 			fl.OpenRemote()
-		}
+		})
 	}, func() {
 		ui.PrimaryButton(continueLabel).Key("fl-agents-continue").OnClick(func() {
 			fl.GoToProject()
@@ -245,24 +250,24 @@ func (fl *FirstLaunch) renderWindowsWSLRow() {
 	env := fl.app.C.AgentEnvironment()
 	on := env.WSL != ""
 	ui.Row().Key("fl-wsl").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(10, 14), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
-		widgets.SettingLabel(tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Grow(1)
+		widgets.SettingLabel(tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Style(style.Grow(1))
 		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
 		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if ui.Switch(&on).Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
+		ui.Switch(widgets.ValueSignal(&on), "").Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
 			next := ""
 			if on {
 				next = "*"
 			}
 			fl.app.C.SetAgentEnvironment(next)
 			fl.RecheckAgents()
-		}
+		})
 	})
 }
 
 func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info, anyUpdating bool) {
-	c := ui.Current()
+
 	d := agentmeta.For(a.ID)
 	hasSignIn := d.LoginMethod != ""
 	loginUI := fl.logins[d.UsageID]
@@ -327,9 +332,9 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 				canInstall := info.Install && info.Command != "" && !info.Checking
 				if canInstall {
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					if widgets.SmallButton(c.Key("install"), tr("Install"), anyUpdating).Label(fmt.Sprintf(tr("Install %s"), a.Name)).Clicked() {
+					widgets.SmallButton(tr("Install"), anyUpdating).Key("install").Label(fmt.Sprintf(tr("Install %s"), a.Name)).OnClick(func() {
 						fl.InstallAgent(a.ID)
-					}
+					})
 				} else if info.Checking {
 					ui.Spinner().Style(style.FontSize(12))
 				}
@@ -337,13 +342,13 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 				widgets.Icon("check", 16, widgets.Success)
 			case hasSignIn:
 				if fl.loginExpanded == a.ID {
-					if widgets.SmallButton(c.Key("close-signin"), tr("Cancel"), false).Clicked() {
+					widgets.SmallButton(tr("Cancel"), false).Key("close-signin").OnClick(func() {
 						fl.CloseSignIn(a.ID)
-					}
+					})
 				} else {
-					if widgets.SmallButton(c.Key("signin"), tr("Sign in"), checkingSignIn).Label(fmt.Sprintf(tr("Sign in to %s"), a.Name)).Clicked() {
+					widgets.SmallButton(tr("Sign in"), checkingSignIn).Key("signin").Label(fmt.Sprintf(tr("Sign in to %s"), a.Name)).OnClick(func() {
 						fl.StartSignIn(a.ID)
-					}
+					})
 				}
 			default:
 				widgets.Icon("check", 16, widgets.Success)
@@ -361,7 +366,7 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 	c := ui.Current()
 	st := s.State
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(8), style.Background(widgets.Side)).Transition(widgets.Reveal).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(8), style.Background(widgets.Side)).Style(widgets.Reveal).Children(func() {
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case st.Active() && st.URL == "":
@@ -379,12 +384,14 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 					ui.Text(st.UserCode).Style(style.Font(widgets.MonoFont), style.FontSize(20), style.FontWeight(600), style.TextColor(widgets.Ink)).Selectable()
 					ui.Spacer()
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					if st.UserCode != "" && widgets.SmallButton(c.Key("copy-code"), tr("Copy device code"), false).Clicked() {
-						c.WriteClipboard(st.UserCode)
-					}
-					if widgets.SmallButton(c.Key("open-auth"), tr("Open authorization page"), false).Clicked() {
+					widgets.SmallButton(tr("Copy device code"), false).Key("copy-code").OnClick(func() {
+						if st.UserCode != "" {
+							c.WriteClipboard(st.UserCode)
+						}
+					})
+					widgets.SmallButton(tr("Open authorization page"), false).Key("open-auth").OnClick(func() {
 						fl.openExternal(st.URL)
-					}
+					})
 				})
 				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					ui.Spinner().Style(style.FontSize(11))
@@ -393,24 +400,29 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 			} else {
 				ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-					if widgets.SmallButton(c.Key("open-auth"), tr("Open authorization page"), false).Clicked() {
+					widgets.SmallButton(tr("Open authorization page"), false).Key("open-auth").OnClick(func() {
 						fl.openExternal(st.URL)
-					}
-					if widgets.SmallButton(c.Key("copy-link"), tr("Copy link"), false).Clicked() {
+					})
+					widgets.SmallButton(tr("Copy link"), false).Key("copy-link").OnClick(func() {
 						c.WriteClipboard(st.URL)
-					}
+					})
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
-					in := ui.TextInput(&s.Draft).Password(true).Placeholder(tr("Paste authorization code#state")).Key("auth-code").Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Style(style.Grow(1))
+					in := ui.TextInput(widgets.ValueSignal(&s.Draft)).Password(true).Placeholder(tr("Paste authorization code#state"))
+					in.Key("auth-code").Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Style(style.Grow(1))
 					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-					submitted := in.Submitted()
-					disabled := s.Busy || st.Phase != "waiting" || strings.TrimSpace(s.Draft) == ""
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					clicked := ui.Button(tr("Submit code")).Key("submit-code").Disabled(disabled).Clicked()
-					if (submitted || clicked) && !disabled {
-						fl.loginAction(provider.UsageID, "submit")
+					disabled := func() bool {
+						s.updates().Get()
+						return s.Busy || s.State.Phase != "waiting" || strings.TrimSpace(s.Draft) == ""
 					}
+					submit := func() {
+						if !disabled() {
+							fl.loginAction(provider.UsageID, "submit")
+						}
+					}
+					ui.Button(tr("Submit code")).Key("submit-code").Disabled(disabled).OnClick(submit)
+					in.OnSubmit(submit)
 				})
 			}
 		default:
@@ -418,9 +430,9 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 				ui.Text(tr(msg)).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			}
 			ui.Row().Style(style.Gap(8)).Children(func() {
-				if widgets.SmallButton(c.Key("retry-signin"), tr("Try again"), s.Busy).Clicked() {
+				widgets.SmallButton(tr("Try again"), s.Busy).Key("retry-signin").OnClick(func() {
 					fl.loginAction(provider.UsageID, "start")
-				}
+				})
 			})
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -439,15 +451,18 @@ func (fl *FirstLaunch) renderRemote() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 			ui.Field(tr("Workspace name"), func() {
 				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteName in a *ui.Signal and pass it
-				ui.TextInput(&fl.remoteName).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
+				ui.TextInput(widgets.ValueSignal(&fl.remoteName)).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
 			})
 			ui.Field(tr("Connection code"), func() {
 				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteLink in a *ui.Signal and pass it
-				in := ui.TextInput(&fl.remoteLink).Placeholder("miya://connect?…").Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
+				in := ui.TextInput(widgets.ValueSignal(&fl.remoteLink)).Placeholder("miya://connect?…")
+				in.Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
 				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				if in.Submitted() && !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
-					fl.ConnectRemote()
-				}
+				in.OnSubmit(func() {
+					if !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
+						fl.ConnectRemote()
+					}
+				})
 			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.remoteBusy {
@@ -476,7 +491,7 @@ func (fl *FirstLaunch) renderRemote() {
 }
 
 func (fl *FirstLaunch) renderProject() {
-	c := ui.Current()
+
 	fl.renderHeader(tr("Choose a project"), tr("Pick a folder to start working in. You can add more projects anytime."))
 
 	list := ui.ScrollView().Key("fl-project-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
@@ -487,26 +502,25 @@ func (fl *FirstLaunch) renderProject() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
 					ui.Text(tr("Projects")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					if widgets.SmallButton(c.Key("fl-browse-another"), tr("Choose another folder…"), false).Clicked() {
+					widgets.SmallButton(tr("Choose another folder…"), false).Key("fl-browse-another").OnClick(func() {
 						fl.BrowseProjectFolder()
-					}
+					})
 				})
 				ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 					for i, p := range fl.discoveredProjects {
 						p := p
 						if i > 0 {
-							widgets.SettingsSeparator(c.Key(fmt.Sprint("psep-", i)))
+							widgets.SettingsSeparator()
 						}
 						selected := p.Path == fl.selectedProject
 						// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-						row := ui.ButtonBase().Key("fl-proj:"+p.Path).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Transition(widgets.HoverColors)
+						row := ui.ButtonBase().Key("fl-proj:"+p.Path).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Style(widgets.HoverColors)
 						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if selected {
 							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(widgets.SelectedBg)
-						} else if row.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(widgets.Hover)
+							row.Style(style.Background(widgets.SelectedBg))
+						} else {
+							row.Style(style.Hover(style.Background(widgets.Hover)))
 						}
 						row.Children(func() {
 							widgets.Icon("folder", 17, widgets.Muted)
@@ -542,10 +556,10 @@ func (fl *FirstLaunch) renderProject() {
 			if fl.phoneOptionVisible() {
 				ui.Row().Key("fl-phone-opt").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(11, 14), style.Gap(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 					widgets.Icon("device-mobile", 18, widgets.Muted)
-					widgets.SettingLabel(tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Grow(1)
+					widgets.SettingLabel(tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Style(style.Grow(1))
 					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep fl.enablePhone in a *ui.Signal and pass it
 					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-					ui.Switch(&fl.enablePhone).Key("fl-phone-switch").Label(tr("Enable mobile connections"))
+					ui.Switch(widgets.ValueSignal(&fl.enablePhone), "").Key("fl-phone-switch").Label(tr("Enable mobile connections"))
 				})
 			}
 		})

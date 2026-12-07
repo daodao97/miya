@@ -64,7 +64,7 @@ func TestMobileComposerOffersFilesAlongsideConversations(t *testing.T) {
 	m.ShowThread(th)
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("查看 @memory")

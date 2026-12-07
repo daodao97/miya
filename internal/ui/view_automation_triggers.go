@@ -92,7 +92,7 @@ func (app *App) triggersView(v automation.View) {
 	if len(v.Triggers) > 0 || v.Policy.Gate != nil {
 		ui.Column().Key("triggers").Style(s.Width(s.Fill), s.Gap(10), s.Padding(16), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12)).Children(func() {
 			ui.Text(tr("Triggers")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
-			for i, t := range v.Triggers {
+			for i, _ := range v.Triggers {
 				// TODO(mygo 1.0): triggerRow no longer takes a context: give the key to the element it makes with .Key
 				app.triggerRow(v, i)
 			}
@@ -148,7 +148,7 @@ func (app *App) triggerRow(v automation.View, i int) {
 			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&on).Key("on").Style(s.NoShrink(true)).Changed() {
+			ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(s.NoShrink(true)).OnChange(func() {
 				next := v.Automation
 				next.Triggers = append([]automation.Trigger(nil), v.Triggers...)
 				next.Triggers[i].Disabled = !on
@@ -158,7 +158,7 @@ func (app *App) triggerRow(v automation.View, i int) {
 					}
 					app.loadAutomations()
 				})
-			}
+			})
 		})
 		state := triggerState(t, st, ok)
 		if t.Kind == automation.TriggerIngress && !t.Disabled {
@@ -198,7 +198,7 @@ func (app *App) draftScheduleRow(d *automation.View) {
 						Style(s.FontSize(12), s.Padding(1, 8, 1, 8), s.Radius(6), s.Background(widgets.Subtle), s.TextColor(widgets.Muted))
 					if i == 0 {
 						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-						chip.TextColor(widgets.Ink)
+						chip.Style(s.TextColor(widgets.Ink))
 					}
 				}
 			})

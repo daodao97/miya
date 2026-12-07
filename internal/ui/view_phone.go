@@ -23,7 +23,7 @@ func (app *App) phoneSettings() {
 		// than leave the page blank.
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 			widgets.SettingsHeader(tr("Mobile connections"), "", nil)
-			widgets.SettingsCard().AlignItems(s.Center).Padding(32, 20).Gap(10).Children(func() {
+			widgets.SettingsCard().Style(s.Align(s.Center)).Style(s.Padding(32, 20)).Style(s.Gap(10)).Children(func() {
 				widgets.Icon("device-mobile", 28, widgets.Faint)
 				ui.Text(tr("Miya background service is not running. Open Miya first.")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 			})
@@ -36,7 +36,7 @@ func (app *App) phoneSettings() {
 			help = tr("Scan the server's QR code with Miya on your phone. Desktop and mobile share the server's projects and conversations. Connections use Tailcat end-to-end encryption.")
 		}
 		widgets.SettingsHeader(tr("Mobile connections"), help, nil)
-		widgets.SettingsCard().Padding(20).Gap(14).Children(func() {
+		widgets.SettingsCard().Style(s.Padding(20)).Style(s.Gap(14)).Children(func() {
 			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case st.Busy:
@@ -46,8 +46,9 @@ func (app *App) phoneSettings() {
 				})
 			case st.Link == "":
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
-					widgets.SettingLabel(tr("Disabled"), tr("Enable to generate a QR code, then scan it with your phone.")).Grow(1)
+					widgets.SettingLabel(tr("Disabled"), tr("Enable to generate a QR code, then scan it with your phone.")).Style(s.Grow(1))
 					ui.PrimaryButton(tr("Enable mobile connections")).Key("phone-start").OnClick(func() {
+						defer app.Bump()
 						act("start")
 					})
 				})
@@ -75,15 +76,18 @@ func (app *App) phoneSettings() {
 						ui.Text(access).Style(s.TextColor(widgets.Muted), s.FontSize(12), s.LineHeight(1.5))
 						ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-							if widgets.SmallButton(c.Key("phone-copy"), tr("Copy connection code"), false).Clicked() {
+							widgets.SmallButton(tr("Copy connection code"), false).Key("phone-copy").OnClick(func() {
+								defer app.Bump()
 								c.WriteClipboard(st.Link)
-							}
-							if widgets.SmallButton(c.Key("phone-reset"), tr("Reset QR code"), false).Clicked() {
+							})
+							widgets.SmallButton(tr("Reset QR code"), false).Key("phone-reset").OnClick(func() {
+								defer app.Bump()
 								act("reset")
-							}
-							if widgets.SmallButton(c.Key("phone-stop"), tr("Close"), false).TextColor(widgets.Danger).Clicked() {
+							})
+							widgets.SmallButton(tr("Close"), false).Key("phone-stop").Style(s.TextColor(widgets.Danger)).OnClick(func() {
+								defer app.Bump()
 								act("stop")
-							}
+							})
 						})
 					})
 				})

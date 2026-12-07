@@ -33,6 +33,7 @@ type Host interface {
 	ViewSelectThread(model.Thread)
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // ListHandle wraps the retained 1.0 ui.List element and scroll state for a
 // conversation so callers outside the list can scroll to rows, read the
 // visible range, and preserve scroll position across fold toggles.
@@ -51,6 +52,7 @@ func newListHandle() *ListHandle {
 	return &ListHandle{followEnd: true, rev: ui.NewSignal[uint64](0)}
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 func (h *ListHandle) bind(el *ui.ListElement[msgfmt.MessageGroup, any], scroll *ui.ScrollState) {
 	h.el = el
 	h.scroll = scroll
@@ -1233,14 +1235,30 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 		FontSize:    state.Style.Font.Size,
 		LineHeight:  state.Style.Font.LineHeight,
 		Menu:        contextMenu,
-		OnKey:       state.OnKey,
+		OnKey: func(key ui.Key, mods ui.Modifiers) bool {
+			if mods == ui.Cmd {
+				switch key {
+				case ui.KeyC, ui.KeyX:
+					copySelection(key == ui.KeyX)
+					return true
+				case ui.KeyV:
+					paste()
+					return true
+				}
+			}
+			if key == ui.KeyV && mods == ui.Cmd|ui.Shift|ui.Alt {
+				paste()
+				return true
+			}
+			return state.OnKey != nil && state.OnKey(key, mods)
+		},
 		OnChange: func() {
 			state.Sync(state.Raw, notify)
 			state.anchor, state.caret = state.Doc.Selection()
 		},
 		OnCommand: func(name string) bool {
 			switch name {
-			case "paste":
+			case "paste", "pasteAndMatchStyle":
 				paste()
 				return true
 			case "copy":
@@ -1269,6 +1287,7 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 			w = sz.Width
 		}
 		spans := InlineThreadSpans(state.Doc.Text(), size)
+		// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		h := ui.ShapeRichText(spans, state.Style.Font.Style(), max(1, w)).Height
 		lineHeight := size * 1.6
 		h = max(float32(minLines)*lineHeight, min(float32(maxLines)*lineHeight, h))

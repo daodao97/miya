@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
 	"miya/internal/project/worktree"
@@ -47,40 +46,41 @@ func (app *App) refreshWorktrees(p *panelProject) {
 }
 
 func (app *App) worktreesView(p *panelProject) {
-	c := ui.Current()
-	s := &p.worktrees
-	if !s.busy {
-		if until := time.Until(s.scanned.Add(30 * time.Second)); until > 0 {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(until)
-		} else {
-			app.refreshWorktrees(p)
-		}
-	}
-	recent := make(map[string]model.Thread)
-	for _, project := range app.C.ThreadRefProjects() {
-		path := filepath.Clean(project.Path)
-		for _, thread := range project.Threads {
-			if thread.ID != 0 && thread.LastActivityAt >= recent[path].LastActivityAt {
-				recent[path] = thread
+	widgets.TimedView(app.track, func(after func(time.Duration)) {
+		s := &p.worktrees
+		if !s.busy {
+			if until := time.Until(s.scanned.Add(30 * time.Second)); until > 0 {
+				// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
+				after(until)
+			} else {
+				app.refreshWorktrees(p)
 			}
 		}
-	}
-	widgets.GitWorktrees(s.rows, s.busy, s.err, p.worktreeAction, widgets.GitWorktreeActions{
-		OpenFolder: func(row worktree.Integration) {
-			if err := mygo.Shell.OpenPath(row.Directory); err != nil {
-				s.err = err.Error()
+		recent := make(map[string]model.Thread)
+		for _, project := range app.C.ThreadRefProjects() {
+			path := filepath.Clean(project.Path)
+			for _, thread := range project.Threads {
+				if thread.ID != 0 && thread.LastActivityAt >= recent[path].LastActivityAt {
+					recent[path] = thread
+				}
 			}
-		},
-		Recent: func(dir string) func() {
-			thread := recent[dir]
-			if thread.ID == 0 {
-				return nil
-			}
-			return func() { app.SelectThread(thread) }
-		},
-		Review: func(row worktree.Integration) { app.reviewWorktree(p, row) },
-		Apply:  func(row worktree.Integration, push bool) { app.confirmWorktreeAction(p, row, push) },
+		}
+		widgets.GitWorktrees(s.rows, s.busy, s.err, p.worktreeAction, widgets.GitWorktreeActions{
+			OpenFolder: func(row worktree.Integration) {
+				if err := mygo.Shell.OpenPath(row.Directory); err != nil {
+					s.err = err.Error()
+				}
+			},
+			Recent: func(dir string) func() {
+				thread := recent[dir]
+				if thread.ID == 0 {
+					return nil
+				}
+				return func() { app.SelectThread(thread) }
+			},
+			Review: func(row worktree.Integration) { app.reviewWorktree(p, row) },
+			Apply:  func(row worktree.Integration, push bool) { app.confirmWorktreeAction(p, row, push) },
+		})
 	})
 }
 

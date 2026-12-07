@@ -21,7 +21,7 @@ func TestMobileLongUserMessageFitsScreen(t *testing.T) {
 			th.Messages = []model.Message{{ID: 1, Role: "user", Content: mobileLongPrompt}}
 			m.OpenThread(th)
 			m.ShowThread(th)
-			tt := ui.NewTester(m.ViewRoot, width, 844)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 			tt.Frame()
 			var labels []string
@@ -55,7 +55,7 @@ func TestMobileLongDraftPaintStaysInsideEditor(t *testing.T) {
 	tt.SetDark(true)
 	setSafeInsets(tt, safeInsets{Top: 59})
 	tt.Frame()
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyEnd)

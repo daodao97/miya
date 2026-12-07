@@ -40,7 +40,7 @@ func TestMemoryLayoutDiagnostic(t *testing.T) {
 		tt.Frame()
 		r, ok := tt.Find(entries[0].Content)
 		t.Logf("body: %v found %v", r, ok)
-		tt.Scroll(700, 500, 0, 650)
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 650)
 		tt.Frame()
 		automationSnapshot(t, tt, "diagnostic-memory-desktop")
 	})

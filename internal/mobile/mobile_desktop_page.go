@@ -225,6 +225,7 @@ func (m *App) desktopAfter(p *MobileDesktopPage, d time.Duration, f func()) {
 
 func (m *App) DesktopStage(p *MobileDesktopPage, phase, title, detail string, busy bool) {
 	p.Phase, p.Title, p.Detail, p.Busy = phase, title, detail, busy
+	m.Refresh()
 }
 
 func (m *App) desktopFail(p *MobileDesktopPage, title string, err error) {
@@ -471,6 +472,7 @@ func (m *App) DesktopPoll(p *MobileDesktopPage) {
 }
 
 func (m *App) ReceiveDesktopFrame(p *MobileDesktopPage, data []byte, image ui.ImageSource, locked bool, err error) {
+	defer m.Refresh()
 	m.finishDesktopPoll(p, sha256.Sum256(data), image, locked, err, 0)
 }
 
@@ -705,7 +707,7 @@ func (p *MobileDesktopPage) ImageRect() (ui.Rect, bool) {
 
 func (p *MobileDesktopPage) point(x, y float32) (DesktopPoint, bool) {
 	r, ok := p.ImageRect()
-	if !ok || !r.Contains(x, y) {
+	if !ok || !r.Contains(ui.Point{X: x, Y: y}) {
 		return DesktopPoint{}, false
 	}
 	return DesktopPoint{X: float64(desktopClamp((x-r.X)/r.W, 0, 1)), Y: float64(desktopClamp((y-r.Y)/r.H, 0, 1))}, true
@@ -769,7 +771,7 @@ func (m *App) desktopEndLiveDrag(p *MobileDesktopPage, at DesktopPoint) {
 	m.DesktopSend(p, desktop.Input{Kind: "dragEnd", X: at.X, Y: at.Y})
 }
 
-func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
+func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev widgets.ViewportInput) bool {
 	if !p.Active || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy || p.More || p.appSwitcher {
 		return false
 	}
@@ -785,7 +787,7 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 			return true
 		}
 		for _, o := range p.overlays {
-			if o.Contains(ev.X, ev.Y) {
+			if o.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
 				return false
 			}
 		}
@@ -818,7 +820,7 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 			}
 		}
 		return true
-	case ui.InputPointerMove:
+	case widgets.ViewportMove:
 		if !g.active || p.gestureActive {
 			return false
 		}
@@ -940,7 +942,7 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 			m.DesktopSend(p, desktop.Input{Kind: kind, X: end.X, Y: end.Y})
 		}
 		return true
-	case ui.InputScroll:
+	case widgets.ViewportScroll:
 		if p.gestureActive || time.Now().Before(p.gestureCooldownUntil) {
 			return true
 		}
@@ -958,7 +960,7 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev ui.InputEvent) bool {
 			}
 		}
 		return true
-	case ui.InputZoom:
+	case widgets.ViewportZoom:
 		if ev.Scale > 0 {
 			if ev.X != 0 || ev.Y != 0 {
 				p.ZoomAt(p.Zoom*ev.Scale, ev.X, ev.Y)
@@ -1058,8 +1060,14 @@ func (m *App) desktopSendText(p *MobileDesktopPage) {
 }
 
 func (m *App) DesktopPageView() {
+	ui.DynamicOn(func() *MobileDesktopPage {
+		m.revision().Get()
+		return m.DesktopPage
+	}, m.desktopPageView)
+}
+
+func (m *App) desktopPageView(p *MobileDesktopPage) {
 	c := ui.Current()
-	p := m.DesktopPage
 	pal := m.Pal
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
@@ -1068,96 +1076,110 @@ func (m *App) DesktopPageView() {
 		return
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		title := tr("Remote desktop")
-		if p.WindowOnly && (p.Window.ID != 0 || p.Phase != "connecting") {
-			title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
+		type headerKey struct {
+			phase, status                                 string
+			window                                        desktop.Window
+			display                                       desktop.Display
+			tab                                           int
+			busy, windowOnly, pickable, displaysAvailable bool
 		}
-		if !p.WindowOnly && p.Display.ID != 0 {
-			title = p.displayTitle()
-		}
-		if p.Phase == "picker" {
-			title = tr("Select window")
-			if p.PickerTab == 1 {
-				title = tr("Apps")
+		ui.DynamicOn(func() headerKey {
+			m.revision().Get()
+			return headerKey{p.Phase, p.Status, p.Window, p.Display, p.PickerTab, p.Busy, p.WindowOnly, p.Pickable, p.DisplaysAvailable}
+		}, func(headerKey) {
+			title := tr("Remote desktop")
+			if p.WindowOnly && (p.Window.ID != 0 || p.Phase != "connecting") {
+				title = textutil.FirstNonEmpty(p.Window.Title, p.Window.App, tr("Permission window"))
 			}
-			if p.PickerTab == 2 {
-				title = tr("Full desktop")
+			if !p.WindowOnly && p.Display.ID != 0 {
+				title = p.displayTitle()
 			}
-		}
-		subtitle := ""
-		if p.Phase == "live" {
-			subtitle = p.Status
-		}
-		showRefresh := p.Phase == "picker" && !p.Busy
-		showMinimize := p.Phase == "live"
-		showChoose := !showRefresh && (p.WindowOnly || p.Pickable) && (p.Phase == "live" || p.Phase == "error")
-		trailingCount := 0
-		if showRefresh {
-			trailingCount++
-		}
-		if showMinimize {
-			trailingCount++
-		}
-		if showChoose {
-			trailingCount++
-		}
-		m.navBar(navBarOptions{
-			Path:          "/desktop",
-			Title:         title,
-			Subtitle:      subtitle,
-			TrailingCount: trailingCount,
-			Divider:       true,
-			Trailing: func() {
-				if showRefresh {
-					m.navAction("desktop-refresh-windows", tr("Refresh list"), "refresh").OnClick(func() {
-						if p.PickerTab == 1 {
-							m.DesktopChooseApps(p)
-						} else if p.PickerTab == 2 {
-							m.desktopChooseDisplays(p)
-						} else {
-							m.desktopChoose(p)
-						}
-					})
+			if p.Phase == "picker" {
+				title = tr("Select window")
+				if p.PickerTab == 1 {
+					title = tr("Apps")
 				}
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if showMinimize && m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").Clicked() {
-					c.Blur()
-					m.DesktopMinimize(p)
+				if p.PickerTab == 2 {
+					title = tr("Full desktop")
 				}
-				if showChoose {
-					label := tr("Switch window")
-					if !p.WindowOnly && p.DisplaysAvailable {
-						label = tr("Switch desktop")
+			}
+			subtitle := ""
+			if p.Phase == "live" {
+				subtitle = p.Status
+			}
+			showRefresh := p.Phase == "picker" && !p.Busy
+			showMinimize := p.Phase == "live"
+			showChoose := !showRefresh && (p.WindowOnly || p.Pickable) && (p.Phase == "live" || p.Phase == "error")
+			trailingCount := 0
+			if showRefresh {
+				trailingCount++
+			}
+			if showMinimize {
+				trailingCount++
+			}
+			if showChoose {
+				trailingCount++
+			}
+			m.navBar(navBarOptions{
+				Path:          "/desktop",
+				Title:         title,
+				Subtitle:      subtitle,
+				TrailingCount: trailingCount,
+				Divider:       true,
+				Trailing: func() {
+					if showRefresh {
+						m.navAction("desktop-refresh-windows", tr("Refresh list"), "refresh").OnClick(func() {
+							defer m.Refresh()
+							if p.PickerTab == 1 {
+								m.DesktopChooseApps(p)
+							} else if p.PickerTab == 2 {
+								m.desktopChooseDisplays(p)
+							} else {
+								m.desktopChoose(p)
+							}
+						})
 					}
-					m.navAction("desktop-choose", label, "stack-2").OnClick(func() {
-						if !p.WindowOnly && p.DisplaysAvailable {
-							m.desktopChooseDisplays(p)
-						} else {
-							m.desktopChoose(p)
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+					m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").OnClick(func() {
+						defer m.Refresh()
+						if showMinimize {
+							c.Blur()
+							m.DesktopMinimize(p)
 						}
 					})
-				}
-			},
+					if showChoose {
+						label := tr("Switch window")
+						if !p.WindowOnly && p.DisplaysAvailable {
+							label = tr("Switch desktop")
+						}
+						m.navAction("desktop-choose", label, "stack-2").OnClick(func() {
+							defer m.Refresh()
+							if !p.WindowOnly && p.DisplaysAvailable {
+								m.desktopChooseDisplays(p)
+							} else {
+								m.desktopChoose(p)
+							}
+						})
+					}
+				},
+			})
 		})
 		// Connecting, choosing a window and the live screen take each
 		// other's place in one slot, crossing over.
-		stage := "desktop-state"
-		switch p.Phase {
-		case "live":
-			stage = "desktop-live"
-		case "picker":
-			stage = "desktop-picker"
-		}
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		ui.Column().Key(stage).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Transition(widgets.CrossFade).Children(func() {
-			switch stage {
-			case "desktop-live":
-				m.desktopLiveView(p)
-			case "desktop-picker":
-				m.desktopPickerView(p)
-			default:
-				m.desktopStateView(p)
-			}
+		ui.DynamicOn(func() string {
+			m.revision().Get()
+			return p.Phase
+		}, func(phase string) {
+			ui.Column().Key("desktop-stage:"+phase).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
+				switch phase {
+				case "live":
+					m.desktopLiveView(p)
+				case "picker":
+					ui.DynamicOn(m.revision().Get, func(_ uint64) { m.desktopPickerView(p) })
+				default:
+					ui.DynamicOn(m.revision().Get, func(_ uint64) { m.desktopStateView(p) })
+				}
+			})
 		})
 	})
 }
@@ -1168,7 +1190,7 @@ func (m *App) desktopStateView(p *MobileDesktopPage) {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Busy {
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.Spinner().Key("busy").Transition(widgets.CrossFade)
+			ui.Spinner().Key("busy").Style(widgets.CrossFade)
 		}
 		// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(p.Title).Key("title").Style(style.FontSize(m.Font(20)), style.FontWeight(600), style.TextAlign(style.Center)).ContentTransition(ui.ContentTransition{})
@@ -1177,15 +1199,17 @@ func (m *App) desktopStateView(p *MobileDesktopPage) {
 			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(p.Detail).Key("detail").Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.LineHeight(1.5)).
-				ContentTransition(ui.ContentTransition{}).Transition(widgets.CrossFade)
+				ContentTransition(ui.ContentTransition{}).Style(widgets.CrossFade)
 		}
 		if p.Phase == "error" || p.Phase == "paused" && !p.Busy {
 			m.pill("desktop-retry", tr("Reconnect"), true).OnClick(func() {
+				defer m.Refresh()
 				m.desktopRetry(p)
 			})
 		}
 		if p.Phase == "error" || p.Phase == "ended" || p.Phase == "paused" {
 			m.pill("desktop-return", tr("Back to conversation"), p.Phase == "ended").OnClick(func() {
+				defer m.Refresh()
 				m.Router().Back()
 			})
 		}
@@ -1215,7 +1239,7 @@ func (m *App) desktopPickerView(p *MobileDesktopPage) {
 						break
 					}
 				}
-				if next, changed := m.mobileSegmented("desktop-picker-tabs", tr("Remote desktop"), selectedIdx, p.Busy, tabLabels...); changed {
+				m.mobileSegmented("desktop-picker-tabs", tr("Remote desktop"), selectedIdx, p.Busy, func(next int) {
 					switch tabIDs[next] {
 					case 2:
 						m.desktopChooseDisplays(p)
@@ -1224,11 +1248,11 @@ func (m *App) desktopPickerView(p *MobileDesktopPage) {
 					case 1:
 						m.DesktopChooseApps(p)
 					}
-				}
+				}, tabLabels...)
 			}
 			// Desktops, windows and apps cross over as the tabs change.
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Style(style.Width(style.Fill), style.Gap(10)).Transition(widgets.CrossFade).Children(func() {
+			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Style(style.Width(style.Fill), style.Gap(10)).Style(widgets.CrossFade).Children(func() {
 				m.desktopPickerTab(p)
 			})
 		})
@@ -1288,19 +1312,13 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 	pal := m.Pal
 	// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	stage := ui.Box().Key("desktop-stage").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip), style.Background(pal.Bg))
-	if b := stage.Bounds(); b.W > 0 && b.H > 0 {
-		p.View = ui.Rect{W: b.W, H: b.H}
-	}
-	taps := p.ActiveTaps(time.Now())
-	if len(taps) > 0 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(16 * time.Millisecond) // animate until the ripples fade
-	}
-	trackpad, cursor := p.Trackpad, p.Cursor
-	dragging := p.pointer.active && (p.pointer.drag || p.pointer.liveDragging)
-	touchHold := !p.Trackpad && p.pointer.active && (p.pointer.longPress || p.pointer.liveDragging)
-	dragAt := p.pointer.dragAt
-	p.overlays = p.overlays[:0]
+	ui.Watch(stage.Size().Get, func(size, _ ui.Size) {
+		if size.Width > 0 && size.Height > 0 {
+			p.View = ui.Rect{W: size.Width, H: size.Height}
+			m.Refresh()
+		}
+	})
+
 	// Floating controls and panels sit as siblings above the desktop viewport
 	// rather than inside it, so vp.TouchPointer() never hijacks panel scrolling
 	// and touches on panels never leak to the Mac.
@@ -1308,7 +1326,11 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		vp := ui.Column().Key("desktop-viewport").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(pal.Bg)).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
 		// TODO(mygo 1.0): .Gestures is not in 1.0: see docs/ui/migration.md
-		m.desktopGestures(p, vp.Gestures())
+		vp.OnGesture(func(ev ui.GestureEvent) {
+			m.desktopGestures(p, []ui.GestureEvent{ev})
+			m.Refresh()
+			vp.Repaint()
+		})
 		if !p.More && !p.appSwitcher {
 			// Single finger always drives remote input directly (click/scroll/
 			// drag or trackpad cursor), while two fingers zoom & pan the view.
@@ -1316,11 +1338,26 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		}
 		// Compute image rect after applying this frame's gestures so pinch/pan
 		// updates render immediately without a 1-frame lag or dropped last frame.
-		r, haveImage := p.ImageRect()
 		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-		vp.HandleInput(func(ev ui.InputEvent) bool { return m.DesktopPointerInput(p, ev) })
+		widgets.BindViewportInput(vp, func(ev widgets.ViewportInput) bool {
+			took := m.DesktopPointerInput(p, ev)
+			if took {
+				m.Refresh()
+				vp.Repaint()
+			}
+			return took
+		})
 		vp.DrawOver(func(painter *ui.Painter, box ui.Rect) {
 			p.frameScale = painter.Scale()
+			r, haveImage := p.ImageRect()
+			trackpad, cursor := p.Trackpad, p.Cursor
+			dragging := p.pointer.active && (p.pointer.drag || p.pointer.liveDragging)
+			touchHold := !trackpad && p.pointer.active && (p.pointer.longPress || p.pointer.liveDragging)
+			dragAt := p.pointer.dragAt
+			taps := p.ActiveTaps(painter.Now())
+			if len(taps) > 0 {
+				painter.AnimationFrame()
+			}
 			if haveImage && (trackpad || touchHold || len(taps) > 0) {
 				now := time.Now()
 				for _, tap := range taps {
@@ -1360,72 +1397,102 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 			}
 		})
 		vp.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if haveImage {
-				// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(p.Image).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H))
-			} else {
+			ui.Show(func() bool {
+				m.revision().Get()
+				return p.Image != nil
+			}, func() {
+				ui.Image(func() ui.ImageSource {
+					m.revision().Get()
+					return p.Image
+				}).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+					m.revision().Get()
+					r, _ := p.ImageRect()
+					return style.Of(style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H))
+				}))
+			}, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					if !p.Unlock.Locked {
-						ui.Spinner()
-					}
-					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(p.Status).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.MaxLines(3))
+					ui.Show(func() bool {
+						m.revision().Get()
+						return !p.Unlock.Locked
+					}, func() { ui.Spinner() })
+					ui.Text(func() string {
+						m.revision().Get()
+						return p.Status
+					}).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.MaxLines(3))
 				})
-			}
+			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !p.Unlock.Locked && (p.More || p.appSwitcher) {
-			backdrop := ui.Box().Key("desktop-overlay-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 0.08)))
-			backdrop.HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind == ui.InputPointerUp && !ev.Canceled {
+		type controlsKey struct {
+			view                                           ui.Rect
+			zoom                                           float32
+			trackpad, locked, saved, privacy, apps, picker bool
+			collapsed, keyboard, focused, more, switcher   bool
+		}
+		ui.DynamicOn(func() controlsKey {
+			m.revision().Get()
+			return controlsKey{p.View, p.Zoom, p.Trackpad, p.Unlock.Locked, p.Unlock.Saved, p.Privacy.Available, p.AppsAvailable, p.Pickable, p.controlsCollapsed, p.keyboard, p.textFocused, p.More, p.appSwitcher}
+		}, func(key controlsKey) {
+			p.overlays = p.overlays[:0]
+			if key.locked {
+				return
+			}
+			if key.more || key.switcher {
+				backdrop := ui.Box().Key("desktop-overlay-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 0.08)))
+				backdrop.OnClick(func() {
 					p.More, p.appSwitcher = false, false
 					c.Blur()
-				}
-				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-				return ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerMove || ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputScroll || ev.Kind == ui.InputZoom
-			})
-		}
-		if !p.Unlock.Locked {
+					m.Refresh()
+				}).OnScroll(func(ui.ScrollEvent) bool { return true })
+			}
 			m.desktopZoomBadge(p)
 			m.desktopControls(p)
-		}
+		})
 	})
-	hasActions := p.WindowOnly && !p.actionsUnsupported && len(p.actions.Actions) > 0
-	unlock := p.canUnlock() && (p.Unlock.Locked || p.Unlock.Status != "")
-	typing := !p.Unlock.Locked && p.keyboard
-	if !typing {
-		p.textFocused = false
+	type accessoryKey struct {
+		hasActions, unlock, typing bool
+		actionStatus, unlockStatus string
 	}
-	if !hasActions && !unlock && !typing && p.actionStatus == "" {
-		return // the screen keeps the whole page
-	}
-	ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 8, 12), style.Gap(8)).Children(func() {
-		m.desktopUnlockView(p)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if hasActions {
-			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(8)).Children(func() {
-				for _, a := range p.actions.Actions {
-					primary := a.Default && !a.Cancel
-					m.ApprovalButton("desktop-action-"+a.ID, a.Label, primary, !a.Enabled || !p.actionsFresh || p.actionPending).OnClick(func() {
-						m.desktopPressAction(p, a)
-					})
-				}
-			})
+	ui.DynamicOn(func() accessoryKey {
+		m.revision().Get()
+		return accessoryKey{p.WindowOnly && !p.actionsUnsupported && len(p.actions.Actions) > 0,
+			p.canUnlock() && (p.Unlock.Locked || p.Unlock.Status != ""), !p.Unlock.Locked && p.keyboard,
+			p.actionStatus, p.Unlock.Status}
+	}, func(key accessoryKey) {
+
+		hasActions := p.WindowOnly && !p.actionsUnsupported && len(p.actions.Actions) > 0
+		unlock := p.canUnlock() && (p.Unlock.Locked || p.Unlock.Status != "")
+		typing := !p.Unlock.Locked && p.keyboard
+		if !typing {
+			p.textFocused = false
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p.actionStatus != "" {
-			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(p.actionStatus).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(2))
+		if !hasActions && !unlock && !typing && p.actionStatus == "" {
+			return // the screen keeps the whole page
 		}
-		if typing {
-			m.desktopInputBar(p)
-		}
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 8, 12), style.Gap(8)).Children(func() {
+			m.desktopUnlockView(p)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if hasActions {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(8)).Children(func() {
+					for _, a := range p.actions.Actions {
+						primary := a.Default && !a.Cancel
+						m.ApprovalButton("desktop-action-"+a.ID, a.Label, primary, !a.Enabled || !p.actionsFresh || p.actionPending).OnClick(func() {
+							defer m.Refresh()
+							m.desktopPressAction(p, a)
+						})
+					}
+				})
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if p.actionStatus != "" {
+				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(p.actionStatus).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(2))
+			}
+			if typing {
+				m.desktopInputBar(p)
+			}
+		})
+
 	})
 }
 
@@ -1447,6 +1514,7 @@ func (m *App) desktopZoomBadge(p *MobileDesktopPage) {
 		ui.Textf("%.1f×", p.Zoom).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
 	})
 	badge.OnClick(func() {
+		defer m.Refresh()
 		p.SetZoom(1)
 	})
 }
@@ -1477,6 +1545,7 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		btn.Children(func() { widgets.Icon("dots", 20, pal.ink) })
 		// TODO(mygo 1.0): this handler changes p.controlsCollapsed, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		btn.OnClick(func() {
+			defer m.Refresh()
 			p.controlsCollapsed = false
 		})
 		return
@@ -1515,16 +1584,20 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("desktop-controls").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(pad), style.Gap(gap), style.Align(style.Center), style.Radius(h/2), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.24)})).Children(func() {
 		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if hasApps && m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).Clicked() {
-			c.Blur()
-			if !p.WindowOnly {
-				m.DesktopToggleAppSwitcher(p)
-			} else {
-				m.DesktopChooseApps(p)
+		m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).OnClick(func() {
+			defer m.Refresh()
+			if hasApps {
+				c.Blur()
+				if !p.WindowOnly {
+					m.DesktopToggleAppSwitcher(p)
+				} else {
+					m.DesktopChooseApps(p)
+				}
 			}
-		}
+		})
 		// TODO(mygo 1.0): this handler changes p.keyboard, p.More, p.appSwitcher, p.moreKeys, p.focusText, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.desktopControl("desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).OnClick(func() {
+			defer m.Refresh()
 			p.keyboard, p.More, p.appSwitcher, p.moreKeys = !p.keyboard, false, false, false
 			p.focusText = p.keyboard
 			if !p.keyboard {
@@ -1537,6 +1610,7 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		}
 		// TODO(mygo 1.0): this handler changes p.Trackpad, p.pointer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.desktopControl("desktop-pointer", glyph, tr("Switch control mode, currently ")+label, false).OnClick(func() {
+			defer m.Refresh()
 			m.desktopEndLiveDrag(p, p.pointer.dragAt)
 			p.Trackpad, p.pointer = !p.Trackpad, desktopPointer{}
 			prefs := map[bool]string{true: "trackpad", false: "touch"}[p.Trackpad]
@@ -1544,10 +1618,14 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 			go func() { _ = control.WritePrefs(path, prefs) }()
 		})
 		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if hasMore && m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).Clicked() {
-			p.More, p.appSwitcher = !p.More, false
-		}
+		m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
+			defer m.Refresh()
+			if hasMore {
+				p.More, p.appSwitcher = !p.More, false
+			}
+		})
 		m.desktopControl("desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).OnClick(func() {
+			defer m.Refresh()
 			p.controlsCollapsed, p.More, p.appSwitcher = true, false, false
 		})
 	})
@@ -1560,7 +1638,7 @@ func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 	b := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).Label(label)
 	if on {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(m.Pal.ink)
+		b.Style(style.Background(m.Pal.ink))
 		fg = m.Pal.Bg
 	}
 	b.Children(func() { widgets.Icon(glyph, 22, fg) })
@@ -1583,9 +1661,9 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 				m.desktopPrivacyView(p)
 				if !p.Trackpad {
-					if next, changed := m.mobileSegmented("desktop-touch-mode", tr("Touch"), p.TouchMode, false, tr("Click / Scroll"), tr("Drag"), tr("Move screen")); changed {
+					m.mobileSegmented("desktop-touch-mode", tr("Touch"), p.TouchMode, false, func(next int) {
 						p.TouchMode = next
-					}
+					}, tr("Click / Scroll"), tr("Drag"), tr("Move screen"))
 				}
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.canUnlock() && p.Unlock.Saved {
@@ -1602,6 +1680,7 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 						})
 						// TODO(mygo 1.0): this handler changes p.More, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						forget.OnClick(func() {
+							defer m.Refresh()
 							p.More = false
 							m.DesktopForgetUnlock(p)
 						})
@@ -1618,78 +1697,82 @@ func (m *App) desktopInputBar(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	svc := c.Services()
+	svc := c
 	handler := func(id string) { m.desktopAccessory(p, svc, id) }
-	focused := false
+	focused := ui.NewSignal(p.textFocused)
+	secure := ui.NewSignal(p.Secret)
+	text := widgets.ValueSignal(&p.text)
+	more := widgets.ValueSignal(&p.moreKeys)
+	sendText := func() {
+		m.desktopSendText(p)
+		text.Set(p.text)
+	}
 	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("desktop-input").Style(style.Width(style.Fill), style.MinHeight(46), style.Padding(0, 2), style.Gap(2), style.Align(style.Center), style.Background(pal.surface), style.Radius(23)).Children(func() {
 		// A secure field forces iOS's ASCII keyboard without input methods,
 		// so hide the text only when the person chooses password entry.
-		mode, other, glyph := tr("Text"), tr("Password"), "lock-open"
-		if p.Secret {
-			mode, other, glyph = other, mode, "lock"
-		}
-		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-		secret := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().
-			Label(tr("Current: ") + mode + tr(" input, switch to ") + other + tr(" input"))
-		secret.Children(func() {
-			color := pal.muted
-			if p.Secret {
-				color = pal.ink
+		secretLabel := func() string {
+			mode, other := tr("Text"), tr("Password")
+			if secure.Get() {
+				mode, other = other, mode
 			}
-			widgets.Icon(glyph, 20, color)
+			return tr("Current: ") + mode + tr(" input, switch to ") + other + tr(" input")
+		}
+		secret := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().Label(secretLabel)
+		secret.Children(func() {
+			ui.Show(secure.Get, func() { widgets.Icon("lock", 20, pal.ink) },
+				func() { widgets.Icon("lock-open", 20, pal.muted) })
 		})
-		// TODO(mygo 1.0): this handler changes p.Secret, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		secret.OnClick(func() {
 			p.Secret = !p.Secret
+			secure.Set(p.Secret)
 		})
 		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.text in a *ui.Signal and pass it
 		// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Border(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-		field := ui.TextInput(&p.text).
-			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo).Key("desktop-text").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 4), style.Background(pal.surface), style.BorderWidth(1), style.BorderColor(pal.surface))
+		field := ui.TextInput(text).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
+		field.Key("desktop-text").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 4), style.Background(pal.surface), style.BorderWidth(1), style.BorderColor(pal.surface))
 
-		if p.Secret {
-			field.Password().Label(tr("Password to send to Mac")).Placeholder(tr("Enter password"))
-		} else {
-			field.Label(tr("Text to send to Mac")).Placeholder(tr("Enter text to send"))
-		}
-		focused = field.Focused()
-		if focused != p.textFocused {
-			// The controls draw before this bar; redraw so they follow the focus.
-			p.textFocused = focused
-			uiruntime.Invalidate()
-		}
+		field.Password(secure).Placeholder(func() string {
+			if secure.Get() {
+				return tr("Enter password")
+			}
+			return tr("Enter text to send")
+		}).Label(func() string {
+			if secure.Get() {
+				return tr("Password to send to Mac")
+			}
+			return tr("Text to send to Mac")
+		})
+		field.OnFocus(func(on bool) {
+			focused.Set(on)
+			p.textFocused = on
+			m.Refresh()
+		})
 		if p.focusText {
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			field.Focus()
+			field.AutoFocus()
 			p.focusText = false
 		}
-		field.OnSubmit(func() {
-			m.desktopSendText(p)
-		})
-		ready := p.text != ""
-		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-		send := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().Label(tr("Send")).Disabled(!ready)
+		field.OnSubmit(sendText)
+		ready := func() bool { return text.Get() != "" }
+		send := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).KeepFocus().Label(tr("Send")).Disabled(func() bool { return !ready() })
 		send.Children(func() {
-			bg := pal.line
-			if ready {
-				bg = pal.ink
+			bg := func() style.Color {
+				if ready() {
+					return pal.ink
+				}
+				return pal.line
 			}
 			// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Width(34), style.Height(34), style.Radius(17), style.Background(bg), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 				widgets.Icon("arrow-up", 18, pal.Bg)
 			})
 		})
-		send.OnClick(func() {
-			m.desktopSendText(p)
-		})
+		send.OnClick(sendText)
 	})
 	// The keys show while the field has the focus, at the bottom of the page,
 	// which phones lay out above the software keyboard.
-	if focused {
-		keyboardbar.Bar(p.accessoryActions(), &p.moreKeys, handler)
-	}
+	ui.Show(focused.Get, func() { keyboardbar.Bar(p.accessoryActions(), more, handler) })
 }
 
 // accessoryActions are the Mac keys above the software keyboard: the common
@@ -1748,7 +1831,7 @@ func desktopToggleModifier(list, target string) string {
 }
 
 // TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (m *App) desktopAccessory(p *MobileDesktopPage, svc ui.Services, id string) {
+func (m *App) desktopAccessory(p *MobileDesktopPage, svc *ui.Context, id string) {
 	if m.DesktopPage != p {
 		return
 	}
@@ -1763,7 +1846,7 @@ func (m *App) desktopAccessory(p *MobileDesktopPage, svc ui.Services, id string)
 	case strings.HasPrefix(id, "key-"):
 		m.desktopKey(p, strings.TrimPrefix(id, "key-"))
 	}
-	uiruntime.Invalidate()
+	m.Refresh()
 }
 
 // desktopSelectFull switches a menu lease to the full desktop.
@@ -1882,6 +1965,7 @@ func (m *App) desktopFullCard(p *MobileDesktopPage) {
 		ui.Text(tr("Full desktop")).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.LineHeight(1.3), style.MaxLines(2))
 	})
 	card.OnClick(func() {
+		defer m.Refresh()
 		m.desktopSelectFull(p)
 	})
 }
@@ -1900,7 +1984,7 @@ func (m *App) desktopWindowCard(p *MobileDesktopPage, w desktop.Window) {
 			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case img != nil:
-				ui.Image(img).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill))
+				ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill))
 			case !loaded && p.Pickable:
 				ui.Spinner()
 			default:
@@ -1918,6 +2002,7 @@ func (m *App) desktopWindowCard(p *MobileDesktopPage, w desktop.Window) {
 		}
 	})
 	card.OnClick(func() {
+		defer m.Refresh()
 		m.desktopSelect(p, w)
 	})
 }

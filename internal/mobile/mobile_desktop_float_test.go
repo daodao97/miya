@@ -24,10 +24,10 @@ func TestDesktopFloatTouchDoesNotScrollUnderneath(t *testing.T) {
 	p := &MobileDesktopPage{Phase: "live", Floating: true}
 	m.DesktopPage = p
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	var scroll ui.ScrollState
+	scroll := ui.NewScrollState()
 	clicks := 0
 	tt := ui.NewTester(func() {
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(scroll).Children(func() {
 			for i := range 80 {
 				// TODO(mygo 1.0): this handler changes clicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button(fmt.Sprintf("Message %d", i)).Style(s.Height(60)).OnClick(func() {
@@ -39,23 +39,23 @@ func TestDesktopFloatTouchDoesNotScrollUnderneath(t *testing.T) {
 	}, 390, 750)
 	tt.UsePointer(ui.PointerTouch, 1)
 	tt.Frame()
-	scroll.Y = 500
+	scroll.ScrollTo(0, 500)
 	tt.Frame()
-	before := scroll.Y
+	before := scroll.Y()
 	label := "Remote desktop floating window. Tap to return; drag to move."
 	r, ok := tt.Find(label)
-	if !ok || scroll.MaxY <= before {
+	if !ok || scroll.MaxY() <= before {
 		t.Fatal("missing float or scrollable background", r, scroll)
 	}
 	closeRect, _ := tt.Find("End remote desktop")
 	x, y := r.X+30, r.Y+30
-	tt.FingerDown(x, y)
+	tt.FingerDown(ui.Point{X: x, Y: y})
 	tt.Frame()
 	// Move the float completely away from the original contact point,
 	// then reverse direction while the same contact still owns it.
 	for _, d := range []float32{30, 100, 220, 280, 200} {
 		tt.Advance(16 * time.Millisecond)
-		tt.FingerMove(x-60, y-d)
+		tt.FingerMove(ui.Point{X: x - 60, Y: y - d})
 		tt.Frame()
 		got, found := tt.Find(label)
 		if !found || math.Abs(float64(got.Y-(r.Y-d))) > 1 {
@@ -66,37 +66,37 @@ func TestDesktopFloatTouchDoesNotScrollUnderneath(t *testing.T) {
 			math.Abs(float64((closeNow.Y-got.Y)-(closeRect.Y-r.Y))) > 1 {
 			t.Fatal("close button did not move with the float", got, closeNow)
 		}
-		if scroll.Y != before || clicks != 0 {
-			t.Fatalf("float drag reached messages: scroll %v -> %v, clicks=%v", before, scroll.Y, clicks)
+		if scroll.Y() != before || clicks != 0 {
+			t.Fatalf("float drag reached messages: scroll %v -> %v, clicks=%v", before, scroll.Y(), clicks)
 		}
 	}
-	tt.FingerUp(x-60, y-200)
+	tt.FingerUp(ui.Point{X: x - 60, Y: y - 200})
 	tt.Frame()
 	tt.Advance(time.Second)
-	if scroll.Y != before || clicks != 0 || !p.Floating || len(p.Queue) != 0 {
-		t.Fatal("release leaked a scroll, click or remote input", scroll.Y, clicks, p.Floating, p.Queue)
+	if scroll.Y() != before || clicks != 0 || !p.Floating || len(p.Queue) != 0 {
+		t.Fatal("release leaked a scroll, click or remote input", scroll.Y(), clicks, p.Floating, p.Queue)
 	}
 	// The list outside the float must still accept normal touch scrolling.
-	tt.FingerDown(5, 200)
+	tt.FingerDown(ui.Point{X: 5, Y: 200})
 	tt.Frame()
-	tt.FingerMove(5, 190) // past the slop, where a pan starts
+	tt.FingerMove(ui.Point{X: 5, Y: 190}) // past the slop, where a pan starts
 	tt.Frame()
-	tt.FingerMove(5, 100)
+	tt.FingerMove(ui.Point{X: 5, Y: 100})
 	tt.Frame()
-	tt.FingerUp(5, 100)
+	tt.FingerUp(ui.Point{X: 5, Y: 100})
 	tt.Frame()
-	if scroll.Y <= before {
-		t.Fatal("float blocked scrolling outside its bounds", before, scroll.Y, scroll.MaxY, r)
+	if scroll.Y() <= before {
+		t.Fatal("float blocked scrolling outside its bounds", before, scroll.Y(), scroll.MaxY(), r)
 	}
-	cancelBefore := scroll.Y
+	cancelBefore := scroll.Y()
 	tt.Frame()
 	r, _ = tt.Find(label)
-	tt.FingerDown(r.X+30, r.Y+30)
-	tt.FingerMove(r.X+60, r.Y-100)
+	tt.FingerDown(ui.Point{X: r.X + 30, Y: r.Y + 30})
+	tt.FingerMove(ui.Point{X: r.X + 60, Y: r.Y - 100})
 	tt.Frame()
 	tt.CancelPress()
 	tt.Advance(time.Second)
-	if scroll.Y != cancelBefore || clicks != 0 || !p.Floating || len(p.Queue) != 0 {
+	if scroll.Y() != cancelBefore || clicks != 0 || !p.Floating || len(p.Queue) != 0 {
 		t.Fatal("canceled drag leaked input or restored the page")
 	}
 }

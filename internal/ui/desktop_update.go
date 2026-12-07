@@ -74,9 +74,12 @@ func (app *App) syncMiyaUpdate() {
 	}
 	if u.Calling || u.Status.Phase == "checking" || u.Status.Phase == "installing" || u.Status.Phase == "waiting" {
 		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
-		if !u.Calling && time.Now().After(u.NextPoll) {
-			app.callMiyaUpdate("status")
+		if !u.Calling {
+			if wait := time.Until(u.NextPoll); wait > 0 {
+				c.After(wait, func() { app.syncMiyaUpdate() })
+			} else {
+				app.callMiyaUpdate("status")
+			}
 		}
 	}
 }
@@ -123,13 +126,14 @@ func (app *App) callMiyaUpdate(action string) {
 }
 
 func (app *App) MiyaUpdateSettings() {
-	c := ui.Current()
+
 	if openLocalUpdater != nil {
 		widgets.SettingsGroup("Miya", "", func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.SmallButton(c.Key("check-local-miya-update"), tr("Check for Miya updates"), false).Clicked() {
+			widgets.SmallButton(tr("Check for Miya updates"), false).Key("check-local-miya-update").OnClick(func() {
+				defer app.Bump()
 				openLocalUpdater()
-			}
+			})
 		})
 	}
 	if !app.C.RemoteHost() {
@@ -146,9 +150,10 @@ func (app *App) MiyaUpdateSettings() {
 		case "available":
 			ui.Textf(tr("Available version: %s"), u.Status.Latest).Style(s.FontSize(12))
 			widgets.MutedText(tr("The target downloads and verifies the release, keeps a backup, and restarts after running tasks finish."))
-			if widgets.SmallButton(c.Key("install-miya-update"), tr("Upgrade target"), u.Calling).Clicked() {
+			widgets.SmallButton(tr("Upgrade target"), u.Calling).Key("install-miya-update").OnClick(func() {
+				defer app.Bump()
 				app.callMiyaUpdate("install")
-			}
+			})
 		case "checking":
 			widgets.MutedText(tr("Checking for Miya updates…"))
 		case "installing":
@@ -174,8 +179,9 @@ func (app *App) MiyaUpdateSettings() {
 			ui.Text(u.Err).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}
 		busy := u.Calling || u.Status.Phase == "checking" || u.Status.Phase == "installing" || u.Status.Phase == "waiting" || u.Status.Phase == "installed" || !u.Status.Supported
-		if widgets.SmallButton(c.Key("check-miya-update"), tr("Check for Miya updates"), busy).Clicked() {
+		widgets.SmallButton(tr("Check for Miya updates"), busy).Key("check-miya-update").OnClick(func() {
+			defer app.Bump()
 			app.callMiyaUpdate("check")
-		}
+		})
 	})
 }

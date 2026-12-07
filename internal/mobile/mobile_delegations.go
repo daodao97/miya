@@ -113,7 +113,7 @@ func (m *App) collaborationToggle() {
 	c := ui.Current()
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if pane, v, ok := m.CollaborationPane(); ok && v.ToggleElsewhere && !pane.Hidden() {
-		v.CompactToggle = c.Root().Bounds().W < 360 || m.textScale > 1.3
+		v.CompactToggle = c.Size().Get().Width < 360 || m.textScale > 1.3
 		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
 	}
 }

@@ -16,9 +16,11 @@ func TestMobileReconnectCountdownUpdatesOnTheFrameClock(t *testing.T) {
 	m := testMobileApp()
 	m.Connected = false
 	m.Router().Push("/settings")
-	tt := ui.NewTester(m.ViewRoot, 390, 750)
-	m.RetryAt = tt.Now().Add(15 * time.Second)
-	m.RetryError = "网络暂时不可用"
+	tt := ui.NewTester(func() {
+		m.RetryAt = ui.Current().Now().Add(15 * time.Second)
+		m.RetryError = "网络暂时不可用"
+		m.ViewRoot()
+	}, 390, 750)
 	tt.Frame()
 	for _, tc := range []struct {
 		advance time.Duration

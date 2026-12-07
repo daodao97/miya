@@ -8,17 +8,27 @@ import (
 )
 
 func (app *App) chatView() {
-	cur := app.C.Current()
-	if cur.ID == 0 {
-		app.home()
-	} else {
-		app.MessageList(cur)
+	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {
+		ui.DynamicOn(func() string {
+			app.track()
+			return app.C.State().Cwd + "\x00" + app.C.CurrentAgent()
+		}, func(string) { app.home() })
+	}, func() {
+		app.MessageList(app.C.Current)
+	})
+	type composerKey struct {
+		thread  int
+		project string
+		agent   string
 	}
-	app.composerArea()
+	ui.DynamicOn(func() composerKey {
+		app.track()
+		return composerKey{app.C.Current().ID, app.C.State().Cwd, app.C.CurrentAgent()}
+	}, func(composerKey) { app.composerArea() })
 }
 
 func (app *App) home() {
-	c := ui.Current()
+
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b, ok := app.C.BotForPath(app.C.State().Cwd); ok {
 		var purpose string
@@ -38,12 +48,13 @@ func (app *App) home() {
 				ui.Text(tr("Paused")).Style(s.FontSize(12), s.TextColor(autoWarn))
 			}
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.Quiet(c.Key("open-bot-detail")).Height(32).PaddingX(12).Gap(6).Children(func() {
+			widgets.Quiet().Key("open-bot-detail").Style(s.Height(32)).Style(s.PaddingX(12)).Style(s.Gap(6)).Children(func() {
 				widgets.Icon("file-text", 14, widgets.Muted)
 				ui.Text(tr("SOUL.md & MEMORY.md")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
-			}).Clicked() {
+			}).OnClick(func() {
+				defer app.Bump()
 				app.ShowBotDetail(b.ID)
-			}
+			})
 		})
 		return
 	}
@@ -55,63 +66,65 @@ func (app *App) home() {
 }
 
 func (app *App) homeProjectPicker() {
-	c := ui.Current()
-	projects := app.C.State().Projects()
+
+	open := app.boundBool(func() bool { return app.projectMenuOpen }, func(value bool) { app.projectMenuOpen = value })
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	pick := widgets.Quiet(c.Key("pick-project")).Height(38).PaddingX(12).Radius(10).Transition(widgets.HoverColors)
+	pick := widgets.Quiet().Key("pick-project").Style(s.Height(38)).Style(s.PaddingX(12)).Style(s.Radius(10)).Style(widgets.HoverColors)
 	pick.Children(func() {
 		ui.Text(app.project()).Style(s.FontSize(22), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
-		widgets.Turn(widgets.Icon(c.Key("chevron"), "chevron-down", 16, widgets.Faint), app.projectMenuOpen, 180)
+		widgets.Turn(widgets.Icon("chevron-down", 16, widgets.Faint).Key("chevron"), app.projectMenuOpen, 180)
 	})
-	if pick.Clicked() {
-		if len(projects) == 0 {
+	pick.OnClick(func() {
+		defer app.Bump()
+		if len(app.C.State().Projects()) == 0 {
 			app.OpenProjectDialog()
 		} else {
-			app.projectMenuOpen = !app.projectMenuOpen
+			open.Set(!open.Peek())
 		}
-	}
+	})
 	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep app.projectMenuOpen in a *ui.Signal and pass it
-	ui.PopoverBase(pick, &app.projectMenuOpen, func(panel ui.Element) {
-		panel.AttachTo(pick, s.AnchorBottom, s.AnchorTop).Margin(6, 0, 0, 0).
-			Width(260).Padding(6).Gap(2).Background(widgets.Canvas).Border(1, widgets.Border).Radius(12).
-			Shadow(0, 10, 28, 0, widgets.Shadow).AttachedOrigin().Transition(widgets.PopoverMotion)
+	ui.PopoverBase(pick, open, func(panel ui.Element) {
+		panel.Style(s.Width(260), s.Padding(6), s.Gap(2), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
 		ui.Text(tr("Projects")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(5, 9, 4, 9))
 		ui.ScrollView().Key("home-project-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, p := range projects {
-					p := p
-					selected := p.Path == app.Workspace
-					item := widgets.Quiet(c.Key("pick:" + p.Path)).FillWidth().Height(34).Gap(8).Transition(widgets.HoverColors)
-					if selected {
-						item.Background(widgets.SelectedBg)
-					}
-					item.Children(func() {
-						// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
-						app.sidebarProjectIcon(p)
-						ui.Text(p.Name).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Dynamic(func() {
+					for _, p := range app.C.State().Projects() {
+						p := p
+						selected := p.Path == app.Workspace
+						item := widgets.Quiet().Key("pick:" + p.Path).Style(s.Width(s.Fill)).Style(s.Height(34)).Style(s.Gap(8)).Style(widgets.HoverColors)
 						if selected {
-							widgets.Icon("check", 14, widgets.Accent)
+							item.Style(s.Background(widgets.SelectedBg))
 						}
-					})
-					if item.Clicked() {
-						app.projectMenuOpen = false
-						if !selected {
-							app.selectProject(p)
-						}
+						item.Children(func() {
+							// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
+							app.sidebarProjectIcon(p)
+							ui.Text(p.Name).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+							if selected {
+								widgets.Icon("check", 14, widgets.Accent)
+							}
+						})
+						item.OnClick(func() {
+							defer app.Bump()
+							open.Set(false)
+							if !selected {
+								app.selectProject(p)
+							}
+						})
 					}
-				}
+				})
 			})
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 4), s.Background(widgets.Line))
-		add := widgets.Quiet(c.Key("add-project-item")).FillWidth().Height(32).Gap(8).Transition(widgets.HoverColors)
+		add := widgets.Quiet().Key("add-project-item").Style(s.Width(s.Fill)).Style(s.Height(32)).Style(s.Gap(8)).Style(widgets.HoverColors)
 		add.Children(func() {
 			widgets.Icon("folder-plus", 15, widgets.Muted)
 			ui.Text(tr("Add project…")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		})
-		if add.Clicked() {
-			app.projectMenuOpen = false
+		add.OnClick(func() {
+			defer app.Bump()
+			open.Set(false)
 			app.OpenProjectDialog()
-		}
-	})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Offset: 6, Align: s.Center})
 }

@@ -31,7 +31,7 @@ func TestMobileNewSendStaysVisibleUntilHistoryArrives(t *testing.T) {
 				m.Router().Push("/thread")
 				m.Sending, m.Draft = true, "请修复手机新建对话的空白问题"
 				beginMobileSend(m, m.Draft, nil)
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.Frame()
 				if !tt.HasText("请修复手机新建对话的空白问题") || !tt.HasText("Sending…") || tt.HasText("Let’s build") {
 					t.Fatalf("first message is not immediately visible: %v", tt.Texts())
@@ -184,7 +184,7 @@ func TestMobileExistingSendAppearsBeforeUploadAndSurvivesAcknowledgement(t *test
 			m.ShowThread(th)
 			m.Draft = "慢网下也要立即显示的新消息"
 			beginMobileSend(m, m.Draft, nil)
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			if m.Draft != "" || !tt.HasText("Sending…") || !tt.HasText("慢网下也要立即显示的新消息") || len(m.Viewer.Current().Messages) != 2 {
 				t.Fatalf("pending send not projected at once: %v", tt.Texts())
 			}

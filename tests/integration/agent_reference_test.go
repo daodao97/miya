@@ -149,7 +149,7 @@ func TestMobileAgentSelectionUsesSameChipAndClipboardFormat(t *testing.T) {
 			m.State.Agents = []phoneproto.AgentOptions{{Agent: appmodel.AgentCodex}, {Agent: appmodel.AgentClaude}}
 			m.StartConversation("/a", appmodel.AgentCodex)
 			m.Draft = "#claude"
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			if err := tt.Click("#Claude Code"); err != nil {
 				t.Fatal(err)
@@ -162,7 +162,7 @@ func TestMobileAgentSelectionUsesSameChipAndClipboardFormat(t *testing.T) {
 				t.Fatal("phone did not render a structured Agent chip")
 			}
 			saveCommandSnapshot(t, tt, "mobile-agent-"+strconv.Itoa(width)+".png")
-			if err := tt.Click("Message"); err != nil {
+			if err := pressMobileComposer(tt); err != nil {
 				t.Fatal(err)
 			}
 			tt.Key(ui.Cmd, ui.KeyA)

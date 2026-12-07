@@ -36,10 +36,10 @@ func TestMobileComposerTargetsAndDynamicType(t *testing.T) {
 			th.Messages = []model.Message{{ID: 1, Role: "assistant", Content: "Readable message"}}
 			m.OpenThread(th)
 			m.ShowThread(th)
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			body, _ := tt.Find("Readable message")
-			if err := tt.Click("Message"); err != nil {
+			if err := pressMobileComposer(tt); err != nil {
 				t.Fatal(err)
 			}
 			tt.Type("短消息")
@@ -78,9 +78,9 @@ func TestMobileComposerCentersCaretWithTools(t *testing.T) {
 				m := testMobileApp()
 				m.OpenThread(m.State.Projects[0].Threads[0])
 				m.Draft = draft
-				tt := ui.NewTester(m.ViewRoot, width, 750)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
-				if err := tt.Click("Message"); err != nil {
+				if err := pressMobileComposer(tt); err != nil {
 					t.Fatal(err)
 				}
 				for _, scale := range []float32{1, 1.8} {
@@ -119,7 +119,7 @@ func TestMobileNavigationKeepsConversationWhileOpeningDrawer(t *testing.T) {
 	if m.Router().Transitioning() || m.Open != 1 || m.Router().Path() != "/thread" || !m.Menu || m.Draft != "未发送的内容" {
 		t.Fatal("opening the drawer navigated away or lost the conversation draft")
 	}
-	tt.ClickAt(370, 400)
+	tt.ClickAt(ui.Point{X: 370, Y: 400})
 	tt.Advance(time.Second)
 	if m.Menu || m.Open != 1 || !tt.HasText("Existing answer") || m.Draft != "未发送的内容" {
 		t.Fatal("closing the drawer lost the current conversation or draft")
@@ -169,7 +169,7 @@ func TestMobileConversationEdgeOpensDrawer(t *testing.T) {
 			m.Remember("s1", []model.Message{{ID: 10, Role: "assistant", Content: "已有的回复"}})
 			m.OpenThread(m.State.Projects[0].Threads[0])
 			m.Draft = "保留草稿"
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 			tt.Frame()
 			if !m.Router().DisableBackGesture {

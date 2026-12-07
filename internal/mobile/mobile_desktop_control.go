@@ -179,6 +179,7 @@ func (m *App) desktopControlAction(a interaction.Request) {
 		return
 	}
 	m.pill("remote-desktop", tr("Open remote desktop"), false).Style(s.Width(s.Fill)).Disabled(!m.Connected || m.DesktopRequest != "" || m.desktopUIOpen()).OnClick(func() {
+		defer m.Refresh()
 		m.openRemoteDesktop()
 	})
 }
@@ -396,6 +397,7 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 			}
 			// TODO(mygo 1.0): this handler changes p.expanded, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.pill("window-details", label, false).OnClick(func() {
+				defer m.Refresh()
 				p.expanded = !p.expanded
 			})
 		}
@@ -411,9 +413,10 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 			if w > 0 && h > 0 {
 				ratio = w / h
 			}
-			ui.Image(p.Image).Fit(ui.Contain).Style(s.Width(s.Fill), s.AspectRatio(ratio), s.MaxHeight(260))
+			ui.Image(func() ui.ImageSource { return p.Image }).Fit(ui.Contain).Style(s.Width(s.Fill), s.AspectRatio(ratio), s.MaxHeight(260))
 		})
 		button.OnClick(func() {
+			defer m.Refresh()
 			m.openDesktopWindow(&a, p.Window)
 		})
 	} else {
@@ -451,6 +454,7 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End), s.Gap(8)).Children(func() {
 			if needsInput {
 				m.ApprovalButton("fill-authorization", tr("Enter permission details"), true, takeoverBlocked || p.ActionPending).OnClick(func() {
+					defer m.Refresh()
 					m.openDesktopWindow(&a, p.Window)
 				})
 			}
@@ -460,6 +464,7 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 					continue // Offer the input entry until the native action is enabled.
 				}
 				m.ApprovalButton(action.ID, action.Label, primary, blocked || p.Stale || !action.Enabled || p.ActionPending).OnClick(func() {
+					defer m.Refresh()
 					m.pressWindowAction(a, p, action)
 				})
 			}
@@ -474,9 +479,11 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 			m.pill("retry-preview", tr("Retry preview"), false).Style(s.Grow(1)).Disabled(blocked || p.Loading).OnClick(func() {
+				defer m.Refresh()
 				m.requestWindowPreview(a)
 			})
 			m.pill("open-window", tr("Open permission window"), false).Style(s.Grow(1)).Disabled(takeoverBlocked).OnClick(func() {
+				defer m.Refresh()
 				m.openDesktopWindow(&a, p.Window)
 			})
 		})

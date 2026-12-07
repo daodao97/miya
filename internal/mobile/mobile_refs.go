@@ -30,7 +30,7 @@ func (m *App) threadMenu(project string) {
 		p := m.Pal
 		// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		ui.Column().Key("agent-refs").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(18), s.Padding(6)).Transition(widgets.Reveal).Children(func() {
+		ui.Column().Key("agent-refs").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(18), s.Padding(6)).Style(widgets.Reveal).Children(func() {
 			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Agents")).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.Padding(8))
@@ -44,6 +44,7 @@ func (m *App) threadMenu(project string) {
 				})
 				// TODO(mygo 1.0): this handler changes m.Draft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				row.OnClick(func() {
+					defer m.Refresh()
 					m.Draft = composer.InsertAgentReference(m.Draft, token, choice.Agent, choice.Name)
 				})
 			}
@@ -65,7 +66,7 @@ func (m *App) threadMenu(project string) {
 	files := m.SearchFileReferences(project, token.Query)
 	p := m.Pal
 	// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("thread-refs").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(18), s.Padding(6)).Transition(widgets.Reveal).Children(func() {
+	ui.Column().Key("thread-refs").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(18), s.Padding(6)).Style(widgets.Reveal).Children(func() {
 		ui.ScrollView().Key("thread-ref-list").Style(s.Width(s.Fill), s.MaxHeight(260)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				if len(agents) > 0 {
@@ -87,6 +88,7 @@ func (m *App) threadMenu(project string) {
 						})
 					})
 					item.OnClick(func() {
+						defer m.Refresh()
 						m.Draft = composer.InsertAgentReference(m.Draft, token, choice.Agent, choice.Name)
 					})
 				}
@@ -114,6 +116,7 @@ func (m *App) threadMenu(project string) {
 						})
 					})
 					item.OnClick(func() {
+						defer m.Refresh()
 						ref := model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID}
 						m.Draft = composer.InsertThreadReference(m.Draft, token, ref, title)
 						if m.Conn != nil {
@@ -136,12 +139,15 @@ func (m *App) threadMenu(project string) {
 					ui.Text(files.err).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Padding(10))
 					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					if m.State.FileReferences && m.Connected && m.phoneButton().Label(tr("Retry file search")).Children(func() {
+					m.phoneButton().Label(tr("Retry file search")).Children(func() {
 						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Retry")).Style(s.FontSize(m.Font(13)))
-					}).Clicked() {
-						m.clearFileReferences()
-					}
+					}).OnClick(func() {
+						defer m.Refresh()
+						if m.State.FileReferences && m.Connected {
+							m.clearFileReferences()
+						}
+					})
 				case len(files.Choices) == 0:
 					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -157,6 +163,7 @@ func (m *App) threadMenu(project string) {
 						ui.Text(choice.Name).Style(s.FontSize(m.Font(14)), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 					})
 					item.OnClick(func() {
+						defer m.Refresh()
 						m.Draft = composer.InsertFileReference(m.Draft, token, choice.Name)
 					})
 				}

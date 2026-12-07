@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -23,7 +22,7 @@ func TestInlineThreadReferencesKeepTheirPosition(t *testing.T) {
 	app.C.(*controller.Controller).SetThreads([]model.Thread{handoffSource(), {ID: 3, ServerID: "api-session", Title: "接口检查"}})
 	r2 := model.ReferenceText(testReference(handoffSource()), "登录修复")
 	r3 := model.ReferenceText(testRef(appmodel.AgentCodex, "api-session"), "接口检查")
-	style := conversation.ThreadMentionStyle{Font: ui.Font{Size: 13}}
+	style := conversation.ThreadMentionStyle{Font: conversation.MentionFont{Size: 13}}
 	for _, raw := range []string{r2 + " ", "参考 " + r2 + " 然后修复", "对比 " + r2 + " 和 " + r3 + " 👋", r2 + " " + r2 + " 继续", r2 + r3, "看下，" + r2 + "。还有（" + r3 + "）"} {
 		text := conversation.InlineThreadText(raw, true, style, app.ReferenceTitle)
 		if got := conversation.InlineThreadRaw(text); got != raw {
@@ -88,11 +87,13 @@ func TestComposerShowsInlineTagsAndEditsThemAsOneObject(t *testing.T) {
 	// The input exposes the same shaped geometry as its inline objects.
 	spans := conversation.InlineThreadSpans(doc.Text(), 13)
 	// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
-	layout := ui.ShapeRichText(spans, s.Resolve(app.Complete.Input.Style).Font(), 600)
-	objects := layout.Objects()
-	caret := layout.CaretAt(ui.TextCaretPosition{Index: ui.UTF16Len("参考 ") + 1})
-	if len(objects) != 1 || caret.X < objects[0].Rect.X+objects[0].Rect.W-1 || caret.Y > objects[0].Rect.Y+objects[0].Rect.H {
-		t.Fatalf("text after tag is not on the same line: object=%+v caret=%+v", objects, caret)
+	layout := ui.ShapeRichText(spans, app.Complete.Input.Style.Font.Style(), 600)
+	index := len([]rune("参考 "))
+	left, top, _ := layout.CaretAt(ui.TextCaretPosition{Index: index})
+	right, nextTop, _ := layout.CaretAt(ui.TextCaretPosition{Index: index + 1})
+	attachment := doc.Text().AttributesAt(index).Attachment
+	if attachment == nil || right-left < attachment.Width-1 || nextTop != top {
+		t.Fatalf("text after tag is not on the same line: span=(%f,%f) to (%f,%f), attachment=%+v", left, top, right, nextTop, attachment)
 	}
 }
 
@@ -171,7 +172,7 @@ func TestMobileThreadTagRetainsGlobalTitleAndReference(t *testing.T) {
 	if a := doc.Text().AttributesAt(0).Attachment; a == nil || a.Name != "thread-two" {
 		t.Fatal("phone did not resolve the global title")
 	}
-	if err := tt.Click("Message"); err != nil {
+	if err := pressMobileComposer(tt); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("你好👋")

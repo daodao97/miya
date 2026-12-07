@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui"
 	"os"
 	"runtime"
 
@@ -32,6 +33,7 @@ type DesktopWorkspaces struct {
 	// settingsSource is the workspace that opened Settings from its own
 	// window. When nil, Settings follows the main window.
 	settingsSource *App
+	settingsTarget *ui.Signal[*App]
 	// from is the window's workspace session that opened the dialog or the
 	// pending connection; that window shows them.
 	from        *App
@@ -299,6 +301,7 @@ func (m *DesktopWorkspaces) activate(app *App) {
 		old.Usage = nil
 	}
 	m.Active = app
+	m.root.Bump()
 	app.Sidebar = old.Sidebar
 	app.openWindow = m.root.openWindow
 	app.Appearance = prefs.NormalizeAppearance(prefs.Load("appearance"))

@@ -119,7 +119,7 @@ func TestComposerChoosesModelAndEffortInPlace(t *testing.T) {
 	if !ok {
 		t.Fatal("no effort track")
 	}
-	tt.ClickAt(track.X+track.W*0.95, track.Y+track.H/2)
+	tt.ClickAt(ui.Point{X: track.X + track.W*0.95, Y: track.Y + track.H/2})
 	if o := m.SendOptions("claude-code"); o.Effort != "high" {
 		t.Fatalf("choosing an effort: %+v", o)
 	}
@@ -178,7 +178,7 @@ func TestEffortWithTheAgentsDefault(t *testing.T) {
 		t.Fatalf("the bar did not open with no level lit: mode %v level %d", m.compose, m.effort.level)
 	}
 	track, _ := tt.Find(tr("Reasoning effort"))
-	tt.ClickAt(track.X+track.W*0.95, track.Y+track.H/2)
+	tt.ClickAt(ui.Point{X: track.X + track.W*0.95, Y: track.Y + track.H/2})
 	if o := m.SendOptions("claude-code"); o.Effort != "max" {
 		t.Fatalf("choosing an effort: %+v", o)
 	}
@@ -199,7 +199,7 @@ func TestEffortTapChoosesLevel(t *testing.T) {
 		t.Fatal("no track")
 	}
 	// Near the right of the track is High, of three levels.
-	tt.ClickAt(track.X+track.W*0.9, track.Y+track.H/2)
+	tt.ClickAt(ui.Point{X: track.X + track.W*0.9, Y: track.Y + track.H/2})
 	if o := m.SendOptions("claude-code"); o.Effort != "high" {
 		t.Fatalf("tapping near High chose %+v", o)
 	}
@@ -224,16 +224,16 @@ func TestEffortSlidesWithAFinger(t *testing.T) {
 		t.Fatal("no track")
 	}
 	y := track.Y + track.H/2
-	tt.FingerDown(track.X+track.W*0.05, y)
+	tt.FingerDown(ui.Point{X: track.X + track.W*0.05, Y: y})
 	tt.Advance(120 * time.Millisecond)
 	for x := track.X + track.W*0.05; x <= track.X+track.W*0.95; x += 6 {
-		tt.FingerMove(x, y)
+		tt.FingerMove(ui.Point{X: x, Y: y})
 		tt.Advance(16 * time.Millisecond)
 	}
 	if m.effort.level != 2 {
 		t.Fatalf("sliding to the right reached level %d, want 2", m.effort.level)
 	}
-	tt.FingerUp(track.X+track.W*0.95, y)
+	tt.FingerUp(ui.Point{X: track.X + track.W*0.95, Y: y})
 	if o := m.SendOptions("claude-code"); o.Effort != "high" {
 		t.Fatalf("releasing chose %+v", o)
 	}
@@ -258,10 +258,10 @@ func TestEffortHeldAtAnEndStaysOpen(t *testing.T) {
 	}
 	y := track.Y + track.H/2
 	x := track.X + track.W*0.05
-	tt.FingerDown(x, y)
+	tt.FingerDown(ui.Point{X: x, Y: y})
 	tt.Advance(120 * time.Millisecond)
 	for ; x <= track.X+track.W*0.98; x += 6 {
-		tt.FingerMove(x, y)
+		tt.FingerMove(ui.Point{X: x, Y: y})
 		tt.Advance(16 * time.Millisecond)
 	}
 	// Held at the high end, still.
@@ -271,7 +271,7 @@ func TestEffortHeldAtAnEndStaysOpen(t *testing.T) {
 	if m.compose != composeEffort {
 		t.Fatalf("holding at the end closed the bar: mode %v", m.compose)
 	}
-	tt.FingerUp(x, y)
+	tt.FingerUp(ui.Point{X: x, Y: y})
 }
 
 func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
@@ -305,16 +305,16 @@ func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
 	// Account for touchSlop (8 DIP) before panning begins.
 	y := first.Y + first.H/2
 	x0 := first.X + first.W/2
-	tt.FingerDown(x0, y)
+	tt.FingerDown(ui.Point{X: x0, Y: y})
 	tt.Advance(16 * time.Millisecond)
 	drag := step*0.65 + 16
 	for moved := float32(6); moved <= drag; moved += 6 {
-		tt.FingerMove(x0-moved, y)
+		tt.FingerMove(ui.Point{X: x0 - moved, Y: y})
 		tt.Advance(40 * time.Millisecond)
 	}
 	// Hold briefly before lifting so the release has zero fling velocity.
 	tt.Advance(120 * time.Millisecond)
-	tt.FingerUp(x0-drag, y)
+	tt.FingerUp(ui.Point{X: x0 - drag, Y: y})
 	// Let the settle delay and snap spring finish, before choiceSettle closes the panel.
 	tt.Advance(700 * time.Millisecond)
 	chosen, ok := tt.Find("Gemini 4 Neon")
@@ -322,7 +322,7 @@ func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
 		t.Fatal("missing snapped model in wheel")
 	}
 	if center := chosen.X + chosen.W/2; center < 195-3 || center > 195+3 {
-		t.Fatalf("snapped model center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X)
+		t.Fatalf("snapped model center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X())
 	}
 	if o := m.SendOptions("claude-code"); o.Model != "gemini-4-neon" || o.Effort != "high" {
 		t.Fatalf("snapped selection = %+v, want gemini-4-neon/high", o)
@@ -357,18 +357,18 @@ func TestModelWheelSnapsBackWhenReleasedBeforeHalfway(t *testing.T) {
 	step := (second.X + second.W/2) - (first.X + first.W/2)
 	y := first.Y + first.H/2
 	x0 := first.X + first.W/2
-	tt.FingerDown(x0, y)
+	tt.FingerDown(ui.Point{X: x0, Y: y})
 	tt.Advance(16 * time.Millisecond)
 	drag := step * 0.35
 	for moved := float32(6); moved <= drag; moved += 6 {
-		tt.FingerMove(x0-moved, y)
+		tt.FingerMove(ui.Point{X: x0 - moved, Y: y})
 		tt.Advance(40 * time.Millisecond)
 	}
 	// Hold briefly before lifting so the release has zero fling velocity.
 	tt.Advance(120 * time.Millisecond)
-	tt.FingerUp(x0-drag, y)
+	tt.FingerUp(ui.Point{X: x0 - drag, Y: y})
 	tt.Advance(700 * time.Millisecond)
-	if got := m.wheel.scroll.X; got > 0.5 || got < -0.5 {
+	if got := m.wheel.scroll.X(); got > 0.5 || got < -0.5 {
 		t.Fatalf("wheel stayed off-center at %.2f instead of snapping back to 0", got)
 	}
 	if o := m.SendOptions("claude-code"); o.Model != "" {
@@ -405,23 +405,23 @@ func TestModelWheelSnapsAfterTouchFling(t *testing.T) {
 	y := first.Y + first.H/2
 	x0 := first.X + first.W/2
 	// Flick fast enough to fling past the first item, then let deceleration and snap finish.
-	tt.FingerDown(x0, y)
+	tt.FingerDown(ui.Point{X: x0, Y: y})
 	tt.Advance(16 * time.Millisecond)
 	for i := 1; i <= 5; i++ {
-		tt.FingerMove(x0-float32(i*12), y)
+		tt.FingerMove(ui.Point{X: x0 - float32(i*12), Y: y})
 		tt.Advance(16 * time.Millisecond)
 	}
-	tt.FingerUp(x0-60, y)
+	tt.FingerUp(ui.Point{X: x0 - 60, Y: y})
 	tt.Advance(3 * time.Second)
 	if m.compose != composeText {
-		t.Fatalf("flung wheel never settled and closed: mode %v, X=%.2f (step=%.2f)", m.compose, m.wheel.scroll.X, step)
+		t.Fatalf("flung wheel never settled and closed: mode %v, X=%.2f (step=%.2f)", m.compose, m.wheel.scroll.X(), step)
 	}
 	if o := m.SendOptions("claude-code"); o.Model == "" {
 		t.Fatalf("flung wheel did not select a model: %+v", o)
 	}
 	// Verify the final scroll position landed on a choice mark (within 0.5 DIP).
-	if m.wheel.scroll.X < step-0.5 {
-		t.Fatalf("flung wheel stopped short at %.2f (step %.2f)", m.wheel.scroll.X, step)
+	if m.wheel.scroll.X() < step-0.5 {
+		t.Fatalf("flung wheel stopped short at %.2f (step %.2f)", m.wheel.scroll.X(), step)
 	}
 }
 
@@ -457,13 +457,13 @@ func TestModelWheelResetsWhenSwitchingAgentInPanel(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Gemini 4 Neon in wheel")
 	}
-	if m.wheel.scroll.X <= 0 {
-		t.Fatalf("after switching agent, wheel stayed at X = %.2f", m.wheel.scroll.X)
+	if m.wheel.scroll.X() <= 0 {
+		t.Fatalf("after switching agent, wheel stayed at X = %.2f", m.wheel.scroll.X())
 	}
 	// The composer is horizontally centered on the 390 DIP screen, so the
 	// chosen model's center should sit directly over the center pointer.
 	center := second.X + second.W/2
 	if center < 195-3 || center > 195+3 {
-		t.Fatalf("after switching agent, Gemini 4 Neon center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X)
+		t.Fatalf("after switching agent, Gemini 4 Neon center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X())
 	}
 }

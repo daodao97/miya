@@ -15,7 +15,7 @@ func TestSettingsSnapshot(t *testing.T) {
 		t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
 		app.Appearance = appearance
 		app.Section = "Settings"
-		tt.SetSize(1180, 1700)
+		tt.Resize(1180, 1700)
 		for tab, name := range []string{"general", "agents", "account", "phone", "memory", "advanced"} {
 			app.SettingsTab = tab
 			tt.Frame()

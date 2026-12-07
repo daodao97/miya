@@ -31,7 +31,7 @@ func TestDesktopDisplaysPickerNamesAndLayout(t *testing.T) {
 			p.Pickable, p.DisplaysAvailable, p.AppsAvailable = true, true, true
 			m.DesktopPresentDisplays(p, displays)
 			m.Router().Push("/desktop")
-			tt := ui.NewTester(m.ViewRoot, width, 750)
+			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			tt.Frame()
 			for _, text := range []string{"Full desktop", "Desktops", "Windows", "Apps", "Desktop 1 · Built-in Retina Display", "Desktop 2 · DELL P2725QE", "1512 × 982 · Main display", "2560 × 1440"} {

@@ -37,8 +37,7 @@ func (app *App) setAppearance(v string) {
 		mygo.Theme.SetSource(widgets.ThemeSource(v))
 		widgets.SystemDark.Store(mygo.Theme.IsDark())
 	}
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-	uiruntime.Invalidate()
+	app.Bump()
 }
 
 // windowBackground fills a new window until its first frame paints.
@@ -51,7 +50,7 @@ func windowBackground(app *App) string {
 
 // appearanceSettings chooses light, dark or the system's appearance.
 func (app *App) appearanceSettings() {
-	c := ui.Current()
+
 	title := tr("Appearance")
 	widgets.SettingRow(title, "", func() {
 		opts := []widgets.Option[string]{
@@ -60,16 +59,16 @@ func (app *App) appearanceSettings() {
 			{Value: "dark", Label: tr("Dark")},
 		}
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if next, changed := widgets.SegmentedOption(c.Key("appearance"), app.Appearance, opts, func(el ui.Element) { el.Label(title) }); changed {
+		widgets.SegmentedOption("appearance", app.Appearance, opts, func(el ui.Element) { el.Label(title) }, func(next string) {
 			app.setAppearance(next)
-		}
+		})
 	})
 }
 
 func (app *App) projectIconSettings() {
-	c := ui.Current()
+
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	if show, changed := widgets.SettingSwitch(c.Key("project-icons-setting"), "project-icons", tr("Show project icons"), "", app.projectIconsShown(), false); changed {
+	widgets.SettingSwitch("project-icons", tr("Show project icons"), "", app.projectIconsShown(), false, func(show bool) {
 		app.setProjectIconsShown(show)
-	}
+	})
 }

@@ -15,20 +15,20 @@ type mobileTextField struct {
 	pending bool
 }
 
-func (f *mobileTextField) restore(input ui.Element) {
+func (f *mobileTextField) restore(input *ui.TextInputElement) {
 	if f.pending {
 		input.SetTextSelection(f.caret, f.caret)
 		f.pending = false
 	}
 }
 
-func (f *mobileTextField) paste(input ui.Element, value *string, multiline bool) {
+func (f *mobileTextField) paste(input *ui.TextInputElement, value *string, multiline bool) {
 	c := ui.Current()
 	if input.Composing() {
 		return
 	}
 	// TODO(mygo 1.0): c.ReadClipboard is gone: c.Clipboard().Text() (Data for other formats)
-	text := strings.ReplaceAll(c.ReadClipboard(), "\r\n", "\n")
+	text := strings.ReplaceAll(c.Clipboard().Text(), "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	if !multiline {
 		text = strings.ReplaceAll(text, "\n", "")
@@ -37,13 +37,9 @@ func (f *mobileTextField) paste(input ui.Element, value *string, multiline bool)
 		return
 	}
 	start, end := input.TextSelection()
-	runes := []rune(*value)
-	start, end = min(start, len(runes)), min(end, len(runes))
-	*value = string(runes[:start]) + text + string(runes[end:])
-	f.caret, f.pending = start+len([]rune(text)), true
+	input.ReplaceText(start, end, text)
 	input.Focus()
-	// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-	c.Invalidate()
+
 }
 
 func (m *App) taskStatus() {

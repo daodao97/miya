@@ -67,7 +67,7 @@ func clickTranslate(t *testing.T, tt *ui.Tester, text string) {
 	if icon.Y < para.Y-1 || icon.Y+icon.H > para.Y+para.H+1 || para.H > 2*icon.H {
 		t.Fatalf("button %+v not on the line of its paragraph %+v", icon, para)
 	}
-	tt.ClickAt(icon.X+icon.W/2, icon.Y+icon.H/2)
+	tt.ClickAt(ui.Point{X: icon.X + icon.W/2, Y: icon.Y + icon.H/2})
 	tt.Advance(time.Second)
 }
 

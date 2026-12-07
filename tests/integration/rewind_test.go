@@ -240,7 +240,7 @@ func TestEditMessageInPlace(t *testing.T) {
 	if !ok {
 		t.Fatalf("message missing: %q", tt.Texts())
 	}
-	tt.Move(r.X+4, r.Y+4)
+	tt.MoveTo(ui.Point{X: r.X + 4, Y: r.Y + 4})
 	tt.Frame()
 	if err := tt.Click("Edit message"); err != nil {
 		t.Fatalf("no edit button: %v", err)
@@ -259,7 +259,7 @@ func TestEditMessageInPlace(t *testing.T) {
 		t.Fatalf("Cancel did not close the editor: %v", err)
 	}
 	c.Update(1, func(t *model.Thread) { t.Busy = true })
-	tt.Move(r.X+4, r.Y+4)
+	tt.MoveTo(ui.Point{X: r.X + 4, Y: r.Y + 4})
 	tt.Frame()
 	if _, ok := tt.Find("Edit message"); ok {
 		t.Fatal("edit offered while the conversation runs")

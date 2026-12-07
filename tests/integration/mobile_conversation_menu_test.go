@@ -40,7 +40,7 @@ func TestMobileConversationActionsSheet(t *testing.T) {
 				m := testMobileApp()
 				m.OpenThread(m.State.Projects[0].Threads[0])
 				m.Draft = "保留草稿"
-				tt := ui.NewTester(m.ViewRoot, width, 844)
+				tt := ui.NewTester(m.ViewRoot, float32(width), 844)
 				tt.SetDark(dark)
 				setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 				tt.SetPreferences(ui.Preferences{TextScale: 1.8})
@@ -78,7 +78,7 @@ func TestMobileConversationActionsSheet(t *testing.T) {
 					t.Fatal("cancel should dismiss the sheet and preserve the current conversation and draft")
 				}
 				open()
-				tt.ClickAt(10, 120)
+				tt.ClickAt(ui.Point{X: 10, Y: 120})
 				tt.Advance(time.Second)
 				if tt.HasText("Project files") || m.Draft != "保留草稿" {
 					t.Fatal("backdrop should dismiss without changing the draft")

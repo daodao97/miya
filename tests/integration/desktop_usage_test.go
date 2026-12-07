@@ -52,7 +52,7 @@ func assertUsageControls(t *testing.T, tt *ui.Tester, height int) {
 
 func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	app := usageFixture()
-	tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, app.Usage.Height())
+	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
 	for _, text := range []string{"17% used", "92% used", "11-01 19:00 reset", "pro"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing %q in %q", text, tt.Texts())
@@ -65,7 +65,7 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	if err := tt.Click("View Claude usage"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
+	tt.Resize(desktopui.UsagePanelWidth, float32(app.Usage.Height()))
 	if app.Usage.PanelAgent != "claude" || app.Usage.Prefs.Agent != "codex" || !tt.HasText("Sign in to Claude CLI first") || tt.HasText("17% used") {
 		t.Fatalf("provider preview changed the tray source or showed wrong data: %q", tt.Texts())
 	}
@@ -78,7 +78,7 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	if err := tt.Click("View Antigravity usage"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
+	tt.Resize(desktopui.UsagePanelWidth, float32(app.Usage.Height()))
 	for _, text := range []string{"Gemini Models · 7 days", "Gemini Models · 5 hours", "24% used", "8% used", "Google AI Pro"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing Antigravity usage %q in %q", text, tt.Texts())
@@ -106,8 +106,8 @@ func TestUsagePanelScrollKeepsControlsAvailable(t *testing.T) {
 	app := usageFixture()
 	r := &app.Usage.Readings[0]
 	r.Windows = append(r.Windows, agentusage.Window{Name: "额外周期", Used: 100}, agentusage.Window{Name: "另一个周期", Used: 0, Reset: "11-08 08:00"})
-	tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, app.Usage.Height())
-	tt.Scroll(160, 150, 0, 400)
+	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
+	tt.Scroll(ui.Point{X: 160, Y: 150}, 0, 400)
 	last, ok := tt.Find("11-08 08:00 reset")
 	if !ok || last.Y < desktopui.UsagePanelHeader || last.Y+last.H > float32(app.Usage.Height()-desktopui.UsagePanelFooter) {
 		t.Fatalf("extra periods cannot be read by scrolling: %v", last)
@@ -116,8 +116,8 @@ func TestUsagePanelScrollKeepsControlsAvailable(t *testing.T) {
 	saveUsageImage(t, tt, "usage-scrolled")
 	r.Windows = nil
 	r.Error = strings.Repeat("本机账号尚未登录，请先在 CLI 登录后刷新。", 12)
-	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
-	tt.Scroll(160, 100, 0, 500)
+	tt.Resize(desktopui.UsagePanelWidth, float32(app.Usage.Height()))
+	tt.Scroll(ui.Point{X: 160, Y: 100}, 0, 500)
 	assertUsageControls(t, tt, app.Usage.Height())
 	saveUsageImage(t, tt, "usage-long-error")
 }
@@ -126,7 +126,7 @@ func TestUsagePanelResetRequiresConfirmation(t *testing.T) {
 	app := usageFixture()
 	expires := time.Now().Add(24 * time.Hour).Unix()
 	app.Usage.Readings[0].Resets = &account.ResetCreditsSummary{AvailableCount: 3, Credits: []account.ResetCredit{{ID: "known", ResetType: "codexRateLimits", Status: "available", ExpiresAt: &expires}}}
-	tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, app.Usage.Height())
+	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
 	if !tt.HasText("3 reset cards") || !tt.HasText("Expiration available for 1 / 3 cards") {
 		t.Fatalf("partial reset details are misrepresented: %q", tt.Texts())
 	}
@@ -134,7 +134,7 @@ func TestUsagePanelResetRequiresConfirmation(t *testing.T) {
 	if err := tt.Click("Use Codex reset"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(desktopui.UsagePanelWidth, app.Usage.Height())
+	tt.Resize(desktopui.UsagePanelWidth, float32(app.Usage.Height()))
 	d := app.Usage
 	if !d.ResetOpen || d.ResetAttempt == nil || d.ResetAttempt.CreditID != "" || d.Resetting || d.Busy || !tt.HasText("Confirm") {
 		t.Fatal("using a card skipped confirmation or chose from incomplete details")
@@ -161,7 +161,7 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 		t.Fatal("separate usage tab remains")
 	}
 	saveUsageImage(t, tt, "account-subscriptions")
-	tt.Scroll(800, 600, 0, 1200)
+	tt.Scroll(ui.Point{X: 800, Y: 600}, 0, 1200)
 	tt.Frame()
 	if err := tt.Click("Show menu bar usage"); err != nil {
 		t.Fatal(err)

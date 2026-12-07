@@ -20,7 +20,7 @@ func TestMobileDrawerBackgroundCoversSafeArea(t *testing.T) {
 					safe = safeInsets{Left: 59, Right: 59, Bottom: 21}
 				}
 				m := mobileHomeFixture()
-				tt := ui.NewTester(m.ViewRoot, width, height)
+				tt := ui.NewTester(m.ViewRoot, float32(width), float32(height))
 				tt.SetDark(dark)
 				setSafeInsets(tt, safe)
 				tt.Frame()
@@ -104,16 +104,16 @@ func TestMobileDrawerClosingFramesMatchRestingPage(t *testing.T) {
 					tt.Frame()
 					tt.Advance(time.Second)
 					if closeWith == "tap" {
-						tt.ClickAt(370, 400)
+						tt.ClickAt(ui.Point{X: 370, Y: 400})
 					} else {
-						tt.Press(370, 400)
+						tt.Press(ui.Point{X: 370, Y: 400}, 0)
 						tt.Frame()
 						for step := 1; step <= 8; step++ {
 							tt.Advance(120 * time.Millisecond)
-							tt.Move(370-270*float32(step)/8, 400)
+							tt.MoveTo(ui.Point{X: 370 - 270*float32(step)/8, Y: 400})
 							tt.Frame()
 						}
-						tt.Release(100, 400)
+						tt.Release(ui.Point{X: 100, Y: 400})
 						tt.Frame()
 					}
 					nearClosed := false

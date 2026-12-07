@@ -202,7 +202,7 @@ func TestDesktopShortcutsRespectModal(t *testing.T) {
 	app, tt := testApp(t)
 	app.C.(*controller.Controller).SetThreads([]model.Thread{{ID: 1, Title: "Current"}})
 	app.C.(*controller.Controller).SetActive(1)
-	tt.SetSize(780, 580)
+	tt.Resize(780, 580)
 	tt.Frame()
 	tt.Key(0, ui.KeyF1)
 	if !app.ShortcutsOpen || !tt.HasText("Keyboard shortcuts") || !tt.HasText(desktopui.ShortcutKeys(ui.Cmd, "N")) {

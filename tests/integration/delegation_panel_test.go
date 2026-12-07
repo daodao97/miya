@@ -178,7 +178,7 @@ func TestCollaborationTaskCardsUseSameLayoutOnBothClients(t *testing.T) {
 			view := widgets.CollaborationPanelView{Palette: widgets.TaskPalette{Surface: widgets.Panel, Border: widgets.Line, Ink: widgets.Ink, Muted: widgets.Muted}, Capability: &model.CollaborationStatus{Version: 1, Revision: 7}, Connected: true, Call: call, OpenThread: func(string) {}}
 			tt := ui.NewTester(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Justify(s.End)).Children(func() { pane.Draw(view) })
-			}, width, 750)
+			}, float32(width), 750)
 			tt.Frame()
 			if !tt.HasText("Two compatibility issues") || !tt.HasText("Results returned") {
 				t.Fatal("card omitted fixed summary or delivery state", tt.Texts())

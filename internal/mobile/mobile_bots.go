@@ -202,25 +202,23 @@ func (m *App) openNewBotMobile() {
 // the desktop sidebar): tapping a bot opens its chat directly, and the
 // aligned trailing gear button opens its settings detail page.
 func (m *App) drawerBots() {
-	c := ui.Current()
+
 	p := m.Pal
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Transition(widgets.Follow).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Style(widgets.Follow).Children(func() {
 		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 4, 0)).Children(func() {
 			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Bots")).Style(style.FontSize(m.Font(13)), style.FontWeight(500), style.TextColor(p.muted), style.Grow(1))
 			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
-			addBtn := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Transition(widgets.HoverColors)
+			addBtn := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Style(widgets.HoverColors)
 			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if addBtn.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				addBtn.Background(p.surface)
-			}
+			addBtn.Style(style.Pressed(style.Background(p.surface)))
 			addBtn.Children(func() {
 				widgets.Icon("plus", 18, p.muted)
 			})
 			addBtn.OnClick(func() {
+				defer m.Refresh()
 				m.openNewBotMobile()
 			})
 		})
@@ -228,13 +226,14 @@ func (m *App) drawerBots() {
 		for _, v := range m.State.Bots {
 			v := v
 			active := m.Selected == v.HomePath
-			ui.Row().Key("drawer-bot:"+v.ID).Style(style.Width(style.Fill), style.Align(style.Center)).Transition(widgets.RowMotion).Children(func() {
+			ui.Row().Key("drawer-bot:"+v.ID).Style(style.Width(style.Fill), style.Align(style.Center)).Style(widgets.RowMotion).Children(func() {
 				// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
-				row := m.phoneButtonBase().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(0, 10), style.Gap(10), style.Radius(10)).Label(v.Name).Transition(widgets.HoverColors)
+				row := m.phoneButtonBase().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(0, 10), style.Gap(10), style.Radius(10)).Label(v.Name).Style(widgets.HoverColors)
 				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-				if row.Pressed() || active {
+				row.Style(style.Pressed(style.Background(p.line)))
+				if active {
 					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(p.surface)
+					row.Style(style.Background(p.surface))
 				}
 				iconName := "user-circle"
 				iconColor := p.ink
@@ -248,7 +247,7 @@ func (m *App) drawerBots() {
 					nameEl := ui.Text(v.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if v.Paused {
 						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-						nameEl.TextColor(p.muted)
+						nameEl.Style(style.TextColor(p.muted))
 					}
 					var waiting, running, unread bool
 					for _, thread := range m.State.BotThreads[v.HomePath] {
@@ -261,29 +260,28 @@ func (m *App) drawerBots() {
 							switch {
 							case waiting:
 								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-								widgets.SidebarWaitingDot(c.Key("waiting"), m.Dark, v.Name)
+								widgets.SidebarWaitingDot(m.Dark, v.Name)
 							case running:
 								ui.Spinner().Key("running").Style(style.Width(15), style.Height(15)).Label(tr("Working…"))
 							case unread:
-								widgets.SidebarUnreadDot(c.Key("unread"), m.Dark, v.Name)
+								widgets.SidebarUnreadDot(m.Dark, v.Name)
 							}
 						})
 					}
 				})
 				row.OnClick(func() {
+					defer m.Refresh()
 					m.openBotChat(v, false)
 				})
 				// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
-				cfg := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Transition(widgets.HoverColors)
+				cfg := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Style(widgets.HoverColors)
 				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-				if cfg.Pressed() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					cfg.Background(p.surface)
-				}
+				cfg.Style(style.Pressed(style.Background(p.surface)))
 				cfg.Children(func() {
 					widgets.Icon("settings", 18, p.muted)
 				})
 				cfg.OnClick(func() {
+					defer m.Refresh()
 					m.openBotDetailMobile(v.ID)
 					m.OpenDrawerPage("/bots")
 				})
@@ -331,7 +329,7 @@ func (m *App) mobileBotPill(label string, fg, bg style.Color) {
 
 func (m *App) mobileBotBanner(key, icon, text string, fg, bg style.Color) {
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(11, 14), style.Gap(8), style.Align(style.Center), style.Radius(mobileRadiusGroup), style.Background(bg)).Transition(widgets.Reveal).Children(func() {
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(11, 14), style.Gap(8), style.Align(style.Center), style.Radius(mobileRadiusGroup), style.Background(bg)).Style(widgets.Reveal).Children(func() {
 		widgets.Icon(icon, 16, fg)
 		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.FontSize(m.Font(14)), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
@@ -374,11 +372,13 @@ func (m *App) botsPage() {
 		Trailing: func() {
 			if b.Mode == "detail" && b.Detail != nil {
 				m.navAction("bot-open-chat", tr("Open chat"), "message-circle").OnClick(func() {
+					defer m.Refresh()
 					m.openBotChat(b.Detail.Bot, false)
 				})
 			} else if b.Mode == "create" {
 				// TODO(mygo 1.0): this handler changes b.Mode, b.Err, b.StatusNote, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				m.navAction("bot-cancel", tr("Cancel"), "x").OnClick(func() {
+					defer m.Refresh()
 					b.Mode = ""
 					b.Err = ""
 					b.StatusNote = ""
@@ -386,6 +386,7 @@ func (m *App) botsPage() {
 				})
 			} else {
 				m.navAction("new-bot", tr("New bot"), "plus").Disabled(!m.Connected || !m.State.BotsSupported).OnClick(func() {
+					defer m.Refresh()
 					m.openNewBotMobile()
 				})
 			}
@@ -474,6 +475,7 @@ func (m *App) mobileBotsListView() {
 				widgets.Icon("chevron-right", 14, p.muted)
 			})
 			row.OnClick(func() {
+				defer m.Refresh()
 				m.openBotDetailMobile(v.ID)
 			})
 		}
@@ -512,6 +514,7 @@ func (m *App) mobileBotCreateView() {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.primaryActionButton("mbot-create", tr("Create bot"), b.Saving || strings.TrimSpace(b.NewName) == "").OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "create",
@@ -525,6 +528,7 @@ func (m *App) mobileBotCreateView() {
 		})
 		// TODO(mygo 1.0): this handler changes b.Mode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.secondaryActionButton("mbot-cancel", tr("Cancel"), b.Saving).OnClick(func() {
+			defer m.Refresh()
 			b.Mode = ""
 			m.Home()
 		})
@@ -552,9 +556,12 @@ func (m *App) mobileBotAgentGroup(selected string, disabled bool, pick func(stri
 					}
 				})
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if row.Clicked() && selected != id {
-					pick(id)
-				}
+				row.OnClick(func() {
+					defer m.Refresh()
+					if selected != id {
+						pick(id)
+					}
+				})
 			}
 		})
 	})
@@ -599,9 +606,12 @@ func (m *App) mobileBotPermissionGroup(selected string, disabled bool, pick func
 					}
 				})
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if row.Clicked() && selected != ch.value {
-					pick(ch.value)
-				}
+				row.OnClick(func() {
+					defer m.Refresh()
+					if selected != ch.value {
+						pick(ch.value)
+					}
+				})
 			}
 		})
 	})
@@ -625,15 +635,15 @@ func (m *App) mobileBotDetailView() {
 	}
 	d := b.Detail
 
-	if next, changed := m.mobileSegmented("mbot-tabs", tr("Bot settings"), b.Tab, false,
-		tr("General"), tr("Memory"), tr("Routines"), tr("Channels")); changed {
-		b.Tab = next
-		b.Err = ""
-		b.StatusNote = ""
-	}
+	m.mobileSegmented("mbot-tabs", tr("Bot settings"), b.Tab, false,
+		func(next int) {
+			b.Tab = next
+			b.Err = ""
+			b.StatusNote = ""
+		}, tr("General"), tr("Memory"), tr("Routines"), tr("Channels"))
 
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Key(fmt.Sprint("mbot-pane:", d.Bot.ID, ":", b.Tab)).Style(style.Width(style.Fill), style.Gap(22)).Transition(widgets.CrossFade).Children(func() {
+	ui.Column().Key(fmt.Sprint("mbot-pane:", d.Bot.ID, ":", b.Tab)).Style(style.Width(style.Fill), style.Gap(22)).Style(widgets.CrossFade).Children(func() {
 		switch b.Tab {
 		case mobileBotTabMemory:
 			m.mobileBotMemoryTab(d)
@@ -653,6 +663,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 
 	// Primary quick action — single IM chat entry
 	m.primaryActionButton("mopen-chat", tr("Open chat"), false).OnClick(func() {
+		defer m.Refresh()
 		m.openBotChat(d.Bot, false)
 	})
 
@@ -675,6 +686,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 			// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
+				defer m.Refresh()
 				name := strings.TrimSpace(b.EditName)
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{
@@ -694,13 +706,13 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 		})
 		m.settingsSeparator()
 		paused := d.Bot.Paused
-		if m.settingsSwitchRow("mpause", tr("Pause bot"), &paused, tr("Pause bot"), b.Saving) {
+		m.settingsSwitchRow("mpause", tr("Pause bot"), &paused, tr("Pause bot"), b.Saving, func() {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "update",
 				Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Paused: &paused},
 			})
-		}
+		})
 	})
 
 	// TODO(mygo 1.0): mobileBotAgentGroup no longer takes a context: give the key to the element it makes with .Key
@@ -734,6 +746,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 			ui.Text(tr("Reset conversation")).Style(style.FontSize(m.Font(17)), style.TextColor(p.warn))
 		})
 		resetRow.OnClick(func() {
+			defer m.Refresh()
 			m.openBotChat(d.Bot, true)
 		})
 		m.settingsSeparator()
@@ -751,6 +764,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 				ui.Text(tr("Confirm delete")).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextColor(p.danger))
 			})
 			confirm.OnClick(func() {
+				defer m.Refresh()
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{Action: "delete", ID: d.Bot.ID, RemoveFiles: true})
 			})
@@ -758,6 +772,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 			// TODO(mygo 1.0): this handler changes b.ConfirmDelete, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Cancel")).Disabled(b.Saving).OnClick(func() {
+				defer m.Refresh()
 				b.ConfirmDelete = ""
 			})
 		} else {
@@ -769,6 +784,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 				ui.Text(tr("Delete bot")).Style(style.FontSize(m.Font(17)), style.TextColor(p.danger))
 			})
 			del.OnClick(func() {
+				defer m.Refresh()
 				b.ConfirmDelete = d.Bot.ID
 			})
 		}
@@ -803,7 +819,8 @@ func (m *App) mobileBotAttentionGroup(d *bot.Detail) {
 				}
 			})
 			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-			if row.Clicked() {
+			row.OnClick(func() {
+				defer m.Refresh()
 				if att.ThreadID != 0 {
 					for _, th := range m.State.BotThreads[d.Bot.HomePath] {
 						if th.ID == att.ThreadID {
@@ -815,7 +832,7 @@ func (m *App) mobileBotAttentionGroup(d *bot.Detail) {
 				} else if att.Automation != "" {
 					m.OpenDrawerPage("/automations")
 				}
-			}
+			})
 		}
 	})
 }
@@ -834,6 +851,7 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			s := b.SoulText
 			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Soul: &s}})
@@ -852,16 +870,17 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 		})
 		m.settingsSeparator()
 		autoTidy := d.MemoryTidy.Enabled
-		if m.settingsSwitchRow("mauto-tidy", tr("Nightly auto-tidy"), &autoTidy, tr("Nightly auto-tidy"), b.Saving) {
+		m.settingsSwitchRow("mauto-tidy", tr("Nightly auto-tidy"), &autoTidy, tr("Nightly auto-tidy"), b.Saving, func() {
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "update",
 				Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, MemoryTidy: &autoTidy},
 			})
-		}
+		})
 		m.settingsSeparator()
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			mem := b.MemoryText
 			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Memory: &mem}})
@@ -869,6 +888,7 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 		m.settingsSeparator()
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Tidy now")).Disabled(b.Saving).OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{Action: "tidy-memory", ID: d.Bot.ID})
 		})
@@ -876,6 +896,7 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 			m.settingsSeparator()
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Undo")).Disabled(b.Saving).OnClick(func() {
+				defer m.Refresh()
 				b.Saving = true
 				m.sendBotRequest(phoneproto.BotRequest{Action: "undo-memory", ID: d.Bot.ID})
 			})
@@ -928,9 +949,9 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup(tr("Look around & automations"), tr("Scheduled read-only scan across registered projects; never edits files or sends external messages."), func() {
 		lookOn := b.EditLookOn
-		if m.settingsSwitchRow("mlook-toggle", tr("Scheduled Look around"), &lookOn, tr("Scheduled Look around"), b.Saving) {
+		m.settingsSwitchRow("mlook-toggle", tr("Scheduled Look around"), &lookOn, tr("Scheduled Look around"), b.Saving, func() {
 			b.EditLookOn = lookOn
-		}
+		})
 		m.settingsSeparator()
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -950,6 +971,7 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Save")).Disabled(b.Saving).OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			sched, focus := b.EditLookSchedule, b.EditLookFocus
 			m.sendBotRequest(phoneproto.BotRequest{
@@ -960,6 +982,7 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 		m.settingsSeparator()
 		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Look now")).Disabled(b.Saving || d.Bot.Paused).OnClick(func() {
+			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{Action: "look-now", ID: d.Bot.ID})
 		})
@@ -997,6 +1020,7 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 					}
 				})
 				row.OnClick(func() {
+					defer m.Refresh()
 					m.OpenDrawerPage("/automations")
 				})
 			}
@@ -1024,7 +1048,8 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 					widgets.Icon("chevron-right", 14, p.muted)
 				})
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-				if row.Clicked() {
+				row.OnClick(func() {
+					defer m.Refresh()
 					for _, t := range m.State.BotThreads[d.Bot.HomePath] {
 						if t.ID == th.ID {
 							m.OpenThread(t)
@@ -1032,7 +1057,7 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 						}
 					}
 					m.openBotChat(d.Bot, false)
-				}
+				})
 			}
 		})
 	}
@@ -1144,6 +1169,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 						})
 						// TODO(mygo 1.0): this handler changes b.ChannelEditing, b.ChanID, b.ChanKind, b.ChanLabel, b.ChanBaseURL, b.ChanEnabled, b.ChanChats, b.ChanUsers, b.ChanAccess, b.ChanSessionMode, b.ChanBotToken, b.ChanAppToken, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						editBtn.OnClick(func() {
+							defer m.Refresh()
 							b.ChannelEditing = true
 							b.ChanID = ch.ID
 							b.ChanKind = ch.Kind
@@ -1169,6 +1195,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 						})
 						// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						remBtn.OnClick(func() {
+							defer m.Refresh()
 							b.Saving = true
 							m.sendBotRequest(phoneproto.BotRequest{Action: "delete-channel", ID: d.Bot.ID, ChannelID: ch.ID})
 						})
@@ -1180,6 +1207,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 			m.settingsSeparator()
 			// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 			m.settingsAction(tr("Add channel")).Disabled(b.Saving).OnClick(func() {
+				defer m.Refresh()
 				b.ChannelEditing = true
 				b.ChanID = ""
 				b.ChanKind = bot.ChannelKindTelegram
@@ -1219,7 +1247,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 				case bot.ChannelKindWebot:
 					kindIdx = 2
 				}
-				if next, changed := m.mobileSegmented("mch-kind", tr("Platform"), kindIdx, b.Saving, "Telegram", "Slack", "WeChat"); changed {
+				m.mobileSegmented("mch-kind", tr("Platform"), kindIdx, b.Saving, func(next int) {
 					switch next {
 					case 1:
 						b.ChanKind = bot.ChannelKindSlack
@@ -1231,13 +1259,13 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 					default:
 						b.ChanKind = bot.ChannelKindTelegram
 					}
-				}
+				}, "Telegram", "Slack", "WeChat")
 			})
 			m.settingsSeparator()
 			enabled := b.ChanEnabled
-			if m.settingsSwitchRow("mch-enabled", tr("Enabled"), &enabled, tr("Enabled"), b.Saving) {
+			m.settingsSwitchRow("mch-enabled", tr("Enabled"), &enabled, tr("Enabled"), b.Saving, func() {
 				b.ChanEnabled = enabled
-			}
+			})
 			m.settingsSeparator()
 			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1250,7 +1278,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 				case bot.SessionModePerChat:
 					modeIdx = 2
 				}
-				if next, changed := m.mobileSegmented("mch-session", tr("Session routing"), modeIdx, b.Saving, tr("Auto"), tr("Shared chat"), tr("Per chat")); changed {
+				m.mobileSegmented("mch-session", tr("Session routing"), modeIdx, b.Saving, func(next int) {
 					switch next {
 					case 1:
 						b.ChanSessionMode = bot.SessionModeShared
@@ -1259,7 +1287,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 					default:
 						b.ChanSessionMode = bot.SessionModeAuto
 					}
-				}
+				}, tr("Auto"), tr("Shared chat"), tr("Per chat"))
 			})
 			m.settingsSeparator()
 			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
@@ -1323,6 +1351,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 			m.primaryActionButton("mch-save", tr("Save channel"), b.Saving).OnClick(func() {
+				defer m.Refresh()
 				b.Saving = true
 				var chats []string
 				for _, part := range strings.FieldsFunc(b.ChanChats, func(r rune) bool { return r == ',' || r == '，' }) {
@@ -1355,6 +1384,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 				})
 			})
 			m.secondaryActionButton("mch-cancel", tr("Cancel"), b.Saving).OnClick(func() {
+				defer m.Refresh()
 				b.ChannelEditing = false
 			})
 		})

@@ -161,62 +161,68 @@ func (app *App) updateServiceRestart() {
 }
 
 func (app *App) ServiceSettings() {
-	c := ui.Current()
-	if app.Mobile {
-		return
-	}
-	app.updateServiceRestart()
-	s := &app.ServiceRestart
-	if s.Pending() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
-	}
-	widgets.SettingsGroup(tr("Background service"), "", func() {
-		help := tr("The window reconnects automatically and keeps unsent drafts.")
-		if app.C.State().Remote == nil {
-			help = tr("Standalone mode has no separate background service.")
+	widgets.TimedView(app.track, func(after func(time.Duration)) {
+		if app.Mobile {
+			return
 		}
-		widgets.SettingRow(tr("Restart background service"), help, func() {
-			label := tr("Restart")
-			if s.Phase.Calling() {
-				label = tr("Working…")
+		app.updateServiceRestart()
+		s := &app.ServiceRestart
+		if s.Pending() {
+			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
+			after(time.Second)
+		}
+		widgets.SettingsGroup(tr("Background service"), "", func() {
+			help := tr("The window reconnects automatically and keeps unsent drafts.")
+			if app.C.State().Remote == nil {
+				help = tr("Standalone mode has no separate background service.")
 			}
-			settled := s.Phase == RestartIdle || s.Phase == RestartDone || s.Phase == RestartFailed
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.SmallButton(c.Key("restart-server"), label, !ServiceConnected(app.C.State().Remote) || !settled).Clicked() {
-				app.checkServiceRestart()
+			widgets.SettingRow(tr("Restart background service"), help, func() {
+				label := tr("Restart")
+				if s.Phase.Calling() {
+					label = tr("Working…")
+				}
+				settled := s.Phase == RestartIdle || s.Phase == RestartDone || s.Phase == RestartFailed
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				widgets.SmallButton(label, !ServiceConnected(app.C.State().Remote) || !settled).Key("restart-server").OnClick(func() {
+					defer app.Bump()
+					app.checkServiceRestart()
+				})
+			})
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			switch s.Phase {
+			case RestartConfirming:
+				ui.Text(tr("Background tasks are still running. Restarting now interrupts tasks across all projects and briefly disconnects phones.")).Style(style.FontSize(12), style.TextColor(widgets.WarnInk), style.LineHeight(1.5))
+				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+					widgets.SmallButton(tr("Cancel"), false).Key("cancel-restart").OnClick(func() {
+						defer app.Bump()
+						s.Phase = s.back
+					})
+					widgets.SmallButton(tr("Restart when idle"), false).Key("restart-idle").OnClick(func() {
+						defer app.Bump()
+						app.sendServiceRestart(true)
+					})
+					widgets.SmallButton(tr("Restart now"), false).Key("restart-now").Style(style.TextColor(widgets.Danger)).OnClick(func() {
+						defer app.Bump()
+						app.sendServiceRestart(false)
+					})
+				})
+			case RestartFailed:
+				ui.Text(tr("Restart failed: ")+s.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
+			case RestartRequesting, RestartWaiting, RestartVerifying:
+				text := tr("Restarting the background service; waiting to reconnect…")
+				if s.whenIdle {
+					text = tr("Restart scheduled. The window will reconnect after background tasks finish.")
+				}
+				ui.Text(text).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+				if s.Phase == RestartWaiting && s.whenIdle && ServiceConnected(s.Client) {
+					widgets.SmallButton(tr("Restart now…"), false).Key("override-restart").OnClick(func() {
+						defer app.Bump()
+						s.Phase, s.back = RestartConfirming, RestartWaiting
+					})
+				}
+			case RestartDone:
+				ui.Text(tr("Background service restarted and reconnected.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
 			}
 		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch s.Phase {
-		case RestartConfirming:
-			ui.Text(tr("Background tasks are still running. Restarting now interrupts tasks across all projects and briefly disconnects phones.")).Style(style.FontSize(12), style.TextColor(widgets.WarnInk), style.LineHeight(1.5))
-			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				if widgets.SmallButton(c.Key("cancel-restart"), tr("Cancel"), false).Clicked() {
-					s.Phase = s.back
-				}
-				if widgets.SmallButton(c.Key("restart-idle"), tr("Restart when idle"), false).Clicked() {
-					app.sendServiceRestart(true)
-				}
-				if widgets.SmallButton(c.Key("restart-now"), tr("Restart now"), false).TextColor(widgets.Danger).Clicked() {
-					app.sendServiceRestart(false)
-				}
-			})
-		case RestartFailed:
-			ui.Text(tr("Restart failed: ")+s.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
-		case RestartRequesting, RestartWaiting, RestartVerifying:
-			text := tr("Restarting the background service; waiting to reconnect…")
-			if s.whenIdle {
-				text = tr("Restart scheduled. The window will reconnect after background tasks finish.")
-			}
-			ui.Text(text).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-			if s.Phase == RestartWaiting && s.whenIdle && ServiceConnected(s.Client) {
-				if widgets.SmallButton(c.Key("override-restart"), tr("Restart now…"), false).Clicked() {
-					s.Phase, s.back = RestartConfirming, RestartWaiting
-				}
-			}
-		case RestartDone:
-			ui.Text(tr("Background service restarted and reconnected.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
-		}
 	})
 }

@@ -47,7 +47,7 @@ func TestCollapsedProjectShowsRunningConversation(t *testing.T) {
 		t.Fatal("project run status should stay visible outside hover")
 	}
 	project, _ := tt.Find("demo")
-	tt.Move(project.X+4, project.Y+project.H/2)
+	tt.MoveTo(ui.Point{X: project.X + 4, Y: project.Y + project.H/2})
 	if _, ok := tt.Find("Project activity: demo"); ok {
 		t.Fatal("project actions should replace run status on hover")
 	}
@@ -72,7 +72,7 @@ func TestProjectMenuStaysOpenWhenPointerLeavesRow(t *testing.T) {
 			if !ok {
 				t.Fatal("project row is missing")
 			}
-			tt.Move(project.X+project.W/2, project.Y+project.H/2)
+			tt.MoveTo(ui.Point{X: project.X + project.W/2, Y: project.Y + project.H/2})
 			if err := tt.Click("Project actions"); err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestProjectMenuStaysOpenWhenPointerLeavesRow(t *testing.T) {
 			if !ok {
 				t.Fatalf("project menu is missing %q", action)
 			}
-			tt.Move(item.X+item.W/2, item.Y+item.H/2)
+			tt.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 			if err := tt.Click(action); err != nil {
 				t.Fatal(err)
 			}

@@ -7,7 +7,7 @@ import (
 )
 
 func (app *App) agentEnvironmentSettings() {
-	c := ui.Current()
+
 	env := app.C.AgentEnvironment()
 	if env.Platform != "windows" {
 		return
@@ -18,13 +18,13 @@ func (app *App) agentEnvironmentSettings() {
 		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if ui.Switch(&on).Key("wsl").Label(tr("Run agents in WSL")).Disabled(env.Busy).Changed() {
+		ui.Switch(widgets.ValueSignal(&on), "").Key("wsl").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
 			next := ""
 			if on {
 				next = "*"
 			}
 			app.C.SetAgentEnvironment(next)
-		}
+		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if on {
 			value := env.WSL
@@ -36,20 +36,21 @@ func (app *App) agentEnvironmentSettings() {
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-				field := ui.TextInput(&value).Placeholder(tr("Default distribution")).Key("distribution").Label(tr("WSL distribution")).Style(s.Grow(1)).Disabled(env.Busy)
+				field := ui.TextInput(widgets.ValueSignal(&value)).Placeholder(tr("Default distribution")).Key("distribution").Label(tr("WSL distribution")).Style(s.Grow(1)).Disabled(env.Busy)
 				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				if field.Changed() {
+				field.OnChange(func() {
 					app.settingDrafts["agentWSL"] = value
-				}
+				})
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if widgets.SmallButton(c.Key("save"), tr("Save"), env.Busy).Clicked() {
+				widgets.SmallButton(tr("Save"), env.Busy).Key("save").OnClick(func() {
+					defer app.Bump()
 					next := value
 					if next == "" {
 						next = "*"
 					}
 					app.C.SetAgentEnvironment(next)
 					delete(app.settingDrafts, "agentWSL")
-				}
+				})
 			})
 			ui.Text(tr("Use a distribution already installed in WSL, such as Ubuntu.")).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 		}

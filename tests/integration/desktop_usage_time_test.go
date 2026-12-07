@@ -53,7 +53,7 @@ func TestUsagePanelTimeMarkerAndRefresh(t *testing.T) {
 		{Name: "5 hours", Used: 2, DurationMins: 300, ResetsAt: now.Add(207 * time.Minute).Unix(), Reset: now.Add(207 * time.Minute).Format("01-02 15:04")},
 		{Name: "7 days", Used: 60, DurationMins: 10080, ResetsAt: now.Add(100 * time.Hour).Unix(), Reset: now.Add(100 * time.Hour).Format("01-02 15:04")},
 	}
-	tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, app.Usage.Height())
+	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
 	if !tt.HasText("2% used") || !tt.HasText("Steady pace 31% · 29 points under") {
 		t.Fatalf("missing pacing: %q", tt.Texts())
 	}

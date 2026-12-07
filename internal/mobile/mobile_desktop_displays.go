@@ -152,6 +152,7 @@ func (m *App) desktopDisplayList(p *MobileDesktopPage) {
 			widgets.Icon("chevron-right", 14, pal.muted)
 		})
 		button.OnClick(func() {
+			defer m.Refresh()
 			c.Blur()
 			m.DesktopSelectDisplay(p, display)
 		})

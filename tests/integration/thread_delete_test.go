@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"github.com/egoist/mygo/ui"
 	"path/filepath"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestSidebarDeletesConversationInItsProject(t *testing.T) {
 			if !ok {
 				t.Fatal("target conversation missing")
 			}
-			tt.Move(r.X+8, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + 8, Y: r.Y + r.H/2})
 			if err := tt.Click("Conversation actions"); err != nil {
 				t.Fatal(err)
 			}

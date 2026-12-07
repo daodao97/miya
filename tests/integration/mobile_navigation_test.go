@@ -38,7 +38,7 @@ func TestMobileDrawerDestinationsReturnToDrawer(t *testing.T) {
 					t.Fatal("the arrow should reveal the drawer without changing history or page state")
 				}
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("drawer-return-%v-%s", fromConversation, destination.label))
-				tt.ClickAt(370, 400)
+				tt.ClickAt(ui.Point{X: 370, Y: 400})
 				tt.Advance(time.Second)
 				if m.Menu || m.Router().Path() != destination.path {
 					t.Fatal("dismissing the drawer should reveal the same destination")

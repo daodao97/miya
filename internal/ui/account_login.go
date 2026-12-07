@@ -19,6 +19,20 @@ type AccountLoginUI struct {
 	Draft, Error string
 	Busy         bool
 	timer        *time.Timer
+	revision     *ui.Signal[uint64]
+}
+
+func (s *AccountLoginUI) updates() *ui.Signal[uint64] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal[uint64](0)
+	}
+	return s.revision
+}
+
+func (s *AccountLoginUI) changed() {
+	if s.revision != nil {
+		s.revision.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 func (s *accountView) loginViews() {
@@ -90,6 +104,7 @@ func (s *accountView) loginAction(agent, action string) {
 		req.Code, state.Draft = strings.TrimSpace(state.Draft), ""
 	}
 	state.Busy, state.Error = true, ""
+	state.changed()
 	call := s.app.C.AccountLoginTarget()
 	s.loginCall = call
 	done := s.loginDone
@@ -135,6 +150,7 @@ func (s *accountView) loginAction(agent, action string) {
 					s.app.refreshUsage()
 				}
 			}
+			state.changed()
 			if state.State.Active() {
 				state.timer = time.AfterFunc(2*time.Second, func() {
 					s.app.C.Dispatch(func() {
@@ -148,102 +164,119 @@ func (s *accountView) loginAction(agent, action string) {
 	}()
 }
 
-// NativeLoginCard is also rendered by UI tests for both hosts and themes.
-func NativeLoginCard(agent string, s *AccountLoginUI, action func(string)) {
-	c := ui.Current()
+// NativeLoginCard displays the sign-in state of one official CLI account.
+func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
+	ctx := ui.Current()
 	provider := agentmeta.UsageFor(agent)
 	name := provider.Name
-	st := s.State
-	widgets.SettingsCard().Gap(12).Children(func() {
+	updates := state.updates()
+	read := func() login.State {
+		updates.Get()
+		return state.State
+	}
+	busy := func() bool {
+		updates.Get()
+		return state.Busy
+	}
+	draft := ui.NewSignal(state.Draft)
+	ui.Watch(func() string {
+		updates.Get()
+		return state.Draft
+	}, func(value, _ string) { draft.Set(value) })
+
+	widgets.SettingsCard().Key(agent).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			widgets.AgentIcon(provider.ID, 18)
 			ui.Text(name).Style(style.Grow(1), style.FontSize(14), style.FontWeight(600))
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if widgets.SmallButton(c.Key("check"), tr("Check sign-in status"), s.Busy).Label(fmt.Sprintf(tr("Check %s sign-in"), name)).Clicked() {
-				action("check")
-			}
+			widgets.SmallButton(tr("Check sign-in status"), busy).Key("check").
+				Label(fmt.Sprintf(tr("Check %s sign-in"), name)).OnClick(func() { action("check") })
 		})
-		text := tr("Sign-in status not checked")
-		if s.Busy && st.SessionID == "" {
-			text = tr("Checking sign-in status…")
-		} else if id := st.Identity; id != nil {
-			text = tr("Not signed in")
-			if id.LoggedIn {
-				text = tr("Signed in")
-				for _, detail := range []string{id.Email, id.Plan, id.Method} {
-					if detail != "" {
-						text += " · " + detail
-					}
+		ui.Text(func() string {
+			st := read()
+			if state.Busy && st.SessionID == "" {
+				return tr("Checking sign-in status…")
+			}
+			if st.Identity == nil {
+				return tr("Sign-in status not checked")
+			}
+			if !st.Identity.LoggedIn {
+				return tr("Not signed in")
+			}
+			text := tr("Signed in")
+			for _, detail := range []string{st.Identity.Email, st.Identity.Plan, st.Identity.Method} {
+				if detail != "" {
+					text += " · " + detail
 				}
 			}
-		}
-		ui.Text(text).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !st.Active() {
-			label := tr("Generate authorization link")
-			if provider.LoginMethod == "device" {
-				label = tr("Generate device code")
-			}
-			ui.Button(label).Key("start").Label(fmt.Sprintf(tr("Sign in to %s"), name)).Disabled(s.Busy).OnClick(func() {
-				action("start")
-			})
-		} else {
-			if st.URL != "" {
+			return text
+		}).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+		ui.Show(func() bool { return read().Active() }, func() {
+			ui.Show(func() bool { return read().URL != "" }, func() {
 				if provider.LoginMethod == "device" {
-					ui.Text(st.UserCode).Style(style.Font(widgets.MonoFont), style.FontSize(22), style.FontWeight(600))
+					ui.Text(func() string { return read().UserCode }).Style(style.Font(widgets.MonoFont), style.FontSize(22), style.FontWeight(600))
 					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				} else {
 					ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				}
-				ui.Text(st.URL).Style(style.Width(style.Fill), style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(st.URL)
+				url := func() string { return read().URL }
+				ui.Text(url).Style(style.Width(style.Fill), style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(url)
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-					if widgets.SmallButton(c.Key("open"), tr("Open authorization page"), false).Clicked() {
-						go mygo.Shell.OpenExternal(st.URL)
-					}
-					if widgets.SmallButton(c.Key("copy-link"), tr("Copy link"), false).Clicked() {
-						c.WriteClipboard(st.URL)
-					}
-					if st.UserCode != "" && widgets.SmallButton(c.Key("copy-code"), tr("Copy device code"), false).Clicked() {
-						c.WriteClipboard(st.UserCode)
-					}
+					widgets.SmallButton(tr("Open authorization page"), false).Key("open").OnClick(func() {
+						go mygo.Shell.OpenExternal(state.State.URL)
+					})
+					widgets.SmallButton(tr("Copy link"), false).Key("copy-link").OnClick(func() {
+						ctx.WriteClipboard(state.State.URL)
+					})
+					ui.Show(func() bool { return read().UserCode != "" }, func() {
+						widgets.SmallButton(tr("Copy device code"), false).Key("copy-code").OnClick(func() {
+							ctx.WriteClipboard(state.State.UserCode)
+						})
+					})
 				})
 				if provider.LoginMethod == "browser" {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
-						in := ui.TextInput(&s.Draft).Password(true).Placeholder(tr("Paste authorization code#state")).Key("code").Label(fmt.Sprintf(tr("%s authorization code"), name)).Style(style.Grow(1))
-						// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-						submitted := in.Submitted()
-						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-						clicked := ui.Button(tr("Submit code")).Key("submit").Disabled(s.Busy || st.Phase != "waiting" || strings.TrimSpace(s.Draft) == "").Clicked()
-						if (submitted || clicked) && !s.Busy && st.Phase == "waiting" && strings.TrimSpace(s.Draft) != "" {
-							action("submit")
+						disabled := func() bool {
+							return busy() || read().Phase != "waiting" || strings.TrimSpace(draft.Get()) == ""
 						}
+						submit := func() {
+							if !disabled() {
+								state.Draft = draft.Peek()
+								action("submit")
+							}
+						}
+						in := ui.TextInput(draft).Password(true).Placeholder(tr("Paste authorization code#state")).OnSubmit(submit).OnChange(func() { state.Draft = draft.Peek() })
+						in.Key("code").Label(fmt.Sprintf(tr("%s authorization code"), name)).Style(style.Grow(1))
+						ui.Button(tr("Submit code")).Key("submit").Disabled(disabled).OnClick(submit)
 					})
 				}
-			}
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				message := tr("Waiting for authorization…")
-				if st.Phase == "starting" {
-					message = tr("Generating sign-in link…")
-				}
-				if st.Phase == "submitting" {
-					message = tr("Completing native sign-in…")
-				}
-				ui.Text(message).Style(style.Grow(1), style.FontSize(12), style.TextColor(widgets.Muted))
-				if widgets.SmallButton(c.Key("cancel"), tr("Cancel sign-in"), s.Busy).Clicked() {
-					action("cancel")
-				}
 			})
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if st.Phase == "succeeded" {
-			ui.Text(tr("Sign-in completed and verified.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
-		}
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, message := range []string{st.Error, s.Error} {
-			if message != "" {
-				ui.Text(tr(message)).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(func() string {
+					switch read().Phase {
+					case "starting":
+						return tr("Generating sign-in link…")
+					case "submitting":
+						return tr("Completing native sign-in…")
+					default:
+						return tr("Waiting for authorization…")
+					}
+				}).Style(style.Grow(1), style.FontSize(12), style.TextColor(widgets.Muted))
+				widgets.SmallButton(tr("Cancel sign-in"), busy).Key("cancel").OnClick(func() { action("cancel") })
+			})
+		}, func() {
+			label := tr("Generate authorization link")
+			if provider.LoginMethod == "device" {
+				label = tr("Generate device code")
 			}
+			ui.Button(label).Key("start").Label(fmt.Sprintf(tr("Sign in to %s"), name)).Disabled(busy).OnClick(func() { action("start") })
+		})
+		ui.Show(func() bool { return read().Phase == "succeeded" }, func() {
+			ui.Text(tr("Sign-in completed and verified.")).Style(style.FontSize(12), style.TextColor(widgets.Success))
+		})
+		for _, message := range []func() string{func() string { return read().Error }, func() string { updates.Get(); return state.Error }} {
+			ui.Show(func() bool { return message() != "" }, func() {
+				ui.Text(func() string { return tr(message()) }).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
+			})
 		}
 	})
 }

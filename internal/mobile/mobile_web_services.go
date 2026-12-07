@@ -222,6 +222,7 @@ func (m *App) webServicesList(state *mobileWebServices) {
 				})
 				widgets.Icon("chevron-right", 14, p.muted)
 			}).OnClick(func() {
+				defer m.Refresh()
 				m.openWebService(service)
 			})
 		}

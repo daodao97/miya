@@ -16,22 +16,21 @@ import (
 	"miya/internal/widgets"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type desktopCommandPalette struct {
 	Open  bool
 	Query string
 
-	source   paletteSource
-	projects []projectmodel.Project
-	spaces   []workspaces.Workspace
-	threads  []paletteThread
-	scratch  []paletteThread
-	items    []desktopPaletteItem
-	matches  []desktopPaletteItem
-	query    string
-	selected int
-	list     ui.ListState
-	pointer  [2]float32
+	source     paletteSource
+	projects   []projectmodel.Project
+	spaces     []workspaces.Workspace
+	threads    []paletteThread
+	scratch    []paletteThread
+	items      []desktopPaletteItem
+	matches    []desktopPaletteItem
+	query      string
+	selected   int
+	queryInput *ui.Signal[string]
+	list       *ui.ListElement[desktopPaletteItem, string]
 }
 
 type paletteSource struct {
@@ -84,7 +83,13 @@ func (item desktopPaletteItem) displayDetail() string {
 func (app *App) openCommandPalette() {
 	app.closeMenus()
 	app.focusComposer = false
+	p := &app.CommandPalette
+	if p.Open && p.queryInput != nil {
+		p.queryInput.Set("")
+		return
+	}
 	app.CommandPalette = desktopCommandPalette{Open: true}
+	app.Bump()
 }
 
 // Match words independently, with ordered letters within each word, so both
@@ -158,7 +163,6 @@ func (app *App) refreshCommandPalette() {
 			p.matches = append(p.matches, item)
 		}
 	}
-	p.list.ScrollIntoView(p.selected)
 }
 
 func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.ThreadReference) {
@@ -230,82 +234,100 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 
 func (app *App) commandPaletteView() {
 	p := &app.CommandPalette
-	if !p.Open {
-		return
-	}
-	ran := false
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep p.Open in a *ui.Signal and pass it
-	ui.DialogBase(&p.Open, func(backdrop, box ui.Element) {
+	open := app.boundBool(func() bool { return p.Open }, func(v bool) { p.Open = v })
+	closePalette := func() { open.Set(false) }
+	ui.Watch(open.Get, func(on, wasOpen bool) {
+		if !on && wasOpen && app.inConversation() && !app.ProjectDialog && !app.WorkspaceHub.Open {
+			app.focusComposer = true
+			app.Bump()
+		}
+	})
+	ui.DialogBase(open, func(backdrop, box ui.Element) {
 		widgets.DialogMotion(backdrop, box)
-		backdrop.Background(s.RGBA(0, 0, 0, 0.30)).Justify(s.Start).Padding(78, 0, 0, 0)
-		box.Width(640).MaxWidthPercent(90).MaxHeightPercent(80).Background(widgets.Panel).Border(1, widgets.Border).Radius(14).Clip().TextColor(widgets.Ink)
-		var input ui.Element
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.30)), s.Justify(s.Start), s.Padding(78, 0, 0, 0))
+		box.Key("command-palette").Style(s.Width(640), s.MaxWidth(s.Percent(90)), s.MaxHeight(s.Percent(80)), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(14), s.Overflow(s.Clip), s.TextColor(widgets.Ink))
+
+		query := ui.NewSignal(p.Query)
+		p.queryInput = query
+		ui.OnCleanup(func() {
+			if p.queryInput == query {
+				p.queryInput = nil
+			}
+		})
+		items := ui.NewSignalFunc([]desktopPaletteItem(nil), nil)
+		selected := ui.NewSignal(0)
+		var input *ui.TextInputElement
+
 		ui.Row().Style(s.Width(s.Fill), s.Padding(16, 20), s.Gap(12), s.Align(s.Center), s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			widgets.Icon("search", 18, widgets.Muted)
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep p.Query in a *ui.Signal and pass it
-			input = ui.TextInputBase(&p.Query).
-				Placeholder(tr("Search commands, conversations, or workspaces…")).Key("command-query").
-				Style(s.Grow(1), s.MinWidth(0), s.FontSize(15)).Label(tr("Search commands")).AutoFocus().
-				Role(ui.RoleComboBox).HasPopup(ui.PopupListBox)
+			input = ui.TextInputBase(query).Placeholder(tr("Search commands, conversations, or workspaces…"))
+			input.Key("command-query").Style(s.Grow(1), s.MinWidth(0), s.FontSize(15)).Label(tr("Search commands")).AutoFocus().
+				Role(ui.RoleComboBox).HasPopup(ui.PopupListBox).Expanded(func() bool { return len(items.Get()) > 0 })
 			ui.Text("Esc").Style(s.FontSize(11), s.TextColor(widgets.Faint))
 		})
-		if input.Shortcut(ui.Cmd|ui.Shift, ui.KeyP) {
-			p.Open = false
+		run := func(item desktopPaletteItem) {
+			closePalette()
+			item.run()
+			app.Bump()
 		}
-		// Flush the field's bound edit before finding matches for this pass.
-		input.Changed()
-		app.refreshCommandPalette()
-		items := p.matches
-		input.Expanded(len(items) > 0)
-		if p.Open && len(items) > 0 {
-			before := p.selected
-			switch {
-			case input.Shortcut(0, ui.KeyDown):
-				p.selected = min(p.selected+1, len(items)-1)
-			case input.Shortcut(0, ui.KeyUp):
-				p.selected = max(0, p.selected-1)
-			}
-			if p.selected != before {
-				p.list.ScrollIntoView(p.selected)
-			}
-			if input.Submitted() {
-				p.Open = false
-				ran = true
-				items[p.selected].run()
+		choose := func(index int) {
+			p.selected = index
+			selected.Set(index)
+			if p.list != nil {
+				p.list.ScrollTo(index, s.Center)
 			}
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(items) == 0 {
+		input.OnSubmit(func() {
+			results := items.Peek()
+			if len(results) != 0 {
+				run(results[selected.Peek()])
+			}
+		})
+		input.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, closePalette)
+		for _, direction := range []struct {
+			key  ui.Key
+			step int
+		}{{ui.KeyUp, -1}, {ui.KeyDown, 1}} {
+			input.OnShortcut(0, direction.key, func() {
+				if n := len(items.Peek()); n != 0 {
+					choose(max(0, min(n-1, selected.Peek()+direction.step)))
+				}
+			})
+		}
+		ui.WatchFunc(func() []desktopPaletteItem {
+			app.track()
+			// Refresh uses ordinary model fields in its cache. The result
+			// handed to the retained list must own its backing array.
+			return paletteResults(app, query.Get())
+		}, func(results, _ []desktopPaletteItem) {
+			items.Set(results)
+			selected.Set(p.selected)
+		}, func(a, b []desktopPaletteItem) bool {
+			return slices.EqualFunc(a, b, func(a, b desktopPaletteItem) bool {
+				return a.id == b.id && a.title == b.title && a.detail == b.detail && a.icon == b.icon && a.keys == b.keys
+			})
+		})
+		ui.Show(func() bool { return len(items.Get()) == 0 }, func() {
 			ui.Column().Key("command-options").Style(s.Height(paletteRowHeight+12), s.Padding(6)).Children(func() {
 				ui.Text(tr("No matching commands or conversations")).Style(s.FontSize(13), s.TextColor(widgets.Muted), s.Padding(14))
 			})
-		} else {
-			p.list.RowHeight = paletteRowHeight
-			p.list.Key = func(i int) any { return items[i].id }
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			// TODO(mygo 1.0): .Height(float32(min(len(items)*paletteRowHeight+12, 336))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			list := ui.List(&p.list, len(items), func(i int) {
-				item := items[i]
+		}, func() {
+			p.list = ui.List(items, func(it desktopPaletteItem) string { return it.id }, func(item desktopPaletteItem, r ui.ListRow) {
+				isSelected := func() bool { return r.Index() == selected.Get() }
 				row := ui.Row().Key(item.id).Label(item.title).Tooltip(item.title+" · "+item.detail).
-					Style(s.Height(paletteRowHeight), s.Padding(0, 12, 0, 12), s.Gap(10), s.Radius(7), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-					Role(ui.RoleOption).PositionInSet(i+1, len(items)).KeepFocus()
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if row.Hovered() {
-					// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-					x, y, _ := row.PointerPosition()
-					bounds := row.Bounds()
-					point := [2]float32{bounds.X + x, bounds.Y + y}
-					if p.pointer != point {
-						p.pointer, p.selected = point, i
+					Style(s.Height(paletteRowHeight), s.Padding(0, 12), s.Gap(10), s.Radius(7), s.Align(s.Center), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(widgets.Hover)), s.When(isSelected, s.Background(widgets.Chosen))).
+					Role(ui.RoleOption).KeepFocus().AccessSelected(isSelected)
+				row.OnPointerMove(func(_, _ float32) {
+					index := r.Index()
+					p.selected = index
+					selected.Set(index)
+				})
+				ui.Watch(isSelected, func(on, _ bool) {
+					if on {
+						input.ActiveDescendant(row)
 					}
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(widgets.Hover)
-				}
-				if i == p.selected {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(widgets.Chosen).AccessSelected(true)
-					input.ActiveDescendant(row)
-				}
+				})
 				row.Children(func() {
 					widgets.Icon(item.icon, 16, widgets.Muted)
 					ui.Text(item.title).Style(s.FontSize(13), s.FontWeight(500), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
@@ -315,20 +337,20 @@ func (app *App) commandPaletteView() {
 						ui.Text(item.keys).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.NoShrink(true))
 					}
 				})
-				row.OnClick(func() {
-					if p.Open {
-						p.Open = false
-						item.run()
-					}
-				})
-			}).Key("command-options").
-				Role(ui.RoleListBox).Style(s.Height(float32(min(len(items)*paletteRowHeight+12, 336))), s.Padding(6))
-			input.Controls(list)
-		}
+				row.OnClick(func() { run(item) })
+			}).RowHeight(paletteRowHeight).Role(ui.RoleListBox).
+				Style(s.Height(func() float32 { return float32(min(len(items.Get())*paletteRowHeight+12, 336)) }), s.Padding(6))
+			p.list.Element.Key("command-options")
+			input.Controls(p.list.Element)
+			ui.OnCleanup(func() { p.list = nil })
+		})
 		ui.Text(tr("↑ ↓ Navigate · Enter Run")).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.Padding(10, 20), s.BorderColor(widgets.Line), s.BorderWidth(1, 0, 0, 0))
-	}).Key("command-palette")
+	})
+}
 
-	if !p.Open && !ran && app.inConversation() {
-		app.focusComposer = true
-	}
+func paletteResults(app *App, query string) []desktopPaletteItem {
+	p := &app.CommandPalette
+	p.Query = query
+	app.refreshCommandPalette()
+	return slices.Clone(p.matches)
 }

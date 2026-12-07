@@ -22,7 +22,7 @@ func TestMobileActionsKeepCancelVisibleAndScroll(t *testing.T) {
 				m := testMobileApp()
 				m.OpenThread(m.State.Projects[0].Threads[0])
 				m.Draft = "keep draft"
-				tt := ui.NewTester(m.ViewRoot, size.width, size.height)
+				tt := ui.NewTester(m.ViewRoot, float32(size.width), float32(size.height))
 				setSafeInsets(tt, size.safe)
 				tt.SetPreferences(ui.Preferences{TextScale: scale})
 				if err := tt.Click("More"); err != nil {
@@ -37,7 +37,7 @@ func TestMobileActionsKeepCancelVisibleAndScroll(t *testing.T) {
 				if !ok || first.H < 44 || first.Y < size.safe.Top+12 {
 					t.Fatalf("first action is not reachable: %v", first)
 				}
-				tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 2000)
+				tt.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 2000)
 				last, ok := tt.Find("Background tasks")
 				if !ok || last.H < 44 || last.Y+last.H > cancel.Y-8+0.1 {
 					t.Fatalf("last action cannot scroll above Cancel: %v, Cancel=%v", last, cancel)
@@ -63,7 +63,7 @@ func TestMobileLanguageChoicesFitLargeText(t *testing.T) {
 	for _, width := range []int{320, 393} {
 		m := testMobileApp()
 		m.OpenDrawerPage("/settings")
-		tt := ui.NewTester(m.ViewRoot, width, 852)
+		tt := ui.NewTester(m.ViewRoot, float32(width), 852)
 		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
 		tt.SetPreferences(ui.Preferences{TextScale: 3})
 		tt.Frame()
@@ -92,7 +92,7 @@ func TestMobileSwitchHasFullHeightTouchTarget(t *testing.T) {
 	on := false
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			_ = m.PhoneSwitch(&on, "Notifications").Changed()
+			m.PhoneSwitch(&on, "Notifications")
 		})
 	}, 200, 100)
 	tt.Frame()
@@ -101,7 +101,7 @@ func TestMobileSwitchHasFullHeightTouchTarget(t *testing.T) {
 		t.Fatalf("switch target is too small: %v", r)
 	}
 	// This point is above the visible track but inside its touch target.
-	tt.ClickAt(r.X+2, r.Y+2)
+	tt.ClickAt(ui.Point{X: r.X + 2, Y: r.Y + 2})
 	if !on {
 		t.Fatal("switch did not respond outside the track within its target")
 	}

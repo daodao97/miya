@@ -271,7 +271,7 @@ func TestFirstLaunchGuidedInstallSignInAndProjectFlow(t *testing.T) {
 	fl.discoverProjects = func(int) []string { return nil }
 	fl.openExternal = func(u string) { openedURL = u }
 
-	view := ui.NewTester(fl.Render, firstLaunchWidth, firstLaunchHeight)
+	view := ui.NewTester(fl.Render, float32(firstLaunchWidth), float32(firstLaunchHeight))
 	fl.Begin()
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -388,7 +388,7 @@ func TestFirstLaunchRemoteFallbackWhenServiceDisconnected(t *testing.T) {
 	// Directly enter failed state to avoid waiting the full 8s timeout in unit tests.
 	fl.step = flFailed
 	fl.failReason = tr("Could not connect to the Miya background service.")
-	view := ui.NewTester(fl.Render, firstLaunchWidth, firstLaunchHeight)
+	view := ui.NewTester(fl.Render, float32(firstLaunchWidth), float32(firstLaunchHeight))
 	view.Frame()
 	if !view.HasText("Background service did not start") || !view.HasText("Retry") || !view.HasText("Connect to a remote server") {
 		t.Fatalf("failed view missing expected copy; texts=%q", view.Texts())
@@ -452,7 +452,7 @@ func TestFirstLaunchZeroAgentsAndClaudeBrowserSignIn(t *testing.T) {
 	fl.discoverProjects = func(int) []string { return nil }
 	fl.step = flAgents
 
-	view := ui.NewTester(fl.Render, firstLaunchWidth, firstLaunchHeight)
+	view := ui.NewTester(fl.Render, float32(firstLaunchWidth), float32(firstLaunchHeight))
 	view.Frame()
 	for _, want := range []string{"Install an agent to get started", "Skip for now", "Codex", "Claude Code"} {
 		if !view.HasText(want) {
