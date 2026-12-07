@@ -15,7 +15,7 @@ import (
 // on the left saying who sent it, which opens to the message: it is not
 // drawn as the person's own bubble. A message from another conversation
 // has a way there.
-func (app *View) sourceMessage(g msgfmt.MessageGroup, src *model.MessageSource) {
+func (app *View) sourceMessage(g msgfmt.MessageGroup, src *model.MessageSource, rows *ListHandle) {
 	m := g.Messages[0]
 	isOpen := func() bool { return app.isOpen(m.ID) }
 	height := float32(28)
@@ -34,7 +34,6 @@ func (app *View) sourceMessage(g msgfmt.MessageGroup, src *model.MessageSource) 
 				widgets.MutedText(label).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 				app.Chevron(isOpen)
 			})
-			rows := app.rows
 			row.OnClick(func() {
 				holdList(rows)
 				app.toggleOpen(m.ID)

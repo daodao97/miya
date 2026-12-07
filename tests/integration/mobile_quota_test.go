@@ -11,6 +11,7 @@ import (
 	"miya/internal/agent/account"
 	"miya/internal/agent/catalog"
 	"miya/internal/appmodel"
+	"miya/internal/chat/model"
 	"miya/internal/controller"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/locales"
@@ -101,6 +102,7 @@ func TestMobileDrawerDisplaysMultipleAgentQuotas(t *testing.T) {
 		t.Fatal("quota inspection switched the active agent")
 	}
 	m.State.Quotas = m.State.Quotas[:2]
+	m.Refresh()
 	tt.Frame()
 	if m.QuotaOpen || tt.HasText("Gemini · 5 小时") {
 		t.Fatal("removed quota left its popover open")
@@ -136,11 +138,65 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 		t.Fatal("inspecting quota changed agent or navigation")
 	}
 	m.State.Quotas = nil
+	m.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Codex quota"); ok {
 		t.Fatal("unavailable quota must be hidden")
 	}
 	if m.QuotaOpen || tt.HasText("81% used") {
 		t.Fatal("removed quota left its popover open")
+	}
+}
+
+func TestMobileProjectTapsLeaveQuotaRingSteady(t *testing.T) {
+	m := testMobileApp()
+	m.State.Quotas = []phoneproto.AgentQuota{
+		{Agent: catalog.Codex, Windows: []phoneproto.QuotaWindow{{Label: "5 hours", UsedPercent: 81}}},
+	}
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	openMobileDrawer(t, tt)
+	ring, ok := tt.Find("Codex quota")
+	if !ok {
+		t.Fatal("missing quota ring")
+	}
+	before := tt.Image()
+	for _, project := range []string{"proj-a", "proj-b", "proj-b", "proj-a"} {
+		if err := tt.Click(project); err != nil {
+			t.Fatal(err)
+		}
+		r, ok := tt.Find("Codex quota")
+		if !ok || r != ring {
+			t.Fatalf("quota ring moved or disappeared on %q: %v", project, r)
+		}
+		after := tt.Image()
+		for y := int(ring.Y) + 4; y < int(ring.Y+ring.H)-4; y++ {
+			for x := int(ring.X) + 4; x < int(ring.X+ring.W)-4; x++ {
+				if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+					t.Fatalf("quota ring flashed on project %q", project)
+				}
+			}
+		}
+	}
+}
+
+func TestMobileDrawerRowsStayMountedDuringReplies(t *testing.T) {
+	m := testMobileApp()
+	project := &m.State.Projects[0]
+	project.Threads[0].Busy = true
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	openMobileDrawer(t, tt)
+	projectID := sidebarElementID(t, tt, "Project proj-a")
+	threadID := sidebarElementID(t, tt, "thread-one")
+	for i := 1; i <= 4; i++ {
+		project.Threads = append([]model.Thread(nil), project.Threads...)
+		project.Threads[0].LastOutputAtMs = int64(i)
+		m.Refresh()
+		tt.Frame()
+		if got := sidebarElementID(t, tt, "Project proj-a"); got != projectID {
+			t.Fatalf("reply update replaced the project row: %d → %d", projectID, got)
+		}
+		if got := sidebarElementID(t, tt, "thread-one"); got != threadID {
+			t.Fatalf("reply update replaced the conversation row: %d → %d", threadID, got)
+		}
 	}
 }

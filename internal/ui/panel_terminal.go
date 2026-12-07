@@ -46,6 +46,7 @@ func (app *App) startTerminal(s *PanelSurface, dir string) {
 			opts.Conn.Close()
 		}
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			s.Starting = false
 			if err != nil {
 				s.termErr = err.Error()
@@ -58,7 +59,7 @@ func (app *App) startTerminal(s *PanelSurface, dir string) {
 			s.Term = t
 			go func() {
 				<-t.Done()
-				uiruntime.Invalidate()
+				app.C.Dispatch(app.Bump)
 			}()
 		})
 	})

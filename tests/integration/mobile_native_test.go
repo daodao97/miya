@@ -165,23 +165,44 @@ func TestMobileConversationEdgeOpensDrawer(t *testing.T) {
 	for _, width := range []int{320, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := testMobileApp()
-			m.Router().DisableBackGesture = false // The native iOS router default.
+			m.Nav = nil // Use the production navigation animation.
 			m.Remember("s1", []model.Message{{ID: 10, Role: "assistant", Content: "已有的回复"}})
-			m.OpenThread(m.State.Projects[0].Threads[0])
-			m.Draft = "保留草稿"
 			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
-			tt.Frame()
-			if !m.Router().DisableBackGesture {
-				t.Fatal("native swipe back would steal the conversation drawer gesture")
+			openMobileDrawer(t, tt)
+			if err := tt.Click("thread-one"); err != nil {
+				t.Fatal(err)
 			}
-			dragOver(tt, 8, 40, 350, 120*time.Millisecond)
-			if m.Menu || m.Open != 1 || m.Router().Path() != "/thread" {
+			tt.Advance(time.Second)
+			m.Draft = "保留草稿"
+			m.Refresh()
+			history := len(m.Router().History())
+			if !m.Router().DisableBackGesture {
+				t.Fatal("conversation should disable the router's back gesture")
+			}
+			start := ui.Point{X: 8, Y: 350}
+			short := ui.Point{X: 40, Y: start.Y}
+			tt.FingerDown(start)
+			tt.FingerMove(short)
+			tt.Advance(200 * time.Millisecond)
+			tt.FingerUp(short)
+			tt.Advance(time.Second)
+			if m.Menu || m.Open != 1 || m.Router().Path() != "/thread" || len(m.Router().History()) != history {
 				t.Fatal("a cancelled edge drag should stay in the current conversation")
 			}
-			drag(tt, 8, float32(width)-40, 350)
-			if !m.Menu || m.Open != 1 || m.Router().Path() != "/thread" || m.Viewer.Current().ServerID != "s1" || m.Draft != "保留草稿" {
-				t.Fatal("the edge swipe should open the drawer and preserve the conversation and draft")
+			end := ui.Point{X: float32(width) - 40, Y: start.Y}
+			tt.FingerDown(start)
+			tt.FingerMove(short)
+			tt.Advance(16 * time.Millisecond)
+			tt.FingerMove(end)
+			followed := m.DrawerDragging && m.DrawerVisible && m.Router().Path() == "/thread"
+			tt.FingerUp(end)
+			tt.Advance(time.Second)
+			if !m.Menu || m.Open != 1 || m.Router().Path() != "/thread" || len(m.Router().History()) != history || m.Viewer.Current().ServerID != "s1" || m.Draft != "保留草稿" {
+				t.Fatalf("the edge swipe should open the drawer and preserve the conversation and draft: path=%s open=%d drawer=%t draft=%q", m.Router().Path(), m.Open, m.Menu, m.Draft)
+			}
+			if !followed {
+				t.Fatal("the conversation drawer should follow the finger before release")
 			}
 			if _, ok := tt.Find("Project proj-a"); !ok {
 				t.Fatal("the edge swipe did not reveal the project drawer")

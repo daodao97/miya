@@ -22,7 +22,7 @@ const receiptShown = 3
 
 // delegationCall is the task's one home in the timeline: it follows the task
 // from submission to its result. A receipt quotes it rather than repeating it.
-func (app *View) delegationCall(id int, task model.DelegationCard) {
+func (app *View) delegationCall(id int, task model.DelegationCard, rows *ListHandle) {
 	title := delegationTitle(task)
 	label := tr("Delegated task")
 	if task.Agent != "" {
@@ -56,7 +56,6 @@ func (app *View) delegationCall(id int, task model.DelegationCard) {
 				}
 			})
 			if expandable {
-				rows := app.rows
 				header.OnClick(func() {
 					holdList(rows)
 					app.toggleOpen(id)
@@ -80,7 +79,7 @@ func (app *View) delegationCall(id int, task model.DelegationCard) {
 
 // delegationReceipt quotes the calls whose tasks finished, one row each.
 // Each row points back to its call card, which holds the full result.
-func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.DelegationCard) {
+func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.DelegationCard, rows *ListHandle) {
 	folded := func(i int) bool { return i >= receiptShown && !delegationNeedsLook(tasks[i]) }
 	foldable := 0
 	for i := range tasks {
@@ -131,7 +130,6 @@ func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.Delegati
 			delegationDivider()
 			more := widgets.Quiet().Key("more").Style(s.Width(s.Fill), s.Height(36), s.Justify(s.Center), s.Radius(0), widgets.HoverColors).Label(labelFn)
 			more.Children(func() { ui.Text(labelFn).Style(s.FontSize(12), s.TextColor(widgets.Muted)) })
-			rows := app.rows
 			more.OnClick(func() {
 				holdList(rows)
 				app.toggleOpen(g.ID)

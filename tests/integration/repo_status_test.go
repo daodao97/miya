@@ -166,6 +166,7 @@ func TestGitPanelFollowsTheCurrentProject(t *testing.T) {
 	}
 	assertScoped("alpha-linked", "beta-linked")
 	c.Cwd = second
+	app.Refresh()
 	tt.Frame()
 	assertScoped("beta-linked", "alpha-linked")
 	if err := tt.Click("Changes"); err != nil {

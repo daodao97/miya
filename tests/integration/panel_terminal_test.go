@@ -21,11 +21,13 @@ func TestPanelTerminalFocusAfterStartup(t *testing.T) {
 	p := app.Panel()
 	s := &desktopui.PanelSurface{Id: 1, Kind: desktopui.SurfaceTerminal, Starting: true}
 	p.Visible, p.Active, p.Surfaces = true, 0, []*desktopui.PanelSurface{s}
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Starting terminal…") {
 		t.Fatal("terminal must first show its loading state")
 	}
 	s.Starting, s.Term = false, term
+	app.Refresh()
 	tt.Frame()
 	if !tt.Focused("Terminal") {
 		t.Fatal("terminal did not take focus after startup")

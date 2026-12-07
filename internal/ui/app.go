@@ -681,8 +681,12 @@ func (app *App) confirmProject() {
 
 func (app *App) selectProject(p projectmodel.Project) {
 	c := app.C
-	if p.Path == app.Workspace && app.ExpandedProject == p.Path {
-		app.ExpandedProject = ""
+	if p.Path == c.State().Cwd {
+		if app.ExpandedProject == p.Path {
+			app.ExpandedProject = ""
+		} else {
+			app.ExpandedProject = p.Path
+		}
 		app.Bump()
 		return
 	}

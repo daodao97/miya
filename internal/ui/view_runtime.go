@@ -123,6 +123,7 @@ func (app *App) loadRuntimeSurface(s *PanelSurface, ref model.ThreadRef) {
 			if s.closed || s.RuntimeRef != ref || s.RuntimeAt != started {
 				return
 			}
+			defer app.Bump()
 			s.runtimeLoading = false
 			s.runtimeErr = ""
 			if err != nil {
@@ -152,6 +153,7 @@ func (app *App) openRuntimeService(p *panelState, s *PanelSurface, ref model.Thr
 			}
 			if err != nil {
 				s.runtimeErr = err.Error()
+				app.Bump()
 				return
 			}
 			app.openSurface(p, surfaceBrowser)

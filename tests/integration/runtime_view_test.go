@@ -82,6 +82,7 @@ func TestDesktopRuntimeSurfaceUsesSameView(t *testing.T) {
 	sample := sampleConversationRuntime(ref)
 	s := &desktopui.PanelSurface{Id: 1, Kind: desktopui.SurfaceRuntime, RuntimeRef: ref, RuntimeData: &sample, RuntimeAt: time.Now()}
 	p.Visible, p.Active, p.Surfaces = true, 0, []*desktopui.PanelSurface{s}
+	app.Refresh()
 	tt.Frame()
 	for _, label := range []string{"Background activity", "Start app", "PID 42", "Open port 5173"} {
 		if !tt.HasText(label) {
@@ -89,6 +90,7 @@ func TestDesktopRuntimeSurfaceUsesSameView(t *testing.T) {
 		}
 	}
 	widgets.RuntimeObservationLost(s.RuntimeData)
+	app.Refresh()
 	tt.Frame()
 	if tt.HasText("Open port 5173") || !tt.HasText("last verified result") || !tt.HasText("Awaiting verification") {
 		t.Fatal("lost observation still displayed live endpoints")

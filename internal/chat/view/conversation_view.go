@@ -3,6 +3,7 @@ package view
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ type Host interface {
 // conversation so callers outside the list can scroll to rows, read the
 // visible range, and preserve scroll position across fold toggles.
 type ListHandle struct {
-	el        *ui.ListElement[msgfmt.MessageGroup, any]
+	el        *ui.ListElement[any, any]
 	scroll    *ui.ScrollState
 	followEnd bool
 	pending   bool
@@ -53,7 +54,7 @@ func newListHandle() *ListHandle {
 }
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-func (h *ListHandle) bind(el *ui.ListElement[msgfmt.MessageGroup, any], scroll *ui.ScrollState) {
+func (h *ListHandle) bind(el *ui.ListElement[any, any], scroll *ui.ScrollState) {
 	h.el = el
 	h.scroll = scroll
 	if h.pending && el != nil && el.Valid() {
@@ -185,9 +186,6 @@ type View struct {
 	// revealReply are the conversations to open at the start of their
 	// latest reply, rather than at their end, once it shows.
 	revealReply map[int]bool
-	// rows is the list whose row is being built, nil outside one: a fold
-	// opened in a row holds the list in place (holdPlace).
-	rows *ListHandle
 	// shownThread is the conversation MessageList showed last.
 	shownThread int
 
@@ -345,6 +343,17 @@ func (app *View) ListFor(id int) *ListHandle {
 }
 
 func (app *View) MessageList(getThread func() model.Thread) {
+	inset := app.BottomInset
+	app.messageList(getThread, inset > 0, func() float32 { return inset })
+}
+
+// MessageListWithOverlay reserves room for a floating composer whose height
+// follows its content. Footer renders the list's controls in that composer.
+func (app *View) MessageListWithOverlay(getThread func() model.Thread, inset func() float32) {
+	app.messageList(getThread, true, inset)
+}
+
+func (app *View) messageList(getThread func() model.Thread, floating bool, inset func() float32) {
 	c := ui.Current()
 	threadID := ui.NewMemo(func() int { return getThread().ID })
 	ui.Watch(threadID.Get, func(tid, _ int) {
@@ -367,10 +376,10 @@ func (app *View) MessageList(getThread func() model.Thread) {
 			return app.Groups.ofThread(t, app.C.ViewRevision())
 		}, nil)
 
-		pad, bottom := app.listPadding(), app.listPadding()
-		if app.BottomInset > 0 {
-			bottom += app.BottomInset
-		}
+		pad := app.listPadding()
+		padding := mygostyle.Dynamic(func() mygostyle.Attr {
+			return mygostyle.Padding(pad, pad, pad+inset(), pad)
+		})
 
 		// Tick once a second while a turn is busy so elapsed time counts up.
 		busyTick := ui.NewSignal[uint64](0)
@@ -428,10 +437,10 @@ func (app *View) MessageList(getThread func() model.Thread) {
 		})
 
 		// The list and, over its left margin, the rail of the person's messages.
-		var listEl *ui.ListElement[msgfmt.MessageGroup, any]
+		var listEl *ui.ListElement[any, any]
 		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
-				listEl = app.messageRows(getThread, state, groupsMemo, pad, bottom, fresh)
+				listEl = app.messageRows(getThread, state, groupsMemo, pad, padding, fresh)
 				ui.Show(func() bool { return len(groupsMemo.Get()) == 0 }, func() {
 					ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0)).Children(func() {
 						ui.Dynamic(func() {
@@ -635,7 +644,7 @@ func (app *View) MessageList(getThread func() model.Thread) {
 			})
 		}
 
-		if app.BottomInset > 0 {
+		if floating {
 			app.footer = footer
 			c.After(0, func() {
 				app.sigFooterRev().Update(func(v uint64) uint64 { return v + 1 })
@@ -659,43 +668,46 @@ func (app *View) MessageList(getThread func() model.Thread) {
 }
 
 // messageRows is the list of a conversation's message groups.
-func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, groupsMemo *ui.Memo[[]msgfmt.MessageGroup], pad, bottom float32, fresh bool) *ui.ListElement[msgfmt.MessageGroup, any] {
-	list := ui.List(groupsMemo, func(g msgfmt.MessageGroup) any {
-		return msgfmt.MessageViewKey(g.Messages[0])
-	}, func(initial msgfmt.MessageGroup, r ui.ListRow) {
-		key := msgfmt.MessageViewKey(initial.Messages[0])
+func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, groupsMemo *ui.Memo[[]msgfmt.MessageGroup], pad float32, padding mygostyle.Attr, fresh bool) *ui.ListElement[any, any] {
+	// List replaces a row when its item changes, even with the same key.
+	// Give it identities and let the mounted rows read their live content.
+	keys := ui.NewMemoFunc(func() []any {
+		groups := groupsMemo.Get()
+		keys := make([]any, len(groups))
+		for i, g := range groups {
+			keys[i] = msgfmt.MessageViewKey(g.Messages[0])
+		}
+		return keys
+	}, slices.Equal[[]any])
+	completedGroup := ui.NewMemo(func() int {
+		_, completed := currentTurnStatus(getThread(), groupsMemo.Get())
+		return completed
+	})
+	list := ui.List(keys, func(key any) any { return key }, func(key any, r ui.ListRow) {
+		var last msgfmt.MessageGroup
 		rowGroup := ui.NewMemoFunc(func() msgfmt.MessageGroup {
 			groups := groupsMemo.Get()
 			idx := r.Index()
 			if idx >= 0 && idx < len(groups) && msgfmt.MessageViewKey(groups[idx].Messages[0]) == key {
-				return groups[idx]
+				last = groups[idx]
+				return last
 			}
 			for _, g := range groups {
 				if msgfmt.MessageViewKey(g.Messages[0]) == key {
-					return g
+					last = g
+					break
 				}
 			}
-			return initial
+			return last
 		}, func(a, b msgfmt.MessageGroup) bool {
 			return reflect.DeepEqual(a, b)
 		})
-		isCompleted := ui.NewMemo(func() bool {
-			t := getThread()
-			groups := groupsMemo.Get()
-			_, completedGroup := currentTurnStatus(t, groups)
-			return r.Index() == completedGroup
-		})
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth())).Children(func() {
-				ui.Dynamic(func() {
-					prev := app.rows
-					app.rows = state
-					defer func() { app.rows = prev }()
-					app.groupViewWithFooter(rowGroup.Get(), !isCompleted.Get())
-				})
+				app.groupView(rowGroup.Get, func() bool { return r.Index() != completedGroup.Get() }, state)
 			})
 		})
-	}).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(pad, pad, bottom, pad), mygostyle.Gap(pad))
+	}).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), padding, mygostyle.Gap(pad))
 	if !fresh {
 		list.FollowAnimation(widgets.SpringSmooth).MoveAnimation(widgets.SpringSmooth)
 	}
@@ -721,34 +733,12 @@ func (app *View) TurnStatusVisible(t model.Thread) bool {
 }
 
 func (app *View) GroupView(g msgfmt.MessageGroup) {
-	// Not a row of the message list: its folds hold no list.
-	rows := app.rows
-	app.rows = nil
-	app.groupViewWithFooter(g, true)
-	app.rows = rows
+	app.groupView(func() msgfmt.MessageGroup { return g }, func() bool { return true }, nil)
 }
 
-func (app *View) groupViewWithFooter(g msgfmt.MessageGroup, inlineFooter bool) {
-	if g.User {
-		if tasks := msgfmt.DelegationResults(g.Messages[0]); len(tasks) > 0 {
-			app.delegationReceipt(g, tasks)
-			return
-		}
-		if src := msgfmt.MessageSourceOf(g.Messages[0]); src != nil {
-			app.sourceMessage(g, src)
-			return
-		}
-		if app.UserGroup != nil {
-			app.UserGroup(g)
-		} else {
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
-				if g.ShowTimestamp {
-					ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11))
-				}
-				m := g.Messages[0]
-				app.MessageView(m, false)
-			})
-		}
+func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func() bool, rows *ListHandle) {
+	if ui.Untrack(group).User {
+		ui.Dynamic(func() { app.userGroupView(group(), rows) })
 		return
 	}
 	const (
@@ -756,36 +746,79 @@ func (app *View) groupViewWithFooter(g msgfmt.MessageGroup, inlineFooter bool) {
 		activityGap = 4
 	)
 	hovered := ui.NewSignal(false)
-	group := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(activityGap)).OnHover(func(in bool) { hovered.Set(in) })
-	group.Children(func() {
-		if g.ShowTimestamp {
-			ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), mygostyle.Margin(0, 0, replyGap-activityGap, 0))
-		}
-		ui.Column().Key("runs").Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-			runs := msgfmt.ActivityRuns(g.Messages)
-			for i, run := range runs {
-				gap := float32(0)
-				if i > 0 {
-					gap = replyGap
-					previous := runs[i-1]
-					if (previous.Activity && run.Messages[0].Role == "assistant") ||
-						(run.Activity && previous.Messages[0].Role == "assistant") {
-						gap = activityGap
-					}
-				}
-				ui.Column().Key(msgfmt.MessageViewKey(run.Messages[0])).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Margin(gap, 0, 0, 0)).Children(func() {
-					app.activityRunView(run, g.Streaming && i == len(runs)-1)
-				})
-			}
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(activityGap)).OnHover(func(in bool) { hovered.Set(in) }).Children(func() {
+		ui.Show(func() bool { return group().ShowTimestamp }, func() {
+			ui.Text(func() string { return msgfmt.FormatMessageTimestamp(group().Timestamp) }).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), mygostyle.Margin(0, 0, replyGap-activityGap, 0))
 		})
-		if g.Streaming {
-			return
+		ui.Column().Key("runs").Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
+			type replyRun struct {
+				msgfmt.ActivityRun
+				gap       float32
+				streaming bool
+			}
+			ui.ForStore(func() []replyRun {
+				g := group()
+				runs := msgfmt.ActivityRuns(g.Messages)
+				items := make([]replyRun, len(runs))
+				for i, run := range runs {
+					gap := float32(0)
+					if i > 0 {
+						gap = replyGap
+						previous := runs[i-1]
+						if (previous.Activity && run.Messages[0].Role == "assistant") ||
+							(run.Activity && previous.Messages[0].Role == "assistant") {
+							gap = activityGap
+						}
+					}
+					items[i] = replyRun{run, gap, g.Streaming && i == len(runs)-1}
+				}
+				return items
+			}, func(run replyRun) any {
+				return msgfmt.MessageViewKey(run.Messages[0])
+			}, func(run *ui.Store[replyRun]) {
+				margin := mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(run.Get().gap, 0, 0, 0) })
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), margin).Children(func() {
+					ui.Show(func() bool { return run.Get().Messages[0].Role == "assistant" }, func() {
+						app.assistantText(func() string { return msgfmt.Message(run.Get().Messages[0]).Content }, func() bool {
+							tail := run.Get()
+							return !tail.streaming || tail.Messages[0].Status == "completed"
+						}, rows)
+					}, func() {
+						ui.Dynamic(func() {
+							item := run.Get()
+							app.activityRunView(item.ActivityRun, item.streaming, rows)
+						})
+					})
+				})
+			})
+		})
+		ui.Show(func() bool { return !group().Streaming }, func() {
+			ui.Dynamic(func() { app.turnFilesView(group(), rows) })
+			ui.Show(inlineFooter, func() {
+				ui.Dynamic(func() { app.groupFooter(group(), hovered) })
+			})
+		})
+	})
+}
+
+func (app *View) userGroupView(g msgfmt.MessageGroup, rows *ListHandle) {
+	if tasks := msgfmt.DelegationResults(g.Messages[0]); len(tasks) > 0 {
+		app.delegationReceipt(g, tasks, rows)
+		return
+	}
+	if src := msgfmt.MessageSourceOf(g.Messages[0]); src != nil {
+		app.sourceMessage(g, src, rows)
+		return
+	}
+	if app.UserGroup != nil {
+		app.UserGroup(g)
+		return
+	}
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
+		if g.ShowTimestamp {
+			ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11))
 		}
-		app.turnFilesView(g)
-		if !inlineFooter {
-			return
-		}
-		app.groupFooter(g, hovered)
+		app.messageView(g.Messages[0], false, rows)
 	})
 }
 
@@ -884,13 +917,9 @@ func (app *View) responseActions(g msgfmt.MessageGroup) {
 	})
 }
 
-func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool) {
-	if !run.Activity {
-		app.MessageView(run.Messages[0], streaming)
-		return
-	}
-	if len(run.Messages) == 1 {
-		app.MessageView(run.Messages[0], streaming)
+func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *ListHandle) {
+	if !run.Activity || len(run.Messages) == 1 {
+		app.messageView(run.Messages[0], streaming, rows)
 		return
 	}
 	summary := msgfmt.SummarizeActivities(run.Messages)
@@ -911,7 +940,6 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool) {
 			diffStatsView(summary.DiffStats, false)
 			app.Chevron(isExpanded)
 		})
-		rows := app.rows
 		header.OnClick(func() {
 			holdList(rows)
 			app.toggleOpen(-run.ID)
@@ -921,7 +949,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool) {
 			ui.Column().Key("details").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(2), mygostyle.Margin(0, 0, 0, 6), mygostyle.Padding(2, 0, 2, 12), mygostyle.BorderColor(widgets.Line), mygostyle.BorderWidth(0, 0, 0, 1), widgets.FoldReveal).Children(func() {
 				for _, m := range run.Messages {
 					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-						app.MessageView(m, streaming)
+						app.messageView(m, streaming, rows)
 					})
 				}
 			})
@@ -943,6 +971,10 @@ func holdList(rows *ListHandle) {
 }
 
 func (app *View) MessageView(m model.Message, streaming bool) {
+	app.messageView(m, streaming, nil)
+}
+
+func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) {
 	if msgfmt.IsDelegationCall(m) {
 		// The service supplies the live card; parse the call only without it.
 		card := model.DelegationCard{}
@@ -951,7 +983,7 @@ func (app *View) MessageView(m model.Message, streaming bool) {
 		} else {
 			_, card, _ = msgfmt.DelegationCall(m)
 		}
-		app.delegationCall(m.ID, card)
+		app.delegationCall(m.ID, card, rows)
 		return
 	}
 	presented := msgfmt.Message(m)
@@ -1008,7 +1040,7 @@ func (app *View) MessageView(m model.Message, streaming bool) {
 		})
 		return
 	case "assistant":
-		app.assistantText(m, streaming && m.Status != "completed")
+		app.assistantText(func() string { return m.Content }, func() bool { return !streaming || m.Status == "completed" }, rows)
 		return
 	}
 	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0
@@ -1040,7 +1072,6 @@ func (app *View) MessageView(m model.Message, streaming bool) {
 			}
 		})
 		if hasDetails {
-			rows := app.rows
 			header.OnClick(func() {
 				holdList(rows)
 				app.toggleOpen(m.ID)

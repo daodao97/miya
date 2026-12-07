@@ -20,8 +20,8 @@ func TestSidebarActivityRowsMove(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
 			SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
 				return nil, running.Get(), completed.Get()
-			}, 11, 8, Muted, func(th model.Thread) {
-				ui.Box().Style(s.Width(s.Fill), s.Height(30), s.Background(s.RGB(255, 0, 0))).Label(th.Title)
+			}, 11, 8, Muted, func(th func() model.Thread) {
+				ui.Box().Style(s.Width(s.Fill), s.Height(30), s.Background(s.RGB(255, 0, 0))).Label(func() string { return th().Title })
 			})
 		})
 	}, 200, 400)

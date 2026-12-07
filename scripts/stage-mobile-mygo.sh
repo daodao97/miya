@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stage the pinned MyGo with temporary fixes shared by both phone builds.
+# Stage the pinned MyGo for mobile builds and any platform-specific host fixes.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 STAGE=$1
@@ -11,7 +11,5 @@ if [[ -z "$mygo_dir" ]]; then
 fi
 cp -R "$mygo_dir" "$STAGE/mygo"
 chmod -R u+w "$STAGE/mygo"
-patch -s -f -F 0 -p1 -d "$STAGE/mygo" < "$ROOT/scripts/mygo-inline-touch.patch"
-patch -s -f -F 0 -p1 -d "$STAGE/mygo" < "$ROOT/scripts/mygo-touch-hover.patch"
 (cd "$STAGE" && GOWORK=off go work init "$ROOT")
 go work edit -replace "github.com/egoist/mygo=$STAGE/mygo" "$STAGE/go.work"

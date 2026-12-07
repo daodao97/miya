@@ -110,8 +110,8 @@ func (app *App) agentPanelAction(p *panelState, s *PanelSurface, index int, req 
 	switch req.Action {
 	case "select":
 		s.suppressFocus = true
-		p.Active = index
-		app.openPanel(p)
+		p.Active, p.Visible = index, true
+		app.Bump()
 		info.Selected = true
 	case "close":
 		if p.Dirty(s) {

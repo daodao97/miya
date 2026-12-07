@@ -141,7 +141,11 @@ func TestMobileBusyComposerOffersQueueAndSteer(t *testing.T) {
 	if _, ok := tt.Find("Stop"); ok {
 		t.Fatal("a draft should be sent instead of stopping the turn")
 	}
-	m.Draft = ""
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
 	if _, ok := tt.Find("Stop"); !ok {
 		t.Fatal("empty composer should still stop a turn")

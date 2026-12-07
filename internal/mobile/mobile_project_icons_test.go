@@ -81,13 +81,14 @@ func TestPhoneProjectIconAppearsInDrawerAndPicker(t *testing.T) {
 	view := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			// TODO(mygo 1.0): drawerProject no longer takes a context: give the key to the element it makes with .Key
-			m.drawerProject(project)
+			m.drawerProject(ui.NewStore(project))
 			// TODO(mygo 1.0): projectPickerRow no longer takes a context: give the key to the element it makes with .Key
 			m.projectPickerRow(project, false)
 		})
 	}, 280, 100)
 	withIcon := view.Image()
 	state.shown = false
+	m.Refresh()
 	view.Frame()
 	folder := view.Image()
 	for _, part := range []image.Rectangle{image.Rect(8, 0, 32, 44), image.Rect(8, 44, 32, 92)} {
@@ -104,12 +105,14 @@ func TestPhoneProjectIconAppearsInDrawerAndPicker(t *testing.T) {
 	state.shown = true
 	shared := false
 	m.State.ProjectIconsShown = &shared
+	m.Refresh()
 	view.Frame()
 	if string(view.Image().Pix) != string(folder.Pix) {
 		t.Fatal("the host's setting did not hide the cached mobile icon")
 	}
 	state.shown = false
 	shared = true
+	m.Refresh()
 	view.Frame()
 	if string(view.Image().Pix) != string(withIcon.Pix) {
 		t.Fatal("the shared setting did not override the old phone preference")
@@ -117,6 +120,7 @@ func TestPhoneProjectIconAppearsInDrawerAndPicker(t *testing.T) {
 	state.shown = true
 	m.State.ProjectIconsShown = nil
 	m.State.ProjectIcons = false
+	m.Refresh()
 	view.Frame()
 	if string(view.Image().Pix) != string(folder.Pix) {
 		t.Fatal("an older desktop should show the normal folder")

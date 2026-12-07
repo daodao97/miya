@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"miya/internal/chat/model"
 	"miya/internal/translate"
 	"miya/internal/widgets"
 
@@ -248,71 +247,111 @@ func (app *View) autoTranslate(s *translation) {
 
 // assistantText shows a reply. A finished one in another language than the
 // device translates into ends with a button, on its last line, that
-// switches it to that language and back. The reply's text keeps its place
-// in the tree whether or not the button shows, so a selection survives a
-// reply that turns translatable as it grows.
-func (app *View) assistantText(m model.Message, streaming bool) {
+// switches it to that language and back. The original stays mounted while
+// the reply grows and when the translation button appears on completion.
+func (app *View) assistantText(source func() string, done func() bool, rows *ListHandle) {
 	c := ui.Current()
-	content := stripImagePlaceholders(m.Content)
-	resolveState := func() *translation {
-		if target := widgets.TranslationTarget(); !streaming && app.translatable() && translate.Needed(content, target.Tag) {
+	content := ui.NewMemo(func() string { return stripImagePlaceholders(source()) })
+	state := ui.NewMemo(func() *translation {
+		if !done() || !app.translatable() {
+			return nil
+		}
+		if target := widgets.TranslationTarget(); translate.Needed(content.Get(), target.Tag) {
 			app.hookTranslateLinks()
-			st := app.translationFor(content, target)
-			st.elsewhere = st.text == "" && !st.pending && app.TranslatingElsewhere != nil && app.TranslatingElsewhere(st.key)
-			return st
+			return app.translationFor(content.Get(), target)
 		}
 		return nil
-	}
+	})
 	pendingFn := func() bool {
 		_ = app.sigTranslateRev().Get()
-		st := resolveState()
-		return st != nil && (st.pending || st.elsewhere)
+		st := state.Get()
+		if st == nil {
+			return false
+		}
+		st.elsewhere = st.text == "" && !st.pending && app.TranslatingElsewhere != nil && app.TranslatingElsewhere(st.key)
+		return st.pending || st.elsewhere
 	}
-	// Trigger lookup / auto-translate outside rendering via a zero-delay timer.
-	if st := resolveState(); st != nil {
-		c.After(0, func() {
-			app.lookupTranslation(st)
-			if widgets.Translation().Auto {
-				app.autoTranslate(st)
+	type translationRequest struct {
+		state    *translation
+		revision uint64
+		auto     bool
+	}
+	ui.Watch(func() translationRequest {
+		if st := state.Get(); st != nil {
+			_ = app.sigTranslateRev().Get()
+			auto := widgets.Translation().Auto && app.autoTranslating < maxAutoTranslations && !st.autoAsked && !st.pending && st.text == ""
+			r := translationRequest{state: st, auto: auto}
+			if app.TranslationRevision != nil {
+				_ = app.C.ViewRevision()
+				r.revision = app.TranslationRevision()
 			}
-		})
+			return r
+		}
+		return translationRequest{}
+	}, func(r, _ translationRequest) {
+		if r.state == nil {
+			return
+		}
+		ui.OnCleanup(c.After(0, func() {
+			if state.Peek() == r.state {
+				app.lookupTranslation(r.state)
+				if r.auto {
+					app.autoTranslate(r.state)
+				}
+			}
+		}))
+	})
+	original := func() string {
+		src := content.Get()
+		if st := state.Get(); st != nil {
+			label := fmt.Sprintf(tr("Translate to %s"), i18n.Autonym(st.target.Tag))
+			return withTranslateButton(src, st, label)
+		}
+		return src
+	}
+	showingTranslation := func() bool {
+		_ = app.sigTranslateRev().Get()
+		st := state.Get()
+		return st != nil && st.shown && st.text != ""
 	}
 	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2)).Children(func() {
 		body := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0))
 		translatingShimmer(body, pendingFn)
 		body.Children(func() {
-			ui.Dynamic(func() {
-				_ = app.sigTranslateRev().Get()
-				state := resolveState()
-				showing := state != nil && state.shown && state.text != ""
-				switch {
-				case showing:
-					ui.Column().Key("translation").Style(style.Width(style.Fill), style.MinWidth(0), translationFade).Children(func() {
-						markdown.View(withTranslateButton(state.text, state, tr("Show original")), &app.Md)
-					})
-				case state != nil:
-					label := fmt.Sprintf(tr("Translate to %s"), i18n.Autonym(state.target.Tag))
-					src := withTranslateButton(content, state, label)
-					if state.text == "" {
-						markdown.View(src, &app.Md)
-						return
-					}
-					// Back from the translation: the original fades in as it did.
-					ui.Column().Key("original").Style(style.Width(style.Fill), style.MinWidth(0), translationFade).Children(func() {
-						markdown.View(src, &app.Md)
-					})
-				case streaming:
-					markdown.Stream(content, false, &app.Md)
-				default:
-					markdown.View(content, &app.Md)
+			ui.Show(showingTranslation, func() {
+				ui.Column().Key("translation").Style(style.Width(style.Fill), style.MinWidth(0), translationFade).Children(func() {
+					markdown.View(func() string {
+						_ = app.sigTranslateRev().Get()
+						if st := state.Get(); st != nil {
+							return withTranslateButton(st.text, st, tr("Show original"))
+						}
+						return ""
+					}, &app.Md)
+				})
+			}, func() {
+				originalBody := ui.Column().Key("original").Style(style.Width(style.Fill), style.MinWidth(0))
+				if st := state.Peek(); st != nil && st.text != "" {
+					originalBody.Style(translationFade)
 				}
+				originalBody.Children(func() {
+					reply := markdown.Stream(original, done, &app.Md)
+					if rows != nil {
+						ui.Effect(func() {
+							if reply.Selecting() {
+								// Keep the text under the pointer as new text grows the row.
+								_ = original()
+								_ = done()
+								rows.HoldPlace()
+							}
+						})
+					}
+				})
 			})
 		})
 		ui.Dynamic(func() {
 			_ = app.sigTranslateRev().Get()
-			state := resolveState()
-			if state != nil && state.err != "" {
-				widgets.MutedText(tr(state.err)).Key("translate-error").Style(style.FontSize(12), style.MinWidth(0), style.Wrap(true))
+			if st := state.Get(); st != nil && st.err != "" {
+				widgets.MutedText(tr(st.err)).Key("translate-error").Style(style.FontSize(12), style.MinWidth(0), style.Wrap(true))
 			}
 		})
 	})

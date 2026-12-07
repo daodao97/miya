@@ -57,6 +57,9 @@ func TestSidebarProjectIconReplacesFolderAfterLoading(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the project icon did not load")
 	}
+	// The test has waited for the loaded data. Publish its revision on the
+	// test UI thread as the background loader does through Context.Post.
+	app.Bump()
 	view.Frame()
 	if entry.bitmap == nil {
 		t.Fatal("the project row did not render the logo")
@@ -82,13 +85,19 @@ func TestSidebarProjectIconReplacesFolderAfterLoading(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry.expires = time.Time{}
+	app.Bump()
 	view.Frame()
-	entry = app.projectIcons[root]
+	reloaded := app.projectIcons[root]
+	if reloaded == entry {
+		t.Fatal("the expired project icon was not requested again")
+	}
+	entry = reloaded
 	select {
 	case <-entry.done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("the project icon did not refresh")
 	}
+	app.Bump()
 	view.Frame()
 	if entry.bitmap != nil {
 		t.Fatal("the project row kept a deleted logo")

@@ -30,11 +30,7 @@ func sidebarDot(color s.Color, label string) {
 // SidebarActivity shares activity sections while each platform supplies its
 // conversation row, typography and palette. groups returns the waiting,
 // running and completed threads reactively.
-func SidebarActivity(groups func() (waiting, running, completed []model.Thread), fontSize, headerInset float32, color s.Color, row func(model.Thread)) {
-	type activityGroup struct {
-		key, label string
-		threads    []model.Thread
-	}
+func SidebarActivity(groups func() (waiting, running, completed []model.Thread), fontSize, headerInset float32, color s.Color, row func(func() model.Thread)) {
 	waiting := ui.NewMemoFunc(func() []model.Thread { w, _, _ := groups(); return w }, nil)
 	running := ui.NewMemoFunc(func() []model.Thread { _, r, _ := groups(); return r }, nil)
 	completed := ui.NewMemoFunc(func() []model.Thread { _, _, c := groups(); return c }, nil)
@@ -42,7 +38,7 @@ func SidebarActivity(groups func() (waiting, running, completed []model.Thread),
 		ui.Show(func() bool { return len(items.Get()) > 0 }, func() {
 			ui.Column().Key(key).Style(s.Width(s.Fill), s.Margin(20, 0, 0, 0), s.Gap(2), RowMotion).Children(func() {
 				ui.Text(label).Style(s.FontSize(fontSize), s.TextColor(color), s.Padding(0, headerInset, 4, headerInset))
-				ui.For(items.Get, func(th model.Thread) int { return th.ID }, func(th model.Thread) {
+				SidebarThreads(items.Get, func(th func() model.Thread) {
 					ui.Column().Style(s.Width(s.Fill), RowMotion).Children(func() {
 						row(th)
 					})
@@ -50,8 +46,15 @@ func SidebarActivity(groups func() (waiting, running, completed []model.Thread),
 			})
 		})
 	}
-	_ = activityGroup{}
 	section("waiting", tr("Waiting for you"), waiting)
 	section("running", tr("In progress"), running)
 	section("completed", tr("Completed"), completed)
+}
+
+// SidebarThreads keeps a conversation row mounted during draft and reply
+// updates. Each row can read the latest thread for labels and click handlers.
+func SidebarThreads(threads func() []model.Thread, row func(func() model.Thread)) {
+	ui.ForStore(threads, func(thread model.Thread) int { return thread.ID }, func(thread *ui.Store[model.Thread]) {
+		row(thread.Get)
+	})
 }

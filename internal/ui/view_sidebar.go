@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -85,12 +86,10 @@ func (app *App) SidebarView() {
 				})
 			})
 			ui.Column().Key("projects").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Style(widgets.Follow).Children(func() {
-				ui.Dynamic(func() {
+				ui.For(func() []projectmodel.Project {
 					app.track()
-					for _, p := range app.C.State().Projects() {
-						app.projectSection(p)
-					}
-				})
+					return app.C.State().Projects()
+				}, func(p projectmodel.Project) string { return p.Path }, app.projectSection)
 			})
 		})
 		widgets.ScrollbarsWhileScrolling(list)
@@ -203,95 +202,97 @@ func (app *App) nav(symbol, label string, active bool) ui.Element {
 }
 
 func (app *App) projectSection(p projectmodel.Project) {
-	// Each project is a row of the list: it slides as the project above it
-	// opens or closes, and projects added or removed grow in and collapse.
-
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Column().Style(style.Gap(2)).Style(widgets.RowMotion).Children(func() {
+	// The threads' disclosure animates the space each section takes. Let
+	// following headers move with that layout on every frame.
+	ui.Column().Style(style.Gap(2), widgets.Disclosure).Children(func() {
 		app.projectRow(p)
-		if p.Path != app.ExpandedProject {
-			return
-		}
-		s := app.C.State()
-		isCurrent := p.Path == s.Cwd
-		threads := s.ProjectCache[p.Path]
-		if isCurrent {
-			threads = s.Threads()
-		}
-		ui.Column().Key("threads").Style(style.Padding(0, 0, 0, 20), style.Gap(2)).Style(widgets.Disclosure).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if isCurrent && len(threads) == 0 && s.HistoryStatus() == tr("Loading conversations…") {
-				ui.Text(tr("Loading conversations…")).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Padding(4, 9))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if isCurrent && (len(threads) == 0 && strings.HasPrefix(s.HistoryStatus(), "Unable to load") || strings.HasPrefix(s.HistoryStatus(), "History")) {
-				ui.Text(s.HistoryStatus()).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Padding(4, 9))
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				widgets.Quiet().Key("reconnect-history").Children(func() { ui.Text(tr("Reconnect")).Style(style.TextColor(widgets.Muted)) }).OnClick(func() {
-					defer app.Bump()
-					app.C.Connect()
-				})
-			}
-			// Settled automation runs stay out of the list, behind one row: the
-			// Automations page lists them, and they would push out the
-			// conversations the person started.
-			active := app.C.State().Active()
-			threads, runs := msgfmt.SplitAutomationThreads(threads, func(t model.Thread) bool {
-				return t.ID == active || t.Busy || app.C.DesktopThreadUnread(t)
+		ui.Show(func() bool {
+			app.revSignal().Get()
+			return p.Path == app.ExpandedProject
+		}, func() {
+			ui.Column().Key("threads").Style(style.Padding(0, 0, 0, 20), style.Gap(2), widgets.Disclosure).Children(func() {
+				app.projectThreads(p)
 			})
-			defer app.automationRuns(p, runs)
-			expanded := app.threadListExpanded[p.Path]
-			for _, t := range msgfmt.DisplayedThreads(threads, expanded) {
-				// TODO(mygo 1.0): threadRow no longer takes a context: give the key to the element it makes with .Key
-				app.threadRow(t)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(threads) > msgfmt.CollapsedThreadCount {
-				label := tr("Expand")
-				if expanded {
-					label = tr("Collapse")
-				}
-				// It slides down as the conversations above it come in.
-				ui.Box().Key("more-threads-row").Style(style.Width(style.Fill)).Style(widgets.Follow).Children(func() {
-					widgets.Quiet().Key("more-threads").Children(func() { ui.Text(label).Style(style.TextColor(widgets.Muted), style.FontSize(12)) }).OnClick(func() {
-						defer app.Bump()
-						app.threadListExpanded[p.Path] = !expanded
-					})
-				})
-			}
 		})
 	})
 }
 
-// automationRuns is the row that lists a project's settled automation runs
-// on demand.
-func (app *App) automationRuns(p projectmodel.Project, runs []model.Thread) {
-
-	if len(runs) == 0 {
-		return
+func (app *App) projectThreads(p projectmodel.Project) {
+	type threadGroups struct {
+		threads, runs []model.Thread
+		history       string
 	}
-	shown := app.automationRunsShown[p.Path]
-	var row ui.Element
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	ui.Box().Key("automation-runs-row").Style(style.Width(style.Fill)).Style(widgets.Follow).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		row = widgets.Quiet().Key("automation-runs").Style(style.Gap(6))
-		row.Children(func() {
-			widgets.Icon("clock", 12, widgets.Faint)
-			ui.Textf(tr("Automation runs (%d)"), len(runs)).Style(style.TextColor(widgets.Muted), style.FontSize(12))
-			widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), shown, 90)
+	groups := ui.NewMemoFunc(func() threadGroups {
+		app.track()
+		state := app.C.State()
+		threads := state.ProjectCache[p.Path]
+		history := ""
+		if p.Path == state.Cwd {
+			threads = state.Threads()
+			if status := state.HistoryStatus(); len(threads) == 0 && (status == tr("Loading conversations…") || strings.HasPrefix(status, "Unable to load")) || strings.HasPrefix(status, "History") {
+				history = status
+			}
+		}
+		visible, runs := msgfmt.SplitAutomationThreads(threads, func(t model.Thread) bool {
+			return t.ID == state.Active() || t.Busy || app.C.DesktopThreadUnread(t)
+		})
+		return threadGroups{visible, runs, history}
+	}, nil)
+	ui.DynamicOn(func() string { return groups.Get().history }, func(history string) {
+		if history == "" {
+			return
+		}
+		ui.Text(history).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Padding(4, 9))
+		if history != tr("Loading conversations…") {
+			widgets.Quiet().Key("reconnect-history").Children(func() { ui.Text(tr("Reconnect")) }).OnClick(func() {
+				app.C.Connect()
+				app.Bump()
+			})
+		}
+	})
+	more := func() bool {
+		app.revSignal().Get()
+		return app.threadListExpanded[p.Path]
+	}
+	widgets.SidebarThreads(func() []model.Thread { return msgfmt.DisplayedThreads(groups.Get().threads, more()) }, app.threadRow)
+	ui.Show(func() bool { return len(groups.Get().threads) > msgfmt.CollapsedThreadCount }, func() {
+		ui.Box().Key("more-threads-row").Style(style.Width(style.Fill), widgets.Follow).Children(func() {
+			widgets.Quiet().Key("more-threads").Children(func() {
+				ui.Text(func() string {
+					if more() {
+						return tr("Collapse")
+					}
+					return tr("Expand")
+				}).Style(style.TextColor(widgets.Muted), style.FontSize(12))
+			}).OnClick(func() {
+				app.threadListExpanded[p.Path] = !more()
+				app.Bump()
+			})
 		})
 	})
-	row.OnClick(func() {
-		defer app.Bump()
-		app.automationRunsShown[p.Path] = !shown
-	})
-	if shown {
-		for _, t := range msgfmt.DisplayedThreads(runs, true) {
-			// TODO(mygo 1.0): threadRow no longer takes a context: give the key to the element it makes with .Key
-			app.threadRow(t)
-		}
+	app.automationRuns(p.Path, func() []model.Thread { return groups.Get().runs })
+}
+
+func (app *App) automationRuns(path string, runs func() []model.Thread) {
+	shown := func() bool {
+		app.revSignal().Get()
+		return app.automationRunsShown[path]
 	}
+	ui.Show(func() bool { return len(runs()) > 0 }, func() {
+		ui.Box().Key("automation-runs-row").Style(style.Width(style.Fill), widgets.Follow).Children(func() {
+			widgets.Quiet().Key("automation-runs").Style(style.Gap(6)).Children(func() {
+				widgets.Icon("clock", 12, widgets.Faint)
+				ui.Text(func() string { return fmt.Sprintf(tr("Automation runs (%d)"), len(runs())) }).Style(style.TextColor(widgets.Muted), style.FontSize(12))
+				widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), shown, 90)
+			}).OnClick(func() {
+				app.automationRunsShown[path] = !shown()
+				app.Bump()
+			})
+		})
+		ui.Show(shown, func() {
+			widgets.SidebarThreads(func() []model.Thread { return msgfmt.DisplayedThreads(runs(), true) }, app.threadRow)
+		})
+	})
 }
 
 // projectRow shows a project, with its actions while the pointer is on it.
@@ -305,7 +306,7 @@ func (app *App) projectRow(p projectmodel.Project) {
 	wrap.OnHover(showActions.Set)
 	wrap.ContextMenu(func(m *ui.Menu) { app.projectMenu(m, p) })
 	wrap.Children(func() {
-		row := widgets.Quiet().Key("open").Style(style.Width(style.Fill)).Style(style.Height(34)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip))
+		row := widgets.Quiet().Key("open").Label(p.Name).Style(style.Width(style.Fill)).Style(style.Height(34)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip))
 		row.Children(func() {
 			// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
 			app.sidebarProjectIcon(p)
@@ -313,24 +314,37 @@ func (app *App) projectRow(p projectmodel.Project) {
 				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
 			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			expanded := func() bool {
+				app.revSignal().Get()
+				return p.Path == app.ExpandedProject
+			}
 			ui.Show(func() bool { return !showActions.Get() }, func() {
-				// A folded project tells what its conversations would: one
-				// waiting for the person first, then work, then unread.
-				if p.Path != app.ExpandedProject {
-					waiting, unread := app.projectAttention(p.Path)
-					switch {
-					case waiting:
-						widgets.SidebarWaitingDot(app.Dark, p.Name)
-						return
-					case app.C.ProjectBusy(p.Path):
-						ui.Spinner().Style(style.FontSize(13)).Label(tr("Project activity: ") + p.Name)
-						return
-					case unread:
-						widgets.SidebarUnreadDot(app.Dark, p.Name)
-						return
+				ui.DynamicOn(func() string {
+					app.track()
+					if !expanded() {
+						waiting, unread := app.projectAttention(p.Path)
+						switch {
+						case waiting:
+							return "waiting"
+						case app.C.ProjectBusy(p.Path):
+							return "running"
+						case unread:
+							return "unread"
+						}
 					}
-				}
-				widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), p.Path == app.ExpandedProject, 90)
+					return ""
+				}, func(status string) {
+					switch status {
+					case "waiting":
+						widgets.SidebarWaitingDot(app.Dark, p.Name)
+					case "running":
+						ui.Spinner().Style(style.FontSize(13)).Label(tr("Project activity: ") + p.Name)
+					case "unread":
+						widgets.SidebarUnreadDot(app.Dark, p.Name)
+					default:
+						widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), expanded, 90)
+					}
+				})
 			})
 		})
 		row.OnClick(func() {
@@ -391,65 +405,76 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 	})
 }
 
-func (app *App) threadRow(t model.Thread) {
-	// Callers key each row by its conversation: rows slide as the list is
-	// sorted again, and conversations added or archived grow in and collapse.
+func (app *App) threadRow(thread func() model.Thread) {
+	id := ui.Untrack(thread).ID
+	title := func() string { return thread().Title }
+	selected := func() bool { return app.C.State().Active() == id }
+	background := func(normal style.Color) style.Color {
+		if selected() {
+			return widgets.Chosen
+		}
+		return normal
+	}
+	status := ui.NewMemo(func() string {
+		app.track()
+		t := thread()
+		switch {
+		case app.C.WaitingThreads().Has(t):
+			return "waiting"
+		case t.Busy && !t.Loading:
+			return "running"
+		case !t.Busy && app.C.DesktopThreadUnread(t):
+			return "unread"
+		}
+		return ""
+	})
 
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	wrap := ui.Box().Style(style.Width(style.Fill)).Style(widgets.RowMotion)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	wrap := ui.Box().Style(style.Width(style.Fill), widgets.RowMotion)
 	hovered := ui.NewSignal(false)
 	wrap.OnHover(hovered.Set)
-	running := t.Busy && !t.Loading
-	unread := !t.Busy && app.C.DesktopThreadUnread(t)
-	waiting := app.C.WaitingThreads().Has(t)
-	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, t) })
+	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, thread()) })
 	wrap.Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		row := widgets.Quiet().Key("row").Style(style.Width(style.Fill)).Style(style.Height(32)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip))
-		if app.C.State().Active() == t.ID {
-			row.Style(style.Background(widgets.Chosen))
-		}
-		row.Children(func() {
-			agent := model.ThreadAgent(t)
-			if t.Automation != "" {
-				widgets.Icon("clock", 14, agentTint(agent))
-			} else {
-				widgets.AgentIcon(agent, 14)
+		widgets.Quiet().Key("row").Style(style.Width(style.Fill), style.Height(32), style.FontSize(13), style.Overflow(style.Clip),
+			style.Background(func() style.Color { return background(style.Transparent) })).Children(func() {
+			type iconKey struct {
+				agent     string
+				automated bool
 			}
-			title := ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip))
-			if hovered.Peek() || running || unread || waiting {
-				// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-				title.Style(style.Margin(0, 24, 0, 0))
-			}
-			title.Children(func() {
-				ui.Text(t.Title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
-			})
-		})
-		row.OnClick(func() {
-			defer app.Bump()
-			app.SelectThread(t)
-		})
-		// Every conversation shares one trailing slot for status and its
-		// hover menu, including completed conversations without unread status.
-		ui.Row().Key("status-actions").Style(style.Position(style.Absolute), style.Right(5), style.Top(4), style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !hovered.Peek() {
-				switch {
-				case waiting:
-					// An approval or a question outranks the work it holds up.
-					widgets.SidebarWaitingDot(app.Dark, t.Title)
-				case running:
-					ui.Spinner().Key("running").Style(style.Width(16), style.Height(16), style.FontSize(13)).Label(tr("Working…"))
-				case unread:
-					widgets.SidebarUnreadDot(app.Dark, t.Title)
+			ui.DynamicOn(func() iconKey {
+				t := thread()
+				return iconKey{model.ThreadAgent(t), t.Automation != ""}
+			}, func(key iconKey) {
+				if key.automated {
+					widgets.Icon("clock", 14, agentTint(key.agent))
+				} else {
+					widgets.AgentIcon(key.agent, 14)
 				}
-			}
-			// Keep the anchor built while the pointer moves into its menu.
-			more := widgets.Quiet().Key("more").Style(style.Position(style.Absolute)).Style(style.Top(0)).Style(style.Left(0)).Style(style.Width(24), style.Height(24)).Style(style.PaddingX(4)).Style(style.Justify(style.Center)).Style(style.Background(widgets.Hover)).Label(tr("Conversation actions")).Tooltip(tr("More"))
-			if app.C.State().Active() == t.ID {
-				more.Style(style.Background(widgets.Chosen))
-			}
+			})
+			ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Dynamic(func() style.Attr {
+				if hovered.Get() || status.Get() != "" {
+					return style.Margin(0, 24, 0, 0)
+				}
+				return style.Margin(0)
+			})).Children(func() {
+				ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
+			})
+		}).OnClick(func() { app.SelectThread(thread()) })
+
+		ui.Row().Key("status-actions").Style(style.Position(style.Absolute), style.Right(5), style.Top(4), style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Show(func() bool { return !hovered.Get() }, func() {
+				ui.DynamicOn(status.Get, func(value string) {
+					switch value {
+					case "waiting":
+						widgets.SidebarWaitingDot(app.Dark, title())
+					case "running":
+						ui.Spinner().Key("running").Style(style.Width(16), style.Height(16), style.FontSize(13)).Label(tr("Working…"))
+					case "unread":
+						widgets.SidebarUnreadDot(app.Dark, title())
+					}
+				})
+			})
+			more := widgets.Quiet().Key("more").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(24), style.Height(24), style.PaddingX(4), style.Justify(style.Center),
+				style.Background(func() style.Color { return background(widgets.Hover) })).Label(tr("Conversation actions")).Tooltip(tr("More"))
 			more.Style(style.Opacity(func() float32 {
 				if hovered.Get() {
 					return 1
@@ -457,7 +482,7 @@ func (app *App) threadRow(t model.Thread) {
 				return 0
 			})).IgnoreInput(func() bool { return !hovered.Get() })
 			more.Children(func() { widgets.Icon("dots", 16, widgets.Muted) })
-			more.PopoverMenuButton(func(m *ui.Menu) { app.threadMenu(m, t) })
+			more.PopoverMenuButton(func(m *ui.Menu) { app.threadMenu(m, thread()) })
 		})
 	})
 }

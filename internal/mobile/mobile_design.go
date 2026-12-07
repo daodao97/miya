@@ -178,11 +178,15 @@ func (m *App) groupedFieldBackground(insideCard bool) style.Color {
 
 // mobileInput creates a consistently styled iOS text field.
 func (m *App) mobileInput(key string, value *string, label, placeholder string, insideCard bool) *ui.TextInputElement {
+	return m.mobileInputSignal(key, widgets.ValueSignal(value), label, placeholder, insideCard)
+}
+
+func (m *App) mobileInputSignal(key string, value *ui.Signal[string], label, placeholder string, insideCard bool) *ui.TextInputElement {
 	bg := m.groupedFieldBackground(insideCard)
 	// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(m.Pal.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-	input := ui.TextInput(widgets.ValueSignal(value)).Placeholder(placeholder)
+	input := ui.TextInput(value).Placeholder(placeholder)
 	input.Key(key).
 		Label(label).
 		Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(10, 14), style.FontSize(m.Font(16)), style.Background(bg), style.BorderWidth(0.5), style.BorderColor(m.Pal.line), style.Radius(mobileRadiusControl))
@@ -322,6 +326,7 @@ func (m *App) bottomActionBar(bg style.Color, content func()) {
 // mobileBottomSheet shares the safe-area anchoring and motion of phone sheets.
 func (m *App) mobileBottomSheet(key string, open *bool, title string, content func(ui.Element)) {
 	ctx := ui.Current()
+	insets := ctx.SafeArea()
 	visible := ui.NewSignal(*open)
 	ui.Watch(func() bool {
 		m.revision().Get()
@@ -337,12 +342,12 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 		widgets.DialogMotion(backdrop, panel)
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)), style.Align(style.Center), style.Justify(style.End),
 			style.Dynamic(func() style.Attr {
-				safe := safeAreaOf()
+				safe := insets.Get()
 				return style.Padding(safe.Top+12, safe.Right+12, safe.Bottom+8, safe.Left+12)
 			}))
 		panel.Key(key).Style(style.Direction(style.Vertical), style.Width(style.Fill), style.MaxWidth(520), style.MinHeight(0),
 			style.MaxHeight(func() float32 {
-				safe := safeAreaOf()
+				safe := insets.Get()
 				return max(0, ctx.Size().Get().Height-safe.Top-safe.Bottom-20)
 			}),
 			ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: widgets.SpringSheet}),

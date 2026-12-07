@@ -440,17 +440,36 @@ func (m *App) questionFields(a interaction.Request) {
 			if len(q.Options) > 0 {
 				placeholder = tr("You can also enter your own answer")
 			}
-			input := m.mobileInput("answer", &value, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false)
+			answer := ui.NewSignal(value)
+			input := m.mobileInputSignal("answer", answer, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false)
 			input.Style(s.MinHeight(48))
+			revealApprovalField(input.Element)
 			if q.IsSecret {
 				input.Password(true)
 			}
 			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			input.OnChange(func() {
-				fields[q.ID] = value
+				fields[q.ID] = answer.Peek()
 			})
 		})
 	}
+}
+
+// MyGo reveals the caret when the keyboard rises. Keep the entire input
+// visible in this form because the fixed action bar takes additional room.
+func revealApprovalField(input ui.Element) {
+	ctx := ui.Current()
+	safe := ctx.SafeArea()
+	ui.Watch(func() float32 { return safe.Get().Bottom }, func(bottom, previous float32) {
+		if bottom <= previous || !input.Focused() {
+			return
+		}
+		ctx.After(0, func() {
+			if input.Focused() {
+				input.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
+		})
+	})
 }
 
 func (m *App) questionActions(a interaction.Request) {
@@ -555,11 +574,12 @@ func (m *App) elicitationFields(a interaction.Request) {
 					fields[key] = values[i]
 				})
 			default:
-				value := fields[key]
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				m.mobileInput("value", &value, name, "", false).Style(s.MinHeight(48)).OnChange(func() {
-					fields[key] = value
+				value := ui.NewSignal(fields[key])
+				input := m.mobileInputSignal("value", value, name, "", false)
+				input.Style(s.MinHeight(48)).OnChange(func() {
+					fields[key] = value.Peek()
 				})
+				revealApprovalField(input.Element)
 			}
 		})
 	}

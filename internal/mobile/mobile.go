@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -113,9 +114,6 @@ type App struct {
 	// view renders a conversation with the desktop's own message views, over
 	// a controller that only holds what the desktop sent.
 	View *conversation.View
-	// composerH is the height of the composer floating over the messages,
-	// in the previous frame.
-	composerH float32
 	// compose is what the composer shows in place of its text; wheel and
 	// effort are the panel's dial and the effort bar. shownCompose is what
 	// it showed the frame before, morphing that this frame changes it.
@@ -983,6 +981,12 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 			}
 		}
 	}
+	if cur := m.Viewer.Current(); cur.ID == m.Open && cur.ServerID != "" {
+		listed, _ := m.find(m.Open)
+		if applyPhoneTurnActivity(&cur, listed) {
+			m.updateThreadView(cur, false)
+		}
+	}
 	m.openPushThread()
 	m.markOpenRead()
 	for id := range m.ApprovalFields {
@@ -1026,12 +1030,63 @@ func (m *App) ReceiveThread(id int, d phoneproto.ThreadDelta) {
 	}
 	d.Thread.ID = id
 	m.ApplyThread(d)
+	if d.Thread.ServerID != "" && !d.Thread.Loading && (d.Thread.HistoryLoaded || len(d.Order) > 0) {
+		m.updateListedTurnActivity(d.Thread)
+	}
 	m.receivePendingSends(m.Viewer.Current())
 	// Only a live delta confirms that the phone has the completed contents;
 	// sidebar metadata combined with cached messages does not.
 	if appmodel.SameMessageOrder(m.Viewer.Current().Messages, d.Order) {
 		m.CompletionReceived = m.completionVersion(d.Thread)
 		m.markCompletionRead()
+	}
+}
+
+// The list and conversation stream may arrive in separate frames. Share
+// their live turn flags while keeping history and read receipts on the stream.
+func applyPhoneTurnActivity(dst *model.Thread, src model.Thread) bool {
+	if dst.ID != src.ID || src.ServerID == "" || dst.ServerID != src.ServerID || model.ThreadAgent(*dst) != model.ThreadAgent(src) {
+		return false
+	}
+	if dst.Busy == src.Busy && dst.StopRequested == src.StopRequested {
+		return false
+	}
+	dst.Busy, dst.StopRequested = src.Busy, src.StopRequested
+	return true
+}
+
+func (m *App) updateListedTurnActivity(t model.Thread) {
+	updated := func(threads []model.Thread) []model.Thread {
+		for i, th := range threads {
+			if applyPhoneTurnActivity(&th, t) {
+				next := slices.Clone(threads)
+				next[i] = th
+				return next
+			}
+		}
+		return nil
+	}
+	projectsChanged, botsChanged := false, false
+	for i, p := range m.State.Projects {
+		if next := updated(p.Threads); next != nil {
+			if !projectsChanged {
+				m.State.Projects = slices.Clone(m.State.Projects)
+				projectsChanged = true
+			}
+			m.State.Projects[i].Threads = next
+		}
+	}
+	for path, threads := range m.State.BotThreads {
+		if next := updated(threads); next != nil {
+			if !botsChanged {
+				m.State.BotThreads = maps.Clone(m.State.BotThreads)
+				botsChanged = true
+			}
+			m.State.BotThreads[path] = next
+		}
+	}
+	if projectsChanged || botsChanged {
+		m.PersistState()
 	}
 }
 
@@ -1361,30 +1416,26 @@ func (m *App) buildRoot() {
 	_, darkTheme := m.paletteTheme(true)
 	c.SetThemes(lightTheme, darkTheme)
 	p := m.Pal
-	// Honor any safe-area padding supplied by the host.
-	safe := safeAreaOf()
+	safe := c.SafeArea()
 	pageColor := p.Bg
-	contentSafe := safe
 	if m.Loaded && m.Link != "" {
 		if m.Router().Path() == "/" {
 			pageColor = m.HomeBackground()
 		} else if mobileGroupedPage(m.Router().Path()) {
 			pageColor = m.settingsBackground()
 		}
-		// Keep the router's bounds fixed throughout navigation. Each page
-		// owns its safe-area padding, including the outgoing page, so a
-		// history change cannot resize or vertically shift the list.
-		contentSafe = safeArea{}
 	}
 	// MyGo uses the opaque root fill for the surrounding iOS safe area,
 	// including the status bar and home indicator.
 	// TODO(mygo 1.0): .Background(pageColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	c.Root().Style(mygostyle.Background(pageColor))
-	// TODO(mygo 1.0): .Padding(contentSafe.Top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(pageColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(contentSafe.Top, contentSafe.Right, contentSafe.Bottom, contentSafe.Left), mygostyle.Background(pageColor), mygostyle.TextColor(p.ink), mygostyle.FontSize(m.Font(15))).Children(func() {
+	shell := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(pageColor), mygostyle.TextColor(p.ink), mygostyle.FontSize(m.Font(15)))
+	if !m.Loaded || m.Link == "" {
+		shell.Style(safeAreaPadding(safe))
+	}
+	// Keep the router full-window so it can animate pages of different
+	// layouts. Each page applies the live insets to its own content.
+	shell.Children(func() {
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case !m.Loaded:
@@ -1416,12 +1467,11 @@ func (m *App) buildRoot() {
 			}
 			m.lastNavLocation, m.instantNavigation = location, false
 			nav.View(func(page *ui.Route) {
-				page.Page().Style(mygostyle.Background(p.Bg)).Style(mygostyle.Padding(safe.Top, safe.Right, safe.Bottom, safe.Left))
+				page.Page().Style(mygostyle.Background(p.Bg))
 				if mobileGroupedPage(page.Path()) {
 					page.Page().Style(mygostyle.Background(m.settingsBackground()))
 				}
 				if mobilePageHasDrawer(page.Path()) {
-					page.Page().Style(mygostyle.Padding(0))
 					m.listPage(page.Path())
 					return
 				}
@@ -1447,9 +1497,10 @@ func (m *App) buildRoot() {
 				case "/desktop/add":
 					m.addDesktopView()
 				default:
-					page.Page().Style(mygostyle.Padding(0))
 					m.listPage("/")
+					return
 				}
+				page.Page().Style(safeAreaPadding(safe))
 			})
 			nav.Transition = transition
 			// Leaving the remote desktop page ends its lease.
@@ -1681,7 +1732,7 @@ func (m *App) listView() {
 		return
 	}
 	m.newConversationView(m.selectedProject())
-	m.composer(m.composerAgent(), false)
+	m.composer(m.composerAgent())
 }
 
 // selectedProject is where a new conversation starts: the chosen project,
@@ -1708,55 +1759,63 @@ func (m *App) selectedProject() model.ProjectSnapshot {
 func (m *App) listPage(path string) {
 	c := ui.Current()
 	p := m.Pal
-	safe := safeAreaOf()
-	screen := c.Size().Get().Width
-	w := min(float32(320), screen*0.84)
-	m.DrawerW = w
+	safe := c.SafeArea()
+	screen := c.Size()
+	drawerWidth := func() float32 { return min(float32(320), screen.Get().Width*0.84) }
+	bounds := ui.Rect{W: drawerWidth()}
+	ui.Watch(drawerWidth, func(width, _ float32) {
+		bounds.W = width
+		m.DrawerW = width
+	})
 	if m.Link == "" {
 		m.Menu = false
 	}
 	want := float32(0)
 	if m.Menu {
-		want = w
+		want = bounds.W
 	}
 	if !m.DrawerDragging && m.DrawerOffset.X != want {
 		// The menu button, a project or the scrim moved it: animate there.
 		m.DrawerOffset = ui.Point{X: want}
 	}
 	ui.Box().Key("drawer-clip").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
-		// TODO(mygo 1.0): .Width(w + screen) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Margin(-w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Background(p.Drawer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		row := ui.Row().Key("drawer-row").Style(mygostyle.Width(w+screen), mygostyle.NoShrink(true), mygostyle.Height(mygostyle.Fill), mygostyle.Margin(0, 0, 0, -w), mygostyle.Align(mygostyle.Stretch), mygostyle.Background(p.Drawer))
+		row := ui.Row().Key("drawer-row").Style(mygostyle.Width(func() float32 { return drawerWidth() + screen.Get().Width }), mygostyle.NoShrink(true), mygostyle.Height(mygostyle.Fill), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(0, 0, 0, -drawerWidth()) }), mygostyle.Align(mygostyle.Stretch), mygostyle.Background(p.Drawer))
 		// The drawer is always drawn by a finger sliding along the edge of the
 		// page; a control that drags its own value, such as the effort bar's
 		// track, keeps the drags it starts on it (mygo's touch layer).
 		offset := widgets.ValueSignal(&m.DrawerOffset)
 		shownOffset := ui.NewSignal(m.DrawerOffset)
 		dragging := ui.NewSignal(false)
-		ui.Watch(func() bool { m.revision().Get(); return m.Menu }, func(open, _ bool) {
-			if open {
-				offset.Set(ui.Point{X: w})
-			} else {
-				offset.Set(ui.Point{})
+		ui.Watch(func() float32 {
+			m.revision().Get()
+			if m.Menu {
+				return drawerWidth()
 			}
-		})
+			return 0
+		}, func(x, _ float32) { offset.Set(ui.Point{X: x}) })
 		row.Draggable(offset, ui.DraggableOptions{
 			Axis:  mygostyle.Horizontal,
 			Shown: shownOffset, Dragging: dragging,
 			OnDragEnd: func(_ ui.Point) {
-				m.Menu = offset.Peek().X > w/2
+				m.Menu = offset.Peek().X > bounds.W/2
 				m.Refresh()
 			},
-			Bounds: &ui.Rect{W: w},
+			Bounds: &bounds,
 			// Shown within its bounds: a throw's spring overshoots its rest,
 			// which swung the page far past the left edge as the drawer closed.
-			Rigid:     true,
-			Snap:      ui.Nearest(ui.Point{}, ui.Point{X: w}),
+			Rigid: true,
+			Snap: func(p ui.Point) ui.Point {
+				if p.X > bounds.W/2 {
+					return ui.Point{X: bounds.W}
+				}
+				return ui.Point{}
+			},
 			Animation: drawerMotion,
 		})
 		// TODO(mygo 1.0): DragOffset is gone: .Draggable(offset, options) writes the offset, a *ui.Signal[ui.Point]
 		shown := func() float32 {
+			w := drawerWidth()
 			if w <= 0 {
 				return 0
 			}
@@ -1774,10 +1833,11 @@ func (m *App) listPage(path string) {
 		})
 		ui.Watch(dragging.Get, func(active, _ bool) { m.DrawerDragging = active })
 		row.Children(func() {
-			// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Background(p.Drawer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(safe.Top + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("drawer").Style(mygostyle.Width(w), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.Drawer), mygostyle.Padding(safe.Top+12, 14, safe.Bottom+16, safe.Left+14), mygostyle.Gap(12)).Children(func() {
+			ui.Column().Key("drawer").Style(mygostyle.Width(drawerWidth), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.Drawer), mygostyle.Dynamic(func() mygostyle.Attr {
+				a := safe.Get()
+				return mygostyle.Padding(a.Top+12, 14, a.Bottom+16, a.Left+14)
+			}), mygostyle.Gap(12)).Children(func() {
 				ui.Show(func() bool { return shown() > 0.001 || dragging.Get() }, m.drawerContent)
 			})
 			background := m.HomeBackground()
@@ -1795,11 +1855,9 @@ func (m *App) listPage(path string) {
 			}
 			// Keep the same clip while moving, and restore the resting page
 			// continuously instead of changing its surface on the final frame.
-			// TODO(mygo 1.0): .Width(screen) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Background(background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(safe.Top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Radius(32 * shown) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			main := ui.Column().Key("main").Style(mygostyle.Width(screen), mygostyle.Height(mygostyle.Fill), mygostyle.Background(bg), mygostyle.Padding(safe.Top, safe.Right, safe.Bottom, safe.Left), mygostyle.Overflow(mygostyle.Clip), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Radius(32*shown(), 0, 0, 32*shown()) }))
+			main := ui.Column().Key("main").Style(mygostyle.Width(func() float32 { return screen.Get().Width }), mygostyle.Height(mygostyle.Fill), mygostyle.Background(bg), safeAreaPadding(safe), mygostyle.Overflow(mygostyle.Clip), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Radius(32*shown(), 0, 0, 32*shown()) }))
 			main.Children(func() {
 				switch path {
 				case "/thread":
@@ -1830,7 +1888,7 @@ func (m *App) listPage(path string) {
 		row.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
-				m.pressOpen = m.Menu && ev.X >= w
+				m.pressOpen = m.Menu && ev.X >= bounds.W
 				m.pressX = ev.X
 			case ui.PointerRelease:
 				if m.pressOpen && !dragging.Peek() && max(ev.X-m.pressX, m.pressX-ev.X) < 8 {
@@ -1858,6 +1916,10 @@ func (m *App) drawerContent() {
 	c := ui.Current()
 	p := m.Pal
 	query := widgets.ValueSignal(&m.DrawerQuery)
+	searchOpen := func() bool {
+		m.revision().Get()
+		return m.DrawerSearch
+	}
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.DynamicOn(m.revision().Get, func(_ uint64) { m.drawerDesktopSwitcher() })
 		label := func() string {
@@ -1875,10 +1937,7 @@ func (m *App) drawerContent() {
 		})
 	})
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	ui.Show(func() bool {
-		m.revision().Get()
-		return m.DrawerSearch
-	}, func() {
+	ui.Show(searchOpen, func() {
 		// The field opens down from the switcher, as a search bar does; it
 		// takes the focus as it starts to show.
 		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
@@ -1900,7 +1959,7 @@ func (m *App) drawerContent() {
 		ui.Text(m.err).Key("drawer-error").Style(mygostyle.Padding(0, 10, 0, 10), mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(widgets.Danger), mygostyle.LineHeight(1.4)).Style(widgets.Disclosure)
 	}
 	// TODO(mygo 1.0): drawerQuotas no longer takes a context: give the key to the element it makes with .Key
-	ui.DynamicOn(m.revision().Get, func(_ uint64) { m.drawerQuotas() })
+	m.drawerQuotas()
 
 	// Reserve touch drags before the conversation buttons take their presses.
 	// A finger's pan comes to this handler first, as a precise scroll;
@@ -1918,34 +1977,21 @@ func (m *App) drawerContent() {
 		}
 		return false
 	}).Children(func() {
-		// Searching and browsing cross over each other; within each, rows
-		// come, go and make room (drawerThread).
-		type resultsKey struct {
-			revision uint64
-			query    string
-		}
-		ui.DynamicOn(func() resultsKey {
-			return resultsKey{m.revision().Get(), query.Get()}
-		}, func(key resultsKey) {
-			mode := "drawer-browse"
-			if m.DrawerSearch {
-				mode = "drawer-search"
-			}
-			ui.Column().Key(mode).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.CrossFade).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if m.DrawerSearch {
-					matches := appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(key.query))
-					if len(matches) == 0 {
-						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(tr("No matching conversations")).Key("no-matches").Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted)).Style(widgets.CrossFade)
-					}
-					for _, match := range matches {
-						// TODO(mygo 1.0): drawerThread no longer takes a context: give the key to the element it makes with .Key
-						m.drawerThread(match.Thread)
-					}
-					return
-				}
+		ui.Show(searchOpen, func() {
+			ui.Column().Key("drawer-search").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
+				matches := ui.NewMemoFunc(func() []appmodel.ThreadReference {
+					m.revision().Get()
+					return appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(query.Get()))
+				}, nil)
+				ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
+					ui.Text(tr("No matching conversations")).Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted))
+				})
+				ui.ForStore(matches, func(match appmodel.ThreadReference) int { return match.ID }, func(match *ui.Store[appmodel.ThreadReference]) {
+					m.drawerThread(func() model.Thread { return match.Get().Thread })
+				})
+			})
+		}, func() {
+			ui.Column().Key("drawer-browse").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
 				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 				automations := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(48), mygostyle.Padding(0, 10), mygostyle.Gap(12), mygostyle.Radius(12)).Label(tr("Automations"))
 				automations.Children(func() {
@@ -1960,22 +2006,28 @@ func (m *App) drawerContent() {
 					m.OpenDrawerPage("/automations")
 				})
 				ui.Box().Key("navigation-separator").Style(mygostyle.Height(16))
-				if m.State.BotsSupported {
-					// TODO(mygo 1.0): drawerBots no longer takes a context: give the key to the element it makes with .Key
-					m.drawerBots()
-				}
+				ui.Show(func() bool {
+					m.revision().Get()
+					return m.State.BotsSupported
+				}, m.drawerBots)
 				// TODO(mygo 1.0): drawerActivity no longer takes a context: give the key to the element it makes with .Key
 				m.drawerActivity()
 				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(0, 0, 6, 0)).Style(widgets.Follow)
-				if !m.projectsExpanded && len(m.State.Projects) > 0 {
-					m.ExpandedProject, m.projectsExpanded = m.selectedProject().Path, true
-				}
-				for _, pr := range m.State.Projects {
-					// TODO(mygo 1.0): drawerProject no longer takes a context: give the key to the element it makes with .Key
-					m.drawerProject(pr)
-				}
+				ui.Watch(func() bool {
+					m.revision().Get()
+					return !m.projectsExpanded && len(m.State.Projects) > 0
+				}, func(initialize, _ bool) {
+					if initialize {
+						m.ExpandedProject, m.projectsExpanded = m.selectedProject().Path, true
+						m.Refresh()
+					}
+				})
+				ui.ForStore(func() []model.ProjectSnapshot {
+					m.revision().Get()
+					return m.State.Projects
+				}, func(p model.ProjectSnapshot) string { return p.Path }, m.drawerProject)
 			})
 		})
 	})
@@ -2023,11 +2075,10 @@ func (m *App) ShowProject(path string) {
 }
 
 func (m *App) threadView() {
-	c := ui.Current()
 	p := m.Pal
 	cur := m.Viewer.Current()
 	listed, proj := m.find(m.Open)
-	title, agent, busy := m.Title, cur.Agent, cur.Busy || listed.Busy
+	title, agent := m.Title, cur.Agent
 	if listed.Title != "" {
 		title = listed.Title
 	}
@@ -2035,7 +2086,7 @@ func (m *App) threadView() {
 		agent = listed.Agent
 	}
 	if m.Open == 0 {
-		title, agent, busy, proj = tr("New conversation"), m.NewAgent, false, m.project(m.NewProject)
+		title, agent, proj = tr("New conversation"), m.NewAgent, m.project(m.NewProject)
 	}
 	if agent == "" {
 		agent = m.defaultAgent()
@@ -2064,14 +2115,8 @@ func (m *App) threadView() {
 	// floats over their bottom; a new or pending one keeps it below them.
 	pendingThread, pending := m.PendingSendThread(cur)
 	floating := !pending && m.Open != 0
-	// The bar reaches under the home indicator, past the bottom of the
-	// messages, which keep room only for what is above it.
-	safe := safeAreaOf()
-	m.View.BottomInset = 0
-	if floating {
-		// The fade over the bar's top may cover the list's own padding.
-		m.View.BottomInset = max(0, m.composerH-safe.Bottom-composerFade)
-	}
+	// Only the opaque part of the floating bar obscures the last message.
+	composerHeight := ui.NewSignal[float32](0)
 	ui.Column().Key("conversation-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			if pending {
@@ -2080,7 +2125,9 @@ func (m *App) threadView() {
 			} else if m.Open == 0 {
 				m.newConversationView(proj)
 			} else {
-				m.View.MessageList(m.Viewer.Current)
+				m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
+					return max(0, composerHeight.Get()-composerFade)
+				})
 			}
 		})
 		// The bar moves with the composer's box as it opens and closes, on
@@ -2088,19 +2135,18 @@ func (m *App) threadView() {
 		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		bar := ui.Column().Key("composer-overlay").Style(mygostyle.Width(mygostyle.Fill)).Style(m.composerMorph())
 		if floating {
-			// What scrolls under the bar fades out over its top, so the
-			// turn's status and the composer read on the page's own color.
-			fade := min(1, 28/max(m.composerH, 28))
-			// TODO(mygo 1.0): .LinearGradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-			bar.Style(mygostyle.Position(mygostyle.Absolute)).Style(mygostyle.Left(0)).Style(mygostyle.Right(0)).Style(mygostyle.Bottom(-safe.Bottom)).Style(mygostyle.Padding(composerFade, 0, safe.Bottom, 0)).
-				Style(ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-					{Color: p.Bg.Alpha(0), At: 0}, {Color: p.Bg.Alpha(0.85), At: fade * 0.6}, {Color: p.Bg, At: fade},
-				}}))
+			// The parent already stops at the safe edge, including while the
+			// keyboard animates. Anchor the bar there as its height changes.
+			bar.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Padding(composerFade, 0, 0, 0),
+				mygostyle.Dynamic(func() mygostyle.Attr {
+					fade := min(1, composerFade/max(composerHeight.Get(), composerFade))
+					return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+						{Color: p.Bg.Alpha(0), At: 0}, {Color: p.Bg.Alpha(0.85), At: fade * 0.6}, {Color: p.Bg, At: fade},
+					}})
+				}))
+			ui.Watch(bar.Size().Get, func(size, _ ui.Size) {
+				composerHeight.Set(size.Height)
+			})
 		}
 		bar.Children(func() {
 			m.View.Footer()
@@ -2113,17 +2159,8 @@ func (m *App) threadView() {
 				// and fades as it is answered.
 				ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
 			}
-			m.composer(agent, busy)
+			m.composer(agent)
 		})
-		h := float32(0)
-		if floating {
-			h = bar.LayoutBounds().H
-		}
-		if h != m.composerH {
-			m.composerH = h
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(0, uiruntime.Invalidate)
-		}
 	})
 }
 
@@ -2186,38 +2223,55 @@ const composerFade = 18
 
 // composer is the floating message box: the agent, the text, the model's
 // effort, and a button that sends, or stops a running turn.
-func (m *App) composer(agent string, busy bool) {
+func (m *App) composer(agent string) {
 	type composerKey struct {
-		agent string
-		mode  int
-		busy  bool
+		agent, approval string
+		mode            composerMode
+		moreApprovals   int
 	}
 	ui.DynamicOn(func() composerKey {
 		m.revision().Get()
-		currentAgent := agent
+		key := composerKey{agent: agent, mode: m.compose}
 		if m.Open == 0 {
-			currentAgent = m.composerAgent()
+			key.agent = m.composerAgent()
+		} else if request, more, ok := m.composerRequest(); ok {
+			key.approval, key.moreApprovals = phoneproto.ApprovalFingerprint(request), more
 		}
-		return composerKey{currentAgent, int(m.compose), m.Viewer.Current().Busy || busy}
-	}, func(key composerKey) { m.renderComposer(key.agent, key.busy) })
+		return key
+	}, func(key composerKey) { m.renderComposer(key.agent) })
 }
 
-func (m *App) renderComposer(agent string, busy bool) {
+func (m *App) renderComposer(agent string) {
 	c := ui.Current()
 	p := m.Pal
+	busy := ui.NewMemo(func() bool {
+		m.revision().Get()
+		if m.Open == 0 {
+			return false
+		}
+		if t := m.Viewer.Current(); t.ID == m.Open {
+			return t.Busy
+		}
+		t, _ := m.find(m.Open)
+		return t.Busy
+	})
 	m.InlineInput.Commands, _ = m.composerCommands(agent, m.ComposerProject())
 	owner := fmt.Sprintf("%s:%d:%s", m.ComposerProject(), m.Open, agent)
 	if m.InlineInput.Doc != nil && m.InlineInput.Owner == owner {
 		m.InlineInput.Sync(m.Draft, func(text string) { m.Draft = text })
 	}
-	topPadding := float32(6)
-	if len(m.Outbox) > 0 || m.View.TurnStatusVisible(m.Viewer.Current()) {
-		topPadding = 0
-	}
+	padding := mygostyle.Dynamic(func() mygostyle.Attr {
+		m.revision().Get()
+		top := float32(6)
+		if len(m.Outbox) > 0 || m.View.TurnStatusVisible(m.Viewer.Current()) {
+			top = 0
+		}
+		return mygostyle.Padding(top, 12, 10, 12)
+	})
 	// Keyed: what comes before it in the bar (the turn's status, approvals)
 	// comes and goes, and must not move the editor to another identity, which
 	// would take its focus and close the keyboard.
-	ui.Column().Key("composer-column").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(topPadding, 12, 10, 12), mygostyle.Gap(6)).Children(func() {
+	ui.Column().Key("composer-column").Style(mygostyle.Width(mygostyle.Fill), padding, mygostyle.Gap(6)).Children(func() {
 		ui.DynamicOn(m.revision().Get, func(_ uint64) {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.SendErr != "" {
@@ -2268,18 +2322,26 @@ func (m *App) renderComposer(agent string, busy bool) {
 			// Code and pi do until a level is chosen.
 			effort = effortCode(effort)
 			levels, _ := m.effortLevels(agent)
-			hasDraft := strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
-			steerAvailable := busy && hasDraft && !asking
-			showEffort := len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable
-			right := float32(52)
-			if steerAvailable {
-				right += 72
+			hasDraft := ui.NewMemo(func() bool {
+				m.revision().Get()
+				return strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
+			})
+			steerAvailable := func() bool { return busy.Get() && hasDraft.Get() && !asking }
+			showEffort := func() bool {
+				return len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()
 			}
-			if showEffort {
-				right += max(44, dotWidth(effort, m.Font(1.9))) + 8
+			right := func() float32 {
+				width := float32(52)
+				if steerAvailable() {
+					width += 72
+				}
+				if showEffort() {
+					width += max(44, dotWidth(effort, m.Font(1.9))) + 8
+				}
+				return width
 			}
 			safe := safeAreaOf()
-			width := c.Size().Get().Width - safe.Left - safe.Right - 24 - 16 - 48 - right
+			width := c.Size().Get().Width - safe.Left - safe.Right - 24 - 16 - 48 - right()
 			style := conversation.MentionStyle(m.Font(16))
 			m.InlineInput.Style, m.InlineInput.Title = style, m.View.ReferenceTitle
 			text := m.InlineInput.Text(m.Draft)
@@ -2288,7 +2350,7 @@ func (m *App) renderComposer(agent string, busy bool) {
 			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 			line := c.ShapeText("M", mygostyle.FontSize(m.Font(16)), 0).Height
 			// Attachments stack over the text, which goes under them.
-			expanded := strings.Contains(m.Draft, "\n") || h > line*1.5 || steerAvailable || len(m.Images) > 0
+			expanded := strings.Contains(m.Draft, "\n") || h > line*1.5 || len(m.Images) > 0
 			if text.Len() > 0 {
 				if a := text.AttributesAt(0).Attachment; a != nil && a.Width > width {
 					expanded = true
@@ -2302,13 +2364,12 @@ func (m *App) renderComposer(agent string, busy bool) {
 					voiceSpacer = ui.Box().Key("attachments-voice").Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
 				})
 			}
-			area := ui.Column().Key("input-area").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, right, 0, 48)).Style(m.crossFade())
-			if expanded {
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-				area.Style(mygostyle.MinHeight(0)).Style(mygostyle.Justify(mygostyle.Start)).Style(mygostyle.Padding(4, 8, 54, 4))
-			}
+			area := ui.Column().Key("input-area").Style(mygostyle.Width(mygostyle.Fill), m.crossFade(), mygostyle.Dynamic(func() mygostyle.Attr {
+				if expanded || steerAvailable() {
+					return mygostyle.Of(mygostyle.MinHeight(0), mygostyle.Justify(mygostyle.Start), mygostyle.Padding(4, 8, 54, 4))
+				}
+				return mygostyle.Of(mygostyle.MinHeight(44), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, right(), 0, 48))
+			}))
 			var editor ui.Element
 			area.Children(func() {
 				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
@@ -2316,7 +2377,7 @@ func (m *App) renderComposer(agent string, busy bool) {
 					placeholder = tr("Or tell it what to do instead…")
 				}
 				inputWidth := width
-				if expanded {
+				if expanded || ui.Untrack(steerAvailable) {
 					inputWidth = c.Size().Get().Width - safe.Left - safe.Right - 24 - 28
 				}
 				// Clip in a parent: EditorBase's custom drawing can extend beyond
@@ -2365,67 +2426,81 @@ func (m *App) renderComposer(agent string, busy bool) {
 					m.compose, m.wheel.kind = composeModels, ""
 				})
 			})
-			ui.Row().Key("right-tools").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(6), mygostyle.Bottom(6), mygostyle.Width(right-8), mygostyle.MinHeight(44), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Style(m.crossFade()).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if steerAvailable {
-					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-					b := m.phoneButton().KeepFocus().Style(mygostyle.Width(64), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Justify(mygostyle.Center)).Label(tr("Steer now")).Disabled(m.Sending || m.voice != nil)
+			ui.Row().Key("right-tools").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(6), mygostyle.Bottom(6),
+				mygostyle.Width(func() float32 { return right() - 8 }), mygostyle.MinHeight(44), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), m.crossFade()).Children(func() {
+				ui.Show(steerAvailable, func() {
+					b := m.phoneButton().KeepFocus().Style(mygostyle.Width(64), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Justify(mygostyle.Center)).Label(tr("Steer now")).Disabled(func() bool {
+						m.revision().Get()
+						return m.Sending || m.voice != nil
+					})
 					b.Children(func() {
-						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Steer")).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.ink))
 					})
-					b.OnClick(func() {
-						defer m.Refresh()
-						m.sendFromComposer(true)
-					})
-				}
-				if showEffort {
-					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
+					b.OnClick(func() { m.sendFromComposer(true) })
+				})
+				ui.Show(showEffort, func() {
 					b := m.phoneButton().Style(mygostyle.MinHeight(44), mygostyle.NoShrink(true), mygostyle.Padding(0)).Label(tr("Reasoning effort"))
 					b.Children(func() { dotLabel(effort, m.Font(1.9), p.ink.Alpha(0.72)).Label(effortName) })
-					// TODO(mygo 1.0): this handler changes m.effort, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					b.OnClick(func() {
-						defer m.Refresh()
 						m.compose, m.effort = composeEffort, effortState{}
+						m.Refresh()
 					})
+				})
+				type sendLook struct {
+					label, icon string
+					bg, fg      mygostyle.Color
+					enabled     bool
+					stop        bool
+					sending     bool
 				}
-				canSend := (m.Connected || m.Cancel != nil) && !m.Sending && m.voice == nil && hasDraft
-				// Crisp contrast when ready to send, quiet surface when empty.
-				on := p.ink
-				bg, fg, name, label := m.raised(), p.ink.Alpha(0.35), "arrow-up", tr("Send")
-				if busy && !hasDraft {
-					bg, fg, name, label = on, p.Bg, "x", tr("Stop")
-				} else if asking {
-					bg, fg, label = p.link, mygostyle.RGB(255, 255, 255), tr("Deny and reply")
-				} else if busy {
-					bg, fg, label = on, p.Bg, tr("Add to queue")
-				} else if canSend {
-					bg, fg = on, p.Bg
-				}
-				// KeepFocus: a tap must not take the focus from the editor, which
-				// would close the keyboard and move the button from under the
-				// finger before it lifts, and the tap would send nothing.
-				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-				// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				b := m.phoneButton().KeepFocus().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.NoShrink(true), mygostyle.Padding(0), mygostyle.Radius(22), mygostyle.Background(bg), mygostyle.Justify(mygostyle.Center)).Label(label).Disabled(m.voice != nil || m.Sending)
-				b.Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if m.Sending {
-						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Spinner().Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(fg))
-					} else {
-						widgets.Icon(name, 20, fg)
+				send := ui.NewMemo(func() sendLook {
+					m.revision().Get()
+					draft, running := hasDraft.Get(), busy.Get()
+					look := sendLook{label: tr("Send"), icon: "arrow-up", bg: m.raised(), fg: p.ink.Alpha(0.35), sending: m.Sending}
+					look.stop = running && !draft
+					look.enabled = !m.Sending && m.voice == nil && (look.stop || (m.Connected || m.Cancel != nil) && draft)
+					switch {
+					case look.stop:
+						look.label, look.icon = tr("Stop"), "x"
+					case asking:
+						look.label = tr("Deny and reply")
+					case running:
+						look.label = tr("Add to queue")
 					}
+					if look.enabled {
+						look.bg, look.fg = p.ink, p.Bg
+						if asking && !look.stop {
+							look.bg, look.fg = p.link, mygostyle.RGB(255, 255, 255)
+						}
+					}
+					return look
+				})
+				// Keep the button and editor mounted while typing so a tap
+				// cannot dismiss the keyboard before the finger lifts.
+				b := m.phoneButton().KeepFocus().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.NoShrink(true), mygostyle.Padding(0), mygostyle.Radius(22),
+					mygostyle.Background(func() mygostyle.Color { return send.Get().bg }), mygostyle.Justify(mygostyle.Center)).
+					Label(func() string { return send.Get().label }).Disabled(func() bool { return !send.Get().enabled })
+				b.Children(func() {
+					ui.DynamicOn(send.Get, func(look sendLook) {
+						if look.sending {
+							ui.Spinner().Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(look.fg))
+						} else {
+							widgets.Icon(look.icon, 20, look.fg)
+						}
+					})
 				})
 				b.OnClick(func() {
-					defer m.Refresh()
-					if busy && !hasDraft {
+					look := send.Get()
+					if !look.enabled {
+						return
+					}
+					switch {
+					case look.stop:
 						m.stop()
-					} else if asking && canSend {
+					case asking:
 						m.denyAndReply(request)
-					} else if canSend {
+						m.Refresh()
+					default:
 						m.sendFromComposer(false)
 					}
 				})

@@ -66,6 +66,7 @@ func SetTranslationSettings(s translate.Settings) {
 
 // Translation returns how replies translate.
 func Translation() TranslationChoice {
+	_ = translationRev.Get()
 	s := translationSettings()
 	return TranslationChoice{On: !s.Off, Auto: s.Auto, Target: translate.TargetFor(s.Target), Agent: s.Agent, Model: s.Model}
 }
@@ -146,7 +147,6 @@ func TranslationFootnote() string {
 // lists an agent's models.
 func TranslationSettings(models func(agent string) []TranslationModel) {
 	ui.Dynamic(func() {
-		_ = translationRev.Get()
 		choice := Translation()
 		rows := []func(){func() {
 			SettingSwitch("translation-enabled", tr("Translate replies"), "", choice.On, false, SetTranslationEnabled)

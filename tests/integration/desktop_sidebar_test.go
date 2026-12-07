@@ -3,8 +3,10 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +18,87 @@ import (
 	svcproto "miya/internal/service/protocol"
 	serviceserver "miya/internal/service/server"
 )
+
+func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
+	threads := []model.Thread{
+		{ID: 1, Title: "First session", Agent: appmodel.AgentClaude},
+		{ID: 2, Title: "Second session", Agent: appmodel.AgentClaude},
+		{ID: 3, Title: "Third session", Agent: appmodel.AgentClaude},
+		{ID: 4, Title: "Fourth session", Agent: appmodel.AgentClaude},
+	}
+	t.Run("desktop", func(t *testing.T) {
+		app, _ := testApp(t)
+		c := app.C.(*controller.Controller)
+		icons := false
+		c.ProjectIconsShown = &icons
+		c.SetProjects([]projectmodel.Project{{Name: "demo", Path: c.Cwd}, {Name: "Next project", Path: t.TempDir()}})
+		c.SetThreads(threads)
+		tt := ui.NewTester(app.SidebarView, 260, 844)
+		checkProjectDisclosure(t, tt, "demo", "Next project")
+	})
+	t.Run("phone", func(t *testing.T) {
+		m := testMobileApp()
+		m.State.Projects[0].Threads = threads
+		tt := ui.NewTester(m.ViewRoot, 390, 844)
+		openMobileDrawer(t, tt)
+		checkProjectDisclosure(t, tt, "Project proj-a", "Project proj-b")
+	})
+}
+
+func checkProjectDisclosure(t *testing.T, tt *ui.Tester, project, next string) {
+	t.Helper()
+	click := func() {
+		t.Helper()
+		if err := tt.Click(project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the session icons are orange in these fixtures. Inspect the
+	// painted pixels since element bounds include the clipped part of a fold.
+	hasSessionIcon := func(r ui.Rect) bool {
+		im := tt.Image()
+		for y := int(math.Ceil(float64(r.Y))); y < int(r.Y+r.H); y++ {
+			for x := int(math.Ceil(float64(r.X))); x < int(r.X+r.W); x++ {
+				p := im.RGBAAt(x, y)
+				if int(p.R)-int(p.G) > 25 && int(p.G)-int(p.B) > 8 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	tt.Advance(time.Second)
+	first, ok := tt.Find("First session")
+	if !ok || !hasSessionIcon(ui.Rect{X: 0, Y: first.Y - 12, W: 180, H: first.H + 24}) {
+		t.Fatal("test setup did not paint an orange session icon")
+	}
+	opened, ok := tt.Find(next)
+	if !ok {
+		t.Fatalf("missing %s", next)
+	}
+	click()
+	tt.Advance(time.Second)
+	closed, _ := tt.Find(next)
+	if opened.Y <= closed.Y+32 || tt.HasText("First session") {
+		t.Fatal("test setup did not collapse the sessions")
+	}
+	for _, opening := range []bool{true, false} {
+		click()
+		moved := false
+		for range 26 {
+			row, ok := tt.Find(next)
+			if !ok || hasSessionIcon(row) {
+				t.Fatalf("session painted in %s while opening=%t at %v", next, opening, row)
+			}
+			moved = moved || row.Y > closed.Y+4 && row.Y < opened.Y-4
+			tt.Frame()
+		}
+		if !moved {
+			t.Fatalf("%s did not move with the disclosure, opening=%t", next, opening)
+		}
+		tt.Advance(time.Second)
+	}
+}
 
 func TestSidebarActivityAcrossProjects(t *testing.T) {
 	app, _ := testApp(t)
@@ -62,9 +145,9 @@ func TestSidebarActivityAcrossProjects(t *testing.T) {
 		t.Fatal("unread completion has no green dot")
 	}
 	c.DesktopUnread = nil
-	c.SetThreads(nil)
 	c.ProjectCache = nil
-	tt.Frame()
+	c.SetThreads(nil)
+	tt.Advance(time.Second)
 	if tt.HasText("In progress") || tt.HasText("Completed") {
 		t.Fatal("empty activity groups should be hidden")
 	}

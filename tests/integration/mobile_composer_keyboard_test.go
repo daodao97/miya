@@ -19,33 +19,59 @@ import (
 // that flickers on a phone. In a conversation, what the bar shows above the
 // composer comes and goes as the keyboard moves the messages.
 func TestComposerKeepsFocusAsKeyboardRises(t *testing.T) {
-	for _, n := range []int{0, 2, 30} {
-		m := testMobileApp()
-		th := m.State.Projects[0].Threads[0]
-		for i := range n {
-			th.Messages = append(th.Messages, model.Message{ID: i + 1, Content: fmt.Sprintf("message %d with some text to wrap around the bubble", i)})
+	for _, n := range []int{-1, 0, 2, 30} {
+		name := "home"
+		if n >= 0 {
+			name = fmt.Sprintf("thread-with-%d-messages", n)
 		}
-		m.State.Projects[0].Threads[0] = th
-		m.OpenThread(th)
-		m.ShowThread(th)
-		m.Viewer.SetThreads([]model.Thread{th})
-		m.Viewer.SetActive(th.ID)
-		tt := ui.NewTester(m.ViewRoot, 390, 844)
-		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
-		tt.Frame()
-		b, ok := tt.Find("Message")
-		if !ok {
-			t.Fatalf("%d messages: no composer", n)
-		}
-		tt.FingerDown(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
-		tt.FingerUp(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
-		tt.Frame()
-		for step, bottom := range []float32{374, 374, 34, 374} {
-			setSafeInsets(tt, safeInsets{Top: 59, Bottom: bottom})
-			if _, active := tt.TextCaret(); !active || !tt.Focused("Message") {
-				t.Fatalf("%d messages, step %d (inset %v): focus %v, text input %v", n, step, bottom, tt.Focused("Message"), active)
+		t.Run(name, func(t *testing.T) {
+			m := testMobileApp()
+			if n >= 0 {
+				th := m.State.Projects[0].Threads[0]
+				for i := range n {
+					th.Messages = append(th.Messages, model.Message{ID: i + 1, Content: fmt.Sprintf("message %d with some text to wrap around the bubble", i)})
+				}
+				m.State.Projects[0].Threads[0] = th
+				m.OpenThread(th)
+				m.ShowThread(th)
+				m.Viewer.SetThreads([]model.Thread{th})
+				m.Viewer.SetActive(th.ID)
 			}
-		}
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.Frame()
+			header, ok := tt.Find("More")
+			if !ok || header.Y < 59 {
+				t.Fatalf("header intersects status bar: %v", header)
+			}
+			b, ok := tt.Find("Message")
+			if !ok {
+				t.Fatal("no composer")
+			}
+			tap := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+			tt.FingerDown(tap)
+			tt.FingerUp(tap)
+			tt.Frame()
+			tt.Type("保留草稿")
+			for _, bottom := range []float32{34, 150, 374, 404, 34, 374} {
+				setSafeInsets(tt, safeInsets{Top: 59, Bottom: bottom})
+				tt.Frame()
+				caret, active := tt.TextCaret()
+				if !active || !tt.Focused("Message") || m.Draft != "保留草稿" {
+					t.Fatalf("inset %v lost the composer focus or draft: focus=%v, caret=%v, draft=%q", bottom, tt.Focused("Message"), active, m.Draft)
+				}
+				limit := 844 - bottom
+				if caret.Y+caret.H > limit {
+					t.Fatalf("inset %v covers caret: %v", bottom, caret)
+				}
+				for _, label := range []string{"Message", "Send"} {
+					bounds, ok := tt.Find(label)
+					if !ok || bounds.Y < header.Y || bounds.Y+bounds.H > limit+0.5 {
+						t.Fatalf("inset %v covers %q: %v", bottom, label, bounds)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -106,5 +132,40 @@ func TestComposerSendPutsKeyboardAway(t *testing.T) {
 				t.Fatal("a send that failed put the keyboard away")
 			}
 		}
+	}
+}
+
+func TestMobileSendActivatesAfterTyping(t *testing.T) {
+	m := testMobileApp()
+	m.Connected = false
+	m.Cancel = func() {}
+	m.Wake = make(chan struct{}, 1)
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
+	wantDisabled := func(disabled bool) {
+		t.Helper()
+		button, ok := tt.AccessNamed("Send")
+		if !ok || button.Disabled != disabled || !tt.Focused("Message") {
+			t.Fatalf("Send state or editor focus for draft %q: button=%+v", m.Draft, button)
+		}
+	}
+	wantDisabled(true)
+	tt.Type("  ")
+	wantDisabled(true)
+	tt.Type("发送测试")
+	wantDisabled(false)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	wantDisabled(true)
+	tt.Type("重试发送")
+	wantDisabled(false)
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Outbox) != 1 || m.Draft != "" {
+		t.Fatalf("send did not queue the new draft: draft=%q, pending=%d", m.Draft, len(m.Outbox))
 	}
 }

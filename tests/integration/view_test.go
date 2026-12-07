@@ -424,3 +424,77 @@ func TestComposerPopupChoicesAlignLeft(t *testing.T) {
 		t.Fatalf("choices not left aligned: %v vs %v", short, long)
 	}
 }
+
+func TestDesktopProjectTogglePreservesActiveConversation(t *testing.T) {
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	c.SetThreads([]model.Thread{{ID: 1, Title: "Existing conversation", HistoryLoaded: true}})
+	c.SetActive(1)
+	c.RememberDraft("Draft to keep")
+	tt.Advance(time.Second)
+	projectID := sidebarElementID(t, tt, "demo")
+	for _, wantExpanded := range []bool{false, true, false, true} {
+		if err := tt.Click("demo"); err != nil {
+			t.Fatal(err)
+		}
+		if got := sidebarElementID(t, tt, "demo"); got != projectID {
+			t.Fatalf("project toggle replaced the project row: %d → %d", projectID, got)
+		}
+		if (app.ExpandedProject == c.Cwd) != wantExpanded {
+			t.Fatalf("repeat click left the project expanded=%v, want %v", app.ExpandedProject == c.Cwd, wantExpanded)
+		}
+		if c.Active() != 1 || c.Draft() != "Draft to keep" || tt.HasText("Let’s build") {
+			t.Fatalf("repeat click left the conversation: active=%d, draft=%q", c.Active(), c.Draft())
+		}
+	}
+}
+
+func sidebarElementID(t *testing.T, tt *ui.Tester, label string) uint64 {
+	t.Helper()
+	for _, node := range tt.Access().Nodes {
+		if node.Label == label {
+			return node.ID
+		}
+	}
+	t.Fatalf("missing sidebar element %q", label)
+	return 0
+}
+
+func TestDesktopSidebarRowsStayMountedDuringTypingAndReplies(t *testing.T) {
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	thread := model.Thread{ID: 1, ServerID: "existing", Title: "Streaming conversation", HistoryLoaded: true, Busy: true}
+	c.SetThreads([]model.Thread{thread})
+	c.SetActive(thread.ID)
+	tt.Advance(time.Second)
+	projectID := sidebarElementID(t, tt, "demo")
+	threadID := sidebarElementID(t, tt, thread.Title)
+	project, _ := tt.Find("demo")
+	steady := func() {
+		t.Helper()
+		position, found := tt.Find("demo")
+		deltaY := position.Y - project.Y
+		if !found || position.X != project.X || position.W != project.W || position.H != project.H || deltaY < -0.25 || deltaY > 0.25 {
+			t.Fatalf("project moved while the draft or reply changed: %v → %v", project, position)
+		}
+		if got := sidebarElementID(t, tt, "demo"); got != projectID {
+			t.Fatalf("project was remounted: %d → %d", projectID, got)
+		}
+		if got := sidebarElementID(t, tt, thread.Title); got != threadID {
+			t.Fatalf("conversation was remounted: %d → %d", threadID, got)
+		}
+	}
+	for i, text := range []string{"a", "b", "中"} {
+		tt.Type(text)
+		steady()
+		c.Update(thread.ID, func(current *model.Thread) {
+			current.LastOutputAtMs = int64(i + 1)
+			current.Messages = []model.Message{{ID: 1, Role: "assistant", Content: strings.Repeat("Reply ", i+1)}}
+		})
+		tt.Frame()
+		steady()
+	}
+	if c.Draft() != "ab中" {
+		t.Fatalf("typing did not reach the composer: %q", c.Draft())
+	}
+}

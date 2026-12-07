@@ -81,6 +81,7 @@ func (app *App) navigateRemoteBrowser(s *PanelSurface, target string, service we
 				}
 				return
 			}
+			defer app.Bump()
 			if err != nil {
 				s.webErr = err.Error()
 				return

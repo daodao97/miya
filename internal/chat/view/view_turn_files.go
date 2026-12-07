@@ -15,7 +15,7 @@ import (
 
 // turnFilesView is the line under a reply that changed files: its files and
 // lines added and removed, opening to a row a file, which opens to its diff.
-func (app *View) turnFilesView(g msgfmt.MessageGroup) {
+func (app *View) turnFilesView(g msgfmt.MessageGroup, rows *ListHandle) {
 	if len(g.Files) == 0 {
 		return
 	}
@@ -38,7 +38,6 @@ func (app *View) turnFilesView(g msgfmt.MessageGroup) {
 		if len(g.Files) == 1 {
 			header.Tooltip(g.Files[0].Path)
 		}
-		rows := app.rows
 		header.OnClick(func() {
 			holdList(rows)
 			app.toggleFileOpen(key)
@@ -51,13 +50,13 @@ func (app *View) turnFilesView(g msgfmt.MessageGroup) {
 				}
 				return
 			}
-			ui.Column().Key("files").Style(s.Width(s.Fill), s.Gap(2), widgets.FoldReveal).Children(func() { app.turnFileRows(g, key, height) })
+			ui.Column().Key("files").Style(s.Width(s.Fill), s.Gap(2), widgets.FoldReveal).Children(func() { app.turnFileRows(g, key, height, rows) })
 		})
 	})
 }
 
 // turnFileRows are the files of a reply, each opening to its diff.
-func (app *View) turnFileRows(g msgfmt.MessageGroup, key string, height float32) {
+func (app *View) turnFileRows(g msgfmt.MessageGroup, key string, height float32, rows *ListHandle) {
 	for _, f := range g.Files {
 		f := f
 		fileKey := key + ":" + f.Path
@@ -72,7 +71,6 @@ func (app *View) turnFileRows(g msgfmt.MessageGroup, key string, height float32)
 			ui.Spacer()
 			diffStatsView(f.Stats, false)
 		})
-		rows := app.rows
 		row.OnClick(func() {
 			if f.Diff != "" {
 				holdList(rows)

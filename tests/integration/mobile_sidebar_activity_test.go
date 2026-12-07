@@ -155,7 +155,8 @@ func TestMobileDrawerActivityOpensAcrossProjects(t *testing.T) {
 	m.State.Projects[0].Threads[0].Busy = false
 	m.State.Projects[1].Threads[0].Busy = false
 	m.State.CompletionUnread = map[string]int64{}
-	tt.Frame()
+	m.Refresh()
+	tt.Advance(time.Second)
 	for _, label := range []string{"In progress", "Completed"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatalf("empty activity group %q should be hidden", label)
@@ -240,6 +241,7 @@ func TestMobileDrawerCollapsedProjectStatus(t *testing.T) {
 	const orange, spinner, green = "Waiting for you: proj-b", "Project activity: proj-b", "Unread: proj-b"
 	check := func(want string) {
 		t.Helper()
+		m.Refresh()
 		tt.Frame()
 		for _, label := range []string{orange, spinner, green} {
 			if _, ok := tt.Find(label); ok != (label == want) {

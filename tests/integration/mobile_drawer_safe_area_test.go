@@ -38,7 +38,9 @@ func TestMobileDrawerBackgroundCoversSafeArea(t *testing.T) {
 				if header, ok := tt.Find("Desktop connections"); !ok || header.Y < safe.Top || header.X < safe.Left {
 					t.Fatalf("home controls entered unsafe area: %v", header)
 				}
-				m.Menu = true
+				if err := tt.Click("Desktop connections"); err != nil {
+					t.Fatal(err)
+				}
 				tt.Frame()
 				tt.Advance(100 * time.Millisecond)
 				for _, phase := range []string{"opening", "open"} {
@@ -72,6 +74,7 @@ func TestMobileDrawerBackgroundCoversSafeArea(t *testing.T) {
 					t.Fatalf("drawer controls entered unsafe area: %v", button)
 				}
 				m.Menu = false
+				m.Refresh()
 				tt.Frame()
 				tt.Advance(time.Second)
 				checkClosed()
@@ -141,6 +144,21 @@ func TestMobileDrawerClosingFramesMatchRestingPage(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+func TestMobileSafeAreaFollowsRotation(t *testing.T) {
+	m := mobileHomeFixture()
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	tt.Resize(844, 390)
+	setSafeInsets(tt, safeInsets{Left: 59, Right: 59, Bottom: 21})
+	tt.Frame()
+	for _, label := range []string{"Desktop connections", "More", "Message", "Send"} {
+		rect, ok := tt.Find(label)
+		if !ok || rect.X < 59 || rect.X+rect.W > 844-59 || rect.Y+rect.H > 390-21 {
+			t.Errorf("%q enters the unsafe area after rotating: %v", label, rect)
 		}
 	}
 }

@@ -71,16 +71,28 @@ func (m *App) projectIconsShown() bool {
 }
 
 func (m *App) drawProjectIcon(project model.ProjectSnapshot) {
-	tint := m.Pal.muted
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if entry := m.loadProjectIcon(project); entry != nil && entry.graphic != nil {
+	m.drawProjectIconFrom(func() model.ProjectSnapshot { return project })
+}
+
+func (m *App) drawProjectIconFrom(project func() model.ProjectSnapshot) {
+	ui.DynamicOn(func() *ui.Bitmap {
+		m.revision().Get()
+		entry := m.loadProjectIcon(project())
+		if entry == nil || entry.graphic == nil {
+			return nil
+		}
+		tint := m.Pal.muted
 		if entry.bitmap == nil || entry.graphic.Template && entry.tint != tint {
 			entry.bitmap, entry.tint = entry.graphic.Bitmap(tint), tint
 		}
-		ui.Image(entry.bitmap).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(3))
-		return
-	}
-	widgets.Icon("folder", 18, tint)
+		return entry.bitmap
+	}, func(icon *ui.Bitmap) {
+		if icon != nil {
+			ui.Image(icon).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(3))
+		} else {
+			widgets.Icon("folder", 18, m.Pal.muted)
+		}
+	})
 }
 
 func (m *App) loadProjectIcon(project model.ProjectSnapshot) *mobileProjectIcon {

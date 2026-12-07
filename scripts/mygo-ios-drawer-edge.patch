@@ -1,0 +1,11 @@
+--- a/ui/touch.go
++++ b/ui/touch.go
+@@ -1388,7 +1388,7 @@
+ 	} else if t.x0 > edgeReach || dx <= 0 {
+ 		return false
+ 	}
+-	if r := f.backRouter(); r != nil && r.stackMoves {
++	if r := f.backRouter(); r != nil && (r.DisableBackGesture || r.stackMoves) {
+ 		return false
+ 	}
+ 	if t.waiting {

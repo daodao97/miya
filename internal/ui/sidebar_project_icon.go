@@ -28,9 +28,10 @@ func (app *App) setProjectIconsShown(show bool) {
 		app.C.SetProjectIconsShown(show)
 		return
 	}
-	app.projectIconPreferences().showProjectIcons = show
+	owner := app.projectIconPreferences()
+	owner.showProjectIcons = show
 	prefs.SaveProjectIconsShown(show)
-	app.Bump()
+	owner.Bump()
 }
 
 func (app *App) projectIconsShown() bool {
@@ -57,19 +58,24 @@ type projectIconEntry struct {
 }
 
 func (app *App) sidebarProjectIcon(p projectmodel.Project) {
-	ui.Dynamic(func() {
+	view := ui.Current()
+	ui.DynamicOn(func() *ui.Bitmap {
 		app.track()
+		app.projectIconPreferences().revSignal().Get()
 		if app.projectIconsShown() {
-			if icon := app.projectIcon(p, widgets.Faint); icon != nil {
-				ui.Image(icon).Fit(ui.Contain).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(3))
-				return
-			}
+			return app.projectIcon(view, p, widgets.Faint)
 		}
-		widgets.Icon("folder", 16, widgets.Faint)
+		return nil
+	}, func(icon *ui.Bitmap) {
+		if icon != nil {
+			ui.Image(icon).Fit(ui.Contain).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(3))
+		} else {
+			widgets.Icon("folder", 16, widgets.Faint)
+		}
 	})
 }
 
-func (app *App) projectIcon(p projectmodel.Project, tint s.Color) *ui.Bitmap {
+func (app *App) projectIcon(view *ui.Context, p projectmodel.Project, tint s.Color) *ui.Bitmap {
 	state := app.C.State()
 	key := projectIconKey{path: p.Path, name: p.Name, source: state.ReferenceSource, remote: app.C.RemoteHost()}
 	entry := app.projectIcons[p.Path]
@@ -99,7 +105,6 @@ func (app *App) projectIcon(p projectmodel.Project, tint s.Color) *ui.Bitmap {
 		app.projectIcons = make(map[string]*projectIconEntry)
 	}
 	app.projectIcons[p.Path] = next
-	view := ui.Current()
 	go func() {
 		next.load(ctx, state.Remote, key)
 		view.Post(app.Bump)

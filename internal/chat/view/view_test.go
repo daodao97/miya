@@ -2,15 +2,87 @@ package view
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
 )
+
+func TestStreamingReplyRetainsMarkdownSelection(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		name, width := "desktop", float32(744)
+		if mobile {
+			name, width = "phone", 390
+		}
+		t.Run(name, func(t *testing.T) {
+			const first = "Opening paragraph."
+			thread := model.Thread{ID: 1, TurnID: "turn", Busy: true, HistoryLoaded: true, Messages: []model.Message{
+				{ID: 1, Role: "user", Content: "Explain the result"},
+				{ID: 2, TurnID: "turn", ItemID: "reply", Role: "assistant", Content: first + "\n\nThe reply"},
+			}}
+			host := newSnapshotHost(thread)
+			v := NewConversationView(host)
+			v.Mobile = mobile
+			v.Md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce}
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
+			}, width, 600)
+			tt.Frame()
+			opening, ok := tt.Find(first)
+			if !ok {
+				t.Fatal("missing the opening paragraph")
+			}
+			tt.ClickAt(ui.Point{X: opening.X + 3, Y: opening.Y + opening.H/2})
+			tt.Key(ui.Cmd, ui.KeyA)
+			checkSelection := func() {
+				t.Helper()
+				tt.SetClipboard("selection was lost")
+				tt.Key(ui.Cmd, ui.KeyC)
+				if got := tt.Clipboard(); !strings.HasPrefix(got, first) {
+					t.Fatalf("could not copy the selected Markdown: %q", got)
+				}
+			}
+			checkSelection()
+			for _, tail := range []string{"The reply grows", "The reply grows **in place**."} {
+				thread.Messages = slices.Clone(thread.Messages)
+				thread.Messages[1].Presentation = &model.MessagePresentation{Content: first + "\n\n" + tail}
+				host.set(thread)
+				tt.Frame()
+				if !tt.HasText("The reply grows") {
+					t.Fatalf("new text did not appear: %q", tt.Texts())
+				}
+				checkSelection()
+			}
+			thread.Messages = append(slices.Clone(thread.Messages),
+				model.Message{ID: 3, TurnID: "turn", Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "go test"}},
+				model.Message{ID: 4, TurnID: "turn", Role: "assistant", Content: "Tests passed."},
+			)
+			host.set(thread)
+			tt.Frame()
+			if !tt.HasText("Tests passed.") || !tt.HasText("in place") {
+				t.Fatalf("new activity did not keep both replies: %q", tt.Texts())
+			}
+			checkSelection()
+			thread.Messages = slices.Clone(thread.Messages)
+			thread.Messages[1].ID, thread.Messages[1].Status = 10, "completed"
+			thread.Busy = false
+			host.set(thread)
+			tt.Frame()
+			if !tt.HasText("in place") {
+				t.Fatalf("finished Markdown is missing: %q", tt.Texts())
+			}
+			checkSelection()
+		})
+	}
+}
 
 type snapshotHost struct {
 	thread model.Thread
@@ -277,7 +349,7 @@ func TestAntigravityActivityHistoryExpands(t *testing.T) {
 			}
 			v := NewConversationView(newSnapshotHost(model.Thread{ID: 1, Agent: "antigravity"}))
 			run := msgfmt.ActivityRun{ID: 1, Activity: true, Messages: messages}
-			tt := ui.NewTester(func() { v.activityRunView(run, false) }, 744, 400)
+			tt := ui.NewTester(func() { v.activityRunView(run, false, nil) }, 744, 400)
 			if tt.HasText(activity.title) {
 				t.Fatal("activity initially visible")
 			}

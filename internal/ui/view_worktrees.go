@@ -41,6 +41,7 @@ func (app *App) refreshWorktrees(p *panelProject) {
 		}
 		app.C.Dispatch(func() {
 			p.worktrees = worktreesViewState{rows: rows, err: problem, scanned: time.Now()}
+			app.Bump()
 		})
 	})
 }

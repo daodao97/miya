@@ -159,6 +159,50 @@ func TestPanelReviewsChanges(t *testing.T) {
 	}
 }
 
+func TestPanelTabsOpenSwitchAndClose(t *testing.T) {
+	syncPanel(t)
+	app, tt := testApp(t)
+	testRepo(t, app.C.(*controller.Controller).Cwd)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	add := func(label string) {
+		t.Helper()
+		click("Add panel tab")
+		click(label)
+	}
+	showing := func(label string) {
+		t.Helper()
+		if !tt.HasText(label) {
+			t.Fatalf("missing panel control %q in %q", label, tt.Texts())
+		}
+	}
+	click("Show right panel")
+	click("Files")
+	showing("Create file")
+	add("Git")
+	showing("Review source")
+	add("Browser")
+	showing("Address")
+	click("Files")
+	showing("Create file")
+	click("CloseFiles")
+	showing("Review source")
+	click("Browser")
+	showing("Address")
+	click("CloseGit")
+	showing("Address")
+	click("CloseBrowser")
+	showing("Open a panel")
+	if len(app.Panel().Surfaces) != 0 || app.Panel().Active != -1 {
+		t.Fatal("closing the last panel did not reset tab selection")
+	}
+}
+
 func TestPanelIsSharedAcrossConversations(t *testing.T) {
 	syncPanel(t)
 	app, tt := testApp(t)
