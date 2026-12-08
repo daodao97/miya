@@ -63,6 +63,7 @@ func TestNativeLoginCardsShowProviderSpecificCodeDirection(t *testing.T) {
 func TestAccountTabHasLocalNativeLoginEntryPoints(t *testing.T) {
 	app, tt := testApp(t)
 	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
+	app.Refresh()
 	tt.Frame()
 	for _, label := range []string{"Accounts on this computer", "Sign in to Codex", "Sign in to Claude Code", "Check Codex sign-in", "Check Claude Code sign-in"} {
 		if _, ok := tt.Find(label); !ok {

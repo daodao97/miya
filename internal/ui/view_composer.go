@@ -687,7 +687,10 @@ func (app *App) modelPicker() {
 	b := cc.CurrentAgentControls()
 	// TODO(mygo 1.0): picker no longer takes a context: give the key to the element it makes with .Key
 	app.picker(&app.modelOpen, 280, func() {
-		ui.Text(b.ModelLabel(b.Model())).Style(s.FontSize(12), s.FontWeight(500))
+		ui.Text(func() string {
+			app.track()
+			return b.ModelLabel(b.Model())
+		}).Style(s.FontSize(12), s.FontWeight(500))
 		widgets.Icon("chevron-down", 12, widgets.Faint)
 	}, func() {
 		ui.Text(tr("Model")).Style(s.FontWeight(600))
@@ -700,7 +703,10 @@ func (app *App) effortPicker() {
 	b := cc.CurrentAgentControls()
 	// TODO(mygo 1.0): picker no longer takes a context: give the key to the element it makes with .Key
 	app.picker(&app.effortOpen, 220, func() {
-		ui.Text(tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))).Style(s.TextColor(widgets.Muted), s.FontSize(12))
+		ui.Text(func() string {
+			app.track()
+			return tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))
+		}).Style(s.TextColor(widgets.Muted), s.FontSize(12))
 		widgets.Icon("chevron-down", 12, widgets.Faint)
 	}, func() {
 		ui.Text(tr("Thinking")).Style(s.FontWeight(600))

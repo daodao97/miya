@@ -291,6 +291,16 @@ func (app *App) UsagePanelView() {
 
 func usagePanelWindow(w agentusage.Window, p widgets.DesktopPalette) {
 	c := ui.Current()
+	widgets.TimedView(nil, func(after func(time.Duration)) {
+		elapsed, timed := agentusage.TimeProgress(w, c.Now())
+		usageWindowContent(w, p, elapsed, timed)
+		if timed && elapsed < 100 {
+			after(time.Minute)
+		}
+	})
+}
+
+func usageWindowContent(w agentusage.Window, p widgets.DesktopPalette, elapsed float64, timed bool) {
 	color := p.Ink
 	if agentusage.RemainingUsage(w.Used) <= 20 {
 		color = p.WarnInk
@@ -298,7 +308,6 @@ func usagePanelWindow(w agentusage.Window, p widgets.DesktopPalette) {
 	if agentusage.RemainingUsage(w.Used) == 0 {
 		color = p.Danger
 	}
-	elapsed, timed := agentusage.TimeProgress(w, c.Now())
 	used := agentusage.Percent(w.Used)
 	name := agentusage.WindowLabel(w.Name)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {

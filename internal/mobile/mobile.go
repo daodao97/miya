@@ -1393,6 +1393,7 @@ func (m *App) Refresh() {
 
 func (m *App) ViewRoot() {
 	ctx := ui.Current()
+	m.watchReconnectCountdown(ctx)
 	type viewKey struct {
 		loaded, dark bool
 		link         string
@@ -1411,7 +1412,6 @@ func (m *App) buildRoot() {
 	}
 	widgets.UseInterfaceLanguage()
 	m.View.Md.LinkMenu = widgets.MessageLinkMenu(m.ComposerProject())
-	m.updateReconnectCountdown()
 	m.textScale = c.Preferences().TextScale
 	// Before SetTheme, the theme is the system's appearance.
 	if dark := c.Theme().Dark; !m.themed || dark != m.Dark || m.View.Theme.FontSize != m.Font(17) {
@@ -1540,25 +1540,45 @@ func (m *App) buildRoot() {
 	}
 }
 
-// Derive the label from the retry deadline so a delayed frame or a return
-// from the background catches up immediately, instead of counting ticks.
-func (m *App) updateReconnectCountdown() {
-	c := ui.Current()
-	if m.RetryAt.IsZero() {
-		return
+// Keep a single timer for the current retry, even as the visible page changes.
+func (m *App) watchReconnectCountdown(c *ui.Context) {
+	type retry struct {
+		at     time.Time
+		reason string
 	}
-	remaining := m.RetryAt.Sub(c.Now())
-	if remaining <= 0 {
-		m.Status = tr("Reconnecting to desktop…")
-		return
+	var cancel func()
+	clear := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
 	}
-	seconds := int((remaining + time.Second - 1) / time.Second)
-	m.Status = fmt.Sprintf(tr("Disconnected. Retrying in %d seconds."), seconds)
-	if m.RetryError != "" {
-		m.Status += ": " + m.RetryError
-	}
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(remaining-time.Duration(seconds-1)*time.Second, m.updateReconnectCountdown)
+	ui.OnCleanup(clear)
+	ui.Watch(func() retry {
+		m.revision().Get()
+		return retry{m.RetryAt, m.RetryError}
+	}, func(r, _ retry) {
+		clear()
+		if r.at.IsZero() {
+			return
+		}
+		var update func()
+		update = func() {
+			remaining := r.at.Sub(c.Now())
+			if remaining <= 0 {
+				m.Status = tr("Reconnecting to desktop…")
+			} else {
+				seconds := int((remaining + time.Second - 1) / time.Second)
+				m.Status = fmt.Sprintf(tr("Disconnected. Retrying in %d seconds."), seconds)
+				if r.reason != "" {
+					m.Status += ": " + r.reason
+				}
+				cancel = c.After(remaining-time.Duration(seconds-1)*time.Second, update)
+			}
+			m.Refresh()
+		}
+		update()
+	})
 }
 
 // circle is a round floating button, as the header's.

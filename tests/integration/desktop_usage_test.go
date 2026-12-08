@@ -203,6 +203,7 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	app, tt := testApp(t)
 	app.Usage = usageFixture().Usage
 	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Sign in to Codex") || !tt.HasText("Sign in to Claude Code") || !tt.HasText("Gemini Models · 7 days") || !tt.HasText("24% used") {
 		t.Fatalf("account page is missing sign-in or usage: %q", tt.Texts())
@@ -213,7 +214,7 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	saveUsageImage(t, tt, "account-subscriptions")
 	tt.Scroll(ui.Point{X: 800, Y: 600}, 0, 1200)
 	tt.Frame()
-	if err := tt.Click("Show menu bar usage"); err != nil {
+	if err := tt.Click("Menu bar usage"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Automatic"); err != nil {
@@ -234,8 +235,9 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.C.(*controller.Controller).AccountState = data
+	app.Refresh()
 	tt.Frame()
-	if !tt.HasText("Extra credits") || !tt.HasText("12.5") || !tt.HasText("4 available") || !tt.HasText("Sign in to Claude CLI first") || tt.HasText("17% used") {
+	if !tt.HasText("Extra credits") || !tt.HasText("12.5") || !tt.HasText("4 available") || !tt.HasText("Subscription quota is unavailable for this account") || tt.HasText("17% used") {
 		t.Fatalf("account details lost data or duplicated Codex quota: %q", tt.Texts())
 	}
 }

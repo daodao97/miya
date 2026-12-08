@@ -13,6 +13,13 @@ func TimedView(track func(), view func(after func(time.Duration))) {
 	revision := ui.NewSignal[uint64](0)
 	var cancel func()
 	var due time.Time
+	clear := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+	}
+	ui.OnCleanup(clear)
 	after := func(delay time.Duration) {
 		at := ctx.Now().Add(delay)
 		if cancel != nil {
@@ -34,12 +41,7 @@ func TimedView(track func(), view func(after func(time.Duration))) {
 		})
 	}
 	ui.DynamicOn(revision.Get, func(_ uint64) {
-		ui.OnCleanup(func() {
-			if cancel != nil {
-				cancel()
-				cancel = nil
-			}
-		})
+		clear()
 		view(after)
 	})
 }

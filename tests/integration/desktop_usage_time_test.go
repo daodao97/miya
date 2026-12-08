@@ -48,12 +48,15 @@ func TestUsageTimeProgress(t *testing.T) {
 
 func TestUsagePanelTimeMarkerAndRefresh(t *testing.T) {
 	app := usageFixture()
-	now := time.Now()
-	app.Usage.Readings[0].Windows = []agentusage.Window{
-		{Name: "5 hours", Used: 2, DurationMins: 300, ResetsAt: now.Add(207 * time.Minute).Unix(), Reset: now.Add(207 * time.Minute).Format("01-02 15:04")},
-		{Name: "7 days", Used: 60, DurationMins: 10080, ResetsAt: now.Add(100 * time.Hour).Unix(), Reset: now.Add(100 * time.Hour).Format("01-02 15:04")},
-	}
-	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
+	var now time.Time
+	tt := ui.NewTester(func() {
+		now = ui.Current().Now()
+		app.Usage.Readings[0].Windows = []agentusage.Window{
+			{Name: "5 hours", Used: 2, DurationMins: 300, ResetsAt: now.Add(207 * time.Minute).Unix(), Reset: now.Add(207 * time.Minute).Format("01-02 15:04")},
+			{Name: "7 days", Used: 60, DurationMins: 10080, ResetsAt: now.Add(100 * time.Hour).Unix(), Reset: now.Add(100 * time.Hour).Format("01-02 15:04")},
+		}
+		app.UsagePanelView()
+	}, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
 	if !tt.HasText("2% used") || !tt.HasText("Steady pace 31% · 29 points under") {
 		t.Fatalf("missing pacing: %q", tt.Texts())
 	}
@@ -73,15 +76,17 @@ func TestUsagePanelTimeMarkerAndRefresh(t *testing.T) {
 	tt.Advance(30 * time.Minute)
 	after, _ := tt.Find("Time progress 5 hours")
 	if after.X <= marker.X+20 || !tt.HasText("Steady pace 41% · 39 points under") {
-		t.Fatal("time progress did not advance while the panel stayed open")
+		t.Fatalf("time progress did not advance while the panel stayed open: before=%v after=%v texts=%q", marker, after, tt.Texts())
 	}
 	app.Usage.Readings[0].Windows[0].ResetsAt = 0
+	app.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Time progress 5 hours"); ok {
 		t.Fatal("a display-only reset string produced a fictitious time marker")
 	}
 	for _, reset := range []time.Time{now.Add(7 * time.Hour), now.Add(-time.Hour)} {
 		app.Usage.Readings[0].Windows[0].ResetsAt = reset.Unix()
+		app.Refresh()
 		tt.Frame()
 		marker, ok := tt.Find("Time progress 5 hours")
 		if !ok || marker.X < track.X || marker.X+marker.W > track.X+track.W {

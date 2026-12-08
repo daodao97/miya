@@ -113,6 +113,7 @@ func TestLegacyServicePreferenceDoesNotChooseDeviceLanguage(t *testing.T) {
 	app, tt := testApp(t)
 	app.C.(*controller.Controller).SetLocale("zh") // A legacy service or preference cannot change the copy.
 	app.Section = "Settings"
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("Interface language") || !tt.HasText("Follow system") {
 		t.Fatalf("settings language: %q", tt.Texts())

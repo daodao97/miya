@@ -54,21 +54,14 @@ func (app *App) usageMenuBarSettings() {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(20)).Children(func() {
 		widgets.SettingsGroup(tr("Menu bar"), tr("With Automatic and Agent selected, the menu bar rotates through agents with quota data every 5 minutes."),
 			func() {
-				widgets.SettingRow(tr("Menu bar usage"), tr("Show subscription quota in the menu bar."), func() {
-					show := !d.Prefs.Hidden
-					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep show in a *ui.Signal and pass it
-					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					ui.Switch(widgets.ValueSignal(&show), "").Label(tr("Show menu bar usage")).OnChange(func() {
-						d.Prefs.Hidden = !show
-						value := "on"
-						if !show {
-							value = "off"
-						}
-						prefs.Save("usageTray", value)
-						app.syncUsageTray()
-					})
+				widgets.SettingSwitch("usage-tray", tr("Menu bar usage"), tr("Show subscription quota in the menu bar."), !d.Prefs.Hidden, false, func(show bool) {
+					d.Prefs.Hidden = !show
+					value := "on"
+					if !show {
+						value = "off"
+					}
+					prefs.Save("usageTray", value)
+					app.syncUsageTray()
 				})
 			},
 			func() {

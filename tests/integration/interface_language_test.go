@@ -34,6 +34,7 @@ func TestInterfaceLanguageSystemMatching(t *testing.T) {
 		t.Fatalf("Chinese system UI not applied: %q", tt.Texts())
 	}
 	app.Section = "Settings"
+	app.Refresh()
 	tt.Frame()
 	for _, label := range []string{"通用", "界面语言", "跟随系统", "English", "简体中文"} {
 		if !tt.HasText(label) {
@@ -53,6 +54,7 @@ func TestInterfaceLanguageChoiceAndDeviceIsolation(t *testing.T) {
 	t.Cleanup(func() { locales.SetCurrent("en") })
 	app.C.(*controller.Controller).RememberDraft("Keep my draft")
 	app.Section = "Settings"
+	app.Refresh()
 	tt.Frame()
 	oldApply := widgets.ApplyInterfaceLanguage
 	var chosen []string

@@ -49,6 +49,10 @@ func (m *App) settingsBody(body func()) {
 // lays out once before it settles, and a Position spring here would fly
 // every group in from that first layout as the page opens.
 func (m *App) settingsGroup(title, footer string, body func()) {
+	m.settingsGroupWithFooter(title, func() string { return footer }, body)
+}
+
+func (m *App) settingsGroupWithFooter(title string, footer func() string, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		if title != "" {
 			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -57,11 +61,9 @@ func (m *App) settingsGroup(title, footer string, body func()) {
 		}
 		// TODO(mygo 1.0): .Background(m.settingsSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Background(m.settingsSurface()), s.Radius(12), s.Overflow(s.Clip)).Children(body)
-		if footer != "" {
-			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Show(func() bool { return footer() != "" }, func() {
 			ui.Text(footer).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), s.LineHeight(1.3), s.Padding(0, 16, 0, 16))
-		}
+		})
 	})
 }
 
@@ -142,7 +144,10 @@ func (m *App) settingsView() {
 			m.projectIconSetting()
 		})
 		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
-		m.settingsGroup(tr("Desktop connections"), m.desktopConnectionsFooter(), func() {
+		m.settingsGroupWithFooter(tr("Desktop connections"), func() string {
+			m.revision().Get()
+			return m.desktopConnectionsFooter()
+		}, func() {
 			// TODO(mygo 1.0): settingsNavigation no longer takes a context: give the key to the element it makes with .Key
 			m.settingsNavigation(tr("Manage desktops"), textutil.FirstNonEmpty(m.DesktopName(), tr("Desktop"))).OnClick(func() {
 				defer m.Refresh()
