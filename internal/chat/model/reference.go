@@ -25,8 +25,11 @@ func ParseThreadURL(raw string) (ThreadRef, bool) {
 	return r, err == nil && r.Valid() && r.URL() == raw
 }
 
+const threadMentionPrefix = `@\[((?:\\.|[^\]\\\r\n])*)\]\(`
+
 var (
-	threadMentionPattern = regexp.MustCompile(`@\[((?:\\.|[^\]\\\r\n])*)\]\((miya://[^\s<>()\[\]]+)\)`)
+	threadMentionPattern = regexp.MustCompile(threadMentionPrefix + `(miya://[^\s<>()\[\]]+)\)`)
+	clippedThreadMention = regexp.MustCompile(`^` + threadMentionPrefix + `miya://[^\s<>()\[\]]*(?:…|\.\.\.)$`)
 	escapeRefTitle       = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
 	unescapeRefTitle     = strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`)
 )
@@ -124,6 +127,15 @@ func ThreadMentions(text string) []ThreadMention {
 		out = append(out, ThreadMention{Start: m[0], End: m[1], Ref: ref, Title: title})
 	}
 	return out
+}
+
+// ClippedThreadMentionTitle recovers the label when a native preview or a
+// cached title was shortened inside its leading conversation URL.
+func ClippedThreadMentionTitle(preview string) string {
+	if match := clippedThreadMention.FindStringSubmatch(strings.TrimSpace(preview)); match != nil {
+		return strings.TrimSpace(unescapeRefTitle.Replace(match[1]))
+	}
+	return ""
 }
 
 const ContextEnvelopeOpen = "\n\n<miya-thread-context version=\"2\">\n"

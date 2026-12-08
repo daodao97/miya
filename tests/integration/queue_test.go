@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +135,19 @@ func TestComposerQueuesWhileBusy(t *testing.T) {
 	}
 	if c.Draft() != "" || len(c.Current().Queue) != 1 || !tt.HasText("1 queued · Sent together when the current turn ends") || !tt.HasText("follow up") {
 		t.Fatalf("not queued: draft %q queue %+v texts %q", c.Draft(), c.Current().Queue, tt.Texts())
+	}
+	if err := tt.Focus("Edit queued message"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		c.Update(1, func(th *model.Thread) {
+			th.Tokens++
+			th.Queue = slices.Clone(th.Queue)
+		})
+		tt.Frame()
+		if !tt.Focused("Edit queued message") {
+			t.Fatal("streaming updates replaced the focused queue action")
+		}
 	}
 	if err := tt.Click("Edit queued message"); err != nil {
 		t.Fatal(err)

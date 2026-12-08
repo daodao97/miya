@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"miya/internal/agent/catalog"
-	"miya/internal/agent/integrations"
-	"miya/internal/pressure"
+	"maps"
 	"path/filepath"
 	"time"
 
+	"miya/internal/agent/catalog"
+	"miya/internal/agent/integrations"
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/provider"
@@ -25,6 +25,7 @@ import (
 	"miya/internal/memory"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
+	"miya/internal/pressure"
 	"miya/internal/remote"
 	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
@@ -679,8 +680,9 @@ func (c *Controller) SnapshotState() svcproto.State {
 		Models: snapshotModels(c.Models()), Model: c.Model(), Effort: c.Effort(), PermissionPolicy: c.PermissionPolicy(), Locale: c.Locale(),
 		ClaudeCommand: c.ClaudeCommand, ClaudeError: c.ClaudeError, ClaudeBinary: c.ClaudeBinary, ClaudeArgs: c.ClaudeArgs, ClaudeEnv: c.ClaudeEnv, ClaudeModel: c.ClaudeModel, ClaudeEffort: c.ClaudeEffort, ClaudeDefaultModel: c.claudeDefaultModel, ClaudeModels: snapshotClaudeModels(c.claudeModels),
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
-		Antigravity: c.antigravityServiceState(),
-		Providers:   c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		AgentAccounts: maps.Clone(c.AgentAccounts),
+		Antigravity:   c.antigravityServiceState(),
+		Providers:     c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
 		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}

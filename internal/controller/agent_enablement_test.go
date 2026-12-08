@@ -11,6 +11,8 @@ import (
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/cliupdate"
 	"miya/internal/appmodel"
+	"miya/internal/chat/composer"
+	"miya/internal/chat/model"
 	"miya/internal/processenv"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
@@ -133,5 +135,41 @@ func TestAgentInstallShowsMissingCLIWithoutInstaller(t *testing.T) {
 	}}
 	if path, problem := c.AgentInstall(agentmeta.Antigravity); path != "" || problem != tr("CLI not found") {
 		t.Fatalf("missing CLI shown as %q, %q", path, problem)
+	}
+}
+
+func TestAccountAvailabilityFiltersNewAgentChoices(t *testing.T) {
+	c := NewMirrorController()
+	defer c.Cancel()
+	c.SetAgent(agentmeta.Codex)
+	c.ApplyState(svcproto.State{
+		Cwd:           t.TempDir(),
+		AgentEnabled:  map[string]bool{agentmeta.Antigravity: false},
+		AgentAccounts: map[string]bool{agentmeta.Claude: true, agentmeta.Antigravity: true},
+	})
+	if got := c.AvailableAgents(); len(got) != 1 || got[0] != agentmeta.Claude {
+		t.Fatalf("available agents = %v", got)
+	}
+	if got := c.CurrentAgent(); got != agentmeta.Claude {
+		t.Fatalf("new conversation agent = %q", got)
+	}
+	if got := c.phoneAgentOptions(); len(got) != 1 || got[0].Agent != agentmeta.Claude {
+		t.Fatalf("phone agent options = %+v", got)
+	}
+	c.SetThreads([]model.Thread{{ID: 7, Agent: agentmeta.Codex}})
+	c.SetActive(7)
+	if got := c.CurrentAgent(); got != agentmeta.Codex {
+		t.Fatalf("existing conversation agent = %q", got)
+	}
+	c.SetActive(0)
+	c.ApplyState(svcproto.State{Cwd: c.Cwd, AgentAccounts: map[string]bool{}})
+	if got := c.phoneAgentOptions(); got == nil || len(got) != 0 {
+		t.Fatalf("phone options must explicitly encode an empty list, got %#v", got)
+	}
+	if got := composer.AgentChoices("", c.AvailableAgents()); len(got) != 0 {
+		t.Fatalf("delegation choices = %v", got)
+	}
+	if got := c.CurrentAgent(); got != "" || c.BackendReady() {
+		t.Fatalf("unchecked agents must not become the default: %q", got)
 	}
 }

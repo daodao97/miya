@@ -364,6 +364,7 @@ func (app *View) delegationMarkdown(text string) {
 		OnLink:    app.Md.OnLink,
 		LinkMenu:  app.Md.LinkMenu,
 		LoadImage: app.Md.LoadImage,
+		Block:     app.Md.Block,
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 		markdown.View(msgfmt.NativeText(text), &opts)

@@ -39,6 +39,7 @@ func (c *Controller) SetClaudeCommand(line string) {
 	}
 	c.applyClaudeCommand(line)
 	claudesettings.SaveCommand(c.ClaudeCommand)
+	c.refreshAgentAccounts()
 	if c.Threads != nil {
 		c.loadClaudeSessions()
 	}

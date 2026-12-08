@@ -59,7 +59,9 @@ func (app *App) home() {
 		return
 	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(100), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(0, 0, 36, 0)).Children(func() {
-		widgets.AgentIcon(app.C.CurrentAgent(), 46)
+		if id := app.C.CurrentAgent(); id != "" {
+			widgets.AgentIcon(id, 46)
+		}
 		ui.Text(tr("Let’s build")).Style(s.FontSize(28), s.FontWeight(600))
 		app.homeProjectPicker()
 	})

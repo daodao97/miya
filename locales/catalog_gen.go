@@ -6406,6 +6406,18 @@ func (msgs Messages) CopyPath() string {
 	return Catalog.Format(msgs.locale, "copyPath", nil)
 }
 
+// CopyImage says "Copy image"
+// in the language the app shows.
+func CopyImage() string {
+	return i18n.Say(func(l string) string { return In(l).CopyImage() })
+}
+
+// CopyImage says "Copy image"
+// in the language of msgs.
+func (msgs Messages) CopyImage() string {
+	return Catalog.Format(msgs.locale, "copyImage", nil)
+}
+
 // CopyLink says "Copy link"
 // in the language the app shows.
 func CopyLink() string {

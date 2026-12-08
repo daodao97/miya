@@ -64,9 +64,10 @@ func modelEffortChoices(b agent.Adapter, modelID string) []string {
 // agentList is list_agents' result: each agent, whether it is ready, and its
 // model and thinking choices.
 func (c *Controller) agentList(_ string) map[string]any {
-	var agents []map[string]any
-	for _, b := range c.Adapters() {
-		st := c.agentStatus(b.ID())
+	agents := []map[string]any{}
+	for _, id := range c.AvailableAgents() {
+		b := c.BackendFor(id)
+		st := c.agentStatus(id)
 		entry := map[string]any{"id": st.ID, "name": st.Name, "ready": st.Ready, "models": st.ModelChoices, "efforts": st.EffortChoices}
 		modelEfforts := map[string][]string{}
 		for _, option := range b.ModelOptions() {
@@ -100,18 +101,25 @@ func (c *Controller) CurrentAgent() string {
 	if t := c.Current(); t.ID != 0 {
 		return model.ThreadAgent(t)
 	}
-	if c.Agent != nil {
-		if id := c.BackendFor(c.Agent()).ID(); c.AgentEnabled(id) {
-			return id
-		}
-		return c.EnabledAgents()[0]
+	return c.newConversationAgent()
+}
+
+func (c *Controller) newConversationAgent() string {
+	if c.Agent != nil && c.agentAvailable(c.Agent()) {
+		return c.Agent()
 	}
-	return c.Adapters()[0].ID()
+	for _, id := range c.AvailableAgents() {
+		return id
+	}
+	return ""
 }
 
 func (c *Controller) CurrentBackend() agent.Adapter { return c.BackendFor(c.CurrentAgent()) }
 
-func (c *Controller) BackendReady() bool { return c.CurrentBackend().Ready() }
+func (c *Controller) BackendReady() bool {
+	id := c.CurrentAgent()
+	return id != "" && c.BackendFor(id).Ready()
+}
 
 func (c *Controller) discoverAll() {
 	for _, b := range c.Adapters() {

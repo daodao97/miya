@@ -122,6 +122,7 @@ func (c *Controller) RecheckAgents() {
 		c.applyClaudeCommand(c.ClaudeCommand)
 		c.CheckAgentUpdates()
 		c.antigravityAdapter().Reconnect()
+		c.refreshAgentAccounts()
 	} else {
 		c.forward("recheckAgents", nil)
 		c.agentUpdatesAt = time.Now()
@@ -129,7 +130,7 @@ func (c *Controller) RecheckAgents() {
 	uiruntime.Invalidate()
 }
 
-// AgentEnabled is whether new conversations may use the agent.
+// AgentEnabled reports whether the agent is switched on in Settings.
 func (c *Controller) AgentEnabled(id string) bool {
 	if on, ok := c.agents[id]; ok {
 		return on
@@ -166,6 +167,22 @@ func (c *Controller) EnabledAgents() []string {
 	return out
 }
 
+// AvailableAgents lists the enabled agents with usable credentials.
+func (c *Controller) AvailableAgents() []string {
+	out := []string{}
+	for _, id := range agentmeta.IDs() {
+		if c.agentAvailable(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (c *Controller) agentAvailable(id string) bool {
+	// Older services do not report account availability.
+	return c.AgentEnabled(id) && (c.AgentAccounts == nil || c.AgentAccounts[id])
+}
+
 // SetAgentEnabled turns an agent on or off for new conversations. Existing
 // conversations keep their agent. The last enabled agent cannot be turned off.
 func (c *Controller) SetAgentEnabled(id string, on bool) {
@@ -182,6 +199,9 @@ func (c *Controller) SetAgentEnabled(id string, on bool) {
 	}
 	c.agents[id] = on
 	if wasEnabled != on {
+		if !on {
+			delete(c.AgentAccounts, id)
+		}
 		c.phoneQuotaAgentChanged(d, on)
 	}
 	if c.Remote != nil {
@@ -190,12 +210,13 @@ func (c *Controller) SetAgentEnabled(id string, on bool) {
 		prefs.Save(agentSwitchesKey, c.agents.String())
 		if on && c.Ctx != nil {
 			c.BackendFor(id).Discover()
+			c.refreshAgentAccounts()
 		}
 	}
 	if !on && c.Agent != nil && c.Agent() == id && c.SetAgent != nil {
-		c.SetAgent(c.EnabledAgents()[0])
+		c.SetAgent(c.newConversationAgent())
 	}
-	uiruntime.Invalidate()
+	c.agentAvailabilityChanged()
 }
 
 // AgentSwitches are the user's explicit choices, for the service state.

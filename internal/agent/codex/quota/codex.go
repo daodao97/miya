@@ -120,6 +120,7 @@ func (rpc *codexRPC) read() (quota.Reading, error) {
 	if identityReply.Account.Type != "chatgpt" {
 		return r, errors.New("This sign-in method does not provide subscription quota")
 	}
+	r.SignedIn = true
 	var result struct {
 		Limits    codexLimits                  `json:"rateLimits"`
 		ByID      map[string]codexLimits       `json:"rateLimitsByLimitId"`

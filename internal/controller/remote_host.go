@@ -81,9 +81,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	s.AutomationWebhook = c.Auto != nil
 	s.AutomationBriefing = c.Auto != nil
 	s.AutomationReview = c.Auto != nil
-	if c.Agent != nil {
-		s.Agent = c.Agent()
-	}
+	s.Agent = c.newConversationAgent()
 	if c.Model != nil {
 		s.Model = c.Model()
 	}
@@ -681,8 +679,11 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 		return phoneSendResult{}
 	}
 	agent := r.Agent
-	if agent == "" && c.Agent != nil {
-		agent = c.Agent()
+	if agent == "" {
+		agent = c.newConversationAgent()
+	}
+	if (agent == "" || model.RegisteredBackend(agent)) && !c.agentAvailable(agent) {
+		return phoneSendResult{Err: tr("Sign in to an agent")}
 	}
 	req, err := c.PhoneSendRequest(r, paths, agent)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -359,6 +360,9 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.Providers.views, c.Providers.use, c.Providers.err = s.Providers, s.ProviderUse, s.ProviderError
 	c.agentUpdates = s.AgentUpdates
 	c.agentEnvironment = s.AgentEnvironment
+	availabilityChanged := (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
+		!maps.Equal(c.AgentAccounts, s.AgentAccounts) || !maps.Equal(c.agents, s.AgentEnabled)
+	c.AgentAccounts = s.AgentAccounts
 	c.agents = agentSwitches{}
 	for id, on := range s.AgentEnabled {
 		c.agents[id] = on
@@ -376,9 +380,11 @@ func (c *Controller) ApplyState(s svcproto.State) {
 			c.NewThread()
 		}
 	}
-	// No revision bump: a state carries no messages (applyMessages bumps it),
-	// and the view's group cache keys on the thread, its busy flag and turn
-	// itself. Bumping here regrouped the open conversation at every push.
+	// Bump only when agent choices changed. Ordinary state pushes carry no
+	// messages and should not regroup the open conversation.
+	if availabilityChanged {
+		c.agentAvailabilityChanged()
+	}
 }
 
 func (c *Controller) applyMessages(m svcproto.ThreadMessages) {

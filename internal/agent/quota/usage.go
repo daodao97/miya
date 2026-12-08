@@ -61,6 +61,8 @@ type Reading struct {
 	At      time.Time
 	Error   string
 	Resets  *account.ResetCreditsSummary
+	// SignedIn records a verified account even when the provider returns no quota.
+	SignedIn bool `json:",omitempty"`
 	// Identity and config location are held in memory to bind a confirmed reset
 	// to the account that was displayed, even if the CLI signs in elsewhere.
 	AccountKey string

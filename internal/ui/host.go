@@ -31,6 +31,7 @@ type Host interface {
 	AgentSettings() []agent.Setting
 	Agents() []agent.Availability
 	EnabledAgents() []string
+	AvailableAgents() []string
 	SetAgentEnabled(id string, on bool)
 	RecheckAgents()
 	EnsureAgentUpdates()

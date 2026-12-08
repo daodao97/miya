@@ -48,6 +48,7 @@ func (c *Controller) SetAgentEnvironment(distribution string) {
 	c.Connecting = false
 	c.SetReady(false)
 	c.CheckAgentUpdates()
+	c.refreshAgentAccounts()
 	c.Connect()
 	uiruntime.Invalidate()
 }

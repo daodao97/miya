@@ -193,6 +193,10 @@ func TestRemoteHostAttachmentsAndPreview(t *testing.T) {
 	if err := cl.Call("host", svcproto.HostRequest{Action: "preview", Path: source}, &preview); err != nil || len(preview) == 0 {
 		t.Fatal("preview unavailable", err)
 	}
+	var copied []byte
+	if err := cl.Call("host", svcproto.HostRequest{Action: "copy-image", Path: source}, &copied); err != nil || !bytes.Equal(copied, buf.Bytes()) {
+		t.Fatal("image copy did not return the original encoded pixels", err)
+	}
 	c := controller.NewMirrorController()
 	c.Cwd, c.Remote, c.Mirror.RemoteHost = f.C.Cwd, cl, true
 	c.SetActive(7)
@@ -216,6 +220,9 @@ func TestRemoteHostAttachmentsAndPreview(t *testing.T) {
 	content, err := os.ReadFile(uploaded[0])
 	if err != nil || string(content) != "attached document" {
 		t.Fatal("document upload changed contents", err)
+	}
+	if err := cl.Call("host", svcproto.HostRequest{Action: "copy-image", Path: (&url.URL{Scheme: "file", Path: uploaded[0]}).String()}, &copied); err == nil {
+		t.Fatal("image copy accepted a document")
 	}
 	info, _ := os.Stat(uploaded[0])
 	if info.Mode().Perm() != 0600 {

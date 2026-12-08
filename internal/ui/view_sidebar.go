@@ -568,14 +568,12 @@ func (app *App) sectionView() {
 			case "Settings":
 				app.settingsView()
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			widgets.Quiet().Key("back").Style(style.AlignSelf(style.Start)).Children(func() { ui.Text(tr("Back to chat")) }).OnClick(func() {
-				defer app.Bump()
-				if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" {
+			if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" {
+				widgets.Quiet().Key("back").Style(style.AlignSelf(style.Start)).Children(func() { ui.Text(tr("Back to chat")) }).OnClick(func() {
 					app.Section = ""
-				}
-			})
+					app.Bump()
+				})
+			}
 		})
 	})
 }

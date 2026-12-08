@@ -164,6 +164,7 @@ func (c *Controller) commitProviders(cfg provider.Config) error {
 	c.Providers.cfg, c.Providers.err = cfg, ""
 	c.applyProviders()
 	c.restartCodexForProviders()
+	c.refreshAgentAccounts()
 	return nil
 }
 

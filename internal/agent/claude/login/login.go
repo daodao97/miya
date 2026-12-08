@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"miya/internal/processenv"
 	"net/url"
 	"os"
 	"os/exec"
@@ -17,9 +16,13 @@ import (
 
 	"miya/internal/agent/cli"
 	"miya/internal/agent/login"
+	"miya/internal/processenv"
 )
 
-type Provider struct{ Binary, Home string }
+type Provider struct {
+	Binary, Home string
+	Env          []string
+}
 
 func (p Provider) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	binary, home := p.Binary, p.Home
@@ -31,13 +34,20 @@ func (p Provider) command(ctx context.Context, args ...string) (*exec.Cmd, error
 		return nil, errors.New("Claude Code not found. Install the official CLI first.")
 	}
 	if home == "" {
+		for _, value := range p.Env {
+			if dir, ok := strings.CutPrefix(value, "CLAUDE_CONFIG_DIR="); ok {
+				home = dir
+			}
+		}
+	}
+	if home == "" {
 		home, err = cli.ConfigDir("claude")
 	}
 	if err != nil {
 		return nil, err
 	}
 	cmd := processenv.CommandContext(ctx, binary, args...)
-	cmd.Env, cmd.Dir, cmd.Stderr = cli.CommandEnv("claude", home, binary), os.TempDir(), io.Discard
+	cmd.Env, cmd.Dir, cmd.Stderr = append(cli.CommandEnv("claude", home, binary), p.Env...), os.TempDir(), io.Discard
 	cmd.WaitDelay = time.Second
 	cli.IsolateReader(cmd)
 	return cmd, nil

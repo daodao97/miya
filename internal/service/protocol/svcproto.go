@@ -58,9 +58,9 @@ type Answer struct {
 type State struct {
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
-	MemoryRevision uint64 `json:"memoryRevision,omitempty"`
-	BotsRevision   uint64 `json:"botsRevision,omitempty"`
-	Bots           []bot.View `json:"bots,omitempty"`
+	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
+	BotsRevision   uint64                     `json:"botsRevision,omitempty"`
+	Bots           []bot.View                 `json:"bots,omitempty"`
 	// TranslationRevision counts the replies translated (translationLookup).
 	TranslationRevision uint64 `json:"translationRevision,omitempty"`
 	// Translation is how replies translate (translationSettings sets it),
@@ -107,6 +107,8 @@ type State struct {
 	// AgentUpdates is discovered and executed on the service host.
 	AgentUpdates     map[string]cliupdate.Info `json:"agentUpdates,omitempty"`
 	AgentEnvironment cliupdate.Environment     `json:"agentEnvironment,omitempty"`
+	// AgentAccounts records which agents have usable credentials on this host.
+	AgentAccounts map[string]bool `json:"agentAccounts"`
 	// AgentEnabled holds the agents the user turned on or off.
 	AgentEnabled map[string]bool     `json:"agentEnabled,omitempty"`
 	Account      account.Display     `json:"account"`

@@ -109,8 +109,10 @@ type Controller struct {
 
 	ClaudeRuns map[int]*claude.Client
 	// Pi is the pi agent's command, choices and running processes.
-	Pi          piState
-	Antigravity antigravityState
+	Pi                  piState
+	Antigravity         antigravityState
+	AgentAccounts       map[string]bool
+	agentAccountsCancel context.CancelFunc
 	// Providers are the model providers configured in Miya.
 	Providers providerState
 	// agents records which agents the user turned on or off, and installs
@@ -305,6 +307,7 @@ func newChatController() *Controller {
 			c.Client.Close()
 		}
 	})
+	c.startAgentAccountChecks()
 	c.discoverAll()
 	return c
 }
@@ -656,6 +659,7 @@ func (c *Controller) Connect() {
 			c.SetStatus("Connected · Codex app-server")
 			c.QuotaLimits = account.Limits{}
 			c.refreshQuota()
+			c.refreshAgentAccounts()
 			c.loadThreadList(connectionCtx, client, c.Cwd, generation)
 			c.loadModels(connectionCtx, client, generation)
 		})
@@ -675,6 +679,7 @@ func (c *Controller) Connect() {
 				return
 			}
 			c.SetReady(false)
+			c.refreshAgentAccounts()
 			c.SetApprovals(nil)
 			c.SetStatus(client.Err().Error())
 			c.SetHistoryStatus("Connection lost. Reconnect to retry.")
@@ -1036,8 +1041,12 @@ func (c *Controller) Send() { c.SendDraft(false) }
 // sendDraft submits the window's draft; in a running turn it steers the
 // turn, or waits in the queue when steer is false.
 func (c *Controller) SendDraft(steer bool) int {
+	agent := c.CurrentAgent()
+	if agent == "" {
+		return 0
+	}
 	controls := c.CurrentAgentControls()
-	req := model.SendRequest{Steer: steer, ThreadID: c.Current().ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: c.CurrentAgent(), Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
+	req := model.SendRequest{Steer: steer, ThreadID: c.Current().ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
 	id := c.Submit(req)
 	if id != 0 {
 		c.SetActive(id)

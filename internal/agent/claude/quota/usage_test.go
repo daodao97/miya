@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,5 +38,33 @@ func TestOutputBound(t *testing.T) {
 	var b limitedBuffer
 	if _, err := fmt.Fprint(&b, strings.Repeat("a", 1<<20+1)); err == nil || b.Len() > 1<<20 {
 		t.Fatal("output not bounded")
+	}
+}
+
+func TestClaudeQuotaReadingDistinguishesAccountFromToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell launcher")
+	}
+	for _, tc := range []struct {
+		name, status string
+		signedIn     bool
+	}{
+		{"signed out", `{"loggedIn":false,"authMethod":"none"}`, false},
+		{"token without account", `{"loggedIn":true,"authMethod":"oauth_token"}`, false},
+		{"account without quota", `{"loggedIn":true,"authMethod":"claude.ai","email":"user@example.invalid"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := "#!/bin/sh\ncase \"$1\" in\n--setting-sources) printf '%s\\n' '" + tc.status + "' ;;\n-p) printf '%s\\n' '{\"type\":\"result\",\"result\":\"No subscription quota\"}' ;;\nesac\n"
+			if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("CLAUDE_CONFIG_DIR", dir)
+			reading, err := (Provider{}).Read(context.Background())
+			if err == nil || reading.SignedIn != tc.signedIn {
+				t.Fatalf("signed in = %v, usage error = %v", reading.SignedIn, err)
+			}
+		})
 	}
 }

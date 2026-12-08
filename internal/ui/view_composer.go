@@ -26,6 +26,14 @@ func (app *App) composerArea() {
 
 	cc := app.C
 	cur := cc.Current()
+	if cc.CurrentAgent() == "" {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(12)).Children(func() {
+			widgets.Quiet().Children(func() { ui.Text(tr("Sign in to an agent")) }).OnClick(func() {
+				app.openSettings(AccountSettingsTab)
+			})
+		})
+		return
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 		// TODO(mygo 1.0): .MaxWidth(app.ContentWidth() + 56) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(app.ContentWidth()+56), s.Padding(0, 28, 10, 28), s.Gap(10)).Children(func() {
@@ -60,7 +68,6 @@ func (app *App) composerArea() {
 			}
 			ui.Dynamic(func() {
 				app.track()
-				cur := cc.Current()
 				msg, reconnect := cc.CurrentAgentControls().Problem()
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if msg != "" || len(cc.State().Approvals()) > 0 {
@@ -83,7 +90,11 @@ func (app *App) composerArea() {
 						}
 					})
 				}
-				app.queueView(cur)
+			})
+			app.queueView(cur.ID)
+			ui.Dynamic(func() {
+				app.track()
+				cur := cc.Current()
 				app.taskStatus(cur)
 				app.collaborationTasks(cur)
 			})
@@ -157,16 +168,11 @@ func (app *App) composerBox() {
 		}
 	})
 	box.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		ui.Dynamic(func() {
-			if paths := cc.State().Attachments(); len(paths) > 0 {
-				ui.Row().Key("attachments").Style(s.Wrap(true), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Style(widgets.Reveal).Children(func() {
-					for _, p := range paths {
-						// TODO(mygo 1.0): attachmentPreview no longer takes a context: give the key to the element it makes with .Key
-						app.attachmentPreview(p)
-					}
-				})
-			}
+		attachments := cc.State().Attachments
+		ui.Show(func() bool { return len(attachments()) > 0 }, func() {
+			ui.Row().Key("attachments").Style(s.Wrap(true), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Style(widgets.Reveal).Children(func() {
+				ui.For(attachments, func(path string) string { return path }, app.attachmentPreview)
+			})
 		})
 		app.composerInput()
 		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
@@ -249,25 +255,17 @@ func (app *App) composerBox() {
 }
 
 func (app *App) attachmentPreview(path string) {
-
 	remove := func() { app.C.RemoveAttachment(path) }
 	name := filepath.Base(path)
 	if strings.HasPrefix(mime.TypeByExtension(filepath.Ext(path)), "image/") {
-		// The caller keys each by its path: one added comes in, one
-		// removed fades where it stood.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+		var image func() ui.ImageSource
+		if strings.HasPrefix(path, "miya-server:") {
+			image = app.remoteImage(serverAttachmentSource(path)).preview().Get
+		} else {
+			image = conversation.FileImagePreview(func() string { return path })
+		}
 		ui.Box().Style(s.Width(160), s.Height(120), s.NoShrink(true)).Style(widgets.Reveal).Children(func() {
-			var img ui.ImageSource
-			if strings.HasPrefix(path, "miya-server:") {
-				img = app.remoteMessageImage(serverAttachmentSource(path))
-			} else {
-				img = widgets.CachedImage(path)
-			}
-			if img != nil {
-				ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Style(s.Width(160), s.Height(120), s.Radius(8))
-			} else {
-				ui.Box().Style(s.Width(160), s.Height(120), s.Radius(8), s.Background(widgets.Bubble))
-			}
+			ui.Image(image).Fit(ui.Cover).Style(s.Width(160), s.Height(120), s.Radius(8), s.Background(widgets.Bubble))
 			x := ui.ButtonBase().Key("remove").Style(s.Position(s.Absolute), s.Top(-3), s.Right(-3), s.Width(20), s.Height(20), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Background(s.Hex("#303030")), s.BorderWidth(2), s.BorderColor(widgets.Canvas)).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			x.Style(s.Hover(s.Background(s.Hex("#505050"))))
@@ -348,7 +346,7 @@ func (m *completion) editAt(app *App, value string, end int) {
 			m.Close()
 			return
 		}
-		m.Choices = composer.AgentChoices(m.Token.Query, c.EnabledAgents())
+		m.Choices = composer.AgentChoices(m.Token.Query, c.AvailableAgents())
 		return
 	}
 	m.state = tr("Searching project files…")
@@ -356,7 +354,7 @@ func (m *completion) editAt(app *App, value string, end int) {
 	// files follow as found.
 	var refs []model.ComposerChoice
 	if capability := c.CollaborationCapabilities(); capability != nil && capability.Version >= 1 {
-		refs = composer.AgentChoices(m.Token.Query, c.EnabledAgents())
+		refs = composer.AgentChoices(m.Token.Query, c.AvailableAgents())
 	}
 	refs = append(refs, app.ThreadChoices(m.Token.Query)...)
 	m.Choices = refs
@@ -739,9 +737,10 @@ func (app *App) agentPicker() {
 	ui.PopoverBase(b, opened, func(p ui.Element) {
 		p.Style(s.Width(200), s.Padding(5), s.Gap(1), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
 		ui.Text(tr("Agents")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted), s.Padding(5, 9, 5, 9))
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, id := range cc.EnabledAgents() {
-			id := id
+		ui.For(func() []string {
+			app.track()
+			return cc.AvailableAgents()
+		}, func(id string) string { return id }, func(id string) {
 			selected := id == agent
 			item := widgets.Quiet().Key(id).Style(s.Width(s.Fill)).Style(s.Height(34)).Style(s.Gap(10))
 			if selected {
@@ -762,7 +761,7 @@ func (app *App) agentPicker() {
 				cc.State().SetAgent(id)
 				opened.Set(false)
 			})
-		}
+		})
 	}, ui.Placement{Side: ui.SideTop, Offset: 8, Align: s.Start})
 }
 

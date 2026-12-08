@@ -83,14 +83,14 @@ func (app *View) translationFor(content string, target translate.Target) *transl
 }
 
 // withTranslateButton ends src with the button of s, on its last line
-// where that is text; after a table or code, which a link would join or
-// break, on a line of its own.
+// where that is text; after a table, code block or image, the button goes
+// on its own line so the previous block keeps its original rendering.
 func withTranslateButton(src string, s *translation, label string) string {
 	src = strings.TrimRight(src, " \t\n")
 	last := src[strings.LastIndexByte(src, '\n')+1:]
 	trimmed := strings.TrimSpace(last)
 	sep := " "
-	if strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") ||
+	if strings.HasPrefix(trimmed, "![") || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") ||
 		strings.HasPrefix(last, "    ") || strings.HasPrefix(last, "\t") {
 		sep = "\n\n"
 	}

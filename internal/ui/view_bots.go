@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -10,6 +11,7 @@ import (
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
 
@@ -86,8 +88,12 @@ func (app *App) ShowNewBot() {
 	b.StatusNote = ""
 	b.NewName = ""
 	b.NewPurpose = ""
-	if b.NewAgent == "" {
-		b.NewAgent = app.C.CurrentAgent()
+	agents := app.C.AvailableAgents()
+	if !slices.Contains(agents, b.NewAgent) {
+		b.NewAgent = textutil.FirstNonEmpty(agents...)
+		if id := app.C.CurrentAgent(); slices.Contains(agents, id) {
+			b.NewAgent = id
+		}
 	}
 	if b.NewPolicy == "" {
 		b.NewPolicy = app.C.SelectedPermissionPolicy()
@@ -323,9 +329,18 @@ func (app *App) botsView() {
 }
 
 func (app *App) botsListView() {
-
 	bots := app.C.BotViews()
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(760), style.AlignSelf(style.Center), style.Gap(20)).Children(func() {
+		label := tr("Back to chat")
+		widgets.Quiet().Key("back-to-chat").Label(label).
+			Style(style.AlignSelf(style.Start), style.Height(30), style.PaddingX(0), style.Gap(4)).
+			Children(func() {
+				widgets.Icon("chevron-left", 14, widgets.Muted)
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+			}).OnClick(func() {
+			app.Section = ""
+			app.Bump()
+		})
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(16)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 				ui.Text(tr("Bots")).Style(style.FontSize(28), style.FontWeight(600))
@@ -438,7 +453,7 @@ func (app *App) botCreateView() {
 				defer app.Bump()
 				b.Mode = ""
 			})
-			create := ui.PrimaryButton(tr("Create bot")).Key("create-bot-submit").Disabled(b.Saving || strings.TrimSpace(b.NewName) == "")
+			create := ui.PrimaryButton(tr("Create bot")).Key("create-bot-submit").Disabled(b.Saving || !slices.Contains(app.C.AvailableAgents(), b.NewAgent) || strings.TrimSpace(b.NewName) == "")
 			// TODO(mygo 1.0): this handler changes b.Saving, b.Err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			create.OnClick(func() {
 				defer app.Bump()
@@ -467,7 +482,7 @@ func (app *App) botCreateView() {
 }
 
 func (app *App) botAgentList(title, selected string, pick func(string)) {
-	agents := app.C.EnabledAgents()
+	agents := app.C.AvailableAgents()
 	rows := make([]func(), 0, len(agents))
 	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, id := range agents {

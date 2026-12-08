@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	conversation "miya/internal/chat/view"
 	"miya/internal/fsutil"
 	"miya/internal/mobile/miyanative"
 	phonetransfer "miya/internal/phone/transfer"
@@ -85,25 +87,43 @@ func (m *App) RetryImage(source string, conn *remote.Conn) {
 	})
 }
 
-// messageImage never tries to open a desktop path on the phone. Resolve its
-// cached thumbnail off the UI thread, with bounded retries when a transfer
-// fails. Image sources in messages stay unchanged.
 func (m *App) MessageImage(source string) ui.ImageSource {
+	if path := m.messageImagePath(source); path != "" {
+		return widgets.CachedImage(path)
+	}
+	return nil
+}
+
+func (m *App) messageImagePreview(source string) func() ui.ImageSource {
+	if m.pendingImage(source) {
+		return conversation.FileImagePreview(func() string { return source })
+	}
+	return conversation.FileImagePreview(func() string {
+		m.revision().Get()
+		return m.messageImagePath(source)
+	})
+}
+
+func (m *App) pendingImage(source string) bool {
 	for _, pending := range m.Outbox {
-		for _, path := range pending.Message.Images {
-			if source == path {
-				return widgets.CachedImage(path)
-			}
+		if slices.Contains(pending.Message.Images, source) {
+			return true
 		}
+	}
+	return false
+}
+
+// Resolve a desktop attachment to a locally cached thumbnail, requesting
+// a transfer when needed. The source in the message stays unchanged.
+func (m *App) messageImagePath(source string) string {
+	if m.pendingImage(source) {
+		return source
 	}
 	if !strings.HasPrefix(source, "file://") && !filepath.IsAbs(source) {
-		return widgets.CachedImage(source)
+		return source
 	}
 	if path, ok := m.PreviewPaths[source]; ok {
-		if path != "" {
-			return widgets.CachedImage(path)
-		}
-		return nil
+		return path
 	}
 	if m.PreviewPaths == nil {
 		m.PreviewPaths = map[string]string{}
@@ -126,7 +146,7 @@ func (m *App) MessageImage(source string) ui.ImageSource {
 			uiruntime.Invalidate()
 		})
 	}()
-	return nil
+	return ""
 }
 
 // Keep the already-visible phone photo while the desktop's authoritative

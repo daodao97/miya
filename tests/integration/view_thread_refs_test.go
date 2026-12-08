@@ -147,10 +147,15 @@ func TestMessagesShowThreadTagsWithoutContextPackets(t *testing.T) {
 		t.Fatalf("expanded message did not become one named tag: body=%q tags=%+v", body, tags)
 	}
 	message := model.Message{ID: 50, Role: "user", Content: text}
+	var opened string
+	app.Md.OnLink = func(url string) { opened = url }
 	tt := ui.NewTester(func() { app.MessageView(message, false) }, 600, 280)
 	tt.Frame()
 	if !tt.HasText(source.Title) || !tt.HasText("继续修复") || tt.HasText("miya-thread-context") || tt.HasText("Original request") || tt.HasText("引用对话：") || tt.HasText("@#2") {
 		t.Fatalf("message did not hide expanded context behind a named tag: %q", tt.Texts())
+	}
+	if err := tt.Click(source.Title); err != nil || opened != testReference(source).URL() {
+		t.Fatalf("reference chip opened %q, error = %v", opened, err)
 	}
 	app.StartEdit(message)
 	if !strings.Contains(app.EditText, model.ReferenceText(testReference(source), source.Title)) || strings.Contains(app.EditText, model.ContextEnvelopeOpen) {

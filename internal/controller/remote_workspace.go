@@ -65,6 +65,8 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return phoneserver.SaveDesktopUploads(r.Images)
 		case "preview":
 			return thumbnail.File(r.Path)
+		case "copy-image":
+			return thumbnail.Original(r.Path)
 		case "usage":
 			return integrations.Quotas().ReadAll(ctx, enabledAgents), nil
 		case "usage-reset":

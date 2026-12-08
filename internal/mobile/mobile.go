@@ -304,7 +304,7 @@ func NewMobileApp() *App {
 		CodeLink:  localWebCodeLink,
 		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
 	}
-	m.View.ImagePreview = m.MessageImage
+	m.View.ImagePreview = m.messageImagePreview
 	m.View.OnHandoff = m.handoffToNewThread
 	m.View.Translate = m.translateReply
 	m.View.LookupTranslations = m.lookupTranslations
@@ -1248,6 +1248,10 @@ func (m *App) sendDraft(steer bool) {
 	if text == "" && len(m.Images) == 0 {
 		return
 	}
+	if m.Open == 0 && m.composerAgent() == "" {
+		m.SendErr = tr("Sign in to an agent")
+		return
+	}
 	offline := m.Conn == nil
 	if offline && !m.retryNow() {
 		m.SendErr = tr("Not connected to desktop")
@@ -1277,12 +1281,15 @@ func (m *App) sendDraft(steer bool) {
 	if m.Open != 0 {
 		agent = model.ThreadAgent(m.Viewer.Current())
 	}
-	if len(m.State.Agents) > 0 {
-		o := m.SendOptions(agent)
-		r.Options = &o
+	for _, option := range m.State.Agents {
+		if option.Agent == agent {
+			o := m.SendOptions(agent)
+			r.Options = &o
+			break
+		}
 	}
 	if m.Open == 0 {
-		r.Project, r.Agent = m.NewProject, m.NewAgent
+		r.Project, r.Agent = m.NewProject, agent
 	}
 	m.BeginSend(r, m.Images)
 	if offline {
@@ -2091,17 +2098,20 @@ func (m *App) threadView(drawerVisible func() bool) {
 		agent = listed.Agent
 	}
 	if m.Open == 0 {
-		title, agent, proj = tr("New conversation"), m.NewAgent, m.project(m.NewProject)
+		title, agent, proj = tr("New conversation"), m.composerAgent(), m.project(m.NewProject)
 	}
-	if agent == "" {
-		agent = m.defaultAgent()
+	if agent == "" && m.Open != 0 {
+		agent = model.ThreadAgent(listed)
 	}
 	if title == "" {
 		title = tr("Conversations")
 	}
-	sub := appmodel.AgentName(agent)
-	if proj.Name != "" {
-		sub += " · " + proj.Name
+	sub := proj.Name
+	if agent != "" {
+		sub = appmodel.AgentName(agent)
+		if proj.Name != "" {
+			sub += " · " + proj.Name
+		}
 	}
 	if line := m.HeaderConnectionLine(); line != "" {
 		sub = line
@@ -2172,7 +2182,6 @@ func (m *App) threadView(drawerVisible func() bool) {
 func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func() bool) {
 	c := ui.Current()
 	p := m.Pal
-	agent := m.composerAgent()
 	items := ui.NewMemoFunc(func() []homeActivityItem {
 		m.revision().Get()
 		if m.Menu || drawerVisible() {
@@ -2192,7 +2201,14 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 			return emptyIntro
 		}))
 		intro.Children(func() {
-			widgets.AgentIcon(agent, 46)
+			ui.DynamicOn(func() string {
+				m.revision().Get()
+				return m.composerAgent()
+			}, func(id string) {
+				if id != "" {
+					widgets.AgentIcon(id, 46)
+				}
+			})
 			// TODO(mygo 1.0): .FontSize(m.Font(28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Let’s build")).Style(mygostyle.FontSize(m.Font(28)), mygostyle.FontWeight(600))
 			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
@@ -2215,13 +2231,18 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 }
 
 func (m *App) composerAgent() string {
-	if m.NewAgent != "" {
-		return m.NewAgent
+	for _, id := range []string{m.NewAgent, m.State.Agent} {
+		if id == "" {
+			continue
+		}
+		if m.State.Agents == nil || slices.ContainsFunc(m.State.Agents, func(a phoneproto.AgentOptions) bool { return a.Agent == id }) {
+			return id
+		}
 	}
-	if m.State.Agent != "" {
-		return m.State.Agent
+	for _, id := range m.availableAgentIDs() {
+		return id
 	}
-	return m.defaultAgent()
+	return ""
 }
 
 // composerFade is the room over the floating composer where the messages
@@ -2249,6 +2270,10 @@ func (m *App) composer(agent string) {
 }
 
 func (m *App) renderComposer(agent string) {
+	if m.Open == 0 && agent == "" {
+		ui.Text(tr("Sign in to an agent")).Style(mygostyle.Padding(12), mygostyle.TextAlign(mygostyle.Center), mygostyle.TextColor(m.Pal.muted))
+		return
+	}
 	c := ui.Current()
 	p := m.Pal
 	busy := ui.NewMemo(func() bool {

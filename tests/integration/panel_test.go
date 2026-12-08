@@ -1,11 +1,15 @@
 package integration
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
 	"miya/internal/controller"
@@ -128,6 +132,109 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 	}
 	if p.Visible || tt.HasText("README.md") {
 		t.Fatal("panel still shown")
+	}
+}
+
+func TestPanelFileSelection(t *testing.T) {
+	for _, name := range []string{"notes.txt", "notes.md"} {
+		t.Run(name, func(t *testing.T) {
+			syncPanel(t)
+			app, tt := testApp(t)
+			cwd := app.C.(*controller.Controller).Cwd
+			var body strings.Builder
+			for i := 0; i < 150; i++ {
+				fmt.Fprintf(&body, "Selection line %03d\n\n", i)
+			}
+			writeFile(t, filepath.Join(cwd, name), body.String())
+			for _, label := range []string{"Show right panel", "Files", name} {
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(time.Second)
+			}
+
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Key(ui.Cmd, ui.KeyC)
+			if got := tt.Clipboard(); !strings.Contains(got, "Selection line 000") || !strings.Contains(got, "Selection line 149") {
+				t.Errorf("select all and copy after opening %s copied %d bytes", name, len(got))
+			}
+
+			var r ui.Rect
+			if name == "notes.md" {
+				r, _ = tt.Find("Selection line 000")
+			} else {
+				for _, field := range tt.AccessAll() {
+					if field.Role == ui.RoleTextField && field.Name == name {
+						r = field.Bounds
+						break
+					}
+				}
+			}
+			if r.H == 0 {
+				t.Fatalf("text surface for %s not found", name)
+			}
+			start := ui.Point{X: r.X + 60, Y: r.Y + 8}
+			edge := ui.Point{X: start.X, Y: 819}
+			tt.PressButton(start, 0, 1)
+			tt.MoveTo(edge)
+			tt.Advance(2 * time.Second)
+			tt.ReleaseButton(edge, 0)
+			tt.Key(ui.Cmd, ui.KeyC)
+			selected := tt.Clipboard()
+			if !strings.Contains(selected, "Selection line 028") || strings.Contains(selected, "Selection line 149") {
+				t.Errorf("drag past the visible text copied %d bytes", len(selected))
+			}
+			tt.Scroll(ui.Point{X: start.X, Y: 400}, 0, 500)
+			tt.Key(ui.Cmd, ui.KeyC)
+			if got := tt.Clipboard(); got != selected {
+				t.Error("scrolling after release changed the copied selection")
+			}
+		})
+	}
+}
+
+func TestPanelNativeSelectAllRepaints(t *testing.T) {
+	syncPanel(t)
+	app, tt := testApp(t)
+	name := "report.md"
+	body := strings.Repeat("一行较长的 Markdown 源码，用于验证全选时的绘制。\n", 120)
+	writeFile(t, filepath.Join(app.C.(*controller.Controller).Cwd, name), body)
+	for _, label := range []string{"Show right panel", "Files", name, "Source"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+
+	var bounds ui.Rect
+	for _, field := range tt.AccessAll() {
+		if field.Focused && field.Role == ui.RoleTextField && field.Name == name {
+			bounds = field.Bounds
+			break
+		}
+	}
+	if bounds.W < 150 || bounds.H < 120 {
+		t.Fatalf("focused source editor has bounds %+v", bounds)
+	}
+	// Sample the third line, away from both the caret and the gutter.
+	x, y := int(bounds.X)+100, int(bounds.Y)+43
+	before := tt.Image()
+	if !tt.Command("selectAll") {
+		t.Fatal("the editor did not handle the native Select All command")
+	}
+	after := tt.Image()
+	x1, y1 := x+40, y+10
+	changed := false
+	for py := y; py < y1; py++ {
+		for px := x; px < x1; px++ {
+			changed = changed || before.RGBAAt(px, py) != after.RGBAAt(px, py)
+		}
+	}
+	if !changed {
+		t.Fatal("native Select All did not repaint the selection in its first frame")
+	}
+	if !tt.Command("copy") || tt.Clipboard() != body {
+		t.Fatal("native Copy did not copy the full document")
 	}
 }
 

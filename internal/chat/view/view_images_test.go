@@ -1,7 +1,12 @@
 package view
 
 import (
+	"bytes"
+	"image"
 	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -28,7 +33,7 @@ func TestMessageImagePreview(t *testing.T) {
 			}})
 			v := NewConversationView(host)
 			v.Mobile = tc.name == "phone"
-			v.ImagePreview = func(string) ui.ImageSource { return img }
+			v.ImagePreview = func(string) func() ui.ImageSource { return func() ui.ImageSource { return img } }
 			showConversation := ui.NewSignal(true)
 			const height = 480
 			tt := ui.NewTester(func() {
@@ -88,6 +93,64 @@ func TestMessageImagePreview(t *testing.T) {
 			showConversation.Set(true)
 			tt.Frame()
 			assertClosed()
+		})
+	}
+}
+
+// A cold file cache or a thumbnail arriving later must update an already
+// mounted message without waiting for another conversation update.
+func TestMessageThumbnailUpdatesAfterLoading(t *testing.T) {
+	for _, delayed := range []bool{false, true} {
+		name := "cold cache"
+		if delayed {
+			name = "delayed thumbnail"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "sent.png")
+			want := color.RGBA{G: 255, A: 255}
+			img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+			img.SetRGBA(0, 0, want)
+			var data bytes.Buffer
+			if err := png.Encode(&data, img); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			thread := model.Thread{ID: 1, Messages: []model.Message{{ID: 1, Role: "user", Content: "Sent a picture", Images: []string{path}}}}
+			host := newSnapshotHost(thread)
+			v := NewConversationView(host)
+			var arrive func()
+			if delayed {
+				previewPath := ui.NewSignal("")
+				v.ImagePreview = func(string) func() ui.ImageSource { return FileImagePreview(previewPath.Get) }
+				arrive = func() { previewPath.Set(path) }
+			}
+			tt := ui.NewTester(func() { v.MessageList(host.ViewThread) }, 600, 400)
+			tt.Frame()
+			if arrive != nil {
+				arrive()
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				tt.Frame()
+				if box, ok := tt.Find(tr("Image preview")); ok {
+					center := box.Center()
+					if tt.Image().RGBAAt(int(center.X), int(center.Y)) == want {
+						break
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("sent image stayed on the file placeholder")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if err := tt.Click(tr("Image preview")); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := tt.Find(tr("Close")); !ok {
+				t.Fatal("the loaded thumbnail did not open the image viewer")
+			}
 		})
 	}
 }

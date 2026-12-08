@@ -452,15 +452,13 @@ func (m *App) panelTools(agent string) {
 	p := m.Pal
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Row().Key("tools").Style(style.Width(style.Fill), style.MinHeight(52), style.Align(style.Center)).Style(m.crossFade()).Children(func() {
-		agents := []string{agent}
-		if m.Open == 0 {
-			// Only a new conversation chooses its agent.
-			agents = nil
-			for _, d := range m.agentDescriptors() {
-				agents = append(agents, d.ID)
+		ui.For(func() []string {
+			m.revision().Get()
+			if m.Open != 0 {
+				return []string{agent}
 			}
-		}
-		for _, id := range agents {
+			return m.availableAgentIDs()
+		}, func(id string) string { return id }, func(id string) {
 			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 			b := m.phoneButton().Style(style.Width(52), style.Height(52), style.Padding(0), style.Radius(26), style.Justify(style.Center)).Label(agentmeta.For(id).Name)
 			if id == agent {
@@ -481,10 +479,11 @@ func (m *App) panelTools(agent string) {
 					m.wheel.kind = ""
 				}
 			})
-			if len(agents) > 1 {
-				ui.Spacer().Key("gap:" + id)
-			}
-		}
+			ui.Show(func() bool {
+				m.revision().Get()
+				return m.Open == 0 && len(m.availableAgentIDs()) > 1
+			}, func() { ui.Spacer().Key("gap:" + id) })
+		})
 		ui.Spacer()
 		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 		files := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Choose files"))

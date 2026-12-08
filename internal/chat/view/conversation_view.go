@@ -125,7 +125,8 @@ type View struct {
 	Theme            *ui.Theme
 	Md               markdown.Options
 	Mobile           bool
-	ImagePreview     func(string) ui.ImageSource
+	ImagePreview     func(string) func() ui.ImageSource
+	CopyImage        func(*ui.Context, string, ui.ImageSource)
 	ReferenceThread  func(model.ThreadRef) (model.Thread, bool)
 	ResolveTitle     func(model.ThreadRef) string
 	OnRetry          func(appmodel.RetryRequest)
@@ -1373,6 +1374,9 @@ func (app *View) threadMessage(message model.Message) {
 		Menu:      app.Md.Menu,
 	}
 	options.Block = func(doc *parser.Document, index int) bool {
+		if app.Md.Block != nil && app.Md.Block(doc, index) {
+			return true
+		}
 		c := ui.Current()
 		if doc.Block(index).Kind != parser.Paragraph {
 			return false
@@ -1424,10 +1428,14 @@ func (app *View) threadMessage(message model.Message) {
 				}
 				before := base
 				before.Text = run.Text[end:match[0]]
-				title := mentions[i].Title
+				mention := mentions[i]
+				title := strings.TrimSpace(mention.Title)
+				if title == "" {
+					title = app.ReferenceTitle(mention.Ref)
+				}
 				pieces = append(pieces, piece{span: before, link: dest, label: before.Text}, piece{
-					span: ui.Span{Text: " @ " + textutil.ClipRunes(strings.Join(strings.Fields(title), " "), 22) + " ", Style: mygostyle.Of(mygostyle.FontWeight(500), mygostyle.TextColor(style.ink), mygostyle.Background(style.background), mygostyle.Radius(5))},
-					link: mentions[i].Ref.URL(), label: title,
+					span: ui.Span{Text: "@ " + textutil.ClipRunes(strings.Join(strings.Fields(title), " "), 22), Style: mygostyle.Of(mygostyle.FontWeight(500), mygostyle.TextColor(style.ink), mygostyle.Background(style.background), mygostyle.PaddingX(4), mygostyle.Radius(5))},
+					link: mention.Ref.URL(), label: title,
 				})
 				end = match[1]
 			}
@@ -1440,12 +1448,11 @@ func (app *View) threadMessage(message model.Message) {
 				if part.span.Text == "" {
 					continue
 				}
+				run := ui.Spans([]ui.Span{part.span}).Key(i)
 				if part.link == "" {
-					ui.Spans([]ui.Span{part.span})
 					continue
 				}
-				link := ui.Link("", "").Key(i).Label(part.label)
-				link.Children(func() { ui.Spans([]ui.Span{part.span}) })
+				link := run.Label(part.label)
 				if app.Md.LinkMenu != nil {
 					link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, part.link) })
 				}

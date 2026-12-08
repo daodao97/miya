@@ -104,6 +104,7 @@ func (c *Controller) SetPiCommand(line string) {
 	}
 	c.applyPiCommand(line)
 	prefs.Save("piCommand", c.Pi.Command)
+	c.refreshAgentAccounts()
 }
 
 func (c *Controller) setAgentChoice(key string, field *string, v string) {

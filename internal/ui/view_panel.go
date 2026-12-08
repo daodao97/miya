@@ -96,12 +96,13 @@ type PanelSurface struct {
 }
 
 type fileEditor struct {
-	State   *editor.State
-	err     string
-	loading bool
-	Preview bool
-	saveErr string
-	saving  bool
+	State     *editor.State
+	err       string
+	loading   bool
+	Preview   bool
+	saveErr   string
+	saving    bool
+	focusText bool
 	// image is the picture an image file previews as; an SVG's is parsed
 	// again from its text each time the preview opens.
 	image ui.ImageSource
@@ -792,16 +793,18 @@ func (app *App) reloadDir(p *panelProject, rel string, files projectaccess.Files
 
 func (app *App) openFile(p *panelProject, rel string) {
 	defer p.update()
-	if p.Selected != rel {
+	newSelection := p.Selected != rel
+	if newSelection {
 		p.closeFilePreviews()
 	}
 	p.Selected = rel
 	// An editor already open keeps its unsaved edits.
 	if ed := p.Editors[rel]; ed != nil && ed.err == "" {
+		ed.focusText = ed.focusText || newSelection
 		return
 	}
 	kind := projectfiles.ImageFileKind(rel)
-	ed := &fileEditor{loading: true, Preview: strings.EqualFold(path.Ext(rel), ".md") || isHTMLFile(rel) || kind != ""}
+	ed := &fileEditor{loading: true, focusText: true, Preview: strings.EqualFold(path.Ext(rel), ".md") || isHTMLFile(rel) || kind != ""}
 	p.Editors[rel] = ed
 	root := p.Cwd
 	files := app.C.WorkspaceFiles()
@@ -886,15 +889,26 @@ func (app *App) saveFile(p *panelProject, rel string, ed *fileEditor) {
 }
 
 func (app *App) filesView(p *panelProject) {
-	ui.DynamicOn(p.version().Get, func(_ uint64) { app.renderFilesView(p) })
+	// Keep the open document mounted as directory refreshes complete.
+	type selection struct {
+		path    string
+		editor  *fileEditor
+		loading bool
+	}
+	ui.DynamicOn(func() selection {
+		p.version().Get()
+		ed := p.Editors[p.Selected]
+		return selection{p.Selected, ed, ed != nil && ed.loading}
+	}, func(selected selection) {
+		if selected.path != "" {
+			app.fileEditorView(p, selected.path)
+		} else {
+			ui.DynamicOn(p.version().Get, func(uint64) { app.fileListView(p) })
+		}
+	})
 }
 
-func (app *App) renderFilesView(p *panelProject) {
-	if p.Selected != "" {
-		// TODO(mygo 1.0): fileEditorView no longer takes a context: give the key to the element it makes with .Key
-		app.fileEditorView(p, p.Selected)
-		return
-	}
+func (app *App) fileListView(p *panelProject) {
 	// TODO(mygo 1.0): panelBar no longer takes a context: give the key to the element it makes with .Key
 	panelBar(func() {
 		ui.Box().Style(style.Grow(1))
@@ -983,6 +997,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 	markdownFile := strings.EqualFold(path.Ext(rel), ".md")
 	htmlFile := isHTMLFile(rel)
 	imageKind := projectfiles.ImageFileKind(rel)
+	htmlReload := ui.NewSignal[uint64](0)
 	preview := func() bool {
 		app.revSignal().Get()
 		return ed.Preview
@@ -1006,6 +1021,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 					widgets.ToolButton(symbol, label).Key("preview").OnClick(func() {
 						defer app.Bump()
 						ed.Preview = !ed.Preview
+						ed.focusText = true
 						if !ed.Preview {
 							ed.closeHTMLPreview()
 						}
@@ -1019,7 +1035,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 				ui.Show(preview, func() {
 					widgets.ToolButton("refresh", tr("Reload")).Key("reload").OnClick(func() {
 						ed.closeHTMLPreview()
-						p.update()
+						htmlReload.Update(func(n uint64) uint64 { return n + 1 })
 					})
 				})
 			}
@@ -1043,6 +1059,10 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 			}
 		})
 		ui.DynamicOn(preview, func(showing bool) {
+			focusText := ed.focusText
+			if !ed.loading {
+				ed.focusText = false
+			}
 			switch {
 			case ed.loading:
 				ui.Row().Style(style.Grow(1), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -1062,16 +1082,40 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 					ui.Textf("%d × %d", int(w+0.5), int(h+0.5)).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.TextAlign(style.Center), style.Width(style.Fill))
 				})
 			case showing && htmlFile && ed.State != nil:
-				app.htmlPreviewView(p, rel, ed)
+				ui.DynamicOn(htmlReload.Get, func(uint64) { app.htmlPreviewView(p, rel, ed) })
 			case showing && ed.State != nil:
 				ui.ScrollView().Key("preview").Style(style.Grow(1), style.MinHeight(0), style.Background(widgets.Canvas)).Children(func() {
 					ui.Column().Style(style.Padding(16, 20)).Children(func() {
-						markdown.View(ed.State.Buffer.String(), &app.Md)
+						doc := markdown.View(ed.State.Buffer.String(), &app.Md)
+						doc.TabStop(false)
+						if focusText {
+							doc.AutoFocus(ui.FocusOptions{PreventScroll: true})
+						}
 					})
 				})
 			default:
-				editor.View(ed.State).Key("editor").Style(style.Grow(1)).Style(style.Width(style.Fill)).Style(style.Background(widgets.Canvas)).
-					OnShortcut(ui.Cmd, ui.KeyS, func() { app.saveFile(p, rel, ed) })
+				// The editor starts autoscrolling once a selection drag
+				// leaves its bounds. Leave room below it inside the window.
+				ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 0, 16, 0), style.Background(widgets.Canvas)).Children(func() {
+					var source ui.Element
+					ed.State.OnInput = func(event editor.InputEvent) bool {
+						// macOS sends Cmd+A as a menu command, which updates the
+						// selection without scheduling a redraw in MyGo.
+						if event.Kind == editor.InputCommand && event.Text == "selectAll" {
+							source.Relayout()
+						}
+						return false
+					}
+					source = editor.View(ed.State).Key("editor").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).
+						OnShortcut(ui.Cmd, ui.KeyS, func() { app.saveFile(p, rel, ed) })
+					ui.OnCleanup(func() {
+						ed.State.OnInput = nil
+						source = ui.Element{}
+					})
+					if focusText {
+						source.AutoFocus(ui.FocusOptions{PreventScroll: true})
+					}
+				})
 			}
 		})
 	})

@@ -504,10 +504,18 @@ func ThreadTokenRateLabel(t model.Thread, elapsedMs int64) string {
 func ConversationTitle(name, preview, existing string) string {
 	return chattext.ClippedTitle(textutil.FirstNonEmpty(
 		chattext.ClippedTitle(name),
-		chattext.ClippedTitle(memory.StripContextPreview(preview)),
-		chattext.ClippedTitle(memory.StripContextPreview(existing)),
+		conversationPreviewTitle(preview),
+		conversationPreviewTitle(existing),
 		"Untitled thread",
 	))
+}
+
+func conversationPreviewTitle(preview string) string {
+	preview = memory.StripContextPreview(preview)
+	if title := model.ClippedThreadMentionTitle(preview); title != "" {
+		return chattext.ClippedTitle(title)
+	}
+	return chattext.ClippedTitle(chattext.ReferenceTitle(preview))
 }
 
 // activityIcon is a Claude tool's own icon, else its kind's.

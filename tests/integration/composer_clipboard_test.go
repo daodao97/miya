@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -96,6 +97,55 @@ func TestComposerPastesAttachmentsBeforeClipboardText(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestComposerShowsPastedImageAfterLoading(t *testing.T) {
+	app, tt := testApp(t)
+	cc := app.C.(*controller.Controller)
+	want := color.RGBA{R: 255, A: 255}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, want)
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data.Bytes()))))
+	if err := tt.Focus("Message Codex"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyV)
+
+	paths := cc.Attachments()
+	if len(paths) != 1 {
+		t.Fatalf("paste added %d attachments, want 1", len(paths))
+	}
+	t.Cleanup(func() { _ = os.Remove(paths[0]) })
+	removeLabel := "Remove attachment " + filepath.Base(paths[0])
+	tt.Advance(time.Second)
+	remove, ok := tt.Find(removeLabel)
+	if !ok {
+		t.Fatal("pasted attachment is missing from the composer")
+	}
+
+	// Sample inside the thumbnail while allowing its background decode to finish.
+	x, y := int(remove.X)-70, int(remove.Y)+60
+	deadline := time.Now().Add(time.Second)
+	for {
+		tt.Frame()
+		if tt.Image().RGBAAt(x, y) == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pasted attachment stayed on its placeholder")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := tt.Click(removeLabel); err != nil {
+		t.Fatal(err)
+	}
+	if len(cc.Attachments()) != 0 {
+		t.Fatal("removing the preview did not remove the attachment")
 	}
 }
 

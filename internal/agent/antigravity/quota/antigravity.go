@@ -8,29 +8,35 @@ import (
 	"miya/internal/agent/quota"
 )
 
-func parseUsage(data []byte) ([]quota.Window, error) {
-	var reply struct {
-		Status  string
-		Command struct {
-			Data *struct {
-				Groups []struct {
-					Name    string
-					Buckets []struct {
-						Name              string
-						Window            string
-						RemainingFraction *float64 `json:"remaining_fraction"`
-						ResetTime         string   `json:"reset_time"`
-					}
+type usageReplyData struct {
+	Status  string
+	Command struct {
+		Data *struct {
+			Groups []struct {
+				Name    string
+				Buckets []struct {
+					Name              string
+					Window            string
+					RemainingFraction *float64 `json:"remaining_fraction"`
+					ResetTime         string   `json:"reset_time"`
 				}
 			}
 		}
 	}
+}
+
+func decodeUsage(data []byte) (usageReplyData, error) {
+	var reply usageReplyData
 	if err := json.Unmarshal(data, &reply); err != nil {
-		return nil, errors.New("Unrecognized Antigravity usage data. Check CLI sign-in.")
+		return reply, errors.New("Unrecognized Antigravity usage data. Check CLI sign-in.")
 	}
 	if reply.Status != "SUCCESS" || reply.Command.Data == nil {
-		return nil, errors.New("Antigravity returned no quota. Check CLI sign-in.")
+		return reply, errors.New("Antigravity returned no quota. Check CLI sign-in.")
 	}
+	return reply, nil
+}
+
+func quotaWindows(reply usageReplyData) ([]quota.Window, error) {
 	var windows []quota.Window
 	groups := reply.Command.Data.Groups
 	for _, group := range groups {

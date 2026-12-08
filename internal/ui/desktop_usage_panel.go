@@ -246,6 +246,10 @@ func (app *App) UsagePanelView() {
 			// Another agent's usage crosses over the one shown.
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(22)).Style(widgets.CrossFade).Children(func() {
+				if agent == "" && !d.Busy {
+					ui.Text(tr("Sign in to an agent")).Style(s.FontSize(13), s.TextColor(t.TextMuted))
+					return
+				}
 				if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
 					app.usageResetConfirmation(r)
 					return

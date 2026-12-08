@@ -57,9 +57,15 @@ func TestClaudeCachedCommandTitleRefreshesWithoutNewActivity(t *testing.T) {
 }
 
 func TestConversationTitlePriority(t *testing.T) {
+	tag := model.ReferenceText(testRef(appmodel.AgentCodex, "source"), "登录 [修复]")
+	clipped := tag[:strings.Index(tag, "miya://")+len("miya://")] + "012345…"
 	for _, tc := range []struct{ name, preview, existing, want string }{
 		{"Named task", "first request", "old", "Named task"},
 		{"", "first\nrequest", "old", "first request"},
+		{"", tag + " 你来继续", "", "你来继续"},
+		{"", tag, "", "登录 [修复]"},
+		{"", clipped, "", "登录 [修复]"},
+		{"", "", clipped, "登录 [修复]"},
 		{"", "", "old", "old"},
 		{" ", "\n", "", "Untitled thread"},
 		{"", "解释 <miya-memory> 标签", "", "解释 <miya-memory> 标签"},

@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/async"
+	conversation "miya/internal/chat/view"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/uiruntime"
@@ -52,17 +54,22 @@ func remoteImageFor(cl *svcclient.Client, source, src string) *remoteImageResult
 	return entry
 }
 
-func (app *App) remoteMessageImage(src string) ui.ImageSource {
+func (app *App) remoteMessageImage(src string) func() ui.ImageSource {
 	if strings.HasPrefix(src, "data:") {
-		return widgets.CachedImage(src)
+		return conversation.FileImagePreview(func() string { return src })
 	}
-	entry := app.remoteImage(src)
-	select {
-	case <-entry.done:
-		return entry.image
-	default:
-		return nil
-	}
+	return app.remoteImage(src).preview().Get
+}
+
+func (r *remoteImageResult) preview() *ui.Async[ui.ImageSource] {
+	return ui.NewAsync(nil, func(ctx context.Context, _ string) (ui.ImageSource, error) {
+		select {
+		case <-r.done:
+			return r.image, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
 }
 
 func (app *App) loadRemoteImage(src string) (ui.ImageSource, error) {

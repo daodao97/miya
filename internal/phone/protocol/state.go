@@ -21,11 +21,11 @@ type State struct {
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`
 	DesktopControl bool                       `json:"desktopControl,omitempty"`
-	MemoryRevision uint64 `json:"memoryRevision,omitempty"`
-	BotsRevision   uint64 `json:"botsRevision,omitempty"`
-	BotsSupported  bool   `json:"botsSupported,omitempty"`
-	Bots           []bot.View                `json:"bots,omitempty"`
-	BotThreads     map[string][]model.Thread `json:"botThreads,omitempty"`
+	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
+	BotsRevision   uint64                     `json:"botsRevision,omitempty"`
+	BotsSupported  bool                       `json:"botsSupported,omitempty"`
+	Bots           []bot.View                 `json:"bots,omitempty"`
+	BotThreads     map[string][]model.Thread  `json:"botThreads,omitempty"`
 	// TranslationRevision counts the replies the desktop translated: the
 	// phone asks for those it shows untranslated (translation-lookup) as it
 	// changes.
@@ -73,7 +73,7 @@ type State struct {
 	WaitingVersions map[string]int64        `json:"waitingVersions,omitempty"`
 	Status          string                  `json:"status"`
 	Approvals       []interaction.Request   `json:"approvals"`
-	Agents          []AgentOptions          `json:"agents,omitempty"`
+	Agents          []AgentOptions          `json:"agents"`
 	Quotas          []AgentQuota            `json:"quotas,omitempty"`
 	Notifications   notification.PhoneState `json:"notifications"`
 	// Agent, Model and Effort are the desktop's defaults for new messages.

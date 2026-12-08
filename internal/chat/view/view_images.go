@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 
@@ -22,30 +23,50 @@ func drawImageSource(src ui.ImageSource) *ui.ImageElement {
 	}
 }
 
+// FileImagePreview loads a message thumbnail off the UI thread. The
+// reactive source can change when a remote thumbnail arrives on the phone.
+func FileImagePreview(path func() string) func() ui.ImageSource {
+	return ui.NewAsync(path, func(_ context.Context, path string) (ui.ImageSource, error) {
+		if path == "" {
+			return nil, nil
+		}
+		img, _ := widgets.LoadImage(path)
+		return img, nil
+	}).Get
+}
+
 func (app *View) imageThumbnail(src string) {
-	load := app.ImagePreview
-	if load == nil {
-		load = widgets.CachedImage
+	var image func() ui.ImageSource
+	if app.ImagePreview == nil {
+		image = FileImagePreview(func() string { return src })
+	} else {
+		image = app.ImagePreview(src)
 	}
 	label := tr("Image preview")
-	if img := load(src); img != nil {
-		button := ui.ButtonBase().Style(s.Width(80), s.Height(80), s.Radius(8), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label(label).Tooltip(label)
-		button.Children(func() {
-			if el := drawImageSource(img); el != nil {
-				el.Fit(ui.Cover).Style(s.Width(80), s.Height(80))
+	placeholder := func() {
+		icon, name := "file", label
+		if videoName(src) {
+			icon, name = "player-play", tr("Video")
+		}
+		ui.Box().Style(s.Width(80), s.Height(80), s.Radius(8), s.Background(widgets.Bubble), s.Align(s.Center), s.Justify(s.Center)).Label(name).Children(func() {
+			widgets.Icon(icon, 24, widgets.Muted)
+		})
+	}
+	ui.Loading(placeholder, func() {
+		ui.DynamicOn(image, func(img ui.ImageSource) {
+			if img == nil {
+				placeholder()
+				return
 			}
+			button := ui.ButtonBase().Style(s.Width(80), s.Height(80), s.Radius(8), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label(label).Tooltip(label)
+			button.Children(func() {
+				if el := drawImageSource(img); el != nil {
+					el.Fit(ui.Cover).Style(s.Width(80), s.Height(80))
+				}
+			})
+			button.OnClick(func() { app.setPreviewImage(img) })
+			app.imageContextMenu(button, src, img)
 		})
-		button.OnClick(func() {
-			app.setPreviewImage(img)
-		})
-		return
-	}
-	icon := "file"
-	if videoName(src) {
-		icon, label = "player-play", tr("Video")
-	}
-	ui.Box().Style(s.Width(80), s.Height(80), s.Radius(8), s.Background(widgets.Bubble), s.Align(s.Center), s.Justify(s.Center)).Label(label).Children(func() {
-		widgets.Icon(icon, 24, widgets.Muted)
 	})
 }
 

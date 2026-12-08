@@ -14,7 +14,7 @@ func (m *App) agentDescriptors() []agentmeta.Descriptor {
 		}
 		out = append(out, d)
 	}
-	if len(out) == 0 {
+	if m.State.Agents == nil {
 		return agentmeta.All()
 	}
 	return out
@@ -34,4 +34,19 @@ func (m *App) commandChoices(id, project string) ([]model.ComposerChoice, bool) 
 		choices, known = m.Commands[project]
 	}
 	return choices, known
+}
+
+func (m *App) availableAgentIDs() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, opt := range m.State.Agents {
+		if id := opt.Agent; id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if m.State.Agents == nil {
+		return model.Backends
+	}
+	return out
 }

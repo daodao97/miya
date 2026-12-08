@@ -10,7 +10,6 @@ import (
 
 	"miya/internal/appmodel"
 	"miya/internal/automation"
-	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 	"miya/internal/widgets"
@@ -184,11 +183,16 @@ func (m *App) automationCreatePage() {
 						ui.Text(tr("Agent")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
 						// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(appmodel.AgentName(f.Agent)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(func() string {
+							if f.Agent == "" {
+								return tr("Sign in to an agent")
+							}
+							return appmodel.AgentName(f.Agent)
+						}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
 						widgets.Icon("chevron-down", 14, p.muted)
 					})
 					agentPick.PopoverMenuButton(func(menu *ui.Menu) {
-						for _, agent := range model.Backends {
+						for _, agent := range m.availableAgentIDs() {
 							// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 							menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
 								defer m.Refresh()
@@ -211,7 +215,7 @@ func (m *App) automationCreatePage() {
 						if f.Pending != "" && f.Op == "automation-draft" {
 							label = tr("Generating…")
 						}
-						m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || strings.TrimSpace(f.Request) == "").OnClick(func() {
+						m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || f.Agent == "" || strings.TrimSpace(f.Request) == "").OnClick(func() {
 							defer m.Refresh()
 							m.sendAutomationForm("automation-draft")
 						})

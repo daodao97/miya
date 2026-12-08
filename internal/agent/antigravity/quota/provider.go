@@ -30,7 +30,12 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 	if err != nil {
 		return r, err
 	}
-	r.Windows, err = parseUsage(out)
+	reply, err := decodeUsage(out)
+	if err != nil {
+		return r, err
+	}
+	r.SignedIn = true
+	r.Windows, err = quotaWindows(reply)
 	return r, err
 }
 

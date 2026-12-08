@@ -174,6 +174,22 @@ func LoadImage(src string) (ui.ImageSource, error) {
 		return img, nil
 	}
 	ImageMu.Unlock()
+	data, err := ReadImageBytes(src)
+	if err != nil {
+		return nil, err
+	}
+	img, err := ui.DecodeImage(data)
+	if err != nil {
+		return nil, err
+	}
+	ImageMu.Lock()
+	ImageCache[src] = img
+	ImageMu.Unlock()
+	return img, nil
+}
+
+// ReadImageBytes reads the encoded image from a path, file URL or data URI.
+func ReadImageBytes(src string) ([]byte, error) {
 	var data []byte
 	var err error
 	switch {
@@ -197,17 +213,7 @@ func LoadImage(src string) (ui.ImageSource, error) {
 	default:
 		data, err = os.ReadFile(src)
 	}
-	if err != nil {
-		return nil, err
-	}
-	img, err := ui.DecodeImage(data)
-	if err != nil {
-		return nil, err
-	}
-	ImageMu.Lock()
-	ImageCache[src] = img
-	ImageMu.Unlock()
-	return img, nil
+	return data, err
 }
 
 // cachedImage returns an image already decoded, decoding it on a goroutine

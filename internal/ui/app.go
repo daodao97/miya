@@ -82,12 +82,8 @@ type App struct {
 	Appearance   string
 	Dark, themed bool
 
-	// editing is the user message being edited, 0 for none.
-	Editing            int
-	EditText           string
-	EditRestoreFiles   bool
-	editRestorePreview svcproto.RestorePreview
-	editInput          conversation.InlineThreadInput
+	editSession *ui.Signal[*messageEdit]
+	EditText    string
 
 	Complete           completion
 	recall             promptRecall
@@ -260,10 +256,12 @@ func NewChatAppWithController(c Host) *App {
 	app.NeedsReadFrame = func(t model.Thread, state *conversation.ListHandle, groups int) bool {
 		return !app.ProjectDialog && !app.Switcher.Open && !app.ShortcutsOpen && !app.CommandPalette.Open && !t.Busy && !t.Loading && t.HistoryLoaded && groups > 0 && c.DesktopThreadUnread(t) && state.AtEnd()
 	}
+	app.CopyImage = app.copyMessageImage
 	app.Md = markdown.Options{
 		OnLink:    app.OpenMessageLink,
 		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
 		Menu:      app.quoteMenu,
+		Block:     app.MarkdownImageBlock,
 	}
 	if c.RemoteHost() {
 		app.ImagePreview = app.remoteMessageImage

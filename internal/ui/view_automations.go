@@ -798,7 +798,7 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 	a := &app.Autos
 	c := app.C
 	a.Page, a.editID, a.Request, a.Draft, a.DraftErr, a.Drafting, a.editing, a.editErr = "form", "", "", nil, "", false, "", ""
-	a.enable, a.project, a.Agent, a.projectOpen = true, c.State().Cwd, model.Backends[0], false
+	a.enable, a.project, a.Agent, a.projectOpen = true, c.State().Cwd, textutil.FirstNonEmpty(c.AvailableAgents()...), false
 	if c.State().Agent != nil {
 		a.Agent = c.State().Agent()
 	}
@@ -966,7 +966,7 @@ func (app *App) automationComposer() {
 				}
 			})
 			for _, ag := range model.Backends {
-				if ag != a.Agent && !slices.Contains(app.C.EnabledAgents(), ag) {
+				if (a.editID == "" || ag != a.Agent) && !slices.Contains(app.C.AvailableAgents(), ag) {
 					continue
 				}
 				b := widgets.Quiet().Key("agent:" + ag).Style(style.Height(28)).Style(style.Gap(6)).Style(style.PaddingX(9)).Label(model.AgentName(ag))
@@ -1012,7 +1012,7 @@ func (app *App) draftStatus() {
 		if a.DraftErr != "" {
 			label = tr("Retry")
 		}
-		ui.Button(label).Key("generate").Disabled(strings.TrimSpace(a.Request) == "" || a.Drafting || a.Saving).OnClick(func() {
+		ui.Button(label).Key("generate").Disabled(a.Agent == "" || strings.TrimSpace(a.Request) == "" || a.Drafting || a.Saving).OnClick(func() {
 			defer app.Bump()
 			app.startDraft()
 		})

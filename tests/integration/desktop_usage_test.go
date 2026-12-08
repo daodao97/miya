@@ -22,7 +22,7 @@ import (
 func usageFixture() *desktopui.App {
 	return &desktopui.App{Usage: &desktopui.DesktopUsage{Prefs: desktopui.UsagePreferences{Agent: "codex"}, PanelAgent: "codex", Readings: []agentusage.Reading{
 		{Agent: "codex", Account: "test@example.com", AccountKey: "test", Home: "/test/codex", Plan: "pro", At: time.Now(), Windows: []agentusage.Window{{Name: "5 hours", Used: 17, Reset: "11-01 19:00"}, {Name: "7 days", Used: 92, Reset: "11-07 09:00"}}},
-		{Agent: "claude", At: time.Now(), Error: "Sign in to Claude CLI first"},
+		{Agent: "claude", At: time.Now(), SignedIn: true, Error: "Subscription quota is unavailable for this account"},
 		{Agent: "antigravity", Plan: "Google AI Pro", At: time.Now(), Windows: []agentusage.Window{{Name: "Gemini Models · 7 days", Used: 24, Reset: "11-07 09:00"}, {Name: "Gemini Models · 5 hours", Used: 8}}},
 	}}}
 }
@@ -67,7 +67,7 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Resize(desktopui.UsagePanelWidth, float32(app.Usage.Height()))
-	if app.Usage.PanelAgent != "claude" || app.Usage.Prefs.Agent != "codex" || !tt.HasText("Sign in to Claude CLI first") || tt.HasText("17% used") {
+	if app.Usage.PanelAgent != "claude" || app.Usage.Prefs.Agent != "codex" || !tt.HasText("Subscription quota is unavailable for this account") || tt.HasText("17% used") {
 		t.Fatalf("provider preview changed the tray source or showed wrong data: %q", tt.Texts())
 	}
 	assertUsageControls(t, tt, app.Usage.Height())

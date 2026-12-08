@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"miya/internal/agent"
 	"miya/internal/agent/account"
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/quota"
@@ -16,67 +17,59 @@ import (
 )
 
 func (c *Controller) phoneAgentOptions() []phoneproto.AgentOptions {
-	var out []phoneproto.AgentOptions
-	for _, b := range c.Adapters() {
-		if !c.AgentEnabled(b.ID()) {
-			continue
-		}
-		a := phoneproto.AgentOptions{Agent: b.ID(), Current: remote.SendOptions{Model: b.Model(), Effort: b.Effort(), Policy: c.SelectedPermissionPolicy()}}
-		a.Descriptor = agentmeta.For(b.ID())
-		if !a.Descriptor.NativeCommands {
-			a.Commands = b.Commands(c.Cwd, false).PhoneChoices
-		}
-		for _, option := range b.ModelOptions() {
-			a.Models = append(a.Models, phoneproto.ModelOption{Value: option.Value, Label: option.Label, Efforts: option.Efforts, DefaultEffort: option.DefaultEffort})
-		}
-		out = append(out, a)
+	out := []phoneproto.AgentOptions{}
+	for _, id := range c.AvailableAgents() {
+		out = append(out, c.phoneOptionsForAgent(id))
 	}
 	return out
 }
 
-func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agent string) (model.SendRequest, error) {
-	if agent == "" {
-		agent = appmodel.AgentCodex
+func (c *Controller) phoneOptionsForAgent(id string) phoneproto.AgentOptions {
+	b := c.BackendFor(id)
+	a := phoneproto.AgentOptions{Agent: id, Current: remote.SendOptions{Model: b.Model(), Effort: b.Effort(), Policy: c.SelectedPermissionPolicy()}, Descriptor: agentmeta.For(id)}
+	if !a.Descriptor.NativeCommands {
+		a.Commands = b.Commands(c.Cwd, false).PhoneChoices
 	}
-	if !model.RegisteredBackend(agent) {
+	for _, option := range b.ModelOptions() {
+		a.Models = append(a.Models, phoneproto.ModelOption{Value: option.Value, Label: option.Label, Efforts: option.Efforts, DefaultEffort: option.DefaultEffort})
+	}
+	return a
+}
+
+func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID string) (model.SendRequest, error) {
+	if agentID == "" {
+		agentID = appmodel.AgentCodex
+	}
+	if !model.RegisteredBackend(agentID) {
 		return model.SendRequest{}, errors.New("Unsupported agent")
 	}
-	req := model.SendRequest{Agent: agent, Text: r.Text, Attachments: paths, Steer: r.Steer}
+	req := model.SendRequest{Agent: agentID, Text: r.Text, Attachments: paths, Steer: r.Steer}
 	if r.Options == nil {
 		return req, nil
 	}
-	for _, a := range c.phoneAgentOptions() {
-		if a.Agent != agent {
-			continue
-		}
-		var model *phoneproto.ModelOption
-		for i := range a.Models {
-			if a.Models[i].Value == r.Options.Model {
-				model = &a.Models[i]
-				break
-			}
-		}
-		if model == nil {
-			return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
-		}
-		effort := r.Options.Effort
-		if effort != "" && !slices.Contains(model.Efforts, effort) {
-			if agent != agentmeta.Antigravity {
-				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
-			}
-			// Phones can have saved a level from an older Antigravity catalog.
-			effort = ""
-		}
-		switch r.Options.Policy {
-		case "", "on-request", "on-failure", "never":
-		default:
-			return req, errors.New("Invalid permission mode")
-		}
-		req.Model, req.Effort, req.Policy = r.Options.Model, effort, r.Options.Policy
-		req.ExplicitSettings = true
-		return req, nil
+	options := c.BackendFor(agentID).ModelOptions()
+	selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
+		return option.Value == r.Options.Model
+	})
+	if selected < 0 {
+		return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
 	}
-	return req, errors.New("Agent settings are not ready")
+	effort := r.Options.Effort
+	if effort != "" && !slices.Contains(options[selected].Efforts, effort) {
+		if agentID != agentmeta.Antigravity {
+			return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+		}
+		// Phones can have saved a level from an older Antigravity catalog.
+		effort = ""
+	}
+	switch r.Options.Policy {
+	case "", "on-request", "on-failure", "never":
+	default:
+		return req, errors.New("Invalid permission mode")
+	}
+	req.Model, req.Effort, req.Policy = r.Options.Model, effort, r.Options.Policy
+	req.ExplicitSettings = true
+	return req, nil
 }
 
 func (c *Controller) PhoneQueueAction(r remote.Request) error {

@@ -25,6 +25,7 @@ func (c *Controller) RefreshAccount() {
 		c.forward("account", nil)
 		return
 	}
+	c.refreshAgentAccounts()
 	c.accountVersion++
 	request := c.accountVersion
 	if c.accountCancel != nil {

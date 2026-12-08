@@ -36,6 +36,33 @@ func saveBotSnapshot(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
+func TestBotsReturnToChatAlignsWithList(t *testing.T) {
+	app, tt := testApp(t)
+	app.Section = "Bots"
+	app.Refresh()
+	tt.Resize(1512, 949)
+	tt.Advance(time.Second)
+
+	intro, ok := tt.Find("Personal agents with Markdown SOUL.md and MEMORY.md that coordinate work across your registered projects.")
+	if !ok {
+		t.Fatal("Bots list is missing")
+	}
+	back, ok := tt.Find("Back to chat")
+	if !ok {
+		t.Fatal("Bots list is missing Back to chat")
+	}
+	if back.X != intro.X || back.Y >= intro.Y {
+		t.Fatalf("Back to chat is not aligned above the Bots list: back=%+v intro=%+v", back, intro)
+	}
+	if err := tt.Click("Back to chat"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Message Codex"); app.Section != "" || !ok {
+		t.Fatal("Back to chat did not return to the conversation")
+	}
+}
+
 func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	app, _ := testApp(t)
 	c := app.C.(*controller.Controller)

@@ -17,6 +17,8 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/controller"
+	svcproto "miya/internal/service/protocol"
+	desktopui "miya/internal/ui"
 	"miya/internal/uiruntime"
 )
 
@@ -228,10 +230,29 @@ func TestCodexCanRewind(t *testing.T) {
 	}
 }
 
+type editPreviewHost struct {
+	desktopui.Host
+	sent svcproto.Rewind
+}
+
+func (editPreviewHost) PreviewRestoreForMessage(_, _ int) svcproto.RestorePreview {
+	return svcproto.RestorePreview{Available: true, Files: []string{"notes.txt"}}
+}
+
+func (h *editPreviewHost) RewindWithRestore(threadID, messageID int, text string, restore bool) {
+	h.sent = svcproto.Rewind{Thread: threadID, Message: messageID, Text: text, RestoreFiles: restore}
+}
+
 func TestEditMessageInPlace(t *testing.T) {
 	app, tt := testApp(t)
 	c := app.C.(*controller.Controller)
 	c.ClaudeBinary = "/bin/true"
+	host := &editPreviewHost{Host: app.C}
+	app.C = host
+	var previews []func()
+	oldAsync := uiruntime.GoAsync
+	uiruntime.GoAsync = func(f func()) { previews = append(previews, f) }
+	t.Cleanup(func() { uiruntime.GoAsync = oldAsync })
 	c.SetThreads([]model.Thread{{ID: 1, Agent: appmodel.AgentClaude, ServerID: "s1", Title: "Edit me", HistoryLoaded: true, Resumed: true,
 		Messages: []model.Message{{ID: 10, Role: "user", Content: "original prompt"}, {ID: 11, Role: "assistant", Content: "answer", Status: "completed"}}}})
 	c.SetActive(1)
@@ -245,17 +266,48 @@ func TestEditMessageInPlace(t *testing.T) {
 	if err := tt.Click("Edit message"); err != nil {
 		t.Fatalf("no edit button: %v", err)
 	}
-	if app.Editing != 10 || app.EditText != "original prompt" || !tt.HasText("Restart from this message. Later messages will be deleted. Miya will not undo file changes already made.") {
-		t.Fatalf("editor not open: %d %q", app.Editing, app.EditText)
+	if !tt.Focused("Edit message") || app.EditText != "original prompt" || !tt.HasText("Restart from this message. Later messages will be deleted. Miya will not undo file changes already made.") {
+		t.Fatalf("editor not open and focused: %q (%q)", app.EditText, tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.Editing != 0 {
+	if tt.HasText("Cancel") {
 		t.Fatal("Escape did not close the editor")
 	}
 	app.StartEdit(c.Current().Messages[0])
 	tt.Frame()
-	if err := tt.Click("Cancel"); err != nil || app.Editing != 0 {
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("revised prompt")
+	if !tt.Focused("Edit message") || app.EditText != "revised prompt" {
+		t.Fatalf("editor did not accept input: %q", app.EditText)
+	}
+	if len(previews) != 2 {
+		t.Fatalf("expected two queued restore previews, got %d", len(previews))
+	}
+	const restore = "Also restore notes.txt to before this message"
+	previews[0]()
+	tt.Frame()
+	if tt.HasText(restore) {
+		t.Fatal("a closed editor's preview reached the reopened editor")
+	}
+	previews[1]()
+	tt.Frame()
+	if !tt.HasText(restore) || !tt.Focused("Edit message") || app.EditText != "revised prompt" {
+		t.Fatal("restore preview did not appear without disturbing the draft")
+	}
+	if err := tt.Click(restore); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Focus("Edit message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if host.sent != (svcproto.Rewind{Thread: 1, Message: 10, Text: "revised prompt", RestoreFiles: true}) || tt.HasText("Cancel") {
+		t.Fatalf("Enter did not send and close the editor: %+v", host.sent)
+	}
+	app.StartEdit(c.Current().Messages[0])
+	tt.Frame()
+	if err := tt.Click("Cancel"); err != nil || tt.HasText("Cancel") {
 		t.Fatalf("Cancel did not close the editor: %v", err)
 	}
 	c.Update(1, func(t *model.Thread) { t.Busy = true })

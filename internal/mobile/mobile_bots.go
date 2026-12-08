@@ -305,21 +305,6 @@ func (m *App) openBotDetailMobile(id string) {
 	m.sendBotRequest(phoneproto.BotRequest{Action: "detail", ID: id})
 }
 
-func (m *App) mobileBotAgents() []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, opt := range m.State.Agents {
-		if id := opt.Agent; id != "" && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	if len(out) == 0 {
-		return model.Backends
-	}
-	return out
-}
-
 func (m *App) mobileBotPill(label string, fg, bg style.Color) {
 	ui.Row().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(11), style.Align(style.Center), style.NoShrink(true), style.Background(bg)).Children(func() {
 		// TODO(mygo 1.0): .FontSize(min(m.Font(12), 14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -513,7 +498,7 @@ func (m *App) mobileBotCreateView() {
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 		// TODO(mygo 1.0): this handler changes b.Saving, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		m.primaryActionButton("mbot-create", tr("Create bot"), b.Saving || strings.TrimSpace(b.NewName) == "").OnClick(func() {
+		m.primaryActionButton("mbot-create", tr("Create bot"), b.Saving || b.NewAgent == "" || strings.TrimSpace(b.NewName) == "").OnClick(func() {
 			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
@@ -536,7 +521,7 @@ func (m *App) mobileBotCreateView() {
 }
 
 func (m *App) mobileBotAgentGroup(selected string, disabled bool, pick func(string)) {
-	agents := m.mobileBotAgents()
+	agents := m.availableAgentIDs()
 	m.settingsGroup(tr("Default agent"), "", func() {
 		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Default agent")).Children(func() {
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

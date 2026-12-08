@@ -95,7 +95,7 @@ func TestProviderReadsUsage(t *testing.T) {
 			fakeAgy(t, usageReply(tc.groups))
 			p := Provider{}
 			r, err := p.Read(context.Background())
-			if err != nil || p.ID() != catalog.For(catalog.Antigravity).UsageID || p.ID() == "" || r.Agent != p.ID() || r.Plan != "" || r.Resets != nil || len(r.Windows) != len(tc.want) {
+			if err != nil || p.ID() != catalog.For(catalog.Antigravity).UsageID || p.ID() == "" || r.Agent != p.ID() || !r.SignedIn || r.Plan != "" || r.Resets != nil || len(r.Windows) != len(tc.want) {
 				t.Fatalf("reading = %+v, err = %v", r, err)
 			}
 			calls, err := os.ReadFile(os.Getenv("MIYA_TEST_AGY_LAUNCH"))
@@ -115,18 +115,19 @@ func TestProviderReadsUsage(t *testing.T) {
 func TestProviderRejectsUnavailableUsage(t *testing.T) {
 	for _, tc := range []struct {
 		name, output, message string
+		signedIn              bool
 	}{
-		{"failed status", strings.Replace(usageReply(geminiGroup), "SUCCESS", "ERROR", 1), "Antigravity returned no quota"},
-		{"missing data", `{"status":"SUCCESS","command":{"name":"usage"}}`, "Antigravity returned no quota"},
-		{"non JSON", "You must first sign in to Antigravity", "Unrecognized Antigravity usage data"},
-		{"empty groups", usageReply(""), "quota is unavailable"},
-		{"missing fraction", usageReply(`{"buckets":[{"window":"5h"}]}`), "quota is unavailable"},
+		{"failed status", strings.Replace(usageReply(geminiGroup), "SUCCESS", "ERROR", 1), "Antigravity returned no quota", false},
+		{"missing data", `{"status":"SUCCESS","command":{"name":"usage"}}`, "Antigravity returned no quota", false},
+		{"non JSON", "You must first sign in to Antigravity", "Unrecognized Antigravity usage data", false},
+		{"empty groups", usageReply(""), "quota is unavailable", true},
+		{"missing fraction", usageReply(`{"buckets":[{"window":"5h"}]}`), "quota is unavailable", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setUpToken(t)
 			fakeAgy(t, tc.output)
 			r, err := (Provider{}).Read(context.Background())
-			if err == nil || !strings.Contains(err.Error(), tc.message) || len(r.Windows) != 0 {
+			if err == nil || !strings.Contains(err.Error(), tc.message) || r.SignedIn != tc.signedIn || len(r.Windows) != 0 {
 				t.Fatalf("reading = %+v, err = %v, want %q", r, err, tc.message)
 			}
 		})
@@ -147,7 +148,7 @@ func TestAntigravityProbesDoNotLaunchCLIAfterSignOut(t *testing.T) {
 	if SignedIn(ctx, binary) {
 		t.Fatal("account check still reported signed in after token removal")
 	}
-	if r, err := (Provider{}).Read(ctx); !errors.Is(err, errUsageUnavailable) || len(r.Windows) != 0 {
+	if r, err := (Provider{}).Read(ctx); !errors.Is(err, errUsageUnavailable) || r.SignedIn || len(r.Windows) != 0 {
 		t.Fatalf("reading = %+v, err = %v", r, err)
 	}
 	if _, err := os.Stat(os.Getenv("MIYA_TEST_AGY_LAUNCH")); !errors.Is(err, os.ErrNotExist) {
@@ -160,7 +161,7 @@ func TestProviderDoesNotRetryUsageAfterCLIRejectsLogin(t *testing.T) {
 	fakeAgy(t, "Please sign in to view account usage.")
 	t.Setenv("MIYA_TEST_AGY_EXIT", "1")
 
-	if r, err := (Provider{}).Read(t.Context()); !errors.Is(err, errUsageUnavailable) {
+	if r, err := (Provider{}).Read(t.Context()); !errors.Is(err, errUsageUnavailable) || r.SignedIn {
 		t.Fatalf("reading = %+v, err = %v", r, err)
 	}
 	calls, err := os.ReadFile(os.Getenv("MIYA_TEST_AGY_LAUNCH"))

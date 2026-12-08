@@ -167,6 +167,7 @@ func (c *Controller) UpgradeAgent(id string) {
 			if info.Install && id == catalog.Codex && result.Version != "" && c.Ready != nil && !c.Ready() {
 				c.Connect()
 			}
+			c.refreshAgentAccounts()
 			// Running sessions keep their processes; subsequent launches use the
 			// updated executable. Do not restart the shared Codex app-server here.
 			uiruntime.Invalidate()
