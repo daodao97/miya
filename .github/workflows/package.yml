@@ -381,6 +381,50 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('go.mod', 'mygo.json', 'scripts/build-android.sh') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-central-mirror.gradle"
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def applyMirror = { repos ->
+              if (repos == null) {
+                  return
+              }
+              repos.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                      def u = repo.url?.toString() ?: ''
+                      if (u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2')) {
+                          repo.url = mirrorUrl
+                      }
+                  }
+              }
+              if (repos.findByName('GoogleMavenCentralMirror') == null) {
+                  def mirror = repos.maven {
+                      name = 'GoogleMavenCentralMirror'
+                      url = mirrorUrl
+                  }
+                  repos.remove(mirror)
+                  repos.addFirst(mirror)
+              }
+          }
+          gradle.settingsEvaluated { settings ->
+              applyMirror(settings.pluginManagement.repositories)
+              applyMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.allprojects {
+              applyMirror(buildscript.repositories)
+              applyMirror(repositories)
+          }
+          EOF
       - name: Set the version from the tag
         if: github.ref_type == 'tag'
         run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
