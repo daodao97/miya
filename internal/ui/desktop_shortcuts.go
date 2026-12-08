@@ -229,15 +229,24 @@ func (app *App) conversationSwitcherView() {
 func (app *App) shortcutHelpView() {
 	open := app.boundBool(func() bool { return app.ShortcutsOpen }, func(v bool) { app.ShortcutsOpen = v })
 	ui.DialogBase(open, func(backdrop, box ui.Element) {
+		closeHelp := func() {
+			app.ShortcutsOpen = false
+			open.Set(false)
+			app.Bump()
+		}
+		box.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key != ui.KeyEscape || k.Mods != 0 {
+				return false
+			}
+			closeHelp()
+			return true
+		})
 		widgets.DialogMotion(backdrop, box)
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.30)))
 		box.Key("keyboard-shortcuts").Style(style.Direction(style.Vertical), style.Width(560), style.MaxWidth(style.Percent(90)), style.MaxHeight(style.Percent(85)), style.Padding(24), style.Gap(16), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.TextColor(widgets.Ink))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			ui.Text(tr("Keyboard shortcuts")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
-			widgets.ToolButton("x", tr("Close keyboard shortcuts")).Key("close").OnClick(func() {
-				defer app.Bump()
-				open.Set(false)
-			})
+			widgets.ToolButton("x", tr("Close keyboard shortcuts")).Key("close").AutoFocus().OnClick(closeHelp)
 		})
 		ui.ScrollView().Key("bindings").Style(style.Width(style.Fill), style.MaxHeight(440), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {

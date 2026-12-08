@@ -27,6 +27,7 @@ func TestMobileConversationMenuShowsClearWaitingForCards(t *testing.T) {
 		t.Fatal("waiting card has no clear action")
 	}
 	m.State.WaitingVersions = nil
+	m.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Clear waiting status"); ok {
 		t.Fatal("a waiting status without a dismissible card offered the action")
@@ -69,7 +70,7 @@ func TestMobileConversationActionsSheet(t *testing.T) {
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("conversation-actions-zh-%d-dark-%v", width, dark))
 				tt.SetLocale("en")
 				tt.SetPreferences(ui.Preferences{TextScale: 1.8})
-				tt.Frame()
+				tt.Advance(time.Second)
 				if err := tt.Click("Cancel"); err != nil {
 					t.Fatal(err)
 				}

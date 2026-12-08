@@ -13,15 +13,16 @@ func (app *App) agentEnvironmentSettings() {
 		return
 	}
 	widgets.SettingsGroup(tr("Agent environment"), tr("Agents are installed and run in the selected environment. Windows and WSL keep separate sign-ins."), func() {
-		on := env.WSL != ""
-		ui.Switch(widgets.ValueSignal(&on), "").Key("wsl").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
+		on := ui.NewSignal(env.WSL != "")
+		ui.Switch(on, "").Key("wsl").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
+			defer app.Bump()
 			next := ""
-			if on {
+			if on.Peek() {
 				next = "*"
 			}
 			app.C.SetAgentEnvironment(next)
 		})
-		if on {
+		if on.Peek() {
 			value := env.WSL
 			if value == "*" {
 				value = ""

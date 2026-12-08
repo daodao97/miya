@@ -69,6 +69,7 @@ func TestMobileComposerOffersFilesAlongsideConversations(t *testing.T) {
 	}
 	tt.Type("查看 @memory")
 	m.FileRefs = &mobile.MobileFileReferences{Project: "/a", Query: "memory", Supported: true, Choices: []model.ComposerChoice{{Name: "docs/memory notes.md"}}}
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Referenced conversation") || !tt.HasText("memory 设计") || !tt.HasText("Reference file") || !tt.HasText("docs/memory notes.md") {
 		t.Fatalf("missing reference choices: %q", tt.Texts())

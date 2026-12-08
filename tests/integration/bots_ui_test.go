@@ -40,6 +40,7 @@ func TestBotsReturnToChatAlignsWithList(t *testing.T) {
 	app, tt := testApp(t)
 	app.Section = "Bots"
 	app.Refresh()
+	app.Refresh()
 	tt.Resize(1512, 949)
 	tt.Advance(time.Second)
 
@@ -98,6 +99,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	app.Workspace = c.Cwd
 	app.ExpandedProject = miyaProj
 	app.Section = "Bots"
+	app.Refresh()
 	app.Bots.Mode = ""
 	tt := ui.NewTester(app.Render, 1200, 960)
 	tt.Frame()
@@ -109,6 +111,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	c.NewThread()
 	app.ExpandedProject = ""
 	app.Section = ""
+	app.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Scout"); !ok {
 		t.Fatal("desktop sidebar/home did not render bot name Scout")
@@ -143,6 +146,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	app.Bots.SoulText = detail.Soul
 	app.Bots.MemoryText = detail.Memory
 	app.Section = "Bots"
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("Profile & runtime"); !ok {
@@ -154,6 +158,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, tt, "desktop-bot-detail-general")
 
 	app.Bots.Tab = 1 // Memory
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("SOUL.md"); !ok {
@@ -171,6 +176,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, tt, "desktop-bot-detail-memory")
 
 	app.Bots.Tab = 2 // Automations
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("Look around & automations"); !ok {
@@ -179,6 +185,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, tt, "desktop-bot-detail-automations")
 
 	app.Bots.Tab = 3 // Channels
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("External channels"); !ok {
@@ -222,6 +229,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	m.Bots.EditLookSchedule = bot.DefaultLookAroundCron
 	m.Bots.SoulText = detail.Soul
 	m.Bots.MemoryText = detail.Memory
+	m.Refresh()
 	mt.Frame()
 	mt.Advance(400 * time.Millisecond)
 	if _, ok := mt.Find("Profile & runtime"); !ok {
@@ -230,6 +238,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, mt, "mobile-bot-detail-general")
 
 	m.Bots.Tab = 1 // Memory
+	m.Refresh()
 	mt.Frame()
 	mt.Advance(400 * time.Millisecond)
 	if _, ok := mt.Find("SOUL.md"); !ok {
@@ -241,6 +250,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, mt, "mobile-bot-detail-memory")
 
 	m.Bots.Tab = 2 // Automations
+	m.Refresh()
 	mt.Frame()
 	mt.Advance(400 * time.Millisecond)
 	if _, ok := mt.Find("Look around & automations"); !ok {
@@ -249,6 +259,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	saveBotSnapshot(t, mt, "mobile-bot-detail-automations")
 
 	m.Bots.Tab = 3 // Channels
+	m.Refresh()
 	mt.Frame()
 	mt.Advance(400 * time.Millisecond)
 	if _, ok := mt.Find("External channels"); !ok {

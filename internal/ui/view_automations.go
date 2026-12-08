@@ -748,6 +748,7 @@ func (app *App) deleteAutomation(id string) {
 
 // openAutomationForm starts a new automation, or edits v.
 func (app *App) OpenAutomationForm(v *automation.View) {
+	defer app.Bump()
 	a := &app.Autos
 	c := app.C
 	a.Page, a.editID, a.Request, a.Draft, a.DraftErr, a.Drafting, a.editing, a.editErr = "form", "", "", nil, "", false, "", ""
@@ -875,7 +876,10 @@ func (app *App) automationComposer() {
 		in := ui.TextAreaBase(widgets.ValueSignal(&a.Request)).Placeholder(tr("For example: Check new issues every weekday at 9 AM, fix what you can and pass go test, then list anything unresolved")).Lines(3, 8)
 		in.Key("request").Label(tr("What to do")).Style(style.Width(style.Fill), style.Padding(16, 18, 6, 18), style.FontSize(15), style.LineHeight(1.6))
 		in.OnChange(func() {
-			app.invalidateDraft()
+			if a.Draft != nil || a.Drafting || a.DraftErr != "" {
+				app.invalidateDraft()
+				app.Bump()
+			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
 			pb := widgets.Quiet().Key("project").Style(style.Height(28)).Style(style.Gap(6)).Style(style.PaddingX(9)).Label(tr("Projects"))

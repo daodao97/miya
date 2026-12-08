@@ -312,21 +312,24 @@ func (m *App) approvalPage() {
 		})
 	})
 	m.bottomActionBar(m.settingsBackground(), func() {
-		m.requestError(string(a.ID))
-		if m.ApprovalPending[string(a.ID)] {
-			ui.Row().Key("submitting").Style(s.Gap(8), s.Align(s.Center)).Style(widgets.Reveal).Children(func() {
-				ui.Spinner()
-				ui.Text(tr("Submitting…")).Style(s.TextColor(p.muted), s.FontSize(m.Font(13)))
-			})
-		}
-		switch a.Kind() {
-		case interaction.DesktopControl:
-			m.takeoverRequestActions(a)
-		case interaction.Questions:
-			m.questionActions(a)
-		default:
-			m.elicitationActions(a)
-		}
+		ui.Dynamic(func() {
+			m.revision().Get()
+			m.requestError(string(a.ID))
+			if m.ApprovalPending[string(a.ID)] {
+				ui.Row().Key("submitting").Style(s.Gap(8), s.Align(s.Center)).Style(widgets.Reveal).Children(func() {
+					ui.Spinner()
+					ui.Text(tr("Submitting…")).Style(s.TextColor(p.muted), s.FontSize(m.Font(13)))
+				})
+			}
+			switch a.Kind() {
+			case interaction.DesktopControl:
+				m.takeoverRequestActions(a)
+			case interaction.Questions:
+				m.questionActions(a)
+			default:
+				m.elicitationActions(a)
+			}
+		})
 	})
 }
 

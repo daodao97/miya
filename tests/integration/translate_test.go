@@ -11,6 +11,7 @@ import (
 	"miya/internal/translate"
 	"miya/internal/widgets"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,14 +61,18 @@ func clickTranslate(t *testing.T, tt *ui.Tester, text string) {
 	if !ok {
 		t.Fatalf("no translate button after %q: %q", text, tt.Texts())
 	}
-	icon, ok := tt.Find(translateIcon)
-	if !ok {
-		t.Fatalf("no translate button: %q", tt.Texts())
+	// Markdown exposes the paragraph, including its inline object, as a
+	// single text. Shape the preceding words to hit the inline button.
+	const fontSize = 13
+	var prefixWidth float32
+	ui.NewTester(func() {
+		prefixWidth = ui.Current().ShapeText(text+" ", style.FontSize(fontSize), 0).Width
+	}, 10, 10)
+	x := para.X + prefixWidth + fontSize*0.75
+	if x > para.X+para.W || para.H > 3*fontSize {
+		t.Fatalf("translate button does not fit on the paragraph line: x=%v paragraph=%+v", x, para)
 	}
-	if icon.Y < para.Y-1 || icon.Y+icon.H > para.Y+para.H+1 || para.H > 2*icon.H {
-		t.Fatalf("button %+v not on the line of its paragraph %+v", icon, para)
-	}
-	tt.ClickAt(ui.Point{X: icon.X + icon.W/2, Y: icon.Y + icon.H/2})
+	tt.ClickAt(ui.Point{X: x, Y: para.Center().Y})
 	tt.Advance(time.Second)
 }
 
@@ -213,9 +218,9 @@ func TestReplyTranslatedElsewhereShowsTranslated(t *testing.T) {
 	const english = "I fixed the parser and added a test that covers the empty input case."
 	const chinese = "我修复了解析器，并添加了一个覆盖空输入情况的测试。"
 	kept := map[string]string{}
-	var revision uint64
+	revision := ui.NewSignal[uint64](0)
 	asked := 0
-	app.TranslationRevision = func() uint64 { return revision }
+	app.TranslationRevision = revision.Get
 	app.LookupTranslations = func(keys []string, done func(map[string]string)) bool {
 		asked++
 		found := map[string]string{}
@@ -236,7 +241,7 @@ func TestReplyTranslatedElsewhereShowsTranslated(t *testing.T) {
 	}
 	// The phone translates it: the desktop counts one more translation.
 	kept[translate.Key(english, "zh-Hans")] = chinese
-	revision++
+	revision.Update(func(v uint64) uint64 { return v + 1 })
 	tt.Frame()
 	tt.Advance(time.Second)
 	if asked != 2 || !shows(tt, chinese) {
@@ -244,7 +249,7 @@ func TestReplyTranslatedElsewhereShowsTranslated(t *testing.T) {
 	}
 	// Back to the original here, it stays: only this device chooses.
 	clickTranslate(t, tt, chinese)
-	revision++
+	revision.Update(func(v uint64) uint64 { return v + 1 })
 	tt.Frame()
 	if !shows(tt, english) {
 		t.Fatalf("original not kept: %q", tt.Texts())

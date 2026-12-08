@@ -54,6 +54,7 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 			}
 			pane.Loaded, pane.LoadedAt = true, time.Now()
 			pane.Rows = []widgets.CollaborationTaskView{{ID: "review", Title: "Review", Agent: appmodel.AgentCodex}}
+			pane.SetOpen(false)
 			tt.Frame()
 			tt.Frame()
 			working := ""
@@ -98,9 +99,8 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 					count++
 				}
 			}
-			// The status widget contributes a label and text, with no duplicate
-			// duration below the latest reply. Historical timing remains there.
-			if count != 2 || !tt.HasText("Worked for 3s") {
+			// The latest duration is shown once. Historical timing remains in the list.
+			if count != 1 || !tt.HasText("Worked for 3s") {
 				t.Fatal("duplicate latest duration or missing historical timing", tt.Texts())
 			}
 			if tt.HasText(working) {

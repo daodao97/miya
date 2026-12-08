@@ -291,7 +291,7 @@ func TestDesktopCompletionStaysUnreadWithoutDisplayingMessages(t *testing.T) {
 	app.MarkRequestedThreadRead()
 	tt.Frame()
 	if c.DesktopThreadUnread(c.Current()) || tt.HasText("Completed") {
-		t.Fatal("explicitly viewing the completed result should clear unread")
+		t.Fatalf("explicitly viewing the completed result should clear unread: unread=%v busy=%v loading=%v status=%q group=(busy=%v rev=%d completed=%d) revision=%d", c.DesktopUnread, c.Current().Busy, c.Current().Loading, c.Current().Status, app.Groups.Busy, app.Groups.Revision, app.Groups.CompletedAt, c.Revision())
 	}
 }
 
@@ -308,7 +308,7 @@ func TestDesktopOpenCompletionBecomesReadAfterDisplayingLatest(t *testing.T) {
 	// The previous frame still showed a running turn.
 	app.MarkDisplayedThreadRead()
 	if !c.DesktopThreadUnread(c.Current()) {
-		t.Fatal("completion was acknowledged before its finished frame")
+		t.Fatalf("completion was acknowledged before its finished frame: unread=%v busy=%v loading=%v status=%q group=(busy=%v rev=%d completed=%d) revision=%d", c.DesktopUnread, c.Current().Busy, c.Current().Loading, c.Current().Status, app.Groups.Busy, app.Groups.Revision, app.Groups.CompletedAt, c.Revision())
 	}
 	tt.Frame()
 	if !app.ListFor(1).AtEnd() {
@@ -381,7 +381,7 @@ func TestDesktopDisplayedReadWaitsForLatestAndVisibleConversation(t *testing.T) 
 	c.Update(1, func(t *model.Thread) { t.CompletedAtMs = 200 })
 	app.MarkDisplayedThreadRead()
 	if !c.DesktopThreadUnread(c.Current()) {
-		t.Fatal("new completion metadata was acknowledged before rendering")
+		t.Fatalf("new completion metadata was acknowledged before rendering: unread=%v busy=%v loading=%v status=%q group=(busy=%v rev=%d completed=%d) revision=%d", c.DesktopUnread, c.Current().Busy, c.Current().Loading, c.Current().Status, app.Groups.Busy, app.Groups.Revision, app.Groups.CompletedAt, c.Revision())
 	}
 	tt.Frame()
 	app.MarkDisplayedThreadRead()

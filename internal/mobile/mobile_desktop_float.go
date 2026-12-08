@@ -28,6 +28,7 @@ func (m *App) DesktopMinimize(p *MobileDesktopPage) {
 	if p == nil || m.DesktopPage != p || p.Phase == "ended" {
 		return
 	}
+	defer m.Refresh()
 	p.Floating = true
 	p.keyboard, p.More, p.appSwitcher, p.moreKeys, p.focusText = false, false, false, false, false
 	m.desktopEndLiveDrag(p, p.pointer.dragAt)
@@ -47,6 +48,7 @@ func (m *App) DesktopRestore(p *MobileDesktopPage) {
 	if p == nil || m.DesktopPage != p || !p.Floating {
 		return
 	}
+	defer m.Refresh()
 	p.Floating = false
 	if m.Router().Path() != "/desktop" {
 		m.Router().Push("/desktop")

@@ -21,6 +21,7 @@ func TestSidebarDeletesConversationInItsProject(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app, tt := testApp(t)
 			c := app.C.(*controller.Controller)
+			c.Connecting = true // Keep project changes on the cached fixture.
 			other := filepath.Join(t.TempDir(), "other")
 			target := model.Thread{ID: 1, ServerID: "target", Title: "Delete this conversation", Busy: true}
 			keep := model.Thread{ID: 2, ServerID: "keep", Title: "Keep this conversation", HistoryLoaded: true, Draft: "keep draft"}
@@ -36,6 +37,7 @@ func TestSidebarDeletesConversationInItsProject(t *testing.T) {
 				c.RememberDraft("old draft")
 			}
 			c.ProjectCache[c.Cwd] = c.Threads()
+			app.Refresh()
 			tt.Frame()
 			tt.Advance(time.Second) // the conversations grow into the sidebar
 			r, ok := tt.Find(target.Title)

@@ -185,14 +185,14 @@ func drag(tt *ui.Tester, x0, x1, y float32) { dragOver(tt, x0, x1, y, 16*time.Mi
 // dragOver drags in 8 steps of step each: slowly, the drawer settles by
 // where it is; quickly, a throw carries it on.
 func dragOver(tt *ui.Tester, x0, x1, y float32, step time.Duration) {
-	tt.Press(ui.Point{X: x0, Y: y}, 0)
+	tt.FingerDown(ui.Point{X: x0, Y: y})
 	tt.Frame()
 	for i := 1; i <= 8; i++ {
 		tt.Advance(step)
-		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*float32(i)/8, Y: y})
+		tt.FingerMove(ui.Point{X: x0 + (x1-x0)*float32(i)/8, Y: y})
 		tt.Frame()
 	}
-	tt.Release(ui.Point{X: x1, Y: y})
+	tt.FingerUp(ui.Point{X: x1, Y: y})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -228,6 +228,7 @@ func TestMobileDrawerScrim(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
 	m.Menu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -246,6 +247,7 @@ func TestMobileDrawerScrimTouch(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
 	m.Menu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -265,6 +267,7 @@ func TestMobileDrawerScrimWobblyTap(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
 	m.Menu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -325,6 +328,7 @@ func TestMobileDrawerThrowStopsAtItsEdges(t *testing.T) {
 		}
 	}
 	m.Menu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

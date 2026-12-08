@@ -89,10 +89,13 @@ func TestDesktopApplicationPickerSearchAndLayout(t *testing.T) {
 			tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 			tt.Frame()
 			tt.Frame()
-			for _, s := range []string{"Windows", "Apps", "Search apps", "Notes", "Terminal", "Finder"} {
+			for _, s := range []string{"Windows", "Apps", "Notes", "Terminal", "Finder"} {
 				if !tt.HasText(s) {
 					t.Fatal("missing", s)
 				}
+			}
+			if _, ok := tt.Find("Search apps"); !ok {
+				t.Fatal("missing Search apps")
 			}
 			a, _ := tt.Find("Open Notes")
 			b, _ := tt.Find("Open Finder")
@@ -101,11 +104,13 @@ func TestDesktopApplicationPickerSearchAndLayout(t *testing.T) {
 			}
 			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("desktop-apps-%d", int(width)))
 			p.AppSearch = "terminal"
+			m.Refresh()
 			tt.Frame()
 			if !tt.HasText("Terminal") || tt.HasText("Notes") {
 				t.Fatal("search did not filter apps")
 			}
 			p.AppSearch = "no match"
+			m.Refresh()
 			tt.Frame()
 			if !tt.HasText("No apps found.") {
 				t.Fatal("missing empty state")
@@ -127,11 +132,13 @@ func TestDesktopApplicationEntryOnlyOnSupportedMenuLease(t *testing.T) {
 		t.Fatal("missing app entry")
 	}
 	p.Pickable = false
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText("Open app") {
 		t.Fatal("authorization view offered app launching")
 	}
 	p.Pickable, p.AppsAvailable = true, false
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText("Open app") {
 		t.Fatal("old host offered app launching")

@@ -314,7 +314,6 @@ func (m *App) prunePendingSends() {
 }
 
 func (m *App) pendingSendStatus() {
-	var edit *mobilePendingSend
 	for _, p := range m.Outbox {
 		if p.echoed || !m.pendingFor(p, m.Viewer.Current()) {
 			continue
@@ -331,7 +330,7 @@ func (m *App) pendingSendStatus() {
 					})
 					m.pill("edit", tr("Edit message"), false).Disabled(m.Sending || m.Draft != "" || len(m.Images) != 0).OnClick(func() {
 						defer m.Refresh()
-						edit = p
+						m.editPendingSend(p)
 					})
 				})
 				return
@@ -346,9 +345,6 @@ func (m *App) pendingSendStatus() {
 			})
 		})
 	}
-	if edit != nil {
-		m.editPendingSend(edit)
-	}
 }
 
 // Sent applies acknowledgement to the submitted message, never to the current
@@ -358,6 +354,7 @@ func (m *App) Sent(id int, msg string) {
 	if !m.Sending || p == nil || p.waitingForConnection {
 		return
 	}
+	defer m.Refresh()
 	if msg != "" {
 		m.failPendingSend(msg)
 		mobileFeedback(mygo.Haptics.Error)

@@ -156,9 +156,9 @@ func TestMessageFileLinkMenusAcrossRenderers(t *testing.T) {
 			if !ok {
 				t.Fatal("file link missing")
 			}
-			tt.RightClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
+			tt.RightClickAt(ui.Point{X: r.X + 12, Y: r.Center().Y})
 			if err := tt.ChooseMenuItem("Copy path"); err != nil {
-				t.Fatal(err)
+				t.Fatalf("%v, link bounds=%v menu=%v", err, r, tt.Menu())
 			}
 			if got, want := tt.Clipboard(), filepath.Join(app.C.(*controller.Controller).Cwd, "docs/report.md"); got != want {
 				t.Fatalf("copied %q, want %q", got, want)

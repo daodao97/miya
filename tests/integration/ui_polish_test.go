@@ -21,6 +21,7 @@ import (
 func TestDesktopHomeProjectQuickSwitcherPopover(t *testing.T) {
 	app, tt := testApp(t)
 	app.Sidebar = false
+	app.Refresh()
 	c := app.C.(*controller.Controller)
 	other := t.TempDir()
 	c.SetProjects([]projectmodel.Project{
@@ -46,6 +47,7 @@ func TestDesktopHomeProjectQuickSwitcherPopover(t *testing.T) {
 func TestDesktopToastShowsAndDismissesNotice(t *testing.T) {
 	app, tt := testApp(t)
 	app.Notice = "Copied session link"
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Copied session link") {
 		t.Fatalf("toast missing notice: %q", tt.Texts())
@@ -94,7 +96,7 @@ func TestCopyCheckmarkResetsAutomatically(t *testing.T) {
 	if !app.Copied[2] {
 		t.Fatal("copy click did not mark group copied")
 	}
-	time.Sleep(1700 * time.Millisecond)
+	tt.Advance(1700 * time.Millisecond)
 	tt.Frame()
 	if app.Copied[2] {
 		t.Fatal("copy checkmark did not reset after feedback TTL")

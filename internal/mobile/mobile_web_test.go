@@ -3,6 +3,7 @@ package mobile
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -24,10 +25,19 @@ func TestMobileMessageOpensDesktopWebLink(t *testing.T) {
 				opened = link
 				m.openMessageLink(link)
 			}
+			var linkX float32
 			tt := ui.NewTester(func() {
+				ctx := ui.Current()
+				linkX = ctx.ShapeText("Preview: ", style.Attr{}, 0).Width + ctx.ShapeText(tc.label, style.Attr{}, 0).Width/2
 				m.View.MessageView(model.Message{ID: 1, Role: tc.role, Content: tc.content}, false)
 			}, 390, 250)
-			if err := tt.Click(tc.label); err != nil {
+			if tc.name == "markdown link" {
+				paragraph, ok := tt.Find("Preview: Open preview.")
+				if !ok {
+					t.Fatal("markdown link paragraph is missing")
+				}
+				tt.ClickAt(ui.Point{X: paragraph.X + linkX, Y: paragraph.Center().Y})
+			} else if err := tt.Click(tc.label); err != nil {
 				t.Fatal(err)
 			}
 			if opened != address {

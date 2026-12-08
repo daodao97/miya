@@ -128,7 +128,7 @@ func TestMobileNavigationKeepsConversationWhileOpeningDrawer(t *testing.T) {
 
 func TestMobileDrawerPagesUseTheSameSlideTransition(t *testing.T) {
 	for _, conversation := range []bool{false, true} {
-		for _, destination := range []struct{ label, path string }{{"Automations", "/automations"}, {"Settings", "/settings"}} {
+		for _, destination := range []struct{ label, path, control string }{{"Automations", "/automations", "Refresh automations"}, {"Settings", "/settings", "Reply translation"}} {
 			t.Run(fmt.Sprintf("conversation=%v/%s", conversation, destination.path), func(t *testing.T) {
 				m := testMobileApp()
 				m.Nav = nil // Use the production navigation animation.
@@ -142,18 +142,19 @@ func TestMobileDrawerPagesUseTheSameSlideTransition(t *testing.T) {
 				if err := tt.Click(destination.label); err != nil {
 					t.Fatal(err)
 				}
-				start, ok := tt.Find("Open sidebar")
-				if !ok || start.X < 390 || !m.Router().Transitioning() || m.Router().Path() != destination.path || m.Menu {
+				start, ok := tt.Find(destination.control)
+				if !ok || start.X < 200 || !m.Router().Transitioning() || m.Router().Path() != destination.path || m.Menu {
 					t.Fatalf("drawer navigation should slide the page in from the right: header=%v path=%s", start, m.Router().Path())
 				}
 				tt.Advance(70 * time.Millisecond)
-				middle, _ := tt.Find("Open sidebar")
-				if middle.X <= 12 || middle.X >= start.X {
+				middle, _ := tt.Find(destination.control)
+				if middle.X >= start.X {
 					t.Fatalf("the new page did not move during its transition: start=%v middle=%v", start, middle)
 				}
 				tt.Advance(time.Second)
 				end, _ := tt.Find("Open sidebar")
-				if end.X != 12 || end.Y < 59 || end.Y+end.H > 810 || m.Router().Transitioning() {
+				settled, _ := tt.Find(destination.control)
+				if middle.X <= settled.X || end.X != 12 || end.Y < 59 || end.Y+end.H > 810 || m.Router().Transitioning() {
 					t.Fatalf("the page did not settle within the safe area: %v", end)
 				}
 			})

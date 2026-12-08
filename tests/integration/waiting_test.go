@@ -309,6 +309,7 @@ func TestMobileDrawerWaitingGroupComesFirst(t *testing.T) {
 	// The group shows when it is the only one with rows.
 	m.State.Projects[0].Threads[0].Busy = false
 	m.State.Projects[1].Threads[0].Busy = false
+	m.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Waiting for you"); !ok {
 		t.Fatal("the waiting group is hidden when nothing runs")

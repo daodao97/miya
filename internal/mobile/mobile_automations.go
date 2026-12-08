@@ -76,6 +76,7 @@ func (m *App) ReceiveAutomationRun(data json.RawMessage, message string) {
 	if json.Unmarshal(data, &result) != nil || result.RequestID == "" || result.RequestID != m.Autos.RunRequest {
 		return
 	}
+	defer m.Refresh()
 	a := &m.Autos
 	a.RunRequest, a.runErr = "", message
 	if result.List != nil {
@@ -86,11 +87,11 @@ func (m *App) ReceiveAutomationRun(data json.RawMessage, message string) {
 
 func (m *App) interruptAutomationRequest() {
 	m.InterruptCollaborationRequests()
-	m.InterruptAutomationForm()
 	if m.Autos.RunRequest != "" {
 		m.Autos.RunRequest, m.Autos.runErr = "", tr("Disconnected. Refresh to check run status.")
 	}
 	m.Autos.ReviewBusy = false
+	m.InterruptAutomationForm()
 }
 
 func (m *App) loadPhoneAutomations() {
@@ -111,6 +112,7 @@ func (m *App) loadPhoneAutomations() {
 }
 
 func (m *App) ReceiveAutomations(data json.RawMessage, message string) {
+	defer m.Refresh()
 	m.Autos.Loading = false
 	if message != "" {
 		m.Autos.Err = message

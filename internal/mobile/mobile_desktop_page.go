@@ -1136,13 +1136,12 @@ func (m *App) desktopPageView(p *MobileDesktopPage) {
 							}
 						})
 					}
-					m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").OnClick(func() {
-						defer m.Refresh()
-						if showMinimize {
+					if showMinimize {
+						m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").OnClick(func() {
 							c.Blur()
 							m.DesktopMinimize(p)
-						}
-					})
+						})
+					}
 					if showChoose {
 						label := tr("Switch window")
 						if !p.WindowOnly && p.DisplaysAvailable {
@@ -1532,23 +1531,26 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
 	if p.appSwitcher {
 		pw := min(p.View.W-24, 360)
-		m.desktopAppSwitcherPanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
+		ui.Dynamic(func() {
+			m.revision().Get()
+			m.desktopAppSwitcherPanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
+		})
 	} else if p.More {
 		pw := min(p.View.W-24, 340)
 		m.desktopMorePanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
 	ui.Row().Key("desktop-controls").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(pad), style.Gap(gap), style.Align(style.Center), style.Radius(h/2), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.24)})).Children(func() {
-		m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).OnClick(func() {
-			defer m.Refresh()
-			if hasApps {
+		if hasApps {
+			m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).OnClick(func() {
+				defer m.Refresh()
 				c.Blur()
 				if !p.WindowOnly {
 					m.DesktopToggleAppSwitcher(p)
 				} else {
 					m.DesktopChooseApps(p)
 				}
-			}
-		})
+			})
+		}
 		m.desktopControl("desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).OnClick(func() {
 			defer m.Refresh()
 			p.keyboard, p.More, p.appSwitcher, p.moreKeys = !p.keyboard, false, false, false
@@ -1569,12 +1571,12 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 			path := m.desktopPrefsFile()
 			go func() { _ = control.WritePrefs(path, prefs) }()
 		})
-		m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
-			defer m.Refresh()
-			if hasMore {
+		if hasMore {
+			m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
+				defer m.Refresh()
 				p.More, p.appSwitcher = !p.More, false
-			}
-		})
+			})
+		}
 		m.desktopControl("desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).OnClick(func() {
 			defer m.Refresh()
 			p.controlsCollapsed, p.More, p.appSwitcher = true, false, false
@@ -1585,7 +1587,7 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 // desktopControl is a round icon button in the floating capsule.
 func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 	fg := m.Pal.ink
-	b := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).Label(label)
+	b := m.phoneButton().Key(key).Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).Label(label)
 	if on {
 		b.Style(style.Background(m.Pal.ink))
 		fg = m.Pal.Bg
@@ -1605,7 +1607,10 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 	panel.Children(func() {
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(max(44, p.View.H-bottom-36))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-				m.desktopPrivacyView(p)
+				ui.DynamicOn(func() mobileDesktopPrivacy {
+					m.revision().Get()
+					return p.Privacy
+				}, func(mobileDesktopPrivacy) { m.desktopPrivacyView(p) })
 				if !p.Trackpad {
 					m.mobileSegmented("desktop-touch-mode", tr("Touch"), p.TouchMode, false, func(next int) {
 						p.TouchMode = next

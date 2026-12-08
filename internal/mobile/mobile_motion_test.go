@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"bytes"
+	"image"
 	"testing"
 	"time"
 
@@ -92,7 +94,9 @@ func TestConversationActionsSheetSlidesInAndOut(t *testing.T) {
 	m := composerApp(t)
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
+	closed := tt.Image()
 	m.ConversationMenu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
@@ -106,13 +110,23 @@ func TestConversationActionsSheetSlidesInAndOut(t *testing.T) {
 	if early.Y <= rest.Y+20 {
 		t.Fatalf("the sheet did not rise into place: early %v, rest %v", early, rest)
 	}
+	opened := tt.Image()
 	m.ConversationMenu = false
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	leaving, ok := tt.Find(tr("Cancel"))
-	if !ok || leaving.Y <= rest.Y {
-		t.Fatalf("the sheet did not slide away: %v %v", leaving, ok)
+	// Exiting overlays are removed from hit testing before their final paint.
+	// Compare pixels in the sheet's lower half while it leaves.
+	leaving := tt.Image()
+	bottom := leaving.Rect
+	bottom.Min.Y = int(rest.Y) - 40
+	pixels := func(img *image.RGBA) []byte {
+		start := img.PixOffset(0, bottom.Min.Y)
+		return img.Pix[start:]
+	}
+	if bytes.Equal(pixels(leaving), pixels(opened)) || bytes.Equal(pixels(leaving), pixels(closed)) {
+		t.Fatal("sheet did not paint an intermediate closing frame")
 	}
 	tt.Advance(time.Second)
 	tt.Frame()

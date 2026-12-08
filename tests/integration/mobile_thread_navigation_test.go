@@ -118,12 +118,20 @@ func TestMobileMessageLinksOpenConversation(t *testing.T) {
 				m.ShowThread(source)
 				tt := ui.NewTester(m.ViewRoot, float32(width), 750)
 				tt.Frame()
-				r, ok := tt.Find("Target conversation")
+				label := "Target conversation"
+				if kind == "assistant-mention" {
+					label = "@Target conversation"
+				}
+				r, ok := tt.Find(label)
 				if !ok {
 					t.Fatal("missing target link", tt.Texts())
 				}
 				// Markdown exposes its containing paragraph to Find. Tap its words.
-				tt.ClickAt(ui.Point{X: r.X + 12, Y: r.Y + r.H/2})
+				x := r.X + 12
+				if kind == "assistant-mention" {
+					x += 16 // Skip the leading @ outside the Markdown link.
+				}
+				tt.ClickAt(ui.Point{X: x, Y: r.Center().Y})
 				tt.Frame()
 				if m.Open != target.ID || m.Selected != "/b" {
 					t.Fatalf("link did not navigate: open=%d err=%q", m.Open, m.SendErr)

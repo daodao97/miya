@@ -62,27 +62,35 @@ const (
 // toolbar of panes over one centered column of grouped settings.
 func (app *App) settingsView() {
 	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(28)).Children(func() {
-		app.settingsToolbar()
-		// Each pane crosses to the next, as a settings window's do.
-		ui.Column().Key(fmt.Sprint("pane:", app.SettingsTab)).Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(28)).Style(widgets.CrossFade).Children(func() {
-			switch app.SettingsTab {
-			case AgentsSettingsTab:
-				app.agentsPane()
-			case AccountSettingsTab:
-				app.account.view()
-			case PhoneSettingsTab:
-				app.phoneSettings()
-				app.remoteControlSettings()
-			case MemorySettingsTab:
-				app.memoryView()
-			case BrowserSettingsTab:
-				app.browserSettings()
-			case AdvancedSettingsTab:
-				app.ServiceSettings()
-				app.webhookSettings()
-			default:
-				app.generalSettings()
-			}
+		ui.Dynamic(func() { app.track(); app.settingsToolbar() })
+		// Keep the pane slot mounted while its contents update.
+		ui.DynamicOn(func() int {
+			app.revSignal().Get()
+			return app.SettingsTab
+		}, func(tab int) {
+			ui.Column().Key(tab).Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(28), widgets.CrossFade).Children(func() {
+				ui.Dynamic(func() {
+					app.track()
+					switch tab {
+					case AgentsSettingsTab:
+						app.agentsPane()
+					case AccountSettingsTab:
+						app.account.view()
+					case PhoneSettingsTab:
+						app.phoneSettings()
+						app.remoteControlSettings()
+					case MemorySettingsTab:
+						app.memoryView()
+					case BrowserSettingsTab:
+						app.browserSettings()
+					case AdvancedSettingsTab:
+						app.ServiceSettings()
+						app.webhookSettings()
+					default:
+						app.generalSettings()
+					}
+				})
+			})
 		})
 	})
 }

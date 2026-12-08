@@ -66,6 +66,7 @@ func TestRemoteMiyaUpdateRequiresClickAndVerifiesReleaseAfterReconnect(t *testin
 	c := app.C.(*controller.Controller)
 	c.Run = d.push
 	c.Mirror = &svcclient.Mirror{RemoteHost: true}
+	app.Refresh()
 	old, actions := updateTestClient(t, svcproto.Hello{PID: 100, Release: "1.0.0", SelfUpdate: true, Busy: true})
 	c.Remote = old
 	c.RememberDraft("draft survives remote update")
@@ -86,6 +87,7 @@ func TestRemoteMiyaUpdateRequiresClickAndVerifiesReleaseAfterReconnect(t *testin
 	}
 	wrong, _ := updateTestClient(t, svcproto.Hello{PID: 200, Release: "1.0.0", SelfUpdate: true})
 	c.Remote = wrong
+	app.Refresh()
 	tt.Frame()
 	waitRestartSettings(t, d, tt, func() bool { return app.MiyaUpdate.Err != "" })
 	if app.MiyaUpdate.Status.Phase == "done" {
@@ -93,6 +95,7 @@ func TestRemoteMiyaUpdateRequiresClickAndVerifiesReleaseAfterReconnect(t *testin
 	}
 	next, _ := updateTestClient(t, svcproto.Hello{PID: 300, Release: "1.2.3", SelfUpdate: true})
 	c.Remote = next
+	app.Refresh()
 	tt.Frame()
 	waitRestartSettings(t, d, tt, func() bool { return app.MiyaUpdate.Status.Phase == "done" })
 	if !tt.HasText("The target is running the requested Miya version.") || c.Draft() != "draft survives remote update" {
@@ -112,6 +115,7 @@ func TestRemoteMiyaUpdateOldHostAndLocalWorkspace(t *testing.T) {
 		t.Fatal("local workspace offered a remote update")
 	}
 	c.Mirror = &svcclient.Mirror{RemoteHost: true}
+	app.Refresh()
 	tt.Frame()
 	waitRestartSettings(t, d, tt, func() bool { return app.MiyaUpdate.Status.Phase == "unsupported" })
 	if !tt.HasText("Install an updated Miya on the target computer once to enable remote upgrades.") || len(actions()) != 0 {

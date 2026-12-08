@@ -85,6 +85,7 @@ func (m *App) ReceiveAutomationForm(op string, raw json.RawMessage, message stri
 	if json.Unmarshal(raw, &result) != nil || result.RequestID == "" || result.RequestID != f.Pending || op != f.Op {
 		return
 	}
+	defer m.Refresh()
 	f.Pending, f.err = "", message
 	if message != "" {
 		if op == "automation-create" {
@@ -123,6 +124,7 @@ func (m *App) InterruptAutomationForm() {
 	f := &m.Autos.Form
 	if f.Pending != "" {
 		f.Pending, f.err = "", tr("Disconnected. Reconnect to try again.")
+		m.Refresh()
 	}
 }
 

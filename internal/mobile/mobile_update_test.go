@@ -22,6 +22,7 @@ func TestDrawerShowsUpdateNextToMiyaOnlyWhenAvailable(t *testing.T) {
 	}
 
 	m.appUpdate = mobileUpdate{version: "0.2.0", url: testFlightURL}
+	m.Refresh()
 	tester.Frame()
 	name, foundName := tester.Find("Miya")
 	icon, foundIcon := tester.Find(label)

@@ -103,7 +103,7 @@ func TestCompletedResponseShowsDiffStats(t *testing.T) {
 	// The phone shares the same response footer, including its action buttons.
 	app.Mobile = true
 	phone := ui.NewTester(func() {
-		app.GroupView(msgfmt.GroupMessages(app.C.(*controller.Controller).Current().Messages)[0])
+		ui.Dynamic(func() { app.GroupView(msgfmt.GroupMessages(app.C.(*controller.Controller).Current().Messages)[0]) })
 	}, 320, 200)
 	phone.Frame()
 	for _, label := range []string{"+2", "−1", "Copy response", "Hand off to a new conversation"} {

@@ -111,10 +111,13 @@ func (m *App) collaborationTasks() {
 // collaborationToggle is the turn status row's accessory on the phone.
 func (m *App) collaborationToggle() {
 	c := ui.Current()
-	if pane, v, ok := m.CollaborationPane(); ok && v.ToggleElsewhere && !pane.Hidden() {
-		v.CompactToggle = c.Size().Get().Width < 360 || m.textScale > 1.3
-		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
-	}
+	ui.Dynamic(func() {
+		m.revision().Get()
+		if pane, v, ok := m.CollaborationPane(); ok && v.ToggleElsewhere && !pane.Hidden() {
+			v.CompactToggle = c.Size().Get().Width < 360 || m.textScale > 1.3
+			ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
+		}
+	})
 }
 
 func (m *App) openCollaborationThread(raw string) {

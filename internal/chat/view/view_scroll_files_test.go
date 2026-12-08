@@ -153,6 +153,7 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 			scroll := func(dy float32) {
 				x, y := tc.width/2, float32(170)
 				if tc.mobile {
+					x = 4 // Begin in the scroll view padding, away from selectable reply text.
 					start := y - 12
 					if dy < 0 {
 						start = y + 12
@@ -169,7 +170,7 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 			}
 			scroll(-32)
 			if state.AtEnd() {
-				t.Fatal("a short upward scroll should leave the end")
+				t.Fatalf("a short upward scroll should leave the end: offset=%v max=%v", state.scroll.Y(), state.scroll.MaxY())
 			}
 			scroll(-96)
 			scroll(48)

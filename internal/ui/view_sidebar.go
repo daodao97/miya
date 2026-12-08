@@ -284,7 +284,6 @@ func (app *App) automationRuns(path string, runs func() []model.Thread) {
 // projectRow shows a project, with its actions while the pointer is on it.
 func (app *App) projectRow(p projectmodel.Project) {
 
-
 	wrap := ui.Box().Style(style.Width(style.Fill))
 	showActions := ui.NewSignal(false)
 	wrap.OnHover(showActions.Set)
@@ -456,7 +455,12 @@ func (app *App) threadRow(thread func() model.Thread) {
 				})
 			})
 			more := widgets.Quiet().Key("more").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(24), style.Height(24), style.PaddingX(4), style.Justify(style.Center),
-				style.Background(func() style.Color { return background(widgets.Hover) })).Label(tr("Conversation actions")).Tooltip(tr("More"))
+				style.Background(func() style.Color { return background(widgets.Hover) })).Label(func() string {
+				if hovered.Get() {
+					return tr("Conversation actions")
+				}
+				return ""
+			}).Tooltip(tr("More"))
 			more.Style(style.Opacity(func() float32 {
 				if hovered.Get() {
 					return 1
@@ -536,9 +540,9 @@ func (app *App) sectionView() {
 			}
 			switch app.Section {
 			case "Automations":
-				app.automationsView()
+				ui.Dynamic(func() { app.track(); app.automationsView() })
 			case "Bots":
-				app.botsView()
+				ui.Dynamic(func() { app.track(); app.botsView() })
 			case "Skills":
 				ui.Text(tr("Reusable instructions for the way you work.")).Style(style.TextColor(widgets.Muted))
 			case "Settings":

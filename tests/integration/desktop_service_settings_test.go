@@ -98,6 +98,7 @@ func TestServiceSettingsIdleRestartAndReconnect(t *testing.T) {
 	}
 	next, _ := restartTestClient(t, svcproto.Hello{PID: 200}, "")
 	app.C.(*controller.Controller).Remote = next
+	app.Refresh()
 	tt.Frame()
 	waitRestartSettings(t, d, tt, func() bool { return app.ServiceRestart.Phase == desktopui.RestartDone })
 	if !tt.HasText("Background service restarted and reconnected.") || app.ServiceRestart.Err != "" {
@@ -114,6 +115,7 @@ func TestServiceSettingsBusyRestartRequiresChoice(t *testing.T) {
 	app.C.(*controller.Controller).Run = d.push
 	cl, methods := restartTestClient(t, svcproto.Hello{PID: 100, Busy: true}, "")
 	app.C.(*controller.Controller).Remote = cl
+	app.Refresh()
 	tt := ui.NewTester(app.ServiceSettings, 760, 500)
 	if err := tt.Click("Restart"); err != nil {
 		t.Fatal(err)
@@ -168,6 +170,7 @@ func TestServiceSettingsFailuresAndStandaloneMode(t *testing.T) {
 	}
 	cl, _ := restartTestClient(t, svcproto.Hello{}, "test hello failure")
 	app.C.(*controller.Controller).Remote = cl
+	app.Refresh()
 	tt.Frame()
 	if err := tt.Click("Restart"); err != nil {
 		t.Fatal(err)
@@ -180,6 +183,7 @@ func TestServiceSettingsFailuresAndStandaloneMode(t *testing.T) {
 	next, _ := restartTestClient(t, svcproto.Hello{PID: 100}, "")
 	app.ServiceRestart = desktopui.ServiceRestartUI{Client: old, Pid: 100, Phase: desktopui.RestartWaiting}
 	app.C.(*controller.Controller).Remote = next
+	app.Refresh()
 	tt.Frame()
 	waitRestartSettings(t, d, tt, func() bool { return app.ServiceRestart.Err != "" })
 	if app.ServiceRestart.Phase == desktopui.RestartDone || !strings.Contains(app.ServiceRestart.Err, "has not exited") {

@@ -1,8 +1,11 @@
 package desktopui
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	conversation "miya/internal/chat/view"
 	"miya/internal/uiruntime"
 )
 
@@ -26,9 +29,21 @@ func (app *App) MarkVisibleThreadRead() {
 	app.MarkDisplayedThreadRead()
 }
 
-// Called before building the next frame, so the group cache and list position
-// describe what the previous frame actually displayed, not an incoming result
-// whose final layout (or scroll-to-end animation) has not happened yet.
+// Record the completion version that actually made it into the painted list.
+// A reactive layout can observe a new revision before its first paint.
+func (app *App) recordDesktopReadFrame(ctx *ui.Context, thread model.Thread, list *conversation.ListHandle) {
+	if thread.Busy || thread.Loading || !thread.HistoryLoaded || !list.AtEnd() || !app.C.DesktopThreadUnread(thread) {
+		return
+	}
+	key := appmodel.DesktopUnreadKey(thread)
+	version := app.C.State().DesktopUnread[key]
+	read := appmodel.DesktopRead{Key: key, Version: version}
+	if app.desktopReadPainted != read && app.Groups.CompletedAt == version && len(app.Groups.Groups) > 0 {
+		app.desktopReadPainted = read
+		ctx.After(0, app.MarkVisibleThreadRead)
+	}
+}
+
 func (app *App) MarkDisplayedThreadRead() {
 	if app.Mobile || !app.inConversation() || app.ProjectDialog || app.Switcher.Open || app.ShortcutsOpen || app.CommandPalette.Open {
 		return
@@ -41,7 +56,9 @@ func (app *App) MarkDisplayedThreadRead() {
 	if g.Thread != t.ID || g.Busy || g.Revision != app.C.State().Revision() || g.Count != len(t.Messages) || len(g.Groups) == 0 {
 		return
 	}
-	if g.CompletedAt != app.C.State().DesktopUnread[appmodel.DesktopUnreadKey(t)] {
+	key := appmodel.DesktopUnreadKey(t)
+	version := app.C.State().DesktopUnread[key]
+	if g.CompletedAt != version || app.desktopReadPainted != (appmodel.DesktopRead{Key: key, Version: version}) {
 		return // a newer completion has not been displayed yet
 	}
 	list := app.Lists[t.ID]

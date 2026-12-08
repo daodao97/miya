@@ -39,6 +39,7 @@ func TestDialogFadesIn(t *testing.T) {
 	before := brightness(view, x, y)
 
 	app.ShortcutsOpen = true
+	app.Refresh()
 	view.Frame()
 	view.Advance(widgets.FadeIn / 3)
 	mid := brightness(view, x, y)
@@ -52,6 +53,7 @@ func TestDialogFadesIn(t *testing.T) {
 	}
 
 	app.ShortcutsOpen = false
+	app.Refresh()
 	view.Frame()
 	view.Advance(widgets.FadeOut / 2)
 	if v := brightness(view, x, y); v <= open || v >= before {
@@ -76,9 +78,8 @@ func ink(view *ui.Tester, r ui.Rect) int {
 }
 
 // TestSettingsPaneCrossFades checks that choosing another pane of Settings
-// crosses to it: in the frame the pane is chosen, the old one still shows
-// where the new one's text will be, and the new one has taken its place
-// once the fade is over.
+// blends the panes while changing and reaches the same appearance as when
+// Advanced is opened directly.
 func TestSettingsPaneCrossFades(t *testing.T) {
 	app, view := motionApp(t)
 	app.openSettings(AdvancedSettingsTab)
@@ -88,6 +89,7 @@ func TestSettingsPaneCrossFades(t *testing.T) {
 	if !ok {
 		t.Fatalf("Advanced settings are not showing: %q", view.Texts())
 	}
+	want := ink(view, r)
 	app.openSettings(GeneralSettingsTab)
 	view.Frame()
 	view.Advance(time.Second)
@@ -99,17 +101,10 @@ func TestSettingsPaneCrossFades(t *testing.T) {
 	first := ink(view, r)
 	view.Advance(time.Second)
 	settled := ink(view, r)
-	if old == settled {
-		t.Fatalf("the panes look alike there (%d), choose another place", old)
+	if settled != want || old == settled {
+		t.Fatalf("pane did not settle to its original appearance: old=%d got=%d want=%d", old, settled, want)
 	}
-	if abs(first-old) >= abs(first-settled) {
-		t.Errorf("in the frame Advanced is chosen, the pane's ink is %d, nearer the new pane's %d than the old one's %d: want it to fade in", first, settled, old)
+	if first <= min(old, settled) || first >= max(old, settled) {
+		t.Fatalf("first frame did not blend the panes: old=%d first=%d new=%d", old, first, settled)
 	}
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }

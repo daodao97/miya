@@ -33,10 +33,12 @@ func TestMemoryManagementPageAndPromotionPreview(t *testing.T) {
 			}
 			e := completeMemory(t, c, "memorySave", manager.Request{Kind: "fact", Content: "本周暂缓手机协议升级"}).(memory.Entry)
 			list := completeMemory(t, c, "memoryList", manager.Request{}).(manager.List)
+			tt.Frame()
 			app.MemoryRevisionSeen = c.MemoryRevision
 			app.Section = "Settings"
 			app.SettingsTab = desktopui.MemorySettingsTab
 			app.Memories = desktopui.MemoryUI{Scope: "project", Project: c.Cwd, List: list, LoadedAt: time.Now()}
+			app.Refresh()
 			tt.Frame()
 			for _, want := range []string{"Shared memory", "Current project", "User preferences", "本周暂缓手机协议升级", "Forget", "Edit", "Promote to project file…", "Use memory tools in this project", "Include user preferences in searches", "Automatically recall relevant memories when sending", "Automatically extract memories after each turn"} {
 				if !tt.HasText(want) {
@@ -63,6 +65,7 @@ func TestMemoryManagementPageAndPromotionPreview(t *testing.T) {
 			app.Memories.Version = e.Version
 			app.Memories.Content = e.Content
 			app.Memories.File = "AGENTS.md"
+			app.Refresh()
 			tt.Frame()
 			if !tt.HasText("Confirm writing to project file") {
 				t.Fatalf("promotion lacked final confirmation: %q", tt.Texts())
@@ -86,6 +89,7 @@ func TestMemoryExtractorPickerSavesAgentWithoutEnablingAutomation(t *testing.T) 
 	app.SettingsTab = desktopui.MemorySettingsTab
 	app.MemoryRevisionSeen = c.MemoryRevision
 	app.Memories = desktopui.MemoryUI{Scope: "project", Project: c.Cwd, List: list, LoadedAt: time.Now()}
+	app.Refresh()
 	tt.Frame()
 	if err := tt.Click("Memory extraction agent: Codex"); err != nil {
 		t.Fatal(err)
@@ -110,6 +114,7 @@ func TestMemoryExtractionFailureReasonVisible(t *testing.T) {
 	app.Memories = desktopui.MemoryUI{Scope: "project", Project: app.C.(*controller.Controller).Cwd, LoadedAt: time.Now(), List: manager.List{
 		Extraction: memory.ExtractionStatus{Failed: 1, LastError: "Extraction input exceeds the limit. Skipped this turn."},
 	}}
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Latest extraction issue: Extraction input exceeds the limit. Skipped this turn.") {
 		t.Fatalf("missing extraction diagnostic: %q", tt.Texts())
@@ -121,6 +126,7 @@ func TestMemoryExplicitNoticeContainsScopeAndUndo(t *testing.T) {
 	c := app.C.(*controller.Controller)
 	attachMemory(t, c)
 	e := completeMemory(t, c, "memorySave", manager.Request{Scope: "user", Kind: "preference", Content: "偏好中文解释"}).(memory.Entry)
+	tt.Frame()
 	notice := &model.MemoryNotice{Explicit: true, Scope: "user", ID: e.ID, Version: e.Version}
 	c.SetThreads([]model.Thread{{ID: 1, ServerID: "session", HistoryLoaded: true, Messages: []model.Message{{ID: 10, Role: "user", Content: "记住"}, {ID: 11, Role: "tool", Kind: "commandExecution"}, {ID: 12, Role: "tool", Kind: "commandExecution"}, {ID: 13, Role: "memory", Memory: notice}}}})
 	c.SetActive(1)
@@ -135,8 +141,10 @@ func TestMemoryExplicitNoticeContainsScopeAndUndo(t *testing.T) {
 	}
 	automationSnapshot(t, tt, "memory-notice")
 	e = completeMemory(t, c, "memoryForget", manager.Request{Scope: "user", ID: e.ID, Version: e.Version}).(memory.Entry)
+	tt.Frame()
 	app.MemoryRevisionSeen = c.MemoryRevision
 	app.MemoryNotes[key] = &desktopui.MemoryNoticeUI{Entry: e, LoadedAt: time.Now()}
+	app.Refresh()
 	tt.Frame()
 	if tt.HasText("偏好中文解释") || tt.HasText("Undo memory change") || !tt.HasText("Forgotten") {
 		t.Fatal("forgotten notice retained plaintext")

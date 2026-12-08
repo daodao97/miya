@@ -253,6 +253,7 @@ func (m *App) DesktopToggleAppSwitcher(p *MobileDesktopPage) {
 	if !p.Pickable || !p.AppsAvailable {
 		return
 	}
+	defer m.Refresh()
 	if p.appSwitcher {
 		p.appSwitcher = false
 		return

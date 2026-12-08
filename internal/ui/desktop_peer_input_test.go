@@ -93,16 +93,16 @@ func TestPeerDesktopTrackpad(t *testing.T) {
 		t.Fatalf("pinch should zoom the viewer on the local screen: zoom=%v queue=%+v", p.zoom, p.queue)
 	}
 	tt.RightClickAt(ui.Point{X: x, Y: y})
-	if len(p.queue) != 1 || p.queue[0].Kind != "rightClick" ||
-		math.Abs(p.queue[0].X-0.4) > 0.0001 || p.queue[0].Y != 0.5 {
+	if len(p.queue) != 2 || p.queue[0].Kind != "move" || p.queue[1].Kind != "rightClick" ||
+		math.Abs(p.queue[1].X-0.4) > 0.0001 || p.queue[1].Y != 0.5 {
 		t.Fatalf("pinch moved the point under the trackpad cursor: %+v", p.queue)
 	}
 	p.discardInput()
 	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.MoveTo(ui.Point{X: x + 80, Y: y - 40})
 	tt.Release(ui.Point{X: x + 80, Y: y - 40})
-	if len(p.queue) != 1 || p.queue[0].Kind != "drag" ||
-		math.Abs(p.queue[0].ToX-0.45) > 0.0001 || math.Abs(p.queue[0].ToY-0.45) > 0.0001 {
+	if len(p.queue) != 2 || p.queue[0].Kind != "move" || p.queue[1].Kind != "drag" ||
+		math.Abs(p.queue[1].ToX-0.45) > 0.0001 || math.Abs(p.queue[1].ToY-0.45) > 0.0001 {
 		t.Fatalf("drag did not use zoomed screen coordinates: %+v", p.queue)
 	}
 }

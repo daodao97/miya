@@ -40,7 +40,7 @@ func TestClaudeRunUsesThePermissionPicker(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "argv")
 	bin := filepath.Join(dir, "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$MIYA_OUT\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$MIYA_OUT.tmp\" && mv \"$MIYA_OUT.tmp\" \"$MIYA_OUT\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	c.ClaudeBinary, c.ClaudeEnv = bin, []string{"MIYA_OUT=" + out}
@@ -66,7 +66,7 @@ func TestClaudeRunUsesThePermissionPicker(t *testing.T) {
 	}
 	var args []string
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if data, err := os.ReadFile(out); err == nil && len(data) > 0 {
+		if data, err := os.ReadFile(out); err == nil {
 			args = strings.Split(strings.TrimSpace(string(data)), "\n")
 			break
 		}

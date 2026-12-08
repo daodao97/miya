@@ -102,6 +102,7 @@ func TestSendButtonShowsMessageBeforeAsyncImageFailure(t *testing.T) {
 		t.Fatal("offline retry lost the pending message")
 	}
 	m.Draft = ""
+	m.Refresh()
 	tt.Frame()
 	if err := tt.Click("Edit message"); err != nil {
 		t.Fatal(err)

@@ -79,11 +79,13 @@ func TestAgentSettingsUpgradeButtonAndProgress(t *testing.T) {
 		t.Fatal("another update was allowed while busy")
 	}
 	h.info["codex"] = cliupdate.Info{Version: "1.3.0", Previous: "1.2.3", Latest: "1.3.0", Via: "npm"}
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("1.2.3 → 1.3.0") || !tt.HasText("Up to date") {
 		t.Fatalf("verified result missing: %v", tt.Texts())
 	}
 	h.info["codex"] = cliupdate.Info{Version: "1.3.0"}
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Update this CLI using its original installer.") {
 		t.Fatal("unknown installer did not show manual update guidance")

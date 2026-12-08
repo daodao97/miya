@@ -415,6 +415,26 @@ func (app *App) composerInput() {
 	cur := cc.Current()
 	m := &app.Complete
 	m.Input.Commands = app.knownCommandChoices("")
+	m.Input.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
+		// The editor's bold command otherwise owns the sidebar shortcut.
+		if key == ui.KeyB && (mods == ui.Cmd || mods == ui.Cmd|ui.Alt) {
+			for _, shortcut := range app.desktopShortcuts() {
+				if shortcut.key == key && shortcut.mods == mods {
+					shortcut.run()
+					app.Bump()
+					return true
+				}
+			}
+		}
+		switch key {
+		case ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd:
+			if m.Open {
+				m.Close()
+				app.Bump()
+			}
+		}
+		return false
+	}
 	placeholder := tr("Message… / Commands · @ Files")
 	if cur.Busy {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")

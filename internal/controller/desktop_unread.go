@@ -97,6 +97,9 @@ func (c *Controller) MarkDesktopRead(read appmodel.DesktopRead) {
 	if version := c.DesktopUnread[read.Key]; version > 0 && read.Version >= version {
 		delete(c.DesktopUnread, read.Key)
 		c.persistDesktopUnread()
+		if c.SetRevision != nil {
+			c.SetRevision(c.Revision() + 1)
+		}
 		uiruntime.Invalidate()
 	}
 }

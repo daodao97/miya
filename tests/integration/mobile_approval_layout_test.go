@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -297,7 +298,8 @@ func TestMobileAuthorizationOffersInputBeforeAllow(t *testing.T) {
 				}
 				// A fresh native state, rather than local typing, enables consent.
 				p.Dialog.Actions[0].Enabled = true
-				tt.Frame()
+				m.Refresh()
+				tt.Advance(time.Second)
 				if tt.HasText("Enter permission details") {
 					t.Fatal("input entry remained after the native allow became enabled")
 				}

@@ -72,6 +72,7 @@ func TestMobileWebServiceOldDesktopAndInvalidPort(t *testing.T) {
 		t.Fatal("missing compatibility or validation hint")
 	}
 	m.Connected = false
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Connect to your desktop") {
 		t.Fatal("missing disconnected hint")
@@ -102,6 +103,7 @@ func TestMobileWebServicesListKeepsConversationProject(t *testing.T) {
 				t.Fatal("service list used selected project instead of conversation project")
 			}
 			m.WebServices.Services = []webservice.Service{{Port: 3000, Process: "node"}, {Port: 5173, Process: "vite"}}
+			m.Refresh()
 			tt.Frame()
 			for _, label := range []string{"proj-b", "Port 3000", "Port 5173", "Refresh web services", "Enter port manually"} {
 				if !tt.HasText(label) {
@@ -146,12 +148,14 @@ func TestMobileWebServicesEmptyLoadingRefreshAndCancel(t *testing.T) {
 	}
 	state := m.WebServices
 	state.Loading = true
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Finding project web services") {
 		t.Fatal("missing loading state")
 	}
 	state.Loading = false
 	state.Err = "Failed to load. Refresh."
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Failed to load") {
 		t.Fatal("missing error state")
@@ -173,9 +177,10 @@ func TestMobileWebServicesEmptyLoadingRefreshAndCancel(t *testing.T) {
 	}
 	m.ProjectWebServices()
 	ctx, cancel = context.WithCancel(context.Background())
-	m.WebServices.Cancel = cancel
+	state = m.WebServices
+	state.Cancel = cancel
 	m.DisconnectDesktop(false)
-	if ctx.Err() == nil || m.WebServices != nil {
+	if ctx.Err() == nil || m.WebServices == state || m.WebServices != nil && m.WebServices.Loading {
 		t.Fatal("disconnect retained project discovery")
 	}
 }

@@ -21,7 +21,6 @@ import (
 	"miya/internal/chat/subagent"
 	"miya/internal/interaction"
 	"miya/internal/textutil"
-	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
@@ -118,23 +117,23 @@ func (h *ListHandle) HoldPlace() {
 
 // View owns presentation state shared by desktop and phone.
 type View struct {
-	C                Host
-	Theme            *ui.Theme
-	Md               markdown.Options
-	Mobile           bool
-	ImagePreview     func(string) func() ui.ImageSource
-	CopyImage        func(*ui.Context, string, ui.ImageSource)
-	ReferenceThread  func(model.ThreadRef) (model.Thread, bool)
-	ResolveTitle     func(model.ThreadRef) string
-	OnRetry          func(appmodel.RetryRequest)
-	OnHandoff        func()
-	WorkingAccessory func()
-	DesktopAccessory func(model.Thread)
-	UserGroup        func(msgfmt.MessageGroup)
-	MemoryNotice     func(*model.MemoryNotice)
-	NeedsReadFrame   func(model.Thread, *ListHandle, int) bool
-	PasteAttachments func(transfer.Data) bool
-	SetNotice        func(string)
+	C                   Host
+	Theme               *ui.Theme
+	Md                  markdown.Options
+	Mobile              bool
+	ImagePreview        func(string) func() ui.ImageSource
+	CopyImage           func(*ui.Context, string, ui.ImageSource)
+	ReferenceThread     func(model.ThreadRef) (model.Thread, bool)
+	ResolveTitle        func(model.ThreadRef) string
+	OnRetry             func(appmodel.RetryRequest)
+	OnHandoff           func()
+	WorkingAccessory    func()
+	DesktopAccessory    func(model.Thread)
+	UserGroup           func(msgfmt.MessageGroup)
+	MemoryNotice        func(*model.MemoryNotice)
+	OnConversationPaint func(*ui.Context, model.Thread, *ListHandle)
+	PasteAttachments    func(transfer.Data) bool
+	SetNotice           func(string)
 	// Translate asks for a reply of t in the language lang and calls done
 	// on the main thread. Nil shows no translate button; CanTranslate, if
 	// set, says whether it works now, as with a phone's desktop too old to
@@ -170,7 +169,7 @@ type View struct {
 	// (Latest, background tasks, the turn's status) are then left for
 	// Footer to build in the floating bar.
 	BottomInset     float32
-	footer          func()
+	footer          *func()
 	footerRev       *ui.Signal[uint64]
 	previewThread   int
 	previewImage    ui.ImageSource
@@ -307,7 +306,7 @@ func (app *View) Footer() {
 	ui.Dynamic(func() {
 		_ = app.sigFooterRev().Get()
 		if f := app.footer; f != nil {
-			f()
+			(*f)()
 		}
 	})
 }
@@ -507,19 +506,12 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			listEl.OnClick(func() {})
 		}
 
-		// A completed result needs one frame on screen before it is acknowledged.
-		if !app.Mobile && app.NeedsReadFrame != nil {
-			ui.Effect(func() {
-				t := getThread()
-				groups := getGroups()
-				if app.NeedsReadFrame(t, state, len(groups)) {
-					if w := uiruntime.CurrentWindow(); w != nil && w.IsFocused() && !w.IsMinimized() {
-						c.After(0, func() {
-							// Trigger one post-paint read check on the next frame.
-							_ = app.NeedsReadFrame(getThread(), state, len(peekGroups()))
-						})
-					}
-				}
+		if app.OnConversationPaint != nil && !app.Mobile {
+			ui.Watch(func() int64 { return getThread().CompletedAtMs }, func(_, _ int64) {
+				listEl.Repaint()
+			})
+			listEl.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				app.OnConversationPaint(c, ui.Untrack(getThread), state)
 			})
 		}
 
@@ -648,15 +640,18 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		}
 
 		if floating {
-			app.footer = footer
-			c.After(0, func() {
-				app.sigFooterRev().Update(func(v uint64) uint64 { return v + 1 })
-			})
+			refreshFooter := func() {
+				c.After(0, func() { app.sigFooterRev().Update(func(v uint64) uint64 { return v + 1 }) })
+			}
+			app.footer = &footer
+			refreshFooter()
 			ui.OnCleanup(func() {
-				app.footer = nil
+				if app.footer == &footer {
+					app.footer = nil
+					refreshFooter()
+				}
 			})
 		} else {
-			app.footer = nil
 			footer()
 		}
 
@@ -1444,27 +1439,29 @@ func (app *View) threadMessage(message model.Message) {
 			base.Text = run.Text[end:]
 			pieces = append(pieces, piece{span: base, link: dest, label: base.Text})
 		}
-		ui.RichText(func() {
-			for i, part := range pieces {
-				part := part
-				if part.span.Text == "" {
-					continue
-				}
-				run := ui.Spans([]ui.Span{part.span}).Key(i)
-				if part.link == "" {
-					continue
-				}
-				link := run.Label(part.label)
-				if app.Md.LinkMenu != nil {
-					link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, part.link) })
-				}
-				link.OnClick(func() {
-					if app.Md.OnLink != nil {
-						app.Md.OnLink(part.link)
+		ui.Column().Selectable().Children(func() {
+			ui.RichText(func() {
+				for i, part := range pieces {
+					part := part
+					if part.span.Text == "" {
+						continue
 					}
-				})
-			}
-		}).Style(mygostyle.MinWidth(0), mygostyle.FontSize(func() float32 { return c.Theme().FontSize }), mygostyle.LineHeight(1.7)).Selectable()
+					if part.link == "" {
+						ui.Spans([]ui.Span{part.span}).Key(i)
+						continue
+					}
+					link := ui.Link(part.span.Text, part.link).Key(i).Style(part.span.Style).Label(part.label)
+					if app.Md.LinkMenu != nil {
+						link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, part.link) })
+					}
+					link.OnClick(func() {
+						if app.Md.OnLink != nil {
+							app.Md.OnLink(part.link)
+						}
+					})
+				}
+			}).Style(mygostyle.MinWidth(0), mygostyle.FontSize(func() float32 { return c.Theme().FontSize }), mygostyle.LineHeight(1.7))
+		})
 		return true
 	}
 	ui.Column().Style(mygostyle.MinWidth(0)).Children(func() { markdown.View(strings.TrimRight(content, "\n"), options) })

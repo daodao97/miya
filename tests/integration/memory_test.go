@@ -85,7 +85,7 @@ func TestMemoryAutomaticFeaturesCanStopAfterClaudeBecomesUnavailable(t *testing.
 func TestMemoryConcurrentProjectsUseArgumentsForBothAdapters(t *testing.T) {
 	for _, agent := range []string{appmodel.AgentCodex, appmodel.AgentClaude} {
 		t.Run(agent, func(t *testing.T) {
-			app, _ := testApp(t)
+			app, tt := testApp(t)
 			c := app.C.(*controller.Controller)
 			attachMemory(t, c)
 			a, b := c.Cwd, t.TempDir()
@@ -110,6 +110,7 @@ func TestMemoryConcurrentProjectsUseArgumentsForBothAdapters(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			tt.Frame()
 			sa, _ := memory.ProjectScope(a)
 			sb, _ := memory.ProjectScope(b)
 			for _, check := range []struct {
@@ -289,7 +290,7 @@ func TestMemoryPromotionRejectsSymlinkAndForeignWorkspace(t *testing.T) {
 }
 
 func TestMemoryPendingIOKeepsServiceBusyAndForgetInvalidatesOldNotices(t *testing.T) {
-	app, _ := testApp(t)
+	app, tt := testApp(t)
 	c := app.C.(*controller.Controller)
 	attachMemory(t, c)
 	s := serviceserver.New(c, nil)
@@ -305,11 +306,13 @@ func TestMemoryPendingIOKeepsServiceBusyAndForgetInvalidatesOldNotices(t *testin
 		t.Fatal(err)
 	}
 	e := saved.(memory.Entry)
+	tt.Frame()
 	if s.Busy() {
 		t.Fatal("finished commit kept service busy")
 	}
 	before := c.MemoryRevision
 	completeMemory(t, c, "memoryForget", manager.Request{ID: e.ID, Version: e.Version})
+	tt.Frame()
 	if c.MemoryRevision <= before {
 		t.Fatal("forget did not invalidate window caches")
 	}

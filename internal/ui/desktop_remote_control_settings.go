@@ -53,6 +53,7 @@ func (app *App) checkRemotePermissions(s *remoteControlUI, now time.Time) {
 			s.permissions, s.err = permissions, err
 			s.accessibilityGrant = grant
 			s.checking = false
+			app.Bump()
 		})
 	}()
 }

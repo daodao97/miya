@@ -68,16 +68,19 @@ func TestDesktopPrivacyPanelLayoutAndCapability(t *testing.T) {
 			}
 			saveMobileNativeSnapshot(t, short, fmt.Sprintf("desktop-privacy-short-%d", width))
 			p.Privacy.Enabled = true
+			m.Refresh()
 			tt.Frame()
 			if !tt.HasText("Restore Mac displays") {
 				t.Fatal("missing restore")
 			}
 			p.Pickable = false
+			m.Refresh()
 			tt.Frame()
 			if tt.HasText("Privacy mode") {
 				t.Fatal("approval view offered privacy")
 			}
 			p.Pickable, p.Privacy.Available = true, false
+			m.Refresh()
 			tt.Frame()
 			if tt.HasText("Privacy mode") {
 				t.Fatal("old host offered privacy")

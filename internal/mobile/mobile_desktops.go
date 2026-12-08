@@ -517,7 +517,7 @@ func (m *App) ResetDesktopState() {
 	m.ExpandedProject, m.projectsExpanded, m.ThreadListExpanded = "", false, nil
 	m.DrawerSearch, m.DrawerQuery, m.Menu, m.QuotaOpen = false, "", false, false
 	m.DrawerOffset, m.DrawerDragging, m.DrawerVisible = ui.Point{}, false, false
-	m.quotaDrawerShown, m.rowPressed, m.pressOpen = false, false, false
+	m.quotaDrawerShown, m.rowPressed = false, false
 	m.Viewer = newMobileViewer()
 	m.View.C = m.Viewer
 	m.View.Groups = conversation.GroupCache{}

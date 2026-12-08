@@ -52,6 +52,7 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 	}()
 
 	app.Section = "Settings"
+	app.Refresh()
 	tt.Frame()
 	if err := tt.Click("Phone"); err != nil {
 		t.Fatal(err)

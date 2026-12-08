@@ -88,16 +88,16 @@ func TestDesktopFloatTouchDoesNotScrollUnderneath(t *testing.T) {
 	if scroll.Y() <= before {
 		t.Fatal("float blocked scrolling outside its bounds", before, scroll.Y(), scroll.MaxY(), r)
 	}
+	tt.Advance(3 * time.Second)
 	cancelBefore := scroll.Y()
-	tt.Frame()
 	r, _ = tt.Find(label)
 	tt.FingerDown(ui.Point{X: r.X + 30, Y: r.Y + 30})
 	tt.FingerMove(ui.Point{X: r.X + 60, Y: r.Y - 100})
 	tt.Frame()
-	tt.CancelPress()
+	tt.FingerCancel()
 	tt.Advance(time.Second)
 	if scroll.Y() != cancelBefore || clicks != 0 || !p.Floating || len(p.Queue) != 0 {
-		t.Fatal("canceled drag leaked input or restored the page")
+		t.Fatalf("canceled drag: scroll %v → %v, clicks=%d, floating=%v, queue=%v", cancelBefore, scroll.Y(), clicks, p.Floating, p.Queue)
 	}
 }
 

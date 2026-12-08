@@ -250,6 +250,7 @@ func TestDesktopPagePickerOffersFullDesktopAndWindows(t *testing.T) {
 		}
 	}
 	p.Pickable = false
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText("Full desktop") {
 		t.Fatal("authorization picker offered the full desktop")

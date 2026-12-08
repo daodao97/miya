@@ -42,6 +42,7 @@ func (app *App) syncMiyaUpdate() {
 			var h svcproto.Hello
 			err := cl.Call("hello", nil, &h)
 			app.C.Dispatch(func() {
+				defer app.Bump()
 				if app.C.State().Remote != cl || app.MiyaUpdate.Client != cl {
 					return
 				}
@@ -101,6 +102,7 @@ func (app *App) callMiyaUpdate(action string) {
 		var status selfupdate.Status
 		err := cl.Call("miyaUpdate", struct{ Action, Version string }{action, version}, &status)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			if app.MiyaUpdate.Client != cl || app.C.State().Remote != cl {
 				return
 			}
@@ -125,6 +127,13 @@ func (app *App) callMiyaUpdate(action string) {
 }
 
 func (app *App) MiyaUpdateSettings() {
+	ui.Dynamic(func() {
+		app.track()
+		app.renderMiyaUpdateSettings()
+	})
+}
+
+func (app *App) renderMiyaUpdateSettings() {
 
 	if openLocalUpdater != nil {
 		widgets.SettingsGroup("Miya", "", func() {

@@ -13,23 +13,26 @@ func (m *App) conversationActionsSheet() {
 	m.mobileBottomSheet("conversation-actions", &m.ConversationMenu, tr("Conversation actions"), func(panel ui.Element) {
 		panel.Style(s.Gap(8))
 		// Keep Cancel visible while long actions scroll within the safe area.
-		ui.ScrollView().Key("actions-list").Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Radius(mobileRadiusCard), s.Overflow(s.Clip), s.Background(m.groupedSurface())).Children(func() {
+		ui.ScrollView().Key("actions-list").Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Radius(mobileRadiusCard), s.Background(m.groupedSurface())).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.Text(tr("Conversation actions")).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted), s.Padding(14, 16))
 				m.conversationActionDivider()
-				thread := m.Viewer.Current()
-				version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
-				if m.Open != 0 && thread.ID == m.Open && version > 0 {
-					clear := m.conversationAction(tr("Clear waiting status"), !m.Connected)
-					clear.OnClick(func() {
-						defer m.Refresh()
-						m.ConversationMenu = false
-						request := m.ThreadRequest("dismiss-waiting", thread.ID)
-						request.WaitingVersion = version
-						m.sendPhoneAction(request)
-					})
-					m.conversationActionDivider()
-				}
+				ui.Dynamic(func() {
+					m.revision().Get()
+					thread := m.Viewer.Current()
+					version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
+					if m.Open != 0 && thread.ID == m.Open && version > 0 {
+						clear := m.conversationAction(tr("Clear waiting status"), !m.Connected)
+						clear.OnClick(func() {
+							defer m.Refresh()
+							m.ConversationMenu = false
+							request := m.ThreadRequest("dismiss-waiting", thread.ID)
+							request.WaitingVersion = version
+							m.sendPhoneAction(request)
+						})
+						m.conversationActionDivider()
+					}
+				})
 				files := m.conversationAction(tr("Project files"), !m.Connected || m.conversationMenuProject == "")
 				files.OnClick(func() {
 					defer m.Refresh()

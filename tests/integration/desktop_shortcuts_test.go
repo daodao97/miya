@@ -23,7 +23,7 @@ func TestDesktopShortcutsNavigationAndLayout(t *testing.T) {
 	tt.Type("keep this draft")
 	tt.Key(ui.Cmd, ui.KeyB)
 	if app.Sidebar || c.Draft() != "keep this draft" {
-		t.Fatal("sidebar shortcut failed or changed the draft")
+		t.Fatalf("sidebar shortcut: sidebar=%v draft=%q focus=%v", app.Sidebar, c.Draft(), tt.Focused("Message Codex"))
 	}
 	tt.Key(ui.Cmd, ui.KeyB)
 	if !app.Sidebar {
@@ -216,7 +216,7 @@ func TestDesktopShortcutsRespectModal(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	if app.ShortcutsOpen {
-		t.Fatal("Escape did not close shortcut help")
+		t.Fatalf("Escape did not close shortcut help: visible=%v close-focused=%v composer-focused=%v", tt.HasText("Keyboard shortcuts"), tt.Focused("Close keyboard shortcuts"), tt.Focused("Message Codex"))
 	}
 	app.OpenProjectDialog()
 	tt.Frame()

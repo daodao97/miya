@@ -64,9 +64,12 @@ func (app *App) collaborationTasks(t model.Thread) {
 
 // collaborationToggle is the turn status row's accessory on the desktop.
 func (app *App) collaborationToggle(t model.Thread) {
-	if pane, v, ok := app.CollaborationPane(t); ok && v.ToggleElsewhere && !pane.Hidden() {
-		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
-	}
+	ui.Dynamic(func() {
+		app.track()
+		if pane, v, ok := app.CollaborationPane(t); ok && v.ToggleElsewhere && !pane.Hidden() {
+			ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
+		}
+	})
 }
 
 func (app *App) openCollaborationThread(raw string) {

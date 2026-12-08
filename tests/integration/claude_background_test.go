@@ -144,10 +144,12 @@ func TestClaudeBackgroundActivityCountsAndFooter(t *testing.T) {
 	}
 	c.HandleClaude(1, claude.Frame{Type: "result", KeepingAlive: true, WaitingForAgents: true, Result: "审查 agent 已在后台运行，完成后会汇总结果。"})
 	tt := ui.NewTester(func() {
-		for _, g := range msgfmt.ThreadMessageGroups(c.Current(), msgfmt.GroupMessages(c.Current().Messages)) {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			app.GroupView(g)
-		}
+		ui.Dynamic(func() {
+			for _, g := range msgfmt.ThreadMessageGroups(c.Current(), msgfmt.GroupMessages(c.Current().Messages)) {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				app.GroupView(g)
+			}
+		})
 	}, 744, 500)
 	tt.Frame()
 	text := strings.Join(tt.Texts(), "\n")

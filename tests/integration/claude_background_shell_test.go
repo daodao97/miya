@@ -42,12 +42,13 @@ func TestClaudeBackgroundShellRemainsVisibleAfterReply(t *testing.T) {
 			}
 			view := conversation.NewConversationView(c)
 			view.Mobile = mobile
+			shown := ui.NewSignalFunc[model.Thread](thread, nil)
 			width := 744
 			if mobile {
 				width = 390
 			}
 			tt := ui.NewTester(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(func() model.Thread { return thread }) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(shown.Get) })
 			}, float32(width), 600)
 			assertWaiting := func(count int, name string) {
 				t.Helper()
@@ -61,10 +62,10 @@ func TestClaudeBackgroundShellRemainsVisibleAfterReply(t *testing.T) {
 			automationSnapshot(t, tt, fmt.Sprintf("claude-shell-waiting-mobile-%v", mobile))
 			tasks[0].Status = "completed"
 			c.HandleClaude(1, claude.Frame{Type: "system", Subtype: "task_notification", BackgroundWork: true, TaskID: "deploy", Status: json.RawMessage(`"completed"`), BackgroundTasks: tasks})
-			thread = c.Current()
+			shown.Set(c.Current())
 			assertWaiting(1, "verify.sh")
 			c.HandleClaude(1, claude.Frame{Type: "system", Subtype: "background_tasks_changed", BackgroundTasks: []claude.BackgroundTask{}})
-			thread = c.Current()
+			shown.Set(c.Current())
 			tt.Frame()
 			text := strings.Join(tt.Texts(), "\n")
 			if strings.Contains(text, "Waiting for results") || !strings.Contains(text, "Worked for") {
@@ -115,7 +116,7 @@ func TestClaudeBackgroundShellHiddenWhileTurnRuns(t *testing.T) {
 			view := conversation.NewConversationView(c)
 			view.Mobile = mobile
 			tt := ui.NewTester(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(func() model.Thread { return thread }) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { view.MessageList(c.Current) })
 			}, 744, 600)
 			tt.Frame()
 			if text := strings.Join(tt.Texts(), "\n"); strings.Contains(text, "Background tasks running") {

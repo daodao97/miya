@@ -63,13 +63,13 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 		if !v.Connected || p.From == "" {
 			return
 		}
-		if p.Hidden() {
-			if !p.Loaded {
-				schedule(3 * time.Second)
-			}
-			return
+		if p.LoadedAt.IsZero() && !p.Loaded {
+			schedule(0)
+		} else if !p.Hidden() {
+			schedule(time.Second)
+		} else if !p.Loaded {
+			schedule(3 * time.Second)
 		}
-		schedule(time.Second)
 	})
 	ui.Show(func() bool {
 		_ = p.sigRev().Get()
@@ -196,6 +196,7 @@ func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, bu
 // resolve, and goes away once every task has ended and returned its result.
 // A request in flight or an open popover keeps it visible.
 func (p *CollaborationPanel) Hidden() bool {
+	p.sigRev().Get()
 	if p.Pending != nil || p.Open {
 		return false
 	}
@@ -265,7 +266,11 @@ func (p *CollaborationPanel) DrawToggle(v CollaborationPanelView) {
 		}
 		maxH := func() s.Length {
 			insets := c.SafeArea().Get()
-			h := min(float32(480), b.Bounds().Y-insets.Top-20)
+			root := c.Size().Get()
+			anchor := b.Bounds()
+			above := anchor.Y - insets.Top
+			below := root.Height - insets.Bottom - anchor.Y - anchor.H
+			h := min(float32(480), max(above, below)-20)
 			return s.Px(max(float32(1), h-22))
 		}
 		panel.Key("task-popover").Label(tr("Agent tasks")).Style(

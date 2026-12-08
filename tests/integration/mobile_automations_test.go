@@ -213,11 +213,13 @@ func TestMobileAutomationsUnavailableAndReadErrors(t *testing.T) {
 		t.Fatal("a failed read lost the last successful list")
 	}
 	m.Connected = false
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Disconnected. Showing the last synced content.") || !tt.HasText(v.Name) {
 		t.Fatal("offline state should retain the last read list")
 	}
 	m.Autos.Loading, m.Autos.RequestedAt = true, time.Now().Add(-11*time.Second)
+	m.Refresh()
 	tt.Frame()
 	if m.Autos.Loading || !tt.HasText("Read timed out. Try again.") {
 		t.Fatal("a missing response should time out")
@@ -266,6 +268,7 @@ func TestMobileAutomationRunFeedbackAndCompatibility(t *testing.T) {
 	}
 	m.State.AutomationRun = true
 	m.Autos.RunID, m.Autos.RunRequest, m.Autos.RunRequestedAt = v.ID, "request", time.Now()
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText("Starting…") || tt.HasText("Update the desktop app to run now") {
 		t.Fatal("pending run feedback missing")
@@ -291,15 +294,16 @@ func TestMobileAutomationRunFeedbackAndCompatibility(t *testing.T) {
 		t.Fatal("run failure was not shown")
 	}
 	m.Autos.RunRequest, m.Autos.RunRequestedAt = "timeout", time.Now().Add(-31*time.Second)
+	m.Refresh()
 	tt.Frame()
 	if m.Autos.RunRequest != "" || !tt.HasText("Request timed out. Refresh to check run status.") {
 		t.Fatal("run timeout did not release the pending request")
 	}
-	m.Autos.RunRequest = "disconnect"
+	m.Autos.RunRequest, m.Autos.RunRequestedAt = "disconnect", time.Now()
 	m.Disconnect()
 	tt.Frame()
 	if m.Autos.RunRequest != "" || !tt.HasText("Disconnected. Refresh to check run status.") {
-		t.Fatal("disconnect left the run request pending")
+		t.Fatalf("disconnect left the run request pending: %q, %v", m.Autos.RunRequest, tt.Texts())
 	}
 }
 
@@ -309,6 +313,7 @@ func TestMobileAutomationsDrawerLayout(t *testing.T) {
 	setSafeInsets(tt, safeInsets{Left: 59, Right: 59, Bottom: 21})
 	tt.Frame()
 	m.Menu = true
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	automationSnapshot(t, tt, "mobile-automation-drawer-opening")

@@ -104,19 +104,20 @@ func TestMobileDrawerClosingFramesMatchRestingPage(t *testing.T) {
 					}
 					path := m.Router().Path()
 					m.Menu = true
+					m.Refresh()
 					tt.Frame()
 					tt.Advance(time.Second)
 					if closeWith == "tap" {
 						tt.ClickAt(ui.Point{X: 370, Y: 400})
 					} else {
-						tt.Press(ui.Point{X: 370, Y: 400}, 0)
+						tt.FingerDown(ui.Point{X: 370, Y: 400})
 						tt.Frame()
 						for step := 1; step <= 8; step++ {
 							tt.Advance(120 * time.Millisecond)
-							tt.MoveTo(ui.Point{X: 370 - 270*float32(step)/8, Y: 400})
+							tt.FingerMove(ui.Point{X: 370 - 270*float32(step)/8, Y: 400})
 							tt.Frame()
 						}
-						tt.Release(ui.Point{X: 100, Y: 400})
+						tt.FingerUp(ui.Point{X: 100, Y: 400})
 						tt.Frame()
 					}
 					nearClosed := false

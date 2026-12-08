@@ -51,6 +51,9 @@ import (
 // runs the agents; the phone holds only what the desktop sent it.
 type App struct {
 	viewRevision            *ui.Signal[uint64]
+	composerEditor          ui.Element
+	restoreComposerFocus    bool
+	navContext              *ui.Context
 	DesktopPreviews         map[string]*MobileWindowPreview
 	DesktopRequest          string
 	desktopOpening          remote.Request
@@ -130,10 +133,9 @@ type App struct {
 	Pal          mobilePalette
 	Dark         bool
 	// themed reports pal and the theme set for the current appearance.
-	themed            bool
-	textScale         float32
-	instantNavigation bool
-	lastNavLocation   string
+	themed          bool
+	textScale       float32
+	lastNavLocation string
 
 	Loaded             bool
 	Link, Host         string
@@ -171,12 +173,8 @@ type App struct {
 	DrawerVisible bool
 	// Last committed target, so each action gives feedback before animation.
 	drawerFeedbackOpen bool
-	// pressX is where the last press on the list page began, across it.
-	pressX float32
 	// rowPressed is whether the list page's row was pressed last frame.
 	rowPressed bool
-	// pressOpen is whether the drawer was open as that press began.
-	pressOpen bool
 
 	// The conversation page shows open, or a new conversation in newProject
 	// when open is 0.
@@ -1226,13 +1224,18 @@ func (m *App) leave() {
 // home returns to the new-conversation page at once.
 func (m *App) Home() {
 	defer m.Refresh()
-	if m.Nav != nil && m.Nav.Path() != "/" {
-		// Resetting/replacing a draft reuses one controller; there is no
-		// independent outgoing conversation to animate in this case.
-		m.instantNavigation = true
-	}
-	m.Router().Reset("/")
+	nav := m.Router()
+	transition := nav.Transition
+	// Reset reuses the controller, so there is no independent outgoing draft.
+	nav.Transition = ui.PageNone
+	m.Menu = false
 	m.leave()
+	nav.Reset("/")
+	if ctx := m.navContext; ctx != nil {
+		ctx.After(0, func() { nav.Transition = transition })
+	} else {
+		nav.Transition = transition
+	}
 }
 
 func (m *App) Router() *ui.Router {
@@ -1404,6 +1407,12 @@ func (m *App) Refresh() {
 
 func (m *App) ViewRoot() {
 	ctx := ui.Current()
+	m.navContext = ctx
+	ui.OnCleanup(func() {
+		if m.navContext == ctx {
+			m.navContext = nil
+		}
+	})
 	m.watchReconnectCountdown(ctx)
 	type viewKey struct {
 		loaded, dark bool
@@ -1418,6 +1427,7 @@ func (m *App) ViewRoot() {
 
 func (m *App) buildRoot() {
 	c := ui.Current()
+	m.restoreComposerFocus = m.composerEditor.Focused()
 	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu || m.projectPickerOpen) {
 		m.cancelVoice()
 	}
@@ -1472,13 +1482,11 @@ func (m *App) buildRoot() {
 			// Remote gestures own the desktop page edges; leave with its back button.
 			nav.DisableBackGesture = mobilePageHasDrawer(path) || path == "/desktop"
 			transition := nav.Transition
-			if m.instantNavigation {
-				nav.Transition = ui.PageNone
-			} else if runtime.GOOS == "ios" && transition == ui.PageStack && !nav.DisableBackGesture && location == m.lastNavLocation {
+			if runtime.GOOS == "ios" && transition == ui.PageStack && !nav.DisableBackGesture && location == m.lastNavLocation {
 				// MyGo registers edge back in Auto mode. Stack still sets the slide direction when the route changes.
 				nav.Transition = ui.PageAuto
 			}
-			m.lastNavLocation, m.instantNavigation = location, false
+			m.lastNavLocation = location
 			nav.View(func(page *ui.Route) {
 				page.Page().Style(mygostyle.Background(p.Bg))
 				if mobileGroupedPage(page.Path()) {
@@ -1737,9 +1745,8 @@ func (m *App) selectedProject() model.ProjectSnapshot {
 // opens it, pushing the list aside as iOS apps' sidebars do; letting go
 // settles it open or closed by where it is and how fast it was thrown.
 //
-// A clickable element takes the presses on it, so a drag starting on one
-// would not reach the row: the edge and the scrim are plain areas that let
-// drags through, as the drawer's empty space does.
+// Keep an edge beside the page for opening the drawer. The scrim dismisses
+// it on a tap and lets the row handle horizontal touch gestures.
 func (m *App) listPage(path string) {
 	c := ui.Current()
 	p := m.Pal
@@ -1857,7 +1864,7 @@ func (m *App) listPage(path string) {
 				case "/thread":
 					m.threadView(drawerVisible)
 				case "/bots":
-					m.botsPage()
+					ui.Dynamic(func() { m.revision().Get(); m.botsPage() })
 				case "/memory":
 					m.memoryPage()
 				case "/automations":
@@ -1872,27 +1879,16 @@ func (m *App) listPage(path string) {
 				ui.Show(func() bool { return shown() > 0.001 }, func() {
 					ui.Box().Key("scrim").Label(tr("Close sidebar")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Background(func() mygostyle.Color {
 						return mygostyle.RGBA(0, 0, 0, 0.45*shown())
-					}))
+					})).OnClick(func() {
+						m.Menu = false
+						m.Refresh()
+					})
 				}, func() {
 					ui.Box().Key("edge").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Bottom(0), mygostyle.Width(24))
 				})
 			})
 		})
-		row.OnPointer(func(ev ui.PointerEvent) {
-			switch ev.Kind {
-			case ui.PointerPress:
-				m.pressOpen = m.Menu && ev.X >= bounds.W
-				m.pressX = ev.X
-			case ui.PointerRelease:
-				if m.pressOpen && !dragging.Peek() && max(ev.X-m.pressX, m.pressX-ev.X) < 8 {
-					m.Menu = false
-					m.Refresh()
-				}
-				m.pressOpen = false
-			case ui.PointerCancel:
-				m.pressOpen = false
-			}
-		})
+
 	})
 }
 
@@ -2024,7 +2020,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 
 // drawerMotion settles the drawer as iOS does: a spring that does not
 // bounce, keeping the speed of a throw.
-var drawerMotion = widgets.SpringSmooth
+var drawerMotion = ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}
 
 // showProject selects the phone's workspace and toggles its conversation list.
 func (m *App) ShowProject(path string) {
@@ -2078,50 +2074,72 @@ func (m *App) threadView(drawerVisible func() bool) {
 	})
 	// In a conversation the messages scroll under the composer, which
 	// floats over their bottom; a new or pending one keeps it below them.
-	pendingThread, pending := m.PendingSendThread(cur)
-	floating := !pending && m.Open != 0
+	pendingThread := func() (model.Thread, bool) {
+		m.revision().Get()
+		return m.PendingSendThread(m.Viewer.Current())
+	}
+	floating := ui.NewMemo(func() bool {
+		_, pending := pendingThread()
+		return !pending && m.Open != 0
+	})
 	// Only the opaque part of the floating bar obscures the last message.
 	composerHeight := ui.NewSignal[float32](0)
 	ui.Column().Key("conversation-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
-			if pending {
-				m.View.MessageList(func() model.Thread { return pendingThread })
-				m.pendingSendStatus()
-			} else if m.Open == 0 {
-				m.newConversationView(proj, drawerVisible)
-			} else {
-				m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
-					return max(0, composerHeight.Get()-composerFade)
+			ui.DynamicOn(floating.Get, func(floating bool) {
+				if floating {
+					m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
+						return max(0, composerHeight.Get()-composerFade)
+					})
+					return
+				}
+				ui.Show(func() bool {
+					_, pending := pendingThread()
+					return pending
+				}, func() {
+					m.View.MessageList(func() model.Thread {
+						thread, _ := pendingThread()
+						return thread
+					})
+					ui.Dynamic(func() {
+						m.revision().Get()
+						m.pendingSendStatus()
+					})
+				}, func() {
+					m.newConversationView(proj, drawerVisible)
 				})
-			}
+			})
 		})
 		// The bar moves with the composer's box as it opens and closes, on
 		// the same spring: the box grows up from the page's bottom.
 		bar := ui.Column().Key("composer-overlay").Style(mygostyle.Width(mygostyle.Fill)).Style(m.composerMorph())
-		if floating {
-			// The parent already stops at the safe edge, including while the
-			// keyboard animates. Anchor the bar there as its height changes.
-			bar.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Padding(composerFade, 0, 0, 0),
-				mygostyle.Dynamic(func() mygostyle.Attr {
-					fade := min(1, composerFade/max(composerHeight.Get(), composerFade))
-					return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-						{Color: p.Bg.Alpha(0), At: 0}, {Color: p.Bg.Alpha(0.85), At: fade * 0.6}, {Color: p.Bg, At: fade},
-					}})
-				}))
-			ui.Watch(bar.Size().Get, func(size, _ ui.Size) {
-				composerHeight.Set(size.Height)
-			})
-		}
+		// The parent already stops at the safe edge while the keyboard animates.
+		bar.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			if !floating.Get() {
+				return mygostyle.Attr{}
+			}
+			fade := min(1, composerFade/max(composerHeight.Get(), composerFade))
+			return mygostyle.Of(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Padding(composerFade, 0, 0, 0),
+				ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+					{Color: p.Bg.Alpha(0), At: 0}, {Color: p.Bg.Alpha(0.85), At: fade * 0.6}, {Color: p.Bg, At: fade},
+				}}))
+		}))
+		ui.Watch(bar.Size().Get, func(size, _ ui.Size) {
+			composerHeight.Set(size.Height)
+		})
 		bar.Children(func() {
 			m.View.Footer()
-			for _, a := range m.ApprovalsFor(cur.ServerID) {
-				if inComposer(a) {
-					continue // the composer asks it
+			ui.Dynamic(func() {
+				m.revision().Get()
+				for _, a := range m.ApprovalsFor(m.Viewer.Current().ServerID) {
+					if inComposer(a) {
+						continue // the composer asks it
+					}
+					// A request rises into place over the composer as it comes,
+					// and fades as it is answered.
+					ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
 				}
-				// A request rises into place over the composer as it comes,
-				// and fades as it is answered.
-				ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
-			}
+			})
 			m.composer(agent)
 		})
 	})
@@ -2362,6 +2380,11 @@ func (m *App) renderComposer(agent string) {
 						m.Refresh()
 					})
 					editor = input.Key("composer")
+					m.composerEditor = editor
+					if m.restoreComposerFocus {
+						editor.AutoFocus()
+						m.restoreComposerFocus = false
+					}
 					ui.Watch(m.revision().Get, func(_, _ uint64) {
 						if owner == m.InlineInput.Owner {
 							m.InlineInput.Commands, _ = m.composerCommands(agent, m.ComposerProject())

@@ -44,14 +44,14 @@ func TestMobileShowsInheritedModelAndEffortByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	// Each wheel entry contributes its button label and its visible text.
+	// Tester.Texts omits an accessibility label that repeats the visible text.
 	entries := 0
 	for _, text := range tt.Texts() {
 		if text == "gpt-test" {
 			entries++
 		}
 	}
-	if entries != 2 || tt.HasText("默认 · ") || tt.HasText("Default model") {
+	if entries != 1 || tt.HasText("默认 · ") || tt.HasText("Default model") {
 		t.Fatalf("model wheel should show one entry for the inherited model: %q", tt.Texts())
 	}
 	if got := m.SendOptions(appmodel.AgentCodex); got != m.State.Agents[0].Current || len(m.Options) != 0 {
@@ -102,9 +102,12 @@ func TestMobileModelSettingsRemainLocalAndKeepDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if err := tt.Click("Automatic approval"); err != nil {
-		t.Fatal(err)
+	choice, ok := tt.Find("Automatic approval")
+	current, currentOK := tt.Find("Ask when needed")
+	if !ok || !currentOK {
+		t.Fatalf("permission wheel choices are missing: %v", tt.Texts())
 	}
+	tt.Scroll(current.Center(), choice.Center().X-current.Center().X, 0)
 	tt.Advance(2 * time.Second)
 	if got := m.SendOptions(appmodel.AgentCodex); got.Model != "second" || got.Effort != "high" || got.Policy != "on-failure" {
 		t.Fatalf("composer choices not applied: %+v", got)
@@ -247,6 +250,7 @@ func TestMobileAgentTasksToggleSharesWorkingRow(t *testing.T) {
 	}
 	pane, _, _ := m.CollaborationPane()
 	pane.Loaded, pane.Rows = true, []widgets.CollaborationTaskView{{ID: "t1", Title: "Review", Agent: appmodel.AgentCodex}}
+	pane.SetOpen(false)
 	tt.Frame()
 	working, ok := tt.Find(msgfmt.ThreadWorkingLabel(m.Viewer.Current()))
 	if !ok {
@@ -268,9 +272,8 @@ func TestMobileAgentTasksToggleSharesWorkingRow(t *testing.T) {
 			count++
 		}
 	}
-	// One button contributes its accessibility label and its text.
-	if count != 2 {
-		t.Fatalf("toggle drawn %d times", count/2)
+	if count != 1 {
+		t.Fatalf("toggle drawn %d times", count)
 	}
 }
 
@@ -285,6 +288,7 @@ func TestDesktopAgentTasksToggleSharesWorkingRow(t *testing.T) {
 	}
 	pane, _, _ := app.CollaborationPane(app.C.(*controller.Controller).Current())
 	pane.Loaded, pane.Rows = true, []widgets.CollaborationTaskView{{ID: "t1", Title: "Review", Agent: appmodel.AgentCodex}}
+	pane.SetOpen(false)
 	tt.Frame()
 	working, ok := tt.Find(msgfmt.ThreadWorkingLabel(app.C.(*controller.Controller).Current()))
 	if !ok {
@@ -306,8 +310,7 @@ func TestDesktopAgentTasksToggleSharesWorkingRow(t *testing.T) {
 			count++
 		}
 	}
-	// One button contributes its accessibility label and its text.
-	if count != 2 {
-		t.Fatalf("toggle drawn %d times", count/2)
+	if count != 1 {
+		t.Fatalf("toggle drawn %d times", count)
 	}
 }

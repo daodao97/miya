@@ -123,7 +123,8 @@ func TestMobileProjectPickerSearchesLongLists(t *testing.T) {
 	}
 	saveMobileNativeSnapshot(t, tt, "project-picker-light")
 	tt.SetDark(true)
-	tt.Frame()
+	tt.Advance(time.Second)
+	row, _ = tt.Find("proj-a")
 	saveMobileNativeSnapshot(t, tt, "project-picker-dark")
 	tt.Scroll(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2}, 0, 1800)
 	tt.Advance(time.Second)

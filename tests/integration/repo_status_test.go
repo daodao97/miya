@@ -52,6 +52,7 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	c.Cwd = repo
 	app.Workspace = repo
 	app.ProjectPath = repo
+	app.Refresh()
 
 	// New conversation (cur.ID == 0) shows repo status in the header beside Open.
 	tt.Frame()
@@ -97,11 +98,13 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 
 	// Section pages hide chat-header repo status.
 	app.Section = "Settings"
+	app.Refresh()
 	tt.Frame()
 	if tt.HasText("main") {
 		t.Fatalf("unexpected repo status on Settings section: %v", tt.Texts())
 	}
 	app.Section = ""
+	app.Refresh()
 	tt.Frame()
 
 	// The header opens Git beside the current conversation.

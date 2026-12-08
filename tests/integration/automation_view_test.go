@@ -55,6 +55,7 @@ func TestAutomationsPage(t *testing.T) {
 	automationSnapshot(t, tt, "automations-list")
 
 	app.Autos.Page, app.Autos.Detail = "detail", issue.ID
+	app.Refresh()
 	tt.Frame()
 	for _, want := range []string{"Run history", "Run now", "修复 #142 时区判断，补了测试", "go test ./...", "Last 2 runs"} {
 		if !tt.HasText(want) {
@@ -68,6 +69,7 @@ func TestAutomationsPage(t *testing.T) {
 	draft := automation.ViewOf(issue, nil, false, now)
 	draft.ID = ""
 	app.Autos.Draft = &draft
+	app.Refresh()
 	tt.Frame()
 	for _, want := range []string{"New automation", "Generated settings", "Ready", "Up to 3 turns", "0 9 * * 1-5", "Create"} {
 		if !tt.HasText(want) {
@@ -77,11 +79,13 @@ func TestAutomationsPage(t *testing.T) {
 	automationSnapshot(t, tt, "automations-form")
 
 	app.Autos.Draft.TimeMissing = true
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Schedule needed") {
 		t.Fatalf("missing time not shown: %q", tt.Texts())
 	}
 	app.Autos.Draft, app.Autos.Drafting = nil, true
+	app.Refresh()
 	tt.Frame()
 	if !tt.HasText("Generating…") {
 		t.Fatalf("drafting not shown: %q", tt.Texts())
@@ -136,14 +140,15 @@ func TestAutomationInputDiscardsOldDraft(t *testing.T) {
 	app.OpenAutomationForm(nil)
 	app.Autos.Request = "每天 9 点运行测试"
 	app.Autos.Draft = &automation.View{Automation: automation.Automation{Name: "Old settings"}}
-	tt.Frame()
+	app.Refresh()
+	tt.Advance(time.Second)
 	if err := tt.Click("What to do"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("，报告失败原因")
 	tt.Frame()
 	if app.Autos.Draft != nil || app.Autos.Drafting || tt.HasText("Ready") {
-		t.Fatal("edited request kept old settings ready to save")
+		t.Fatalf("edited request kept old settings ready to save: request=%q draft=%v drafting=%v", app.Autos.Request, app.Autos.Draft, app.Autos.Drafting)
 	}
 	// With no settings yet, the form says which triggers a request can ask for.
 	if !tt.HasText("Triggers you can ask for") || !tt.HasText("disk_free") || !tt.HasText("memory_free") {
@@ -178,6 +183,7 @@ func TestSharedWebhookVisibleWithoutAutomations(t *testing.T) {
 	}
 	url := "https://tailcat-webhook.daodao973597.workers.dev/push/tcw_" + strings.Repeat("b", 64)
 	app.Webhook.View = &automation.WebhookView{Enabled: true, URL: url, Messages: []automation.WebhookMessage{{ID: "msg", At: time.Now(), Data: "deploy finished", Detail: "No matching automation"}}}
+	app.Refresh()
 	tt.Frame()
 	for _, text := range []string{"Miya webhook", url, "Copy webhook URL", "deploy finished", "No matching automation"} {
 		if !tt.HasText(text) {

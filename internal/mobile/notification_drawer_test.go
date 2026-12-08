@@ -46,6 +46,7 @@ func TestNotificationTappedWithDrawerOpenOpensItsConversation(t *testing.T) {
 				tt.Advance(time.Second)
 			}
 			m.Menu = true
+			m.Refresh()
 			tt.Frame()
 			tt.Advance(time.Second)
 			if !m.DrawerVisible {

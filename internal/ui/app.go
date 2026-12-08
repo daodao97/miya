@@ -66,6 +66,7 @@ type App struct {
 	projectIcons                        map[string]*projectIconEntry
 	showProjectIcons                    bool
 	desktopReadIntent                   appmodel.DesktopRead // a completed result the user chose to view
+	desktopReadPainted                  appmodel.DesktopRead
 
 	answers        map[string]map[string]string // question answers, by approval ID
 	forms          map[string]map[string]string // MCP form field values, by approval ID
@@ -232,9 +233,7 @@ func NewChatAppWithController(c Host) *App {
 			c.Dispatch(func() { done(out, err) })
 		}()
 	}
-	app.NeedsReadFrame = func(t model.Thread, state *conversation.ListHandle, groups int) bool {
-		return !app.ProjectDialog && !app.Switcher.Open && !app.ShortcutsOpen && !app.CommandPalette.Open && !t.Busy && !t.Loading && t.HistoryLoaded && groups > 0 && c.DesktopThreadUnread(t) && state.AtEnd()
-	}
+	app.OnConversationPaint = app.recordDesktopReadFrame
 	app.CopyImage = app.copyMessageImage
 	app.Md = markdown.Options{
 		OnLink:    app.OpenMessageLink,
@@ -772,7 +771,7 @@ func (app *App) renderWorkspace() {
 			}, func(page string) {
 				ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
 					if page != "chat" {
-						ui.Dynamic(func() { app.track(); app.sectionView() })
+						app.sectionView()
 					} else {
 						app.chatView()
 					}

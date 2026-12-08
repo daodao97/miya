@@ -58,7 +58,15 @@ func testApp(t *testing.T) (*desktopui.App, *ui.Tester) {
 	c.Revision, c.SetRevision = uiruntime.CreateSignal(0)
 	app := desktopui.NewChatAppWithController(c)
 	app.ProjectName = "demo"
-	return app, ui.NewTester(app.Render, 1180, 820)
+	tester := ui.NewTester(func() {
+		// Controller replies can arrive on workers. Deliver them in the
+		// headless window's event loop before its next frame.
+		if c.Run == nil {
+			c.Run = ui.Current().Post
+		}
+		app.Render()
+	}, 1180, 820)
+	return app, tester
 }
 
 func TestHomeShowsProjectAndSuggestions(t *testing.T) {

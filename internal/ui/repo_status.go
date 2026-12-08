@@ -81,7 +81,7 @@ func (app *App) currentRepoStatus(root string, turnBusy bool) projectgit.RepoSta
 	s.busy = true
 	gen := s.gen
 	s.mu.Unlock()
-	app.fetchRepoStatus(root, gen)
+	app.fetchRepoStatus(root, gen, ui.Current().Post)
 	return st
 }
 
@@ -102,10 +102,10 @@ func (app *App) forceRefreshRepoStatus(root string) {
 	s.busy = true
 	gen := s.gen
 	s.mu.Unlock()
-	app.fetchRepoStatus(root, gen)
+	app.fetchRepoStatus(root, gen, app.C.Dispatch)
 }
 
-func (app *App) fetchRepoStatus(root string, gen int) {
+func (app *App) fetchRepoStatus(root string, gen int, dispatch func(func())) {
 	files := app.C.WorkspaceFiles()
 	parent := app.C.State().Ctx
 	if parent == nil {
@@ -115,7 +115,8 @@ func (app *App) fetchRepoStatus(root string, gen int) {
 		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
 		st, err := files.RepoStatus(ctx, root)
-		app.C.Dispatch(func() {
+		dispatch(func() {
+			defer app.Bump()
 			s := &app.repoStatus
 			s.mu.Lock()
 			defer s.mu.Unlock()

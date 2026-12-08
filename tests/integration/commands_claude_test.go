@@ -72,6 +72,7 @@ func TestMobileCommandMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Draft = "/lar"
+	m.Refresh()
 	tt.Frame()
 	if _, ok := tt.Find("/review"); ok {
 		t.Error("the menu should filter by what is typed")

@@ -89,6 +89,7 @@ func TestMobileWindowTakeoverEnabledWhileDesktopFloats(t *testing.T) {
 		}
 	}
 	m.FilesCancel = func() {}
+	m.Refresh()
 	tt.Frame()
 	info, _ := tt.AccessNamed("Control permission window")
 	if !info.Disabled {

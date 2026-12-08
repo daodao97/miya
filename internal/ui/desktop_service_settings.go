@@ -69,6 +69,7 @@ func (app *App) checkServiceRestart() {
 		var h svcproto.Hello
 		err := cl.Call("hello", nil, &h)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			s := &app.ServiceRestart
 			if s.Phase != RestartChecking || s.Client != cl {
 				return
@@ -110,6 +111,7 @@ func (app *App) sendServiceRestart(whenIdle bool) {
 	go func() {
 		err := cl.Call(op, nil, nil)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			s := &app.ServiceRestart
 			if s.Phase != RestartRequesting || s.Client != cl {
 				return
@@ -140,6 +142,7 @@ func (app *App) updateServiceRestart() {
 		var h svcproto.Hello
 		err := cl.Call("hello", nil, &h)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			s := &app.ServiceRestart
 			if s.Phase != RestartVerifying {
 				return

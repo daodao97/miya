@@ -56,6 +56,7 @@ func TestMobileRuntimeIsConversationScopedAndHasBackgroundDetails(t *testing.T) 
 		sample := sampleConversationRuntime(m.WebRef)
 		m.WebServices.Runtime = &sample
 		m.WebServices.Services = sample.Services
+		m.Refresh()
 		tt.Frame()
 		for _, label := range []string{"Background tasks", "Start app", "System process", "PID 42", "Port 5173"} {
 			if !tt.HasText(label) {

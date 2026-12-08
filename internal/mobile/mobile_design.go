@@ -299,7 +299,6 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 		}
 	})
 	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
-		widgets.DialogMotion(backdrop, panel)
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)), style.Align(style.Center), style.Justify(style.End),
 			style.Dynamic(func() style.Attr {
 				safe := insets.Get()
@@ -310,8 +309,8 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 				safe := insets.Get()
 				return max(0, ctx.Size().Get().Height-safe.Top-safe.Bottom-20)
 			}),
-			ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: widgets.SpringSheet}),
-			style.Enter(style.TranslatePercent(0, 100)), style.Exit(style.TranslatePercent(0, 100))).Label(title)
+			ui.Animate(&ui.Transition{Pose: true, Animation: widgets.SpringSheet, ExitDuration: widgets.FadeOut}),
+			style.Enter(style.Y(ctx.Size().Get().Height)), style.Exit(style.Y(ctx.Size().Get().Height))).Label(title)
 		content(panel)
 	})
 }
