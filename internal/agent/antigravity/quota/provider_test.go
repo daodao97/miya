@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -24,23 +25,42 @@ func usageReply(groups string) string {
 		"command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit.","groups":[` + groups + `]}}}`
 }
 
-func fakeAgy(t *testing.T, output string) {
+func fakeAgy(t *testing.T, output string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("requires a POSIX shell launcher")
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agy")
+	t.Setenv("MIYA_TEST_AGY_LAUNCH", filepath.Join(dir, "launched"))
 	script := `#!/bin/sh
-[ "$#" -eq 4 ] && [ "$1" = "-p" ] && [ "$2" = "/usage" ] && [ "$3" = "--output-format" ] && [ "$4" = "json" ] || exit 2
+printf "%s\n" "$*" >> "$MIYA_TEST_AGY_LAUNCH"
+[ "$#" -eq 2 ] && [ "$1" = "usage" ] && [ "$2" = "--json" ] || exit 2
 cat <<'EOF_USAGE'
 ` + output + `
 EOF_USAGE
+exit "${MIYA_TEST_AGY_EXIT:-0}"
 `
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return path
+}
+
+func setUpToken(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("ANTIGRAVITY_GEMINI_DIR", dir)
+	t.Setenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+	token := filepath.Join(dir, "antigravity-cli", "antigravity-oauth-token")
+	if err := os.MkdirAll(filepath.Dir(token), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(token, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return token
 }
 
 func TestProviderReadsUsage(t *testing.T) {
@@ -71,11 +91,16 @@ func TestProviderReadsUsage(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			setUpToken(t)
 			fakeAgy(t, usageReply(tc.groups))
 			p := Provider{}
 			r, err := p.Read(context.Background())
 			if err != nil || p.ID() != catalog.For(catalog.Antigravity).UsageID || p.ID() == "" || r.Agent != p.ID() || r.Plan != "" || r.Resets != nil || len(r.Windows) != len(tc.want) {
 				t.Fatalf("reading = %+v, err = %v", r, err)
+			}
+			calls, err := os.ReadFile(os.Getenv("MIYA_TEST_AGY_LAUNCH"))
+			if err != nil || string(calls) != "usage --json\n" {
+				t.Fatalf("agy calls = %q, err = %v", calls, err)
 			}
 			for i, got := range r.Windows {
 				want := tc.want[i]
@@ -88,7 +113,9 @@ func TestProviderReadsUsage(t *testing.T) {
 }
 
 func TestProviderRejectsUnavailableUsage(t *testing.T) {
-	for _, tc := range []struct{ name, output, message string }{
+	for _, tc := range []struct {
+		name, output, message string
+	}{
 		{"failed status", strings.Replace(usageReply(geminiGroup), "SUCCESS", "ERROR", 1), "Antigravity returned no quota"},
 		{"missing data", `{"status":"SUCCESS","command":{"name":"usage"}}`, "Antigravity returned no quota"},
 		{"non JSON", "You must first sign in to Antigravity", "Unrecognized Antigravity usage data"},
@@ -96,11 +123,48 @@ func TestProviderRejectsUnavailableUsage(t *testing.T) {
 		{"missing fraction", usageReply(`{"buckets":[{"window":"5h"}]}`), "quota is unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			setUpToken(t)
 			fakeAgy(t, tc.output)
 			r, err := (Provider{}).Read(context.Background())
 			if err == nil || !strings.Contains(err.Error(), tc.message) || len(r.Windows) != 0 {
 				t.Fatalf("reading = %+v, err = %v, want %q", r, err, tc.message)
 			}
 		})
+	}
+}
+
+func TestAntigravityProbesDoNotLaunchCLIAfterSignOut(t *testing.T) {
+	token := setUpToken(t)
+	binary := fakeAgy(t, usageReply(geminiGroup))
+	ctx := context.Background()
+
+	if !SignedIn(ctx, binary) {
+		t.Fatal("existing token did not count as signed in")
+	}
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	if SignedIn(ctx, binary) {
+		t.Fatal("account check still reported signed in after token removal")
+	}
+	if r, err := (Provider{}).Read(ctx); !errors.Is(err, errUsageUnavailable) || len(r.Windows) != 0 {
+		t.Fatalf("reading = %+v, err = %v", r, err)
+	}
+	if _, err := os.Stat(os.Getenv("MIYA_TEST_AGY_LAUNCH")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("agy launch marker stat = %v, want file not found", err)
+	}
+}
+
+func TestProviderDoesNotRetryUsageAfterCLIRejectsLogin(t *testing.T) {
+	setUpToken(t)
+	fakeAgy(t, "Please sign in to view account usage.")
+	t.Setenv("MIYA_TEST_AGY_EXIT", "1")
+
+	if r, err := (Provider{}).Read(t.Context()); !errors.Is(err, errUsageUnavailable) {
+		t.Fatalf("reading = %+v, err = %v", r, err)
+	}
+	calls, err := os.ReadFile(os.Getenv("MIYA_TEST_AGY_LAUNCH"))
+	if err != nil || string(calls) != "usage --json\n" {
+		t.Fatalf("agy calls = %q, err = %v", calls, err)
 	}
 }

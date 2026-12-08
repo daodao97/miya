@@ -26,8 +26,25 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	// Print mode handles /usage within the CLI without opening an ACP session.
-	cmd := processenv.CommandContext(ctx, binary, "-p", "/usage", "--output-format", "json")
+	out, err := usageResponse(ctx, binary)
+	if err != nil {
+		return r, err
+	}
+	r.Windows, err = parseUsage(out)
+	return r, err
+}
+
+var errUsageUnavailable = errors.New("Failed to read Antigravity usage. Check CLI sign-in.")
+
+func usageResponse(ctx context.Context, binary string) ([]byte, error) {
+	if !SignedIn(ctx, binary) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errUsageUnavailable
+	}
+	// The usage subcommand returns an error when signed out instead of starting login.
+	cmd := processenv.CommandContext(ctx, binary, "usage", "--json")
 	cmd.Env, cmd.Dir, cmd.Stderr = processenv.Environ(binary), os.TempDir(), io.Discard
 	cmd.WaitDelay = time.Second
 	cli.IsolateReader(cmd)
@@ -35,13 +52,9 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
-			return r, ctx.Err()
+			return nil, ctx.Err()
 		}
-		return r, errors.New("Failed to read Antigravity usage. Check CLI sign-in.")
+		return nil, errUsageUnavailable
 	}
-	r.Windows, err = parseUsage(out)
-	if err == nil {
-		r.Plan = readPlan(ctx, binary)
-	}
-	return r, err
+	return out, nil
 }

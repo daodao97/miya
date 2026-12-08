@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/account"
+	"miya/internal/agent/catalog"
 	agentusage "miya/internal/agent/quota"
 	"miya/internal/controller"
 	desktopui "miya/internal/ui"
@@ -99,6 +100,55 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	}
 	if app.Section != "Settings" || app.SettingsTab != desktopui.AccountSettingsTab {
 		t.Fatal("usage panel settings did not open the account tab")
+	}
+}
+
+type usagePanelHost struct {
+	desktopui.Host
+	enabled []string
+}
+
+func (h *usagePanelHost) EnabledAgents() []string { return h.enabled }
+
+func TestUsagePanelKeepsTabsWithoutQuota(t *testing.T) {
+	app := usageFixture()
+	host := &usagePanelHost{enabled: []string{catalog.Codex, catalog.Claude, catalog.Antigravity}}
+	app.C = host
+	d := app.Usage
+	d.Readings = []agentusage.Reading{{Agent: "claude", Error: "Sign in to Claude CLI first"}}
+	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(d.Height()))
+	assertUsageControls(t, tt, d.Height())
+	if !tt.HasText("No quota available") {
+		t.Fatalf("missing empty quota state before the first reading: %q", tt.Texts())
+	}
+
+	if err := tt.Click("View Claude usage"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("No quota available") || !tt.HasText("Sign in to Claude CLI first") {
+		t.Fatalf("missing empty quota state for a signed-out account: %q", tt.Texts())
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	if !tt.HasText("暂无额度") {
+		t.Fatalf("empty quota state was not localized: %q", tt.Texts())
+	}
+
+	d.Readings = nil
+	app.Refresh()
+	tt.Frame()
+	if d.PanelAgent != "claude" || !tt.HasText("暂无额度") {
+		t.Fatalf("a refresh without readings changed the selected tab: %q", tt.Texts())
+	}
+
+	host.enabled = []string{catalog.Codex, catalog.Antigravity, catalog.Pi}
+	app.Refresh()
+	tt.SetLocale("en")
+	tt.Frame()
+	for _, label := range []string{"View Claude usage", "View Pi usage"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("ineligible usage tab %q is visible: %q", label, tt.Texts())
+		}
 	}
 }
 

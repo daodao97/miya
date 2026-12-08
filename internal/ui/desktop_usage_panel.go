@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -27,11 +28,45 @@ func (d *DesktopUsage) reading(agent string) agentusage.Reading {
 	return agentusage.Reading{Agent: agent}
 }
 
+func (app *App) usagePanelAgents() []string {
+	if app.C == nil {
+		return usageAgents()
+	}
+	enabled := app.C.EnabledAgents()
+	var agents []string
+	for _, provider := range agentmeta.Usage() {
+		if slices.Contains(enabled, provider.ID) {
+			agents = append(agents, provider.UsageID)
+		}
+	}
+	return agents
+}
+
+func (d *DesktopUsage) selectedPanelAgent(agents []string) string {
+	for _, candidate := range []string{d.PanelAgent, d.Prefs.Agent} {
+		if slices.Contains(agents, candidate) {
+			return candidate
+		}
+	}
+	if len(agents) != 0 {
+		return agents[0]
+	}
+	return ""
+}
+
+func (app *App) syncUsagePanelAgent() {
+	d := app.Usage
+	if selected := d.selectedPanelAgent(app.usagePanelAgents()); selected != d.PanelAgent {
+		d.PanelAgent, d.ResetOpen = selected, false
+	}
+}
+
 func (d *DesktopUsage) Height() int {
-	if agentmeta.UsageFor(d.PanelAgent).UsageReset && d.ResetOpen {
+	agent := d.PanelAgent
+	if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
 		return 304
 	}
-	r := d.reading(d.PanelAgent)
+	r := d.reading(agent)
 	height := UsagePanelHeader + UsagePanelFooter + 32
 	if len(r.Windows) == 0 {
 		height += 72
@@ -45,7 +80,7 @@ func (d *DesktopUsage) Height() int {
 			height += 22
 		}
 	}
-	if agentmeta.UsageFor(d.PanelAgent).UsageReset && (r.Resets != nil || d.resetMessage != "") {
+	if agentmeta.UsageFor(agent).UsageReset && (r.Resets != nil || d.resetMessage != "") {
 		height += 96
 	}
 	return min(480, height)
@@ -68,15 +103,8 @@ func (app *App) toggleUsagePanel() {
 	}
 	if d.rotationAgent != "" {
 		d.PanelAgent = d.rotationAgent
-	} else if d.PanelAgent == "" {
-		d.PanelAgent = d.Prefs.Agent
-		if r := agentusage.SelectedUsage(d.Readings, d.Prefs.Agent); r != nil {
-			d.PanelAgent = r.Agent
-		}
-		if d.PanelAgent == "" {
-			d.PanelAgent = agentmeta.Usage()[0].UsageID
-		}
 	}
+	app.syncUsagePanelAgent()
 	d.panelHeight = d.Height()
 	panel := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: d.tray, Placement: mygo.PlacementBottom, Gap: 6,
@@ -95,6 +123,9 @@ func (app *App) toggleUsagePanel() {
 }
 
 func (app *App) invalidateUsageViews() {
+	if d := app.Usage; d != nil {
+		app.syncUsagePanelAgent()
+	}
 	app.Bump()
 	if w := uiruntime.CurrentWindow(); w != nil {
 		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
@@ -148,9 +179,11 @@ func (app *App) UsagePanelView() {
 	if d == nil {
 		return
 	}
-	if d.PanelAgent == "" {
-		d.PanelAgent = agentmeta.Usage()[0].UsageID
-	}
+	app.syncUsagePanelAgent()
+	visibleAgents := ui.NewMemoFunc(func() []string {
+		app.revSignal().Get()
+		return app.usagePanelAgents()
+	}, slices.Equal[[]string])
 	t, p := app.usageTheme()
 	c.SetTheme(t)
 	ui.Watch(widgets.SystemDarkSignal.Get, func(_, _ bool) { theme, _ := app.usageTheme(); c.SetTheme(theme) })
@@ -170,42 +203,36 @@ func (app *App) UsagePanelView() {
 	}
 	box.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelHeader), s.Padding(10, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
-			agents, selected := usageAgents(), 0
-			for i, id := range agents {
-				if id == d.PanelAgent {
-					selected = i
+			ui.Dynamic(func() {
+				agents := visibleAgents.Get()
+				if len(agents) == 0 {
+					return
 				}
-			}
-			// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep selected in a *ui.Signal and pass it
-			chosen := ui.NewSignal(selected)
-			tabs := ui.TabsBase(chosen)
-			tabs.List.Style(s.Gap(4)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for i, agent := range agents {
-					// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
-					// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-					tab := tabs.Tab().Style(s.Height(30)).Style(s.Padding(0, 5)).Style(s.Gap(4)).Style(s.Radius(6)).Style(s.Align(s.Center)).Label(tr("View ") + agentusage.AgentName(agent) + tr(" usage"))
-					color := func() s.Color {
-						if chosen.Get() == i {
-							return t.Text
-						}
-						return t.TextMuted
+				chosen := ui.NewSignal(slices.Index(agents, d.selectedPanelAgent(agents)))
+				tabs := ui.TabsBase(chosen)
+				tabs.List.Style(s.Gap(4)).Children(func() {
+					for i, agent := range agents {
+						tab := tabs.Tab().Style(s.Height(30), s.Padding(0, 5), s.Gap(4), s.Radius(6), s.Align(s.Center)).
+							Label(tr("View ") + agentusage.AgentName(agent) + tr(" usage"))
+						selected := func() bool { return chosen.Get() == i }
+						tab.Style(s.Hover(s.Background(t.Surface)), s.When(selected, s.Background(t.SurfaceHover)))
+						tab.Children(func() {
+							widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 14)
+							ui.Text(agentusage.AgentName(agent)).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(func() s.Color {
+								if selected() {
+									return t.Text
+								}
+								return t.TextMuted
+							}))
+						})
 					}
-					tab.Style(s.Hover(s.Background(t.Surface)), s.When(func() bool { return chosen.Get() == i }, s.Background(t.SurfaceHover)))
-					tab.Children(func() {
-						widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 14)
-						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(agentusage.AgentName(agent)).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(color))
-					})
-				}
-			})
-			tabs.List.OnChange(func() {
-				d.PanelAgent = agents[chosen.Peek()]
-				app.invalidateUsageViews()
+				})
+				tabs.List.OnChange(func() {
+					if i := chosen.Peek(); i >= 0 && i < len(agents) {
+						d.PanelAgent = agents[i]
+						app.invalidateUsageViews()
+					}
+				})
 			})
 			ui.Box().Style(s.Grow(1))
 			usageIconButton("settings", tr("Account")).OnClick(func() {
@@ -214,11 +241,12 @@ func (app *App) UsagePanelView() {
 			})
 		})
 		ui.DynamicOn(app.revSignal().Get, func(_ uint64) {
-			r := d.reading(d.PanelAgent)
+			agent := d.selectedPanelAgent(visibleAgents.Get())
+			r := d.reading(agent)
 			// Another agent's usage crosses over the one shown.
 			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			ui.ScrollView().Key("usage-"+d.PanelAgent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(22)).Style(widgets.CrossFade).Children(func() {
-				if agentmeta.UsageFor(d.PanelAgent).UsageReset && d.ResetOpen {
+			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(22)).Style(widgets.CrossFade).Children(func() {
+				if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
 					app.usageResetConfirmation(r)
 					return
 				}
@@ -228,7 +256,7 @@ func (app *App) UsagePanelView() {
 				for _, w := range r.Windows {
 					usagePanelWindow(w, p)
 				}
-				if agentmeta.UsageFor(d.PanelAgent).UsageReset {
+				if agentmeta.UsageFor(agent).UsageReset {
 					app.usageResetSection(r, true)
 				}
 			})
@@ -325,12 +353,15 @@ func UsagePaceText(used, elapsed float64) string {
 }
 
 func usagePanelEmpty(r agentusage.Reading, busy bool) {
-	title, message := tr("No usage data"), tr("Refresh to read local accounts.")
+	title, message := tr("No quota available"), tr("Refresh to read local accounts.")
 	if r.Error != "" {
-		title, message = tr("Failed to load"), tr(r.Error)
+		message = tr(r.Error)
 	}
 	if busy {
-		title, message = tr("Loading"), tr("Checking ")+agentusage.AgentName(r.Agent)+tr(" account.")
+		title = tr("Loading")
+		if r.Agent != "" {
+			message = tr("Checking ") + agentusage.AgentName(r.Agent) + tr(" account.")
+		}
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
