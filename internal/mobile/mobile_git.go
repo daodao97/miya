@@ -245,7 +245,6 @@ func (m *App) projectGitPage() {
 		}
 		for op, request := range g.pending {
 			if wait := time.Until(request.deadline); wait > 0 && m.Connected && request.conn == m.Conn {
-				// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 				after(wait)
 			} else {
 				m.failGitRequest(op)
@@ -254,7 +253,6 @@ func (m *App) projectGitPage() {
 		if !m.Connected {
 			widgets.MutedText(tr("Not connected to desktop")).Style(mygostyle.Padding(8, 10)).Style(mygostyle.Wrap(true))
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		widgets.GitHeader(g.project, g.status, true)
 		_, scanning := g.pending[phoneproto.GitWorktrees]
 		tab := ui.NewSignal(g.tab)

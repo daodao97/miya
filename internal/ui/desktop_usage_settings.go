@@ -31,19 +31,15 @@ func (s *accountView) subscriptionSettings() {
 				r := d.reading(agent)
 				// Keep the richer connected-account view (including extra credits).
 				// The standalone reading remains available without a chat connection.
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if data.Identity != nil || len(r.Windows) == 0 && r.Resets == nil {
 					ui.Text(tr("Codex account")).Style(style.FontSize(13), style.FontWeight(600), style.Padding(0, 2, 0, 2))
-					// TODO(mygo 1.0): AccountDetails no longer takes a context: give the key to the element it makes with .Key
 					AccountDetails(data)
 					if data.Identity != nil && data.Identity.Type == "chatgpt" {
-						// TODO(mygo 1.0): ResetCreditCard no longer takes a context: give the key to the element it makes with .Key
 						ResetCreditCard(data, action, cc.State().Ready(), cc.AskAccountReset, cc.CancelAccountReset, cc.ConfirmAccountReset)
 					}
 					continue
 				}
 			}
-			// TODO(mygo 1.0): subscriptionUsageCard no longer takes a context: give the key to the element it makes with .Key
 			app.subscriptionUsageCard(agent)
 		}
 	})

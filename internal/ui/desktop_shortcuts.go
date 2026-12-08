@@ -68,7 +68,6 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 
 func (app *App) registerDesktopShortcuts() {
 	for _, shortcut := range app.desktopShortcuts() {
-		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		ui.Shortcut(shortcut.mods, shortcut.key, func() { shortcut.run(); app.Bump() })
 	}
 }
@@ -117,7 +116,6 @@ func (app *App) cycleConversation(step int) {
 	app.SelectThread(threads[index])
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type conversationSwitcher struct {
 	Open     bool
 	Query    string
@@ -236,7 +234,6 @@ func (app *App) shortcutHelpView() {
 		box.Key("keyboard-shortcuts").Style(style.Direction(style.Vertical), style.Width(560), style.MaxWidth(style.Percent(90)), style.MaxHeight(style.Percent(85)), style.Padding(24), style.Gap(16), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.TextColor(widgets.Ink))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			ui.Text(tr("Keyboard shortcuts")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.ToolButton("x", tr("Close keyboard shortcuts")).Key("close").OnClick(func() {
 				defer app.Bump()
 				open.Set(false)

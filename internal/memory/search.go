@@ -9,45 +9,152 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-func normalized(s string) string { return strings.ToLower(norm.NFKC.String(s)) }
-
-type indexedTerms struct {
-	content    string
-	words      map[string]bool
-	normalized string
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
-func (s *Store) index(e Entry) indexedTerms {
-	key := e.Scope.Kind + ":" + e.Scope.ProjectKey + ":" + e.ID
-	if cached, ok := s.searchIndex[key]; ok && cached.content == e.Content {
-		return cached
+// normalized returns NFKC-normalized lowercase text.
+// For pure ASCII strings NFKC is the identity function, so we skip norm.NFKC.
+func normalized(s string) string {
+	if isASCII(s) {
+		return strings.ToLower(s)
 	}
-	norm := normalized(e.Content)
-	indexed := indexedTerms{content: e.Content, normalized: norm, words: map[string]bool{}}
-	for _, word := range termsNormalized(norm) {
-		indexed.words[word] = true
+	return strings.ToLower(norm.NFKC.String(s))
+}
+
+type bloom128 [2]uint64
+
+func bigramBloom(s string) bloom128 {
+	var b bloom128
+	for i := 0; i+1 < len(s); i++ {
+		h := (uint32(s[i])*131 + uint32(s[i+1])) & 127
+		b[h>>6] |= 1 << (h & 63)
+	}
+	return b
+}
+
+func (b bloom128) containsAll(mask bloom128) bool {
+	return b[0]&mask[0] == mask[0] && b[1]&mask[1] == mask[1]
+}
+
+type indexedEntry struct {
+	entry      Entry
+	normalized string
+	words      map[string]struct{}
+}
+
+type scopeSearchIndex struct {
+	revision   uint64
+	entryCount int
+	entries    []indexedEntry
+	blooms     []bloom128
+	postings   map[string][]int
+	byTask     map[string][]int
+}
+
+func (s *Store) scopeIndex(doc document) *scopeSearchIndex {
+	if s.searchIndex != nil {
+		if idx, ok := s.searchIndex[doc.Scope]; ok && idx.revision == doc.Revision && idx.entryCount == len(doc.Entries) {
+			return idx
+		}
+	}
+	lat := latest(doc)
+	idx := &scopeSearchIndex{
+		revision:   doc.Revision,
+		entryCount: len(doc.Entries),
+		entries:    make([]indexedEntry, 0, len(lat)),
+		blooms:     make([]bloom128, 0, len(lat)),
+		postings:   make(map[string][]int, len(lat)*4),
+		byTask:     make(map[string][]int),
+	}
+	for _, e := range lat {
+		if e.State != EntryActive || doc.Scope.Kind == "user" && e.Kind != "preference" {
+			continue
+		}
+		normText := normalized(e.Content)
+		toks := termsNormalized(normText)
+		wordSet := make(map[string]struct{}, len(toks))
+		pos := len(idx.entries)
+		for _, w := range toks {
+			wordSet[w] = struct{}{}
+			idx.postings[w] = append(idx.postings[w], pos)
+		}
+		if e.TaskKey != "" {
+			idx.byTask[e.TaskKey] = append(idx.byTask[e.TaskKey], pos)
+		}
+		idx.entries = append(idx.entries, indexedEntry{
+			entry:      e,
+			normalized: normText,
+			words:      wordSet,
+		})
+		idx.blooms = append(idx.blooms, bigramBloom(normText))
 	}
 	if s.searchIndex == nil {
-		s.searchIndex = map[string]indexedTerms{}
+		s.searchIndex = make(map[Scope]*scopeSearchIndex, 4)
 	}
-	s.searchIndex[key] = indexed
-	return indexed
-}
-func terms(s string) []string {
-	return termsNormalized(normalized(s))
+	s.searchIndex[doc.Scope] = idx
+	return idx
 }
 
 func termsNormalized(s string) []string {
 	var out []string
-	seen := map[string]bool{}
+	var seen map[string]struct{}
 	add := func(v string) {
-		if v != "" && !seen[v] {
-			seen[v] = true
+		if v == "" {
+			return
+		}
+		if len(out) < 8 {
+			for _, existing := range out {
+				if existing == v {
+					return
+				}
+			}
+			out = append(out, v)
+			return
+		}
+		if seen == nil {
+			seen = make(map[string]struct{}, 16)
+			for _, existing := range out {
+				seen[existing] = struct{}{}
+			}
+		}
+		if _, dup := seen[v]; !dup {
+			seen[v] = struct{}{}
 			out = append(out, v)
 		}
 	}
+	// Fast path for pure ASCII: slice directly into s with zero rune allocation.
+	if isASCII(s) {
+		start := -1
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || (c >= 'A' && c <= 'Z') {
+				if start < 0 {
+					start = i
+				}
+			} else if start >= 0 {
+				add(s[start:i])
+				start = -1
+			}
+		}
+		if start >= 0 {
+			add(s[start:])
+		}
+		return out
+	}
+
 	var word, han []rune
-	flushWord := func() { add(string(word)); word = nil }
+	flushWord := func() {
+		if len(word) > 0 {
+			add(string(word))
+			word = word[:0]
+		}
+	}
 	flushHan := func() {
 		if len(han) == 1 {
 			add(string(han))
@@ -55,7 +162,7 @@ func termsNormalized(s string) []string {
 		for i := 1; i < len(han); i++ {
 			add(string(han[i-1 : i+1]))
 		}
-		han = nil
+		han = han[:0]
 	}
 	for _, r := range s {
 		switch {
@@ -94,22 +201,37 @@ func (s *Store) Search(project Scope, query, task string, limit int, alternates 
 }
 
 type searchQuery struct {
-	tokens []string
-	phrase string
+	tokens    []string
+	phrase    string
+	bloom     bloom128
+	useBloom  bool
 }
 
 func searchQueries(queries []string) []searchQuery {
-	out := []searchQuery{}
-	seen := map[string]bool{}
+	out := make([]searchQuery, 0, len(queries))
 	for _, q := range queries {
-		norm := normalized(q)
-		tokens := termsNormalized(norm)
-		phrase := strings.TrimSpace(norm)
-		if len(tokens) == 0 || seen[phrase] {
+		normText := normalized(q)
+		tokens := termsNormalized(normText)
+		phrase := strings.TrimSpace(normText)
+		if len(tokens) == 0 {
 			continue
 		}
-		seen[phrase] = true
-		out = append(out, searchQuery{tokens, phrase})
+		dup := false
+		for _, prev := range out {
+			if prev.phrase == phrase {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		sq := searchQuery{tokens: tokens, phrase: phrase}
+		if len(phrase) >= 2 {
+			sq.bloom = bigramBloom(phrase)
+			sq.useBloom = true
+		}
+		out = append(out, sq)
 	}
 	return out
 }
@@ -122,7 +244,9 @@ func (s *Store) search(project Scope, queries []string, task string, limit int) 
 	if d.Settings.Disabled {
 		return []Entry{}, nil
 	}
-	docs := []document{d}
+	var docsBuf [2]document
+	docs := docsBuf[:1]
+	docs[0] = d
 	if d.Settings.UseUserPreferences && project.Kind != "user" {
 		user, err := s.read(UserScope())
 		if err != nil {
@@ -138,30 +262,52 @@ func (s *Store) search(project Scope, queries []string, task string, limit int) 
 		e     Entry
 		score int
 	}
-	hits := []hit{}
+	var hits []hit
+	now := s.now()
+
 	for _, doc := range docs {
-		for _, e := range latest(doc) {
-			e = effective(e, s.now())
-			if e.State != "active" || doc.Scope.Kind == "user" && e.Kind != "preference" {
-				continue
+		idx := s.scopeIndex(doc)
+		n := len(idx.entries)
+		if n == 0 {
+			continue
+		}
+
+		// Collect candidate entry indices via inverted index + sound bloom prefilter.
+		// If any query has a 1-byte phrase (useBloom == false), fall back to full scan.
+		fullScan := false
+		for _, q := range qs {
+			if !q.useBloom {
+				fullScan = true
+				break
+			}
+		}
+
+		scoreEntry := func(i int) {
+			ie := &idx.entries[i]
+			e := ie.entry
+			if !e.ValidUntil.IsZero() {
+				e = effective(e, now)
+				if e.State != EntryActive {
+					return
+				}
 			}
 			if e.Kind == "progress" && (task == "" || e.TaskKey != task) {
-				continue
+				return
 			}
-			indexed := s.index(e)
-			content, words := indexed.normalized, indexed.words
 			score := 0
 			for _, q := range qs {
 				matched := 0
 				for _, w := range q.tokens {
-					if words[w] {
+					if _, ok := ie.words[w]; ok {
 						matched += 2
 					}
 				}
-				if strings.Contains(content, q.phrase) {
+				if (!q.useBloom || idx.blooms[i].containsAll(q.bloom)) && strings.Contains(ie.normalized, q.phrase) {
 					matched += 5
 				}
-				score = max(score, matched)
+				if matched > score {
+					score = matched
+				}
 			}
 			if task != "" && e.TaskKey == task {
 				score += 8
@@ -170,7 +316,61 @@ func (s *Store) search(project Scope, queries []string, task string, limit int) 
 				hits = append(hits, hit{e, score})
 			}
 		}
+
+		if fullScan {
+			for i := 0; i < n; i++ {
+				scoreEntry(i)
+			}
+			continue
+		}
+
+		// Compact bitset for candidate deduplication (zero-alloc for <= 4096 entries).
+		var stackBits [64]uint64
+		var seen []uint64
+		wordsNeeded := (n + 63) / 64
+		if wordsNeeded <= len(stackBits) {
+			seen = stackBits[:wordsNeeded]
+		} else {
+			seen = make([]uint64, wordsNeeded)
+		}
+		var candBuf [32]int
+		cands := candBuf[:0]
+		addCand := func(i int) {
+			w := i >> 6
+			bit := uint64(1) << (uint(i) & 63)
+			if seen[w]&bit == 0 {
+				seen[w] |= bit
+				cands = append(cands, i)
+			}
+		}
+
+		for _, q := range qs {
+			for _, w := range q.tokens {
+				for _, pos := range idx.postings[w] {
+					addCand(pos)
+				}
+			}
+			qb0, qb1 := q.bloom[0], q.bloom[1]
+			for i, b := range idx.blooms {
+				if b[0]&qb0 == qb0 && b[1]&qb1 == qb1 {
+					addCand(i)
+				}
+			}
+		}
+		if task != "" {
+			for _, pos := range idx.byTask[task] {
+				addCand(pos)
+			}
+		}
+		// Preserve original entry order for stable tie-breaking.
+		if len(cands) > 1 {
+			sort.Ints(cands)
+		}
+		for _, i := range cands {
+			scoreEntry(i)
+		}
 	}
+
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
@@ -183,7 +383,7 @@ func (s *Store) search(project Scope, queries []string, task string, limit int) 
 	if limit <= 0 || limit > 5 {
 		limit = 5
 	}
-	out := []Entry{}
+	out := make([]Entry, 0, min(limit, len(hits)))
 	budget := 4000
 	for _, h := range hits {
 		h.e.Sources = append([]Source(nil), h.e.Sources...)

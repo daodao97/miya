@@ -365,29 +365,20 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 		m.requestWindowPreview(a)
 		p = m.DesktopPreviews[id]
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
-		// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(a.Reason).Style(s.FontSize(m.Font(16)), s.FontWeight(600))
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Connect to your computer to preview the permission window")).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted))
 		return
 	}
 	blocked := !m.Connected || m.DesktopRequest != "" || m.desktopUIOpen()
 	takeoverBlocked := !m.Connected || m.DesktopRequest != "" || m.FilesCancel != nil || m.DesktopPage != nil && !m.DesktopPage.Floating
-	// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(textutil.FirstNonEmpty(p.Dialog.Title, a.Reason, p.Window.Title)).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.LineHeight(1.4), s.MaxLines(2))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Dialog.Message != "" {
 		if p.expanded {
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(144)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(p.Dialog.Message).Style(s.FontSize(m.Font(14)), s.LineHeight(1.45)).Selectable()
 			})
 		} else {
-			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(p.Dialog.Message).Style(s.Width(s.Fill), s.FontSize(m.Font(14)), s.TextColor(m.Pal.muted), s.LineHeight(1.45), s.MaxLines(3))
 		}
 		if len([]rune(p.Dialog.Message)) > 100 {
@@ -395,17 +386,13 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 			if p.expanded {
 				label = tr("Collapse description")
 			}
-			// TODO(mygo 1.0): this handler changes p.expanded, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.pill("window-details", label, false).OnClick(func() {
 				defer m.Refresh()
 				p.expanded = !p.expanded
 			})
 		}
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Image != nil {
-		// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
-		// TODO(mygo 1.0): .Background(m.Pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button := m.phoneCard().Style(s.Direction(s.Vertical), s.Width(s.Fill), s.Padding(8), s.Background(m.Pal.Bg)).Label(tr("Control permission window")).Disabled(takeoverBlocked)
 		button.Children(func() {
 			w, h := ui.ImageSize(p.Image)
@@ -424,10 +411,7 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 		if p.Loading {
 			message = tr("Opening permission window preview…")
 		}
-		// TODO(mygo 1.0): .Background(m.Pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Height(200), s.Padding(16), s.Background(m.Pal.Bg), s.Radius(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), s.TextAlign(s.Center), s.MaxLines(3))
 		})
 	}
@@ -446,10 +430,7 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 			status += tr(", showing the last image")
 		}
 	}
-	// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(status).Style(s.FontSize(m.Font(12)), s.TextColor(m.Pal.muted), s.MaxLines(1))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(p.Dialog.Actions) > 0 {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End), s.Gap(8)).Children(func() {
 			if needsInput {
@@ -470,11 +451,8 @@ func (m *App) desktopWindowPreview(a interaction.Request) {
 			}
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Stale {
 		if p.Image != nil {
-			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(p.Message).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), s.MinHeight(38), s.MaxLines(2))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {

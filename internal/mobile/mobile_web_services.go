@@ -150,73 +150,46 @@ func FetchPhoneWebServices(ctx context.Context, dial func(context.Context) (net.
 
 func (m *App) webServicesList(state *mobileWebServices) {
 	p := m.Pal
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !m.Connected {
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Connect to your desktop to view project web services.")).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !state.supported {
 		if m.State.WebPorts {
-			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Update the desktop app to view runtime information for this conversation.")).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted), s.LineHeight(1.5))
 		}
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.ref.SessionID != "" && state.Runtime != nil && state.Runtime.View.Notice != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(state.Runtime.View.Notice).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5))
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.Loading && len(state.Services) == 0 && state.Runtime == nil {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Finding project web services…")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 		})
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.Err != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(state.Err).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted), s.LineHeight(1.5))
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(state.Services) == 0 {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(map[bool]string{true: tr("No verified HTTP service for this conversation. Refresh or enter a port manually."), false: tr("No project HTTP services found. These candidates may belong to other conversations.")}[state.ref.SessionID != ""]).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.LineHeight(1.5))
 		return
 	}
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup("", "", func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, service := range state.Services {
 			if i > 0 {
-				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.settingsSeparator()
 			}
 			label := "http://" + net.JoinHostPort(textutil.FirstNonEmpty(service.Host, "localhost"), strconv.Itoa(service.Port))
-			// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
 			m.settingsButton(tr("Open ")+label).Style(s.MinHeight(64), s.Gap(12)).Disabled(m.FilesCancel != nil).Children(func() {
 				widgets.Icon("globe", 21, p.link)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Port ")+strconv.Itoa(service.Port)).Style(s.FontSize(m.Font(17)), s.FontWeight(600))
-					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(textutil.FirstNonEmpty(service.Process, tr("Web services"))+" · HTTP").Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 					if state.ref.SessionID == "" {
-						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.runtimeServiceOwner(service)).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 					}
 				})
@@ -283,26 +256,19 @@ func (m *App) runtimeServiceOwner(service webservice.Service) string {
 
 func (m *App) runtimeDetails(view rt.View) {
 	p := m.Pal
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup(tr("Background tasks"), "", func() {
 		if len(view.Tasks) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(map[bool]string{true: tr("No native background tasks"), false: tr("Native task list unconfirmed")}[view.TasksKnown]).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 			})
 			return
 		}
 		for i, task := range view.Tasks {
 			if i > 0 {
-				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.settingsSeparator()
 			}
 			ui.Column().Key("task-"+task.ID).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(4)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(textutil.FirstNonEmpty(task.Description, tr("Background tasks"))).Style(s.FontSize(m.Font(16)), s.LineHeight(1.4))
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(widgets.RuntimeStatus(task.Status)+" · "+widgets.RuntimeKind(task.Kind)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			})
 		}
@@ -311,25 +277,18 @@ func (m *App) runtimeDetails(view rt.View) {
 	if view.ObservedAt > 0 {
 		footer = tr("Last verified ") + time.UnixMilli(view.ObservedAt).Local().Format("15:04:05")
 	}
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup(tr("System process"), footer, func() {
 		if len(view.Processes) == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("No process identity available for verification")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 			})
 		}
 		for i, process := range view.Processes {
 			if i > 0 {
-				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.settingsSeparator()
 			}
 			ui.Row().Key(fmt.Sprintf("proc-%d", i)).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(10, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("%s · PID %d", process.Name, process.Identity.PID).Style(s.FontSize(m.Font(15)), s.Grow(1), s.MinWidth(0))
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(widgets.RuntimeStatus(process.Status)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.NoShrink(true))
 			})
 		}
@@ -338,12 +297,9 @@ func (m *App) runtimeDetails(view rt.View) {
 				continue
 			}
 			if len(view.Processes) > 0 || i > 0 {
-				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.settingsSeparator()
 			}
 			ui.Row().Key(fmt.Sprintf("ep-%d", i)).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(10, 16), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("%s:%d · TCP", endpoint.Host, endpoint.Port).Style(s.FontSize(m.Font(14)), s.Font(widgets.MonoFont), s.TextColor(p.muted))
 			})
 		}

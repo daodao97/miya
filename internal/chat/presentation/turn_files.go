@@ -66,7 +66,7 @@ func TurnFiles(messages []model.Message) []FileChange {
 				add(change.Path, change.Diff)
 			}
 		case "claudetool":
-			if m.Status == "failed" || m.Status == "inProgress" || m.Status == "interrupted" {
+			if m.Status == "failed" || m.Status == "inProgress" || m.Status == "in_progress" || m.Status == "interrupted" {
 				continue
 			}
 			name, input := chattext.ToolCall(m)

@@ -142,14 +142,12 @@ func (app *App) headerRepoStatus(t model.Thread) {
 	if st.Detached && st.Tag == "" {
 		icon = "git-commit"
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	b := widgets.Quiet().Key("repo-status").Style(style.PaddingX(8)).Style(style.Gap(6)).
 		Style(style.MaxWidth(320)).Style(style.MinWidth(0)).Style(style.Shrink(1)).Style(widgets.HoverColors).
 		Label(repoStatusLabel(st)).Tooltip(repoStatusTooltip(st))
 	b.Children(func() {
 		widgets.Icon(icon, 13, widgets.Muted)
 		ui.Text(head).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.Ahead > 0 || st.Behind > 0 {
 			ui.Row().Key("commits").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 				if st.Ahead > 0 {
@@ -160,7 +158,6 @@ func (app *App) headerRepoStatus(t model.Thread) {
 				}
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.TotalChanges() > 0 {
 			ui.Row().Key("changes").Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 				if st.Conflicted > 0 {

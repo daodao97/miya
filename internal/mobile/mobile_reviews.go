@@ -77,20 +77,13 @@ func (m *App) automationPhoneReviews(v automation.View) {
 			note = new(string)
 			a.reviewNotes[r.ID] = note
 		}
-		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("review:"+r.ID).Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Waiting for your review")).Style(s.FontSize(m.Font(16)), s.FontWeight(600))
-			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(r.Action).Style(s.FontSize(m.Font(14)), s.Font(widgets.MonoFont)).Selectable()
 			if r.Dir != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf(tr("Runs in %s"), r.Dir).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
 			if r.Instructions != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf(tr("Its instructions: %s"), textutil.ClipRunes(r.Instructions, 300)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
 			m.mobileInput("note", note, tr("Note to the automation (optional)"), tr("Note to the automation (optional)"), true)
@@ -109,7 +102,6 @@ func (m *App) automationPhoneReviews(v automation.View) {
 					defer m.Refresh()
 					m.sendPhoneReview(r.ID, "approve", automation.ScopeKind, *note)
 				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				m.secondaryActionButton("project", fmt.Sprintf(tr("Approve all %s in this project for 7 days"), r.Key), !can).OnClick(func() {
 					defer m.Refresh()
 					if r.Project != "" {
@@ -122,11 +114,9 @@ func (m *App) automationPhoneReviews(v automation.View) {
 	if len(v.Grants) == 0 {
 		return
 	}
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup(tr("Allowed actions"), "", func() {
 		for i, g := range v.Grants {
 			if i > 0 {
-				// TODO(mygo 1.0): settingsSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.settingsSeparator()
 			}
 			text := fmt.Sprintf(tr("Allowed %s until %s"), g.Key, automation.FormatTime(g.Expires))
@@ -137,17 +127,13 @@ func (m *App) automationPhoneReviews(v automation.View) {
 				text = fmt.Sprintf(tr("Allowed %s in %s until %s"), g.Key, g.Project, automation.FormatTime(g.Expires))
 			}
 			ui.Row().Key("grant:"+g.Review).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(14)))
-				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 				revoke := m.phoneButton().Style(s.Padding(0, 10, 0, 10), s.Justify(s.Center)).Label(tr("Revoke")).Disabled(!can)
 				revokeColor := p.danger
 				if !can {
 					revokeColor = p.muted
 				}
 				revoke.Children(func() {
-					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(revokeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Revoke")).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(revokeColor))
 				})
 				revoke.OnClick(func() {

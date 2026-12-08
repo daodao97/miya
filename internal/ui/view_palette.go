@@ -58,7 +58,6 @@ func (app *App) appearanceSettings() {
 			{Value: "light", Label: tr("Light")},
 			{Value: "dark", Label: tr("Dark")},
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		widgets.SegmentedOption("appearance", app.Appearance, opts, func(el ui.Element) { el.Label(title) }, func(next string) {
 			app.setAppearance(next)
 		})
@@ -67,7 +66,6 @@ func (app *App) appearanceSettings() {
 
 func (app *App) projectIconSettings() {
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingSwitch("project-icons", tr("Show project icons"), "", app.projectIconsShown(), false, func(show bool) {
 		app.setProjectIconsShown(show)
 	})

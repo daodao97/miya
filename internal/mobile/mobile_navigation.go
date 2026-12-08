@@ -31,7 +31,6 @@ func (m *App) navigationBack(path string) {
 	if mobilePageHasDrawer(path) {
 		label, glyph = tr("Open sidebar"), "layout-sidebar"
 	}
-	// TODO(mygo 1.0): this handler changes m.Menu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	m.navCircle("back", label, glyph, 20, path).Expanded(m.DrawerVisible).OnClick(func() {
 		defer m.Refresh()
 		if mobilePageHasDrawer(path) {

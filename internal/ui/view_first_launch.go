@@ -89,7 +89,6 @@ func (fl *FirstLaunch) Render() {
 		fl.syncAgentTransitions()
 
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.Column().Key(fmt.Sprint("fl-step:", fl.step)).Style(style.Width(style.Fill), style.Height(style.Fill)).Style(widgets.CrossFade).Children(func() {
 				switch fl.step {
 				case flOpening:
@@ -111,7 +110,6 @@ func (fl *FirstLaunch) Render() {
 }
 
 func (fl *FirstLaunch) renderBrandIcon(size, radius float32) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if img := miyaBrandIcon(); img != nil {
 		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(radius), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
 			ui.Image(func() ui.ImageSource { return img }).Style(style.Width(size), style.Height(size))
@@ -152,8 +150,6 @@ func (fl *FirstLaunch) renderFailed() {
 		ui.Text(fl.failReason).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
 	})
 	fl.renderFooter(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		widgets.Quiet().Key("fl-failed-remote").Label(tr("Connect to a remote server")).Children(func() {
 			widgets.Icon("server", 14, widgets.Muted)
 			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
@@ -199,7 +195,6 @@ func (fl *FirstLaunch) renderAgents() {
 			}
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
 				ui.Text(tr("Coding agents")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SmallButton(tr("Check again"), updating).Key("fl-recheck").OnClick(func() {
 					fl.RecheckAgents()
 				})
@@ -209,11 +204,9 @@ func (fl *FirstLaunch) renderAgents() {
 					if i > 0 {
 						widgets.SettingsSeparator()
 					}
-					// TODO(mygo 1.0): renderAgentRow no longer takes a context: give the key to the element it makes with .Key
 					fl.renderAgentRow(a, updates[a.ID], updating)
 				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if hiddenCount > 0 {
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
 					widgets.Quiet().Key("fl-more-agents").Style(style.Height(26)).Style(style.PaddingX(10)).Children(func() {
@@ -232,7 +225,6 @@ func (fl *FirstLaunch) renderAgents() {
 		continueLabel = tr("Skip for now")
 	}
 	fl.renderFooter(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		widgets.Quiet().Key("fl-open-remote").Label(tr("Connect to a remote server")).Children(func() {
 			widgets.Icon("server", 14, widgets.Muted)
 			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
@@ -251,10 +243,6 @@ func (fl *FirstLaunch) renderWindowsWSLRow() {
 	on := env.WSL != ""
 	ui.Row().Key("fl-wsl").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(10, 14), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 		widgets.SettingLabel(tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Style(style.Grow(1))
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&on), "").Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
 			next := ""
 			if on {
@@ -293,7 +281,6 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Text(a.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink))
-				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case installing:
 					ui.Text(tr("Installing…")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
@@ -324,14 +311,12 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 				}
 			})
 
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case installing:
 				ui.Spinner().Style(style.FontSize(13))
 			case !installed:
 				canInstall := info.Install && info.Command != "" && !info.Checking
 				if canInstall {
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Install"), anyUpdating).Key("install").Label(fmt.Sprintf(tr("Install %s"), a.Name)).OnClick(func() {
 						fl.InstallAgent(a.ID)
 					})
@@ -356,7 +341,6 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 		})
 
 		if installed && hasSignIn && fl.loginExpanded == a.ID && loginUI != nil {
-			// TODO(mygo 1.0): renderInlineSignIn no longer takes a context: give the key to the element it makes with .Key
 			fl.renderInlineSignIn(d, loginUI)
 		}
 	})
@@ -365,9 +349,7 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *AccountLoginUI) {
 	c := ui.Current()
 	st := s.State
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(8), style.Background(widgets.Side)).Style(widgets.Reveal).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case st.Active() && st.URL == "":
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -383,7 +365,6 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
 					ui.Text(st.UserCode).Style(style.Font(widgets.MonoFont), style.FontSize(20), style.FontWeight(600), style.TextColor(widgets.Ink)).Selectable()
 					ui.Spacer()
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Copy device code"), false).Key("copy-code").OnClick(func() {
 						if st.UserCode != "" {
 							c.WriteClipboard(st.UserCode)
@@ -409,10 +390,8 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 					})
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
 					in := ui.TextInput(widgets.ValueSignal(&s.Draft)).Password(true).Placeholder(placeholder)
 					in.Key("auth-code").Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Style(style.Grow(1))
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 					disabled := func() bool {
 						s.updates().Get()
 						return s.Busy || s.State.Phase != "waiting" || strings.TrimSpace(s.Draft) == ""
@@ -436,7 +415,6 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 				})
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.Active() {
 			if msg := textutil.FirstNonEmpty(st.Error, s.Error); msg != "" {
 				ui.Text(tr(msg)).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.LineHeight(1.4))
@@ -451,21 +429,17 @@ func (fl *FirstLaunch) renderRemote() {
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 32, 8, 32)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 			ui.Field(tr("Workspace name"), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteName in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&fl.remoteName)).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
 			})
 			ui.Field(tr("Connection code"), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep fl.remoteLink in a *ui.Signal and pass it
 				in := ui.TextInput(widgets.ValueSignal(&fl.remoteLink)).Placeholder("miya://connect?…")
 				in.Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 				in.OnSubmit(func() {
 					if !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
 						fl.ConnectRemote()
 					}
 				})
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.remoteBusy {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Spinner().Style(style.FontSize(12))
@@ -498,11 +472,9 @@ func (fl *FirstLaunch) renderProject() {
 	list := ui.ScrollView().Key("fl-project-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	list.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 32, 12, 32), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(fl.discoveredProjects) > 0 {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 2, 0, 2)).Children(func() {
 					ui.Text(tr("Projects")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted), style.Grow(1))
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Choose another folder…"), false).Key("fl-browse-another").OnClick(func() {
 						fl.BrowseProjectFolder()
 					})
@@ -514,11 +486,8 @@ func (fl *FirstLaunch) renderProject() {
 							widgets.SettingsSeparator()
 						}
 						selected := p.Path == fl.selectedProject
-						// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 						row := ui.ButtonBase().Key("fl-proj:"+p.Path).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Style(widgets.HoverColors)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if selected {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							row.Style(style.Background(widgets.SelectedBg))
 						} else {
 							row.Style(style.Hover(style.Background(widgets.Hover)))
@@ -548,18 +517,14 @@ func (fl *FirstLaunch) renderProject() {
 				})
 			}
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.projectErr != "" {
 				ui.Text(fl.projectErr).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 			}
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fl.phoneOptionVisible() {
 				ui.Row().Key("fl-phone-opt").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(11, 14), style.Gap(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 					widgets.Icon("device-mobile", 18, widgets.Muted)
 					widgets.SettingLabel(tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Style(style.Grow(1))
-					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep fl.enablePhone in a *ui.Signal and pass it
-					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 					ui.Switch(widgets.ValueSignal(&fl.enablePhone), "").Key("fl-phone-switch").Label(tr("Enable mobile connections"))
 				})
 			}
@@ -572,7 +537,6 @@ func (fl *FirstLaunch) renderProject() {
 			fl.BackToAgents()
 		})
 	}, func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if fl.selectedProject == "" {
 			ui.Button(tr("Skip")).Key("fl-project-skip").OnClick(func() {
 				fl.ContinueFromProject(false)
@@ -594,7 +558,6 @@ func (fl *FirstLaunch) renderDone() {
 		ui.PrimaryButton(tr("Get started")).Key("fl-start").OnClick(func() {
 			fl.Finish()
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if name := fl.activeInstallName(); name != "" {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
 				ui.Spinner().Style(style.FontSize(12))
@@ -607,12 +570,10 @@ func (fl *FirstLaunch) renderDone() {
 func (fl *FirstLaunch) renderFooter(left, right func()) {
 	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(14, 32, 18, 32), style.Gap(10)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if left != nil {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(left)
 		}
 		ui.Spacer()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if right != nil {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(right)
 		}

@@ -85,7 +85,6 @@ func (app *App) remoteControlSettings() {
 			if !now.Before(s.nextCheck) {
 				app.checkRemotePermissions(s, now)
 			} else {
-				// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 				after(s.nextCheck.Sub(now))
 			}
 		}
@@ -105,7 +104,6 @@ func (app *App) remoteControlSettings() {
 		}
 
 		actions := func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.SmallButton(tr("Check again"), !connected || s.checking).Key("check-remote-permissions").OnClick(func() {
 				defer app.Bump()
 				app.checkRemotePermissions(s, c.Now())
@@ -142,7 +140,6 @@ func (app *App) remoteControlSettings() {
 		}, func() {
 			remotePermissionRow(s, permissionflow.Accessibility, tr("Accessibility"), tr("Control the Mac keyboard and pointer from your phone."), accessibility, restartRequired)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.settingsErr != nil {
 			ui.Text(tr("Could not open System Settings.")).Style(style.FontSize(12), style.TextColor(widgets.Danger))
 		}
@@ -160,7 +157,6 @@ func remotePermissionRow(s *remoteControlUI, p permissionflow.Permission, title,
 	case status == permissionflow.Denied || status == permissionflow.NotDetermined:
 		label, color = tr("Not granted"), widgets.WarnInk
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingRow(title, help, func() {
 		ui.Text(label).Style(style.FontSize(12), style.TextColor(color))
 		if s.localMac && status != permissionflow.Granted {

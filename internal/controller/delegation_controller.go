@@ -156,10 +156,6 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 
 // Called from an adapter goroutine before sending input to a newly created
 // native session. Persisting its identity cannot block the UI executor.
-func (c *Controller) persistManagedBinding(ctx context.Context, id, target string) error {
-	return c.persistManagedExecutionBinding(ctx, id, target, "")
-}
-
 func (c *Controller) persistManagedExecutionBinding(ctx context.Context, id, target, epoch string) error {
 	return c.Collaboration.BindExecution(ctx, id, target, epoch)
 }

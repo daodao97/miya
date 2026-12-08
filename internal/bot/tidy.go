@@ -120,20 +120,7 @@ func (s *Store) TidyMemory(id string) (Detail, TidyResult, error) {
 	}
 	b.MemoryTidy.LastTidied = s.now().UTC()
 	b.MemoryTidy.LastSummary = formatTidySummary(res)
-	b.Version++
-	b.UpdatedAt = s.now().UTC()
-	s.bots[idx] = b
-	_ = s.saveLocked()
-	files := ReadHomeFiles(home)
-	return Detail{
-		Bot:          s.viewLocked(b),
-		Soul:         files.Soul,
-		Memory:       files.Memory,
-		MemoryTopics: files.Topics,
-		Skills:       files.Skills,
-		LookAround:   b.LookAround,
-		MemoryTidy:   b.MemoryTidy,
-	}, res, nil
+	return s.commitDetailLocked(idx, b, home), res, nil
 }
 
 func formatTidySummary(res TidyResult) string {

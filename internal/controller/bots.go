@@ -545,17 +545,6 @@ func botTurnSucceeded(t model.Thread) bool {
 	return hasReply
 }
 
-func (c *Controller) botHomePaths() []string {
-	views := c.BotViews()
-	out := make([]string, 0, len(views))
-	for _, v := range views {
-		if strings.TrimSpace(v.HomePath) != "" {
-			out = append(out, v.HomePath)
-		}
-	}
-	return out
-}
-
 // isBotDelegatedCompletion reports whether a settled turn belongs to a worker
 // task delegated by a Bot with completion wakeup enabled. When true, the Bot
 // itself will be woken to synthesize and reply, so Miya suppresses duplicate

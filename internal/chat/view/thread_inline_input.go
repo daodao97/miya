@@ -68,7 +68,6 @@ func (s ThreadMentionStyle) tagAttachment(uri, title, prefix string) *richtext.A
 	font.Size *= 0.94
 	font.Weight = 500
 	font.LineHeight = 0
-	// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 	layout := ui.ShapeText(label, font.Style(), 0)
 	w, h := layout.Width, layout.Height
 	height := s.Font.Size * 1.65

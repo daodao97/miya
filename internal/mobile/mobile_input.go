@@ -27,7 +27,6 @@ func (f *mobileTextField) paste(input *ui.TextInputElement, value *string, multi
 	if input.Composing() {
 		return
 	}
-	// TODO(mygo 1.0): c.ReadClipboard is gone: c.Clipboard().Text() (Data for other formats)
 	text := strings.ReplaceAll(c.Clipboard().Text(), "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	if !multiline {

@@ -125,19 +125,6 @@ func TranslationAgentName(agent string) string {
 // TranslationModel is a model an agent offers for translating.
 type TranslationModel struct{ Value, Label string }
 
-// TranslationModelName names the chosen model among models.
-func TranslationModelName(model string, models []TranslationModel) string {
-	if model == "" {
-		return tr("Default model")
-	}
-	for _, m := range models {
-		if m.Value == model {
-			return m.Label
-		}
-	}
-	return model
-}
-
 // TranslationFootnote explains what a translation costs.
 func TranslationFootnote() string {
 	return tr("Replies in another language get a translate button. The agent translates them on your computer, using its quota. These settings are your computer's, shared by its windows and phones.")

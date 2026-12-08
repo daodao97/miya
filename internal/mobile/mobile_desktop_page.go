@@ -776,7 +776,6 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev widgets.ViewportInput
 		return false
 	}
 	g := &p.pointer
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
@@ -1069,9 +1068,7 @@ func (m *App) DesktopPageView() {
 func (m *App) desktopPageView(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
-		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Bg))
 		return
 	}
@@ -1139,7 +1136,6 @@ func (m *App) desktopPageView(p *MobileDesktopPage) {
 							}
 						})
 					}
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					m.navAction("desktop-minimize", tr("Show as floating window"), "picture-in-picture").OnClick(func() {
 						defer m.Refresh()
 						if showMinimize {
@@ -1187,17 +1183,11 @@ func (m *App) desktopPageView(p *MobileDesktopPage) {
 func (m *App) desktopStateView(p *MobileDesktopPage) {
 	pal := m.Pal
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(24), style.Gap(14), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Busy {
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.Spinner().Key("busy").Style(widgets.CrossFade)
 		}
-		// TODO(mygo 1.0): .FontSize(m.Font(20)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(p.Title).Key("title").Style(style.FontSize(m.Font(20)), style.FontWeight(600), style.TextAlign(style.Center)).ContentTransition(ui.ContentTransition{})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.Detail != "" {
-			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(p.Detail).Key("detail").Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted), style.TextAlign(style.Center), style.LineHeight(1.5)).
 				ContentTransition(ui.ContentTransition{}).Style(widgets.CrossFade)
 		}
@@ -1251,7 +1241,6 @@ func (m *App) desktopPickerView(p *MobileDesktopPage) {
 				}, tabLabels...)
 			}
 			// Desktops, windows and apps cross over as the tabs change.
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Style(style.Width(style.Fill), style.Gap(10)).Style(widgets.CrossFade).Children(func() {
 				m.desktopPickerTab(p)
 			})
@@ -1270,24 +1259,15 @@ func (m *App) desktopPickerTab(p *MobileDesktopPage) {
 		m.desktopApplicationList(p)
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.appStatus != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(p.appStatus).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
 	}
-	// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Busy {
 		ui.Spinner().Style(style.Margin(12))
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(p.Windows) == 0 {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("No shareable windows.")).Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted))
 	}
 	m.desktopWindowGrid(p)
@@ -1310,7 +1290,6 @@ var desktopModifiers = []desktopKeyDef{{"command", "⌘", "⌘"}, {"control", "�
 func (m *App) desktopLiveView(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
-	// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	stage := ui.Box().Key("desktop-stage").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip), style.Background(pal.Bg))
 	ui.Watch(stage.Size().Get, func(size, _ ui.Size) {
 		if size.Width > 0 && size.Height > 0 {
@@ -1323,9 +1302,7 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 	// rather than inside it, so vp.TouchPointer() never hijacks panel scrolling
 	// and touches on panels never leak to the Mac.
 	stage.Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		vp := ui.Column().Key("desktop-viewport").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(pal.Bg)).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
-		// TODO(mygo 1.0): .Gestures is not in 1.0: see docs/ui/migration.md
 		vp.OnGesture(func(ev ui.GestureEvent) {
 			m.desktopGestures(p, []ui.GestureEvent{ev})
 			m.Refresh()
@@ -1338,7 +1315,6 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		}
 		// Compute image rect after applying this frame's gestures so pinch/pan
 		// updates render immediately without a 1-frame lag or dropped last frame.
-		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		widgets.BindViewportInput(vp, func(ev widgets.ViewportInput) bool {
 			took := m.DesktopPointerInput(p, ev)
 			if took {
@@ -1470,7 +1446,6 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		}
 		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 8, 12), style.Gap(8)).Children(func() {
 			m.desktopUnlockView(p)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if hasActions {
 				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(8)).Children(func() {
 					for _, a := range p.actions.Actions {
@@ -1482,10 +1457,7 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 					}
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.actionStatus != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(p.actionStatus).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(2))
 			}
 			if typing {
@@ -1504,13 +1476,8 @@ func (m *App) desktopZoomBadge(p *MobileDesktopPage) {
 	const w, h = 64, 34
 	x, y := p.View.W-w-12, float32(12)
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.92)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	badge := m.phoneButton().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(0), style.Radius(h/2), style.Justify(style.Center), style.Align(style.Center), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: style.RGBA(0, 0, 0, 0.2)})).Label(tr("Reset zoom"))
 	badge.Children(func() {
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf("%.1f×", p.Zoom).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
 	})
 	badge.OnClick(func() {
@@ -1536,14 +1503,8 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		const size = 44
 		x, y := p.View.W-size-14, p.View.H-size-16
 		p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: size, H: size})
-		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.86)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 		btn := m.phoneButton().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(size), style.Height(size), style.Padding(0), style.Radius(size/2), style.Justify(style.Center), style.Align(style.Center), style.Background(m.groupedSurface().Alpha(0.86)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: style.RGBA(0, 0, 0, 0.22)})).Label(tr("Show controls"))
 		btn.Children(func() { widgets.Icon("dots", 20, pal.ink) })
-		// TODO(mygo 1.0): this handler changes p.controlsCollapsed, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		btn.OnClick(func() {
 			defer m.Refresh()
 			p.controlsCollapsed = false
@@ -1576,14 +1537,7 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		pw := min(p.View.W-24, 340)
 		m.desktopMorePanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
-	// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(h / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.92)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("desktop-controls").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(pad), style.Gap(gap), style.Align(style.Center), style.Radius(h/2), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.24)})).Children(func() {
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).OnClick(func() {
 			defer m.Refresh()
 			if hasApps {
@@ -1595,7 +1549,6 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 				}
 			}
 		})
-		// TODO(mygo 1.0): this handler changes p.keyboard, p.More, p.appSwitcher, p.moreKeys, p.focusText, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.desktopControl("desktop-keyboard", "keyboard", tr("Keyboard"), p.keyboard).OnClick(func() {
 			defer m.Refresh()
 			p.keyboard, p.More, p.appSwitcher, p.moreKeys = !p.keyboard, false, false, false
@@ -1608,7 +1561,6 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		if !p.Trackpad {
 			label, glyph = tr("Touch"), "hand-stop"
 		}
-		// TODO(mygo 1.0): this handler changes p.Trackpad, p.pointer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.desktopControl("desktop-pointer", glyph, tr("Switch control mode, currently ")+label, false).OnClick(func() {
 			defer m.Refresh()
 			m.desktopEndLiveDrag(p, p.pointer.dragAt)
@@ -1617,7 +1569,6 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 			path := m.desktopPrefsFile()
 			go func() { _ = control.WritePrefs(path, prefs) }()
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
 			defer m.Refresh()
 			if hasMore {
@@ -1634,10 +1585,8 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 // desktopControl is a round icon button in the floating capsule.
 func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 	fg := m.Pal.ink
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 	b := m.phoneButton().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center)).Label(label)
 	if on {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Style(style.Background(m.Pal.ink))
 		fg = m.Pal.Bg
 	}
@@ -1649,14 +1598,11 @@ func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 // mode and the saved login password.
 func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32) {
 	pal := m.Pal
-	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.95)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	panel := ui.Column().Key("desktop-more-panel").Style(style.Position(style.Absolute), style.Left(left), style.Bottom(bottom), style.Width(width), style.Padding(14), style.Gap(12), style.Radius(mobileRadiusCard), style.Background(m.groupedSurface().Alpha(0.95)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: style.RGBA(0, 0, 0, 0.26)}))
 	if b := panel.Bounds(); b.H > 0 {
 		p.overlays = append(p.overlays, ui.Rect{X: left, Y: p.View.H - bottom - b.H, W: width, H: b.H})
 	}
 	panel.Children(func() {
-		// TODO(mygo 1.0): .MaxHeight(max(44, p.View.H-bottom-36)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(max(44, p.View.H-bottom-36))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 				m.desktopPrivacyView(p)
@@ -1665,20 +1611,14 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 						p.TouchMode = next
 					}, tr("Click / Scroll"), tr("Drag"), tr("Move screen"))
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.canUnlock() && p.Unlock.Saved {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						widgets.Icon("shield-check", 18, pal.ok)
-						// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Password saved for this Mac")).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(14)), style.MaxLines(1))
-						// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 						forget := m.phoneButton().Style(style.Padding(0, 8, 0, 8), style.Justify(style.Center)).Label(tr("Forget password")).Disabled(p.Unlock.Busy)
 						forget.Children(func() {
-							// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(pal.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(tr("Forget password")).Style(style.FontSize(m.Font(14)), style.FontWeight(500), style.TextColor(pal.danger))
 						})
-						// TODO(mygo 1.0): this handler changes p.More, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						forget.OnClick(func() {
 							defer m.Refresh()
 							p.More = false
@@ -1696,7 +1636,6 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 func (m *App) desktopInputBar(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c
 	handler := func(id string) { m.desktopAccessory(p, svc, id) }
 	focused := ui.NewSignal(p.textFocused)
@@ -1707,7 +1646,6 @@ func (m *App) desktopInputBar(p *MobileDesktopPage) {
 		m.desktopSendText(p)
 		text.Set(p.text)
 	}
-	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("desktop-input").Style(style.Width(style.Fill), style.MinHeight(46), style.Padding(0, 2), style.Gap(2), style.Align(style.Center), style.Background(pal.surface), style.Radius(23)).Children(func() {
 		// A secure field forces iOS's ASCII keyboard without input methods,
 		// so hide the text only when the person chooses password entry.
@@ -1727,9 +1665,6 @@ func (m *App) desktopInputBar(p *MobileDesktopPage) {
 			p.Secret = !p.Secret
 			secure.Set(p.Secret)
 		})
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.text in a *ui.Signal and pass it
-		// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 		field := ui.TextInput(text).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 		field.Key("desktop-text").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(10, 4), style.Background(pal.surface), style.BorderWidth(1), style.BorderColor(pal.surface))
 
@@ -1763,7 +1698,6 @@ func (m *App) desktopInputBar(p *MobileDesktopPage) {
 				}
 				return pal.line
 			}
-			// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Width(34), style.Height(34), style.Radius(17), style.Background(bg), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 				widgets.Icon("arrow-up", 18, pal.Bg)
 			})
@@ -1830,7 +1764,6 @@ func desktopToggleModifier(list, target string) string {
 	return strings.Join(kept, ",")
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (m *App) desktopAccessory(p *MobileDesktopPage, svc *ui.Context, id string) {
 	if m.DesktopPage != p {
 		return
@@ -1953,15 +1886,11 @@ func (m *App) desktopWindowGrid(p *MobileDesktopPage) {
 
 func (m *App) desktopFullCard(p *MobileDesktopPage) {
 	pal := m.Pal
-	// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	card := m.phoneCard().Style(style.Direction(style.Vertical), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Padding(8), style.Background(pal.surface), style.Radius(12)).Label(tr("Full desktop"))
 	card.Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.AspectRatio(1.6), style.Radius(8), style.Background(pal.Bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			widgets.Icon("device-desktop", 32, pal.muted)
 		})
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Full desktop")).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.LineHeight(1.3), style.MaxLines(2))
 	})
 	card.OnClick(func() {
@@ -1975,29 +1904,20 @@ func (m *App) desktopWindowCard(p *MobileDesktopPage, w desktop.Window) {
 	key := desktopWindowKey(w)
 	img, loaded := p.Thumbs[key]
 	title := textutil.FirstNonEmpty(w.Title, w.App, tr("Untitled window"))
-	// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	card := m.phoneCard().Style(style.Direction(style.Vertical), style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Padding(8), style.Background(pal.surface), style.Radius(12))
 	card.Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.AspectRatio(1.6), style.Radius(8), style.Overflow(style.Clip), style.Background(pal.Bg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case img != nil:
 				ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill))
 			case !loaded && p.Pickable:
 				ui.Spinner()
 			default:
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(textutil.FirstNonEmpty(w.App, tr("Window"))).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(1))
 			}
 		})
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.LineHeight(1.3), style.MaxLines(2))
 		if w.Title != "" && w.App != "" {
-			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(w.App).Style(style.FontSize(m.Font(12)), style.TextColor(pal.muted), style.MaxLines(1))
 		}
 	})

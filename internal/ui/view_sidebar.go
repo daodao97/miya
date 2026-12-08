@@ -16,14 +16,11 @@ import (
 
 func (app *App) SidebarView() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar().Get()
 	width := app.sidebarWidth
 	if width <= 0 {
 		width = 260
 	}
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Key("sidebar").Style(style.Width(func() float32 {
 		app.revSignal().Get()
 		if app.sidebarWidth > 0 {
@@ -32,13 +29,10 @@ func (app *App) SidebarView() {
 		return width
 	}), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
 		ui.Row().Style(style.Height(56), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bar.Left > 0 {
-				// TODO(mygo 1.0): .Width(bar.Left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(bar.Left))
 				ui.Spacer()
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.ToolButton("layout-sidebar", tr("Hide sidebar")).Key("hide-sidebar").OnClick(func() {
 				defer app.Bump()
 				app.Sidebar = false
@@ -49,7 +43,6 @@ func (app *App) SidebarView() {
 		list.Children(func() {
 			_, inBotWorkspace := app.C.BotForPath(app.C.State().Cwd)
 			ui.Column().Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
-				// TODO(mygo 1.0): nav no longer takes a context: give the key to the element it makes with .Key
 				app.nav("edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).OnClick(func() {
 					defer app.Bump()
 					if inBotWorkspace {
@@ -66,15 +59,12 @@ func (app *App) SidebarView() {
 					}
 					app.newThread()
 				})
-				// TODO(mygo 1.0): nav no longer takes a context: give the key to the element it makes with .Key
 				app.nav("clock", tr("Automations"), app.Section == "Automations").OnClick(func() {
 					defer app.Bump()
 					app.ShowAutomations()
 				})
 			})
-			// TODO(mygo 1.0): sidebarBots no longer takes a context: give the key to the element it makes with .Key
 			app.sidebarBots()
-			// TODO(mygo 1.0): sidebarActivity no longer takes a context: give the key to the element it makes with .Key
 			app.sidebarActivity()
 			// The heading and the projects slide as activity above them
 			// comes and goes, rather than jumping.
@@ -100,10 +90,8 @@ func (app *App) SidebarView() {
 					app.openSettings(-1)
 				})
 				ui.Spacer()
-				// TODO(mygo 1.0): workspaceSelector no longer takes a context: give the key to the element it makes with .Key
 				app.workspaceSelector()
 			})
-			// TODO(mygo 1.0): workspaceConnectionStatus no longer takes a context: give the key to the element it makes with .Key
 			app.workspaceConnectionStatus()
 		})
 	})
@@ -178,9 +166,7 @@ func (app *App) sidebarDivider() {
 	if app.sidebarWidth <= 0 {
 		app.sidebarWidth = 260
 	}
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	divider := ui.Box().Key("sidebar-divider").Style(style.Width(5), style.Margin(0, -4, 0, 0), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize sidebar")).Style(widgets.PaneFadeIn)
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	widgets.ResizeDivider(divider, 0, func(dx float32) {
 		app.sidebarWidth = min(max(app.sidebarWidth+dx, 210), 380)
 		app.Bump()
@@ -298,22 +284,18 @@ func (app *App) automationRuns(path string, runs func() []model.Thread) {
 // projectRow shows a project, with its actions while the pointer is on it.
 func (app *App) projectRow(p projectmodel.Project) {
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 
 	wrap := ui.Box().Style(style.Width(style.Fill))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	showActions := ui.NewSignal(false)
 	wrap.OnHover(showActions.Set)
 	wrap.ContextMenu(func(m *ui.Menu) { app.projectMenu(m, p) })
 	wrap.Children(func() {
 		row := widgets.Quiet().Key("open").Label(p.Name).Style(style.Width(style.Fill)).Style(style.Height(34)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip))
 		row.Children(func() {
-			// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
 			app.sidebarProjectIcon(p)
 			ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			expanded := func() bool {
 				app.revSignal().Get()
 				return p.Path == app.ExpandedProject
@@ -507,14 +489,10 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 // shortcuts. It drags the window, and a double click zooms it.
 func (app *App) header() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar().Get()
 	ui.Row().Style(style.Height(56), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !app.Sidebar {
-			// TODO(mygo 1.0): .Width(max(bar.Left, 52)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(max(bar.Left, 52)))
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {
 				defer app.Bump()
 				app.Sidebar = true
@@ -553,11 +531,9 @@ func (app *App) sectionView() {
 	}
 	ui.ScrollView().Key("section:"+app.Section).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Padding(pad), style.Gap(20)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if app.Section != "Settings" && app.Section != "Automations" && app.Section != "Bots" {
 				ui.Text(tr(app.Section)).Style(style.FontSize(26), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			}
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch app.Section {
 			case "Automations":
 				app.automationsView()

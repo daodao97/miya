@@ -1095,11 +1095,23 @@ func (m *App) ShowThread(t model.Thread) {
 }
 
 func (m *App) updateThreadView(t model.Thread, messagesChanged bool) {
+	m.updateThreadViewDirty(t, messagesChanged, 0)
+}
+
+func (m *App) updateThreadViewDirty(t model.Thread, messagesChanged bool, dirtyFrom int) {
 	v := m.Viewer
 	v.SetThreads([]model.Thread{t})
 	v.SetActive(t.ID)
 	if messagesChanged {
-		v.setRevision(v.Revision() + 1)
+		nextRev := v.Revision() + 1
+		if dirtyFrom > 0 {
+			v.dirtyRev = nextRev
+			v.dirtyFrom = dirtyFrom
+		} else {
+			v.dirtyRev = -1
+			v.dirtyFrom = 0
+		}
+		v.setRevision(nextRev)
 	}
 	if t.Title != "" {
 		m.Title = t.Title
@@ -1226,7 +1238,6 @@ func (m *App) Home() {
 func (m *App) Router() *ui.Router {
 	if m.Nav == nil {
 		m.Nav = ui.NewRouter("/")
-		// TODO(mygo 1.0): ui.PageStack is not in 1.0: see docs/ui/migration.md
 		m.Nav.Transition = ui.PageStack
 		// Pages push and pop on a spring that does not bounce, as
 		// UINavigationController's: a slide that an edge swipe let go
@@ -1432,7 +1443,6 @@ func (m *App) buildRoot() {
 	}
 	// MyGo uses the opaque root fill for the surrounding iOS safe area,
 	// including the status bar and home indicator.
-	// TODO(mygo 1.0): .Background(pageColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	c.Root().Style(mygostyle.Background(pageColor))
 	shell := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(pageColor), mygostyle.TextColor(p.ink), mygostyle.FontSize(m.Font(15)))
 	if !m.Loaded || m.Link == "" {
@@ -1441,7 +1451,6 @@ func (m *App) buildRoot() {
 	// Keep the router full-window so it can animate pages of different
 	// layouts. Each page applies the live insets to its own content.
 	shell.Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case !m.Loaded:
 			ui.Spinner().Style(mygostyle.Margin(mygostyle.AutoMargin))
@@ -1463,7 +1472,6 @@ func (m *App) buildRoot() {
 			// Remote gestures own the desktop page edges; leave with its back button.
 			nav.DisableBackGesture = mobilePageHasDrawer(path) || path == "/desktop"
 			transition := nav.Transition
-			// TODO(mygo 1.0): ui.PageStack is not in 1.0: see docs/ui/migration.md
 			if m.instantNavigation {
 				nav.Transition = ui.PageNone
 			} else if runtime.GOOS == "ios" && transition == ui.PageStack && !nav.DisableBackGesture && location == m.lastNavLocation {
@@ -1583,8 +1591,6 @@ func (m *App) watchReconnectCountdown(c *ui.Context) {
 
 // circle is a round floating button, as the header's.
 func (m *App) circle(key, label string, child func()) ui.Element {
-	// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(m.Pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := m.phoneCard().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Radius(22), mygostyle.Background(m.Pal.surface), mygostyle.Justify(mygostyle.Center)).Label(label)
 	b.Children(child)
 	return b
@@ -1596,89 +1602,54 @@ func (m *App) pill(key, label string, primary bool) ui.Element {
 	if primary {
 		bg, fg = m.Pal.ink, m.Pal.Bg
 	}
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := m.phoneButton().Style(mygostyle.MinHeight(44), mygostyle.Padding(10, 16), mygostyle.Radius(22), mygostyle.Background(bg), mygostyle.Justify(mygostyle.Center)).Label(label)
 	b.Children(func() {
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(mygostyle.FontSize(m.Font(14)), mygostyle.FontWeight(500), mygostyle.TextColor(fg))
 	})
 	return b
-}
-
-func (m *App) menuIcon() {
-	ui.Column().Style(mygostyle.Gap(4)).Children(func() {
-		for i := range 3 {
-			// TODO(mygo 1.0): .Background(m.Pal.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key(i).Style(mygostyle.Width(18), mygostyle.Height(2), mygostyle.Radius(1), mygostyle.Background(m.Pal.ink))
-		}
-	})
 }
 
 func (m *App) pairView() {
 	p := m.Pal
 	ui.ScrollView().Key("pair-scroll").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(460), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(16), mygostyle.Padding(28, 24, 32, 24)).Children(func() {
-			// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(16), mygostyle.Background(p.surface), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
 				widgets.Icon("terminal-2", 30, p.ink)
 			})
-			// TODO(mygo 1.0): .FontSize(m.Font(26)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Connect to Miya")).Style(mygostyle.FontSize(m.Font(26)), mygostyle.FontWeight(700), mygostyle.Margin(6, 0, 0, 0))
-			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code.")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.TextColor(p.muted), mygostyle.LineHeight(1.5))
-			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): .Background(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			scan := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(50), mygostyle.Radius(mobileRadiusCard), mygostyle.Background(p.link), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(8)).Label(tr("Scan to connect"))
 			scan.Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if m.scanning {
 					ui.Spinner().Style(mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
 				}
-				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Scan to connect")).Style(mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
 			})
 			scan.OnClick(func() {
 				defer m.Refresh()
 				m.scan()
 			})
-			// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(10), mygostyle.Padding(12), mygostyle.Background(p.surface), mygostyle.Radius(mobileRadiusCard)).Children(func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep m.Paste in a *ui.Signal and pass it
-				// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Border(p.line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 				input := ui.TextInput(widgets.ValueSignal(&m.Paste)).Placeholder(tr("Or paste a connection code")).Keyboard(ui.KeyboardASCII).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 				input.Key("paste").Label(tr("Desktop connection code")).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.FontSize(m.Font(16)), mygostyle.Background(m.groupedSurface()), mygostyle.BorderWidth(0.5), mygostyle.BorderColor(p.line), mygostyle.Radius(mobileRadiusControl))
 
 				m.pairInput.restore(input)
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 				input.OnSubmit(func() {
 					if strings.TrimSpace(m.Paste) != "" {
 						m.pair(m.Paste)
 					}
 				})
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
-					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					pasteBtn := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.MinHeight(44), mygostyle.Radius(mobileRadiusControl), mygostyle.Background(m.groupedSurface()), mygostyle.Justify(mygostyle.Center)).KeepFocus().Label(tr("Paste"))
 					pasteBtn.Children(func() {
-						// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.link) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Paste")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(500), mygostyle.TextColor(p.link))
 					})
 					pasteBtn.OnClick(func() {
 						defer m.Refresh()
 						m.pairInput.paste(input, &m.Paste, false)
 					})
-					// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): .Background(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					connectBtn := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.MinHeight(44), mygostyle.Radius(mobileRadiusControl), mygostyle.Background(p.ink), mygostyle.Justify(mygostyle.Center)).Label(tr("Connect"))
 					connectBtn.Children(func() {
-						// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Connect")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(600), mygostyle.TextColor(p.Bg))
 					})
 					connectBtn.OnClick(func() {
@@ -1687,11 +1658,7 @@ func (m *App) pairView() {
 					})
 				})
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.err != "" {
-				// TODO(mygo 1.0): .TextColor(p.danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 				ui.Text(m.err).Key("pair-error").Style(mygostyle.TextColor(p.danger), mygostyle.FontSize(m.Font(14)), mygostyle.LineHeight(1.4)).Style(widgets.Reveal)
 			}
 			if m.desktopLoadFailed {
@@ -1712,14 +1679,12 @@ func (m *App) listView(drawerVisible func() bool) {
 	ui.Column().Key("home-nav").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(56), mygostyle.Padding(0, 12), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.Row().Key("nav-leading").Style(mygostyle.MinWidth(44), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start)).Children(func() {
-				// TODO(mygo 1.0): this handler changes m.Menu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				m.navAction("menu", tr("Desktop connections"), "layout-sidebar").OnClick(func() {
 					defer m.Refresh()
 					m.Menu = !m.DrawerVisible
 				})
 			})
 			ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(min(m.Font(16), 22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text("Miya").Style(mygostyle.FontSize(min(m.Font(16), 22)), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 				ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 					dot, label := p.muted, m.HeaderConnectionLine()
@@ -1730,11 +1695,7 @@ func (m *App) listView(drawerVisible func() bool) {
 						}
 					}
 					// Connecting, connected and retrying cross over in place.
-					// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 					ui.Box().Key("dot").Style(mygostyle.Width(6), mygostyle.Height(6), mygostyle.Radius(3), mygostyle.Background(dot)).Style(widgets.HoverColors)
-					// TODO(mygo 1.0): .FontSize(min(m.Font(12), 15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(strings.TrimSuffix(label, ".local")).Style(mygostyle.FontSize(min(m.Font(12), 15)), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
 				})
 			})
@@ -1744,11 +1705,9 @@ func (m *App) listView(drawerVisible func() bool) {
 			})
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(m.State.Projects) == 0 {
 		ui.Column().Style(mygostyle.Grow(1), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
 			if m.Connected {
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("No projects on this desktop yet")).Style(mygostyle.TextColor(p.muted))
 			} else {
 				ui.Spinner()
@@ -1804,7 +1763,6 @@ func (m *App) listPage(path string) {
 		m.DrawerOffset = ui.Point{X: want}
 	}
 	ui.Box().Key("drawer-clip").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
-		// TODO(mygo 1.0): .Background(p.Drawer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		row := ui.Row().Key("drawer-row").Style(mygostyle.Width(func() float32 { return drawerWidth() + screen.Get().Width }), mygostyle.NoShrink(true), mygostyle.Height(mygostyle.Fill), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(0, 0, 0, -drawerWidth()) }), mygostyle.Align(mygostyle.Stretch), mygostyle.Background(p.Drawer))
 		// The drawer is always drawn by a finger sliding along the edge of the
 		// page; a control that drags its own value, such as the effort bar's
@@ -1846,7 +1804,6 @@ func (m *App) listPage(path string) {
 			},
 			Animation: drawerMotion,
 		})
-		// TODO(mygo 1.0): DragOffset is gone: .Draggable(offset, options) writes the offset, a *ui.Signal[ui.Point]
 		shown := func() float32 {
 			w := drawerWidth()
 			if w <= 0 {
@@ -1871,7 +1828,6 @@ func (m *App) listPage(path string) {
 		})
 		ui.Watch(dragging.Get, func(active, _ bool) { m.DrawerDragging = active })
 		row.Children(func() {
-			// TODO(mygo 1.0): .Background(p.Drawer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Key("drawer").Style(mygostyle.Width(drawerWidth), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.Drawer), mygostyle.Dynamic(func() mygostyle.Attr {
 				a := safe.Get()
 				return mygostyle.Padding(a.Top+12, 14, a.Bottom+16, a.Left+14)
@@ -1895,8 +1851,6 @@ func (m *App) listPage(path string) {
 			}
 			// Keep the same clip while moving, and restore the resting page
 			// continuously instead of changing its surface on the final frame.
-			// TODO(mygo 1.0): .Background(background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Radius(32 * shown) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			main := ui.Column().Key("main").Style(mygostyle.Width(func() float32 { return screen.Get().Width }), mygostyle.Height(mygostyle.Fill), mygostyle.Background(bg), safeAreaPadding(safe), mygostyle.Overflow(mygostyle.Clip), mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Radius(32*shown(), 0, 0, 32*shown()) }))
 			main.Children(func() {
 				switch path {
@@ -1915,7 +1869,6 @@ func (m *App) listPage(path string) {
 				default:
 					m.listView(drawerVisible)
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(func() bool { return shown() > 0.001 }, func() {
 					ui.Box().Key("scrim").Label(tr("Close sidebar")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Background(func() mygostyle.Color {
 						return mygostyle.RGBA(0, 0, 0, 0.45*shown())
@@ -1962,23 +1915,16 @@ func (m *App) drawerContent(settledOpen func() bool) {
 			}
 			return tr("Search conversations")
 		}
-		// TODO(mygo 1.0): this handler changes m.DrawerSearch, m.DrawerQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.circle("search", label(), func() { widgets.Icon("search", 22, p.ink) }).Label(label).OnClick(func() {
 			defer m.Refresh()
 			m.DrawerSearch = !m.DrawerSearch
 			query.Set("")
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	ui.Show(searchOpen, func() {
 		// The field opens down from the switcher, as a search bar does; it
 		// takes the focus as it starts to show.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Box().Key("drawer-query-wrap").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10)).Style(widgets.Disclosure).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep m.DrawerQuery in a *ui.Signal and pass it
-			// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			search := ui.TextInput(query).Placeholder(tr("Search conversation titles")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
 			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search conversations")).AutoFocus().KeyboardDismiss(ui.KeyboardDismissInteractive)
 			search.OnSubmit(func() {
@@ -1986,9 +1932,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 			})
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if m.err != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(m.err).Key("drawer-error").Style(mygostyle.Padding(0, 10, 0, 10), mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(widgets.Danger), mygostyle.LineHeight(1.4)).Style(widgets.Disclosure)
 	}
 	m.drawerQuotas(settledOpen)
@@ -1999,9 +1943,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 	// It slides as the search field, an error or the quotas open above it.
 	drawerList := ui.ScrollView().Key("drawer-projects").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow)
 	widgets.ScrollbarsWhileScrolling(drawerList)
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	drawerList.OnScroll(func(ev ui.ScrollEvent) bool {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		if ev.Precise && !ev.Momentum && ev.DX > 8 && ev.DX > max(ev.DY, -ev.DY) {
 			m.Menu = false
 			m.Refresh()
@@ -2024,14 +1966,11 @@ func (m *App) drawerContent(settledOpen func() bool) {
 			})
 		}, func() {
 			ui.Column().Key("drawer-browse").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
-				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 				automations := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(48), mygostyle.Padding(0, 10), mygostyle.Gap(12), mygostyle.Radius(12)).Label(tr("Automations"))
 				automations.Children(func() {
 					widgets.Icon("clock", 21, p.ink)
-					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Automations")).Style(mygostyle.FontSize(m.Font(17)), mygostyle.FontWeight(400))
 				})
-				// TODO(mygo 1.0): this handler changes m.Autos.RequestedAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				automations.OnClick(func() {
 					defer m.Refresh()
 					m.Autos.RequestedAt = time.Time{}
@@ -2042,10 +1981,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 					m.revision().Get()
 					return m.State.BotsSupported
 				}, m.drawerBots)
-				// TODO(mygo 1.0): drawerActivity no longer takes a context: give the key to the element it makes with .Key
 				m.drawerActivity()
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(0, 0, 6, 0)).Style(widgets.Follow)
 				ui.Watch(func() bool {
 					m.revision().Get()
@@ -2064,19 +2000,13 @@ func (m *App) drawerContent(settledOpen func() bool) {
 		})
 	})
 	ui.Row().Key("drawer-footer").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
-		// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-		// TODO(mygo 1.0): .Background(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		newThread := m.phoneButton().Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.MinHeight(46), mygostyle.Padding(0, 18), mygostyle.Gap(10), mygostyle.Radius(23), mygostyle.Background(p.ink), mygostyle.TextColor(p.Bg)).Label(tr("New thread"))
 		newThread.Children(func() {
 			widgets.Icon("edit", 20, p.Bg)
-			// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			label := ui.Text(tr("New thread")).Style(mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(600), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Ellipsis("…"))
 			if m.textScale > 1.3 {
-				// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 				label.Style(mygostyle.MaxLines(2))
 			} else {
-				// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(…) in the element's Style, given a signal or a function of the state
 				label.Style(mygostyle.SingleLine(true))
 			}
 		})
@@ -2167,7 +2097,6 @@ func (m *App) threadView(drawerVisible func() bool) {
 		})
 		// The bar moves with the composer's box as it opens and closes, on
 		// the same spring: the box grows up from the page's bottom.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		bar := ui.Column().Key("composer-overlay").Style(mygostyle.Width(mygostyle.Fill)).Style(m.composerMorph())
 		if floating {
 			// The parent already stops at the safe edge, including while the
@@ -2185,7 +2114,6 @@ func (m *App) threadView(drawerVisible func() bool) {
 		}
 		bar.Children(func() {
 			m.View.Footer()
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, a := range m.ApprovalsFor(cur.ServerID) {
 				if inComposer(a) {
 					continue // the composer asks it
@@ -2229,17 +2157,12 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 					widgets.AgentIcon(id, 46)
 				}
 			})
-			// TODO(mygo 1.0): .FontSize(m.Font(28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Let’s build")).Style(mygostyle.FontSize(m.Font(28)), mygostyle.FontWeight(600))
-			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 			pick := m.phoneButton().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Padding(4, 8), mygostyle.Gap(6), mygostyle.Background(mygostyle.Transparent)).Label(tr("Select project"))
 			pick.Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(proj.Name).Style(mygostyle.MinWidth(0), mygostyle.FontSize(m.Font(17)), mygostyle.FontWeight(500), mygostyle.TextColor(p.ink), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 				widgets.Icon("chevron-down", 15, p.muted)
 			})
-			// TODO(mygo 1.0): this handler changes m.projectPickerOpen, m.projectPickerQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			pick.OnClick(func() {
 				defer m.Refresh()
 				c.Blur()
@@ -2325,10 +2248,7 @@ func (m *App) renderComposer(agent string) {
 	// would take its focus and close the keyboard.
 	ui.Column().Key("composer-column").Style(mygostyle.Width(mygostyle.Fill), padding, mygostyle.Gap(6)).Children(func() {
 		ui.DynamicOn(m.revision().Get, func(_ uint64) {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.SendErr != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 				ui.Text(m.SendErr).Key("send-error").Style(mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(widgets.Danger), mygostyle.Margin(0, 8)).Style(widgets.Reveal)
 			}
 			m.commandMenu(agent, m.ComposerProject())
@@ -2336,22 +2256,15 @@ func (m *App) renderComposer(agent string) {
 			m.queueView()
 			m.taskStatus()
 			m.collaborationTasks()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if hint := m.InlineInput.CommandHint(); hint != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(hint).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.muted), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10))
 			}
 		})
 		// A little translucent: what scrolls under the composer shows through.
 		m.noteCompose()
 		request, moreRequests, asking := m.composerRequest()
-		// TODO(mygo 1.0): .Background(m.composerSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(m.composerEdge()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 		box := ui.Column().Key("composer-box").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 6, 6, 10), mygostyle.Background(m.composerSurface()), mygostyle.BorderWidth(1), mygostyle.BorderColor(m.composerEdge()), mygostyle.Radius(26), mygostyle.Overflow(mygostyle.Clip)).Style(m.composerMorph())
 		if asking || m.compose == composeModels || m.compose == composePermissions {
-			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 			box.Style(mygostyle.Padding(10, 10, 6, 10)).Style(mygostyle.Radius(30))
 		}
 		box.Children(func() {
@@ -2444,7 +2357,6 @@ func (m *App) renderComposer(agent string) {
 				// its own bounds when it scrolls a long paragraph to the caret.
 				ui.Column().Key("editor-clip").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
 
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					input := m.View.ThreadInput(&m.InlineInput, m.Draft, owner, tr("Message"), placeholder, m.Font(16), inputWidth, 1, 6, func(text string) {
 						m.Draft = text
 						m.Refresh()
@@ -2480,10 +2392,8 @@ func (m *App) renderComposer(agent string) {
 			ui.Row().Key("left-tools").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(4), mygostyle.Bottom(6), mygostyle.Width(44), mygostyle.MinHeight(44), mygostyle.Align(mygostyle.Center)).Children(func() {
 				// The agent opens the panel in place, where it stays as the
 				// rest changes; adding images is there too.
-				// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 				agentButton := m.phoneButton().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Radius(22), mygostyle.Justify(mygostyle.Center)).Label(tr("Model settings"))
 				agentButton.Children(func() { widgets.AgentIcon(agent, 24) })
-				// TODO(mygo 1.0): this handler changes m.compose, m.wheel.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				agentButton.OnClick(func() {
 					defer m.Refresh()
 					m.compose, m.wheel.kind = composeModels, ""
@@ -2711,41 +2621,28 @@ func (m *App) commandMenu(agent, project string) {
 	}
 	// It rises in over the field as a slash starts a command, and fades
 	// once the draft is no longer one, as QuickType's suggestions do.
-	// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Key("commands").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Background(p.surface), mygostyle.Radius(18), mygostyle.Padding(6)).Style(widgets.Reveal).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case !known:
 			ui.Row().Style(mygostyle.Gap(8), mygostyle.Padding(10), mygostyle.Align(mygostyle.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Spinner().Style(mygostyle.FontSize(m.Font(12)))
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Loading commands…")).Style(mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(p.muted))
 			})
 		case len(shown) == 0:
-			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("No matching commands")).Style(mygostyle.FontSize(m.Font(13)), mygostyle.TextColor(p.muted), mygostyle.Padding(10))
 		default:
 			ui.ScrollView().Key("command-list").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(260)).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 					for _, cmd := range shown {
-						// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 						item := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(52), mygostyle.Padding(0, 10), mygostyle.Radius(12)).Label("/" + cmd.Name)
 						item.Children(func() {
 							ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(2)).Children(func() {
-								// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text("/"+cmd.Name).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(500), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 								if cmd.Detail != "" {
-									// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-									// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(cmd.Detail).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 								}
 							})
 						})
-						// TODO(mygo 1.0): this handler changes m.Draft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						item.OnClick(func() {
 							defer m.Refresh()
 							m.Draft = "/" + cmd.Name + " "
@@ -2863,6 +2760,16 @@ func (m *App) ApplyThread(d phoneproto.ThreadDelta) {
 			m.updateThreadView(t, false)
 			return
 		}
+		// Fast path for streaming updates and appends: when the existing prefix
+		// order is unchanged and only a few messages changed, update in place
+		// instead of rebuilding a map and copying the entire history.
+		if list, dirtyFrom, ok := applyDeltaFast(base, d); ok {
+			t.Messages = list
+			m.Remember(t.ServerID, list)
+			defer m.Refresh()
+			m.updateThreadViewDirty(t, true, dirtyFrom)
+			return
+		}
 	}
 	known := make(map[int]model.Message, len(base)+len(d.Changed))
 	for _, x := range base {
@@ -2880,6 +2787,90 @@ func (m *App) ApplyThread(d phoneproto.ThreadDelta) {
 	t.Messages = list
 	m.Remember(t.ServerID, list)
 	m.ShowThread(t)
+}
+
+// applyDeltaFast handles the common streaming case where base is a prefix of
+// d.Order and only a small set of messages changed or were appended.
+func applyDeltaFast(base []model.Message, d phoneproto.ThreadDelta) ([]model.Message, int, bool) {
+	const maxFastChanged = 8
+	if len(base) == 0 || len(d.Changed) == 0 || len(d.Changed) > maxFastChanged || len(d.Order) < len(base) {
+		return nil, 0, false
+	}
+	// Resolve last-wins for duplicate IDs in d.Changed on the stack.
+	var changed [maxFastChanged]model.Message
+	nChanged := 0
+	for _, c := range d.Changed {
+		replaced := false
+		for j := 0; j < nChanged; j++ {
+			if changed[j].ID == c.ID {
+				changed[j] = c
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			changed[nChanged] = c
+			nChanged++
+		}
+	}
+	// Fast check for the overwhelmingly common single-tail-message update:
+	// verify prefix order and record every matched index in base without
+	// mutating until all checks succeed.
+	type patch struct {
+		baseIdx int
+		chgIdx  int
+	}
+	var patches [maxFastChanged]patch
+	nPatches := 0
+	for i := range base {
+		id := base[i].ID
+		if id != d.Order[i] {
+			return nil, 0, false
+		}
+		for j := 0; j < nChanged; j++ {
+			if changed[j].ID == id {
+				if nPatches >= maxFastChanged {
+					return nil, 0, false
+				}
+				patches[nPatches] = patch{baseIdx: i, chgIdx: j}
+				nPatches++
+				break
+			}
+		}
+	}
+	// Verify any appended tail IDs exist in changed.
+	appendCount := len(d.Order) - len(base)
+	if appendCount > maxFastChanged {
+		return nil, 0, false
+	}
+	var appendIdx [maxFastChanged]int
+	for k := 0; k < appendCount; k++ {
+		id := d.Order[len(base)+k]
+		found := -1
+		for j := 0; j < nChanged; j++ {
+			if changed[j].ID == id {
+				found = j
+				break
+			}
+		}
+		if found < 0 {
+			return nil, 0, false
+		}
+		appendIdx[k] = found
+	}
+	dirtyFrom := len(base)
+	for i := 0; i < nPatches; i++ {
+		p := patches[i]
+		base[p.baseIdx] = changed[p.chgIdx]
+		if p.baseIdx < dirtyFrom {
+			dirtyFrom = p.baseIdx
+		}
+	}
+	list := base
+	for k := 0; k < appendCount; k++ {
+		list = append(list, changed[appendIdx[k]])
+	}
+	return list, dirtyFrom, true
 }
 
 func (m *App) allPhoneProjects() []model.ProjectSnapshot {

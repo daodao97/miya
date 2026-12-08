@@ -17,15 +17,6 @@ func (m *App) HomeBackground() s.Color {
 	return m.Pal.Bg
 }
 
-func (m *App) homeAccent() s.Color {
-	return m.Pal.ink
-}
-
-// Navigation actions keep a full touch target with unified iOS bar chrome.
-func (m *App) homeAction(key, label, glyph string) ui.Element {
-	return m.navAction(key, label, glyph)
-}
-
 func (m *App) conversationActions(button ui.Element, project string) {
 	c := ui.Current()
 	button.OnClick(func() {
@@ -314,36 +305,25 @@ func (m *App) homeActivityItems() []homeActivityItem {
 
 func (m *App) homeActivityCards(items func() []homeActivityItem) {
 	p := m.Pal
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(480), s.Margin(14, 0, 0, 0), s.Gap(8)).Style(widgets.Reveal).Children(func() {
-		// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(m.composerEdge()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("card").Style(s.Width(s.Fill), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(m.composerEdge()), s.Radius(mobileRadiusCard), s.Overflow(s.Clip)).Children(func() {
 			ui.Dynamic(func() {
 				for i, item := range items() {
 					if i > 0 {
-						// TODO(mygo 1.0): insetSeparator no longer takes a context: give the key to the element it makes with .Key
 						m.insetSeparator()
 					}
 					title := item.title
-					// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
 					row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 14), s.Gap(10), s.Radius(0), s.Background(s.Transparent)).Label(title).Style(widgets.HoverColors)
-					// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 					row.Style(s.Pressed(s.Background(p.line)))
 					row.Children(func() {
 						widgets.AgentIcon(item.agent, 20)
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-							// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(p.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(title).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(p.ink), s.SingleLine(true), s.Ellipsis("…"))
-							// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(item.status).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 						})
 						ui.Row().Key("trailing").Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 							switch item.kind {
 							case "waiting":
-								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								widgets.SidebarWaitingDot(m.Dark, title)
 							case "running":
 								ui.Spinner().Key("running").Style(s.Width(15), s.Height(15)).Label(tr("Working…"))

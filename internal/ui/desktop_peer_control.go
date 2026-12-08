@@ -15,7 +15,6 @@ import (
 	"miya/internal/uiruntime"
 )
 
-// TODO(mygo 1.0): ui.Ref is gone: a ui.Element lasts as long as the element; keep it with .Ref(&el)
 // The viewer stays bound to the workspace that opened it, even if the main
 // window switches workspaces. Network workers publish results on its UI thread.
 type peerDesktop struct {
@@ -308,7 +307,6 @@ func (p *peerDesktop) poll() {
 		due = p.frameBackoff
 	}
 	if now.Before(due) {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(due.Sub(now), p.poll)
 		return
 	}
@@ -325,7 +323,6 @@ func (p *peerDesktop) poll() {
 		defer cancel()
 		data, locked, err := fetch(frameCtx, options)
 		var hash [32]byte
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if err == nil && !locked {
 			hash = sha256.Sum256(data)
 			if image == nil || hash != previousHash {

@@ -168,7 +168,6 @@ func (app *App) ServiceSettings() {
 		app.updateServiceRestart()
 		s := &app.ServiceRestart
 		if s.Pending() {
-			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 			after(time.Second)
 		}
 		widgets.SettingsGroup(tr("Background service"), "", func() {
@@ -182,13 +181,11 @@ func (app *App) ServiceSettings() {
 					label = tr("Working…")
 				}
 				settled := s.Phase == RestartIdle || s.Phase == RestartDone || s.Phase == RestartFailed
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SmallButton(label, !ServiceConnected(app.C.State().Remote) || !settled).Key("restart-server").OnClick(func() {
 					defer app.Bump()
 					app.checkServiceRestart()
 				})
 			})
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch s.Phase {
 			case RestartConfirming:
 				ui.Text(tr("Background tasks are still running. Restarting now interrupts tasks across all projects and briefly disconnects phones.")).Style(style.FontSize(12), style.TextColor(widgets.WarnInk), style.LineHeight(1.5))

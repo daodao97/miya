@@ -29,7 +29,6 @@ func (app *App) chatView() {
 
 func (app *App) home() {
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b, ok := app.C.BotForPath(app.C.State().Cwd); ok {
 		var purpose string
 		for _, v := range app.C.BotViews() {
@@ -47,7 +46,6 @@ func (app *App) home() {
 			if b.Paused {
 				ui.Text(tr("Paused")).Style(s.FontSize(12), s.TextColor(autoWarn))
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.Quiet().Key("open-bot-detail").Style(s.Height(32)).Style(s.PaddingX(12)).Style(s.Gap(6)).Children(func() {
 				widgets.Icon("file-text", 14, widgets.Muted)
 				ui.Text(tr("SOUL.md & MEMORY.md")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
@@ -70,7 +68,6 @@ func (app *App) home() {
 func (app *App) homeProjectPicker() {
 
 	open := app.boundBool(func() bool { return app.projectMenuOpen }, func(value bool) { app.projectMenuOpen = value })
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	pick := widgets.Quiet().Key("pick-project").Style(s.Height(38)).Style(s.PaddingX(12)).Style(s.Radius(10)).Style(widgets.HoverColors)
 	pick.Children(func() {
 		ui.Text(app.project()).Style(s.FontSize(22), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
@@ -84,7 +81,6 @@ func (app *App) homeProjectPicker() {
 			open.Set(!open.Peek())
 		}
 	})
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep app.projectMenuOpen in a *ui.Signal and pass it
 	ui.PopoverBase(pick, open, func(panel ui.Element) {
 		panel.Style(s.Width(260), s.Padding(6), s.Gap(2), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
 		ui.Text(tr("Projects")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(5, 9, 4, 9))
@@ -99,7 +95,6 @@ func (app *App) homeProjectPicker() {
 							item.Style(s.Background(widgets.SelectedBg))
 						}
 						item.Children(func() {
-							// TODO(mygo 1.0): sidebarProjectIcon no longer takes a context: give the key to the element it makes with .Key
 							app.sidebarProjectIcon(p)
 							ui.Text(p.Name).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 							if selected {

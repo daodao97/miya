@@ -112,11 +112,6 @@ func (m *DesktopWorkspaces) shownID(app *App) string {
 	return m.Store.Active
 }
 
-// shown reports whether the workspace is on screen in some window.
-func (m *DesktopWorkspaces) shown(id string) bool {
-	return m.Sessions[id] != nil && m.Sessions[id] == m.Active || m.windowFor(id) != nil
-}
-
 // dialogHost is the session whose window shows the workspace dialog and
 // connection progress.
 func (m *DesktopWorkspaces) dialogHost() *App {

@@ -83,7 +83,6 @@ func (app *App) ensureChromeCookieScheduler() {
 		chromeCookieReader().ReadProfile,
 		applyDirectCookies,
 		func() {
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			uiruntime.Invalidate()
 		},
 	)
@@ -119,7 +118,6 @@ func (app *App) setChromeCookieSync(disabled bool, minutes int, profile string) 
 	if !disabled && minutes > 0 {
 		app.ensureChromeCookieScheduler()
 	}
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	uiruntime.Invalidate()
 }
 
@@ -176,11 +174,9 @@ func (app *App) browserSettings() {
 			}
 			widgets.SettingRow(title, help, func() {
 				if !hasProfiles {
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Refresh"), state.Running).Key("chrome-sync-refresh").OnClick(func() {
 						defer app.Bump()
 						app.refreshChromeProfiles()
-						// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 						uiruntime.Invalidate()
 					})
 					return
@@ -238,7 +234,6 @@ func chromeSyncSummary(state chromecookiesync.State, hasProfiles bool) string {
 }
 
 func applyDirectCookies(ctx context.Context, input []chromecookiesync.Cookie) (chromecookiesync.Report, error) {
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	uiruntime.Invalidate()
 	cookies, err := mygo.Cookies.List(mygo.CookieFilter{})
 	if err != nil {

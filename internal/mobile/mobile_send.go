@@ -140,7 +140,6 @@ func (m *App) transmitSend(p *mobilePendingSend) {
 			} else {
 				p.stage = tr("Waiting for desktop…")
 			}
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			uiruntime.Invalidate()
 		})
 	}()
@@ -316,24 +315,20 @@ func (m *App) prunePendingSends() {
 
 func (m *App) pendingSendStatus() {
 	var edit *mobilePendingSend
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, p := range m.Outbox {
 		if p.echoed || !m.pendingFor(p, m.Viewer.Current()) {
 			continue
 		}
 		// The status fades in under the message, its stage crossing over as
 		// it changes, and fades out once the conversation shows the message.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Column().Key(fmt.Sprintf("pending-send-status:%d", p.Message.ID)).Style(s.Width(s.Fill), s.Gap(6), s.Padding(6, 12)).Style(widgets.CrossFade).Children(func() {
 			if p.failure != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(p.failure).Style(s.FontSize(m.Font(12)), s.TextColor(widgets.Danger), s.Width(s.Fill), s.MaxLines(2))
 				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 					m.pill("retry", tr("Retry send"), false).Disabled(m.Sending).OnClick(func() {
 						defer m.Refresh()
 						m.retrySend(p)
 					})
-					// TODO(mygo 1.0): this handler changes edit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					m.pill("edit", tr("Edit message"), false).Disabled(m.Sending || m.Draft != "" || len(m.Images) != 0).OnClick(func() {
 						defer m.Refresh()
 						edit = p
@@ -346,11 +341,7 @@ func (m *App) pendingSendStatus() {
 				label = tr("Syncing conversation…")
 			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Spinner().Style(s.FontSize(m.Font(12)), s.TextColor(m.Pal.muted))
-				// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(m.Pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(s.FontSize(m.Font(12)), s.TextColor(m.Pal.muted)).ContentTransition(ui.ContentTransition{})
 			})
 		})

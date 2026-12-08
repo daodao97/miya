@@ -189,33 +189,23 @@ func desktopAppWindows(ctx context.Context, client *control.Client) ([]desktop.W
 func (m *App) desktopApplicationList(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
-	// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("desktop-app-search-bar").Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusControl)).Children(func() {
 		widgets.Icon("search", 18, pal.muted)
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.AppSearch in a *ui.Signal and pass it
-		// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 		search := ui.TextInput(widgets.ValueSignal(&p.AppSearch)).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
 		search.Key("desktop-app-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(8, 0), s.FontSize(m.Font(16)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface)).Disabled(p.Busy)
 		search.OnSubmit(func() {
 			c.Blur()
 		})
 		if p.AppSearch != "" && !p.Busy {
-			// TODO(mygo 1.0): this handler changes p.AppSearch, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.navActionTinted("clear-app-search", tr("Close search"), "x", 16, pal.muted).OnClick(func() {
 				defer m.Refresh()
 				p.AppSearch = ""
 			})
 		}
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.appStatus != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(p.appStatus).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted), s.LineHeight(1.5))
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Busy {
 		ui.Spinner().Style(s.Margin(12))
 		return
@@ -227,30 +217,21 @@ func (m *App) desktopApplicationList(p *MobileDesktopPage) {
 			apps = append(apps, app)
 		}
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(apps) == 0 && p.appStatus == "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("No apps found.")).Style(s.FontSize(m.Font(15)), s.TextColor(pal.muted))
 	}
 	for i := 0; i < len(apps); i += 3 {
 		row := apps[i:min(i+3, len(apps))]
 		ui.Row().Key(fmt.Sprintf("desktop-app-row-%d", i)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
 			for _, app := range row {
-				// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
 				button := m.phoneCard().Style(s.Direction(s.Vertical), s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 4), s.Gap(6), s.Radius(mobileRadiusGroup), s.Background(s.Transparent), s.Align(s.Center)).Label(fmt.Sprintf(tr("Open %s"), app.Name))
-				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 				button.Style(s.Pressed(s.Background(pal.surface)))
 				button.Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if image := p.appIcons[app.ID]; image != nil {
 						ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Style(s.Width(54), s.Height(54))
 					} else {
-						// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(54), s.Height(54), s.Radius(13), s.Background(pal.surface), s.Align(s.Center), s.Justify(s.Center)).Children(func() { widgets.Icon("apps", 28, pal.muted) })
 					}
-					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .MinHeight(m.Font(13) * 2.6) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(app.Name).Style(s.FontSize(m.Font(13)), s.MinHeight(m.Font(13)*2.6), s.TextAlign(s.Center), s.MaxLines(2), s.LineHeight(1.3))
 				})
 				button.OnClick(func() {
@@ -400,8 +381,6 @@ func launchDesktopAppWithRetry(ctx context.Context, client *control.Client, id s
 func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width float32) {
 	c := ui.Current()
 	pal := m.Pal
-	// TODO(mygo 1.0): .Background(m.groupedSurface().Alpha(0.96)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	panel := ui.Column().Key("desktop-app-switcher").Style(s.Position(s.Absolute), s.Left(left), s.Bottom(bottom), s.Width(width), s.Padding(12), s.Gap(10), s.Radius(mobileRadiusCard), s.Background(m.groupedSurface().Alpha(0.96)), s.BorderWidth(0.5), s.BorderColor(pal.sep), s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}))
 	if b := panel.Bounds(); b.H > 0 {
 		p.overlays = append(p.overlays, ui.Rect{X: left, Y: p.View.H - bottom - b.H, W: width, H: b.H})
@@ -409,28 +388,20 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 	maxH := max(140, min(p.View.H-bottom-28, 420))
 	panel.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Key("desktop-switcher-search-bar").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(38), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusControl)).Children(func() {
 				widgets.Icon("search", 16, pal.muted)
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.AppSearch in a *ui.Signal and pass it
-				// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Border(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 				search := ui.TextInput(widgets.ValueSignal(&p.AppSearch)).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
 				search.Key("desktop-switcher-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(38), s.Padding(6, 0), s.FontSize(m.Font(14)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface))
 				search.OnSubmit(func() {
 					c.Blur()
 				})
 				if p.AppSearch != "" {
-					// TODO(mygo 1.0): this handler changes p.AppSearch, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					m.navActionTinted("clear-switcher-search", tr("Close search"), "x", 14, pal.muted).OnClick(func() {
 						defer m.Refresh()
 						p.AppSearch = ""
 					})
 				}
 			})
-			// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			refresh := m.phoneButton().Style(s.Width(38), s.Height(38), s.Padding(0), s.Radius(19), s.Justify(s.Center), s.Align(s.Center), s.Background(pal.surface)).Label(tr("Refresh list")).Disabled(p.appSwitcherLoading)
 			refresh.Children(func() { widgets.Icon("refresh", 18, pal.ink) })
 			refresh.OnClick(func() {
@@ -438,16 +409,11 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 				m.desktopRefreshAppSwitcher(p)
 			})
 		})
-		// TODO(mygo 1.0): .MaxHeight(maxH - 64) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(maxH-64)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.runningErr != "" {
-					// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(p.runningErr).Style(s.FontSize(m.Font(13)), s.TextColor(pal.muted), s.LineHeight(1.4))
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.appSwitcherLoading && len(p.runningWindows) == 0 && len(p.Apps) == 0 {
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(12)).Children(func() { ui.Spinner() })
 					return
@@ -460,8 +426,6 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 					}
 				}
 				if len(running) > 0 {
-					// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Running")).Style(s.FontSize(m.Font(12)), s.FontWeight(600), s.TextColor(pal.muted))
 					ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 						for _, w := range running {
@@ -471,8 +435,6 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 							if w.Title != "" && w.Title != appName {
 								subtitle = w.Title
 							}
-							// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
-							// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							row := m.phoneCard().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(10), s.Align(s.Center), s.Background(pal.surface), s.Radius(10)).Label(fmt.Sprintf(tr("Switch to %s"), appName))
 							row.Children(func() {
 								var icon ui.ImageSource
@@ -482,15 +444,11 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 								if icon != nil {
 									ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Style(s.Width(28), s.Height(28))
 								} else {
-									// TODO(mygo 1.0): .Background(pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(s.Width(28), s.Height(28), s.Radius(7), s.Background(pal.Bg), s.Align(s.Center), s.Justify(s.Center)).Children(func() { widgets.Icon("apps", 16, pal.muted) })
 								}
 								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-									// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(appName).Style(s.FontSize(m.Font(14)), s.FontWeight(600), s.MaxLines(1))
 									if subtitle != "" {
-										// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-										// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Text(subtitle).Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.MaxLines(1))
 									}
 								})
@@ -504,7 +462,6 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 						}
 					})
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.AppsAvailable {
 					var apps []desktop.Application
 					for _, app := range p.Apps {
@@ -513,26 +470,19 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 						}
 					}
 					if len(apps) > 0 {
-						// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Apps")).Style(s.FontSize(m.Font(12)), s.FontWeight(600), s.TextColor(pal.muted))
 						for i := 0; i < len(apps); i += 3 {
 							rowApps := apps[i:min(i+3, len(apps))]
 							ui.Row().Key(fmt.Sprintf("desktop-switcher-app-row-%d", i)).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
 								for _, app := range rowApps {
-									// TODO(mygo 1.0): phoneCard no longer takes a context: give the key to the element it makes with .Key
 									btn := m.phoneCard().Style(s.Direction(s.Vertical), s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(6, 4), s.Gap(4), s.Radius(10), s.Background(s.Transparent), s.Align(s.Center)).Label(fmt.Sprintf(tr("Open %s"), app.Name))
-									// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 									btn.Style(s.Pressed(s.Background(pal.surface)))
 									btn.Children(func() {
 										if icon := p.appIcons[app.ID]; icon != nil {
 											ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Style(s.Width(44), s.Height(44))
 										} else {
-											// TODO(mygo 1.0): .Background(pal.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 											ui.Box().Style(s.Width(44), s.Height(44), s.Radius(10), s.Background(pal.surface), s.Align(s.Center), s.Justify(s.Center)).Children(func() { widgets.Icon("apps", 22, pal.muted) })
 										}
-										// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-										// TODO(mygo 1.0): .MinHeight(m.Font(12) * 2.5) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Text(app.Name).Style(s.FontSize(m.Font(12)), s.MinHeight(m.Font(12)*2.5), s.TextAlign(s.Center), s.MaxLines(2), s.LineHeight(1.25))
 									})
 									btn.OnClick(func() {
@@ -548,10 +498,7 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 						}
 					}
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(running) == 0 && len(p.Apps) == 0 && !p.appSwitcherLoading && p.runningErr == "" {
-					// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("No apps found.")).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted))
 				}
 			})

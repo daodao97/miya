@@ -51,7 +51,6 @@ func (app *App) worktreesView(p *panelProject) {
 		s := &p.worktrees
 		if !s.busy {
 			if until := time.Until(s.scanned.Add(30 * time.Second)); until > 0 {
-				// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 				after(until)
 			} else {
 				app.refreshWorktrees(p)

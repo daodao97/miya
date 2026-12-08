@@ -64,7 +64,6 @@ func (app *App) collaborationTasks(t model.Thread) {
 
 // collaborationToggle is the turn status row's accessory on the desktop.
 func (app *App) collaborationToggle(t model.Thread) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if pane, v, ok := app.CollaborationPane(t); ok && v.ToggleElsewhere && !pane.Hidden() {
 		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
 	}

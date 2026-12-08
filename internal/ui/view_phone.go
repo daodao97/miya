@@ -17,7 +17,6 @@ import (
 func (app *App) phoneSettings() {
 	c := ui.Current()
 	st, act, ok := app.C.PhoneControls()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !ok {
 		// Phones talk to the background service; without it, say so rather
 		// than leave the page blank.
@@ -37,7 +36,6 @@ func (app *App) phoneSettings() {
 		}
 		widgets.SettingsHeader(tr("Mobile connections"), help, nil)
 		widgets.SettingsCard().Style(s.Padding(20)).Style(s.Gap(14)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case st.Busy:
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -75,7 +73,6 @@ func (app *App) phoneSettings() {
 						}
 						ui.Text(access).Style(s.TextColor(widgets.Muted), s.FontSize(12), s.LineHeight(1.5))
 						ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 							widgets.SmallButton(tr("Copy connection code"), false).Key("phone-copy").OnClick(func() {
 								defer app.Bump()
 								c.WriteClipboard(st.Link)
@@ -92,7 +89,6 @@ func (app *App) phoneSettings() {
 					})
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if st.Message != "" {
 				ui.Text(st.Message).Style(s.TextColor(widgets.Danger), s.FontSize(12))
 			}

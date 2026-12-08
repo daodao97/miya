@@ -197,15 +197,7 @@ func normalizePath(path string) string {
 }
 
 // Detail returns the bot's view along with its SOUL.md, MEMORY.md, and topic list.
-func (s *Store) Detail(id string) (Detail, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	idx := s.indexLocked(id)
-	if idx < 0 {
-		return Detail{}, ErrNotFound
-	}
-	b := s.bots[idx]
-	home := s.HomePath(b)
+func (s *Store) detailLocked(b Bot, home string) Detail {
 	files := ReadHomeFiles(home)
 	return Detail{
 		Bot:          s.viewLocked(b),
@@ -215,7 +207,26 @@ func (s *Store) Detail(id string) (Detail, error) {
 		Skills:       files.Skills,
 		LookAround:   b.LookAround,
 		MemoryTidy:   b.MemoryTidy,
-	}, nil
+	}
+}
+
+func (s *Store) commitDetailLocked(idx int, b Bot, home string) Detail {
+	b.Version++
+	b.UpdatedAt = s.now().UTC()
+	s.bots[idx] = b
+	_ = s.saveLocked()
+	return s.detailLocked(b, home)
+}
+
+func (s *Store) Detail(id string) (Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return Detail{}, ErrNotFound
+	}
+	b := s.bots[idx]
+	return s.detailLocked(b, s.HomePath(b)), nil
 }
 
 // Create creates a new bot record and initializes its home folder.
@@ -385,20 +396,7 @@ func (s *Store) SaveFiles(in FilesUpdate) (Detail, error) {
 			return Detail{}, err
 		}
 	}
-	b.Version++
-	b.UpdatedAt = s.now().UTC()
-	s.bots[idx] = b
-	_ = s.saveLocked()
-	files := ReadHomeFiles(home)
-	return Detail{
-		Bot:          s.viewLocked(b),
-		Soul:         files.Soul,
-		Memory:       files.Memory,
-		MemoryTopics: files.Topics,
-		Skills:       files.Skills,
-		LookAround:   b.LookAround,
-		MemoryTidy:   b.MemoryTidy,
-	}, nil
+	return s.commitDetailLocked(idx, b, home), nil
 }
 
 // ForgetMemory removes lines matching fact from the bot's MEMORY.md.
@@ -433,20 +431,7 @@ func (s *Store) UndoMemory(id string) (Detail, error) {
 	if err := UndoMemory(home); err != nil {
 		return Detail{}, err
 	}
-	b.Version++
-	b.UpdatedAt = s.now().UTC()
-	s.bots[idx] = b
-	_ = s.saveLocked()
-	files := ReadHomeFiles(home)
-	return Detail{
-		Bot:          s.viewLocked(b),
-		Soul:         files.Soul,
-		Memory:       files.Memory,
-		MemoryTopics: files.Topics,
-		Skills:       files.Skills,
-		LookAround:   b.LookAround,
-		MemoryTidy:   b.MemoryTidy,
-	}, nil
+	return s.commitDetailLocked(idx, b, home), nil
 }
 
 // UpdateLookAround saves a bot's LookAround settings and linked automation ID.

@@ -326,15 +326,12 @@ func (m *App) voiceStatus(v *mobileVoice) {
 }
 
 func (m *App) voiceSettings() {
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup(tr("Voice input"), m.voicePermission, func() {
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("WeChat cloud recognition")).Style(s.FontSize(m.Font(17)), s.Grow(1), s.MinWidth(0))
 			widgets.Icon("check", 18, m.Pal.link)
 		})
 		m.settingsSeparator()
-		// TODO(mygo 1.0): settingsAction no longer takes a context: give the key to the element it makes with .Key
 		m.settingsAction(tr("Allow microphone")).OnClick(func() {
 			defer m.Refresh()
 			go func() {
@@ -353,7 +350,6 @@ func (m *App) voiceSettings() {
 	if m.VoiceAutoSend {
 		help = tr("Hold the input to speak. Release to recognize and send automatically.")
 	}
-	// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 	m.settingsGroup("", help, func() {
 		m.settingsSwitchRow("voice-auto-send", tr("Send when done speaking"), &m.VoiceAutoSend, tr("Enable sending after voice recognition"), false, func() {
 			m.setVoiceAutoSend(m.VoiceAutoSend)

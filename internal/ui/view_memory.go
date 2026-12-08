@@ -128,7 +128,6 @@ func (app *App) memoryView() {
 			app.LoadMemory()
 		}
 		if m.Loading || m.List.Extraction.Pending > 0 {
-			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 			after(time.Second)
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
@@ -137,7 +136,6 @@ func (app *App) memoryView() {
 					{Value: "project", Label: tr("Current project")},
 					{Value: "user", Label: tr("User preferences")},
 				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SegmentedOption("scope", m.Scope, scopeOpts, func(el ui.Element) {
 					el.Label(tr("Memory scope")).Disabled(m.Busy || m.editing)
 				}, func(next string) {
@@ -160,9 +158,7 @@ func (app *App) memoryView() {
 			if m.Scope != "user" && !m.editing {
 				app.memorySettings()
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.Err != "" {
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 				ui.Text(m.Err).Key("error").Style(s.FontSize(12), s.TextColor(widgets.Danger), s.Padding(0, 2, 0, 2)).Selectable().Style(widgets.Reveal)
 			}
 			if m.editing {
@@ -172,9 +168,7 @@ func (app *App) memoryView() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Text(tr("Memories")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.Padding(0, 2, 0, 2))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep m.filter in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&m.filter)).Placeholder(tr("Filter content, type, or status")).Key("filter").Label(tr("Filter memories")).Style(s.Grow(1))
-					// TODO(mygo 1.0): this handler changes m.editing, m.Id, m.Version, m.Content, m.task, m.until, m.kind, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					ui.PrimaryButton(tr("Add memory")).Key("new").Disabled(m.Busy).OnClick(func() {
 						defer app.Bump()
 						m.editing = true
@@ -198,7 +192,6 @@ func (app *App) memoryView() {
 						}
 					}
 				}
-				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case len(m.List.Entries) == 0:
 					widgets.SettingsCard().Key("empty").Children(func() {
@@ -216,7 +209,6 @@ func (app *App) memoryView() {
 								if i > 0 {
 									ui.Box().Key("sep").Style(s.Width(s.Fill), s.Height(1), s.Background(widgets.Line))
 								}
-								// TODO(mygo 1.0): memoryRow no longer takes a context: give the key to the element it makes with .Key
 								app.memoryRow(e)
 							})
 						}
@@ -236,9 +228,6 @@ func (app *App) memorySettings() {
 	toggle := func(key, title, help string, on, disabled bool, set func(bool)) {
 		widgets.SettingRow(title, help, func() {
 			v := on
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			ui.Switch(widgets.ValueSignal(&v), "").Key(key).Label(title).Disabled(disabled).OnChange(func() {
 				set(v)
 			})
@@ -279,7 +268,6 @@ func (app *App) memorySettings() {
 					ui.Text(tr("Extraction agent")).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Margin(0, 4, 0, 0))
 					for _, option := range m.List.Extractors {
 						agent := option.Agent
-						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						button := widgets.Quiet().Key("extractor:"+agent).Style(s.Height(28)).Style(s.PaddingX(10)).Style(s.Gap(6)).Style(s.BorderWidth(1), s.BorderColor(widgets.Line)).Label(tr("Memory extraction agent: ") + model.AgentName(agent)).Disabled(busy)
 						if agent == m.List.Settings.ExtractionAgent() {
 							button.Style(s.Background(widgets.Chosen))
@@ -362,7 +350,6 @@ func (app *App) memoryRow(e memory.Entry) {
 			}
 		})
 		for _, src := range e.Sources {
-			// TODO(mygo 1.0): memorySourceView no longer takes a context: give the key to the element it makes with .Key
 			app.memorySourceView(src)
 		}
 		req := manager.Request{Project: app.C.State().Cwd, Scope: m.Scope, ID: e.ID, Version: e.Version, Thread: app.C.State().Active()}
@@ -370,7 +357,6 @@ func (app *App) memoryRow(e memory.Entry) {
 		// the old content still cannot be extracted again. Two clicks are needed.
 		deleteButton := func() {
 			if m.confirmDelete == e.ID {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SmallButton(tr("Confirm delete"), m.Busy).Key("delete-confirm").Style(s.TextColor(widgets.Danger)).OnClick(func() {
 					defer app.Bump()
 					m.confirmDelete = ""
@@ -441,7 +427,6 @@ func (app *App) memorySourceView(src memory.Source) {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(label+" · "+widgets.MemoryTime(src.ObservedAt)).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 			if src.Thread != "" {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.SmallButton(tr("Source conversation"), false).Key("source").Style(s.Height(24)).OnClick(func() {
 					defer app.Bump()
 					app.openMemorySource(src.Thread)
@@ -487,23 +472,17 @@ func (app *App) memoryForm() {
 				}
 			}
 			before := i
-			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep i in a *ui.Signal and pass it
 			ui.Segmented(widgets.ValueSignal(&i), labels...).Key("kind").Label(tr("Memory type")).Disabled(m.Busy)
 			if i != before && !m.Busy {
 				m.kind = kinds[i]
 			}
 		})
-		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep m.Content in a *ui.Signal and pass it
 		ui.TextArea(widgets.ValueSignal(&m.Content)).Lines(3, 10).Placeholder(tr("Information to retain")).Key("content").Style(s.Width(s.Fill)).Label(tr("Memory content"))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.kind == "progress" {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep m.task in a *ui.Signal and pass it
 			ui.TextInput(widgets.ValueSignal(&m.task)).Placeholder(tr("Task identifier, for example issue-123")).Key("task").Style(s.Width(s.Fill)).Label(tr("Task identifier"))
 		}
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep m.until in a *ui.Signal and pass it
 		ui.TextInput(widgets.ValueSignal(&m.until)).Placeholder(tr("Optional RFC3339 time; empty means no expiration. Progress defaults to 7 days.")).Key("until").Style(s.Width(s.Fill)).Label(tr("Expiration"))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this handler changes m.editing, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(tr("Cancel")).Key("cancel").Disabled(m.Busy).OnClick(func() {
 				defer app.Bump()
 				m.editing = false
@@ -527,21 +506,16 @@ func (app *App) memoryPromotionView(e memory.Entry) {
 			i = 1
 		}
 		before := i
-		// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep i in a *ui.Signal and pass it
 		ui.Segmented(widgets.ValueSignal(&i), files...).Key("file").Label(tr("Target file")).Disabled(m.Busy).Style(s.AlignSelf(s.Start))
 		if i != before && !m.Busy {
 			m.File = files[i]
 			m.Promotion = &manager.Promotion{}
 		}
-		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep m.Content in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.TextArea(widgets.ValueSignal(&m.Content)).Lines(2, 6).Key("wording").Style(s.Width(s.Fill)).Label(tr("Suggested wording")).OnChange(func() {
 			m.Promotion = &manager.Promotion{}
 		})
 		req := manager.Request{Project: app.C.State().Cwd, ID: e.ID, Version: e.Version, File: m.File, Content: m.Content, Thread: app.C.State().Active()}
 		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.SmallButton(tr("Preview file changes"), m.Busy || strings.TrimSpace(m.Content) == "").Key("preview").OnClick(func() {
 				defer app.Bump()
 				app.memoryAction("memoryPromotionPreview", req, func(raw json.RawMessage) {
@@ -556,13 +530,11 @@ func (app *App) memoryPromotionView(e memory.Entry) {
 				m.Promotion = nil
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.Promotion != nil && m.Promotion.After != "" {
 			ui.Text(tr("Updated ")+m.Promotion.File).Style(s.FontSize(12), s.FontWeight(600))
 			ui.ScrollView().Key("preview-content").Style(s.MaxHeight(240), s.Width(s.Fill), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(8)).Children(func() {
 				ui.Text(m.Promotion.After).Style(s.FontSize(12), s.Font(widgets.MonoFont), s.LineHeight(1.5), s.Padding(10, 12)).Selectable()
 			})
-			// TODO(mygo 1.0): this handler changes req.Preview, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.PrimaryButton(tr("Confirm writing to project file")).Key("confirm").Disabled(m.Busy).Style(s.AlignSelf(s.Start)).OnClick(func() {
 				defer app.Bump()
 				b, _ := json.Marshal(m.Promotion)
@@ -578,7 +550,6 @@ func (app *App) memoryNoticeView(n *model.MemoryNotice) {
 		if n == nil || !n.Explicit {
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if app.Mobile {
 			ui.Text(tr("Miya memory changed. View it on the memory page; edit on your desktop.")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 			return
@@ -607,7 +578,6 @@ func (app *App) memoryNoticeView(n *model.MemoryNotice) {
 			})
 		}
 		if state.err != "" {
-			// TODO(mygo 1.0): after(d) asked for a frame later; after(d, fn) runs fn then (returning a cancel func): change state in fn
 			after(3 * time.Second)
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Background(widgets.Bubble), s.Radius(10)).Children(func() {
@@ -616,27 +586,22 @@ func (app *App) memoryNoticeView(n *model.MemoryNotice) {
 				scope = tr("User preferences (across projects)")
 			}
 			ui.Text(tr("Miya memory · ")+scope).Style(s.FontSize(12), s.FontWeight(600))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.err != "" {
 				ui.Text(state.err).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				return
 			}
 			e := state.Entry
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.ID == "" {
 				ui.Text(tr("Loading memory…")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.Content != "" {
 				ui.Text(e.Content).Style(s.FontSize(12), s.LineHeight(1.4)).Selectable()
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.State != "active" && e.State != "expired" && e.State != "conflicted" {
 				ui.Text(widgets.MemoryStateLabel(e.State)).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.State == "conflicted" {
 				ui.Text(widgets.MemoryStateLabel(e.State)).Style(s.FontSize(12), s.TextColor(widgets.Muted))
 			}

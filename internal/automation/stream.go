@@ -258,21 +258,10 @@ func (rn *Runner) stopStreams() {
 // afterLine records what a line trigger's command did and wakes the
 // automation with each line it printed.
 func (rn *Runner) afterLine(id, tid string, ev StreamEvent) {
-	i, ok := rn.Store.Find(id)
+	a, t, key, st, now, ok := rn.conditionTriggerState(id, tid)
 	if !ok {
 		return
 	}
-	a := rn.Store.Automations[i]
-	t, ok := a.Trigger(tid)
-	if !ok || t.Condition == nil {
-		return
-	}
-	key, now := TriggerKey(id, tid), rn.Now()
-	if rn.Store.Triggers == nil {
-		rn.Store.Triggers = map[string]TriggerState{}
-	}
-	st := rn.Store.Triggers[key]
-	st.LastProbe = now
 	switch {
 	case ev.Err != "":
 		// A command that ran well before it stopped starts the count again:

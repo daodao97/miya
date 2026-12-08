@@ -336,7 +336,6 @@ func (m *App) RemoveDesktop(id string) {
 			if err != nil {
 				m.onMain(gen, func() {
 					m.desktopError = tr("Connection removed, but the login password could not be deleted from Keychain")
-					// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 					uiruntime.Invalidate()
 				})
 			}
@@ -447,7 +446,6 @@ func (m *App) syncFromICloud() {
 				return
 			}
 			m.applySyncedDesktops(reg)
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			uiruntime.Invalidate()
 		})
 	}()
@@ -484,7 +482,6 @@ func (m *App) watchICloudWhileUnpaired() {
 					}
 					if m.applySyncedDesktops(reg) && m.Link != "" {
 						m.stopICloudWatch()
-						// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 						uiruntime.Invalidate()
 					}
 				})
@@ -524,7 +521,6 @@ func (m *App) ResetDesktopState() {
 	m.Viewer = newMobileViewer()
 	m.View.C = m.Viewer
 	m.View.Groups = conversation.GroupCache{}
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	m.View.Lists = map[int]*conversation.ListHandle{}
 	m.View.Copied, m.View.Open = map[int]bool{}, map[int]bool{}
 

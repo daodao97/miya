@@ -52,7 +52,6 @@ func (app *App) showSettingsWindow() {
 	if w := settingsWindow; w != nil && !w.IsDestroyed() {
 		w.Show()
 		w.Focus()
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 		mygo.App.Focus()
 		return
@@ -111,7 +110,6 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	widgets.UseInterfaceLanguage()
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 
 	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
@@ -127,7 +125,6 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	// main window too. The main window never redraws this one from its own
 	// frames, so the two cannot keep each other drawing.
 	if w := mainWindow(); w != nil && !w.IsDestroyed() {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 	}
 }

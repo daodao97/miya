@@ -3,28 +3,7 @@ package widgets
 import (
 	"fmt"
 	"math"
-	"strings"
-	"sync"
-
-	"github.com/egoist/mygo/ui"
 )
-
-var ringMu sync.Mutex
-
-var ringCache = map[string]*ui.SVG{}
-
-// ringSVG draws a usage ring as an SVG in its own color, kept per percent.
-func RingSVG(percent float64, color string) *ui.SVG {
-	key := fmt.Sprintf("%.0f %s", math.Round(percent), color)
-	ringMu.Lock()
-	defer ringMu.Unlock()
-	if s, ok := ringCache[key]; ok {
-		return s
-	}
-	s := ui.MustParseSVG([]byte(strings.ReplaceAll(QuotaRing(math.Round(percent)), "#555555", color)))
-	ringCache[key] = s
-	return s
-}
 
 func QuotaRing(percent float64) string {
 	p := math.Max(0, math.Min(100, percent))

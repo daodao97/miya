@@ -39,7 +39,6 @@ func (app *App) newFileView(p *panelProject) {
 	if dir == "" {
 		dir = p.Cwd
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 
 	ui.Column().Style(s.Padding(8, 10), s.Gap(4), s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -47,17 +46,14 @@ func (app *App) newFileView(p *panelProject) {
 			ui.Text(dir).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(widgets.Muted)).Tooltip(dir)
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft.name in a *ui.Signal and pass it
 			name := ui.NewSignal(draft.name)
 			in := ui.TextInput(name).Placeholder(tr("File name")).ReadOnly(draft.busy)
 			in.Key("name").Label(tr("File name")).Style(s.Grow(1), s.MinWidth(0)).AutoFocus()
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			in.OnChange(func() {
 				draft.name = name.Peek()
 				draft.err = ""
 			})
 			cancel := widgets.ToolButton("x", tr("Cancel")).Key("cancel").Disabled(draft.busy)
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			{
 				onActivate := func() {
 					if !draft.busy {
@@ -69,13 +65,11 @@ func (app *App) newFileView(p *panelProject) {
 				cancel.OnClick(onActivate)
 				in.OnShortcut(0, ui.KeyEscape, onActivate)
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if draft.busy {
 				ui.Spinner().Key("creating")
 				return
 			}
 			create := widgets.ToolButton("check", tr("Create")).Key("create").Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" })
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			{
 				onActivate := func() {
 					app.createFile(p, draft)
@@ -84,7 +78,6 @@ func (app *App) newFileView(p *panelProject) {
 				in.OnSubmit(onActivate)
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if draft.err != "" {
 			ui.Text(draft.err).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}

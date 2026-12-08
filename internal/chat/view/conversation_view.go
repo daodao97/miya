@@ -2,7 +2,6 @@ package view
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +33,6 @@ type Host interface {
 	ViewSelectThread(model.Thread)
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // ListHandle wraps the retained 1.0 ui.List element and scroll state for a
 // conversation so callers outside the list can scroll to rows, read the
 // visible range, and preserve scroll position across fold toggles.
@@ -53,7 +51,6 @@ func newListHandle() *ListHandle {
 	return &ListHandle{followEnd: true, rev: ui.NewSignal[uint64](0)}
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 func (h *ListHandle) bind(el *ui.ListElement[any, any], scroll *ui.ScrollState) {
 	h.el = el
 	h.scroll = scroll
@@ -372,10 +369,15 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		fresh := app.shownThread != tid
 		app.shownThread = tid
 
-		groupsMemo := ui.NewMemoFunc(func() []msgfmt.MessageGroup {
+		groupsSnap := ui.NewMemoFunc(func() groupsSnapshot {
 			t := getThread()
-			return app.Groups.ofThread(t, app.C.ViewRevision())
-		}, nil)
+			hintRev, dirtyFrom := hostDirtyHint(app.C)
+			return app.Groups.snapshotOf(t, app.C.ViewRevision(), hintRev, dirtyFrom)
+		}, func(a, b groupsSnapshot) bool {
+			return a.version == b.version
+		})
+		getGroups := func() []msgfmt.MessageGroup { return groupsSnap.Get().groups }
+		peekGroups := func() []msgfmt.MessageGroup { return groupsSnap.Peek().groups }
 
 		pad := app.listPadding()
 		padding := mygostyle.Dynamic(func() mygostyle.Attr {
@@ -416,13 +418,13 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 				return
 			}
 			app.sigJumpTask().Set("")
-			app.revealDelegation(state, groupsMemo.Peek(), id)
+			app.revealDelegation(state, peekGroups(), id)
 		})
 
 		// Reveal latest reply when requested and history finishes loading.
 		ui.Watch(func() [3]int {
 			t := getThread()
-			groups := groupsMemo.Get()
+			groups := getGroups()
 			ready := 0
 			if app.revealReply[tid] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
 				ready = 1
@@ -431,7 +433,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		}, func(v, _ [3]int) {
 			if v[1] == 1 {
 				delete(app.revealReply, tid)
-				if i := latestReply(groupsMemo.Peek()); i >= 0 {
+				if i := latestReply(peekGroups()); i >= 0 {
 					state.ScrollTo(i, mygostyle.Start)
 				}
 			}
@@ -441,8 +443,8 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		var listEl *ui.ListElement[any, any]
 		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
-				listEl = app.messageRows(getThread, state, groupsMemo, pad, padding, fresh)
-				ui.Show(func() bool { return len(groupsMemo.Get()) == 0 }, func() {
+				listEl = app.messageRows(getThread, state, getGroups, pad, padding, fresh)
+				ui.Show(func() bool { return len(getGroups()) == 0 }, func() {
 					ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0)).Children(func() {
 						ui.Dynamic(func() {
 							t := getThread()
@@ -466,7 +468,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 					})
 				})
 				if !app.Mobile {
-					app.promptRail(state, groupsMemo.Get)
+					app.promptRail(state, getGroups)
 				}
 			})
 		})
@@ -509,12 +511,12 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		if !app.Mobile && app.NeedsReadFrame != nil {
 			ui.Effect(func() {
 				t := getThread()
-				groups := groupsMemo.Get()
+				groups := getGroups()
 				if app.NeedsReadFrame(t, state, len(groups)) {
 					if w := uiruntime.CurrentWindow(); w != nil && w.IsFocused() && !w.IsMinimized() {
 						c.After(0, func() {
 							// Trigger one post-paint read check on the next frame.
-							_ = app.NeedsReadFrame(getThread(), state, len(groupsMemo.Peek()))
+							_ = app.NeedsReadFrame(getThread(), state, len(peekGroups()))
 						})
 					}
 				}
@@ -524,7 +526,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		footer := func() {
 			// Latest jump button floats over the bottom of the list from a row of
 			// zero height, fading in when away from the end.
-			ui.Show(func() bool { return len(groupsMemo.Get()) > 0 }, func() {
+			ui.Show(func() bool { return len(getGroups()) > 0 }, func() {
 				atEnd := func() bool { return state.AtEnd() }
 				shown := ui.AnimateTo(func() float32 {
 					if atEnd() {
@@ -568,7 +570,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			ui.Dynamic(func() {
 				_ = busyTick.Get()
 				t := getThread()
-				groups := groupsMemo.Get()
+				groups := getGroups()
 				status, completedGroup := currentTurnStatus(t, groups)
 				if len(t.BackgroundTasks) > 0 && !t.Busy {
 					ui.Row().Key("background-tasks").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(4, app.listPadding())).Children(func() {
@@ -669,11 +671,11 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 }
 
 // messageRows is the list of a conversation's message groups.
-func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, groupsMemo *ui.Memo[[]msgfmt.MessageGroup], pad float32, padding mygostyle.Attr, fresh bool) *ui.ListElement[any, any] {
+func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, getGroups func() []msgfmt.MessageGroup, pad float32, padding mygostyle.Attr, fresh bool) *ui.ListElement[any, any] {
 	// List replaces a row when its item changes, even with the same key.
 	// Give it identities and let the mounted rows read their live content.
 	keys := ui.NewMemoFunc(func() []any {
-		groups := groupsMemo.Get()
+		groups := getGroups()
 		keys := make([]any, len(groups))
 		for i, g := range groups {
 			keys[i] = msgfmt.MessageViewKey(g.Messages[0])
@@ -681,13 +683,13 @@ func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, g
 		return keys
 	}, slices.Equal[[]any])
 	completedGroup := ui.NewMemo(func() int {
-		_, completed := currentTurnStatus(getThread(), groupsMemo.Get())
+		_, completed := currentTurnStatus(getThread(), getGroups())
 		return completed
 	})
 	list := ui.List(keys, func(key any) any { return key }, func(key any, r ui.ListRow) {
 		var last msgfmt.MessageGroup
 		rowGroup := ui.NewMemoFunc(func() msgfmt.MessageGroup {
-			groups := groupsMemo.Get()
+			groups := getGroups()
 			idx := r.Index()
 			if idx >= 0 && idx < len(groups) && msgfmt.MessageViewKey(groups[idx].Messages[0]) == key {
 				last = groups[idx]
@@ -701,7 +703,7 @@ func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, g
 			}
 			return last
 		}, func(a, b msgfmt.MessageGroup) bool {
-			return reflect.DeepEqual(a, b)
+			return sameRenderedGroup(a, b)
 		})
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth())).Children(func() {
@@ -729,7 +731,8 @@ func latestReply(groups []msgfmt.MessageGroup) int {
 func (app *View) ContentWidth() float32 { return 744 }
 
 func (app *View) TurnStatusVisible(t model.Thread) bool {
-	label, completedGroup := currentTurnStatus(t, app.Groups.ofThread(t, app.C.ViewRevision()))
+	hintRev, dirtyFrom := hostDirtyHint(app.C)
+	label, completedGroup := currentTurnStatus(t, app.Groups.ofThread(t, app.C.ViewRevision(), hintRev, dirtyFrom))
 	return label != "" || completedGroup >= 0
 }
 
@@ -1319,7 +1322,6 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 			w = sz.Width
 		}
 		spans := InlineThreadSpans(state.Doc.Text(), size)
-		// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		h := ui.ShapeRichText(spans, state.Style.Font.Style(), max(1, w)).Height
 		lineHeight := size * 1.6
 		h = max(float32(minLines)*lineHeight, min(float32(maxLines)*lineHeight, h))

@@ -518,31 +518,11 @@ func (fl *FirstLaunch) loginAction(usageID, action string) {
 				}
 				return
 			}
-			state.Busy = false
-			if err != nil {
-				state.Error = err.Error()
-				if action == "cancel" {
-					state.State.Phase, state.State.Challenge, state.Draft = "cancelled", login.Challenge{}, ""
+			if applyLoginResult(state, action, result, err) {
+				if fl.loginExpanded == provider.ID {
+					fl.loginExpanded = ""
 				}
-				if !state.State.ExpiresAt.IsZero() && time.Now().After(state.State.ExpiresAt) {
-					state.State.Phase, state.State.Challenge = "failed", login.Challenge{}
-					state.State.Error = "Sign-in expired. Generate a new link."
-				}
-			} else {
-				completed := state.State.Phase != "succeeded" && result.Phase == "succeeded"
-				if result.Identity == nil {
-					result.Identity = state.State.Identity
-				}
-				state.State = result
-				if !result.Active() {
-					state.Draft = ""
-				}
-				if completed {
-					if fl.loginExpanded == provider.ID {
-						fl.loginExpanded = ""
-					}
-					fl.app.C.RefreshAccount()
-				}
+				fl.app.C.RefreshAccount()
 			}
 			if state.State.Active() {
 				state.timer = time.AfterFunc(2*time.Second, func() {

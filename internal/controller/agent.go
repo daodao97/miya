@@ -41,15 +41,6 @@ func (c *Controller) agentStatus(id string) model.AgentStatus {
 		ModelChoices: b.ModelChoices(), EffortChoices: b.EffortChoices()}
 }
 
-// agentStatuses follows the adapter factory order.
-func (c *Controller) agentStatuses() []model.AgentStatus {
-	var out []model.AgentStatus
-	for _, b := range c.Adapters() {
-		out = append(out, c.agentStatus(b.ID()))
-	}
-	return out
-}
-
 // modelEffortChoices returns the thinking levels supported by modelID on b,
 // falling back to b.EffortChoices when the model is not listed in ModelOptions.
 func modelEffortChoices(b agent.Adapter, modelID string) []string {

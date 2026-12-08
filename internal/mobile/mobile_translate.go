@@ -133,7 +133,6 @@ func (m *App) translationSettingsPage() {
 	m.settingsHeader("/settings/translation", tr("Reply translation"))
 	m.settingsBody(func() {
 		choice := widgets.Translation()
-		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup("", widgets.TranslationFootnote(), func() {
 			on := choice.On
 			m.settingsSwitchRow("toggle", tr("Translate replies"), &on, tr("Translate replies"), false, func() {
@@ -143,7 +142,6 @@ func (m *App) translationSettingsPage() {
 		if !choice.On {
 			return
 		}
-		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup("", tr("Translates replies in another language as they show, without a click."), func() {
 			on := choice.Auto
 			m.settingsSwitchRow("toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false, func() {
@@ -154,13 +152,11 @@ func (m *App) translationSettingsPage() {
 		for i, t := range translate.Targets {
 			targets[i] = translationOption{t.Tag, i18n.Autonym(t.Tag)}
 		}
-		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
 		m.translationChoices(tr("Translate into"), targets, choice.Target.Tag, widgets.SetTranslationTarget)
 		agents := make([]translationOption, len(widgets.TranslationAgents()))
 		for i, a := range widgets.TranslationAgents() {
 			agents[i] = translationOption{a, widgets.TranslationAgentName(a)}
 		}
-		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
 		m.translationChoices(tr("Translating agent"), agents, choice.Agent, widgets.SetTranslationAgent)
 		if choice.Agent == "" {
 			return
@@ -175,7 +171,6 @@ func (m *App) translationSettingsPage() {
 			// Chosen on another desktop, or no longer listed: still shown.
 			models = append(models, translationOption{choice.Model, choice.Model})
 		}
-		// TODO(mygo 1.0): translationChoices no longer takes a context: give the key to the element it makes with .Key
 		m.translationChoices(tr("Translating model"), models, choice.Model, widgets.SetTranslationModel)
 	})
 }
@@ -200,13 +195,10 @@ func (m *App) translationChoices(title string, options []translationOption, sele
 				if i > 0 {
 					m.settingsSeparator()
 				}
-				// TODO(mygo 1.0): settingsButton no longer takes a context: give the key to the element it makes with .Key
 				row := m.settingsButton(o.label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == o.value)
 				row.Children(func() {
-					// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(o.label).Style(style.FontSize(m.Font(17)), style.Grow(1), style.MinWidth(0))
 					if selected == o.value {
-						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						widgets.Icon("check", 18, m.Pal.link).Key("check").Style(widgets.CrossFade)
 					}
 				})

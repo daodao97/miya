@@ -124,16 +124,12 @@ func (m *App) lookOf(a interaction.Request) requestLook {
 func (m *App) requestHeader(l requestLook, behind s.Color) {
 	p := m.Pal
 	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .Background(l.tint.Mix(behind, 0.84)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(34), s.Height(34), s.NoShrink(true), s.Radius(10), s.Background(l.tint.Mix(behind, 0.84)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 			widgets.Icon(l.icon, 19, l.tint)
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(l.title).Style(s.Width(s.Fill), s.MaxLines(2), s.FontSize(m.Font(16)), s.FontWeight(600))
 			if l.subtitle != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(l.subtitle).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
@@ -146,10 +142,8 @@ func (m *App) requestHeader(l requestLook, behind s.Color) {
 func (m *App) approvalBody(v appmodel.ApprovalView, well s.Color, compact bool) {
 	p := m.Pal
 	if v.Summary != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		t := ui.Text(v.Summary).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.LineHeight(1.4)).Selectable()
 		if compact {
-			// TODO(mygo 1.0): .MaxLines is an attribute now: put s.MaxLines(…) in the element's Style, given a signal or a function of the state
 			t.Style(s.MaxLines(4))
 		}
 	}
@@ -158,19 +152,14 @@ func (m *App) approvalBody(v appmodel.ApprovalView, well s.Color, compact bool) 
 		code, changes = 320, 420
 	}
 	if v.Code != "" {
-		// TODO(mygo 1.0): codeBlock no longer takes a context: give the key to the element it makes with .Key
 		m.codeBlock(v.Code, code, well)
 	}
 	if v.Changes != "" {
-		// TODO(mygo 1.0): codeBlock no longer takes a context: give the key to the element it makes with .Key
 		m.codeBlock(v.Changes, changes, well)
 	}
 	for i, f := range v.Facts {
 		ui.Column().Key(fmt.Sprintf("fact-%d", i)).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(f.Label).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted))
-			// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(f.Value).Style(s.Width(s.Fill), s.FontSize(m.Font(14))).Selectable()
 		})
 	}
@@ -179,7 +168,6 @@ func (m *App) approvalBody(v appmodel.ApprovalView, well s.Color, compact bool) 
 func (m *App) codeBlock(text string, maxHeight float32, well s.Color) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(maxHeight), s.Background(well), s.Radius(12)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(text).Style(s.Width(s.Fill), s.Font(widgets.MonoFont), s.FontSize(m.Font(13)), s.LineHeight(1.45)).Selectable()
 		})
 	})
@@ -189,8 +177,6 @@ func (m *App) approvalCard(a interaction.Request) {
 	p := m.Pal
 	id := string(a.ID)
 	l := m.lookOf(a)
-	// TODO(mygo 1.0): .Background(p.surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.sep) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(…), s.BorderColor(…), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Margin(0, 12, 8, 12), s.Padding(16), s.Gap(12), s.Background(p.surface), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(mobileRadiusCard)).Children(func() {
 		m.requestHeader(l, p.surface)
 		m.desktopControlAction(a)
@@ -201,10 +187,8 @@ func (m *App) approvalCard(a interaction.Request) {
 			}
 			m.takeoverRequestActions(a)
 		case interaction.Form:
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if inlineMCPConfirmation(a) {
 				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(120)).Children(func() {
-					// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.Message).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.LineHeight(1.4)).Selectable()
 				})
 				m.elicitationActions(a)
@@ -218,13 +202,11 @@ func (m *App) approvalCard(a interaction.Request) {
 				summary = a.Questions[0].Question
 			}
 			if summary != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(summary).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.LineHeight(1.4), s.MaxLines(3))
 			}
 			if a.Kind() == interaction.Form {
 				label = tr("Review and confirm")
 			}
-			// TODO(mygo 1.0): this handler changes m.approvalID, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.ApprovalButton("open", label, true, false).Style(s.Width(s.Fill)).OnClick(func() {
 				defer m.Refresh()
 				m.approvalID = a.ID
@@ -254,10 +236,8 @@ func (m *App) requestError(id string) {
 	if message == "" {
 		return
 	}
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Row().Key("error").Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Style(widgets.Reveal).Children(func() {
 		widgets.Icon("alert-circle", 16, widgets.Danger)
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(message).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(3), s.FontSize(m.Font(13)), s.TextColor(widgets.Danger))
 	})
 }
@@ -312,7 +292,6 @@ func (m *App) approvalPage() {
 		Title: title,
 	})
 	if approval == nil {
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Request already handled or expired")).Style(s.Margin(s.AutoMargin), s.TextColor(p.muted))
 		return
 	}
@@ -334,13 +313,9 @@ func (m *App) approvalPage() {
 	})
 	m.bottomActionBar(m.settingsBackground(), func() {
 		m.requestError(string(a.ID))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.ApprovalPending[string(a.ID)] {
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.Row().Key("submitting").Style(s.Gap(8), s.Align(s.Center)).Style(widgets.Reveal).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Submitting…")).Style(s.TextColor(p.muted), s.FontSize(m.Font(13)))
 			})
 		}
@@ -365,25 +340,17 @@ type mobileChoice struct {
 // the row tapped, or -1.
 func (m *App) choiceList(choices []mobileChoice, choose func(int)) {
 	p := m.Pal
-	// TODO(mygo 1.0): .Background(m.groupedSurface()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Radius(mobileRadiusGroup), s.Overflow(s.Clip), s.Background(m.groupedSurface())).Children(func() {
 		for i, choice := range choices {
 			if i > 0 {
-				// TODO(mygo 1.0): insetSeparator no longer takes a context: give the key to the element it makes with .Key
 				m.insetSeparator()
 			}
-			// TODO(mygo 1.0): phoneButtonBase no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			b := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(11, 16), s.Radius(0), s.Gap(12)).Label(choice.label).Style(widgets.HoverColors)
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 			b.Style(s.Pressed(s.Background(p.line)))
 			b.Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-					// TODO(mygo 1.0): .FontSize(m.Font(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(choice.label).Style(s.Width(s.Fill), s.FontSize(m.Font(16)))
 					if choice.detail != "" {
-						// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(choice.detail).Style(s.Width(s.Fill), s.FontSize(m.Font(13)), s.LineHeight(1.35), s.TextColor(p.muted))
 					}
 				})
@@ -393,7 +360,6 @@ func (m *App) choiceList(choices []mobileChoice, choose func(int)) {
 					ui.Box().Style(s.Width(19), s.Height(19), s.NoShrink(true))
 				}
 			})
-			// TODO(mygo 1.0): this handler changes tapped, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			b.OnClick(func() {
 				defer m.Refresh()
 				choose(i)
@@ -415,18 +381,14 @@ func (m *App) questionFields(a interaction.Request) {
 				eyebrow = append(eyebrow, q.Header)
 			}
 			if len(eyebrow) > 0 {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(strings.Join(eyebrow, " · ")).Style(s.Width(s.Fill), s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted))
 			}
-			// TODO(mygo 1.0): .FontSize(m.Font(17)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(q.Question).Style(s.Width(s.Fill), s.FontSize(m.Font(17)), s.FontWeight(600), s.LineHeight(1.35)).Selectable()
 			if len(q.Options) > 0 {
 				choices := make([]mobileChoice, len(q.Options))
 				for j, option := range q.Options {
 					choices[j] = mobileChoice{option.Label, option.Description, fields[q.ID] == option.Label}
 				}
-				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
 				m.choiceList(choices, func(j int) {
 					fields[q.ID] = q.Options[j].Label
 				})
@@ -447,7 +409,6 @@ func (m *App) questionFields(a interaction.Request) {
 			if q.IsSecret {
 				input.Password(true)
 			}
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			input.OnChange(func() {
 				fields[q.ID] = answer.Peek()
 			})
@@ -506,11 +467,8 @@ func (m *App) textButton(key, label string, disabled bool) ui.Element {
 	if disabled {
 		color = m.Pal.muted
 	}
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
 	b := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(44), s.Justify(s.Center)).Disabled(disabled).Label(label)
 	b.Children(func() {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(color))
 	})
 	return b
@@ -520,14 +478,10 @@ func (m *App) elicitationFields(a interaction.Request) {
 	p := m.Pal
 	fields := m.FieldsFor(a)
 	if a.Message != "" {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(a.Message).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.LineHeight(1.45)).Selectable()
 	}
 	if a.Mode == "url" {
-		// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Complete the action in your browser, then return here to confirm.")).Style(s.Width(s.Fill), s.FontSize(m.Font(13)), s.TextColor(p.muted))
-		// TODO(mygo 1.0): .FontSize(m.Font(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Link(a.URL, a.URL).Style(s.FontSize(m.Font(14)))
 		return
 	}
@@ -538,7 +492,6 @@ func (m *App) elicitationFields(a interaction.Request) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, key := range keys {
 		field := schema.Properties[key]
 		name := textutil.FirstNonEmpty(field.Title, key)
@@ -547,11 +500,8 @@ func (m *App) elicitationFields(a interaction.Request) {
 			if slices.Contains(schema.Required, key) {
 				heading += tr(" · Required")
 			}
-			// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(heading).Style(s.Width(s.Fill), s.FontSize(m.Font(15)), s.FontWeight(600))
 			if field.Description != "" {
-				// TODO(mygo 1.0): .FontSize(m.Font(13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(field.Description).Style(s.Width(s.Fill), s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			}
 			switch {
@@ -562,14 +512,12 @@ func (m *App) elicitationFields(a interaction.Request) {
 					_ = json.Unmarshal(raw, &value)
 					choices[i] = mobileChoice{label: fmt.Sprint(value), chosen: fields[key] == string(raw)}
 				}
-				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
 				m.choiceList(choices, func(i int) {
 					fields[key] = string(field.Enum[i])
 				})
 			case field.Type == "boolean":
 				values := []string{"true", "false"}
 				choices := []mobileChoice{{label: tr("Yes"), chosen: fields[key] == "true"}, {label: tr("No"), chosen: fields[key] == "false"}}
-				// TODO(mygo 1.0): choiceList no longer takes a context: give the key to the element it makes with .Key
 				m.choiceList(choices, func(i int) {
 					fields[key] = values[i]
 				})
@@ -599,7 +547,6 @@ func (m *App) elicitationActions(a interaction.Request) {
 			defer m.Refresh()
 			m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 		m.ApprovalButton("confirm", label, true, pending).Style(s.Grow(1)).OnClick(func() {
 			defer m.Refresh()
 			result := interaction.Response{Action: interaction.Allow}
@@ -614,7 +561,6 @@ func (m *App) elicitationActions(a interaction.Request) {
 			m.submitApproval(a, result, false)
 		})
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).OnClick(func() {
 		defer m.Refresh()
 		if mcpaccess.Rememberable(a) {

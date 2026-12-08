@@ -46,15 +46,12 @@ func decodeToolInput(rest string) map[string]any {
 	}
 	dec := json.NewDecoder(strings.NewReader(src))
 	_ = dec.Decode(&input)
-	key := src
-	if off := int(dec.InputOffset()); off > 0 && off < len(src) {
-		key = src[:off]
-	}
 	toolInputs.Lock()
 	if toolInputs.m == nil || len(toolInputs.m) >= 512 {
 		toolInputs.m = map[string]map[string]any{}
 	}
-	toolInputs.m[key] = input
+	// Cache under the exact lookup key so subsequent calls hit O(1) without re-decoding.
+	toolInputs.m[src] = input
 	toolInputs.Unlock()
 	return input
 }

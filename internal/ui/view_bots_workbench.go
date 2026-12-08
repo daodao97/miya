@@ -13,7 +13,6 @@ import (
 func (app *App) botAttentionGroup(d *bot.Detail) {
 
 	rows := make([]func(), 0, len(d.Attention))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, att := range d.Attention {
 		i, att := i, att
 		rows = append(rows, func() {
@@ -26,7 +25,6 @@ func (app *App) botAttentionGroup(d *bot.Detail) {
 					}
 				})
 				if att.ThreadID != 0 {
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Open chat"), false).Key("open-att-thread").OnClick(func() {
 						defer app.Bump()
 						if err := app.C.ChangeWorkspace(d.Bot.HomePath); err == nil {
@@ -63,7 +61,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	widgets.SettingsGroupActions(tr("Look around & automations"),
 		tr("Scheduled read-only scan across registered projects; never edits files or sends external messages."),
 		func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.SmallButton(tr("Look now"), b.Saving || d.Bot.Paused).Key("look-now").OnClick(func() {
 				defer app.Bump()
 				b.Saving = true
@@ -115,33 +112,27 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 		},
 		func() {
 			widgets.SettingRow(tr("Schedule (cron)"), tr("Local time 5-field cron expression, e.g. 0 9 * * 1-5."), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.EditLookSchedule in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&b.EditLookSchedule)).Placeholder(bot.DefaultLookAroundCron).Key("look-cron").Label(tr("Schedule (cron)")).Style(style.Width(180), style.Font(widgets.MonoFont), style.FontSize(12))
 			})
 		},
 		func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				widgets.SettingLabel(tr("Focus"), tr("Optional areas, metrics, or projects to prioritize during each scan."))
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.EditLookFocus in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&b.EditLookFocus)).Placeholder(tr("Optional: what to watch for")).Key("look-focus").Label(tr("Focus")).Style(style.Width(style.Fill))
 			})
 		},
 	)
 
 	// Linked automations
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Automations) > 0 {
 		autoRows := make([]func(), 0, len(d.Automations))
 		for _, a := range d.Automations {
 			a := a
 			autoRows = append(autoRows, func() {
 				row := ui.ButtonBase().Key("bauto:"+a.ID).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(52), style.Align(style.Center), style.Gap(12), style.Padding(9, 14), style.Cursor(style.CursorPointer)).Label(a.Name)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				row.Style(style.Hover(style.Background(widgets.Hover)))
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 				row.Style(widgets.HoverColors)
 				row.Children(func() {
-					// TODO(mygo 1.0): autoTile no longer takes a context: give the key to the element it makes with .Key
 					autoTile(d.Bot.Agent, 28)
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						ui.Text(a.Name).Style(style.FontSize(13), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
@@ -171,14 +162,12 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	}
 
 	// Conversations
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Threads) > 0 {
 		thRows := make([]func(), 0, len(d.Threads))
 		for _, th := range d.Threads {
 			th := th
 			thRows = append(thRows, func() {
 				row := ui.ButtonBase().Key("bth:"+th.ServerID+th.Title).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(44), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(th.Title)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				row.Style(style.Hover(style.Background(widgets.Hover)))
 				row.Style(widgets.HoverColors)
 				row.Children(func() {
@@ -191,7 +180,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 						ui.Spinner().Style(style.Width(14), style.Height(14), style.FontSize(12))
 					}
 				})
-				// TODO(mygo 1.0): this handler changes app.Workspace, app.ExpandedProject, app.Section, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				row.OnClick(func() {
 					defer app.Bump()
 					if err := app.C.ChangeWorkspace(d.Bot.HomePath); err == nil {
@@ -207,7 +195,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	}
 
 	// Active delegated work
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.ActiveTasks) > 0 {
 		taskRows := make([]func(), 0, len(d.ActiveTasks))
 		for _, task := range d.ActiveTasks {
@@ -229,7 +216,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 	b := &app.Bots
 
 	var listRows []func()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.Channels) == 0 {
 		listRows = append(listRows, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 0), style.Gap(4)).Children(func() {
@@ -291,24 +277,9 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 							ui.Text(ch.Error).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.MaxLines(2))
 						}
 					})
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					widgets.SmallButton(tr("Edit"), b.Saving).Key("edit-ch:" + ch.ID).OnClick(func() {
 						defer app.Bump()
-						b.ChannelEditing = true
-						b.ChanID = ch.ID
-						b.ChanKind = ch.Kind
-						b.ChanLabel = ch.Label
-						b.ChanBaseURL = ch.BaseURL
-						b.ChanEnabled = ch.Enabled
-						b.ChanChats = strings.Join(ch.AllowedChats, ", ")
-						b.ChanUsers = strings.Join(ch.AllowedUsers, ", ")
-						b.ChanAccess = ch.Access
-						b.ChanSessionMode = ch.SessionMode
-						if b.ChanSessionMode == "" {
-							b.ChanSessionMode = bot.SessionModeAuto
-						}
-						b.ChanBotToken = ""
-						b.ChanAppToken = ""
+						b.StartEditChannel(ch)
 					})
 					rem := widgets.Quiet().Key("del-ch:"+ch.ID).Style(style.Height(26)).Style(style.PaddingX(10)).Style(style.Radius(6)).Style(style.BorderWidth(1), style.BorderColor(widgets.Border)).Style(style.Background(widgets.Panel)).Disabled(b.Saving)
 					rem.Children(func() { ui.Text(tr("Remove")).Style(style.FontSize(12), style.TextColor(widgets.Danger)) })
@@ -339,25 +310,13 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 			if !b.ChannelEditing {
 				widgets.SmallButton(tr("Add channel"), b.Saving).Key("add-channel").OnClick(func() {
 					defer app.Bump()
-					b.ChannelEditing = true
-					b.ChanID = ""
-					b.ChanKind = bot.ChannelKindTelegram
-					b.ChanLabel = ""
-					b.ChanBaseURL = ""
-					b.ChanEnabled = true
-					b.ChanChats = ""
-					b.ChanUsers = ""
-					b.ChanAccess = bot.DefaultChannelAccess
-					b.ChanSessionMode = bot.SessionModeAuto
-					b.ChanBotToken = ""
-					b.ChanAppToken = ""
+					b.StartAddChannel()
 				})
 			}
 		},
 		listRows...,
 	)
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.ChannelEditing {
 		formTitle := tr("Add channel")
 		if b.ChanID != "" {
@@ -404,7 +363,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 			},
 			func() {
 				widgets.SettingRow(tr("Label"), tr("Optional name shown in the channel list."), func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanLabel in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&b.ChanLabel)).Placeholder(tr("Optional display label")).Key("ch-label").Label(tr("Label")).Style(style.Width(240))
 				})
 			},
@@ -412,7 +370,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 		if b.ChanKind == bot.ChannelKindWebot {
 			formRows = append(formRows, func() {
 				widgets.SettingRow(tr("Webot API URL"), tr("Local or tunneled Webot URL (e.g. http://127.0.0.1:5081, or /group/<name> / /dm/<name> to watch one chat)."), func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanBaseURL in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&b.ChanBaseURL)).Placeholder(bot.DefaultWebotURL).Key("ch-base-url").Label(tr("Webot API URL")).Style(style.Width(240), style.Font(widgets.MonoFont), style.FontSize(12))
 				})
 			})
@@ -426,7 +383,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 		formRows = append(formRows, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				widgets.SettingLabel(tokenLabel, tokenHelp)
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanBotToken in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&b.ChanBotToken)).Password(true).Placeholder("…").Key("ch-bot-token").Label(tokenLabel).Style(style.Width(style.Fill))
 			})
 		})
@@ -434,7 +390,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 			formRows = append(formRows, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 					widgets.SettingLabel(tr("Slack app-level token"), tr("Socket Mode token with connections:write scope."))
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanAppToken in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&b.ChanAppToken)).Password(true).Placeholder("xapp-…").Key("ch-app-token").Label(tr("Slack app-level token")).Style(style.Width(style.Fill))
 				})
 			})
@@ -453,14 +408,12 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 			func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 					widgets.SettingLabel(tr("Watch chats"), chatsHelp)
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanChats in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&b.ChanChats)).Placeholder(chatsPlaceholder).Key("ch-chats").Label(tr("Watch chats")).Style(style.Width(style.Fill))
 				})
 			},
 			func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 					widgets.SettingLabel(tr("Who can ask"), usersHelp)
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep b.ChanUsers in a *ui.Signal and pass it
 					ui.TextInput(widgets.ValueSignal(&b.ChanUsers)).Placeholder(usersPlaceholder).Key("ch-users").Label(tr("Who can ask")).Style(style.Width(style.Fill))
 				})
 			},
@@ -470,37 +423,11 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 						defer app.Bump()
 						b.ChannelEditing = false
 					})
-					// TODO(mygo 1.0): this handler changes b.Saving, b.Err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					ui.PrimaryButton(tr("Save channel")).Key("ch-save").Disabled(b.Saving).OnClick(func() {
 						defer app.Bump()
 						b.Saving = true
 						b.Err = ""
-						var chats []string
-						for _, part := range strings.FieldsFunc(b.ChanChats, func(r rune) bool { return r == ',' || r == '，' }) {
-							if s := strings.TrimSpace(part); s != "" {
-								chats = append(chats, s)
-							}
-						}
-						var users []string
-						for _, part := range strings.FieldsFunc(b.ChanUsers, func(r rune) bool { return r == ',' || r == '，' }) {
-							if s := strings.TrimSpace(part); s != "" {
-								users = append(users, s)
-							}
-						}
-						in := bot.ChannelSaveInput{
-							BotID:        d.Bot.ID,
-							ChannelID:    b.ChanID,
-							Kind:         b.ChanKind,
-							Label:        b.ChanLabel,
-							BaseURL:      b.ChanBaseURL,
-							Enabled:      b.ChanEnabled,
-							AllowedChats: chats,
-							AllowedUsers: users,
-							Access:       b.ChanAccess,
-							SessionMode:  b.ChanSessionMode,
-							BotToken:     b.ChanBotToken,
-							AppToken:     b.ChanAppToken,
-						}
+						in := b.ChannelSaveInput(d.Bot.ID)
 						go func() {
 							next, err := app.C.SaveBotChannel(in)
 							app.C.Dispatch(func() {

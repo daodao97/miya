@@ -42,7 +42,6 @@ const morphTime = 450 * time.Millisecond
 // a phone's own sheets and menus move.
 var morphSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
 
-// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 // composerMorph is how the composer's box changes as it opens and closes:
 // its place and its size on one spring, so that it grows up from its
 // bottom, which stays on the page's. Only then: as the page lays out

@@ -64,9 +64,6 @@ func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 				}
 				button := ui.Button(label).Label(tr("Use Codex reset")).Disabled(d.Busy || r.Error != "" || r.AccountKey == "" || r.Home == "" || r.Resets.AvailableCount == 0 && !retry)
 				if compact {
-					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
 					button.Style(s.FontSize(11)).Style(s.Height(25)).Style(s.Padding(0, 8))
 				}
 				button.OnClick(func() {
@@ -76,7 +73,6 @@ func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 			text, details := usageResetExpiryText(r.Resets)
 			ui.Text(text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted)).Tooltip(details)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.resetMessage != "" {
 			ui.Text(d.resetMessage).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
 		}
@@ -115,7 +111,6 @@ func (a *App) usageResetConfirmation(_ agentusage.Reading) {
 			title = tr("Retry the last reset?")
 		}
 		ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(s.Palette.Text))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r.Account != "" {
 			ui.Text(r.Account).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Account)
 		}
@@ -134,12 +129,10 @@ func (a *App) usageResetConfirmation(_ agentusage.Reading) {
 			}
 		}
 		ui.Text(selection).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.resetMessage != "" && d.resetRetry {
 			ui.Text(d.resetMessage).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
-			// TODO(mygo 1.0): this handler changes d.ResetOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(tr("Cancel")).Label(tr("Cancel Codex reset")).Disabled(d.Resetting).OnClick(func() {
 				d.ResetOpen = false
 				a.invalidateUsageViews()

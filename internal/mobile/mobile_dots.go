@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"math"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -81,7 +80,6 @@ func drawDots(p *ui.Painter, text string, x, y, pitch, size float32, color s.Col
 // dotLabel is text set in dot-matrix, sized to it, pitch apart.
 func dotLabel(text string, pitch float32, color s.Color) ui.Element {
 	size := pitch * 0.72
-	// TODO(mygo 1.0): .Size(dotWidth(text, pitch)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(…), s.Height(…), or the style s.Dynamic(func() s.Attr {…})
 	return ui.Box().Style(s.Width(dotWidth(text, pitch)), s.Height(7*pitch), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		drawDots(p, text, r.X, r.Y, pitch, size, color)
 	})
@@ -100,78 +98,4 @@ func effortCode(effort string) string {
 		return "AUTO"
 	}
 	return strings.ToUpper(effort)
-}
-
-// dotHash is a fixed pseudo-random value in [0, 1) for a cell.
-func dotHash(col, row int, salt uint32) float32 {
-	h := uint32(col)*374761393 + uint32(row)*668265263 + salt*2246822519
-	h = (h ^ (h >> 13)) * 1274126177
-	h ^= h >> 16
-	return float32(h&0xffffff) / float32(0x1000000)
-}
-
-// effortSpeed is how fast the effort bar's dots flow at pos, in points a
-// second: each level up about 2.6 times as fast as the one before.
-func effortSpeed(pos float64) float64 { return 9 * math.Pow(2.6, pos) }
-
-// drawEffortFlow paints the effort bar's track in r: dots flowing to the
-// right up to pos, a level of levels or between two as a finger drags it,
-// more of them, faster and longer the higher it is; the levels past it are
-// small dots. travel is how far the dots have flowed, t the time in
-// seconds for their flicker, both still where the desktop asks for less
-// motion.
-func drawEffortFlow(p *ui.Painter, r ui.Rect, pos float64, levels int, travel, t float64, ink, faint s.Color) {
-	if levels < 1 {
-		return
-	}
-	// Fine grain, as a display's: thin rows of dots, each a dash at
-	// higher levels, of many lengths and shades.
-	const rows = 13
-	pitch := r.H / (rows + 1)
-	size := pitch * 0.56
-	step := r.W / float32(levels)
-	head := r.X + step*(float32(pos)+0.5)
-	if pos >= float64(levels)-1.01 {
-		// The highest level runs the flow to the end of the track.
-		head = r.X + r.W
-	}
-	share := math.Max(0, (pos+1)/float64(levels))
-	shift := float32(math.Mod(travel, float64(pitch)))
-	base := int(math.Floor(travel / float64(pitch)))
-	top := r.Y + (r.H-float32(rows-1)*pitch-size)/2
-	for k := -1; float32(k)*pitch < head-r.X+pitch; k++ {
-		x := r.X + float32(k)*pitch + shift
-		if x < r.X || x > head {
-			continue
-		}
-		// Dense at the head, thinning behind it: a narrow comet low, the
-		// whole track high.
-		along := float64((x - r.X) / max(head-r.X, 1))
-		density := float32(math.Pow(along, 1.4/(0.2+share)))
-		col := k - base
-		for row := 0; row < rows; row++ {
-			if dotHash(col, row, 1) >= density {
-				continue
-			}
-			flicker := dotHash(col, row, 2)
-			glow := float32(0.15 + 0.85*math.Abs(math.Sin(float64(flicker)*9+t*(1+2*share))))
-			c := faint.Mix(ink, glow)
-			// A dash of one to a few dots, longer the higher the level.
-			w := size
-			if n := dotHash(col, row, 3); n < float32(share*share) {
-				w = size + pitch*float32(1+int(dotHash(col, row, 4)*float32(1+5*share)))
-			}
-			w = min(w, head-x)
-			if w <= 0 {
-				continue
-			}
-			p.Fill(ui.Rect{X: x, Y: top + float32(row)*pitch, W: w, H: size}, c, size/2)
-		}
-	}
-	// The levels past the head, where the flow would go.
-	mark := size * 2.2
-	for i := int(math.Floor(pos+0.5)) + 1; i < levels; i++ {
-		cx := r.X + step*(float32(i)+0.5)
-		p.Fill(ui.Rect{X: cx - mark/2, Y: r.Y + r.H/2 - mark/2, W: mark, H: mark}, faint, mark/2)
-	}
 }

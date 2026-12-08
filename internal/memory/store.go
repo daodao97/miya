@@ -46,7 +46,7 @@ type Store struct {
 	mu          sync.Mutex
 	root        string
 	scopes      map[Scope]cached
-	searchIndex map[string]indexedTerms
+	searchIndex map[Scope]*scopeSearchIndex
 	now         func() time.Time
 	// replace is injectable for deterministic persistence-failure tests.
 	replace func(string, []byte) error

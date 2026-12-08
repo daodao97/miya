@@ -62,24 +62,33 @@ func AppendTurnNote(raw, note string) string {
 // StripContext keeps native history, titles, file mentions and extraction on
 // the original user text after a backend reloads its augmented input.
 func StripContext(raw string) string {
-	// Codex appends collaboration tags after the other host context.
-	if i := strings.LastIndex(raw, "\n\n<miya_collaboration_v1>\n"); i >= 0 && strings.HasSuffix(raw, "\n</miya_collaboration_v1>") {
-		raw = raw[:i]
-	}
-	if i := strings.LastIndex(raw, contextPrefix); i >= 0 && strings.HasSuffix(raw, contextSuffix) {
-		raw = raw[:i]
-	}
-	if i := strings.LastIndex(raw, turnNotePrefix); i >= 0 && strings.HasSuffix(raw, turnNoteSuffix) {
-		return raw[:i]
-	}
-	// Older workspace notices had no tags. Require the full generated suffix
-	// and a peer listing before treating a notice as injected context.
-	if body, ok := strings.CutSuffix(strings.TrimRight(raw, " \t\r\n"), legacyOverlapSuffix); ok {
-		if i := strings.LastIndex(body, legacyOverlapPrefix); i >= 0 && strings.Contains(body[i:], "):\n- ") {
-			return raw[:i]
+	for {
+		prev := raw
+		// Strip trailing host-injected blocks in any order until fixed point.
+		if i := strings.LastIndex(raw, "\n\n<miya_collaboration_v1>\n"); i >= 0 && strings.HasSuffix(raw, "\n</miya_collaboration_v1>") {
+			raw = raw[:i]
+			continue
+		}
+		if i := strings.LastIndex(raw, contextPrefix); i >= 0 && strings.HasSuffix(raw, contextSuffix) {
+			raw = raw[:i]
+			continue
+		}
+		if i := strings.LastIndex(raw, turnNotePrefix); i >= 0 && strings.HasSuffix(raw, turnNoteSuffix) {
+			raw = raw[:i]
+			continue
+		}
+		// Older workspace notices had no tags. Require the full generated suffix
+		// and a peer listing before treating a notice as injected context.
+		if body, ok := strings.CutSuffix(strings.TrimRight(raw, " \t\r\n"), legacyOverlapSuffix); ok {
+			if i := strings.LastIndex(body, legacyOverlapPrefix); i >= 0 && strings.Contains(body[i:], "):\n- ") {
+				raw = raw[:i]
+				continue
+			}
+		}
+		if raw == prev {
+			return raw
 		}
 	}
-	return raw
 }
 
 // StripContextPreview also handles native previews that flatten whitespace or

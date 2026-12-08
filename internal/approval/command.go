@@ -29,7 +29,7 @@ func ActionKey(action string) string {
 		case program == "bash" || program == "sh" || program == "zsh" || program == "eval":
 			return strings.TrimSpace(action)
 		}
-		sub := subcommands(words[1:], map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "-R": true, "--repo": true})
+		sub := subcommands(words[1:], actionValueFlags)
 		return strings.Join(append([]string{program}, sub[:min(n, len(sub))]...), " ")
 	}
 	return strings.TrimSpace(action)
@@ -56,11 +56,17 @@ func OutsideCommand(command string) bool {
 	return OutsidePart(command) != ""
 }
 
+var (
+	shellReplacer     = strings.NewReplacer("\n", ";", "&&", ";", "||", ";", "|", ";", "&", ";", "$(", ";", "`", ";", "(", ";", ")", ";", "{", ";", "}", ";")
+	actionValueFlags  = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "-R": true, "--repo": true}
+	ghValueFlags      = map[string]bool{"-R": true, "--repo": true}
+	outsideValueFlags = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--prefix": true, "--cwd": true, "--manifest-path": true, "-chdir": true}
+)
+
 // splitShell splits a command line at the operators that start another
 // command, including command substitution.
 func splitShell(command string) []string {
-	replacer := strings.NewReplacer("\n", ";", "&&", ";", "||", ";", "|", ";", "&", ";", "$(", ";", "`", ";", "(", ";", ")", ";", "{", ";", "}", ";")
-	return strings.Split(replacer.Replace(command), ";")
+	return strings.Split(shellReplacer.Replace(command), ";")
 }
 
 // unquote trims the quotes around each word and drops words left empty.
@@ -156,7 +162,7 @@ func outsideWords(words []string) bool {
 		}
 		return false
 	case "gh":
-		sub := subcommands(args, nil)
+		sub := subcommands(args, ghValueFlags)
 		if len(sub) == 0 {
 			return false
 		}
@@ -182,7 +188,7 @@ func outsideWords(words []string) bool {
 		}
 		return false
 	}
-	sub := subcommands(args, map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--prefix": true, "--cwd": true, "--manifest-path": true, "-chdir": true})
+	sub := subcommands(args, outsideValueFlags)
 	return len(sub) > 0 && indexOf(listed, sub[0]) >= 0
 }
 

@@ -32,8 +32,6 @@ func (m *App) phoneButton() ui.Element {
 // that answer a finger otherwise: a row whose fill shows the touch, as a
 // table view's cell, or a card or a round button that shrinks under it.
 func (m *App) phoneButtonBase() ui.Element {
-	// TODO(mygo 1.0): .TextColor(m.Pal.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.MinWidth(44), s.MinHeight(44), s.Padding(0, 10, 0, 10), s.Radius(10), s.TextColor(m.Pal.ink), s.FontSize(m.Font(15)))
 }
 
@@ -63,7 +61,6 @@ func pressDim(button ui.Element) {
 func (m *App) PhoneSwitch(on *bool, label string) ui.Element {
 	value := ui.NewSignal(*on)
 	sw := ui.SwitchBase(value).Style(s.Width(51), s.Height(44), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Label(label)
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	sw.OnChange(func() {
 		*on = value.Peek()
 		mobileFeedback(mygo.Haptics.Light)
@@ -85,9 +82,7 @@ func (m *App) PhoneSwitch(on *bool, label string) ui.Element {
 	}
 	background := func() s.Color { return offTrack.Mix(m.Pal.ok, pos.Get()) }
 	sw.Children(func() {
-		// TODO(mygo 1.0): .Background(background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(51), s.Height(31), s.Radius(16), s.Background(background)).Children(func() {
-			// TODO(mygo 1.0): .Left(2 + 20*pos) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Left(func() float32 { return 2 + 20*pos.Get() }), s.Width(27), s.Height(27), s.Radius(14), s.Background(s.RGB(255, 255, 255)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.24)}))
 		})
 	})
@@ -105,16 +100,11 @@ func (m *App) ApprovalButton(key, label string, primary, disabled bool) ui.Eleme
 	if disabled {
 		bg, fg = p.line, p.muted
 	}
-	// TODO(mygo 1.0): phoneButton no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := m.phoneButton().Disabled(disabled).Style(s.MinHeight(46), s.Padding(11, 16), s.Radius(mobileRadiusCard), s.Background(bg), s.Justify(s.Center)).Label(label)
 	if !primary && !disabled {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		b.Style(s.BorderWidth(0.5), s.BorderColor(p.sep))
 	}
 	b.Children(func() {
-		// TODO(mygo 1.0): .FontSize(m.Font(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(m.Font(15)), s.FontWeight(600), s.TextColor(fg))
 	})
 	return b

@@ -119,6 +119,13 @@ func (m *App) FlushCache(wait bool) {
 	if wait {
 		write()
 	} else {
+		// Snapshot message slices before spawning the background writer so
+		// in-place tail updates on the main thread cannot race with encoding.
+		for key, v := range dirty {
+			if msgs, ok := v.([]model.Message); ok {
+				dirty[key] = append([]model.Message(nil), msgs...)
+			}
+		}
 		m.cacheWork.pending.Add(1)
 		go func() {
 			defer m.cacheWork.pending.Done()

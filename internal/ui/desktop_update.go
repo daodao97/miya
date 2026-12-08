@@ -73,7 +73,6 @@ func (app *App) syncMiyaUpdate() {
 		}()
 	}
 	if u.Calling || u.Status.Phase == "checking" || u.Status.Phase == "installing" || u.Status.Phase == "waiting" {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		if !u.Calling {
 			if wait := time.Until(u.NextPoll); wait > 0 {
 				c.After(wait, func() { app.syncMiyaUpdate() })
@@ -129,7 +128,6 @@ func (app *App) MiyaUpdateSettings() {
 
 	if openLocalUpdater != nil {
 		widgets.SettingsGroup("Miya", "", func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.SmallButton(tr("Check for Miya updates"), false).Key("check-local-miya-update").OnClick(func() {
 				defer app.Bump()
 				openLocalUpdater()
@@ -143,7 +141,6 @@ func (app *App) MiyaUpdateSettings() {
 	u := &app.MiyaUpdate
 	widgets.SettingsGroup(tr("Miya on this workspace"), "", func() {
 		ui.Textf(tr("Running version: %s"), u.Status.Current).Style(s.FontSize(12), s.TextColor(widgets.Muted))
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch u.Status.Phase {
 		case "unsupported":
 			widgets.MutedText(tr("Install an updated Miya on the target computer once to enable remote upgrades."))
@@ -170,11 +167,9 @@ func (app *App) MiyaUpdateSettings() {
 		if u.Status.Backup != "" {
 			widgets.MutedText(fmt.Sprintf(tr("Backup on target: %s"), u.Status.Backup))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if u.Status.Error != "" {
 			ui.Text(u.Status.Error).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if u.Err != "" {
 			ui.Text(u.Err).Style(s.FontSize(12), s.TextColor(widgets.Danger))
 		}

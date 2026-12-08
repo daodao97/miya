@@ -167,7 +167,7 @@ func (s *Store) Save(state Snapshot) error {
 			}
 		} else if !os.IsNotExist(err) {
 			return err
-		} else if err := atomicWrite(file, data); err != nil {
+		} else if err := atomicWriteFile(file, data); err != nil {
 			return err
 		}
 		index.Tasks[id] = taskPointer{Revision: task.Revision, Digest: hash}
@@ -270,13 +270,19 @@ func (s *Store) Prune() error {
 
 var payloadNamePattern = regexp.MustCompile(`^[0-9]+-[0-9a-f]{64}\.json$`)
 
-func atomicWrite(file string, data []byte) error {
+// atomicWriteFile writes file durably and syncs its immediate directory.
+// Callers that write a batch of files under one parent directory sync that
+// parent directory once after the batch.
+func atomicWriteFile(file string, data []byte) error {
 	if err := fsutil.WritePrivateFileSync(file, data); err != nil {
 		return err
 	}
-	dir := filepath.Dir(file)
-	if err := syncDirectory(dir); err != nil {
+	return syncDirectory(filepath.Dir(file))
+}
+
+func atomicWrite(file string, data []byte) error {
+	if err := atomicWriteFile(file, data); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Dir(dir))
+	return syncDirectory(filepath.Dir(filepath.Dir(file)))
 }

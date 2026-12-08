@@ -138,7 +138,6 @@ type panelState struct {
 	projects map[string]*panelProject
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // A project keeps its file tree, unsaved buffers and review selection when
 // the conversation switches to a different project.
 type panelProject struct {
@@ -402,14 +401,11 @@ func (app *App) rightPanel(p *panelState) {
 
 	// The panel fades in as it opens; its place and width follow the
 	// divider at once, so nothing of it lags a drag.
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	widgets.ResizeDivider(divider, 4, func(dx float32) {
 		app.panelWidth = min(max(app.panelWidth-dx, 320), 960)
 		app.Bump()
 	})
-	// TODO(mygo 1.0): .Width(app.panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("right-panel").Style(style.Width(func() float32 { app.revSignal().Get(); return app.panelWidth }), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
 		app.panelHeader(p)
 		type surfaceView struct {
@@ -563,7 +559,6 @@ func (app *App) panelChooser(p *panelState) {
 			})
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				for _, k := range surfaceKinds {
-					// TODO(mygo 1.0): surfaceCard no longer takes a context: give the key to the element it makes with .Key
 					app.surfaceCard(p, k)
 				}
 			})
@@ -580,10 +575,7 @@ func (k surfaceKind) shortcutHint() string {
 
 func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 	card := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(11, 12), style.Radius(10), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Background(widgets.Panel), style.Cursor(style.CursorPointer)).Label(k.label())
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	card.Style(style.Hover(style.Background(widgets.Canvas), style.BorderColor(widgets.Border)), style.Pressed(style.Background(widgets.Pressed), style.BorderColor(widgets.Border)))
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	card.Style(widgets.HoverColors)
 	card.Children(func() {
 		ui.Row().Style(style.Width(34), style.Height(34), style.NoShrink(true), style.Radius(8), style.Background(widgets.Subtle), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -652,7 +644,6 @@ func (app *App) browserView(s *PanelSurface) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		panelBar(func() {
 			if s.web != nil {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				widgets.ToolButton("arrow-left", tr("Back")).Key("back").OnClick(func() {
 					defer app.Bump()
 					s.web.Page().GoBack()
@@ -909,23 +900,18 @@ func (app *App) filesView(p *panelProject) {
 }
 
 func (app *App) fileListView(p *panelProject) {
-	// TODO(mygo 1.0): panelBar no longer takes a context: give the key to the element it makes with .Key
 	panelBar(func() {
 		ui.Box().Style(style.Grow(1))
-		// TODO(mygo 1.0): newFileButton no longer takes a context: give the key to the element it makes with .Key
 		p.newFileButton("")
 	})
 	if p.newFile != nil {
-		// TODO(mygo 1.0): newFileView no longer takes a context: give the key to the element it makes with .Key
 		app.newFileView(p)
 	}
 	rows := p.treeRows()
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 	list := ui.List(rows, func(row treeRow) string { return row.entry.Rel }, func(row treeRow, _ ui.ListRow) {
 		app.treeRowView(p, row)
 	}).MoveAnimation(widgets.SpringSmooth).RowLabel(func(row treeRow) string { return row.entry.Name })
 	list.Key("tree").Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8)).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.dirErr[""] != "":
 			panelMessage(tr("Unable to read workspace"), p.dirErr[""])
@@ -963,12 +949,10 @@ func (app *App) treeRowView(p *panelProject, r treeRow) {
 			widgets.Icon("file", 14, widgets.Muted)
 		}
 		ui.Text(e.Name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(12))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if e.Dir && p.loading[e.Rel] != 0 {
 			ui.Spinner().Style(style.FontSize(11))
 		}
 		if e.Dir {
-			// TODO(mygo 1.0): newFileButton no longer takes a context: give the key to the element it makes with .Key
 			p.newFileButton(e.Rel)
 		}
 	})
@@ -1004,7 +988,6 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		panelBar(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.ToolButton("arrow-left", tr("Back to file list")).Key("back").OnClick(func() {
 				defer app.Bump()
 				ed.closeHTMLPreview()

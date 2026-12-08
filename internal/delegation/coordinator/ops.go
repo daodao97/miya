@@ -25,8 +25,7 @@ type Command struct {
 
 var commands []Command
 
-func Commands() []Command        { return commands }
-func IsCommand(name string) bool { return commandNames[name] }
+func Commands() []Command { return commands }
 
 type Args struct {
 	RequestID      string `json:"request_id,omitempty"`

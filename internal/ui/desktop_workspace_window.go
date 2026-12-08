@@ -78,7 +78,6 @@ func (m *DesktopWorkspaces) showInWindow(id string, app *App, ww *workspaceWindo
 		m.windows = append(m.windows, ww)
 	} else {
 		ww.window.SetTitle(m.workspaceTitle(id))
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		ww.window.Invalidate()
 	}
 	ww.window.Show()
@@ -136,7 +135,6 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 		if m.target == ww {
 			m.CancelConnection()
 		}
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		uiruntime.Invalidate()
 	})
 	return w
@@ -148,6 +146,5 @@ func (m *DesktopWorkspaces) renderWorkspaceWindow(ww *workspaceWindow) {
 		return
 	}
 	app.syncMiyaUpdate()
-	// TODO(mygo 1.0): renderWorkspace no longer takes a context: give the key to the element it makes with .Key
 	app.renderWorkspace()
 }

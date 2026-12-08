@@ -173,7 +173,6 @@ func (app *App) automationsView() {
 	}
 	// The list, an automation and the form cross to one another, keyed by
 	// the page and the automation it shows.
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Key("automations-page:"+a.Page+":"+a.Detail).Style(style.Width(style.Fill), style.MaxWidth(880), style.AlignSelf(style.Center), style.Gap(18)).Style(widgets.CrossFade).Children(func() {
 		switch a.Page {
 		case "form":
@@ -187,7 +186,6 @@ func (app *App) automationsView() {
 }
 
 func autoTile(agent string, size float32) {
-	// TODO(mygo 1.0): .Background(agentTint(agent)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.28), style.Background(agentTint(agent)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		widgets.Icon("clock", size*0.46, style.Hex("#ffffff"))
 	})
@@ -240,7 +238,6 @@ func (app *App) automationList() {
 			ui.Text(tr("Start a new conversation in the project on schedule, then send the result to your phone.")).Style(style.TextColor(widgets.Muted), style.LineHeight(1.5))
 		})
 		ui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			webhook := widgets.Quiet().Key("webhook").Style(style.Height(32)).Style(style.PaddingX(12)).Style(style.Gap(6)).Style(style.BorderWidth(1), style.BorderColor(widgets.Line)).Label(tr("Webhook")).Tooltip(widgets.WebhookHelp())
 			webhook.Children(func() {
 				widgets.Icon("webhook", 15, widgets.Muted)
@@ -256,12 +253,9 @@ func (app *App) automationList() {
 			})
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.err != "" {
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Text(a.err).Key("error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Style(widgets.Reveal)
 	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !a.loaded:
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -277,11 +271,8 @@ func (app *App) automationList() {
 			ui.Text(tr("Click New to describe a task, or ask an agent to create one in any conversation.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center))
 		})
 	default:
-		// TODO(mygo 1.0): automationAttention no longer takes a context: give the key to the element it makes with .Key
 		app.automationAttention(a.list)
-		// TODO(mygo 1.0): automationOverview no longer takes a context: give the key to the element it makes with .Key
 		automationOverview(a.list)
-		// TODO(mygo 1.0): briefingSetting no longer takes a context: give the key to the element it makes with .Key
 		app.briefingSetting()
 		ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14), style.Overflow(style.Clip)).Children(func() {
 			// Each automation, with the line above it, is a row keyed by
@@ -294,7 +285,6 @@ func (app *App) automationList() {
 							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
 						})
 					}
-					// TODO(mygo 1.0): automationRow no longer takes a context: give the key to the element it makes with .Key
 					app.automationRow(v)
 				})
 			}
@@ -329,15 +319,12 @@ func automationOverview(list []automation.View) {
 		nextText = automation.FormatTime(next)
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
 		overviewTile(tr("Enabled"), fmt.Sprintf("%d / %d", enabled, len(list)), widgets.Ink, 0)
 		runningColor := widgets.Muted
 		if running > 0 {
 			runningColor = autoRun
 		}
-		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
 		overviewTile(tr("Running"), strconv.Itoa(running), runningColor, 0)
-		// TODO(mygo 1.0): overviewTile no longer takes a context: give the key to the element it makes with .Key
 		overviewTile(tr("Next run"), nextText, widgets.Ink, 1.6)
 	})
 }
@@ -345,7 +332,6 @@ func automationOverview(list []automation.View) {
 func overviewTile(label, value string, color style.Color, grow float32) {
 	tile := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Padding(12, 14), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12))
 	if grow > 0 {
-		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 		tile.Style(style.Grow(grow))
 	}
 	tile.Children(func() {
@@ -361,16 +347,13 @@ func (app *App) automationRow(v automation.View) {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Padding(14, 16), style.Align(style.Center)).Children(func() {
 		tile := ui.Box().Key("tile").Style(style.NoShrink(true))
 		if !v.Enabled {
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 			tile.Style(ui.LiveOpacity(0.45))
 		}
 		tile.Children(func() { autoTile(v.Agent, 38) })
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		open := widgets.Quiet().Key("open").Style(style.Grow(1)).Style(style.MinWidth(0)).Style(style.Height(0)).Style(style.MinHeight(40)).Style(style.Padding(0)).Style(style.Direction(style.Vertical)).Style(style.Align(style.Start)).Style(style.Justify(style.Center)).Style(style.Gap(3), style.Background(style.Transparent)).Label(v.Name)
 		open.Children(func() {
 			name := ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			if !v.Enabled {
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				name.Style(style.TextColor(widgets.Muted))
 			}
 			ui.Text(automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
@@ -397,10 +380,6 @@ func (app *App) automationRow(v automation.View) {
 			runBadge(last, has, v.Running)
 		})
 		on := v.Enabled
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
 			app.toggleAutomation(v.ID, on)
 		})
@@ -465,7 +444,6 @@ func (app *App) openAutomationThread(project string, id int) {
 
 func backLink(label string, action func()) {
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	b := widgets.Quiet().Key("back").Style(style.AlignSelf(style.Start)).Style(style.PaddingX(6)).Style(style.Gap(4)).Label(label)
 	b.Children(func() {
 		widgets.Icon("arrow-left", 14, widgets.Muted)
@@ -499,10 +477,6 @@ func (app *App) automationDetail() {
 			ui.Text(filepath.Base(v.Project)+" · "+model.AgentName(v.Agent)+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		on := v.Enabled
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
 			app.toggleAutomation(v.ID, on)
 		})
@@ -514,8 +488,6 @@ func (app *App) automationDetail() {
 			defer app.Bump()
 			app.runAutomationNow(v.ID)
 		})
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.confirmDelete == v.ID {
 			ui.Button(tr("Confirm deletion")).Key("delete-confirm").OnClick(func() {
 				defer app.Bump()
@@ -576,10 +548,6 @@ func (app *App) automationDetail() {
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		carry := !v.NoCarryOver
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep carry in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&carry), "").Key("carry").Label(tr("Include previous result")).Style(style.NoShrink(true)).OnChange(func() {
 			save(func(a *automation.Automation) { a.NoCarryOver = !carry })
 		})
@@ -587,10 +555,6 @@ func (app *App) automationDetail() {
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		isolated := v.Worktree
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep isolated in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&isolated), "").Key("worktree").Label(tr("Run in a separate worktree")).Style(style.NoShrink(true)).OnChange(func() {
 			save(func(a *automation.Automation) { a.Worktree = isolated })
 		})
@@ -635,10 +599,6 @@ func (app *App) automationDetail() {
 	if v.Worktree && v.Check != "" {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			recheck := v.Recheck
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep recheck in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.Switch(widgets.ValueSignal(&recheck), "").Key("recheck").Label(tr("Recheck in a clean checkout")).Style(style.NoShrink(true)).OnChange(func() {
 				save(func(a *automation.Automation) { a.Recheck = recheck })
 			})
@@ -657,12 +617,9 @@ func (app *App) automationDetail() {
 		// Each run is a row keyed by when it started: a new run grows in at
 		// the top, and the rest slide down, and as a result above them opens.
 		for i := len(v.Runs) - 1; i >= 0; i-- {
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 			ui.Column().Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano())).Style(style.Width(style.Fill)).Style(widgets.RowMotion).Children(func() {
-				// TODO(mygo 1.0): runRow no longer takes a context: give the key to the element it makes with .Key
 				app.runRow(v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 				if rep := v.Runs[i].Report; rep != nil {
-					// TODO(mygo 1.0): reportView no longer takes a context: give the key to the element it makes with .Key
 					app.reportView(v.Runs[i], i == latestReportIndex(v.Runs))
 				}
 			})
@@ -719,7 +676,6 @@ func (app *App) runRow(v automation.View, r automation.Run, running bool) {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 			t := ui.Text(title).Style(style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 			if r.Result == automation.Skipped {
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				t.Style(style.TextColor(widgets.Muted))
 			}
 			ui.Text(meta).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
@@ -735,7 +691,6 @@ func (app *App) runRow(v automation.View, r automation.Run, running bool) {
 			app.openAutomationThread(automation.Workspace(v.Project, r), r.Thread)
 		}
 	})
-	// TODO(mygo 1.0): worktreeRow no longer takes a context: give the key to the element it makes with .Key
 	app.worktreeRow(v, r)
 }
 
@@ -764,8 +719,6 @@ func (app *App) worktreeRow(v automation.View, r automation.Run) {
 				app.loadAutomations()
 			})
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		widgets.Quiet().Key("discard").Style(style.PaddingX(8)).Label(tr("Discard")).Children(func() {
 			ui.Text(tr("Discard")).Style(style.FontSize(12))
 		}).OnClick(func() {
@@ -877,7 +830,6 @@ func (app *App) automationForm() {
 		case a.Drafting:
 			draft = "skeleton"
 		}
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Column().Key("draft:"+draft).Style(style.Width(style.Fill), style.Gap(16)).Style(widgets.CrossFade).Children(func() {
 			switch draft {
 			case "preview":
@@ -889,12 +841,9 @@ func (app *App) automationForm() {
 			}
 		})
 		ui.Row().Key("form-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(4, 0, 0, 0)).Style(widgets.Follow).Children(func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.enable in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 			ui.Switch(widgets.ValueSignal(&a.enable), "").Key("enable").Label(tr("Enable after saving")).Style(style.NoShrink(true))
 			ui.Text(tr("Enable after saving")).Style(style.TextColor(widgets.Muted))
 			ui.Spacer()
-			// TODO(mygo 1.0): this handler changes a.Page, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 				defer app.Bump()
 				a.Page = ""
@@ -923,15 +872,12 @@ func (app *App) automationComposer() {
 
 	a := &app.Autos
 	ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16), style.Background(widgets.Canvas)).Children(func() {
-		// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep a.Request in a *ui.Signal and pass it
 		in := ui.TextAreaBase(widgets.ValueSignal(&a.Request)).Placeholder(tr("For example: Check new issues every weekday at 9 AM, fix what you can and pass go test, then list anything unresolved")).Lines(3, 8)
 		in.Key("request").Label(tr("What to do")).Style(style.Width(style.Fill), style.Padding(16, 18, 6, 18), style.FontSize(15), style.LineHeight(1.6))
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		in.OnChange(func() {
 			app.invalidateDraft()
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			pb := widgets.Quiet().Key("project").Style(style.Height(28)).Style(style.Gap(6)).Style(style.PaddingX(9)).Label(tr("Projects"))
 			pb.Children(func() {
 				widgets.Icon("folder", 14, widgets.Muted)
@@ -940,11 +886,9 @@ func (app *App) automationComposer() {
 			})
 			open := app.boundBool(func() bool { return a.projectOpen }, func(v bool) { a.projectOpen = v })
 			pb.OnClick(func() { open.Set(!open.Peek()) })
-			// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.projectOpen in a *ui.Signal and pass it
 			ui.PopoverBase(pb, open, func(panel ui.Element) {
 				widgets.PopupPanel(panel, 300)
 				panel.Style(widgets.PopoverMotion)
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, p := range app.C.State().Projects() {
 					row := widgets.Quiet().Key("p:" + p.Path).Style(style.Width(style.Fill)).Style(style.Gap(8)).Label(p.Path)
 					if p.Path == a.project {
@@ -996,7 +940,6 @@ func (app *App) draftStatus() {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(6, 2, 0, 2)).Children(func() {
 		widgets.Icon("check", 14, widgets.Ink)
 		ui.Text(tr("Generated settings")).Style(style.FontWeight(600), style.Grow(1))
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.Drafting:
 			ui.Spinner().Style(style.FontSize(11))
@@ -1017,9 +960,7 @@ func (app *App) draftStatus() {
 			app.startDraft()
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.DraftErr != "" {
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Text(a.DraftErr).Key("draft-error").Style(style.FontSize(12), style.TextColor(widgets.Failed), style.LineHeight(1.5)).Selectable().Style(widgets.Reveal)
 	}
 }
@@ -1032,7 +973,6 @@ func draftSkeleton() {
 				ui.Box().Style(style.Width(70), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
 				ui.Column().Style(style.Gap(8)).Children(func() {
 					for j, w := range ws {
-						// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(…), s.Height(…), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Key(j).Style(style.Width(w), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
 					}
 				})
@@ -1047,14 +987,12 @@ func (app *App) draftPreview(d *automation.View) {
 			ui.Text(d.Name).Style(style.Grow(1), style.MinWidth(0))
 		})
 		if len(d.Triggers) > 0 || d.Policy.Gate != nil {
-			// TODO(mygo 1.0): draftTriggersRow no longer takes a context: give the key to the element it makes with .Key
 			draftTriggersRow(d)
 		}
 		if d.Schedule != "" || len(d.Triggers) == 0 {
 			app.draftScheduleRow(d)
 		}
 		app.draftRow("check", "terminal-2", tr("Completion check"), d.Check, false, func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if d.Check == "" {
 				ui.Text(tr("No check; finish after one turn")).Style(style.TextColor(widgets.Muted), style.Grow(1))
 				return
@@ -1090,11 +1028,9 @@ func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()
 	a := &app.Autos
 	row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Gap(10), style.Padding(12, 14, 12, 14), style.Align(style.Start), style.BorderColor(widgets.Line), style.BorderWidth(1, 0, 0, 0))
 	if key == "name" {
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
 		row.Style(style.BorderWidth(0, 0, 0, 0))
 	}
 	if warn {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Style(style.Background(autoWarnBg))
 	}
 	row.Children(func() {
@@ -1106,7 +1042,6 @@ func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()
 		ui.Text(label).Style(style.Width(64), style.NoShrink(true), style.TextColor(color))
 		if a.editing != key {
 			value()
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.ToolButton("edit", tr("Change")+label).Key("edit").OnClick(func() {
 				defer app.Bump()
 				a.editing, a.editText, a.editErr = key, raw, ""
@@ -1116,10 +1051,8 @@ func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 			submit := func() { app.applyDraftEdit(key); app.Bump() }
 			if key == "instructions" {
-				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep a.editText in a *ui.Signal and pass it
 				ui.TextArea(widgets.ValueSignal(&a.editText)).Lines(2, 8).OnSubmit(submit).Key("input").Style(style.Width(style.Fill))
 			} else {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.editText in a *ui.Signal and pass it
 				in := ui.TextInput(widgets.ValueSignal(&a.editText)).OnSubmit(submit).Key("input").Style(style.Width(style.Fill)).AutoFocus()
 				if key == "schedule" || key == "check" {
 					in.Style(style.Font(widgets.MonoFont)).Style(style.FontSize(12))
@@ -1134,15 +1067,11 @@ func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()
 				}
 				ui.Text(hint).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.editErr != "" {
 				ui.Text(a.editErr).Style(style.FontSize(12), style.TextColor(widgets.Failed))
 			}
 			ui.Row().Style(style.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.PrimaryButton(tr("Done")).Key("done").OnClick(submit)
-				// TODO(mygo 1.0): this handler changes a.editing, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 					defer app.Bump()
 					a.editing = ""
@@ -1253,7 +1182,6 @@ func (app *App) reportView(r automation.Run, latest bool) {
 	// Indented under the run row, within the page width.
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 6, 33)).Children(func() {
 		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(10, 14, 12, 14), style.Background(widgets.Subtle), style.Radius(10)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			head := widgets.Quiet().Key("head").Style(style.Width(style.Fill)).Style(style.Height(0)).Style(style.MinHeight(24)).Style(style.Padding(0)).Style(style.Gap(6)).Label(tr("Structured result"))
 			head.Children(func() {
 				label := tr("Structured result")
@@ -1272,9 +1200,7 @@ func (app *App) reportView(r automation.Run, latest bool) {
 				a.openReports[key] = !a.openReports[key]
 			})
 			// The first line folds open into the whole result, and back.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !open {
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 				ui.Text(textutil.FirstLine(rep.Summary)).Key("summary-line").Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…")).Style(widgets.Disclosure)
 				return
 			}
@@ -1318,7 +1244,6 @@ func (app *App) automationAttention(list []automation.View) {
 		})
 		for i, it := range items {
 			ui.Row().Key(fmt.Sprint("item", i, it.ID, it.Kind)).Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				row := widgets.Quiet().Key(fmt.Sprint(i, it.ID, it.Kind)).Style(style.Grow(1)).Style(style.MinWidth(0)).Style(style.Height(0)).Style(style.MinHeight(44)).Style(style.Padding(6, 8, 6, 8)).Style(style.Gap(10)).Style(style.Align(style.Center)).Label(it.Name)
 				row.Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
@@ -1334,7 +1259,6 @@ func (app *App) automationAttention(list []automation.View) {
 					defer app.Bump()
 					a.Page, a.Detail, a.confirmDelete = "detail", it.ID, ""
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				widgets.Quiet().Key(fmt.Sprint("handled", i, it.ID)).Style(style.PaddingX(8)).Label(tr("Mark handled")).Children(func() {
 					ui.Text(tr("Mark handled")).Style(style.FontSize(12))
 				}).OnClick(func() {
@@ -1361,10 +1285,6 @@ func (app *App) briefingSetting() {
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 		on := a.briefing.Time != ""
-		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Label(tr("Daily briefing")).Style(style.NoShrink(true)).OnChange(func() {
 			at := ""
 			if on {
@@ -1372,11 +1292,8 @@ func (app *App) briefingSetting() {
 			}
 			app.briefingCall("set", at)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if on {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.briefingTime in a *ui.Signal and pass it
 			ui.TextInput(widgets.ValueSignal(&a.briefingTime)).Placeholder("09:00").Key("time").Label(tr("Briefing time")).Style(style.Width(90), style.FontSize(12))
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			ui.Button(tr("Save")).Key("save").OnClick(func() {
 				defer app.Bump()
 				if a.briefingTime != a.briefing.Time {

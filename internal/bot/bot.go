@@ -254,6 +254,78 @@ type ChannelSaveInput struct {
 	AppToken string `json:"appToken,omitempty"`
 }
 
+// ChannelForm holds the shared UI draft state for adding or editing an
+// external bot channel on both desktop and mobile.
+type ChannelForm struct {
+	ChannelEditing  bool
+	ChanID          string
+	ChanKind        string
+	ChanLabel       string
+	ChanBaseURL     string
+	ChanEnabled     bool
+	ChanChats       string
+	ChanUsers       string
+	ChanAccess      string
+	ChanSessionMode string
+	ChanBotToken    string
+	ChanAppToken    string
+}
+
+func (f *ChannelForm) StartAddChannel() {
+	*f = ChannelForm{
+		ChannelEditing:  true,
+		ChanKind:        ChannelKindTelegram,
+		ChanEnabled:     true,
+		ChanAccess:      DefaultChannelAccess,
+		ChanSessionMode: SessionModeAuto,
+	}
+}
+
+func (f *ChannelForm) StartEditChannel(ch ChannelStatus) {
+	mode := ch.SessionMode
+	if mode == "" {
+		mode = SessionModeAuto
+	}
+	*f = ChannelForm{
+		ChannelEditing:  true,
+		ChanID:          ch.ID,
+		ChanKind:        ch.Kind,
+		ChanLabel:       ch.Label,
+		ChanBaseURL:     ch.BaseURL,
+		ChanEnabled:     ch.Enabled,
+		ChanChats:       strings.Join(ch.AllowedChats, ", "),
+		ChanUsers:       strings.Join(ch.AllowedUsers, ", "),
+		ChanAccess:      ch.Access,
+		ChanSessionMode: mode,
+	}
+}
+
+func (f *ChannelForm) ChannelSaveInput(botID string) ChannelSaveInput {
+	splitCSV := func(raw string) []string {
+		var out []string
+		for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '，' }) {
+			if s := strings.TrimSpace(part); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return ChannelSaveInput{
+		BotID:        botID,
+		ChannelID:    f.ChanID,
+		Kind:         f.ChanKind,
+		Label:        f.ChanLabel,
+		BaseURL:      f.ChanBaseURL,
+		Enabled:      f.ChanEnabled,
+		AllowedChats: splitCSV(f.ChanChats),
+		AllowedUsers: splitCSV(f.ChanUsers),
+		Access:       f.ChanAccess,
+		SessionMode:  f.ChanSessionMode,
+		BotToken:     f.ChanBotToken,
+		AppToken:     f.ChanAppToken,
+	}
+}
+
 // Bot is the persisted record for one personal agent on this host.
 type Bot struct {
 	ID           string           `json:"id"`

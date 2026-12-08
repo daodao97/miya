@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // ScrollbarsWhileScrolling shows the list's scrollbar only while it moves,
 // instead of on hover, and keeps it briefly after scrolling stops.
 // It returns the bound *ui.ScrollState so callers can follow Y() and MaxY().

@@ -35,6 +35,30 @@ func (s *AccountLoginUI) changed() {
 	}
 }
 
+func applyLoginResult(state *AccountLoginUI, action string, result login.State, err error) (completed bool) {
+	state.Busy = false
+	if err != nil {
+		state.Error = err.Error()
+		if action == "cancel" {
+			state.State.Phase, state.State.Challenge, state.Draft = "cancelled", login.Challenge{}, ""
+		}
+		if !state.State.ExpiresAt.IsZero() && time.Now().After(state.State.ExpiresAt) {
+			state.State.Phase, state.State.Challenge = "failed", login.Challenge{}
+			state.State.Error = "Sign-in expired. Generate a new link."
+		}
+		return false
+	}
+	completed = state.State.Phase != "succeeded" && result.Phase == "succeeded"
+	if result.Identity == nil {
+		result.Identity = state.State.Identity
+	}
+	state.State = result
+	if !result.Active() {
+		state.Draft = ""
+	}
+	return completed
+}
+
 func (s *accountView) loginViews() {
 	app := s.app
 	cl, remote := app.C.State().Remote, app.C.RemoteHost()
@@ -56,7 +80,6 @@ func (s *accountView) loginViews() {
 	widgets.SettingsHeader(title, help, nil)
 	for _, provider := range agentmeta.SignIn() {
 		agent := provider.UsageID
-		// TODO(mygo 1.0): NativeLoginCard no longer takes a context: give the key to the element it makes with .Key
 		NativeLoginCard(agent, s.logins[agent], func(action string) { s.loginAction(agent, action) })
 	}
 }
@@ -126,29 +149,10 @@ func (s *accountView) loginAction(agent, action string) {
 				}
 				return
 			}
-			state.Busy = false
-			if err != nil {
-				state.Error = err.Error()
-				if action == "cancel" {
-					state.State.Phase, state.State.Challenge, state.Draft = "cancelled", login.Challenge{}, ""
-				}
-				if !state.State.ExpiresAt.IsZero() && time.Now().After(state.State.ExpiresAt) {
-					state.State.Phase, state.State.Challenge = "failed", login.Challenge{}
-					state.State.Error = "Sign-in expired. Generate a new link."
-				}
-			} else {
-				completed := state.State.Phase != "succeeded" && result.Phase == "succeeded"
-				if result.Identity == nil {
-					result.Identity = state.State.Identity
-				}
-				state.State = result
-				if !result.Active() {
-					state.Draft = ""
-				}
-				if completed {
-					s.app.C.RefreshAccount()
-					s.app.refreshUsage()
-				}
+			completed := applyLoginResult(state, action, result, err)
+			if completed {
+				s.app.C.RefreshAccount()
+				s.app.refreshUsage()
 			}
 			state.changed()
 			if state.State.Active() {

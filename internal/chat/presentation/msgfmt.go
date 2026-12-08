@@ -277,8 +277,16 @@ func EmptyThought(m model.Message) bool {
 }
 
 func GroupMessages(messages []model.Message) []MessageGroup {
+	groups, _ := GroupMessagesWithStarts(messages)
+	return groups
+}
+
+// GroupMessagesWithStarts groups messages and also returns the starting index
+// in messages for each group, enabling O(1) tail-only incremental regrouping.
+func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
 	var groups []MessageGroup
-	for _, m := range messages {
+	var starts []int
+	for idx, m := range messages {
 		// Old services appended automatic memory cards without an explicit flag.
 		// Keep those historical records out of both desktop and phone timelines.
 		if m.Role == "memory" && (m.Memory == nil || !m.Memory.Explicit) {
@@ -309,6 +317,7 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 		}
 		if newGroup {
 			groups = append(groups, MessageGroup{ID: m.ID, User: user, TurnID: m.TurnID})
+			starts = append(starts, idx)
 		}
 		g := &groups[len(groups)-1]
 		if g.TurnID == "" {
@@ -338,7 +347,7 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 			groups[i].ShowTimestamp = true
 		}
 	}
-	return groups
+	return groups, starts
 }
 
 func MessageGroupText(g MessageGroup) string {

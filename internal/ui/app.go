@@ -152,27 +152,6 @@ func (app *App) setNotice(msg string) {
 	app.Bump()
 }
 
-// boundString creates a *ui.Signal[string] synchronized bidirectionally with
-// plain string storage on App. Call in a component body (never inside a binding).
-func (app *App) boundString(read func() string, write func(string)) *ui.Signal[string] {
-	sig := ui.NewSignal(read())
-	ui.Watch(func() string {
-		app.revSignal().Get()
-		return read()
-	}, func(v, _ string) {
-		if sig.Peek() != v {
-			sig.Set(v)
-		}
-	})
-	ui.Watch(sig.Get, func(v, _ string) {
-		if read() != v {
-			write(v)
-			app.Bump()
-		}
-	})
-	return sig
-}
-
 // boundBool creates a *ui.Signal[bool] synchronized bidirectionally with plain
 // bool storage on App. Call in a component body (never inside a binding).
 func (app *App) boundBool(read func() bool, write func(bool)) *ui.Signal[bool] {

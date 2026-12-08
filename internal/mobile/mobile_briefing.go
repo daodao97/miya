@@ -58,9 +58,7 @@ func (m *App) automationPhoneBriefing() {
 	// The card rises in once the desktop answers, below the automations,
 	// sliding as they come and go; its time opens under the switch.
 	card := widgets.Reveal
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Style(s.Width(s.Fill)).Style(card).Children(func() {
-		// TODO(mygo 1.0): settingsGroup no longer takes a context: give the key to the element it makes with .Key
 		m.settingsGroup("", tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say"), func() {
 			on := a.Briefing.Time != ""
 			m.settingsSwitchRow("on", tr("Daily briefing"), &on, tr("Daily briefing"), !m.Connected, func() {
@@ -70,15 +68,12 @@ func (m *App) automationPhoneBriefing() {
 				}
 				m.setPhoneBriefing(at)
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if on {
 				m.settingsSeparator()
 				ui.Row().Key("briefing-time").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(10), s.Align(s.Center)).Style(widgets.Disclosure).Children(func() {
 					input := m.mobileInput("time", &a.BriefingTime, tr("Briefing time"), "09:00", true).ReturnKey(ui.ReturnDone)
 					input.Style(s.Grow(1), s.MinWidth(0))
 					canSave := m.Connected && a.BriefingTime != a.Briefing.Time
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 					{
 						onActivate := func() {
 							if canSave {

@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	"miya/internal/uiruntime"
@@ -17,6 +16,8 @@ type mobileViewer struct {
 	setRevision  func(int)
 	approvals    func() []interaction.Request
 	setApprovals func([]interaction.Request)
+	dirtyRev     int
+	dirtyFrom    int
 }
 
 func newMobileViewer() *mobileViewer {
@@ -40,8 +41,4 @@ func (v *mobileViewer) Current() model.Thread {
 func (v *mobileViewer) selectThread(t model.Thread) {
 	v.SetThreads([]model.Thread{t})
 	v.SetActive(t.ID)
-}
-
-func (v *mobileViewer) approvalDetail(a interaction.Request) string {
-	return appmodel.ApprovalDetail(v.threads(), a)
 }

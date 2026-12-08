@@ -80,7 +80,6 @@ func (app *App) providerSettings() {
 	for _, v := range views {
 		v := v
 		rows = append(rows, func() {
-			// TODO(mygo 1.0): providerRow no longer takes a context: give the key to the element it makes with .Key
 			app.providerRow(v, use, names)
 		})
 	}
@@ -89,11 +88,9 @@ func (app *App) providerSettings() {
 			widgets.MutedText(tr("No providers yet. Add an API key and base URL to use them in Claude Code, Codex or Pi."))
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if msg := app.C.ProviderError(); msg != "" {
 		rows = append(rows, func() { ui.Text(msg).Style(s.TextColor(widgets.Danger), s.FontSize(11)).Selectable() })
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	widgets.SettingsGroupActions(tr("Model providers"),
 		tr("A provider reaches only the agents Miya starts, appended to their launch command; the CLIs' own configuration and sign-in stay as they are. Each agent uses one provider at a time, through an API it speaks: Claude Code Anthropic Messages, Codex OpenAI Responses, Pi the first the provider serves of the three. Changes apply to new turns; Codex restarts once idle."),
 		func() {
@@ -102,10 +99,8 @@ func (app *App) providerSettings() {
 				app.providerEdit = newProviderEditor(provider.View{})
 			})
 		}, rows...)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if app.providerEdit.open {
 		// The form rises in under the list, without holding up its input.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		ui.Column().Key("provider-form").Style(s.Width(s.Fill)).Style(widgets.Reveal).Children(func() {
 			app.providerForm()
 		})
@@ -129,7 +124,6 @@ func (app *App) providerRow(v provider.View, use map[string]string, names map[st
 					ui.Text(strings.Join(v.Models, ", ")).Style(s.TextColor(widgets.Muted), s.FontSize(11), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			widgets.SmallButton(tr("Edit"), false).Key("edit").OnClick(func() {
 				defer app.Bump()
 				app.providerEdit = newProviderEditor(v)
@@ -154,10 +148,6 @@ func (app *App) providerRow(v provider.View, use map[string]string, names map[st
 				supported := provider.Supports(agent, v.Endpoints)
 				on := use[agent] == v.ID
 				ui.Row().Key("use:"+agent).Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					ui.Switch(widgets.ValueSignal(&on), "").Key("switch").Label(name).Disabled(!supported).Style(s.NoShrink(true)).OnChange(func() {
 						if err := app.C.EnableProvider(agent, v.ID, on); err != nil {
 							app.providerEdit.err = err.Error()
@@ -174,7 +164,6 @@ func (app *App) providerRow(v provider.View, use map[string]string, names map[st
 				})
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if agent := providerWithoutModels(v, use); agent != "" {
 			name := names[agent]
 			if name == "" {
@@ -224,19 +213,14 @@ func (app *App) providerForm() {
 	widgets.SettingsGroup(title, "", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			ui.Field(tr("Name"), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.name in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&e.name)).Placeholder(tr("My provider")).Key("name").Style(s.Width(s.Fill))
 			})
 			widgets.SettingLabel(tr("Base URL"), tr("Turn on each API the provider serves, with its base URL."))
 			for i, api := range provider.APIs {
 				i, api := i, api
 				ui.Column().Key("api:"+string(api)).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-					// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep e.on[i] in a *ui.Signal and pass it
-					// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
 					ui.Switch(widgets.ValueSignal(&e.on[i]), "").Key("on").Label(apiLabel(api))
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if e.on[i] {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.urls[i] in a *ui.Signal and pass it
 						ui.TextInput(widgets.ValueSignal(&e.urls[i])).Placeholder(apiPlaceholder(api)).Key("url").Label(apiLabel(api)).Style(s.Font(widgets.MonoFont), s.FontSize(12), s.Width(s.Fill))
 					}
 				})
@@ -246,14 +230,11 @@ func (app *App) providerForm() {
 				keyHint = fmt.Sprintf(tr("Leave blank to keep ••••%s"), e.keyHint)
 			}
 			ui.Field(tr("API key"), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.key in a *ui.Signal and pass it
 				ui.TextInput(widgets.ValueSignal(&e.key)).Password(true).Placeholder(keyHint).Key("key").Style(s.Font(widgets.MonoFont), s.FontSize(12), s.Width(s.Fill))
 			})
 			ui.Field(tr("Models"), func() {
-				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep e.models in a *ui.Signal and pass it
 				ui.TextArea(widgets.ValueSignal(&e.models)).Lines(2, 8).Placeholder(tr("One model ID per line; the first is the default")).Key("models").Style(s.Width(s.Fill)).Label(tr("Models"))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if e.err != "" {
 				ui.Text(e.err).Style(s.TextColor(widgets.Danger), s.FontSize(11)).Selectable()
 			} else if e.note != "" {
@@ -269,7 +250,6 @@ func (app *App) providerForm() {
 					app.fetchProviderModels()
 				})
 				ui.Box().Style(s.Grow(1))
-				// TODO(mygo 1.0): this handler changes app.providerEdit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
 					defer app.Bump()
 					app.providerEdit = providerEditor{}

@@ -63,11 +63,9 @@ func approvalBody(v appmodel.ApprovalView) {
 		ui.Text(v.Summary).Style(s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.45)).Selectable()
 	}
 	if v.Code != "" {
-		// TODO(mygo 1.0): codeBlock no longer takes a context: give the key to the element it makes with .Key
 		codeBlock(v.Code, 160)
 	}
 	if v.Changes != "" {
-		// TODO(mygo 1.0): codeBlock no longer takes a context: give the key to the element it makes with .Key
 		codeBlock(v.Changes, 220)
 	}
 	if len(v.Facts) > 0 {
@@ -85,10 +83,8 @@ func approvalBody(v appmodel.ApprovalView) {
 func requestCard(icon string, tint s.Color, title, subtitle string, body, footer func()) {
 	// Callers key each card by its request: one arriving rises in, and one
 	// answered fades where it stood.
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(16), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.06)})).Style(widgets.Reveal).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(tint.Mix(widgets.Panel, 0.86)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(7), s.Background(tint.Mix(widgets.Panel, 0.86)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 				widgets.Icon(icon, 16, tint)
 			})
@@ -120,16 +116,11 @@ func choiceRow(label, detail string, chosen bool) ui.Element {
 
 func numberedChoiceRow(index int, label, detail string, chosen bool) ui.Element {
 	b := ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Start), s.Gap(10), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Cursor(s.CursorPointer)).Label(label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if chosen {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		b.Style(s.BorderWidth(1), s.BorderColor(widgets.LinkInk)).Style(s.Background(widgets.LinkInk.Mix(widgets.Panel, 0.92)))
 	} else {
 		b.Style(s.Hover(s.Background(widgets.Hover)), s.Pressed(s.Background(widgets.Pressed)))
 	}
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	b.Style(widgets.HoverColors)
 	b.Children(func() {
 		mark := widgets.Faint
@@ -181,7 +172,6 @@ func (app *App) questionView(a interaction.Request) {
 		ui.ScrollView().Key("questions").Style(s.Width(s.Fill), s.MaxHeight(340)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 				for _, q := range a.Questions {
-					// TODO(mygo 1.0): questionField no longer takes a context: give the key to the element it makes with .Key
 					app.questionField(q, answers)
 				}
 			})
@@ -213,8 +203,6 @@ func (app *App) questionField(q interaction.Question, answers map[string]string)
 		if len(q.Options) > 0 {
 			ui.Column().Key("options").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				for i, o := range q.Options {
-					// TODO(mygo 1.0): this handler changes answers[q.ID], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					// TODO(mygo 1.0): numberedChoiceRow no longer takes a context: give the key to the element it makes with .Key
 					numberedChoiceRow(i+1, o.Label, o.Description, answers[q.ID] == o.Label).OnClick(func() {
 						defer app.Bump()
 						answers[q.ID] = o.Label
@@ -231,13 +219,11 @@ func (app *App) questionField(q interaction.Question, answers map[string]string)
 		if len(q.Options) > 0 {
 			placeholder = tr("You can also enter your own answer")
 		}
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 		in := ui.TextInput(widgets.ValueSignal(&value)).Placeholder(placeholder)
 		in.Key("answer").Style(s.Width(s.Fill)).Label(textutil.FirstNonEmpty(q.Header, q.Question))
 		if q.IsSecret {
 			in.Password(true)
 		}
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		in.OnChange(func() {
 			answers[q.ID] = value
 		})
@@ -280,13 +266,11 @@ func (app *App) elicitationView(a interaction.Request) {
 			widgets.MutedText(tr("Complete this request in your browser, then confirm:")).Style(s.Width(s.Fill)).Style(s.Wrap(true))
 			ui.Link(a.URL, a.URL).Style(s.FontSize(12))
 		} else {
-			// TODO(mygo 1.0): formFields no longer takes a context: give the key to the element it makes with .Key
 			formFields(schema, fields)
 		}
 		if rememberable {
 			widgets.MutedText(tr("Allowed only in the current conversation. Permission must be granted again after the background service exits.")).Style(s.Width(s.Fill)).Style(s.Wrap(true))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if msg := app.formErrors[id]; msg != "" {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
 				widgets.Icon("alert-circle", 14, widgets.Danger)
@@ -294,8 +278,6 @@ func (app *App) elicitationView(a interaction.Request) {
 			})
 		}
 	}, func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		widgets.Quiet().Key("cancel").Label(tr("Cancel request")).Children(func() {
 			ui.Text(tr("Cancel request")).Style(s.TextColor(widgets.Muted))
 		}).OnClick(func() {
@@ -307,8 +289,6 @@ func (app *App) elicitationView(a interaction.Request) {
 			defer app.Bump()
 			finish(interaction.Response{Action: interaction.Decline})
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Button(tr("Always allow in this conversation")).Key("always-allow").OnClick(func() {
 			defer app.Bump()
 			if rememberable {
@@ -325,8 +305,6 @@ func (app *App) elicitationView(a interaction.Request) {
 		if rememberable {
 			label = tr("Allow once")
 		}
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.PrimaryButton(label).Key("confirm").OnClick(func() {
 			defer app.Bump()
 			if a.Mode == "url" {
@@ -356,7 +334,6 @@ func formFields(schema phoneproto.FormSchema, fields map[string]string) {
 	}
 	sort.Strings(keys)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, key := range keys {
 			field := schema.Properties[key]
 			name := textutil.FirstNonEmpty(field.Title, key)
@@ -374,23 +351,18 @@ func formFields(schema phoneproto.FormSchema, fields map[string]string) {
 					for _, raw := range field.Enum {
 						var value any
 						_ = json.Unmarshal(raw, &value)
-						// TODO(mygo 1.0): this handler changes fields[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						// TODO(mygo 1.0): choiceRow no longer takes a context: give the key to the element it makes with .Key
 						choiceRow(fmt.Sprint(value), "", fields[key] == string(raw)).OnClick(func() {
 							fields[key] = string(raw)
 						})
 					}
 				case field.Type == "boolean":
 					for _, option := range []struct{ value, label string }{{"true", tr("Yes")}, {"false", tr("No")}} {
-						// TODO(mygo 1.0): choiceRow no longer takes a context: give the key to the element it makes with .Key
 						choiceRow(option.label, "", fields[key] == option.value).OnClick(func() {
 							fields[key] = option.value
 						})
 					}
 				default:
 					value := fields[key]
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 					ui.TextInput(widgets.ValueSignal(&value)).Key("value").Style(s.Width(s.Fill)).Label(name).OnChange(func() {
 						fields[key] = value
 					})

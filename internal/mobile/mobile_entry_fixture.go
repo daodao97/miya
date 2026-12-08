@@ -58,7 +58,6 @@ func MobileEntry() {
 			// Expose editor commands in this test harness so native selection
 			// and clipboard tests do not depend on an attached hardware keyboard.
 			// This control is never part of the production composer.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if m.InlineInput.EditMenu != nil {
 				ui.ButtonBase().Key("test-edit").Style(style.Position(style.Absolute), style.Top(120), style.Right(12), style.MinHeight(44), style.Padding(8)).Label(tr("Edit text")).Children(func() {
 					ui.Text(tr("Edit text"))
