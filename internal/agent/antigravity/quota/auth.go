@@ -56,14 +56,21 @@ var savedTokenPaths = []string{
 	"jetski-standalone-oauth-token",
 }
 
-func savedToken() bool {
+func profileDir() string {
 	dir := os.Getenv("ANTIGRAVITY_GEMINI_DIR")
+	if dir != "" {
+		return dir
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".gemini")
+	}
+	return ""
+}
+
+func savedToken() bool {
+	dir := profileDir()
 	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return false
-		}
-		dir = filepath.Join(home, ".gemini")
+		return false
 	}
 	for _, path := range savedTokenPaths {
 		if fi, err := os.Stat(filepath.Join(dir, path)); err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {

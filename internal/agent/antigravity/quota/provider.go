@@ -18,6 +18,14 @@ type Provider struct{}
 func (Provider) ID() string { return catalog.For(catalog.Antigravity).UsageID }
 
 func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
+	return p.read(ctx, false)
+}
+
+func (p Provider) ReadWithAccount(ctx context.Context) (quota.Reading, error) {
+	return p.read(ctx, true)
+}
+
+func (p Provider) read(ctx context.Context, includeAccount bool) (quota.Reading, error) {
 	r := quota.Reading{Agent: p.ID()}
 	binary, err := cli.FindBinary(catalog.For(catalog.Antigravity).Command)
 	if err != nil {
@@ -36,6 +44,9 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 	}
 	r.SignedIn = true
 	r.Windows, err = quotaWindows(reply)
+	if includeAccount {
+		r.Account, r.Plan = subscriptionAccount(ctx, binary)
+	}
 	return r, err
 }
 

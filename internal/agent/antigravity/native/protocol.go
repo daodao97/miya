@@ -20,6 +20,7 @@ type Capabilities struct {
 	Session map[string]json.RawMessage `json:"sessionCapabilities"`
 	Meta    struct {
 		Antigravity struct {
+			Tier         bool `json:"tier"`
 			SystemPrompt struct {
 				Append bool `json:"append"`
 			} `json:"systemPrompt"`
@@ -93,7 +94,14 @@ func (c Config) Values() []Option {
 type Session struct {
 	ID      string   `json:"sessionId"`
 	Configs []Config `json:"configOptions"`
-	Models  struct {
+	Meta    struct {
+		Antigravity struct {
+			Tier struct {
+				Name string `json:"name"`
+			} `json:"tier"`
+		} `json:"antigravity"`
+	} `json:"_meta"`
+	Models struct {
 		Current string `json:"currentModelId"`
 		List    []struct {
 			ID   string `json:"modelId"`

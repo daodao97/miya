@@ -47,10 +47,21 @@ type Client struct {
 }
 
 func Start(ctx context.Context, binary, cwd string, handle Handler) (*Client, error) {
+	return start(ctx, binary, cwd, handle, nil, nil)
+}
+
+// StartMetadata runs ACP without loading default customizations or starting updates.
+func StartMetadata(ctx context.Context, binary, cwd string) (*Client, error) {
+	return start(ctx, binary, cwd, nil,
+		[]string{"--disable-telemetry", "--include-default-customizations=false"},
+		[]string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"})
+}
+
+func start(ctx context.Context, binary, cwd string, handle Handler, args, env []string) (*Client, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := processenv.CommandContext(ctx, binary, "acp")
+	cmd := processenv.CommandContext(ctx, binary, append([]string{"acp"}, args...)...)
 	cmd.Dir = cwd
-	cmd.Env = processenv.Environ(binary)
+	cmd.Env = processenv.Environ(binary, env...)
 	processenv.Prepare(cmd)
 	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second

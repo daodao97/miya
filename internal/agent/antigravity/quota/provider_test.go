@@ -35,6 +35,9 @@ func fakeAgy(t *testing.T, output string) string {
 	t.Setenv("MIYA_TEST_AGY_LAUNCH", filepath.Join(dir, "launched"))
 	script := `#!/bin/sh
 printf "%s\n" "$*" >> "$MIYA_TEST_AGY_LAUNCH"
+if [ "$1" = "acp" ] && [ -n "$MIYA_TEST_AGY_ACP" ]; then
+  exec sh "$MIYA_TEST_AGY_ACP"
+fi
 [ "$#" -eq 2 ] && [ "$1" = "usage" ] && [ "$2" = "--json" ] || exit 2
 cat <<'EOF_USAGE'
 ` + output + `
@@ -151,6 +154,9 @@ func TestAntigravityProbesDoNotLaunchCLIAfterSignOut(t *testing.T) {
 	if r, err := (Provider{}).Read(ctx); !errors.Is(err, errUsageUnavailable) || r.SignedIn || len(r.Windows) != 0 {
 		t.Fatalf("reading = %+v, err = %v", r, err)
 	}
+	if r, err := (Provider{}).ReadWithAccount(ctx); !errors.Is(err, errUsageUnavailable) || r.Account != "" || r.Plan != "" {
+		t.Fatalf("subscription = %+v, err = %v", r, err)
+	}
 	if _, err := os.Stat(os.Getenv("MIYA_TEST_AGY_LAUNCH")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("agy launch marker stat = %v, want file not found", err)
 	}
@@ -168,4 +174,42 @@ func TestProviderDoesNotRetryUsageAfterCLIRejectsLogin(t *testing.T) {
 	if err != nil || string(calls) != "usage --json\n" {
 		t.Fatalf("agy calls = %q, err = %v", calls, err)
 	}
+}
+
+func TestAntigravitySubscriptionsReadActiveEmailAndActualTier(t *testing.T) {
+	setUpToken(t)
+	fakeAgy(t, usageReply(geminiGroup))
+	dir := os.Getenv("ANTIGRAVITY_GEMINI_DIR")
+	if err := os.WriteFile(filepath.Join(dir, "google_accounts.json"), []byte(`{"active":"active@example.invalid","old":["previous@example.invalid"]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const acp = `test "$AGY_CLI_DISABLE_AUTO_UPDATE" = true || exit 1
+IFS= read -r req && case "$req" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"close":{}},"_meta":{"antigravity":{"tier":true}}}}}'
+IFS= read -r req && case "$req" in *'"method":"session/new"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"test","_meta":{"antigravity":{"tier":{"name":"Google AI Ultra"}}}}}'
+IFS= read -r req && case "$req" in *'"method":"session/close"'*) ;; *) exit 1 ;; esac
+printf '%s\n' 'closed' >> "$MIYA_TEST_AGY_LAUNCH"
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{}}'
+`
+	fixture := filepath.Join(dir, "acp.sh")
+	if err := os.WriteFile(fixture, []byte(acp), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIYA_TEST_AGY_ACP", fixture)
+	service := quota.NewService(Provider{})
+	for _, r := range service.ReadSubscriptions(t.Context(), []string{catalog.Antigravity}) {
+		if r.Agent != catalog.Antigravity {
+			continue
+		}
+		if r.Account != "active@example.invalid" || r.Plan != "Google AI Ultra" || len(r.Windows) != 2 || r.Error != "" {
+			t.Fatalf("unexpected Antigravity subscription: %+v", r)
+		}
+		calls, err := os.ReadFile(os.Getenv("MIYA_TEST_AGY_LAUNCH"))
+		if err != nil || !strings.HasSuffix(string(calls), "closed\n") {
+			t.Fatalf("empty ACP session was not closed: %q, %v", calls, err)
+		}
+		return
+	}
+	t.Fatal("missing Antigravity subscription")
 }

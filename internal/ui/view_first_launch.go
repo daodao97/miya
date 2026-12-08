@@ -398,7 +398,8 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Grow(1), style.MinWidth(0))
 				})
 			} else {
-				ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+				help, placeholder := browserLoginCopy(provider)
+				ui.Text(help).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 					widgets.SmallButton(tr("Open authorization page"), false).Key("open-auth").OnClick(func() {
 						fl.openExternal(st.URL)
@@ -409,7 +410,7 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.Draft in a *ui.Signal and pass it
-					in := ui.TextInput(widgets.ValueSignal(&s.Draft)).Password(true).Placeholder(tr("Paste authorization code#state"))
+					in := ui.TextInput(widgets.ValueSignal(&s.Draft)).Password(true).Placeholder(placeholder)
 					in.Key("auth-code").Label(fmt.Sprintf(tr("%s authorization code"), provider.Name)).Style(style.Grow(1))
 					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 					disabled := func() bool {

@@ -68,6 +68,9 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		case "copy-image":
 			return thumbnail.Original(r.Path)
 		case "usage":
+			if r.IncludeUsageAccount {
+				return integrations.Quotas().ReadSubscriptions(ctx, enabledAgents), nil
+			}
 			return integrations.Quotas().ReadAll(ctx, enabledAgents), nil
 		case "usage-reset":
 			if r.Reset == nil {

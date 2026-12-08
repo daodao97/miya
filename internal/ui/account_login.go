@@ -164,11 +164,21 @@ func (s *accountView) loginAction(agent, action string) {
 	}()
 }
 
+func browserLoginCopy(provider agentmeta.Descriptor) (help, placeholder string) {
+	if provider.LoginCallbackURL {
+		return tr("Open the official authorization page, then paste the authorization code or the full callback URL here."),
+			tr("Paste authorization code or callback URL")
+	}
+	return tr("Open the official authorization page, then paste the complete code shown there, including #state."),
+		tr("Paste authorization code#state")
+}
+
 // NativeLoginCard displays the sign-in state of one official CLI account.
 func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 	ctx := ui.Current()
 	provider := agentmeta.UsageFor(agent)
 	name := provider.Name
+	help, placeholder := browserLoginCopy(provider)
 	updates := state.updates()
 	read := func() login.State {
 		updates.Get()
@@ -216,7 +226,7 @@ func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 					ui.Text(func() string { return read().UserCode }).Style(style.Font(widgets.MonoFont), style.FontSize(22), style.FontWeight(600))
 					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				} else {
-					ui.Text(tr("Open the official authorization page, then paste the complete code shown there, including #state.")).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+					ui.Text(help).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
 				}
 				url := func() string { return read().URL }
 				ui.Text(url).Style(style.Width(style.Fill), style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(url)
@@ -244,7 +254,7 @@ func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 								action("submit")
 							}
 						}
-						in := ui.TextInput(draft).Password(true).Placeholder(tr("Paste authorization code#state")).OnSubmit(submit).OnChange(func() { state.Draft = draft.Peek() })
+						in := ui.TextInput(draft).Password(true).Placeholder(placeholder).OnSubmit(submit).OnChange(func() { state.Draft = draft.Peek() })
 						in.Key("code").Label(fmt.Sprintf(tr("%s authorization code"), name)).Style(style.Grow(1))
 						ui.Button(tr("Submit code")).Key("submit").Disabled(disabled).OnClick(submit)
 					})

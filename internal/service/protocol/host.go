@@ -22,6 +22,7 @@ type HostRequest struct {
 	FileName                    string `json:",omitempty"`
 	ProjectName                 string `json:",omitempty"`
 	ProjectIconColor            bool   `json:",omitempty"`
+	IncludeUsageAccount         bool   `json:",omitempty"`
 	Source                      projectgit.DiffSource
 	Snapshot                    projectgit.DiffSnapshot
 	File                        projectgit.ChangedFile

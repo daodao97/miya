@@ -112,6 +112,9 @@ func (app *App) subscriptionUsageCard(agent string) {
 				badge(r.Plan)
 			}
 		})
+		if r.Account != "" {
+			ui.Text(r.Account).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(r.Account).Selectable()
+		}
 		if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
 			app.usageResetConfirmation(r)
 			return

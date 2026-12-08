@@ -39,7 +39,9 @@ type Descriptor struct {
 	// LoginMethod exposes native account sign-in without routing in views.
 	// It uses UsageID so sign-in and quota refer to the same CLI account.
 	LoginMethod string
-	Aliases     []string
+	// LoginCallbackURL allows browser sign-in to accept a plain code or the full callback URL.
+	LoginCallbackURL bool
+	Aliases          []string
 	// Command is the CLI's executable, which Miya looks for to tell whether
 	// the agent is installed.
 	Command string
@@ -59,7 +61,7 @@ var builtins = []Descriptor{
 	{ID: Codex, ConnectionBoundSession: true, Name: "Codex", Icon: Icon{PNG: codexPNG}, Capabilities: Capabilities{Models: true, Effort: true, Quota: true, ThreadCommands: true}, UsageID: "codex", UsageName: "Codex", UsageReset: true, LoginMethod: "device", Command: "codex"},
 	{ID: Claude, Name: "Claude Code", Icon: Icon{SVG: "claude-code", Color: "#c46b4d"}, Capabilities: Capabilities{Models: true, Effort: true, StallHint: true}, NativeCommands: true, StallAfter: 60 * time.Second, UsageID: "claude", UsageName: "Claude", LoginMethod: "browser", Aliases: []string{"claude", "claude code"}, Command: "claude"},
 	{ID: Pi, Name: "Pi", Icon: Icon{SVG: "pi", Color: "#3f7fbf"}, Capabilities: Capabilities{Models: true, Effort: true}, StallAfter: 90 * time.Second, Aliases: []string{"pi agent", "pi coding agent"}, Command: "pi", OptIn: true, EnableWhenInstalled: true},
-	{ID: Antigravity, Name: "Antigravity", Icon: Icon{PNG: antigravityPNG}, Capabilities: Capabilities{Models: true, Effort: true}, UsageID: Antigravity, UsageName: "Antigravity", NativeCommands: true, Command: "agy", OptIn: true},
+	{ID: Antigravity, Name: "Antigravity", Icon: Icon{PNG: antigravityPNG}, Capabilities: Capabilities{Models: true, Effort: true}, UsageID: Antigravity, UsageName: "Antigravity", LoginMethod: "browser", LoginCallbackURL: true, NativeCommands: true, Command: "agy", OptIn: true},
 }
 
 func All() []Descriptor   { return append([]Descriptor(nil), builtins...) }

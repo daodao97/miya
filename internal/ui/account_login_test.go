@@ -4,10 +4,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
+	"miya/internal/agent/catalog"
 	"miya/internal/agent/login"
 	"miya/internal/appmodel"
 	svcclient "miya/internal/service/client"
 )
+
+func TestAntigravityLoginCardShowsGoogleCodeInstructions(t *testing.T) {
+	state := &AccountLoginUI{}
+	var action string
+	tester := ui.NewTester(func() {
+		NativeLoginCard(catalog.Antigravity, state, func(value string) { action = value })
+	}, 700, 420)
+	if err := tester.Click("Sign in to Antigravity"); err != nil || action != "start" {
+		t.Fatalf("could not start Antigravity sign-in: action %q, error %v", action, err)
+	}
+	state.State = login.State{
+		Phase:     "waiting",
+		Challenge: login.Challenge{URL: "https://accounts.google.com/o/oauth2/auth?state=fixture"},
+	}
+	state.changed()
+	tester.Frame()
+	for _, label := range []string{
+		"Open the official authorization page, then paste the authorization code or the full callback URL here.",
+		"Antigravity authorization code",
+	} {
+		if _, ok := tester.Find(label); !ok {
+			t.Errorf("missing %q from the Antigravity login card", label)
+		}
+	}
+}
 
 type loginTestHost struct {
 	Host

@@ -114,14 +114,14 @@ func (app *App) refreshUsage() {
 		defer cancel()
 		var readings []agentusage.Reading
 		if cl != nil {
-			if err := cl.Call("host", svcproto.HostRequest{Action: "usage"}, &readings); err != nil {
+			if err := cl.Call("host", svcproto.HostRequest{Action: "usage", IncludeUsageAccount: true}, &readings); err != nil {
 				readings = nil
 				for _, p := range agentmeta.Usage() {
 					readings = append(readings, agentusage.Reading{Agent: p.UsageID, Error: err.Error()})
 				}
 			}
 		} else {
-			readings = quotaService().ReadAll(ctx, enabledAgents)
+			readings = quotaService().ReadSubscriptions(ctx, enabledAgents)
 		}
 		// The tray also runs while the main window is hidden or closed.
 		mygo.RunOnMain(func() {

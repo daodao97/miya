@@ -1,0 +1,107 @@
+package quota
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"miya/internal/agent/antigravity/native"
+	"miya/internal/processenv"
+)
+
+func subscriptionAccount(ctx context.Context, binary string) (email, plan string) {
+	// Leave time for the already completed quota read to return even if
+	// account metadata times out.
+	deadline := time.Now().Add(5 * time.Second)
+	if parent, ok := ctx.Deadline(); ok && parent.Add(-250*time.Millisecond).Before(deadline) {
+		deadline = parent.Add(-250 * time.Millisecond)
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if ctx.Err() != nil {
+		return "", ""
+	}
+	email = activeEmail(ctx, binary)
+	return email, subscriptionTier(ctx, binary)
+}
+
+func activeEmail(ctx context.Context, binary string) string {
+	const limit = 128 << 10
+	var source io.Reader
+	if target, ok := processenv.WSL(binary); ok {
+		// The Windows host can have a different Google account.
+		const read = `head -c 131072 -- "${ANTIGRAVITY_GEMINI_DIR:-$HOME/.gemini}/google_accounts.json"`
+		cmd := processenv.CommandContext(ctx, processenv.WSLBinary(target.Distribution, "sh"), "-c", read)
+		processenv.Prepare(cmd)
+		b, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		source = bytes.NewReader(b)
+	} else {
+		dir := profileDir()
+		if dir == "" {
+			return ""
+		}
+		f, err := os.Open(filepath.Join(dir, "google_accounts.json"))
+		if err != nil {
+			return ""
+		}
+		defer f.Close()
+		source = f
+	}
+	b, err := io.ReadAll(io.LimitReader(source, limit))
+	if err != nil {
+		return ""
+	}
+	var accounts struct {
+		Active string `json:"active"`
+	}
+	if json.Unmarshal(b, &accounts) != nil {
+		return ""
+	}
+	email := strings.TrimSpace(accounts.Active)
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email {
+		return ""
+	}
+	return email
+}
+
+// agy usage reports buckets only. ACP exposes the subscription tier on the
+// session response. Close the empty session before stopping the subprocess so
+// it does not show up as a conversation.
+func subscriptionTier(ctx context.Context, binary string) string {
+	dir, err := os.MkdirTemp("", "miya-agy-subscription-")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(dir)
+	c, err := native.StartMetadata(ctx, binary, dir)
+	if err != nil {
+		return ""
+	}
+	defer c.Stop()
+	caps, err := c.Initialize(ctx)
+	if err != nil || !caps.Meta.Antigravity.Tier || caps.Session["close"] == nil {
+		return ""
+	}
+	cwd := dir
+	if processenv.IsWSL(binary) {
+		cwd = processenv.WSLProjectPath(dir)
+	}
+	var s native.Session
+	if err := c.Call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &s); err != nil {
+		return ""
+	}
+	if s.ID != "" {
+		_ = c.Call(ctx, "session/close", map[string]string{"sessionId": s.ID}, nil)
+	}
+	return strings.TrimSpace(s.Meta.Antigravity.Tier.Name)
+}

@@ -24362,6 +24362,78 @@ func (msgs Messages) NativeLoginBd6c3bd513() string {
 	return Catalog.Format(msgs.locale, "nativeLogin_bd6c3bd513", nil)
 }
 
+// NativeLoginBf71ceb3c2 says "Open the official authorization page, then paste the authorization code or the full callback URL here."
+// in the language the app shows.
+func NativeLoginBf71ceb3c2() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLoginBf71ceb3c2() })
+}
+
+// NativeLoginBf71ceb3c2 says "Open the official authorization page, then paste the authorization code or the full callback URL here."
+// in the language of msgs.
+func (msgs Messages) NativeLoginBf71ceb3c2() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_bf71ceb3c2", nil)
+}
+
+// NativeLogin179eeb2af7 says "Paste authorization code or callback URL"
+// in the language the app shows.
+func NativeLogin179eeb2af7() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLogin179eeb2af7() })
+}
+
+// NativeLogin179eeb2af7 says "Paste authorization code or callback URL"
+// in the language of msgs.
+func (msgs Messages) NativeLogin179eeb2af7() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_179eeb2af7", nil)
+}
+
+// NativeLoginC852d98a65 says "Antigravity CLI not found. Install the official CLI first."
+// in the language the app shows.
+func NativeLoginC852d98a65() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLoginC852d98a65() })
+}
+
+// NativeLoginC852d98a65 says "Antigravity CLI not found. Install the official CLI first."
+// in the language of msgs.
+func (msgs Messages) NativeLoginC852d98a65() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_c852d98a65", nil)
+}
+
+// NativeLogin8fa991261d says "Unable to generate an Antigravity sign-in link. Update the official CLI and try again."
+// in the language the app shows.
+func NativeLogin8fa991261d() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLogin8fa991261d() })
+}
+
+// NativeLogin8fa991261d says "Unable to generate an Antigravity sign-in link. Update the official CLI and try again."
+// in the language of msgs.
+func (msgs Messages) NativeLogin8fa991261d() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_8fa991261d", nil)
+}
+
+// NativeLogin409c1b695f says "Paste the authorization code or callback URL from this Antigravity sign-in link."
+// in the language the app shows.
+func NativeLogin409c1b695f() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLogin409c1b695f() })
+}
+
+// NativeLogin409c1b695f says "Paste the authorization code or callback URL from this Antigravity sign-in link."
+// in the language of msgs.
+func (msgs Messages) NativeLogin409c1b695f() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_409c1b695f", nil)
+}
+
+// NativeLoginE27d6f9e90 says "Antigravity sign-in failed. Generate a new link and try again."
+// in the language the app shows.
+func NativeLoginE27d6f9e90() string {
+	return i18n.Say(func(l string) string { return In(l).NativeLoginE27d6f9e90() })
+}
+
+// NativeLoginE27d6f9e90 says "Antigravity sign-in failed. Generate a new link and try again."
+// in the language of msgs.
+func (msgs Messages) NativeLoginE27d6f9e90() string {
+	return Catalog.Format(msgs.locale, "nativeLogin_e27d6f9e90", nil)
+}
+
 // MobileSendUploading says "Uploading images…"
 // in the language the app shows.
 func MobileSendUploading() string {

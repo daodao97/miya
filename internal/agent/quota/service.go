@@ -15,6 +15,10 @@ type Provider interface {
 	Read(context.Context) (Reading, error)
 }
 
+type accountProvider interface {
+	ReadWithAccount(context.Context) (Reading, error)
+}
+
 type Resetter interface {
 	Provider
 	Reset(context.Context, ResetAttempt) (ResetResult, error)
@@ -31,6 +35,15 @@ func NewService(providers ...Provider) *Service {
 // ReadAll returns usage in catalog order. Excluded agent IDs and disabled
 // opt-in agents keep their slots without invoking a provider.
 func (s *Service) ReadAll(ctx context.Context, enabledAgents []string, excludedAgents ...string) []Reading {
+	return s.readAll(ctx, false, enabledAgents, excludedAgents)
+}
+
+// ReadSubscriptions includes account details for the desktop subscription cards.
+func (s *Service) ReadSubscriptions(ctx context.Context, enabledAgents []string) []Reading {
+	return s.readAll(ctx, true, enabledAgents, nil)
+}
+
+func (s *Service) readAll(ctx context.Context, includeAccount bool, enabledAgents, excludedAgents []string) []Reading {
 	providers := catalog.Usage()
 	readings := make([]Reading, len(providers))
 	var wg sync.WaitGroup
@@ -39,13 +52,17 @@ func (s *Service) ReadAll(ctx context.Context, enabledAgents []string, excludedA
 			readings[i] = Reading{Agent: d.UsageID}
 			continue
 		}
-		wg.Go(func() { readings[i] = s.Read(ctx, d.UsageID) })
+		wg.Go(func() { readings[i] = s.read(ctx, d.UsageID, includeAccount) })
 	}
 	wg.Wait()
 	return readings
 }
 
 func (s *Service) Read(ctx context.Context, id string) Reading {
+	return s.read(ctx, id, false)
+}
+
+func (s *Service) read(ctx context.Context, id string, includeAccount bool) Reading {
 	r := Reading{Agent: id, At: time.Now()}
 	for _, p := range s.providers {
 		if p.ID() != id {
@@ -54,7 +71,11 @@ func (s *Service) Read(ctx context.Context, id string) Reading {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		var err error
-		r, err = p.Read(ctx)
+		read := p.Read
+		if provider, ok := p.(accountProvider); includeAccount && ok {
+			read = provider.ReadWithAccount
+		}
+		r, err = read(ctx)
 		if ctx.Err() != nil {
 			err = errors.New("Read timed out. Try again later.")
 		}

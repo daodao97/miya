@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"miya/internal/agent/catalog"
 )
 
 type Request struct {
@@ -103,13 +105,14 @@ func (m *Manager) Do(r Request) (State, error) {
 		return State{}, errors.New("Sign-in service has stopped")
 	}
 	if r.Action == "start" {
+		method := catalog.UsageFor(r.Agent).LoginMethod
 		if r.Method == "" {
-			r.Method = "browser"
-			if r.Agent == "codex" {
-				r.Method = "device"
+			r.Method = method
+			if r.Method == "" {
+				r.Method = "browser"
 			}
 		}
-		if (r.Agent == "codex" && r.Method != "device") || (r.Agent == "claude" && r.Method != "browser") {
+		if method != "" && r.Method != method {
 			return State{}, errors.New("Unsupported sign-in method")
 		}
 		if a := m.attempts[r.Agent]; a != nil && a.state.Active() {
