@@ -1724,7 +1724,7 @@ func (m *App) listView(drawerVisible func() bool) {
 		return
 	}
 	m.newConversationView(m.selectedProject(), drawerVisible)
-	m.composer(m.composerAgent())
+	m.composer(m.composerAgent)
 }
 
 // selectedProject is where a new conversation starts: the chosen project,
@@ -2034,43 +2034,44 @@ func (m *App) ShowProject(path string) {
 
 func (m *App) threadView(drawerVisible func() bool) {
 	p := m.Pal
-	cur := m.Viewer.Current()
-	listed, proj := m.find(m.Open)
-	title, agent := m.Title, cur.Agent
-	if listed.Title != "" {
-		title = listed.Title
-	}
-	if agent == "" {
-		agent = listed.Agent
-	}
-	if m.Open == 0 {
-		title, agent, proj = tr("New conversation"), m.composerAgent(), m.project(m.NewProject)
-	}
-	if agent == "" && m.Open != 0 {
-		agent = model.ThreadAgent(listed)
-	}
-	if title == "" {
-		title = tr("Conversations")
-	}
-	sub := proj.Name
-	if agent != "" {
-		sub = appmodel.AgentName(agent)
-		if proj.Name != "" {
-			sub += " · " + proj.Name
+	type threadHeading struct{ title, subtitle, agent, project string }
+	// Switching conversations keeps the /thread page mounted.
+	heading := ui.NewMemo(func() threadHeading {
+		m.revision().Get()
+		var title, agent string
+		var project model.ProjectSnapshot
+		if m.Open == 0 {
+			title, agent, project = tr("New conversation"), m.composerAgent(), m.project(m.NewProject)
+		} else {
+			cur := m.Viewer.Current()
+			listed, proj := m.find(m.Open)
+			if cur.ID == m.Open && cur.ServerID != "" && (listed.ServerID != cur.ServerID || model.ThreadAgent(listed) != model.ThreadAgent(cur)) {
+				listed, proj, _ = m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(cur), SessionID: cur.ServerID})
+			}
+			title = textutil.FirstNonEmpty(listed.Title, m.Title, tr("Conversations"))
+			agent = textutil.FirstNonEmpty(cur.Agent, model.ThreadAgent(listed))
+			project = proj
 		}
-	}
-	if line := m.HeaderConnectionLine(); line != "" {
-		sub = line
-	}
-	m.navBar(navBarOptions{
-		Path:          "/thread",
-		Title:         msgfmt.NativeText(title),
-		Subtitle:      sub,
-		TrailingCount: 1,
-		Trailing: func() {
-			more := m.navAction("more", tr("More"), "dots")
-			m.conversationActions(more, proj.Path)
-		},
+		subtitle := project.Name
+		if agent != "" {
+			subtitle = appmodel.AgentName(agent)
+			if project.Name != "" {
+				subtitle += " · " + project.Name
+			}
+		}
+		return threadHeading{msgfmt.NativeText(title), textutil.FirstNonEmpty(m.HeaderConnectionLine(), subtitle), agent, project.Path}
+	})
+	ui.DynamicOn(heading.Get, func(h threadHeading) {
+		m.navBar(navBarOptions{
+			Path:          "/thread",
+			Title:         h.title,
+			Subtitle:      h.subtitle,
+			TrailingCount: 1,
+			Trailing: func() {
+				more := m.navAction("more", tr("More"), "dots")
+				m.conversationActions(more, h.project)
+			},
+		})
 	})
 	// In a conversation the messages scroll under the composer, which
 	// floats over their bottom; a new or pending one keeps it below them.
@@ -2106,7 +2107,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 						m.pendingSendStatus()
 					})
 				}, func() {
-					m.newConversationView(proj, drawerVisible)
+					m.newConversationView(m.project(m.NewProject), drawerVisible)
 				})
 			})
 		})
@@ -2140,7 +2141,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 					ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
 				}
 			})
-			m.composer(agent)
+			m.composer(func() string { return heading.Get().agent })
 		})
 	})
 }
@@ -2212,7 +2213,7 @@ const composerFade = 18
 
 // composer is the floating message box: the agent, the text, the model's
 // effort, and a button that sends, or stops a running turn.
-func (m *App) composer(agent string) {
+func (m *App) composer(agent func() string) {
 	type composerKey struct {
 		agent, approval string
 		mode            composerMode
@@ -2220,11 +2221,11 @@ func (m *App) composer(agent string) {
 	}
 	ui.DynamicOn(func() composerKey {
 		m.revision().Get()
-		key := composerKey{agent: agent, mode: m.compose}
-		if m.Open == 0 {
-			key.agent = m.composerAgent()
-		} else if request, more, ok := m.composerRequest(); ok {
-			key.approval, key.moreApprovals = phoneproto.ApprovalFingerprint(request), more
+		key := composerKey{agent: agent(), mode: m.compose}
+		if m.Open != 0 {
+			if request, more, ok := m.composerRequest(); ok {
+				key.approval, key.moreApprovals = phoneproto.ApprovalFingerprint(request), more
+			}
 		}
 		return key
 	}, func(key composerKey) { m.renderComposer(key.agent) })

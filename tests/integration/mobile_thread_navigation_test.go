@@ -58,6 +58,9 @@ func TestMobileTaskOpensTargetConversation(t *testing.T) {
 				if m.Open != target.ID || m.Viewer.Current().ServerID != target.ServerID || m.Selected != "/b" || m.Viewer.Current().Agent != appmodel.AgentClaude {
 					t.Fatalf("did not navigate to exact target: open=%d current=%+v err=%q", m.Open, m.Viewer.Current(), m.SendErr)
 				}
+				if !tt.HasText(target.Title) || tt.HasText(source.Title) || !tt.HasText("Claude Code · proj-b") {
+					t.Fatalf("header did not follow the target conversation: %q", tt.Texts())
+				}
 				if pane.Open || destination.Open || tt.HasText("Back to tasks") {
 					t.Fatal("cached task popover covered destination")
 				}

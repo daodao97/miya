@@ -9,7 +9,57 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/automation"
+	"miya/internal/chat/model"
 )
+
+func TestMobileConversationHeaderFollowsDrawerSelection(t *testing.T) {
+	m := testMobileApp()
+	first, second := m.State.Projects[0].Threads[0], m.State.Projects[1].Threads[0]
+	m.OpenThread(first)
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	if !tt.HasText(first.Title) {
+		t.Fatalf("missing initial conversation title: %q", tt.Texts())
+	}
+	openMobileDrawer(t, tt)
+	if err := tt.Click("Project proj-b"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click(second.Title); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if m.Open != second.ID || !tt.HasText(second.Title) || tt.HasText(first.Title) || !tt.HasText("Codex · proj-b") {
+		t.Fatalf("header did not follow the selected conversation: open=%d texts=%q", m.Open, tt.Texts())
+	}
+}
+
+func TestMobileConversationHeaderUpdatesWhenListTitleArrives(t *testing.T) {
+	m := testMobileApp()
+	thread := m.State.Projects[0].Threads[0]
+	thread.Title = ""
+	m.State.Projects[0].Threads = []model.Thread{thread}
+	m.OpenThread(thread)
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	tt.Frame()
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Unsent draft")
+	thread.Title = "Title synced from desktop"
+	state := m.State
+	state.Projects = append([]model.ProjectSnapshot(nil), state.Projects...)
+	state.Projects[0].Threads = []model.Thread{thread}
+	m.ApplyPhoneState(state)
+	tt.Advance(time.Second)
+	if !tt.HasText(thread.Title) || tt.HasText("Conversations") {
+		t.Fatalf("header did not update when the list title arrived: %q", tt.Texts())
+	}
+	if m.Draft != "Unsent draft" || !tt.Focused("Message") {
+		t.Fatal("title update interrupted the draft")
+	}
+}
 
 func TestMobileDrawerDestinationsReturnToDrawer(t *testing.T) {
 	for _, fromConversation := range []bool{false, true} {

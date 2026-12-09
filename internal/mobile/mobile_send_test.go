@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"encoding/json"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +15,86 @@ import (
 	"miya/internal/remote"
 	"miya/internal/uiruntime"
 )
+
+func TestNewSendOpensLiveConversationOverPhoneConnection(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	_, wait := runMainPump(t)
+	m := NewMobileApp()
+	m.Loaded, m.Link, m.Connected = true, "miya://test", true
+	m.State = phoneproto.State{Projects: []model.ProjectSnapshot{{Name: "Project", Path: "/project", Current: true}}}
+	clientSide, serverSide := net.Pipe()
+	client, server := remote.NewPipeConn(clientSide), remote.NewPipeConn(serverSide)
+	m.Conn = client
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		_, _ = m.read(m.Generation, client)
+	}()
+	t.Cleanup(func() { client.Close(); server.Close(); <-readDone })
+	requests := make(chan remote.Request, 2)
+	go func() {
+		defer close(requests)
+		for range 2 {
+			var r remote.Request
+			if server.Receive(&r) != nil {
+				return
+			}
+			requests <- r
+		}
+	}()
+	nextRequest := func() remote.Request {
+		t.Helper()
+		select {
+		case r := <-requests:
+			return r
+		case <-time.After(time.Second):
+			t.Fatal("phone did not send a request")
+			return remote.Request{}
+		}
+	}
+	const prompt = "First message from the phone"
+	m.Draft = prompt
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	request := nextRequest()
+	if request.Op != "send" || request.Thread != 0 || request.Text != prompt {
+		t.Fatalf("unexpected new send: %+v", request)
+	}
+	if !wait(time.Second, func() bool { return m.sending != nil && m.sending.stage == tr("Waiting for desktop…") }) {
+		t.Fatal("transport did not finish sending")
+	}
+	if err := server.Send(remote.Frame{Type: "sent", Thread: 42}); err != nil {
+		t.Fatal(err)
+	}
+	if !wait(time.Second, func() bool { return m.Open == 42 && !m.Sending }) {
+		t.Fatal("phone did not open the acknowledged conversation")
+	}
+	if r := nextRequest(); r.Op != "subscribe" || r.Thread != 42 {
+		t.Fatalf("unexpected live subscription: %+v", r)
+	}
+	data, err := json.Marshal(phoneproto.ThreadDelta{
+		Thread: model.Thread{ID: 42, Agent: request.Agent, ServerID: "created", Title: "New task", HistoryLoaded: true, Busy: true},
+		Reset:  true, Order: []int{1, 2}, Changed: []model.Message{
+			{ID: 1, Role: "user", Content: request.Text},
+			{ID: 2, Role: "assistant", Content: "Live reply from the desktop"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Send(remote.Frame{Type: "thread", Thread: 42, Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	if !wait(time.Second, func() bool { return len(m.Viewer.Current().Messages) == 2 && len(m.Outbox) == 0 }) {
+		t.Fatal("phone did not replace the pending message with live history")
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText("Live reply from the desktop") || tt.HasText("Sending…") || tt.HasText("Syncing conversation…") {
+		t.Fatalf("conversation page did not render live history: %q", tt.Texts())
+	}
+}
 
 func TestOfflineSendResumesOnceAfterDesktopState(t *testing.T) {
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
