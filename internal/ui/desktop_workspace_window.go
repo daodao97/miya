@@ -95,7 +95,7 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 		MinWidth:             780,
 		MinHeight:            580,
 		TitleBarStyle:        mygo.TitleBarHidden,
-		TrafficLightPosition: &mygo.Point{X: 18, Y: 20},
+		TrafficLightPosition: &mygo.Point{X: 18, Y: 14},
 		BackgroundColor:      windowBackground(app),
 		Content:              ui.View(func() { m.renderWorkspaceWindow(ww) }),
 	})

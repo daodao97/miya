@@ -291,7 +291,7 @@ func DesktopMain() {
 			MinWidth:             780,
 			MinHeight:            580,
 			TitleBarStyle:        mygo.TitleBarHidden,
-			TrafficLightPosition: &mygo.Point{X: 18, Y: 20},
+			TrafficLightPosition: &mygo.Point{X: 18, Y: 14},
 			BackgroundColor:      windowBackground(app.activeWorkspaceApp()),
 			StateKey:             "main",
 			Content:              ui.View(app.Render),

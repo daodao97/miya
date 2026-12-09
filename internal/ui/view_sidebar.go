@@ -14,6 +14,8 @@ import (
 	"miya/internal/widgets"
 )
 
+const desktopTopBarHeight = 44
+
 func (app *App) SidebarView() {
 	c := ui.Current()
 	bar := c.TitleBar().Get()
@@ -28,7 +30,7 @@ func (app *App) SidebarView() {
 		}
 		return width
 	}), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
-		ui.Row().Style(style.Height(56), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
+		ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
 			if bar.Left > 0 {
 				ui.Box().Style(style.Width(bar.Left))
 				ui.Spacer()
@@ -494,7 +496,7 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 func (app *App) header() {
 	c := ui.Current()
 	bar := c.TitleBar().Get()
-	ui.Row().Style(style.Height(56), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
 		if !app.Sidebar {
 			ui.Box().Style(style.Width(max(bar.Left, 52)))
 			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {

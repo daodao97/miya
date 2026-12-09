@@ -401,7 +401,7 @@ func (app *App) rightPanel(p *panelState) {
 
 	// The panel fades in as it opens; its place and width follow the
 	// divider at once, so nothing of it lags a drag.
-	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
+	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Margin(0, 0, 0, -4), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
 	widgets.ResizeDivider(divider, 4, func(dx float32) {
 		app.panelWidth = min(max(app.panelWidth-dx, 320), 960)
 		app.Bump()
@@ -463,7 +463,7 @@ func (app *App) workspaceChanged(p *panelState) {
 }
 
 func (app *App) panelHeader(p *panelState) {
-	ui.Row().Style(style.Height(56), style.NoShrink(true), style.Align(style.Center), style.Gap(6), style.Padding(0, 14, 0, 10)).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(6), style.Padding(0, 10, 0, 10)).DragWindow().Children(func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0)).Key("tabs").Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				ui.For(func() []*PanelSurface {
@@ -510,7 +510,7 @@ func (app *App) panelTab(p *panelState, s *PanelSurface) {
 		return tabLabel{text, icon}
 	})
 	label := func() string { return info.Get().text }
-	tab := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6), style.Height(28), style.MinWidth(100), style.MaxWidth(176), style.Padding(0, 8, 0, 8), style.Radius(6),
+	tab := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6), style.Height(28), style.MinWidth(92), style.MaxWidth(176), style.Padding(0, 8, 0, 8), style.Radius(6),
 		style.Dynamic(func() style.Attr {
 			if active() {
 				return style.Background(widgets.Chosen)

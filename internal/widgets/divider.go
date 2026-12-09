@@ -7,7 +7,7 @@ import (
 
 // ResizeDivider follows the pointer in window coordinates, so resizing the
 // pane does not move the coordinate system used by the active drag.
-func ResizeDivider(divider ui.Element, marginRight float32, resize func(float32)) {
+func ResizeDivider(divider ui.Element, marginLeft float32, resize func(float32)) {
 	dragging := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	var previous float32
@@ -28,7 +28,7 @@ func ResizeDivider(divider ui.Element, marginRight float32, resize func(float32)
 			dragging.Set(false)
 		}
 	}).Children(func() {
-		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Margin(0, marginRight, 0, 0), s.Background(func() s.Color {
+		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Margin(0, 0, 0, marginLeft), s.Background(func() s.Color {
 			if hovered.Get() || dragging.Get() {
 				return Muted
 			}
