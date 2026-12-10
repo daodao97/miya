@@ -57,8 +57,7 @@ func (m *App) automationPhoneBriefing() {
 	}
 	// The card rises in once the desktop answers, below the automations,
 	// sliding as they come and go; its time opens under the switch.
-	card := widgets.Reveal
-	ui.Column().Style(s.Width(s.Fill)).Style(card).Children(func() {
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		m.settingsGroup("", tr("One notice a day with the last 24 hours of runs and what needs you; nothing on a day with nothing to say"), func() {
 			on := a.Briefing.Time != ""
 			m.settingsSwitchRow("on", tr("Daily briefing"), &on, tr("Daily briefing"), !m.Connected, func() {

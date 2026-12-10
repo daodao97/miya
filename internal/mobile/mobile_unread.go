@@ -21,10 +21,15 @@ func (m *App) unreadFor(t model.Thread) (notification.Unread, bool) {
 }
 
 func (m *App) ApplyNotifications(n notification.PhoneState) {
-	if n.Unread == nil {
+	if n.Revision < m.BadgeRevision {
 		return
 	}
-	if n.Revision < m.BadgeRevision {
+	if n.Unread == nil {
+		if n.Revision > m.BadgeRevision {
+			m.BadgeRevision = n.Revision
+			m.State.Notifications.Revision = n.Revision
+			m.updateBadge()
+		}
 		return
 	}
 	m.BadgeRevision = n.Revision

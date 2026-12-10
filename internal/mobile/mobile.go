@@ -355,6 +355,7 @@ func mobileMain() {
 	})
 	mygo.App.OnDidBecomeActive(func() {
 		uiruntime.RunOnMain(func() {
+			m.updateBadge()
 			m.checkMobileUpdate()
 			m.requestPush()
 			m.markCompletionRead()
@@ -532,6 +533,7 @@ func (m *App) enterBackground(_ bool) {
 
 func (m *App) enterForeground() {
 	m.background = false
+	m.updateBadge()
 	m.updateKeepRunning()
 	m.syncFromICloud()
 	switch {

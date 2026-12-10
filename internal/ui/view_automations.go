@@ -173,7 +173,7 @@ func (app *App) automationsView() {
 	}
 	// The list, an automation and the form cross to one another, keyed by
 	// the page and the automation it shows.
-	ui.Column().Key("automations-page:"+a.Page+":"+a.Detail).Style(style.Width(style.Fill), style.MaxWidth(880), style.AlignSelf(style.Center), style.Gap(18)).Style(widgets.CrossFade).Children(func() {
+	ui.Column().Key("automations-page:"+a.Page+":"+a.Detail).Style(style.Width(style.Fill), style.MaxWidth(880), style.AlignSelf(style.Center), style.Gap(18)).Children(func() {
 		switch a.Page {
 		case "form":
 			app.automationForm()
@@ -279,7 +279,7 @@ func (app *App) automationList() {
 			// its id: those added grow in, those deleted collapse, and the
 			// rest slide.
 			for i, v := range a.list {
-				ui.Column().Key("automation:" + v.ID).Style(style.Width(style.Fill)).Style(widgets.RowMotion).Children(func() {
+				ui.Column().Key("automation:" + v.ID).Style(style.Width(style.Fill)).Children(func() {
 					if i > 0 {
 						ui.Box().Key("sep").Style(style.Width(style.Fill), style.Padding(0, 0, 0, 68)).Children(func() {
 							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
@@ -379,9 +379,9 @@ func (app *App) automationRow(v automation.View) {
 			}
 			runBadge(last, has, v.Running)
 		})
-		on := v.Enabled
-		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
-			app.toggleAutomation(v.ID, on)
+		on := ui.NewSignal(v.Enabled)
+		ui.Switch(on, "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
+			app.toggleAutomation(v.ID, on.Peek())
 		})
 		ui.Row().Style(style.Width(64), style.NoShrink(true), style.Justify(style.End), style.Gap(2)).Children(func() {
 			widgets.ToolButton("player-play", tr("Run now")).Key("run").OnClick(func() {
@@ -402,16 +402,30 @@ func (app *App) automationRow(v automation.View) {
 
 func (app *App) toggleAutomation(id string, on bool) {
 	a := &app.Autos
+	prev := on
+	hasPrev := false
 	for i := range a.list {
 		if a.list[i].ID == id {
+			prev = a.list[i].Enabled
+			hasPrev = true
 			a.list[i].Enabled = on
 		}
 	}
+	a.err = ""
 	app.autoCall("automationToggle", automation.Request{ID: id, Enabled: on}, func(_ json.RawMessage, err error) {
 		if err != nil {
+			if hasPrev {
+				for i := range a.list {
+					if a.list[i].ID == id {
+						a.list[i].Enabled = prev
+					}
+				}
+			}
 			a.err = err.Error()
+			app.loadAutomations()
+			return
 		}
-		app.loadAutomations()
+		a.loadedAt = time.Now()
 	})
 }
 
@@ -476,9 +490,9 @@ func (app *App) automationDetail() {
 			ui.Text(v.Name).Style(style.FontSize(24), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			ui.Text(filepath.Base(v.Project)+" · "+model.AgentName(v.Agent)+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
-		on := v.Enabled
-		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
-			app.toggleAutomation(v.ID, on)
+		on := ui.NewSignal(v.Enabled)
+		ui.Switch(on, "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
+			app.toggleAutomation(v.ID, on.Peek())
 		})
 		ui.Button(tr("Edit")).Key("edit").OnClick(func() {
 			defer app.Bump()
@@ -547,16 +561,18 @@ func (app *App) automationDetail() {
 		})
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-		carry := !v.NoCarryOver
-		ui.Switch(widgets.ValueSignal(&carry), "").Key("carry").Label(tr("Include previous result")).Style(style.NoShrink(true)).OnChange(func() {
-			save(func(a *automation.Automation) { a.NoCarryOver = !carry })
+		carry := ui.NewSignal(!v.NoCarryOver)
+		ui.Switch(carry, "").Key("carry").Label(tr("Include previous result")).Style(style.NoShrink(true)).OnChange(func() {
+			nextCarry := carry.Peek()
+			save(func(a *automation.Automation) { a.NoCarryOver = !nextCarry })
 		})
 		ui.Text(tr("Include the previous structured result with each run so the agent can compare changes")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-		isolated := v.Worktree
-		ui.Switch(widgets.ValueSignal(&isolated), "").Key("worktree").Label(tr("Run in a separate worktree")).Style(style.NoShrink(true)).OnChange(func() {
-			save(func(a *automation.Automation) { a.Worktree = isolated })
+		isolated := ui.NewSignal(v.Worktree)
+		ui.Switch(isolated, "").Key("worktree").Label(tr("Run in a separate worktree")).Style(style.NoShrink(true)).OnChange(func() {
+			nextIsolated := isolated.Peek()
+			save(func(a *automation.Automation) { a.Worktree = nextIsolated })
 		})
 		ui.Text(tr("Each run works on its own Git branch, so it cannot collide with your edits; merge or discard its changes afterwards")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 	})
@@ -598,9 +614,10 @@ func (app *App) automationDetail() {
 	})
 	if v.Worktree && v.Check != "" {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			recheck := v.Recheck
-			ui.Switch(widgets.ValueSignal(&recheck), "").Key("recheck").Label(tr("Recheck in a clean checkout")).Style(style.NoShrink(true)).OnChange(func() {
-				save(func(a *automation.Automation) { a.Recheck = recheck })
+			recheck := ui.NewSignal(v.Recheck)
+			ui.Switch(recheck, "").Key("recheck").Label(tr("Recheck in a clean checkout")).Style(style.NoShrink(true)).OnChange(func() {
+				nextRecheck := recheck.Peek()
+				save(func(a *automation.Automation) { a.Recheck = nextRecheck })
 			})
 			ui.Text(tr("Before you merge, run the check again on only the changes; files git ignores, such as installed dependencies, are not there")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		})
@@ -1288,15 +1305,15 @@ func (app *App) briefingSetting() {
 		return
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
-		on := a.briefing.Time != ""
-		ui.Switch(widgets.ValueSignal(&on), "").Key("on").Label(tr("Daily briefing")).Style(style.NoShrink(true)).OnChange(func() {
+		on := ui.NewSignal(a.briefing.Time != "")
+		ui.Switch(on, "").Key("on").Label(tr("Daily briefing")).Style(style.NoShrink(true)).OnChange(func() {
 			at := ""
-			if on {
+			if on.Peek() {
 				at = textutil.FirstNonEmpty(a.briefingTime, "09:00")
 			}
 			app.briefingCall("set", at)
 		})
-		if on {
+		if on.Peek() {
 			ui.TextInput(widgets.ValueSignal(&a.briefingTime)).Placeholder("09:00").Key("time").Label(tr("Briefing time")).Style(style.Width(90), style.FontSize(12))
 			ui.Button(tr("Save")).Key("save").OnClick(func() {
 				defer app.Bump()
