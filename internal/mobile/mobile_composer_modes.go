@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/profile"
 	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
 	phonetransfer "miya/internal/phone/transfer"
@@ -168,7 +169,71 @@ func (m *App) composerPanel(agent string) {
 				})
 			}
 		}
+		m.profileStrip(agent)
 		m.panelTools(agent)
+	})
+}
+
+func (m *App) profileStrip(agent string) {
+	if len(m.State.Profiles) == 0 || agent == "" {
+		return
+	}
+	p := m.Pal
+	usable := m.usableProfiles(agent)
+	activePID := m.composerProfileID(agent)
+	activeView, hasActive := m.profileView(activePID)
+	show := len(usable) > 1 || (activePID != "" && activePID != profile.LegacyID(agent))
+	if !show {
+		return
+	}
+	if m.threadSwitchLocked() {
+		unhealthy := !hasActive || activeView.Archived || !activeView.Enabled || !activeView.Usable
+		color := p.muted
+		if unhealthy {
+			color = widgets.Danger
+		}
+		label := m.profileLabel(activePID)
+		if label == "" {
+			label = tr("Default")
+		}
+		ui.Row().Key("bound-profile").Style(style.Width(style.Fill), style.Padding(0, 6), style.Align(style.Center), style.Gap(6)).Children(func() {
+			widgets.Icon("lock", 13, color)
+			ui.Text(tr("Profile")+": "+label).Style(style.FontSize(m.Font(13)), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"))
+		})
+		return
+	}
+	row := ui.ScrollView().Key("profile-strip").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(38), style.NoShrink(true), m.crossFade())
+	row.Children(func() {
+		ui.Row().Style(style.Gap(8), style.Padding(0, 2), style.Align(style.Center)).Children(func() {
+			for _, v := range usable {
+				v := v
+				selected := v.ID == activePID
+				label := textutil.FirstNonEmpty(v.Name, v.ID)
+				b := m.phoneButton().Key("mprofile:"+v.ID).Style(style.Height(34), style.Padding(0, 12), style.Radius(17), style.NoShrink(true)).Label(label).Role(ui.RoleRadio).Checked(selected)
+				if selected {
+					b.Style(style.Background(m.raised()))
+				} else {
+					b.Style(style.BorderWidth(1), style.BorderColor(p.sep))
+				}
+				b.Children(func() {
+					color := p.muted
+					if selected {
+						color = p.ink
+					}
+					ui.Text(label).Style(style.FontSize(m.Font(13)), style.TextColor(color), style.SingleLine(true))
+				})
+				b.OnClick(func() {
+					defer m.Refresh()
+					if m.Open == 0 {
+						m.NewProfileID = v.ID
+					} else {
+						m.SwitchThreadID = m.Open
+						m.SwitchAgent = v.Agent
+						m.SwitchProfileID = v.ID
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -424,7 +489,7 @@ func (m *App) panelTools(agent string) {
 	ui.Row().Key("tools").Style(style.Width(style.Fill), style.MinHeight(52), style.Align(style.Center)).Style(m.crossFade()).Children(func() {
 		ui.For(func() []string {
 			m.revision().Get()
-			if m.Open != 0 {
+			if m.threadSwitchLocked() {
 				return []string{agent}
 			}
 			return m.availableAgentIDs()
@@ -440,14 +505,20 @@ func (m *App) panelTools(agent string) {
 				defer m.Refresh()
 				if id == agent {
 					m.compose = composeText
-				} else {
+				} else if m.Open == 0 {
 					m.NewAgent = id
+					m.NewProfileID = ""
+					m.wheel.kind = ""
+				} else {
+					m.SwitchThreadID = m.Open
+					m.SwitchAgent = id
+					m.SwitchProfileID = ""
 					m.wheel.kind = ""
 				}
 			})
 			ui.Show(func() bool {
 				m.revision().Get()
-				return m.Open == 0 && len(m.availableAgentIDs()) > 1
+				return !m.threadSwitchLocked() && len(m.availableAgentIDs()) > 1
 			}, func() { ui.Spacer().Key("gap:" + id) })
 		})
 		ui.Spacer()

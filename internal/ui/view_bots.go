@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/textutil"
@@ -48,10 +49,11 @@ type botsUI struct {
 	RemoveFiles   bool
 
 	// Create form fields
-	NewName    string
-	NewPurpose string
-	NewAgent   string
-	NewPolicy  string
+	NewName      string
+	NewPurpose   string
+	NewAgent     string
+	NewProfileID string
+	NewPolicy    string
 
 	// Detail fields
 	Detail           *bot.Detail
@@ -83,6 +85,10 @@ func (app *App) ShowNewBot() {
 		if id := app.C.CurrentAgent(); slices.Contains(agents, id) {
 			b.NewAgent = id
 		}
+	}
+	b.NewProfileID = ""
+	if b.NewAgent != "" && b.NewAgent == app.C.CurrentAgent() {
+		b.NewProfileID = app.C.CurrentProfileID()
 	}
 	if b.NewPolicy == "" {
 		b.NewPolicy = app.C.SelectedPermissionPolicy()
@@ -359,6 +365,9 @@ func (app *App) botsListView() {
 							if v.Agent != "" {
 								badge(model.AgentName(v.Agent))
 							}
+							if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
+								badge(app.profileDisplayName(v.ProfileID))
+							}
 							if v.Paused {
 								botStatusPill(tr("Paused"), autoWarn, autoWarnBg)
 							}
@@ -413,6 +422,10 @@ func (app *App) botCreateView() {
 		)
 		app.botAgentList(tr("Default agent"), b.NewAgent, func(id string) {
 			b.NewAgent = id
+			b.NewProfileID = ""
+		})
+		app.botProfileList(tr("Profile"), b.NewAgent, b.NewProfileID, func(pid string) {
+			b.NewProfileID = pid
 		})
 		permissionList(tr("Permission mode"),
 			tr("Controls whether this bot asks for approval before running commands or editing files."),
@@ -430,10 +443,11 @@ func (app *App) botCreateView() {
 				b.Saving = true
 				b.Err = ""
 				in := bot.CreateInput{
-					Name:    b.NewName,
-					Purpose: b.NewPurpose,
-					Agent:   b.NewAgent,
-					Policy:  b.NewPolicy,
+					Name:      b.NewName,
+					Purpose:   b.NewPurpose,
+					Agent:     b.NewAgent,
+					ProfileID: b.NewProfileID,
+					Policy:    b.NewPolicy,
 				}
 				go func() {
 					v, err := app.C.CreateBot(in)
@@ -478,6 +492,63 @@ func (app *App) botAgentList(title, selected string, pick func(string)) {
 	widgets.SettingsList(title, "", rows...)
 }
 
+func (app *App) botProfileList(title, agentID, selectedProfileID string, pick func(string)) {
+	if agentID == "" {
+		return
+	}
+	usable := app.usableProfilesForAgent(agentID)
+	cur := strings.TrimSpace(selectedProfileID)
+	show := len(usable) > 1 || (cur != "" && cur != profile.LegacyID(agentID))
+	if !show {
+		return
+	}
+	effective := cur
+	if effective == "" {
+		effective = app.defaultProfileForAgent(agentID)
+	}
+	rows := make([]func(), 0, len(usable)+1)
+	listed := false
+	for _, v := range usable {
+		v := v
+		if v.ID == effective {
+			listed = true
+		}
+		rows = append(rows, func() {
+			label := textutil.FirstNonEmpty(v.Name, v.ID)
+			b := ui.ButtonBase().Key("profile:"+v.ID).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(12), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(label)
+			b.Style(style.Hover(style.Background(widgets.Hover)))
+			b.Style(widgets.HoverColors)
+			b.Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(label).Style(style.FontSize(13), style.TextColor(widgets.Ink))
+					if sub := profileAuthSummary(v); sub != "" {
+						ui.Text(sub).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+					}
+				})
+				if effective == v.ID {
+					widgets.Icon("check", 16, widgets.Ink)
+				}
+			})
+			b.OnClick(func() {
+				defer app.Bump()
+				if effective != v.ID {
+					pick(v.ID)
+				}
+			})
+		})
+	}
+	if !listed && effective != "" {
+		label := app.profileDisplayName(effective)
+		rows = append(rows, func() {
+			ui.Row().Key("profile-missing:"+effective).Style(style.Width(style.Fill), style.MinHeight(44), style.Align(style.Center), style.Gap(12), style.Padding(8, 14)).Children(func() {
+				ui.Text(label).Style(style.FontSize(13), style.TextColor(widgets.Danger), style.Grow(1))
+				widgets.Icon("check", 16, widgets.Danger)
+			})
+		})
+	}
+	widgets.SettingsList(title, tr("Pins this bot to a specific profile so changing default profiles does not switch its account or provider."), rows...)
+}
+
 // botDetailView follows Miya's macOS System Settings visual language: an
 // identity header and centered icon-over-label toolbar over one 680px column
 // of grouped SettingsGroup panes.
@@ -505,7 +576,11 @@ func (app *App) botDetailView() {
 							}
 						})
 						if d.Bot.Agent != "" {
-							ui.Text(model.AgentName(d.Bot.Agent)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
+							sub := model.AgentName(d.Bot.Agent)
+							if d.Bot.ProfileID != "" && d.Bot.ProfileID != profile.LegacyID(d.Bot.Agent) {
+								sub += " · " + app.profileDisplayName(d.Bot.ProfileID)
+							}
+							ui.Text(sub).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
 						}
 					})
 					ui.PrimaryButton(tr("Open chat")).Key("open-chat").OnClick(func() {
@@ -653,7 +728,14 @@ func (app *App) botGeneralPane(d *bot.Detail) {
 			return
 		}
 		b.EditAgent = id
-		app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Agent: &id}, tr("Saved"))
+		defPID := app.defaultProfileForAgent(id)
+		app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Agent: &id, ProfileID: &defPID}, tr("Saved"))
+	})
+	app.botProfileList(tr("Profile"), d.Bot.Agent, d.Bot.ProfileID, func(pid string) {
+		if b.Saving {
+			return
+		}
+		app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{ProfileID: &pid}, tr("Saved"))
 	})
 
 	// Permission mode — reuses Miya's native Settings permissionList

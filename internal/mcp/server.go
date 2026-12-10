@@ -59,6 +59,7 @@ var allTools = []mcpproto.Tool{
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"task":            map[string]any{"type": "string", "description": "What to do, with everything the other agent needs"},
 			"agent":           map[string]any{"type": "string", "enum": model.Backends, "description": "Agent for a new conversation (default: this conversation's)"},
+			"profile_id":      map[string]any{"type": "string", "description": "Optional profile ID from list_agents profiles list for a new conversation (default: the agent's default profile)"},
 			"model":           map[string]any{"type": "string", "description": "An exact model choice from list_agents (default: the agent's current choice)"},
 			"effort":          map[string]any{"type": "string", "description": "An exact thinking choice from list_agents (default: the agent's current choice)"},
 			"thread_id":       map[string]any{"type": "string", "description": "Full miya:// session link of an existing conversation"},

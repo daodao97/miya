@@ -121,6 +121,8 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 			})
 		})
 	})
+	app.profileDialogView()
+	app.providerDialogView()
 	// What Settings changes (appearance, language, agents…) shows in the
 	// main window too. The main window never redraws this one from its own
 	// frames, so the two cannot keep each other drawing.

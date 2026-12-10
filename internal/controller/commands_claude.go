@@ -4,7 +4,9 @@ import (
 	"strings"
 	"time"
 
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
+	"miya/internal/agent/profile"
 	"miya/internal/chat/model"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/uiruntime"
@@ -74,7 +76,13 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 		}()
 		return
 	}
-	binary, args, env, ctx := c.ClaudeBinary, c.ClaudeArgs, c.ClaudeEnv, c.Ctx
+	snap := c.claudeSnapshotForProfile(profile.LegacyID(catalog.Claude))
+	binary, args, env, ctx := snap.Binary, append([]string(nil), snap.Args...), append([]string(nil), snap.Env...), c.Ctx
+	if binary == "" || snap.Error != "" {
+		delete(c.claudeCmdLoading, cwd)
+		c.setClaudeCommands(cwd, nil, claudeCommandsFailed)
+		return
+	}
 	go func() {
 		cat, err := claude.ReadCatalog(ctx, binary, args, env, cwd)
 		list := cat.Commands

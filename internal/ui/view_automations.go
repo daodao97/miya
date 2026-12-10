@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/profile"
 	"miya/internal/async"
 	"miya/internal/automation"
 	"miya/internal/chat/model"
@@ -44,6 +45,7 @@ type automationsUI struct {
 	Request     string
 	project     string
 	Agent       string
+	ProfileID   string
 	projectOpen bool
 	enable      bool
 	Draft       *automation.View
@@ -219,8 +221,12 @@ func runBadge(run automation.Run, has, running bool) {
 	})
 }
 
-func automationSubline(v automation.View) string {
-	parts := []string{filepath.Base(v.Project), model.AgentName(v.Agent)}
+func (app *App) automationSubline(v automation.View) string {
+	agentLabel := model.AgentName(v.Agent)
+	if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
+		agentLabel += " (" + app.profileDisplayName(v.ProfileID) + ")"
+	}
+	parts := []string{filepath.Base(v.Project), agentLabel}
 	if v.Check != "" {
 		parts = append(parts, tr("Completion criteria ")+v.Check)
 	} else {
@@ -356,7 +362,7 @@ func (app *App) automationRow(v automation.View) {
 			if !v.Enabled {
 				name.Style(style.TextColor(widgets.Muted))
 			}
-			ui.Text(automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(app.automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		open.OnClick(func() {
 			defer app.Bump()
@@ -488,7 +494,11 @@ func (app *App) automationDetail() {
 		autoTile(v.Agent, 48)
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			ui.Text(v.Name).Style(style.FontSize(24), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text(filepath.Base(v.Project)+" · "+model.AgentName(v.Agent)+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
+			agentLabel := model.AgentName(v.Agent)
+			if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
+				agentLabel += " (" + app.profileDisplayName(v.ProfileID) + ")"
+			}
+			ui.Text(filepath.Base(v.Project)+" · "+agentLabel+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		on := ui.NewSignal(v.Enabled)
 		ui.Switch(on, "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
@@ -769,9 +779,12 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 	a := &app.Autos
 	c := app.C
 	a.Page, a.editID, a.Request, a.Draft, a.DraftErr, a.Drafting, a.editing, a.editErr = "form", "", "", nil, "", false, "", ""
-	a.enable, a.project, a.Agent, a.projectOpen = true, c.State().Cwd, textutil.FirstNonEmpty(c.AvailableAgents()...), false
+	a.enable, a.project, a.Agent, a.ProfileID, a.projectOpen = true, c.State().Cwd, textutil.FirstNonEmpty(c.AvailableAgents()...), "", false
 	if c.State().Agent != nil {
 		a.Agent = c.State().Agent()
+	}
+	if a.Agent != "" && a.Agent == c.CurrentAgent() {
+		a.ProfileID = c.CurrentProfileID()
 	}
 	a.gen++
 	// The window reads the recipe files itself: they are on this computer,
@@ -780,7 +793,7 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 	if v != nil {
 		draft := *v
 		a.editID, a.Request, a.Draft = v.ID, textutil.FirstNonEmpty(v.Request, v.Instructions), &draft
-		a.project, a.Agent, a.enable = v.Project, v.Agent, v.Enabled
+		a.project, a.Agent, a.ProfileID, a.enable = v.Project, v.Agent, v.ProfileID, v.Enabled
 	}
 }
 
@@ -946,9 +959,31 @@ func (app *App) automationComposer() {
 					defer app.Bump()
 					if a.Agent != ag {
 						a.Agent = ag
+						a.ProfileID = ""
 						app.invalidateDraft()
 					}
 				})
+			}
+			if usable := app.usableProfilesForAgent(a.Agent); len(usable) > 1 || (a.ProfileID != "" && a.ProfileID != profile.LegacyID(a.Agent)) {
+				effective := strings.TrimSpace(a.ProfileID)
+				if effective == "" {
+					effective = app.defaultProfileForAgent(a.Agent)
+				}
+				for _, pv := range usable {
+					pv := pv
+					label := textutil.FirstNonEmpty(pv.Name, pv.ID)
+					pb := widgets.Quiet().Key("auto-profile:" + pv.ID).Style(style.Height(28)).Style(style.PaddingX(9)).Label(label)
+					if effective == pv.ID {
+						pb.Style(style.Background(widgets.SelectedBg))
+					}
+					pb.Children(func() {
+						ui.Text(label).Style(style.FontSize(12), style.SingleLine(true))
+					})
+					pb.OnClick(func() {
+						defer app.Bump()
+						a.ProfileID = pv.ID
+					})
+				}
 			}
 			ui.Spacer()
 			ui.Text(tr("Type @ to select and reference other conversations")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
@@ -1151,7 +1186,7 @@ func (app *App) saveAutomationForm(runNow bool) {
 		return
 	}
 	d := a.Draft.Automation
-	d.ID, d.Enabled, d.Request, d.Project, d.Agent = a.editID, a.enable, strings.TrimSpace(a.Request), a.project, a.Agent
+	d.ID, d.Enabled, d.Request, d.Project, d.Agent, d.ProfileID = a.editID, a.enable, strings.TrimSpace(a.Request), a.project, a.Agent, a.ProfileID
 	a.Saving = true
 	app.autoCall("automationSave", automation.Request{Automation: &d}, func(raw json.RawMessage, err error) {
 		a.Saving = false

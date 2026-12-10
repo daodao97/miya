@@ -1,6 +1,9 @@
 package desktopui
 
 import (
+	"fmt"
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -17,14 +20,39 @@ func (app *App) chatView() {
 		app.MessageList(app.C.Current)
 	})
 	type composerKey struct {
-		thread  int
-		project string
-		agent   string
+		thread     int
+		project    string
+		agent      string
+		profile    string
+		profileSig string
 	}
 	ui.DynamicOn(func() composerKey {
 		app.track()
-		return composerKey{app.C.Current().ID, app.C.State().Cwd, app.C.CurrentAgent()}
+		return composerKey{
+			thread:     app.C.Current().ID,
+			project:    app.C.State().Cwd,
+			agent:      app.C.CurrentAgent(),
+			profile:    app.C.CurrentProfileID(),
+			profileSig: app.composerProfileSignature(),
+		}
 	}, func(composerKey) { app.composerArea() })
+}
+
+func (app *App) composerProfileSignature() string {
+	agent := app.C.CurrentAgent()
+	views := app.C.ProfileViews()
+	if len(views) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, v := range views {
+		if v.Agent != agent {
+			continue
+		}
+		fmt.Fprintf(&b, "%s\x1f%s\x1f%t\x1f%t\x1f%t\x1f%s\x1f%s\x1f%s\x1e",
+			v.ID, v.Name, v.Enabled, v.Archived, v.Usable, v.AuthMode, v.ProviderName, v.Reason)
+	}
+	return b.String()
 }
 
 func (app *App) home() {

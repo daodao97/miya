@@ -125,7 +125,7 @@ func TestCodexRestartsForProvidersOnlyWhenIdle(t *testing.T) {
 
 // claudeArgs are the arguments Claude Code's conversations start with.
 func claudeArgs(c *Controller) []string {
-	return claudeAgentHost{agentWorkspace{c}}.Snapshot().Args
+	return claudeAgentHost{agentWorkspace: agentWorkspace{c}}.Snapshot().Args
 }
 
 func TestOneProviderServesClaudeAndCodexThroughItsOwnEndpoints(t *testing.T) {

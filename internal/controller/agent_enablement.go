@@ -216,6 +216,7 @@ func (c *Controller) SetAgentEnabled(id string, on bool) {
 	if !on && c.Agent != nil && c.Agent() == id && c.SetAgent != nil {
 		c.SetAgent(c.newConversationAgent())
 	}
+	c.syncLegacyProfileEnabled(id, on)
 	c.agentAvailabilityChanged()
 }
 

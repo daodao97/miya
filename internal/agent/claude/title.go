@@ -59,17 +59,21 @@ func (b Adapter) nameAfterTurn(id int) {
 	if request == "" {
 		return
 	}
-	if _, seen := titled.LoadOrStore(t.ServerID, true); seen {
+	snap := c.Snapshot()
+	profileID := t.ProfileID
+	if profileID == "" {
+		profileID = snap.ProfileID
+	}
+	if _, seen := titled.LoadOrStore(profileID+"\x00"+t.ServerID, true); seen {
 		return
 	}
-	snap := c.Snapshot()
 	cfg := cli.Config{Binary: snap.Binary, Args: append([]string(nil), snap.Args...), Env: append([]string(nil), snap.Env...)}
-	cwd, sid, parent := c.ThreadWorkspace(id), t.ServerID, c.Context()
+	cwd, sid, configDir, parent := c.ThreadWorkspace(id), t.ServerID, snap.ConfigDir, c.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
 	uiruntime.GoAsync(func() {
-		path := transcript.Find(cwd, sid)
+		path := transcript.FindIn(configDir, cwd, sid)
 		if path == "" {
 			return
 		}

@@ -2,14 +2,18 @@ package transcript
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 // forkClaudeSessionBefore writes the active branch of a session before its
@@ -143,27 +147,57 @@ func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 // Sessions replaced by a rewind are kept by Claude Code but not listed.
 var supersededMu sync.Mutex
 
-func SupersededPath() string {
+func SupersededPathIn(configDir string) string {
 	dir := appdir.File("quickgui-claude")
 	if dir == "" {
 		return ""
 	}
+	if trimmed := strings.TrimSpace(configDir); trimmed != "" {
+		clean := filepath.Clean(trimmed)
+		if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+			clean = filepath.Clean(resolved)
+		}
+		sum := sha256.Sum256([]byte(clean))
+		return filepath.Join(dir, "superseded-"+hex.EncodeToString(sum[:6])+".json")
+	}
 	return filepath.Join(dir, "superseded.json")
 }
 
-func LoadSuperseded() map[string]bool {
+func SupersededPath() string {
+	return SupersededPathIn("")
+}
+
+func LoadSupersededIn(configDir string) map[string]bool {
 	supersededMu.Lock()
 	defer supersededMu.Unlock()
 	out := map[string]bool{}
-	if data, err := os.ReadFile(SupersededPath()); err == nil {
-		_ = json.Unmarshal(data, &out)
+	path := SupersededPathIn(configDir)
+	if path == "" {
+		return out
+	}
+	if data, err := os.ReadFile(path); err == nil {
+		var part map[string]bool
+		if json.Unmarshal(data, &part) == nil {
+			for k, v := range part {
+				if v {
+					out[k] = true
+				}
+			}
+		}
 	}
 	return out
 }
 
-func MarkSuperseded(id string) {
-	path := SupersededPath()
-	if path == "" || id == "" {
+func LoadSuperseded() map[string]bool {
+	return LoadSupersededIn("")
+}
+
+func MarkSupersededIn(configDir, id string) {
+	if id == "" {
+		return
+	}
+	path := SupersededPathIn(configDir)
+	if path == "" {
 		return
 	}
 	supersededMu.Lock()
@@ -177,6 +211,9 @@ func MarkSuperseded(id string) {
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, data, 0o600)
+	_ = fsutil.WritePrivateFileIfChanged(path, data)
+}
+
+func MarkSuperseded(id string) {
+	MarkSupersededIn("", id)
 }

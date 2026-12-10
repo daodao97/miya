@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"miya/internal/agent"
 	"miya/internal/agent/account"
@@ -48,23 +49,45 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 		return req, nil
 	}
 	backend := c.BackendFor(agentID)
+	if pid := strings.TrimSpace(r.ProfileID); pid != "" {
+		if pb, err := c.BackendForProfile(pid); err == nil {
+			backend = pb
+		}
+	}
 	if backend.Caps().Models {
 		options := backend.ModelOptions()
+		modelVal := r.Options.Model
 		selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
-			return option.Value == r.Options.Model
+			return option.Value == modelVal
 		})
 		if selected < 0 {
-			return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
+			if agentID == agentmeta.Antigravity || strings.TrimSpace(r.ProfileID) != "" {
+				// Mobile caches options per agent rather than per profile; fall
+				// back to the target profile's default model instead of blocking send.
+				modelVal = ""
+				selected = slices.IndexFunc(options, func(option agent.ModelOption) bool {
+					return option.Value == ""
+				})
+			} else {
+				return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
+			}
 		}
 		effort := r.Options.Effort
-		if effort != "" && !slices.Contains(options[selected].Efforts, effort) {
+		var allowedEfforts []string
+		if selected >= 0 {
+			allowedEfforts = options[selected].Efforts
+		}
+		if len(allowedEfforts) <= 1 {
+			allowedEfforts = backend.EffortChoices()
+		}
+		if effort != "" && !slices.Contains(allowedEfforts, effort) {
 			if agentID != agentmeta.Antigravity {
 				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
 			}
 			// Phones can have saved a level from an older Antigravity catalog.
 			effort = ""
 		}
-		req.Model, req.Effort = r.Options.Model, effort
+		req.Model, req.Effort = modelVal, effort
 	}
 	switch r.Options.Policy {
 	case "", "on-request", "on-failure", "never":

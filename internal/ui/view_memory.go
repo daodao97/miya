@@ -13,6 +13,7 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/memory"
 	"miya/internal/memory/manager"
+	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
 
@@ -289,6 +290,41 @@ func (app *App) memorySettings() {
 						})
 					}
 				})
+				if agent := m.List.Settings.ExtractionAgent(); agent != "" {
+					usable := app.usableProfilesForAgent(agent)
+					curPID := app.C.MemoryProfileID()
+					if len(usable) > 1 || curPID != "" {
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Text(tr("Extraction profile")).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Margin(0, 4, 0, 0))
+							defBtn := widgets.Quiet().Key("memory-profile:default").Style(s.Height(28)).Style(s.PaddingX(10)).Style(s.BorderWidth(1), s.BorderColor(widgets.Line)).Label(tr("Default profile")).Disabled(busy)
+							if curPID == "" {
+								defBtn.Style(s.Background(widgets.Chosen))
+							}
+							defBtn.Children(func() {
+								ui.Text(tr("Default profile")).Style(s.FontSize(12))
+							})
+							defBtn.OnClick(func() {
+								defer app.Bump()
+								app.C.SetMemoryProfileID("")
+							})
+							for _, pv := range usable {
+								pv := pv
+								label := textutil.FirstNonEmpty(pv.Name, pv.ID)
+								btn := widgets.Quiet().Key("memory-profile:"+pv.ID).Style(s.Height(28)).Style(s.PaddingX(10)).Style(s.BorderWidth(1), s.BorderColor(widgets.Line)).Label(label).Disabled(busy)
+								if curPID == pv.ID {
+									btn.Style(s.Background(widgets.Chosen))
+								}
+								btn.Children(func() {
+									ui.Text(label).Style(s.FontSize(12))
+								})
+								btn.OnClick(func() {
+									defer app.Bump()
+									app.C.SetMemoryProfileID(pv.ID)
+								})
+							}
+						})
+					}
+				}
 				widgets.MutedText(tr("Saved per project, independently of the conversation agent. Uses the selected agent's default model.")).Style(s.LineHeight(1.5))
 			}
 			if !m.List.ExtractorAvailable {

@@ -126,8 +126,14 @@ func commandsOf(commands []native.Command) []model.ComposerChoice {
 // Discover lists native sessions and reads the workspace's command and model
 // metadata. A metadata-only session is hidden from future imports.
 func Discover(ctx context.Context, binary, cwd string) ([]native.SessionInfo, agent.SessionMetadata, error) {
+	return DiscoverWithEnv(ctx, binary, cwd, "", nil)
+}
+
+// DiscoverWithEnv lists native sessions for profileID using explicit env
+// overrides and isolated hidden-session markers.
+func DiscoverWithEnv(ctx context.Context, binary, cwd, profileID string, env []string) ([]native.SessionInfo, agent.SessionMetadata, error) {
 	o := sessionObserver{commands: make(chan struct{}, 1)}
-	c, err := native.Start(ctx, binary, cwd, o.handle)
+	c, err := native.StartWithEnv(ctx, binary, cwd, env, o.handle)
 	if err != nil {
 		return nil, agent.SessionMetadata{}, err
 	}
@@ -145,7 +151,7 @@ func Discover(ctx context.Context, binary, cwd string) ([]native.SessionInfo, ag
 		listed, listErr = c.List(listCtx, nativeCwd)
 		cancel()
 		for _, s := range listed {
-			if s.ID != "" && filepath.ToSlash(s.Cwd) == filepath.ToSlash(nativeCwd) && Visible(s.ID) {
+			if s.ID != "" && filepath.ToSlash(s.Cwd) == filepath.ToSlash(nativeCwd) && VisibleFor(profileID, s.ID) {
 				sessions = append(sessions, s)
 			}
 		}
@@ -159,7 +165,7 @@ func Discover(ctx context.Context, binary, cwd string) ([]native.SessionInfo, ag
 		return sessions, agent.SessionMetadata{}, err
 	}
 	defer closeSession(c, caps, s.ID)
-	if err := hideSession(s.ID, false); err != nil {
+	if err := hideSessionFor(profileID, s.ID, false); err != nil {
 		return sessions, agent.SessionMetadata{}, err
 	}
 	select {
@@ -186,17 +192,23 @@ func Discover(ctx context.Context, binary, cwd string) ([]native.SessionInfo, ag
 // History is Miya's saved presentation when available. Imported sessions can
 // replay via a short-lived ACP process without prompting or invoking MCP tools.
 func History(ctx context.Context, binary, cwd, id string) ([]model.Message, error) {
+	return HistoryWithEnv(ctx, binary, cwd, "", id, nil)
+}
+
+// HistoryWithEnv reads profile-isolated saved history or replays from a
+// short-lived ACP subprocess launched with explicit env overrides.
+func HistoryWithEnv(ctx context.Context, binary, cwd, profileID, id string, env []string) ([]model.Message, error) {
 	if id == "" {
 		return nil, nil
 	}
-	if data, err := readHistory(id); err == nil {
+	if data, err := readHistoryFor(profileID, id); err == nil {
 		return data, nil
 	}
 	if binary == "" {
 		return nil, errors.New(tr("Antigravity CLI was not found."))
 	}
 	o := sessionObserver{}
-	c, err := native.Start(ctx, binary, cwd, o.handle)
+	c, err := native.StartWithEnv(ctx, binary, cwd, env, o.handle)
 	if err != nil {
 		return nil, err
 	}

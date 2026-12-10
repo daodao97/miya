@@ -46,6 +46,16 @@ const StatusStopped = "Stopped"
 // stopped it.
 func (t Thread) StoppedByUser() bool { return t.Status == StatusStopped }
 
+// ProfileSession records one agent profile's native session and how many
+// messages in Thread.Messages it has already seen, so a conversation can
+// switch between agents or profiles and hand off unseen context.
+type ProfileSession struct {
+	Agent     string `json:"agent"`
+	ProfileID string `json:"profileId"`
+	ServerID  string `json:"serverId,omitempty"`
+	SeenCount int    `json:"seenCount,omitempty"`
+}
+
 // AgentConfig overrides model choices for ordinary turns of one conversation.
 type AgentConfig struct {
 	Set    bool   `json:"set"`
@@ -54,15 +64,17 @@ type AgentConfig struct {
 }
 
 type Thread struct {
-	AgentConfig          AgentConfig `json:"agentConfig,omitzero"`
-	ExecutionID          string      `json:"executionId,omitempty"`
-	LaunchModel          string      `json:"launchModel,omitempty"`
-	LaunchEffort         string      `json:"launchEffort,omitempty"`
-	ClaudeGeneration     uint64      `json:"-"`
-	MemoryDisabled       bool        `json:"memoryDisabled,omitempty"`
-	MemoryEpoch          uint64      `json:"memoryEpoch,omitempty"`
-	CompletionNoticeBody string      `json:"completionNoticeBody,omitempty"`
+	AgentConfig          AgentConfig               `json:"agentConfig,omitzero"`
+	ExecutionID          string                    `json:"executionId,omitempty"`
+	LaunchModel          string                    `json:"launchModel,omitempty"`
+	LaunchEffort         string                    `json:"launchEffort,omitempty"`
+	ClaudeGeneration     uint64                    `json:"-"`
+	MemoryDisabled       bool                      `json:"memoryDisabled,omitempty"`
+	MemoryEpoch          uint64                    `json:"memoryEpoch,omitempty"`
+	CompletionNoticeBody string                    `json:"completionNoticeBody,omitempty"`
 	Agent                string
+	ProfileID            string                    `json:"profileId,omitempty"`
+	ProfileSessions      map[string]ProfileSession `json:"profileSessions,omitempty"`
 	Tasks                []ThreadTask `json:",omitempty"`
 	TaskPending          bool         `json:",omitempty"`
 	TaskStopping         bool         `json:",omitempty"`

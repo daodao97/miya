@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,16 +51,30 @@ func Start(ctx context.Context, binary, cwd string, handle Handler) (*Client, er
 	return start(ctx, binary, cwd, handle, nil, nil)
 }
 
+func StartWithEnv(ctx context.Context, binary, cwd string, env []string, handle Handler) (*Client, error) {
+	return start(ctx, binary, cwd, handle, nil, env)
+}
+
 // StartMetadata runs ACP without loading default customizations or starting updates.
 func StartMetadata(ctx context.Context, binary, cwd string) (*Client, error) {
+	return StartMetadataWithEnv(ctx, binary, cwd, nil)
+}
+
+// StartMetadataWithEnv runs metadata-only ACP with explicit profile environment overrides.
+func StartMetadataWithEnv(ctx context.Context, binary, cwd string, env []string) (*Client, error) {
+	merged := append([]string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}, env...)
 	return start(ctx, binary, cwd, nil,
 		[]string{"--disable-telemetry", "--include-default-customizations=false"},
-		[]string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"})
+		merged)
 }
 
 func start(ctx context.Context, binary, cwd string, handle Handler, args, env []string) (*Client, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := processenv.CommandContext(ctx, binary, append([]string{"acp"}, args...)...)
+	acpArgs := append([]string{"acp"}, args...)
+	if dir := envValue(env, "ANTIGRAVITY_GEMINI_DIR"); dir != "" && !hasArgFlag(acpArgs, "--gemini-dir") {
+		acpArgs = append(acpArgs, "--gemini-dir", dir)
+	}
+	cmd := processenv.CommandContext(ctx, binary, acpArgs...)
 	cmd.Dir = cwd
 	cmd.Env = processenv.Environ(binary, env...)
 	processenv.Prepare(cmd)
@@ -85,6 +100,26 @@ func start(ctx context.Context, binary, cwd string, handle Handler, args, env []
 
 func newClient(out io.Writer) *Client {
 	return &Client{out: out, waiters: map[string]chan frame{}, done: make(chan struct{})}
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	val := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, prefix); ok {
+			val = v
+		}
+	}
+	return strings.TrimSpace(val)
+}
+
+func hasArgFlag(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag || strings.HasPrefix(a, flag+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) PID() int { return c.pid }

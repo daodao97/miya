@@ -31,8 +31,9 @@ type Automation struct {
 	Name    string `json:"name"`
 	Project string `json:"project"`
 	// BotID links an automation to the personal agent (Bot) that owns it.
-	BotID string `json:"botId,omitempty"`
-	Agent string `json:"agent"`
+	BotID     string `json:"botId,omitempty"`
+	Agent     string `json:"agent"`
+	ProfileID string `json:"profileId,omitempty"`
 	// Request is what the person wrote; the agent made the rest of it.
 	Request      string `json:"request,omitempty"`
 	Instructions string `json:"instructions"`
@@ -197,10 +198,21 @@ func ResultLabel(result string) string {
 	return result
 }
 
+// EffectiveProfileID returns the automation's persisted ProfileID, or the
+// deterministic legacy profile ID for its Agent so legacy automations never
+// drift when a newer default profile is selected.
+func (a Automation) EffectiveProfileID() string {
+	if pid := strings.TrimSpace(a.ProfileID); pid != "" {
+		return pid
+	}
+	return model.LegacyProfileID(a.Agent)
+}
+
 // Normalize checks an automation and fills its defaults.
 func (a *Automation) Normalize() error {
 	a.Name = strings.TrimSpace(a.Name)
 	a.Project = strings.TrimSpace(a.Project)
+	a.ProfileID = strings.TrimSpace(a.ProfileID)
 	a.Instructions = strings.TrimSpace(a.Instructions)
 	a.Schedule = strings.Join(strings.Fields(a.Schedule), " ")
 	a.Check = strings.TrimSpace(a.Check)

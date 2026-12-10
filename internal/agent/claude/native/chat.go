@@ -40,6 +40,28 @@ func HistoryPath(id string) string {
 	return filepath.Join(dir, id+".json")
 }
 
+// HistoryPathFor returns the local history file path for a conversation under
+// profileID. Empty or legacy profileID keeps the original path; non-legacy
+// profiles store under an isolated per-profile subdirectory so identical
+// session IDs across profiles never overwrite one another.
+func HistoryPathFor(profileID, id string) string {
+	pid := strings.TrimSpace(profileID)
+	if pid == "" || pid == "claude-code-default" {
+		return HistoryPath(id)
+	}
+	if id == "" || filepath.Base(id) != id {
+		return ""
+	}
+	if filepath.Base(pid) != pid || strings.Contains(pid, "..") || strings.ContainsAny(pid, `/\`) {
+		return ""
+	}
+	dir := appdir.File("quickgui-claude")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "profiles", pid, id+".json")
+}
+
 func Input(text string, paths []string) ([]map[string]any, error) {
 	blocks := []map[string]any{{"type": "text", "text": text}}
 	for _, p := range paths {
@@ -121,7 +143,11 @@ func blockKey(t *model.Thread, prefix string, index int, text, role string) stri
 }
 
 func SaveHistory(t model.Thread) {
-	p := HistoryPath(t.ServerID)
+	SaveHistoryFor(t.ProfileID, t)
+}
+
+func SaveHistoryFor(profileID string, t model.Thread) {
+	p := HistoryPathFor(profileID, t.ServerID)
 	if p == "" {
 		return
 	}

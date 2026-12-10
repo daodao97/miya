@@ -43,7 +43,7 @@ func (c *Controller) SavedReferenceTitle(ref model.ThreadRef) (string, bool) {
 	if ref.Source != c.ReferenceSource {
 		return "", false
 	}
-	saved, ok := c.ForkedReferences[ref]
+	saved, ok := c.lookupForkedReference(ref)
 	return saved.Title, ok
 }
 func (c *Controller) ConfigureMirror(remote bool, reconnect func() (*svcclient.Client, svcproto.State, error)) {

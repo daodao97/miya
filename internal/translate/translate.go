@@ -27,11 +27,12 @@ import (
 // person chose to translate) with its model Model (its default when
 // empty), in the directory Project.
 type Request struct {
-	Text    string `json:"text"`
-	Lang    string `json:"lang,omitempty"`
-	Agent   string `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Project string `json:"project,omitempty"`
+	Text      string `json:"text"`
+	Lang      string `json:"lang,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	ProfileID string `json:"profileId,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Project   string `json:"project,omitempty"`
 }
 
 // Target is a language replies can be translated into.

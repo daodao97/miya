@@ -161,6 +161,16 @@ func (m *App) translationSettingsPage() {
 		if choice.Agent == "" {
 			return
 		}
+		if usable := m.usableProfiles(choice.Agent); len(usable) > 1 || choice.ProfileID != "" {
+			profiles := []translationOption{{"", tr("Default profile")}}
+			for _, pv := range usable {
+				profiles = append(profiles, translationOption{pv.ID, textutil.FirstNonEmpty(pv.Name, pv.ID)})
+			}
+			if choice.ProfileID != "" && !hasTranslationOption(profiles, choice.ProfileID) {
+				profiles = append(profiles, translationOption{choice.ProfileID, m.profileLabel(choice.ProfileID)})
+			}
+			m.translationChoices(tr("Translating profile"), profiles, choice.ProfileID, widgets.SetTranslationProfile)
+		}
 		models := []translationOption{{"", tr("Default model")}}
 		for _, o := range m.agentOptions(choice.Agent).Models {
 			if o.Value != "" {

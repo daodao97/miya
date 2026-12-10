@@ -43,7 +43,11 @@ func (b Adapter) Send(req model.SendRequest) int {
 		if req.Project != "" {
 			cwd = req.Project
 		}
-		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Pi, PermissionPolicy: req.Policy, Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
+		profileID := req.ProfileID
+		if profileID == "" {
+			profileID = snap.ProfileID
+		}
+		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Pi, ProfileID: profileID, PermissionPolicy: req.Policy, Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
 	id := t.ID
@@ -138,7 +142,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			if executionEpoch == "pi:new" {
 				executionEpoch = c.ReserveExecutionEpoch(req.ExecutionID, run.Epoch())
 			}
-			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ServerID: serverID}).URL(), executionEpoch)
+			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ProfileID: t.ProfileID, ServerID: serverID}).URL(), executionEpoch)
 		}
 		if err == nil {
 			err = run.Prompt(ctx, text, images)
@@ -166,8 +170,9 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 	} else {
 		opts.Model = modelID
 	}
+	profileID := firstOf(t.ProfileID, snap.ProfileID)
 	if t.ServerID != "" {
-		if rec, err := pinative.LoadRecord(t.ServerID); err == nil {
+		if rec, err := pinative.LoadRecordFor(profileID, t.ServerID); err == nil {
 			opts.SessionFile = rec.SessionFile
 		}
 	}
@@ -213,7 +218,7 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 			if state.Model != nil {
 				t.LaunchModel = state.Model.ID
 			}
-			pinative.SaveRecord(*t, state.SessionFile)
+			pinative.SaveRecordFor(firstOf(t.ProfileID, profileID), *t, state.SessionFile)
 		})
 		c.NoteRuntime(c.ThreadWithID(id))
 		registered <- true

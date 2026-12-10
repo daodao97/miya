@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// DiscoverProjects returns existing project directories found in Claude Code's
+// DiscoverProjectsIn returns existing project directories found in configDir's
 // local projects folder, ordered by most recently active first.
-func DiscoverProjects(limit int) []string {
-	root := ConfigDir()
+func DiscoverProjectsIn(configDir string, limit int) []string {
+	root := ConfigDirFor(configDir)
 	if root == "" {
 		return nil
 	}
@@ -64,6 +64,12 @@ func DiscoverProjects(limit int) []string {
 		}
 	}
 	return out
+}
+
+// DiscoverProjects returns existing project directories found in Claude Code's
+// local projects folder, ordered by most recently active first.
+func DiscoverProjects(limit int) []string {
+	return DiscoverProjectsIn("", limit)
 }
 
 func projectCwdFromDir(dir string) string {

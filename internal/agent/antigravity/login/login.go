@@ -17,9 +17,15 @@ import (
 	"miya/internal/processenv"
 )
 
-type Provider struct{}
+type Provider struct {
+	Binary string
+	Env    []string
+}
 
-func binary() (string, error) {
+func (p Provider) binary() (string, error) {
+	if strings.TrimSpace(p.Binary) != "" {
+		return strings.TrimSpace(p.Binary), nil
+	}
 	path, err := cli.FindBinary(catalog.For(catalog.Antigravity).Command)
 	if err != nil {
 		return "", errors.New("Antigravity CLI not found. Install the official CLI first.")
@@ -27,29 +33,39 @@ func binary() (string, error) {
 	return path, nil
 }
 
-func (Provider) Check(ctx context.Context) (login.Identity, error) {
-	path, err := binary()
+func (p Provider) Check(ctx context.Context) (login.Identity, error) {
+	path, err := p.binary()
 	if err != nil {
 		return login.Identity{}, err
 	}
-	signedIn := quota.SignedIn(ctx, path)
-	return login.Identity{LoggedIn: signedIn}, ctx.Err()
+	signedIn := quota.SignedInWithEnv(ctx, path, p.Env)
+	var email string
+	if signedIn {
+		email = quota.ActiveEmailWithEnv(ctx, path, p.Env)
+	}
+	return login.Identity{LoggedIn: signedIn, Email: email}, ctx.Err()
 }
 
 const callbackURL = "https://antigravity.google/oauth-callback"
 
 // Keep the official terminal login process alive so agy owns the OAuth
 // verifier, exchanges the code, and saves credentials on this machine.
-func (Provider) Start(ctx context.Context, method string) (login.Flow, login.Challenge, error) {
-	path, err := binary()
+func (p Provider) Start(ctx context.Context, method string) (login.Flow, login.Challenge, error) {
+	path, err := p.binary()
 	if err != nil {
 		return nil, login.Challenge{}, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := processenv.CommandContext(ctx, path, "acp", "--login", "--disable-telemetry")
+	args := []string{"acp", "--login", "--disable-telemetry"}
+	if dir := envValue(p.Env, "ANTIGRAVITY_GEMINI_DIR"); dir != "" {
+		args = append(args, "--gemini-dir", dir)
+	}
+	cmd := processenv.CommandContext(ctx, path, args...)
 	// Select agy's SSH behavior so it prints a manual link instead of
 	// opening a browser on the credential host.
-	cmd.Env = processenv.Environ(path, "SSH_CONNECTION=127.0.0.1 1 127.0.0.1 22")
+	extra := append([]string(nil), p.Env...)
+	extra = append(extra, "SSH_CONNECTION=127.0.0.1 1 127.0.0.1 22")
+	cmd.Env = processenv.Environ(path, extra...)
 	cmd.Dir = os.TempDir()
 	cmd.WaitDelay = time.Second
 	cli.IsolateReader(cmd)
@@ -105,6 +121,17 @@ func (Provider) Start(ctx context.Context, method string) (login.Flow, login.Cha
 }
 
 var errStart = errors.New("Unable to generate an Antigravity sign-in link. Update the official CLI and try again.")
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	val := ""
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, prefix); ok {
+			val = strings.TrimSpace(v)
+		}
+	}
+	return val
+}
 
 func authorizationLink(line string) *url.URL {
 	u, err := url.Parse(line)

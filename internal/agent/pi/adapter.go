@@ -24,6 +24,7 @@ func tr(s string) string { return locales.T(s) }
 
 // State is what the workspace knows about pi.
 type State struct {
+	ProfileID, ConfigDir   string
 	Binary, Error, Command string
 	Args, Env              []string
 	Model, Effort          string
@@ -96,13 +97,21 @@ func (b Adapter) Archive(t model.Thread) {
 
 func (b Adapter) Delete(t model.Thread) {
 	b.Archive(t)
-	pinative.RemoveRecord(t.ServerID)
+	pid := t.ProfileID
+	if pid == "" {
+		pid = b.host.Snapshot().ProfileID
+	}
+	pinative.RemoveRecordFor(pid, t.ServerID)
 }
 
 func (b Adapter) Suspend(t model.Thread) {
 	b.stopProcess(t)
 	t.Busy = false
-	pinative.SaveRecord(t, "")
+	pid := t.ProfileID
+	if pid == "" {
+		pid = b.host.Snapshot().ProfileID
+	}
+	pinative.SaveRecordFor(pid, t, "")
 }
 
 // Pi runs its tools without asking, so there is nothing to reply to.

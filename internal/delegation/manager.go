@@ -318,6 +318,7 @@ func (m *Manager) change(fn func(*Snapshot) error) error {
 
 var sourcePattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var backendPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+var profilePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 
 func referenceSource(ref string) (string, bool) {
 	u, err := url.Parse(ref)
@@ -325,11 +326,18 @@ func referenceSource(ref string) (string, bool) {
 		return "", false
 	}
 	p := strings.Split(u.EscapedPath(), "/")
-	if len(p) != 4 || p[0] != "" || p[1] != "thread" || !backendPattern.MatchString(p[2]) {
+	if p[0] != "" || len(p) < 4 || len(p) > 5 || p[1] != "thread" || !backendPattern.MatchString(p[2]) {
 		return "", false
 	}
-	id, err := url.PathUnescape(p[3])
-	if err != nil || id == "" || strings.ContainsAny(id, "\x00\r\n") || url.PathEscape(id) != p[3] {
+	rawSession := p[3]
+	if len(p) == 5 {
+		if !profilePattern.MatchString(p[3]) {
+			return "", false
+		}
+		rawSession = p[4]
+	}
+	id, err := url.PathUnescape(rawSession)
+	if err != nil || id == "" || strings.ContainsAny(id, "\x00\r\n") || url.PathEscape(id) != rawSession {
 		return "", false
 	}
 	return u.Host, true
@@ -341,7 +349,7 @@ func referenceAgent(ref string) string {
 		return ""
 	}
 	parts := strings.Split(u.EscapedPath(), "/")
-	if len(parts) != 4 {
+	if len(parts) != 4 && len(parts) != 5 {
 		return ""
 	}
 	return parts[2]
@@ -753,7 +761,7 @@ func (m *Manager) Create(in StartInput) (Task, error) {
 		if len(runes) > 120 {
 			title = string(runes[:120])
 		}
-		t := Task{ID: id, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
+		t := Task{ID: id, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, ProfileID: in.ProfileID, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
 		s.Tasks[id] = t
 		if in.Notify {
 			s.Watches[watchKey(id, in.From)] = Watch{id, in.From, NotifyWatching}

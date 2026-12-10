@@ -129,7 +129,21 @@ def reopen_desktop(target: Path, old_pids: set[int]) -> str:
             time.sleep(0.2)
 
     if not desktop_pids(target):
-        subprocess.run(["/usr/bin/open", "-g", "-n", str(target)], check=True)
+        launch_env = os.environ.copy()
+        for key in (
+            "ANTIGRAVITY_GEMINI_DIR",
+            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+            "PI_CODING_AGENT_DIR",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "GEMINI_API_KEY",
+            "GOOGLE_GEMINI_BASE_URL",
+        ):
+            launch_env.pop(key, None)
+        subprocess.run(["/usr/bin/open", "-g", "-n", str(target)], env=launch_env, check=True)
     deadline = time.monotonic() + 5
     while not desktop_pids(target):
         if time.monotonic() >= deadline:

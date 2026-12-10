@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -37,10 +38,11 @@ type MobileBots struct {
 	StatusNote    string
 	ConfirmDelete string
 
-	NewName    string
-	NewPurpose string
-	NewAgent   string
-	NewPolicy  string
+	NewName      string
+	NewPurpose   string
+	NewAgent     string
+	NewProfileID string
+	NewPolicy    string
 
 	Detail           *bot.Detail
 	EditName         string
@@ -181,6 +183,10 @@ func (m *App) openNewBotMobile() {
 	b.NewName = ""
 	b.NewPurpose = ""
 	b.NewAgent = m.composerAgent()
+	b.NewProfileID = ""
+	if len(m.State.Profiles) > 0 && b.NewAgent != "" {
+		b.NewProfileID = m.composerProfileID(b.NewAgent)
+	}
 	b.NewPolicy = "on-request"
 	b.Err = ""
 	b.StatusNote = ""
@@ -435,6 +441,10 @@ func (m *App) mobileBotCreateView() {
 
 	m.mobileBotAgentGroup(b.NewAgent, b.Saving, func(id string) {
 		b.NewAgent = id
+		b.NewProfileID = ""
+	})
+	m.mobileBotProfileGroup(b.NewAgent, b.NewProfileID, b.Saving, func(pid string) {
+		b.NewProfileID = pid
 	})
 
 	m.mobileBotPermissionGroup(agentpolicy.Normalize(b.NewPolicy), b.Saving, func(pol string) {
@@ -448,10 +458,11 @@ func (m *App) mobileBotCreateView() {
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "create",
 				Create: &bot.CreateInput{
-					Name:    b.NewName,
-					Purpose: b.NewPurpose,
-					Agent:   b.NewAgent,
-					Policy:  agentpolicy.Normalize(b.NewPolicy),
+					Name:      b.NewName,
+					Purpose:   b.NewPurpose,
+					Agent:     b.NewAgent,
+					ProfileID: b.NewProfileID,
+					Policy:    agentpolicy.Normalize(b.NewPolicy),
 				},
 			})
 		})
@@ -484,6 +495,45 @@ func (m *App) mobileBotAgentGroup(selected string, disabled bool, pick func(stri
 					defer m.Refresh()
 					if selected != id {
 						pick(id)
+					}
+				})
+			}
+		})
+	})
+}
+
+func (m *App) mobileBotProfileGroup(agentID, selectedProfileID string, disabled bool, pick func(string)) {
+	if agentID == "" || len(m.State.Profiles) == 0 {
+		return
+	}
+	usable := m.usableProfiles(agentID)
+	cur := strings.TrimSpace(selectedProfileID)
+	if len(usable) <= 1 && (cur == "" || cur == profile.LegacyID(agentID)) {
+		return
+	}
+	effective := cur
+	if effective == "" {
+		effective = m.defaultProfileID(agentID)
+	}
+	m.settingsGroup(tr("Profile"), tr("Pins this bot to a specific profile so changing default profiles does not switch its account or provider."), func() {
+		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Profile")).Children(func() {
+			for i, v := range usable {
+				v := v
+				if i > 0 {
+					m.settingsSeparator()
+				}
+				label := textutil.FirstNonEmpty(v.Name, v.ID)
+				row := m.settingsButton(label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(effective == v.ID).Disabled(disabled)
+				row.Children(func() {
+					ui.Text(label).Style(style.FontSize(m.Font(16)), style.Grow(1), style.MinWidth(0))
+					if effective == v.ID {
+						widgets.Icon("check", 18, m.Pal.link)
+					}
+				})
+				row.OnClick(func() {
+					defer m.Refresh()
+					if effective != v.ID {
+						pick(v.ID)
 					}
 				})
 			}
@@ -622,9 +672,17 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 	m.mobileBotAgentGroup(d.Bot.Agent, b.Saving, func(id string) {
 		b.Saving = true
 		b.EditAgent = id
+		defPID := m.defaultProfileID(id)
 		m.sendBotRequest(phoneproto.BotRequest{
 			Action: "update",
-			Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Agent: &id},
+			Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Agent: &id, ProfileID: &defPID},
+		})
+	})
+	m.mobileBotProfileGroup(d.Bot.Agent, d.Bot.ProfileID, b.Saving, func(pid string) {
+		b.Saving = true
+		m.sendBotRequest(phoneproto.BotRequest{
+			Action: "update",
+			Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, ProfileID: &pid},
 		})
 	})
 

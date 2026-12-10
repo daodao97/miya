@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
@@ -34,8 +35,11 @@ func (c *Controller) Respond(a codex.Approval, result any) {
 	// A stale card may have been resolved by interruption while the UI was open.
 	found := false
 	for _, v := range c.Approvals() {
-		if string(v.ID) == string(a.ID) {
+		if string(v.ID) == string(a.ID) &&
+			(a.ProfileID == "" || v.ProfileID == a.ProfileID) &&
+			(a.Generation == 0 || v.Generation == a.Generation) {
 			found = true
+			break
 		}
 	}
 	if !found {
@@ -120,8 +124,9 @@ func (c *Controller) approvalThread(a codex.Approval) (model.Thread, bool) {
 	if a.ThreadID == "" {
 		return model.Thread{}, false
 	}
+	aProfile := strings.TrimSpace(a.ProfileID)
 	for _, t := range c.Threads() {
-		if t.ServerID == a.ThreadID {
+		if t.ServerID == a.ThreadID && (aProfile == "" || model.ThreadProfileID(t) == aProfile) {
 			return t, true
 		}
 	}
@@ -130,7 +135,7 @@ func (c *Controller) approvalThread(a codex.Approval) (model.Thread, bool) {
 			continue
 		}
 		for _, t := range threads {
-			if t.ServerID == a.ThreadID {
+			if t.ServerID == a.ThreadID && (aProfile == "" || model.ThreadProfileID(t) == aProfile) {
 				return t, true
 			}
 		}

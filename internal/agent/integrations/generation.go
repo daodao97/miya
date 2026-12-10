@@ -44,8 +44,11 @@ func DraftAutomation(ctx context.Context, cfg cli.Config, id, project, request s
 // TranslateAgents is how Miya runs each agent: Claude Code's launch, and
 // pi's state, nil where pi is not set up.
 type TranslateAgents struct {
-	Claude cli.Config
-	Pi     *piagent.State
+	Claude      cli.Config
+	Pi          *piagent.State
+	CodexArgs   []string
+	CodexEnv    []string
+	StrictAgent bool
 }
 
 // translatingOrder is the order agents stand in for one that is missing.
@@ -66,7 +69,7 @@ func Translate(ctx context.Context, agents TranslateAgents, r translate.Request)
 	}
 	generators := map[string]translate.Generator{
 		agentmeta.Codex: func(ctx context.Context, project, prompt, schema string) ([]byte, error) {
-			return codexgeneration.Structured(ctx, project, prompt, schema, model(agentmeta.Codex), task)
+			return codexgeneration.StructuredWithLaunch(ctx, project, prompt, schema, model(agentmeta.Codex), task, agents.CodexArgs, agents.CodexEnv)
 		},
 		agentmeta.Claude: func(ctx context.Context, project, prompt, schema string) ([]byte, error) {
 			return claudegeneration.Structured(ctx, agents.Claude, project, prompt, schema, model(agentmeta.Claude), task)
@@ -92,9 +95,15 @@ func Translate(ctx context.Context, agents TranslateAgents, r translate.Request)
 	}
 	id := r.Agent
 	if generators[id] == nil {
+		if agents.StrictAgent {
+			return "", fmt.Errorf("Translation agent %q is not supported", r.Agent)
+		}
 		id = agentmeta.Codex
 	}
 	if !available(id) {
+		if agents.StrictAgent {
+			return "", fmt.Errorf("Selected translation agent %q is not available", id)
+		}
 		for _, other := range translatingOrder {
 			if available(other) {
 				id = other

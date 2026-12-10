@@ -25538,13 +25538,13 @@ func (msgs Messages) ProvidersTitle() string {
 	return Catalog.Format(msgs.locale, "providersTitle", nil)
 }
 
-// ProvidersHelp says "A provider reaches only the agents Miya starts, appended to their launch command; the CLIs' own configuration and sig…"
+// ProvidersHelp says "Providers define reusable API endpoints, keys, and model lists. Bind a provider to a profile in Agent profiles above …"
 // in the language the app shows.
 func ProvidersHelp() string {
 	return i18n.Say(func(l string) string { return In(l).ProvidersHelp() })
 }
 
-// ProvidersHelp says "A provider reaches only the agents Miya starts, appended to their launch command; the CLIs' own configuration and sig…"
+// ProvidersHelp says "Providers define reusable API endpoints, keys, and model lists. Bind a provider to a profile in Agent profiles above …"
 // in the language of msgs.
 func (msgs Messages) ProvidersHelp() string {
 	return Catalog.Format(msgs.locale, "providersHelp", nil)
@@ -25622,6 +25622,18 @@ func (msgs Messages) ProviderApiAnthropic() string {
 	return Catalog.Format(msgs.locale, "providerApiAnthropic", nil)
 }
 
+// ProviderApiGemini says "Google Gemini"
+// in the language the app shows.
+func ProviderApiGemini() string {
+	return i18n.Say(func(l string) string { return In(l).ProviderApiGemini() })
+}
+
+// ProviderApiGemini says "Google Gemini"
+// in the language of msgs.
+func (msgs Messages) ProviderApiGemini() string {
+	return Catalog.Format(msgs.locale, "providerApiGemini", nil)
+}
+
 // ProviderBaseURL says "Base URL"
 // in the language the app shows.
 func ProviderBaseURL() string {
@@ -25632,6 +25644,18 @@ func ProviderBaseURL() string {
 // in the language of msgs.
 func (msgs Messages) ProviderBaseURL() string {
 	return Catalog.Format(msgs.locale, "providerBaseURL", nil)
+}
+
+// ProviderProtocol says "API protocol"
+// in the language the app shows.
+func ProviderProtocol() string {
+	return i18n.Say(func(l string) string { return In(l).ProviderProtocol() })
+}
+
+// ProviderProtocol says "API protocol"
+// in the language of msgs.
+func (msgs Messages) ProviderProtocol() string {
+	return Catalog.Format(msgs.locale, "providerProtocol", nil)
 }
 
 // ProviderApisHelp says "Turn on each API the provider serves, with its base URL."
@@ -29016,4 +29040,700 @@ func BotsMobileWebotScopeFooter() string {
 // in the language of msgs.
 func (msgs Messages) BotsMobileWebotScopeFooter() string {
 	return Catalog.Format(msgs.locale, "botsMobileWebotScopeFooter", nil)
+}
+
+// ProfileEnvFormatError says "Environment variables must use KEY=VALUE format"
+// in the language the app shows.
+func ProfileEnvFormatError() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEnvFormatError() })
+}
+
+// ProfileEnvFormatError says "Environment variables must use KEY=VALUE format"
+// in the language of msgs.
+func (msgs Messages) ProfileEnvFormatError() string {
+	return Catalog.Format(msgs.locale, "profileEnvFormatError", nil)
+}
+
+// ProfileEmpty says "No profiles configured yet. Add a profile to bind an agent to a separate account, config directory, or model provider."
+// in the language the app shows.
+func ProfileEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEmpty() })
+}
+
+// ProfileEmpty says "No profiles configured yet. Add a profile to bind an agent to a separate account, config directory, or model provider."
+// in the language of msgs.
+func (msgs Messages) ProfileEmpty() string {
+	return Catalog.Format(msgs.locale, "profileEmpty", nil)
+}
+
+// ProfileSectionTitle says "Agent profiles"
+// in the language the app shows.
+func ProfileSectionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSectionTitle() })
+}
+
+// ProfileSectionTitle says "Agent profiles"
+// in the language of msgs.
+func (msgs Messages) ProfileSectionTitle() string {
+	return Catalog.Format(msgs.locale, "profileSectionTitle", nil)
+}
+
+// ProfileSectionHelp says "Profiles bind an agent to a specific account, config directory, or model provider. Existing conversations, bots, and …"
+// in the language the app shows.
+func ProfileSectionHelp() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSectionHelp() })
+}
+
+// ProfileSectionHelp says "Profiles bind an agent to a specific account, config directory, or model provider. Existing conversations, bots, and …"
+// in the language of msgs.
+func (msgs Messages) ProfileSectionHelp() string {
+	return Catalog.Format(msgs.locale, "profileSectionHelp", nil)
+}
+
+// ProfileAdd says "Add profile"
+// in the language the app shows.
+func ProfileAdd() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileAdd() })
+}
+
+// ProfileAdd says "Add profile"
+// in the language of msgs.
+func (msgs Messages) ProfileAdd() string {
+	return Catalog.Format(msgs.locale, "profileAdd", nil)
+}
+
+// ProfileEdit says "Edit profile"
+// in the language the app shows.
+func ProfileEdit() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEdit() })
+}
+
+// ProfileEdit says "Edit profile"
+// in the language of msgs.
+func (msgs Messages) ProfileEdit() string {
+	return Catalog.Format(msgs.locale, "profileEdit", nil)
+}
+
+// ProfileModelProvider says "Model provider"
+// in the language the app shows.
+func ProfileModelProvider() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileModelProvider() })
+}
+
+// ProfileModelProvider says "Model provider"
+// in the language of msgs.
+func (msgs Messages) ProfileModelProvider() string {
+	return Catalog.Format(msgs.locale, "profileModelProvider", nil)
+}
+
+// ProfileNativeSignIn says "Native sign-in"
+// in the language the app shows.
+func ProfileNativeSignIn() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileNativeSignIn() })
+}
+
+// ProfileNativeSignIn says "Native sign-in"
+// in the language of msgs.
+func (msgs Messages) ProfileNativeSignIn() string {
+	return Catalog.Format(msgs.locale, "profileNativeSignIn", nil)
+}
+
+// ProfileArchived says "Archived"
+// in the language the app shows.
+func ProfileArchived() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileArchived() })
+}
+
+// ProfileArchived says "Archived"
+// in the language of msgs.
+func (msgs Messages) ProfileArchived() string {
+	return Catalog.Format(msgs.locale, "profileArchived", nil)
+}
+
+// ProfileCustomCommand says "Custom command"
+// in the language the app shows.
+func ProfileCustomCommand() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileCustomCommand() })
+}
+
+// ProfileCustomCommand says "Custom command"
+// in the language of msgs.
+func (msgs Messages) ProfileCustomCommand() string {
+	return Catalog.Format(msgs.locale, "profileCustomCommand", nil)
+}
+
+// ProfileEnvList says "Env: %s"
+// in the language the app shows.
+func ProfileEnvList() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEnvList() })
+}
+
+// ProfileEnvList says "Env: %s"
+// in the language of msgs.
+func (msgs Messages) ProfileEnvList() string {
+	return Catalog.Format(msgs.locale, "profileEnvList", nil)
+}
+
+// ProfileSetDefault says "Set default"
+// in the language the app shows.
+func ProfileSetDefault() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSetDefault() })
+}
+
+// ProfileSetDefault says "Set default"
+// in the language of msgs.
+func (msgs Messages) ProfileSetDefault() string {
+	return Catalog.Format(msgs.locale, "profileSetDefault", nil)
+}
+
+// ProfileArchive says "Archive"
+// in the language the app shows.
+func ProfileArchive() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileArchive() })
+}
+
+// ProfileArchive says "Archive"
+// in the language of msgs.
+func (msgs Messages) ProfileArchive() string {
+	return Catalog.Format(msgs.locale, "profileArchive", nil)
+}
+
+// ProfileRestore says "Restore"
+// in the language the app shows.
+func ProfileRestore() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileRestore() })
+}
+
+// ProfileRestore says "Restore"
+// in the language of msgs.
+func (msgs Messages) ProfileRestore() string {
+	return Catalog.Format(msgs.locale, "profileRestore", nil)
+}
+
+// ProfileNamePlaceholder says "e.g. Claude Work"
+// in the language the app shows.
+func ProfileNamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileNamePlaceholder() })
+}
+
+// ProfileNamePlaceholder says "e.g. Claude Work"
+// in the language of msgs.
+func (msgs Messages) ProfileNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileNamePlaceholder", nil)
+}
+
+// ProfileAuthentication says "Authentication"
+// in the language the app shows.
+func ProfileAuthentication() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileAuthentication() })
+}
+
+// ProfileAuthentication says "Authentication"
+// in the language of msgs.
+func (msgs Messages) ProfileAuthentication() string {
+	return Catalog.Format(msgs.locale, "profileAuthentication", nil)
+}
+
+// ProfileAuthLockedHelp says "Auth mode and provider cannot be changed while referenced by existing conversations or tasks."
+// in the language the app shows.
+func ProfileAuthLockedHelp() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileAuthLockedHelp() })
+}
+
+// ProfileAuthLockedHelp says "Auth mode and provider cannot be changed while referenced by existing conversations or tasks."
+// in the language of msgs.
+func (msgs Messages) ProfileAuthLockedHelp() string {
+	return Catalog.Format(msgs.locale, "profileAuthLockedHelp", nil)
+}
+
+// ProfileNoCompatibleProvider says "No compatible model provider yet. Add one in Model providers below."
+// in the language the app shows.
+func ProfileNoCompatibleProvider() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileNoCompatibleProvider() })
+}
+
+// ProfileNoCompatibleProvider says "No compatible model provider yet. Add one in Model providers below."
+// in the language of msgs.
+func (msgs Messages) ProfileNoCompatibleProvider() string {
+	return Catalog.Format(msgs.locale, "profileNoCompatibleProvider", nil)
+}
+
+// ProfileReuseClaude says "Reuse Claude profile"
+// in the language the app shows.
+func ProfileReuseClaude() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileReuseClaude() })
+}
+
+// ProfileReuseClaude says "Reuse Claude profile"
+// in the language of msgs.
+func (msgs Messages) ProfileReuseClaude() string {
+	return Catalog.Format(msgs.locale, "profileReuseClaude", nil)
+}
+
+// ProfileNone says "None"
+// in the language the app shows.
+func ProfileNone() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileNone() })
+}
+
+// ProfileNone says "None"
+// in the language of msgs.
+func (msgs Messages) ProfileNone() string {
+	return Catalog.Format(msgs.locale, "profileNone", nil)
+}
+
+// ProfileConfigDir says "Config directory"
+// in the language the app shows.
+func ProfileConfigDir() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileConfigDir() })
+}
+
+// ProfileConfigDir says "Config directory"
+// in the language of msgs.
+func (msgs Messages) ProfileConfigDir() string {
+	return Catalog.Format(msgs.locale, "profileConfigDir", nil)
+}
+
+// ProfileConfigDirPlaceholder says "Optional isolated directory for this profile"
+// in the language the app shows.
+func ProfileConfigDirPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileConfigDirPlaceholder() })
+}
+
+// ProfileConfigDirPlaceholder says "Optional isolated directory for this profile"
+// in the language of msgs.
+func (msgs Messages) ProfileConfigDirPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileConfigDirPlaceholder", nil)
+}
+
+// ProfileCommandPlaceholder says "Optional CLI command override"
+// in the language the app shows.
+func ProfileCommandPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileCommandPlaceholder() })
+}
+
+// ProfileCommandPlaceholder says "Optional CLI command override"
+// in the language of msgs.
+func (msgs Messages) ProfileCommandPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileCommandPlaceholder", nil)
+}
+
+// ProfileCommandKeepPlaceholder says "Leave blank to keep existing command"
+// in the language the app shows.
+func ProfileCommandKeepPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileCommandKeepPlaceholder() })
+}
+
+// ProfileCommandKeepPlaceholder says "Leave blank to keep existing command"
+// in the language of msgs.
+func (msgs Messages) ProfileCommandKeepPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileCommandKeepPlaceholder", nil)
+}
+
+// ProfileCommandOverride says "Command override"
+// in the language the app shows.
+func ProfileCommandOverride() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileCommandOverride() })
+}
+
+// ProfileCommandOverride says "Command override"
+// in the language of msgs.
+func (msgs Messages) ProfileCommandOverride() string {
+	return Catalog.Format(msgs.locale, "profileCommandOverride", nil)
+}
+
+// ProfileClearCommand says "Clear saved command"
+// in the language the app shows.
+func ProfileClearCommand() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileClearCommand() })
+}
+
+// ProfileClearCommand says "Clear saved command"
+// in the language of msgs.
+func (msgs Messages) ProfileClearCommand() string {
+	return Catalog.Format(msgs.locale, "profileClearCommand", nil)
+}
+
+// ProfileEnvVars says "Environment variables"
+// in the language the app shows.
+func ProfileEnvVars() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEnvVars() })
+}
+
+// ProfileEnvVars says "Environment variables"
+// in the language of msgs.
+func (msgs Messages) ProfileEnvVars() string {
+	return Catalog.Format(msgs.locale, "profileEnvVars", nil)
+}
+
+// ProfileSavedEnvKeys says "Saved keys (values hidden): %s"
+// in the language the app shows.
+func ProfileSavedEnvKeys() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSavedEnvKeys() })
+}
+
+// ProfileSavedEnvKeys says "Saved keys (values hidden): %s"
+// in the language of msgs.
+func (msgs Messages) ProfileSavedEnvKeys() string {
+	return Catalog.Format(msgs.locale, "profileSavedEnvKeys", nil)
+}
+
+// ProfileEnvPlaceholder says "KEY=VALUE, one per line"
+// in the language the app shows.
+func ProfileEnvPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEnvPlaceholder() })
+}
+
+// ProfileEnvPlaceholder says "KEY=VALUE, one per line"
+// in the language of msgs.
+func (msgs Messages) ProfileEnvPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileEnvPlaceholder", nil)
+}
+
+// ProfileReplaceEnv says "Replace existing environment variables"
+// in the language the app shows.
+func ProfileReplaceEnv() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileReplaceEnv() })
+}
+
+// ProfileReplaceEnv says "Replace existing environment variables"
+// in the language of msgs.
+func (msgs Messages) ProfileReplaceEnv() string {
+	return Catalog.Format(msgs.locale, "profileReplaceEnv", nil)
+}
+
+// ProfileModelPlaceholder says "Optional model ID"
+// in the language the app shows.
+func ProfileModelPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileModelPlaceholder() })
+}
+
+// ProfileModelPlaceholder says "Optional model ID"
+// in the language of msgs.
+func (msgs Messages) ProfileModelPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileModelPlaceholder", nil)
+}
+
+// ProfileEffortPlaceholder says "Optional effort"
+// in the language the app shows.
+func ProfileEffortPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileEffortPlaceholder() })
+}
+
+// ProfileEffortPlaceholder says "Optional effort"
+// in the language of msgs.
+func (msgs Messages) ProfileEffortPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileEffortPlaceholder", nil)
+}
+
+// ProviderUsedByProfiles says "Used by profiles: %s"
+// in the language the app shows.
+func ProviderUsedByProfiles() string {
+	return i18n.Say(func(l string) string { return In(l).ProviderUsedByProfiles() })
+}
+
+// ProviderUsedByProfiles says "Used by profiles: %s"
+// in the language of msgs.
+func (msgs Messages) ProviderUsedByProfiles() string {
+	return Catalog.Format(msgs.locale, "providerUsedByProfiles", nil)
+}
+
+// ProviderArchivedProfiles says "Archived profiles: %s"
+// in the language the app shows.
+func ProviderArchivedProfiles() string {
+	return i18n.Say(func(l string) string { return In(l).ProviderArchivedProfiles() })
+}
+
+// ProviderArchivedProfiles says "Archived profiles: %s"
+// in the language of msgs.
+func (msgs Messages) ProviderArchivedProfiles() string {
+	return Catalog.Format(msgs.locale, "providerArchivedProfiles", nil)
+}
+
+// ProfileThreadBoundTooltip says "This conversation is bound to this profile."
+// in the language the app shows.
+func ProfileThreadBoundTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileThreadBoundTooltip() })
+}
+
+// ProfileThreadBoundTooltip says "This conversation is bound to this profile."
+// in the language of msgs.
+func (msgs Messages) ProfileThreadBoundTooltip() string {
+	return Catalog.Format(msgs.locale, "profileThreadBoundTooltip", nil)
+}
+
+// ProfileThreadUnavailableTooltip says "This conversation's profile is currently unavailable."
+// in the language the app shows.
+func ProfileThreadUnavailableTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileThreadUnavailableTooltip() })
+}
+
+// ProfileThreadUnavailableTooltip says "This conversation's profile is currently unavailable."
+// in the language of msgs.
+func (msgs Messages) ProfileThreadUnavailableTooltip() string {
+	return Catalog.Format(msgs.locale, "profileThreadUnavailableTooltip", nil)
+}
+
+// ProfileSwitchNewThreadTooltip says "Switch profile for new conversation"
+// in the language the app shows.
+func ProfileSwitchNewThreadTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSwitchNewThreadTooltip() })
+}
+
+// ProfileSwitchNewThreadTooltip says "Switch profile for new conversation"
+// in the language of msgs.
+func (msgs Messages) ProfileSwitchNewThreadTooltip() string {
+	return Catalog.Format(msgs.locale, "profileSwitchNewThreadTooltip", nil)
+}
+
+// ProfilePickerTitle says "Profiles"
+// in the language the app shows.
+func ProfilePickerTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ProfilePickerTitle() })
+}
+
+// ProfilePickerTitle says "Profiles"
+// in the language of msgs.
+func (msgs Messages) ProfilePickerTitle() string {
+	return Catalog.Format(msgs.locale, "profilePickerTitle", nil)
+}
+
+// ProfileLabel says "Profile"
+// in the language the app shows.
+func ProfileLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileLabel() })
+}
+
+// ProfileLabel says "Profile"
+// in the language of msgs.
+func (msgs Messages) ProfileLabel() string {
+	return Catalog.Format(msgs.locale, "profileLabel", nil)
+}
+
+// ProfileBotPinHelp says "Pins this bot to a specific profile so changing default profiles does not switch its account or provider."
+// in the language the app shows.
+func ProfileBotPinHelp() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileBotPinHelp() })
+}
+
+// ProfileBotPinHelp says "Pins this bot to a specific profile so changing default profiles does not switch its account or provider."
+// in the language of msgs.
+func (msgs Messages) ProfileBotPinHelp() string {
+	return Catalog.Format(msgs.locale, "profileBotPinHelp", nil)
+}
+
+// ProfileDefaultOption says "Default profile"
+// in the language the app shows.
+func ProfileDefaultOption() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileDefaultOption() })
+}
+
+// ProfileDefaultOption says "Default profile"
+// in the language of msgs.
+func (msgs Messages) ProfileDefaultOption() string {
+	return Catalog.Format(msgs.locale, "profileDefaultOption", nil)
+}
+
+// ProfileExtractionLabel says "Extraction profile"
+// in the language the app shows.
+func ProfileExtractionLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileExtractionLabel() })
+}
+
+// ProfileExtractionLabel says "Extraction profile"
+// in the language of msgs.
+func (msgs Messages) ProfileExtractionLabel() string {
+	return Catalog.Format(msgs.locale, "profileExtractionLabel", nil)
+}
+
+// ProfileTranslatingLabel says "Translating profile"
+// in the language the app shows.
+func ProfileTranslatingLabel() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileTranslatingLabel() })
+}
+
+// ProfileTranslatingLabel says "Translating profile"
+// in the language of msgs.
+func (msgs Messages) ProfileTranslatingLabel() string {
+	return Catalog.Format(msgs.locale, "profileTranslatingLabel", nil)
+}
+
+// ProfileConfigDirAutoPlaceholder says "Auto-generated if left blank"
+// in the language the app shows.
+func ProfileConfigDirAutoPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileConfigDirAutoPlaceholder() })
+}
+
+// ProfileConfigDirAutoPlaceholder says "Auto-generated if left blank"
+// in the language of msgs.
+func (msgs Messages) ProfileConfigDirAutoPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileConfigDirAutoPlaceholder", nil)
+}
+
+// ProfileIsolatedDirRequiredHelp says "Additional profiles for this agent use an isolated config directory (auto-generated if left blank) and store credenti…"
+// in the language the app shows.
+func ProfileIsolatedDirRequiredHelp() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileIsolatedDirRequiredHelp() })
+}
+
+// ProfileIsolatedDirRequiredHelp says "Additional profiles for this agent use an isolated config directory (auto-generated if left blank) and store credenti…"
+// in the language of msgs.
+func (msgs Messages) ProfileIsolatedDirRequiredHelp() string {
+	return Catalog.Format(msgs.locale, "profileIsolatedDirRequiredHelp", nil)
+}
+
+// ProfileProviderWritesHomeHelp says "Saving writes this provider's configuration into the profile's agent home settings file."
+// in the language the app shows.
+func ProfileProviderWritesHomeHelp() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileProviderWritesHomeHelp() })
+}
+
+// ProfileProviderWritesHomeHelp says "Saving writes this provider's configuration into the profile's agent home settings file."
+// in the language of msgs.
+func (msgs Messages) ProfileProviderWritesHomeHelp() string {
+	return Catalog.Format(msgs.locale, "profileProviderWritesHomeHelp", nil)
+}
+
+// ProfileViewAccountDetails says "View account and quota details"
+// in the language the app shows.
+func ProfileViewAccountDetails() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileViewAccountDetails() })
+}
+
+// ProfileViewAccountDetails says "View account and quota details"
+// in the language of msgs.
+func (msgs Messages) ProfileViewAccountDetails() string {
+	return Catalog.Format(msgs.locale, "profileViewAccountDetails", nil)
+}
+
+// ProfileOfficialSignIn says "Official CLI sign-in"
+// in the language the app shows.
+func ProfileOfficialSignIn() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileOfficialSignIn() })
+}
+
+// ProfileOfficialSignIn says "Official CLI sign-in"
+// in the language of msgs.
+func (msgs Messages) ProfileOfficialSignIn() string {
+	return Catalog.Format(msgs.locale, "profileOfficialSignIn", nil)
+}
+
+// ProfileSaveBeforeSignIn says "Save this profile first to authorize with the official CLI."
+// in the language the app shows.
+func ProfileSaveBeforeSignIn() string {
+	return i18n.Say(func(l string) string { return In(l).ProfileSaveBeforeSignIn() })
+}
+
+// ProfileSaveBeforeSignIn says "Save this profile first to authorize with the official CLI."
+// in the language of msgs.
+func (msgs Messages) ProfileSaveBeforeSignIn() string {
+	return Catalog.Format(msgs.locale, "profileSaveBeforeSignIn", nil)
+}
+
+// OfficialAccountsTitle says "Official accounts"
+// in the language the app shows.
+func OfficialAccountsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OfficialAccountsTitle() })
+}
+
+// OfficialAccountsTitle says "Official accounts"
+// in the language of msgs.
+func (msgs Messages) OfficialAccountsTitle() string {
+	return Catalog.Format(msgs.locale, "officialAccountsTitle", nil)
+}
+
+// OfficialAccountsHelp says "Accounts authorized with official CLIs across your Agent profiles. Manage or sign in under Agents → Profiles."
+// in the language the app shows.
+func OfficialAccountsHelp() string {
+	return i18n.Say(func(l string) string { return In(l).OfficialAccountsHelp() })
+}
+
+// OfficialAccountsHelp says "Accounts authorized with official CLIs across your Agent profiles. Manage or sign in under Agents → Profiles."
+// in the language of msgs.
+func (msgs Messages) OfficialAccountsHelp() string {
+	return Catalog.Format(msgs.locale, "officialAccountsHelp", nil)
+}
+
+// OfficialAccountsRemoteTitle says "Official accounts on the connected server"
+// in the language the app shows.
+func OfficialAccountsRemoteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).OfficialAccountsRemoteTitle() })
+}
+
+// OfficialAccountsRemoteTitle says "Official accounts on the connected server"
+// in the language of msgs.
+func (msgs Messages) OfficialAccountsRemoteTitle() string {
+	return Catalog.Format(msgs.locale, "officialAccountsRemoteTitle", nil)
+}
+
+// OfficialAccountsRemoteHelp says "Accounts authorized with official CLIs on the connected server. Manage or sign in under Agents → Profiles."
+// in the language the app shows.
+func OfficialAccountsRemoteHelp() string {
+	return i18n.Say(func(l string) string { return In(l).OfficialAccountsRemoteHelp() })
+}
+
+// OfficialAccountsRemoteHelp says "Accounts authorized with official CLIs on the connected server. Manage or sign in under Agents → Profiles."
+// in the language of msgs.
+func (msgs Messages) OfficialAccountsRemoteHelp() string {
+	return Catalog.Format(msgs.locale, "officialAccountsRemoteHelp", nil)
+}
+
+// OfficialAccountsEmpty says "No official CLI profiles enabled. Add or enable a native sign-in profile in Settings → Agents."
+// in the language the app shows.
+func OfficialAccountsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).OfficialAccountsEmpty() })
+}
+
+// OfficialAccountsEmpty says "No official CLI profiles enabled. Add or enable a native sign-in profile in Settings → Agents."
+// in the language of msgs.
+func (msgs Messages) OfficialAccountsEmpty() string {
+	return Catalog.Format(msgs.locale, "officialAccountsEmpty", nil)
+}
+
+// CheckingShort says "Checking…"
+// in the language the app shows.
+func CheckingShort() string {
+	return i18n.Say(func(l string) string { return In(l).CheckingShort() })
+}
+
+// CheckingShort says "Checking…"
+// in the language of msgs.
+func (msgs Messages) CheckingShort() string {
+	return Catalog.Format(msgs.locale, "checkingShort", nil)
+}
+
+// NotSignedInAuthorizeInProfiles says "Not signed in — authorize in Agents → Profiles"
+// in the language the app shows.
+func NotSignedInAuthorizeInProfiles() string {
+	return i18n.Say(func(l string) string { return In(l).NotSignedInAuthorizeInProfiles() })
+}
+
+// NotSignedInAuthorizeInProfiles says "Not signed in — authorize in Agents → Profiles"
+// in the language of msgs.
+func (msgs Messages) NotSignedInAuthorizeInProfiles() string {
+	return Catalog.Format(msgs.locale, "notSignedInAuthorizeInProfiles", nil)
+}
+
+// ManageInProfiles says "Manage in Profiles"
+// in the language the app shows.
+func ManageInProfiles() string {
+	return i18n.Say(func(l string) string { return In(l).ManageInProfiles() })
+}
+
+// ManageInProfiles says "Manage in Profiles"
+// in the language of msgs.
+func (msgs Messages) ManageInProfiles() string {
+	return Catalog.Format(msgs.locale, "manageInProfiles", nil)
+}
+
+// CodexSignInInProfilesHelp says "Sign in from Settings → Agents → Agent profiles to connect your Codex account."
+// in the language the app shows.
+func CodexSignInInProfilesHelp() string {
+	return i18n.Say(func(l string) string { return In(l).CodexSignInInProfilesHelp() })
+}
+
+// CodexSignInInProfilesHelp says "Sign in from Settings → Agents → Agent profiles to connect your Codex account."
+// in the language of msgs.
+func (msgs Messages) CodexSignInInProfilesHelp() string {
+	return Catalog.Format(msgs.locale, "codexSignInInProfilesHelp", nil)
 }

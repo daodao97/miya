@@ -24,6 +24,7 @@ import (
 
 	"miya/internal/agent"
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/profile"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -182,6 +183,10 @@ type App struct {
 	Title           string
 	NewProject      string
 	NewAgent        string
+	NewProfileID    string
+	SwitchThreadID  int
+	SwitchAgent     string
+	SwitchProfileID string
 	Draft           string
 	InlineInput     conversation.InlineThreadInput
 	voice           *mobileVoice
@@ -1293,10 +1298,7 @@ func (m *App) sendDraft(steer bool) {
 	}
 	r.Text = text
 	r.Steer = steer
-	agent := m.composerAgent()
-	if m.Open != 0 {
-		agent = model.ThreadAgent(m.Viewer.Current())
-	}
+	agent := m.activeComposerAgent()
 	for _, option := range m.State.Agents {
 		if option.Agent == agent {
 			o := m.SendOptions(agent)
@@ -1306,6 +1308,17 @@ func (m *App) sendDraft(steer bool) {
 	}
 	if m.Open == 0 {
 		r.Project, r.Agent = m.NewProject, agent
+		if len(m.State.Profiles) > 0 {
+			r.ProfileID = m.composerProfileID(agent)
+		}
+	} else if m.SwitchThreadID == m.Open {
+		cur := m.Viewer.Current()
+		pid := m.composerProfileID(agent)
+		if agent != model.ThreadAgent(cur) || (pid != "" && pid != model.ThreadProfileID(cur)) {
+			r.Agent = agent
+			r.ProfileID = pid
+		}
+		m.SwitchThreadID, m.SwitchAgent, m.SwitchProfileID = 0, "", ""
 	}
 	m.BeginSend(r, m.Images)
 	if offline {
@@ -2057,6 +2070,9 @@ func (m *App) threadView(drawerVisible func() bool) {
 		subtitle := project.Name
 		if agent != "" {
 			subtitle = appmodel.AgentName(agent)
+			if pid := m.composerProfileID(agent); pid != "" && pid != profile.LegacyID(agent) {
+				subtitle += " · " + m.profileLabel(pid)
+			}
 			if project.Name != "" {
 				subtitle += " · " + project.Name
 			}
@@ -2092,7 +2108,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 			ui.DynamicOn(floating.Get, func(floating bool) {
 				if floating {
 					m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
-						return max(0, composerHeight.Get()-composerFade)
+						return max(composerHeight.Get(), 88)
 					})
 					return
 				}
@@ -2143,7 +2159,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 					ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
 				}
 			})
-			m.composer(func() string { return heading.Get().agent })
+			m.composer(m.activeComposerAgent)
 		})
 	})
 }
@@ -2217,13 +2233,22 @@ const composerFade = 18
 // effort, and a button that sends, or stops a running turn.
 func (m *App) composer(agent func() string) {
 	type composerKey struct {
-		agent, approval string
-		mode            composerMode
-		moreApprovals   int
+		agent, profile, approval string
+		mode                     composerMode
+		moreApprovals            int
+		locked                   bool
 	}
 	ui.DynamicOn(func() composerKey {
 		m.revision().Get()
-		key := composerKey{agent: agent(), mode: m.compose}
+		ag := agent()
+		key := composerKey{
+			agent: ag,
+			mode:  m.compose,
+		}
+		if m.compose == composeModels || m.compose == composePermissions {
+			key.profile = m.composerProfileID(ag)
+			key.locked = m.threadSwitchLocked()
+		}
 		if m.Open != 0 {
 			if request, more, ok := m.composerRequest(); ok {
 				key.approval, key.moreApprovals = phoneproto.ApprovalFingerprint(request), more

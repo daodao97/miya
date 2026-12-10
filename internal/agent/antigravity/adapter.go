@@ -13,13 +13,16 @@ import (
 	dg "miya/internal/delegation"
 	rt "miya/internal/runtime"
 	"miya/internal/runtime/tracker"
+	"miya/internal/textutil"
 	"miya/locales"
 )
 
 func tr(s string) string { return locales.T(s) }
 
 type State struct {
+	ProfileID, ConfigDir           string
 	Binary, Problem, Model, Effort string
+	Env                            []string
 	Enabled                        bool
 }
 
@@ -117,15 +120,22 @@ func (b *Adapter) Caps() catalog.Capabilities {
 
 func (b *Adapter) Effort() string {
 	effort := b.host.State().Effort
-	if option, ok := b.selectedModel(false); ok && !slices.Contains(option.Efforts, effort) {
+	if option, ok := b.selectedModel(false); ok && len(option.Efforts) > 1 && !slices.Contains(option.Efforts, effort) {
 		return ""
 	}
 	return effort
 }
 
 func (b *Adapter) EffortChoices() []string {
-	option, _ := b.selectedModel(true)
-	return option.Efforts
+	if option, ok := b.selectedModel(true); ok && len(option.Efforts) > 1 {
+		return option.Efforts
+	}
+	for _, option := range b.host.Metadata(b.host.Cwd(), true).Models {
+		if option.Value == "" && len(option.Efforts) > 1 {
+			return option.Efforts
+		}
+	}
+	return []string{"", "low", "medium", "high"}
 }
 
 func modelOptions(s native.Session) []agent.ModelOption {
@@ -238,18 +248,19 @@ func (b *Adapter) Suspend(t model.Thread) {
 }
 
 func (b *Adapter) Archive(t model.Thread) {
+	pid := textutil.FirstNonEmpty(t.ProfileID, b.host.State().ProfileID)
 	if t.HistoryLoaded {
 		if run := b.host.Run(t.ID); run != nil && !run.promptSent() {
 			t.Messages = t.Messages[:min(run.firstMessage, len(t.Messages))]
 		}
 		messages := append([]model.Message(nil), t.Messages...)
 		finishMessages(messages, "interrupted", time.Now().UnixMilli())
-		if err := saveHistory(t.ServerID, messages); err != nil {
+		if err := saveHistoryFor(pid, t.ServerID, messages); err != nil {
 			b.host.SetStatus(err.Error())
 			return
 		}
 	}
-	if err := hideSession(t.ServerID, false); err != nil {
+	if err := hideSessionFor(pid, t.ServerID, false); err != nil {
 		b.host.SetStatus(err.Error())
 		return
 	}
@@ -258,7 +269,8 @@ func (b *Adapter) Archive(t model.Thread) {
 }
 
 func (b *Adapter) Delete(t model.Thread) {
-	if err := hideSession(t.ServerID, true); err != nil {
+	pid := textutil.FirstNonEmpty(t.ProfileID, b.host.State().ProfileID)
+	if err := hideSessionFor(pid, t.ServerID, true); err != nil {
 		b.host.SetStatus(err.Error())
 		return
 	}

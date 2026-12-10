@@ -74,7 +74,7 @@ func (b *Adapter) Send(req model.SendRequest) int {
 		if req.Project != "" {
 			cwd = req.Project
 		}
-		t = model.Thread{ID: c.NextID(), Agent: b.ID(), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""),
+		t = model.Thread{ID: c.NextID(), Agent: b.ID(), ProfileID: textutil.FirstNonEmpty(req.ProfileID, snap.ProfileID), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""),
 			Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
@@ -105,23 +105,23 @@ func (b *Adapter) Send(req model.SendRequest) int {
 			Attachments: append([]string(nil), req.Attachments...), From: req.From, Parts: req.Parts, SentAtMs: now,
 			MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: epoch})
 	})
-	go b.execute(run, t, cwd, snap.Binary, executionEpoch, req)
+	go b.execute(run, t, cwd, snap.Binary, append([]string(nil), snap.Env...), executionEpoch, req)
 	return t.ID
 }
 
-func (b *Adapter) execute(run *Run, t model.Thread, cwd, binary, executionEpoch string, req model.SendRequest) {
-	reason, err := b.prompt(run, t, cwd, binary, executionEpoch, req)
+func (b *Adapter) execute(run *Run, t model.Thread, cwd, binary string, env []string, executionEpoch string, req model.SendRequest) {
+	reason, err := b.prompt(run, t, cwd, binary, env, executionEpoch, req)
 	run.cancel()
 	b.host.Dispatch(func() { b.finish(run, t.ID, req, reason, err) })
 }
 
-func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch string, req model.SendRequest) (string, error) {
+func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []string, executionEpoch string, req model.SendRequest) (string, error) {
 	c := b.host
 	ctx, cancel := context.WithTimeout(run.ctx, 30*time.Second)
 	defer cancel()
 	stopStartup := context.AfterFunc(ctx, run.cancel)
 	defer stopStartup()
-	client, err := native.Start(run.ctx, binary, cwd, b.handler(run, t.ID, cwd))
+	client, err := native.StartWithEnv(run.ctx, binary, cwd, env, b.handler(run, t.ID, cwd))
 	if err != nil {
 		return "", err
 	}
@@ -150,7 +150,7 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary, executionEpoch s
 			c.MergeMetadata(cwd, agent.SessionMetadata{Models: models})
 		}
 		c.NoteRuntime(c.ThreadWithID(t.ID))
-		return c.ThreadRef(model.Thread{Agent: b.ID(), ServerID: s.ID}).URL()
+		return c.ThreadRef(model.Thread{Agent: b.ID(), ProfileID: t.ProfileID, ServerID: s.ID}).URL()
 	})
 	if !ok || ctx.Err() != nil {
 		return "", context.Canceled
@@ -306,7 +306,7 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		if state == dg.Failed {
 			t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "error", Content: status, TurnID: run.epoch})
 		}
-		if err := saveHistory(t.ServerID, t.Messages); err != nil && t.Status == "" {
+		if err := saveHistoryFor(textutil.FirstNonEmpty(t.ProfileID, b.host.State().ProfileID), t.ServerID, t.Messages); err != nil && t.Status == "" {
 			t.Status = tr("Unable to save Antigravity history: ") + err.Error()
 		}
 	})

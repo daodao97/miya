@@ -11,6 +11,8 @@ import (
 
 type Request struct {
 	Agent           string          `json:"agent,omitempty"`
+	ProfileID       string          `json:"profileId,omitempty"`
+	Generation      uint64          `json:"generation,omitempty"`
 	Category        Kind            `json:"kind,omitempty"`
 	Permissions     json.RawMessage `json:"permissions"`
 	Payload         json.RawMessage

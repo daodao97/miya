@@ -17,12 +17,31 @@ func ParseThreadURL(raw string) (ThreadRef, bool) {
 		return ThreadRef{}, false
 	}
 	p := strings.Split(u.EscapedPath(), "/")
-	if len(p) != 4 || p[0] != "" || p[1] != "thread" {
+	if len(p) < 4 || p[0] != "" || p[1] != "thread" {
 		return ThreadRef{}, false
 	}
-	sid, err := url.PathUnescape(p[3])
-	r := ThreadRef{Source: u.Host, Backend: p[2], SessionID: sid}
-	return r, err == nil && r.Valid() && r.URL() == raw
+	backend := p[2]
+	var profileID, rawSession string
+	switch len(p) {
+	case 4:
+		rawSession = p[3]
+	case 5:
+		profileID = p[3]
+		rawSession = p[4]
+	default:
+		return ThreadRef{}, false
+	}
+	sid, err := url.PathUnescape(rawSession)
+	if err != nil {
+		return ThreadRef{}, false
+	}
+	r := ThreadRef{
+		Source:    u.Host,
+		Backend:   backend,
+		ProfileID: profileID,
+		SessionID: sid,
+	}
+	return r, r.Valid() && r.URL() == raw
 }
 
 const threadMentionPrefix = `@\[((?:\\.|[^\]\\\r\n])*)\]\(`
@@ -154,7 +173,7 @@ func SplitReferenceContext(text string) (string, []ReferenceSnapshot) {
 	}
 	contentStart := start + len(ContextEnvelopeOpen)
 	closeAt := strings.Index(text[contentStart:], ContextEnvelopeClose)
-	if closeAt < 0 || ReferenceCodeMask(text[:start] + "\n\nsnapshot")[start+2] {
+	if closeAt < 0 || ReferenceCodeMask(text[:start]+"\n\nsnapshot")[start+2] {
 		return text, nil
 	}
 	contentEnd := contentStart + closeAt

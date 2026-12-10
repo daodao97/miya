@@ -29,7 +29,7 @@ func ExpandThreadRefs(text string, self model.ThreadRef, resolve func(model.Thre
 		}
 	}
 	for _, ref := range msgfmt.ThreadRefs(own) {
-		if ref == self {
+		if ref.SameThread(self) {
 			return text, nil, fmt.Errorf(tr("Cannot reference the current session: %s"), titles[ref])
 		}
 		t, messages, err := resolve(ref)
@@ -124,7 +124,7 @@ type handoff struct {
 
 // threadRef returns no public identity until the backend session exists.
 func (c *Controller) ThreadRef(t model.Thread) model.ThreadRef {
-	return model.ThreadRef{Source: c.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID}
+	return c.threadRefWithProfile(t)
 }
 
 // Local numeric lookup is retained only for internal controls and MCP routing.
@@ -135,12 +135,56 @@ func (c *Controller) resolveThreadRef(id int) (model.Thread, []model.Message, bo
 	}
 	messages := t.Messages
 	if !t.HistoryLoaded {
-		if cached, ok := c.threadHistory[c.ThreadRef(t).URL()]; ok {
+		if cached, ok := c.cachedThreadHistory(c.ThreadRef(t)); ok {
 			messages = cached
 			t.HistoryLoaded = true
 		}
 	}
 	return t, messages, true
+}
+
+func (c *Controller) cachedThreadHistory(ref model.ThreadRef) ([]model.Message, bool) {
+	if c.threadHistory == nil || !ref.Valid() {
+		return nil, false
+	}
+	if messages, ok := c.threadHistory[ref.Canonical().URL()]; ok {
+		return messages, true
+	}
+	if messages, ok := c.threadHistory[ref.URL()]; ok {
+		return messages, true
+	}
+	return nil, false
+}
+
+func (c *Controller) setCachedThreadHistory(ref model.ThreadRef, messages []model.Message) {
+	if !ref.Valid() {
+		return
+	}
+	if c.threadHistory == nil {
+		c.threadHistory = map[string][]model.Message{}
+	}
+	c.threadHistory[ref.Canonical().URL()] = messages
+}
+
+func (c *Controller) lookupForkedReference(ref model.ThreadRef) (referenceSession, bool) {
+	if len(c.ForkedReferences) == 0 || !ref.Valid() {
+		return referenceSession{}, false
+	}
+	if session, ok := c.ForkedReferences[ref]; ok {
+		return session, true
+	}
+	canon := ref.Canonical()
+	if session, ok := c.ForkedReferences[canon]; ok {
+		return session, true
+	}
+	if canon.ProfileID == model.LegacyProfileID(canon.Backend) {
+		legacy := ref
+		legacy.ProfileID = ""
+		if session, ok := c.ForkedReferences[legacy]; ok {
+			return session, true
+		}
+	}
+	return referenceSession{}, false
 }
 
 func (c *Controller) ResolveReference(ref model.ThreadRef) (model.Thread, []model.Message, error) {
@@ -150,15 +194,16 @@ func (c *Controller) ResolveReference(ref model.ThreadRef) (model.Thread, []mode
 	if ref.Source != c.ReferenceSource {
 		return model.Thread{}, nil, fmt.Errorf("%s", tr("This reference belongs to another desktop. Connect to its source and try again."))
 	}
+	targetProfile := ref.EffectiveProfileID()
 	for _, project := range c.ThreadRefProjects() {
 		for _, t := range project.Threads {
-			if model.ThreadAgent(t) != ref.Backend || t.ServerID != ref.SessionID {
+			if model.ThreadAgent(t) != ref.Backend || model.ThreadProfileID(t) != targetProfile || t.ServerID != ref.SessionID {
 				continue
 			}
 			if t.HistoryLoaded {
 				return t, t.Messages, nil
 			}
-			if messages, ok := c.threadHistory[ref.URL()]; ok {
+			if messages, ok := c.cachedThreadHistory(ref); ok {
 				t.HistoryLoaded = true
 				return t, messages, nil
 			}
@@ -166,9 +211,9 @@ func (c *Controller) ResolveReference(ref model.ThreadRef) (model.Thread, []mode
 			return model.Thread{}, nil, fmt.Errorf("%s", tr("Context is loading. Try again; if loading fails, select the reference again or remove it."))
 		}
 	}
-	if session, ok := c.ForkedReferences[ref]; ok {
-		t := model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, Title: session.Title}
-		if messages, loaded := c.threadHistory[ref.URL()]; loaded {
+	if session, ok := c.lookupForkedReference(ref); ok {
+		t := model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, ProfileID: targetProfile, Title: session.Title}
+		if messages, loaded := c.cachedThreadHistory(ref); loaded {
 			t.HistoryLoaded = true
 			return t, messages, nil
 		}
@@ -217,19 +262,21 @@ func (c *Controller) PrefetchReference(ref model.ThreadRef) {
 	if ref.Source != c.ReferenceSource {
 		return
 	}
-	if _, ok := c.threadHistory[ref.URL()]; ok {
+	if _, ok := c.cachedThreadHistory(ref); ok {
 		return
 	}
+	canonRef := ref.Canonical()
 	if c.referenceLoading == nil {
 		c.referenceLoading = map[model.ThreadRef]bool{}
 	}
-	if c.referenceLoading[ref] {
+	if c.referenceLoading[canonRef] {
 		return
 	}
+	targetProfile := ref.EffectiveProfileID()
 	var pt phoneThread
 	for _, project := range c.ThreadRefProjects() {
 		for _, t := range project.Threads {
-			if model.ThreadAgent(t) == ref.Backend && t.ServerID == ref.SessionID {
+			if model.ThreadAgent(t) == ref.Backend && model.ThreadProfileID(t) == targetProfile && t.ServerID == ref.SessionID {
 				if t.HistoryLoaded {
 					return
 				}
@@ -238,14 +285,14 @@ func (c *Controller) PrefetchReference(ref model.ThreadRef) {
 		}
 	}
 	if !pt.Found {
-		if session, ok := c.ForkedReferences[ref]; ok {
-			pt = c.phoneThreadSnapshot(model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, Title: session.Title}, session.Project)
+		if session, ok := c.lookupForkedReference(ref); ok {
+			pt = c.phoneThreadSnapshot(model.Thread{ServerID: ref.SessionID, Agent: ref.Backend, ProfileID: targetProfile, Title: session.Title}, session.Project)
 		}
 	}
 	if !pt.Found {
 		return
 	}
-	c.referenceLoading[ref] = true
+	c.referenceLoading[canonRef] = true
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -253,15 +300,12 @@ func (c *Controller) PrefetchReference(ref model.ThreadRef) {
 	go func() {
 		messages, status := readOnlyHistory(ctx, pt)
 		c.Dispatch(func() {
-			delete(c.referenceLoading, ref)
+			delete(c.referenceLoading, canonRef)
 			if status != "" {
 				c.SetStatus(tr("Failed to load reference context: ") + status + tr("; retry or remove the reference"))
 				return
 			}
-			if c.threadHistory == nil {
-				c.threadHistory = map[string][]model.Message{}
-			}
-			c.threadHistory[ref.URL()] = messages
+			c.setCachedThreadHistory(canonRef, messages)
 			c.SetStatus(tr("Reference context loaded. Send again."))
 		})
 	}()

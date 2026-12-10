@@ -16,6 +16,10 @@ import (
 )
 
 func subscriptionAccount(ctx context.Context, binary string) (email, plan string) {
+	return subscriptionAccountWithEnv(ctx, binary, nil)
+}
+
+func subscriptionAccountWithEnv(ctx context.Context, binary string, env []string) (email, plan string) {
 	// Leave time for the already completed quota read to return even if
 	// account metadata times out.
 	deadline := time.Now().Add(5 * time.Second)
@@ -27,17 +31,31 @@ func subscriptionAccount(ctx context.Context, binary string) (email, plan string
 	if ctx.Err() != nil {
 		return "", ""
 	}
-	email = activeEmail(ctx, binary)
-	return email, subscriptionTier(ctx, binary)
+	email = activeEmailWithEnv(ctx, binary, env)
+	return email, subscriptionTierWithEnv(ctx, binary, env)
 }
 
 func activeEmail(ctx context.Context, binary string) string {
+	return activeEmailWithEnv(ctx, binary, nil)
+}
+
+// ActiveEmailWithEnv returns the active Antigravity account email from
+// google_accounts.json under the profile's gemini directory.
+func ActiveEmailWithEnv(ctx context.Context, binary string, env []string) string {
+	return activeEmailWithEnv(ctx, binary, env)
+}
+
+func activeEmailWithEnv(ctx context.Context, binary string, env []string) string {
 	const limit = 128 << 10
 	var source io.Reader
 	if target, ok := processenv.WSL(binary); ok {
 		// The Windows host can have a different Google account.
 		const read = `head -c 131072 -- "${ANTIGRAVITY_GEMINI_DIR:-$HOME/.gemini}/google_accounts.json"`
-		cmd := processenv.CommandContext(ctx, processenv.WSLBinary(target.Distribution, "sh"), "-c", read)
+		wslBin := processenv.WSLBinary(target.Distribution, "sh")
+		cmd := processenv.CommandContext(ctx, wslBin, "-c", read)
+		if len(env) > 0 {
+			cmd.Env = processenv.Environ(wslBin, env...)
+		}
 		processenv.Prepare(cmd)
 		b, err := cmd.Output()
 		if err != nil {
@@ -45,7 +63,7 @@ func activeEmail(ctx context.Context, binary string) string {
 		}
 		source = bytes.NewReader(b)
 	} else {
-		dir := profileDir()
+		dir := profileDirFromEnv(env)
 		if dir == "" {
 			return ""
 		}
@@ -78,12 +96,16 @@ func activeEmail(ctx context.Context, binary string) string {
 // session response. Close the empty session before stopping the subprocess so
 // it does not show up as a conversation.
 func subscriptionTier(ctx context.Context, binary string) string {
+	return subscriptionTierWithEnv(ctx, binary, nil)
+}
+
+func subscriptionTierWithEnv(ctx context.Context, binary string, env []string) string {
 	dir, err := os.MkdirTemp("", "miya-agy-subscription-")
 	if err != nil {
 		return ""
 	}
 	defer os.RemoveAll(dir)
-	c, err := native.StartMetadata(ctx, binary, dir)
+	c, err := native.StartMetadataWithEnv(ctx, binary, dir, env)
 	if err != nil {
 		return ""
 	}

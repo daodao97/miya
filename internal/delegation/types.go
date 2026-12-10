@@ -50,6 +50,7 @@ type StartInput struct {
 	ParentTaskID   string `json:"parent_task_id,omitempty"`
 	PreviousTaskID string `json:"previous_task_id,omitempty"`
 	Agent          string `json:"agent"`
+	ProfileID      string `json:"profile_id,omitempty"`
 	Workspace      string `json:"workspace"`
 	Title          string `json:"title"`
 	Prompt         string `json:"task"`
@@ -80,6 +81,7 @@ type Task struct {
 	PreviousTaskID   string          `json:"previous_task_id,omitempty"`
 	Depth            int             `json:"depth"`
 	Agent            string          `json:"agent"`
+	ProfileID        string          `json:"profile_id,omitempty"`
 	Workspace        string          `json:"workspace"`
 	Title            string          `json:"title"`
 	Prompt           string          `json:"task,omitempty"`

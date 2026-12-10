@@ -268,12 +268,22 @@ func (c *Controller) ConfigureBotLookAround(in bot.LookAroundUpdate) (bot.Detail
 	}
 	if c.Auto != nil {
 		if cfg.Enabled {
+			agent := textutil.FirstNonEmpty(b.Agent, model.AgentCodex)
+			pid := b.ProfileID
+			if pid == "" {
+				if b.Agent != "" {
+					pid = model.LegacyProfileID(b.Agent)
+				} else if len(c.Profiles.Profiles) > 0 {
+					pid = c.DefaultProfileID(agent)
+				}
+			}
 			a := automation.Automation{
 				ID:           cfg.AutomationID,
 				Name:         b.Name + " · Look around",
 				Project:      store.HomePath(b),
 				BotID:        b.ID,
-				Agent:        textutil.FirstNonEmpty(b.Agent, model.AgentCodex),
+				Agent:        agent,
+				ProfileID:    pid,
 				Schedule:     cfg.Schedule,
 				Instructions: lookAroundInstructions(b.Name, cfg.Focus),
 				Rounds:       1,
@@ -322,11 +332,21 @@ func (c *Controller) RunBotLookAroundNow(id string) error {
 		if cfg.Schedule == "" {
 			cfg.Schedule = bot.DefaultLookAroundCron
 		}
+		agent := textutil.FirstNonEmpty(b.Agent, model.AgentCodex)
+		pid := b.ProfileID
+		if pid == "" {
+			if b.Agent != "" {
+				pid = model.LegacyProfileID(b.Agent)
+			} else if len(c.Profiles.Profiles) > 0 {
+				pid = c.DefaultProfileID(agent)
+			}
+		}
 		saved, err := c.Auto.Save(automation.Automation{
 			Name:         b.Name + " · Look around",
 			Project:      store.HomePath(b),
 			BotID:        b.ID,
-			Agent:        textutil.FirstNonEmpty(b.Agent, model.AgentCodex),
+			Agent:        agent,
+			ProfileID:    pid,
 			Schedule:     cfg.Schedule,
 			Instructions: lookAroundInstructions(b.Name, cfg.Focus),
 			Rounds:       1,

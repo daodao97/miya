@@ -10,6 +10,8 @@ import (
 // State is a read of the workspace's current native connection and selection.
 // Fetch it for each operation; never retain it as a second mutable state store.
 type State struct {
+	ProfileID             string
+	Generation            uint64
 	Client                *native.Client
 	Ready                 bool
 	Status, Model, Effort string

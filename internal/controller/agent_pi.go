@@ -4,9 +4,11 @@ import (
 	"strings"
 	"time"
 
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	piagent "miya/internal/agent/pi"
 	pinative "miya/internal/agent/pi/native"
+	"miya/internal/agent/profile"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/prefs"
@@ -27,15 +29,18 @@ type piState struct {
 	cmdLoading map[string]bool
 }
 
-type piAgentHost struct{ agentWorkspace }
+type piAgentHost struct {
+	agentWorkspace
+	profileID string
+}
 
 var _ piagent.Host = piAgentHost{}
 
-func (h piAgentHost) Snapshot() piagent.State { return h.Controller.piSnapshot() }
+func (h piAgentHost) Snapshot() piagent.State { return h.Controller.piSnapshotForProfile(h.profileID) }
 
 // piSnapshot is how pi runs here: its command, provider and models.
 func (c *Controller) piSnapshot() piagent.State {
-	return piagent.State{Binary: c.Pi.Binary, Error: c.Pi.Error, Command: c.Pi.Command, Args: c.Pi.Args, Env: c.Pi.Env, Model: c.Pi.Model, Effort: c.Pi.Effort, Provider: c.piProvider(), ClaudeModel: textFirst(c.ClaudeModel, c.claudeDefaultModel)}
+	return c.piSnapshotForProfile("")
 }
 func (h piAgentHost) Run(id int) *pinative.Client { return h.Pi.Runs[id] }
 func (h piAgentHost) SetRun(id int, run *pinative.Client) {
@@ -48,18 +53,14 @@ func (h piAgentHost) SetRun(id int, run *pinative.Client) {
 	}
 	h.Pi.Runs[id] = run
 }
-func (h piAgentHost) SetCommand(v string) { h.SetPiCommand(v) }
+func (h piAgentHost) SetCommand(v string) { h.setPiCommandForProfile(h.profileID, v) }
 func (h piAgentHost) Commands(project string, load bool) ([]model.ComposerChoice, bool) {
-	if load {
-		return h.PiCommandsFor(project)
-	}
-	list, known := h.Pi.cmdCache[project]
-	return list.Choice, known
+	return h.piHostCommands(h.profileID, project, load)
 }
-func (h piAgentHost) SetModel(v string)  { h.setAgentChoice("piModel", &h.Pi.Model, v) }
-func (h piAgentHost) SetEffort(v string) { h.setAgentChoice("piEffort", &h.Pi.Effort, v) }
+func (h piAgentHost) SetModel(v string)  { h.setPiModelForProfile(h.profileID, v) }
+func (h piAgentHost) SetEffort(v string) { h.setPiEffortForProfile(h.profileID, v) }
 func (h piAgentHost) ReserveExecutionEpoch(id, epoch string) string {
-	return claudeAgentHost(h).ReserveExecutionEpoch(id, epoch)
+	return claudeAgentHost{agentWorkspace: h.agentWorkspace, profileID: h.profileID}.ReserveExecutionEpoch(id, epoch)
 }
 func (h piAgentHost) NoteRuntime(t model.Thread) { h.noteRuntime(t) }
 
@@ -94,6 +95,7 @@ func (c *Controller) applyPiCommand(line string) {
 		c.Pi.Binary, c.Pi.Error = "", err.Error()
 	}
 	c.forgetInstalls()
+	c.invalidateProfileRuntimes()
 	uiruntime.Invalidate()
 }
 
@@ -103,6 +105,11 @@ func (c *Controller) SetPiCommand(line string) {
 		return
 	}
 	c.applyPiCommand(line)
+	c.updateProfileField(profile.LegacyID(catalog.Pi), func(p *profile.Profile) {
+		p.Command = c.Pi.Command
+		p.ConfigDir = envValue(c.Pi.Env, "PI_CODING_AGENT_DIR")
+		p.Env = envSliceToMap(c.Pi.Env)
+	})
 	prefs.Save("piCommand", c.Pi.Command)
 	c.refreshAgentAccounts()
 }

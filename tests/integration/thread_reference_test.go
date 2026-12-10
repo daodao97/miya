@@ -33,9 +33,31 @@ func TestThreadReferenceURLIsExactAndLossless(t *testing.T) {
 		if !ok || got != ref {
 			t.Fatalf("URL round trip: %q %+v", ref.URL(), got)
 		}
+		profRef := model.ThreadRef{Source: testReferenceSource, Backend: appmodel.AgentCodex, ProfileID: "codex-work", SessionID: sid}
+		gotProf, ok := model.ParseThreadURL(profRef.URL())
+		if !ok || gotProf != profRef {
+			t.Fatalf("profile URL round trip: %q %+v", profRef.URL(), gotProf)
+		}
+		if !ref.SameThread(model.ThreadRef{Source: testReferenceSource, Backend: appmodel.AgentCodex, ProfileID: "codex-default", SessionID: sid}) {
+			t.Fatalf("legacy 3-segment ref should match codex-default 4-segment ref for %q", sid)
+		}
+		if ref.SameThread(profRef) {
+			t.Fatalf("legacy ref must not match distinct profile ref for %q", sid)
+		}
 	}
 	ref := testRef(appmodel.AgentCodex, "id")
-	for _, raw := range []string{ref.URL() + "?secret=x", ref.URL() + "#fragment", ref.URL() + "/more", "miya://user@" + testReferenceSource + "/thread/codex/id", "miya://" + testReferenceSource + "/thread/unknown/id", "miya://desktop/thread/codex/id", "miya://" + testReferenceSource + "/thread/codex/"} {
+	profRef := model.ThreadRef{Source: testReferenceSource, Backend: appmodel.AgentCodex, ProfileID: "codex-work", SessionID: "id"}
+	for _, raw := range []string{
+		ref.URL() + "?secret=x",
+		ref.URL() + "#fragment",
+		profRef.URL() + "/more",
+		"miya://" + testReferenceSource + "/thread/codex/INVALID_PROFILE/id",
+		"miya://" + testReferenceSource + "/thread/codex/../id",
+		"miya://user@" + testReferenceSource + "/thread/codex/id",
+		"miya://" + testReferenceSource + "/thread/unknown/id",
+		"miya://desktop/thread/codex/id",
+		"miya://" + testReferenceSource + "/thread/codex/",
+	} {
 		if _, ok := model.ParseThreadURL(raw); ok {
 			t.Errorf("accepted %q", raw)
 		}

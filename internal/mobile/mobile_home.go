@@ -36,7 +36,7 @@ func (m *App) StartConversation(project, agent string) {
 	m.Home()
 	m.Menu = false
 	m.DrawerSearch, m.DrawerQuery = false, ""
-	m.Selected, m.NewAgent, m.Title = project, agent, ""
+	m.Selected, m.NewAgent, m.NewProfileID, m.Title = project, agent, "", ""
 	if project != "" {
 		m.ExpandedProject, m.projectsExpanded = project, true
 	}

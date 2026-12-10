@@ -21,7 +21,8 @@ import (
 
 func (b Adapter) Send(req model.SendRequest) int {
 	c := b.host
-	if !c.Snapshot().Ready {
+	snap := c.Snapshot()
+	if !snap.Ready {
 		return 0
 	}
 	text, attachments := req.Text, req.Attachments
@@ -33,11 +34,12 @@ func (b Adapter) Send(req model.SendRequest) int {
 	if t.ID == 0 {
 		// Use the first request until the agent supplies a named title.
 		project := textutil.FirstNonEmpty(req.Project, c.Cwd())
-		t = model.Thread{PermissionPolicy: req.Policy, ID: c.NextID(), Title: msgfmt.ConversationTitle("", text, ""), Project: filepath.Base(project), Age: "now", Loaded: true, HistoryLoaded: true}
+		profileID := textutil.FirstNonEmpty(req.ProfileID, snap.ProfileID)
+		t = model.Thread{Agent: agentmeta.Codex, ProfileID: profileID, PermissionPolicy: req.Policy, ID: c.NextID(), Title: msgfmt.ConversationTitle("", text, ""), Project: filepath.Base(project), Age: "now", Loaded: true, HistoryLoaded: true}
 		c.AddThread(project, t)
 	}
 	id := t.ID
-	client := c.Snapshot().Client
+	client := snap.Client
 	if client == nil {
 		c.Update(id, func(t *model.Thread) {
 			t.Busy = false
@@ -111,10 +113,10 @@ func (b Adapter) Send(req model.SendRequest) int {
 			Turn codex.Turn `json:"turn"`
 		}
 		if err == nil {
-			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Codex, ServerID: serverID}).URL(), "")
+			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Codex, ProfileID: t.ProfileID, ServerID: serverID}).URL(), "")
 		}
 		if err == nil {
-			mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(model.Thread{ServerID: serverID}).URL())
+			mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(model.Thread{Agent: agentmeta.Codex, ProfileID: t.ProfileID, ServerID: serverID}).URL())
 			input := []map[string]any{{"type": "text", "text": composer.CollaborationTaggedInput(mem.Text(text), req.Parts), "text_elements": []any{}}}
 			own, _ := model.SplitReferenceContext(text)
 			input = append(input, composer.FileMentionInputs(own, cwd)...)

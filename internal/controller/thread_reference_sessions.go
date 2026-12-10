@@ -46,10 +46,7 @@ func (c *Controller) rememberForkedReference(t model.Thread, project string) {
 	}
 	c.ForkedReferences[ref] = referenceSession{Ref: ref, Title: appmodel.ThreadRefTitle(t), Project: project}
 	if t.HistoryLoaded {
-		if c.threadHistory == nil {
-			c.threadHistory = map[string][]model.Message{}
-		}
-		c.threadHistory[ref.URL()] = append([]model.Message(nil), t.Messages...)
+		c.setCachedThreadHistory(ref, append([]model.Message(nil), t.Messages...))
 	}
 	if c.ReferenceDir == "" {
 		return

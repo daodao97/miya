@@ -152,9 +152,10 @@ func (b Adapter) endTurn(id int, messages []pinative.Message) {
 	if c.ThreadWithID(id).StopRequested {
 		state = dg.Interrupted
 	}
+	snapProfileID := c.Snapshot().ProfileID
 	c.Update(id, func(t *model.Thread) {
 		settle(t, state)
-		pinative.SaveRecord(*t, "")
+		pinative.SaveRecordFor(firstOf(t.ProfileID, snapProfileID), *t, "")
 	})
 	if state == dg.Completed {
 		c.Memories().CompletedTurn(id, "")
@@ -201,6 +202,7 @@ func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 	if err != nil && !t.StopRequested && !c.Cancelled(err) {
 		state = dg.Failed
 	}
+	snapProfileID := c.Snapshot().ProfileID
 	c.Update(id, func(t *model.Thread) {
 		if err != nil && !t.StopRequested {
 			t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "error", Content: err.Error(), StartedAtMs: time.Now().UnixMilli()})
@@ -211,7 +213,7 @@ func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 		if err != nil && !t.StopRequested {
 			t.Status = err.Error()
 		}
-		pinative.SaveRecord(*t, "")
+		pinative.SaveRecordFor(firstOf(t.ProfileID, snapProfileID), *t, "")
 	})
 	if busy && !c.FinishPausedDelivery(t.ExecutionID, err) {
 		c.ManagedResult(id, state, "")
@@ -226,9 +228,10 @@ func (b Adapter) LoadHistory(t model.Thread) {
 		return
 	}
 	cwd := c.ThreadWorkspace(t.ID)
+	profileID := firstOf(t.ProfileID, c.Snapshot().ProfileID)
 	c.Update(t.ID, func(t *model.Thread) { t.Loading = true })
 	go func() {
-		messages, err := History(t.ServerID)
+		messages, err := HistoryFor(profileID, t.ServerID)
 		c.Dispatch(func() {
 			if c.ThreadWorkspace(t.ID) != cwd || c.ThreadWithID(t.ID).ServerID != t.ServerID {
 				return

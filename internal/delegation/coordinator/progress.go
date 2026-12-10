@@ -18,7 +18,6 @@ func (s *Coordinator) checkProgress() {
 	}
 	value, err := s.OnMain(func() (any, error) {
 		var events []dg.Event
-		codexEpoch, codexLive := s.host.CodexEpoch()
 		for id, run := range s.Executions {
 			if !strings.HasPrefix(id, "task-") {
 				continue
@@ -27,8 +26,11 @@ func (s *Coordinator) checkProgress() {
 			if !t.Busy || t.ExecutionID != id {
 				continue
 			}
-			if model.ThreadAgent(t) == model.AgentCodex && (run.Turn == "" || run.Turn != t.TurnID || !codexLive || run.Epoch != codexEpoch) {
-				continue
+			if model.ThreadAgent(t) == model.AgentCodex {
+				codexEpoch, codexLive := s.host.CodexEpoch(model.ThreadProfileID(t))
+				if run.Turn == "" || run.Turn != t.TurnID || !codexLive || run.Epoch != codexEpoch {
+					continue
+				}
 			}
 			if model.ThreadAgent(t) == model.AgentClaude && !run.Started {
 				continue

@@ -44,7 +44,7 @@ func (b Adapter) Stop(t model.Thread) {
 func (b Adapter) Archive(t model.Thread) {
 	c := b.host
 	b.Stop(t)
-	transcript.MarkSuperseded(t.ServerID)
+	transcript.MarkSupersededIn(c.Snapshot().ConfigDir, t.ServerID)
 	c.RemoveThread(t.ID, t.ServerID)
 }
 
@@ -53,7 +53,11 @@ func (b Adapter) Delete(t model.Thread) { b.Archive(t) }
 func (b Adapter) Suspend(t model.Thread) {
 	b.Stop(t)
 	t.Busy = false
-	claude.SaveHistory(t)
+	pid := t.ProfileID
+	if pid == "" {
+		pid = b.host.Snapshot().ProfileID
+	}
+	claude.SaveHistoryFor(pid, t)
 }
 
 func (b Adapter) RespondNative(a interaction.Request, result any) { b.RespondLegacy(a, result) }
@@ -97,18 +101,19 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		}
 	}
 	cwd, old := c.ThreadWorkspace(t.ID), t.ServerID
+	configDir := c.Snapshot().ConfigDir
 	uiruntime.GoAsync(func() {
 		var forked string
 		var err error
 		if prompt > 0 {
-			if path := transcript.Find(cwd, old); path == "" {
+			if path := transcript.FindIn(configDir, cwd, old); path == "" {
 				err = errors.New(tr("Claude Code conversation history not found"))
 			} else {
 				forked, err = transcript.ForkBefore(path, prompt)
 			}
 		}
 		if err == nil {
-			transcript.MarkSuperseded(old)
+			transcript.MarkSupersededIn(configDir, old)
 		}
 		c.Dispatch(func() {
 			c.FinishRewind(t.ID, m.ID, text, err, func(t *model.Thread) {

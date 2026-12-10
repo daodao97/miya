@@ -15,7 +15,12 @@ import (
 // History is a pi conversation as Miya shows it: Miya's record, or, when
 // the record has lost its messages, the session file pi keeps.
 func History(id string) ([]model.Message, error) {
-	rec, err := pinative.LoadRecord(id)
+	return HistoryFor("", id)
+}
+
+// HistoryFor reads a pi conversation scoped to profileID.
+func HistoryFor(profileID, id string) ([]model.Message, error) {
+	rec, err := pinative.LoadRecordFor(profileID, id)
 	if err != nil {
 		return nil, err
 	}

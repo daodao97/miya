@@ -15,6 +15,7 @@ import (
 
 type Request struct {
 	Action, Agent, SessionID, Method string
+	ProfileID                        string `json:"profileId,omitempty"`
 	Code                             string `json:",omitempty"`
 }
 
@@ -27,6 +28,7 @@ type Challenge struct{ URL, UserCode string }
 
 type State struct {
 	Agent, SessionID, Method, Phase string
+	ProfileID                       string `json:"profileId,omitempty"`
 	Challenge
 	Error     string
 	Identity  *Identity
@@ -66,19 +68,35 @@ func New(ctx context.Context, providers map[string]Provider) *Manager {
 	return &Manager{ctx: ctx, providers: providers, attempts: make(map[string]*attempt)}
 }
 
+func loginKey(agent, profileID string) string {
+	pid := strings.TrimSpace(profileID)
+	if pid == "" {
+		return agent
+	}
+	return agent + "\x00" + pid
+}
+
 // SetProvider updates the client used by future operations. An active attempt
 // retains the native process that generated its authorization challenge.
 func (m *Manager) SetProvider(agent string, provider Provider) {
+	m.SetProviderFor(agent, "", provider)
+}
+
+// SetProviderFor registers a provider bound to a specific (agent, profileID)
+// identity so concurrent or sequential logins never share credentials across profiles.
+func (m *Manager) SetProviderFor(agent, profileID string, provider Provider) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.providers[agent] = provider
+	m.providers[loginKey(agent, profileID)] = provider
 }
 
 // Do returns promptly for start/submit. Polling is read-only, and a request's
 // session ID prevents a late code or cancellation from reaching a newer flow.
 func (m *Manager) Do(r Request) (State, error) {
+	pid := strings.TrimSpace(r.ProfileID)
+	key := loginKey(r.Agent, pid)
 	m.mu.Lock()
-	p := m.providers[r.Agent]
+	p := m.providers[key]
 	m.mu.Unlock()
 	if p == nil {
 		return State{}, errors.New("This agent does not support native sign-in")
@@ -92,8 +110,8 @@ func (m *Manager) Do(r Request) (State, error) {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		s := State{Agent: r.Agent}
-		if a := m.attempts[r.Agent]; a != nil && a.state.SessionID == r.SessionID {
+		s := State{Agent: r.Agent, ProfileID: pid}
+		if a := m.attempts[key]; a != nil && a.state.SessionID == r.SessionID {
 			s = a.state
 		}
 		s.Identity = &identity
@@ -115,16 +133,16 @@ func (m *Manager) Do(r Request) (State, error) {
 		if method != "" && r.Method != method {
 			return State{}, errors.New("Unsupported sign-in method")
 		}
-		if a := m.attempts[r.Agent]; a != nil && a.state.Active() {
+		if a := m.attempts[key]; a != nil && a.state.Active() {
 			return a.state, nil
 		}
 		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Minute)
-		a := &attempt{ctx: ctx, cancel: cancel, state: State{Agent: r.Agent, Method: r.Method, SessionID: rand.Text(), Phase: "starting", ExpiresAt: time.Now().Add(10 * time.Minute)}}
-		m.attempts[r.Agent] = a
+		a := &attempt{ctx: ctx, cancel: cancel, state: State{Agent: r.Agent, ProfileID: pid, Method: r.Method, SessionID: rand.Text(), Phase: "starting", ExpiresAt: time.Now().Add(10 * time.Minute)}}
+		m.attempts[key] = a
 		go m.run(a, p)
 		return a.state, nil
 	}
-	a := m.attempts[r.Agent]
+	a := m.attempts[key]
 	if a == nil || r.SessionID == "" || a.state.SessionID != r.SessionID {
 		return State{}, errors.New("Sign-in attempt expired. Generate a new link.")
 	}

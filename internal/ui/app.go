@@ -44,6 +44,7 @@ type App struct {
 	modelOpen       bool
 	effortOpen      bool
 	agentOpen       bool
+	profileOpen     bool
 	permissionsOpen bool
 	projectMenuOpen bool
 	Notice          string
@@ -73,7 +74,10 @@ type App struct {
 	formErrors     map[string]string
 	SettingsTab    int
 	settingDrafts  map[string]string
-	providerEdit   providerEditor
+	providerEdit     providerEditor
+	providerRowErr   string
+	profileEdit      profileEditor
+	profileActionErr string
 	ServiceRestart ServiceRestartUI
 	remoteControl  *remoteControlUI
 	MiyaUpdate     MiyaUpdateUI
@@ -382,7 +386,7 @@ func (app *App) project() string { return app.ProjectName }
 func (app *App) inConversation() bool { return app.Section == "" }
 
 func (app *App) closeMenus() {
-	app.modelOpen, app.effortOpen, app.agentOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false
+	app.modelOpen, app.effortOpen, app.agentOpen, app.profileOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false, false
 	app.Bump()
 }
 
@@ -787,6 +791,8 @@ func (app *App) renderWorkspace() {
 		})
 	})
 	app.projectDialogView()
+	app.profileDialogView()
+	app.providerDialogView()
 	if hub := app.WorkspaceHub; hub != nil && hub.dialogHost() == app {
 		hub.dialog()
 	}

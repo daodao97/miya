@@ -100,6 +100,7 @@ func (s *Store) viewLocked(b Bot) View {
 		HomePath:        home,
 		Purpose:         PurposeFromSoul(files.Soul),
 		Agent:           b.Agent,
+		ProfileID:       b.ProfileID,
 		Model:           b.Model,
 		Effort:          b.Effort,
 		Policy:          b.Policy,
@@ -250,6 +251,7 @@ func (s *Store) Create(in CreateInput) (View, error) {
 		Name:      name,
 		Folder:    folder,
 		Agent:     strings.TrimSpace(in.Agent),
+		ProfileID: strings.TrimSpace(in.ProfileID),
 		Model:     strings.TrimSpace(in.Model),
 		Effort:    strings.TrimSpace(in.Effort),
 		Policy:    strings.TrimSpace(in.Policy),
@@ -313,6 +315,9 @@ func (s *Store) Update(in UpdateInput) (View, error) {
 	}
 	if in.Agent != nil {
 		b.Agent = strings.TrimSpace(*in.Agent)
+	}
+	if in.ProfileID != nil {
+		b.ProfileID = strings.TrimSpace(*in.ProfileID)
 	}
 	if in.Model != nil {
 		b.Model = strings.TrimSpace(*in.Model)

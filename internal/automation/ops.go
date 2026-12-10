@@ -46,10 +46,11 @@ type Request struct {
 	ID         string      `json:"id,omitempty"`
 	Automation *Automation `json:"automation,omitempty"`
 	Enabled    bool        `json:"enabled,omitempty"`
-	// Request, Project and Agent ask for a draft.
-	Request string `json:"request,omitempty"`
-	Project string `json:"project,omitempty"`
-	Agent   string `json:"agent,omitempty"`
+	// Request, Project, Agent and ProfileID ask for a draft.
+	Request   string `json:"request,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	ProfileID string `json:"profileId,omitempty"`
 	// Started and Action pick a run and merge or discard its worktree.
 	Started time.Time `json:"started,omitzero"`
 	Action  string    `json:"action,omitempty"`
@@ -141,6 +142,7 @@ func (rn *Runner) Diff(old, next Automation) string {
 	add("Triggers", rn.triggersText(old), rn.triggersText(next))
 	add("Wake policy", PolicyText(old.Policy), PolicyText(next.Policy))
 	add("Agent", model.AgentName(old.Agent), model.AgentName(next.Agent))
+	add("Profile", old.ProfileID, next.ProfileID)
 	add("Completion check", CheckText(old), CheckText(next))
 	add("Runs in", WhereText(old), WhereText(next))
 	add("May", AccessText(old.Access), AccessText(next.Access))

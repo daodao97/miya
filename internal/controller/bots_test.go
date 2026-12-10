@@ -23,6 +23,10 @@ func newTestBotController(t *testing.T, projects ...projectmodel.Project) *Contr
 	t.Helper()
 	iso := t.TempDir()
 	t.Setenv("MIYA_ISOLATED_DIR", iso)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("PI_CODING_AGENT_DIR", "")
 	c := &Controller{
 		WindowState: appmodel.WindowState{
 			ReferenceSource: "0123456789abcdef0123456789abcdef",

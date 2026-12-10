@@ -12,6 +12,7 @@ import (
 	"miya/internal/agent/integrations"
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
@@ -130,6 +131,63 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		}
 		p := c.providerToFetch(e)
 		return async.Reply(func() (any, error) { return provider.FetchModels(context.Background(), p) }), nil
+	case "profileSave":
+		var e profile.Edit
+		if err := arg(&e); err != nil {
+			return nil, err
+		}
+		return c.SaveProfile(e)
+	case "profileDefault":
+		var in struct {
+			Agent string `json:"agent"`
+			ID    string `json:"id"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetDefaultProfile(in.Agent, in.ID)
+	case "profileArchive":
+		var in struct {
+			ID       string `json:"id"`
+			Archived bool   `json:"archived"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.ArchiveProfile(in.ID, in.Archived)
+	case "profileEnable":
+		var in struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetProfileEnabled(in.ID, in.Enabled)
+	case "profileProvider":
+		var in struct {
+			ProfileID  string `json:"profileId"`
+			ProviderID string `json:"providerId"`
+			On         bool   `json:"on"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetProfileProvider(in.ProfileID, in.ProviderID, in.On)
+	case "profileDelete":
+		_ = arg(&value)
+		return nil, c.DeleteProfile(value)
+	case "profileUsage":
+		_ = arg(&value)
+		return c.ProfileUsage(value), nil
+	case "profileConnect":
+		_ = arg(&value)
+		c.ConnectProfile(value)
+		return nil, nil
+	case "memoryProfile":
+		_ = arg(&value)
+		c.SetMemoryProfileID(value)
+		return nil, nil
 	case "botsList":
 		return c.BotViews(), nil
 	case "botDetail":
@@ -225,7 +283,13 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "antigravityDiscover":
 		_ = arg(&value)
 		if value != "" && c.knownProject(value) {
-			antigravityAgentHost{agentWorkspace{c}}.Metadata(value, true)
+			defID := c.DefaultProfileID(catalog.Antigravity)
+			antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: defID}.Metadata(value, true)
+			for _, p := range c.Profiles.Profiles {
+				if p.Agent == catalog.Antigravity && p.Enabled && !p.Archived && p.ID != defID {
+					antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: p.ID}.Metadata(value, true)
+				}
+			}
 		}
 	case "piCommands":
 		_ = arg(&value)
@@ -498,10 +562,10 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		c.setAgentChoice("piEffort", &c.Pi.Effort, value)
 	case "antigravityModel":
 		_ = arg(&value)
-		antigravityAgentHost{agentWorkspace{c}}.SetModel(value)
+		antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Antigravity)}.SetModel(value)
 	case "antigravityEffort":
 		_ = arg(&value)
-		antigravityAgentHost{agentWorkspace{c}}.SetEffort(value)
+		antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Antigravity)}.SetEffort(value)
 	case "agentEnabled":
 		var a struct {
 			ID      string `json:"id"`
@@ -681,8 +745,10 @@ func (c *Controller) SnapshotState() svcproto.State {
 		ClaudeCommand: c.ClaudeCommand, ClaudeError: c.ClaudeError, ClaudeBinary: c.ClaudeBinary, ClaudeArgs: c.ClaudeArgs, ClaudeEnv: c.ClaudeEnv, ClaudeModel: c.ClaudeModel, ClaudeEffort: c.ClaudeEffort, ClaudeDefaultModel: c.claudeDefaultModel, ClaudeModels: snapshotClaudeModels(c.claudeModels),
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
 		AgentAccounts: maps.Clone(c.AgentAccounts),
-		Antigravity:   c.antigravityServiceState(),
-		Providers:     c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		Antigravity:     c.antigravityServiceState(),
+		Providers:       c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		Profiles:        c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), ProfileError: c.ProfileError,
+		MemoryProfileID: c.MemoryProfileID(),
 		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}

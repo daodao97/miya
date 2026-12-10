@@ -712,7 +712,7 @@ func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, g
 				app.groupView(rowGroup.Get, func() bool { return r.Index() != completedGroup.Get() }, state)
 			})
 		})
-	}).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), padding, mygostyle.Gap(pad))
+	}).RowStyle(mygostyle.Of(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), padding, mygostyle.Gap(pad))
 	if !fresh {
 		list.FollowAnimation(widgets.SpringSmooth).MoveAnimation(widgets.SpringSmooth)
 	}

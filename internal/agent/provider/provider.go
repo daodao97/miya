@@ -33,21 +33,24 @@ const (
 	Responses API = "responses"
 	// Chat is OpenAI's Chat Completions API; the base URL ends in /v1.
 	Chat API = "chat"
+	// Gemini is Google's Generative Language / Gemini API.
+	Gemini API = "gemini"
 )
 
 // APIs lists the protocols in the order the editor offers them.
-var APIs = []API{Anthropic, Responses, Chat}
+var APIs = []API{Anthropic, Responses, Chat, Gemini}
 
 // Agents lists the agents a provider can be turned on for.
-var Agents = []string{catalog.Claude, catalog.Codex, catalog.Pi}
+var Agents = []string{catalog.Claude, catalog.Codex, catalog.Pi, catalog.Antigravity}
 
 // agentAPIs are the protocols each agent speaks, the one it prefers first:
 // Claude Code speaks Anthropic's API only, Codex the Responses API only
-// (its chat wire API is gone), and pi all three.
+// (its chat wire API is gone), pi all four, and Antigravity the Gemini API.
 var agentAPIs = map[string][]API{
-	catalog.Claude: {Anthropic},
-	catalog.Codex:  {Responses},
-	catalog.Pi:     {Anthropic, Responses, Chat},
+	catalog.Claude:      {Anthropic},
+	catalog.Codex:       {Responses},
+	catalog.Pi:          {Anthropic, Responses, Chat, Gemini},
+	catalog.Antigravity: {Gemini},
 }
 
 // Endpoint is one protocol a provider serves, at its base URL.
@@ -176,11 +179,10 @@ func (c Config) Find(id string) (Provider, bool) {
 	return Provider{}, false
 }
 
-// For is the provider agent uses, through the endpoint it speaks: chosen,
-// still there, serving a protocol the agent speaks and with a key.
-// Otherwise the agent keeps its own configuration.
-func (c Config) For(agent string) (Target, bool) {
-	p, ok := c.Find(c.Use[agent])
+// TargetFor returns the provider with id for agent, through the endpoint it
+// speaks, when present, usable, and serving a protocol the agent supports.
+func (c Config) TargetFor(agent, id string) (Target, bool) {
+	p, ok := c.Find(id)
 	if !ok || !p.Usable() {
 		return Target{}, false
 	}
@@ -189,6 +191,13 @@ func (c Config) For(agent string) (Target, bool) {
 		return Target{}, false
 	}
 	return Target{Provider: p, Endpoint: e}, true
+}
+
+// For is the provider agent uses, through the endpoint it speaks: chosen,
+// still there, serving a protocol the agent speaks and with a key.
+// Otherwise the agent keeps its own configuration.
+func (c Config) For(agent string) (Target, bool) {
+	return c.TargetFor(agent, c.Use[agent])
 }
 
 // Views are the providers without their keys.

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"miya/internal/agent"
+	"miya/internal/agent/catalog"
 	claudeagent "miya/internal/agent/claude"
-	codexagent "miya/internal/agent/codex"
 	codex "miya/internal/agent/codex/native"
 	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
@@ -18,7 +18,12 @@ import (
 // Adapters returns integrations bound to this workspace. No adapter captures
 // another window's mutable state or shares it through a global registry.
 func (c *Controller) Adapters() []agent.Adapter {
-	return []agent.Adapter{codexagent.New(codexAgentHost{agentWorkspace{c}}), claudeagent.New(claudeAgentHost{agentWorkspace{c}}), piagent.New(piAgentHost{agentWorkspace{c}}), c.antigravityAdapter()}
+	return []agent.Adapter{
+		c.codexAdapterFor(c.DefaultProfileID(catalog.Codex)),
+		claudeagent.New(claudeAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Claude)}),
+		piagent.New(piAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Pi)}),
+		c.antigravityAdapterFor(c.DefaultProfileID(catalog.Antigravity)),
+	}
 }
 
 func (c *Controller) BackendFor(id string) agent.Adapter {
@@ -31,12 +36,39 @@ func (c *Controller) BackendFor(id string) agent.Adapter {
 }
 
 func (c *Controller) BackendOf(t model.Thread) agent.Adapter {
-	return c.BackendFor(model.ThreadAgent(t))
+	agentID := model.ThreadAgent(t)
+	pid := model.ThreadProfileID(t)
+	switch agentID {
+	case catalog.Codex:
+		return c.codexAdapterFor(pid)
+	case catalog.Claude:
+		return claudeagent.New(claudeAgentHost{agentWorkspace: agentWorkspace{c}, profileID: pid})
+	case catalog.Pi:
+		return piagent.New(piAgentHost{agentWorkspace: agentWorkspace{c}, profileID: pid})
+	case catalog.Antigravity:
+		return c.antigravityAdapterFor(pid)
+	}
+	return c.BackendFor(agentID)
 }
 
 // agentStatus is an agent's state now, for features outside the controller.
 func (c *Controller) agentStatus(id string) model.AgentStatus {
-	b := c.BackendFor(id)
+	return c.agentStatusForProfile(id, "")
+}
+
+// agentStatusForProfile returns the live status of a specific profile (or the
+// agent's default profile when profileID is empty).
+func (c *Controller) agentStatusForProfile(agentID, profileID string) model.AgentStatus {
+	var b agent.Adapter
+	if strings.TrimSpace(profileID) != "" && len(c.Profiles.Profiles) > 0 {
+		resolved, err := c.BackendForProfile(profileID)
+		if err != nil {
+			return model.AgentStatus{ID: agentID, Name: model.AgentName(agentID), Ready: false}
+		}
+		b = resolved
+	} else {
+		b = c.BackendFor(agentID)
+	}
 	return model.AgentStatus{ID: b.ID(), Name: b.Name(), Ready: b.Ready(), Model: b.Model(), Effort: b.Effort(),
 		ModelChoices: b.ModelChoices(), EffortChoices: b.EffortChoices()}
 }
@@ -52,44 +84,101 @@ func modelEffortChoices(b agent.Adapter, modelID string) []string {
 	return b.EffortChoices()
 }
 
-// agentList is list_agents' result: each agent, whether it is ready, and its
+func adapterModelEfforts(b agent.Adapter) map[string][]string {
+	modelEfforts := map[string][]string{}
+	for _, option := range b.ModelOptions() {
+		if option.Value == "" {
+			continue
+		}
+		efforts := []string{}
+		for _, e := range option.Efforts {
+			if e != "" {
+				efforts = append(efforts, e)
+			}
+		}
+		modelEfforts[option.Value] = efforts
+	}
+	return modelEfforts
+}
+
+// agentList is list_agents' result: each agent, its default profile, all
+// non-archived profiles (credential-free), whether each is ready, and its
 // model and thinking choices.
 func (c *Controller) agentList(_ string) map[string]any {
 	agents := []map[string]any{}
 	for _, id := range c.AvailableAgents() {
 		b := c.BackendFor(id)
 		st := c.agentStatus(id)
-		entry := map[string]any{"id": st.ID, "name": st.Name, "ready": st.Ready, "models": st.ModelChoices, "efforts": st.EffortChoices}
-		modelEfforts := map[string][]string{}
-		for _, option := range b.ModelOptions() {
-			if option.Value == "" {
-				continue
-			}
-			efforts := []string{}
-			for _, e := range option.Efforts {
-				if e != "" {
-					efforts = append(efforts, e)
-				}
-			}
-			modelEfforts[option.Value] = efforts
+		entry := map[string]any{
+			"id":                 st.ID,
+			"name":               st.Name,
+			"default_profile_id": c.DefaultProfileID(id),
+			"ready":              st.Ready,
+			"models":             st.ModelChoices,
+			"efforts":            st.EffortChoices,
 		}
-		if len(modelEfforts) > 0 {
+		if modelEfforts := adapterModelEfforts(b); len(modelEfforts) > 0 {
 			entry["model_efforts"] = modelEfforts
 		}
 		agents = append(agents, entry)
 	}
-	return map[string]any{"agents": agents}
+	profiles := []map[string]any{}
+	for _, v := range c.ProfileViews() {
+		if v.Archived {
+			continue
+		}
+		entry := map[string]any{
+			"id":            v.ID,
+			"agent":         v.Agent,
+			"name":          v.Name,
+			"enabled":       v.Enabled,
+			"auth_mode":     v.AuthMode,
+			"provider_id":   v.ProviderID,
+			"provider_name": v.ProviderName,
+			"default":       v.Default,
+			"usable":        v.Usable,
+		}
+		if v.Reason != "" {
+			entry["reason"] = v.Reason
+		}
+		if v.Usable {
+			if b, err := c.BackendForProfile(v.ID); err == nil {
+				entry["ready"] = b.Ready()
+				entry["model"] = b.Model()
+				entry["effort"] = b.Effort()
+				entry["models"] = b.ModelChoices()
+				entry["efforts"] = b.EffortChoices()
+				if modelEfforts := adapterModelEfforts(b); len(modelEfforts) > 0 {
+					entry["model_efforts"] = modelEfforts
+				}
+			}
+		} else {
+			entry["ready"] = false
+			entry["models"] = []string{}
+			entry["efforts"] = []string{}
+		}
+		profiles = append(profiles, entry)
+	}
+	return map[string]any{"agents": agents, "profiles": profiles}
 }
 
 // stopAgentRun asks a conversation's agent to stop its turn.
 func (c *Controller) stopAgentRun(t model.Thread) { c.BackendOf(t).Stop(t) }
 
-func (c *Controller) ApprovalOwner(a codex.Approval) agent.Adapter { return c.BackendFor(a.Owner()) }
+func (c *Controller) ApprovalOwner(a codex.Approval) agent.Adapter {
+	if a.Owner() == catalog.Codex && strings.TrimSpace(a.ProfileID) != "" {
+		return c.codexAdapterFor(a.ProfileID)
+	}
+	return c.BackendFor(a.Owner())
+}
 
 // currentAgent is the open conversation's agent, or the one chosen for a
 // new conversation.
 func (c *Controller) CurrentAgent() string {
 	if t := c.Current(); t.ID != 0 {
+		if agent, _ := c.threadSwitchTarget(t.ID); agent != "" {
+			return agent
+		}
 		return model.ThreadAgent(t)
 	}
 	return c.newConversationAgent()
@@ -105,16 +194,57 @@ func (c *Controller) newConversationAgent() string {
 	return ""
 }
 
-func (c *Controller) CurrentBackend() agent.Adapter { return c.BackendFor(c.CurrentAgent()) }
+func (c *Controller) CurrentBackend() agent.Adapter {
+	if t := c.Current(); t.ID != 0 {
+		if _, pid := c.threadSwitchTarget(t.ID); pid != "" {
+			if b, err := c.BackendForProfile(pid); err == nil {
+				return b
+			}
+		}
+		return c.BackendOf(t)
+	}
+	if pid := c.CurrentProfileID(); pid != "" && len(c.Profiles.Profiles) > 0 {
+		if b, err := c.BackendForProfile(pid); err == nil {
+			return b
+		}
+	}
+	return c.BackendFor(c.CurrentAgent())
+}
 
 func (c *Controller) BackendReady() bool {
+	if t := c.Current(); t.ID != 0 {
+		pid := c.CurrentProfileID()
+		if len(c.Profiles.Profiles) > 0 || pid != model.ThreadProfileID(t) {
+			b, err := c.BackendForProfile(pid)
+			return err == nil && b.Ready()
+		}
+		return c.BackendOf(t).Ready()
+	}
 	id := c.CurrentAgent()
-	return id != "" && c.BackendFor(id).Ready()
+	if id == "" {
+		return false
+	}
+	if pid := c.CurrentProfileID(); pid != "" && len(c.Profiles.Profiles) > 0 {
+		b, err := c.BackendForProfile(pid)
+		return err == nil && b.Ready()
+	}
+	return c.BackendFor(id).Ready()
 }
 
 func (c *Controller) discoverAll() {
+	seen := map[string]bool{}
 	for _, b := range c.Adapters() {
+		seen[c.DefaultProfileID(b.ID())] = true
 		b.Discover()
+	}
+	for _, p := range c.Profiles.Profiles {
+		if p.Archived || !p.Enabled || p.Agent == catalog.Codex || p.Agent == catalog.Claude || seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
+		if b, err := c.BackendForProfile(p.ID); err == nil {
+			b.Discover()
+		}
 	}
 }
 
@@ -350,6 +480,15 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	if req.ThreadID != 0 && t.ID == 0 || t.ReadOnly || t.TaskPending {
 		return 0
 	}
+	if t.ID != 0 {
+		if err := c.resolveSendProfile(t, &req); err != nil {
+			c.LastSubmitError = err.Error()
+			if c.SetStatus != nil {
+				c.SetStatus(c.LastSubmitError)
+			}
+			return 0
+		}
+	}
 	// A managed input is one independent execution, never an ordinary queued
 	// message. In particular resume may reveal a still-running native turn.
 	if req.ExecutionID != "" && (t.Busy || t.Loading || c.managedTargetUnavailable(t) || c.Collaboration.Reservation(t.ID) != "" && c.Collaboration.Reservation(t.ID) != req.ExecutionID) {
@@ -364,12 +503,60 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 		}
 		return c.enqueue(t.ID, req)
 	}
-	b := c.BackendOf(t)
+	cwd := c.Cwd
+	if t.ID != 0 {
+		cwd = c.ThreadWorkspace(t.ID)
+	} else if req.Project != "" {
+		cwd = req.Project
+	}
+	if t.ID == 0 && strings.TrimSpace(req.ProfileID) != "" {
+		if err := c.resolveSendProfile(t, &req); err != nil {
+			c.LastSubmitError = err.Error()
+			if c.SetStatus != nil {
+				c.SetStatus(c.LastSubmitError)
+			}
+			return 0
+		}
+	}
+	botID, tempBotTurnKey, botErr := c.prepareBotTurn(t, &req, cwd)
+	if botErr != nil {
+		c.LastSubmitError = botErr.Error()
+		if c.SetStatus != nil {
+			c.SetStatus(botErr.Error())
+		}
+		return 0
+	}
 	if t.ID == 0 {
-		b = c.BackendFor(req.Agent)
+		if err := c.resolveSendProfile(t, &req); err != nil {
+			c.LastSubmitError = err.Error()
+			if c.SetStatus != nil {
+				c.SetStatus(c.LastSubmitError)
+			}
+			return 0
+		}
+	}
+	b, err := c.BackendForProfile(req.ProfileID)
+	if err != nil {
+		c.LastSubmitError = err.Error()
+		if c.SetStatus != nil {
+			c.SetStatus(c.LastSubmitError)
+		}
+		return 0
 	}
 	if !b.Ready() {
 		return 0
+	}
+	if t.ID != 0 && (req.ProfileID != model.ThreadProfileID(t) || req.Agent != model.ThreadAgent(t)) {
+		if note, switched := c.switchThreadProfile(t.ID, req.Agent, req.ProfileID); switched {
+			t = c.ThreadWithID(t.ID)
+			if note != "" {
+				if req.TurnNote == "" {
+					req.TurnNote = note
+				} else {
+					req.TurnNote = note + "\n\n" + req.TurnNote
+				}
+			}
+		}
 	}
 	if req.Policy == "" {
 		req.Policy = c.permissionForThread(t)
@@ -383,26 +570,6 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	}
 	if req.Effort == "" && !req.ExplicitSettings {
 		req.Effort = b.Effort()
-	}
-	cwd := c.Cwd
-	if t.ID != 0 {
-		cwd = c.ThreadWorkspace(t.ID)
-	} else if req.Project != "" {
-		cwd = req.Project
-	}
-	botID, tempBotTurnKey, botErr := c.prepareBotTurn(t, &req, cwd)
-	if botErr != nil {
-		c.LastSubmitError = botErr.Error()
-		if c.SetStatus != nil {
-			c.SetStatus(botErr.Error())
-		}
-		return 0
-	}
-	if t.ID == 0 {
-		b = c.BackendFor(req.Agent)
-		if !b.Ready() {
-			return 0
-		}
 	}
 	tempCheckpointKey := c.checkpointBeforeSend(t, &req, cwd)
 	id := b.Send(req)

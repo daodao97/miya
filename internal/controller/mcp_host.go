@@ -27,8 +27,8 @@ func (h mcpHost) ResolveThread(id int) (model.Thread, []model.Message, bool) {
 	return h.resolveThreadRef(id)
 }
 func (h mcpHost) ReferenceState(ref model.ThreadRef) (bool, bool) {
-	_, known := h.ForkedReferences[ref]
-	return known, h.referenceLoading[ref]
+	_, known := h.lookupForkedReference(ref)
+	return known, h.referenceLoading[ref.Canonical()]
 }
 func (h mcpHost) PrefetchThread(id int) { h.prefetchThread(id) }
 func (h mcpHost) ThreadPacket(t model.Thread, messages []model.Message) string {

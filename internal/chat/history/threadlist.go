@@ -20,17 +20,17 @@ func CachePath() string { return appdir.File("quickgui-thread-cache.json") }
 
 // threadMeta is what the sidebar's cache keeps of a conversation.
 type Meta struct {
-	AgentConfig                                 model.AgentConfig
-	MemoryDisabled                              bool
-	ID                                          int
-	ServerID, Title, Agent, Project, Age        string
-	LastActivityAt                              int64
-	Resumed                                     bool
-	LaunchModel, LaunchEffort, PermissionPolicy string
+	AgentConfig                                     model.AgentConfig
+	MemoryDisabled                                  bool
+	ID                                              int
+	ServerID, Title, Agent, ProfileID, Project, Age string
+	LastActivityAt                                  int64
+	Resumed                                         bool
+	LaunchModel, LaunchEffort, PermissionPolicy     string
 }
 
 func MetaOf(t model.Thread) Meta {
-	return Meta{AgentConfig: t.AgentConfig, MemoryDisabled: t.MemoryDisabled, ID: t.ID, ServerID: t.ServerID, Title: t.Title, Agent: t.Agent, Project: t.Project, Age: t.Age, LastActivityAt: t.LastActivityAt, Resumed: t.Resumed, LaunchModel: t.LaunchModel, LaunchEffort: t.LaunchEffort, PermissionPolicy: t.PermissionPolicy}
+	return Meta{AgentConfig: t.AgentConfig, MemoryDisabled: t.MemoryDisabled, ID: t.ID, ServerID: t.ServerID, Title: t.Title, Agent: t.Agent, ProfileID: t.ProfileID, Project: t.Project, Age: t.Age, LastActivityAt: t.LastActivityAt, Resumed: t.Resumed, LaunchModel: t.LaunchModel, LaunchEffort: t.LaunchEffort, PermissionPolicy: t.PermissionPolicy}
 }
 
 func Write(projects map[string][]model.Thread) {
@@ -48,7 +48,7 @@ func Write(projects map[string][]model.Thread) {
 			metadata[project] = append(metadata[project], model.Thread{
 				AgentConfig:    thread.AgentConfig,
 				MemoryDisabled: thread.MemoryDisabled,
-				ID:             thread.ID, ServerID: thread.ServerID, Title: thread.Title, Agent: thread.Agent,
+				ID:             thread.ID, ServerID: thread.ServerID, Title: thread.Title, Agent: thread.Agent, ProfileID: thread.ProfileID,
 				Resumed: model.ThreadAgent(thread) != model.AgentCodex && thread.Resumed,
 				Project: thread.Project, Age: thread.Age, LastActivityAt: thread.LastActivityAt,
 				LaunchModel: thread.LaunchModel, LaunchEffort: thread.LaunchEffort, PermissionPolicy: thread.PermissionPolicy,

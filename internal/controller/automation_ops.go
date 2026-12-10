@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"miya/internal/agent/integrations"
@@ -82,7 +83,16 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		if r.Automation == nil {
 			return nil, errors.New("No automation to save")
 		}
-		a, err := c.Auto.Save(*r.Automation)
+		var old automation.Automation
+		idx, exists := s.Store.Find(r.Automation.ID)
+		if exists {
+			old = s.Store.Automations[idx]
+		}
+		next, err := c.resolveAutomationProfile(*r.Automation, exists, old)
+		if err != nil {
+			return nil, err
+		}
+		a, err := c.Auto.Save(next)
 		if err != nil {
 			return nil, err
 		}
@@ -138,6 +148,10 @@ func (c *Controller) prepareAutomationDraft(ctx context.Context, r automation.Re
 	if agent == "" {
 		return nil, errors.New("Agent must be codex or claude-code")
 	}
+	draftProfileID := strings.TrimSpace(r.ProfileID)
+	if draftProfileID == "" && len(c.Profiles.Profiles) > 0 {
+		draftProfileID = c.DefaultProfileID(agent)
+	}
 	cfg, now := c.claudeCLI(), c.Auto.Now()
 	return async.Reply(func() (any, error) {
 		d, err := integrations.DraftAutomation(ctx, cfg, agent, project, request, now)
@@ -148,6 +162,7 @@ func (c *Controller) prepareAutomationDraft(ctx context.Context, r automation.Re
 		if err != nil {
 			return nil, err
 		}
+		a.ProfileID = draftProfileID
 		// A command nobody ran is not offered: the draft shows what its
 		// test run found, and one that cannot run is not a draft.
 		trials, err := automation.TryConditions(a)
@@ -224,4 +239,38 @@ func autoRunReport(t model.Thread) *automation.Report {
 	}
 	r := automation.Report{Summary: reply, Artifacts: files, Auto: true}.Cleaned()
 	return &r
+}
+
+func (c *Controller) resolveAutomationProfile(a automation.Automation, exists bool, old automation.Automation) (automation.Automation, error) {
+	a.ProfileID = strings.TrimSpace(a.ProfileID)
+	normAgent := model.NormalizeAgentID(textutil.FirstNonEmpty(a.Agent, model.AgentCodex))
+	if len(c.Profiles.Profiles) == 0 {
+		return a, nil
+	}
+	if a.ProfileID != "" {
+		p, ok := c.Profiles.Find(a.ProfileID)
+		if !ok {
+			return automation.Automation{}, fmt.Errorf("profile %q not found", a.ProfileID)
+		}
+		if !exists || a.ProfileID != old.ProfileID {
+			if _, err := c.BackendForProfile(a.ProfileID); err != nil {
+				return automation.Automation{}, err
+			}
+		}
+		if strings.TrimSpace(a.Agent) != "" && normAgent != p.Agent {
+			return automation.Automation{}, fmt.Errorf("profile %q does not belong to agent %s", a.ProfileID, normAgent)
+		}
+		a.Agent = p.Agent
+		return a, nil
+	}
+	if exists {
+		if normAgent == old.Agent {
+			a.ProfileID = old.ProfileID
+			return a, nil
+		}
+	}
+	if normAgent != "" {
+		a.ProfileID = c.DefaultProfileID(normAgent)
+	}
+	return a, nil
 }

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	claude "miya/internal/agent/claude/native"
 	codex "miya/internal/agent/codex/native"
 	pinative "miya/internal/agent/pi/native"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/chat/model"
 	"miya/internal/uiruntime"
@@ -57,8 +59,9 @@ func (c *Controller) applyProviders() {
 	p.codex = provider.CodexLaunch(p.cfg)
 	p.claudeFrom, p.claudeAt = "", time.Time{}
 	c.Pi.providerAt = time.Time{}
+	c.invalidateProfileRuntimes()
 	if c.Memories().Engine != nil {
-		c.Memories().Engine.Configure(c.claudeCLI())
+		c.Memories().Engine.Configure(c.claudeCLIForProfile(c.MemoryProfileID()))
 	}
 	uiruntime.Invalidate()
 }
@@ -85,11 +88,14 @@ func (c *Controller) SaveProvider(e provider.Edit) error {
 	return c.commitProviders(cfg)
 }
 
-// DeleteProvider removes a provider; agents that used it return to their
-// own configuration.
+// DeleteProvider removes a provider. If any active non-legacy profile
+// references it, deletion is blocked instead of silently reverting to native auth.
 func (c *Controller) DeleteProvider(id string) error {
 	if c.Remote != nil {
 		return c.Remote.Call("providerDelete", id, nil)
+	}
+	if refs := c.ProviderReferencingProfiles(id); len(refs) > 0 {
+		return fmt.Errorf("provider %q is referenced by active profiles (%s); archive or update them first", id, strings.Join(refs, ", "))
 	}
 	cfg := cloneProviders(c.Providers.cfg)
 	cfg.Delete(id)
@@ -161,7 +167,28 @@ func (c *Controller) commitProviders(cfg provider.Config) error {
 		uiruntime.Invalidate()
 		return err
 	}
+	prevLegacyProvider := make(map[string]bool)
+	for _, p := range c.Profiles.Profiles {
+		if p.Legacy && p.AuthMode == profile.AuthProvider {
+			prevLegacyProvider[p.ID] = true
+		}
+	}
 	c.Providers.cfg, c.Providers.err = cfg, ""
+	c.syncLegacyProfilesFromProviders()
+	for _, p := range c.Profiles.Profiles {
+		if p.Archived {
+			continue
+		}
+		if p.AuthMode == profile.AuthProvider {
+			if err := c.syncProfileHomeSettings(p, false); err != nil {
+				c.Providers.err = err.Error()
+			}
+		} else if p.Legacy && prevLegacyProvider[p.ID] {
+			if err := c.syncProfileHomeSettings(p, true); err != nil {
+				c.Providers.err = err.Error()
+			}
+		}
+	}
 	c.applyProviders()
 	c.restartCodexForProviders()
 	c.refreshAgentAccounts()
@@ -176,35 +203,51 @@ func cloneProviders(cfg provider.Config) provider.Config {
 	return out
 }
 
-// claudeLaunchArgs are the Claude Code command's arguments, with the
-// provider chosen for Claude Code when there is one.
-func (c *Controller) claudeLaunchArgs() []string {
+// claudeLaunchArgsChecked returns the Claude Code command's arguments with the
+// configured provider's --settings file. On failure it returns an explicit
+// error and never silently falls back to the user's native account.
+func (c *Controller) claudeLaunchArgsChecked() ([]string, error) {
 	p, ok := c.Providers.cfg.For(catalog.Claude)
 	if c.Remote != nil || !ok {
-		return c.ClaudeArgs
+		return c.ClaudeArgs, nil
 	}
-	from := p.ID + "\x00" + strings.Join(c.ClaudeArgs, "\x00")
+	profileID := c.DefaultProfileID(catalog.Claude)
+	from := profileID + "\x00" + p.ID + "\x00" + strings.Join(c.ClaudeArgs, "\x00")
 	if from == c.Providers.claudeFrom && time.Since(c.Providers.claudeAt) < 5*time.Second {
-		return c.Providers.claudeArgs
+		return c.Providers.claudeArgs, nil
 	}
-	args, err := provider.ClaudeArgs(p, c.ClaudeArgs)
+	args, err := provider.ClaudeArgsForProfile(p, profileID, c.ClaudeArgs)
 	if err != nil {
 		// Without its settings file Claude Code would reach the user's own
-		// account in place of the provider: say so, and keep the last.
+		// account in place of the provider: report the failure instead of
+		// falling back silently.
 		c.Providers.err = "Claude Code provider: " + err.Error()
-		if c.Providers.claudeArgs != nil {
-			return c.Providers.claudeArgs
-		}
-		return c.ClaudeArgs
+		return nil, err
 	}
 	c.Providers.claudeArgs, c.Providers.claudeFrom, c.Providers.claudeAt = args, from, time.Now()
-	return args
+	return args, nil
 }
 
 // claudeCLI is Claude Code's command for Miya's own uses of it — memory
-// extraction, automations — on the same provider as its conversations.
+// extraction, automations — on the default Claude profile.
 func (c *Controller) claudeCLI() claude.CLI {
-	return claude.CLI{Binary: c.ClaudeBinary, Args: append([]string(nil), c.claudeLaunchArgs()...), Env: append([]string(nil), c.ClaudeEnv...)}
+	return c.claudeCLIForProfile("")
+}
+
+// claudeCLIForProfile resolves Claude Code's CLI launch for a specific profile
+// (or the default Claude profile when profileID is empty). When an explicit
+// profileID is invalid or unavailable, it returns an empty CLI without falling
+// back to another profile.
+func (c *Controller) claudeCLIForProfile(profileID string) claude.CLI {
+	pid := strings.TrimSpace(profileID)
+	if pid == "" {
+		pid = c.DefaultProfileID(catalog.Claude)
+	}
+	snap := c.claudeSnapshotForProfile(pid)
+	if snap.Binary == "" || snap.Error != "" {
+		return claude.CLI{}
+	}
+	return claude.CLI{Binary: snap.Binary, Args: append([]string(nil), snap.Args...), Env: append([]string(nil), snap.Env...)}
 }
 
 // piConfiguredProvider is the provider chosen for pi, as pi's extension
@@ -255,46 +298,56 @@ func (c *Controller) codexBusy() bool {
 	return false
 }
 
-// restartCodexForProviders restarts the Codex app-server when what it was
-// started with for providers changed: at once while no Codex turn runs,
-// else after the last one completes (codexTurnSettled). A running turn is
-// never cut off for a settings change.
+// restartCodexForProviders restarts each Codex profile app-server whose launch
+// config changed: at once while that profile has no running turn, else after
+// its last turn completes (codexTurnSettledForProfile). Unaffected profiles
+// keep running without restart, and a running turn is never cut off.
 func (c *Controller) restartCodexForProviders() {
 	if launchKey(c.Providers.codex) == c.Providers.codexApplied {
 		c.Providers.codexStale = false
+	} else {
+		c.Providers.codexStale = true
+	}
+
+	runtimes := c.codexRuntimes().All()
+	if len(runtimes) == 0 {
+		if !c.Providers.codexStale {
+			return
+		}
+		if c.Client == nil && !c.Connecting {
+			// nothing started yet: the next Connect starts with the new launch
+			return
+		}
+		if c.codexBusy() {
+			return
+		}
+		c.restartCodex()
 		return
 	}
-	c.Providers.codexStale = true
-	if c.Client == nil && !c.Connecting {
-		// nothing started yet: the next Connect starts with the new launch
-		return
+
+	for _, rt := range runtimes {
+		if rt.Client == nil && !rt.Connecting {
+			continue
+		}
+		_, launch, _, err := c.codexLaunchForProfile(rt.ProfileID)
+		if err == nil && launchKey(launch) == rt.Applied {
+			rt.Stale = false
+			continue
+		}
+		rt.Stale = true
+		if c.codexBusyForProfile(rt.ProfileID) {
+			continue
+		}
+		c.restartCodexProfile(rt.ProfileID)
 	}
-	if c.codexBusy() {
-		return
-	}
-	c.restartCodex()
 }
 
 // codexTurnSettled restarts a stale app-server once Codex is idle.
 func (c *Controller) codexTurnSettled() {
-	if c.Providers.codexStale && !c.codexBusy() {
-		c.restartCodex()
-	}
+	c.codexTurnSettledForProfile(c.DefaultProfileID(catalog.Codex))
 }
 
-// restartCodex closes the app-server and starts it again, as a change of
-// agent environment does.
+// restartCodex closes the primary Codex app-server and starts it again.
 func (c *Controller) restartCodex() {
-	c.connectionID++
-	if c.connectionCancel != nil {
-		c.connectionCancel()
-	}
-	if c.Client != nil {
-		old := c.Client
-		c.Client = nil
-		go old.Close()
-	}
-	c.Connecting = false
-	c.SetReady(false)
-	c.Connect()
+	c.restartCodexProfile(c.DefaultProfileID(catalog.Codex))
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/profile"
 	"miya/internal/automation"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -74,6 +75,8 @@ type State struct {
 	Status          string                  `json:"status"`
 	Approvals       []interaction.Request   `json:"approvals"`
 	Agents          []AgentOptions          `json:"agents"`
+	Profiles        []profile.View          `json:"profiles,omitempty"`
+	ProfileDefaults map[string]string       `json:"profileDefaults,omitempty"`
 	Quotas          []AgentQuota            `json:"quotas,omitempty"`
 	Notifications   notification.PhoneState `json:"notifications"`
 	// Agent, Model and Effort are the desktop's defaults for new messages.

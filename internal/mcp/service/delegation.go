@@ -29,6 +29,7 @@ func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error
 	if api.delegationDepth(caller.ID) >= maxDelegationDepth {
 		return mcpproto.DelegateResult{}, fmt.Errorf("Delegation is limited to %d levels. This conversation is itself a delegated task; complete it directly.", maxDelegationDepth)
 	}
+	var target model.Thread
 	if r.Thread != 0 {
 		if r.Thread == caller.ID {
 			return mcpproto.DelegateResult{}, errors.New("Cannot delegate a task to yourself")
@@ -36,12 +37,17 @@ func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error
 		if api.delegatedFrom(caller.ID, r.Thread) {
 			return mcpproto.DelegateResult{}, errors.New("The target session delegated this task to you. You cannot delegate it back.")
 		}
-		if _, _, ok := c.ResolveThread(r.Thread); !ok {
+		var ok bool
+		if target, _, ok = c.ResolveThread(r.Thread); !ok {
 			return mcpproto.DelegateResult{}, errors.New("The conversation no longer exists or is unavailable")
 		}
 	}
 	agent := model.ThreadAgent(caller)
-	if r.Thread == 0 && r.Agent != "" {
+	profileID := ""
+	if r.Thread != 0 {
+		agent = model.ThreadAgent(target)
+		profileID = model.ThreadProfileID(target)
+	} else if r.Agent != "" {
 		if agent = model.NormalizeAgentID(r.Agent); agent == "" {
 			return mcpproto.DelegateResult{}, fmt.Errorf("Agent %q not found. Choose %s or %s.", r.Agent, model.AgentCodex, model.AgentClaude)
 		}
@@ -55,13 +61,22 @@ func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error
 		text += "\n\n" + model.ReferenceText(ref, c.ThreadTitle(caller))
 	}
 	var opts struct {
-		Model  string `json:"model"`
-		Effort string `json:"effort"`
+		ProfileID string `json:"profile_id"`
+		Model     string `json:"model"`
+		Effort    string `json:"effort"`
 	}
 	if len(r.Arguments) > 0 {
 		_ = json.Unmarshal(r.Arguments, &opts)
 	}
-	req := model.SendRequest{ThreadID: r.Thread, Agent: agent, Project: c.ThreadWorkspace(caller.ID), Text: text, MemoryControl: true, Model: opts.Model, Effort: opts.Effort, From: &model.MessageSource{Kind: model.SourceThread, Title: c.ThreadTitle(caller), Ref: c.ThreadRef(caller).URL()}}
+	if reqProfile := strings.TrimSpace(opts.ProfileID); reqProfile != "" {
+		if r.Thread != 0 && reqProfile != profileID {
+			return mcpproto.DelegateResult{}, errors.New("profile_id conflicts with target conversation's bound profile")
+		}
+		if r.Thread == 0 {
+			profileID = reqProfile
+		}
+	}
+	req := model.SendRequest{ThreadID: r.Thread, Agent: agent, ProfileID: profileID, Project: c.ThreadWorkspace(caller.ID), Text: text, MemoryControl: true, Model: opts.Model, Effort: opts.Effort, From: &model.MessageSource{Kind: model.SourceThread, Title: c.ThreadTitle(caller), Ref: c.ThreadRef(caller).URL()}}
 	if r.Thread == 0 {
 		req.Policy = DelegatePolicy
 	}

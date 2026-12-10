@@ -27,6 +27,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		b.LoadHistory(t)
 		return id
 	}
+	snap := c.Snapshot()
 	cwd := c.Cwd()
 	if t.ID != 0 {
 		cwd = c.ThreadWorkspace(t.ID)
@@ -34,7 +35,11 @@ func (b Adapter) Send(req model.SendRequest) int {
 		if req.Project != "" {
 			cwd = req.Project
 		}
-		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Claude, PermissionPolicy: policy, ServerID: claude.NewSessionID(), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
+		profileID := req.ProfileID
+		if profileID == "" {
+			profileID = snap.ProfileID
+		}
+		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Claude, ProfileID: profileID, PermissionPolicy: policy, ServerID: claude.NewSessionID(), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
 	if t.ServerID == "" {
@@ -116,7 +121,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 	}
 	go func() {
 		beforeInput := func(ctx context.Context) error {
-			return c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Claude, ServerID: t.ServerID}).URL(), executionEpoch)
+			return c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Claude, ProfileID: t.ProfileID, ServerID: t.ServerID}).URL(), executionEpoch)
 		}
 		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
 		content, err := claude.Input(composer.CollaborationTaggedInput(mem.Text(text), req.Parts), paths)
@@ -142,7 +147,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			mem.Finish(err == nil)
 			return
 		}
-		run, err := claude.Start(c.Context(), claude.Options{Binary: c.Snapshot().Binary, Args: append(append([]string(nil), c.Snapshot().Args...), mcpconfig.ClaudeArgs(cwd)...), Env: append(append([]string(nil), c.Snapshot().Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
+		run, err := claude.Start(c.Context(), claude.Options{Binary: snap.Binary, Args: append(append([]string(nil), snap.Args...), mcpconfig.ClaudeArgs(cwd)...), Env: append(append([]string(nil), snap.Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
 			c.Dispatch(func() {
 				if c.ThreadWorkspace(id) == cwd && c.ThreadWithID(id).ClaudeGeneration == generation {
 					b.Handle(id, f)

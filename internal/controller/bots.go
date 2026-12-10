@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/automation"
 	"miya/internal/bot"
 	botchannel "miya/internal/bot/channel"
@@ -124,7 +125,7 @@ func (c *Controller) BotForPath(path string) (bot.Bot, bool) {
 		if filepath.Clean(v.HomePath) == clean {
 			return bot.Bot{
 				ID: v.ID, Version: v.Version, Name: v.Name, Folder: v.Folder,
-				Agent: v.Agent, Model: v.Model, Effort: v.Effort, Policy: v.Policy,
+				Agent: v.Agent, ProfileID: v.ProfileID, Model: v.Model, Effort: v.Effort, Policy: v.Policy,
 				Paused: v.Paused, FirstRun: v.FirstRun, HomeServerID: v.HomeServerID,
 				HomeAgent: v.HomeAgent, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 			}, true
@@ -200,6 +201,24 @@ func (c *Controller) CreateBot(in bot.CreateInput) (bot.View, error) {
 	if in.Agent != "" {
 		in.Agent = model.NormalizeAgentID(in.Agent)
 	}
+	in.ProfileID = strings.TrimSpace(in.ProfileID)
+	if len(c.Profiles.Profiles) > 0 {
+		if in.ProfileID != "" {
+			p, ok := c.Profiles.Find(in.ProfileID)
+			if !ok {
+				return bot.View{}, fmt.Errorf("profile %q not found", in.ProfileID)
+			}
+			if _, err := c.BackendForProfile(in.ProfileID); err != nil {
+				return bot.View{}, err
+			}
+			if in.Agent != "" && in.Agent != p.Agent {
+				return bot.View{}, fmt.Errorf("profile %q does not belong to agent %s", in.ProfileID, in.Agent)
+			}
+			in.Agent = p.Agent
+		} else if in.Agent != "" {
+			in.ProfileID = c.DefaultProfileID(in.Agent)
+		}
+	}
 	if in.Policy != "" {
 		in.Policy = agentpolicy.Normalize(in.Policy)
 	}
@@ -224,6 +243,31 @@ func (c *Controller) UpdateBot(in bot.UpdateInput) (bot.View, error) {
 	if in.Agent != nil && *in.Agent != "" {
 		norm := model.NormalizeAgentID(*in.Agent)
 		in.Agent = &norm
+	}
+	if len(c.Profiles.Profiles) > 0 {
+		if in.ProfileID != nil {
+			pid := strings.TrimSpace(*in.ProfileID)
+			in.ProfileID = &pid
+			if pid != "" {
+				p, ok := c.Profiles.Find(pid)
+				if !ok {
+					return bot.View{}, fmt.Errorf("profile %q not found", pid)
+				}
+				if _, err := c.BackendForProfile(pid); err != nil {
+					return bot.View{}, err
+				}
+				if in.Agent != nil && *in.Agent != "" && *in.Agent != p.Agent {
+					return bot.View{}, fmt.Errorf("profile %q does not belong to agent %s", pid, *in.Agent)
+				}
+				agentCopy := p.Agent
+				in.Agent = &agentCopy
+			}
+		} else if in.Agent != nil && *in.Agent != "" {
+			if existing, ok := store.Get(in.ID); ok && existing.Agent != *in.Agent {
+				pid := c.DefaultProfileID(*in.Agent)
+				in.ProfileID = &pid
+			}
+		}
 	}
 	if in.Policy != nil && *in.Policy != "" {
 		norm := agentpolicy.Normalize(*in.Policy)
@@ -406,7 +450,9 @@ func (c *Controller) OpenBot(id string, fresh bool) error {
 		}
 	}
 	c.NewThread()
-	if target.Agent != "" && c.SetAgent != nil && c.AgentEnabled(target.Agent) {
+	if target.ProfileID != "" {
+		c.SelectProfile(target.ProfileID)
+	} else if target.Agent != "" && c.SetAgent != nil && c.AgentEnabled(target.Agent) {
 		c.SetAgent(target.Agent)
 	}
 	if target.Policy != "" && c.SetDraftPermission != nil {
@@ -439,6 +485,13 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 		return "", "", errors.New("This bot is paused. Resume it before sending messages.")
 	}
 	if t.ID == 0 {
+		if req.ProfileID == "" {
+			if b.ProfileID != "" {
+				req.ProfileID = b.ProfileID
+			} else if b.Agent != "" {
+				req.ProfileID = profile.LegacyID(b.Agent)
+			}
+		}
 		if req.Agent == "" && b.Agent != "" {
 			req.Agent = b.Agent
 		}

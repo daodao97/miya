@@ -62,6 +62,7 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 	fork := model.Thread{
 		ID:               c.NextID(),
 		Agent:            agentID,
+		ProfileID:        src.ProfileID,
 		AgentConfig:      src.AgentConfig,
 		LaunchModel:      src.LaunchModel,
 		LaunchEffort:     src.LaunchEffort,
@@ -78,7 +79,8 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 	// For Claude Code, fork the native JSONL transcript synchronously (fast local
 	// file copy) so the branched thread resumes natively with full history.
 	if agentID == agentmeta.Claude && src.ServerID != "" {
-		if path := transcript.Find(cwd, src.ServerID); path != "" {
+		configDir := c.claudeConfigDirForProfile(model.ThreadProfileID(src))
+		if path := transcript.FindIn(configDir, cwd, src.ServerID); path != "" {
 			if forkedID, err := transcript.ForkThrough(path, promptCount); err == nil && forkedID != "" {
 				fork.ServerID = forkedID
 				fork.Resumed = true
@@ -109,37 +111,39 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 
 	// For Codex, ask app-server to fork the native thread in the background if
 	// available; if unsupported, the conversation still works via normal send.
-	if agentID == agentmeta.Codex && src.ServerID != "" && c.Client != nil {
-		client := c.Client
-		forkID := fork.ID
-		srcServerID := src.ServerID
-		parentCtx := c.parentContext()
-		go func() {
-			ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
-			defer cancel()
-			var res codex.ThreadResponse
-			if err := client.Call(ctx, "thread/fork", map[string]any{"threadId": srcServerID}, &res); err != nil || res.Thread.ID == "" {
-				return
-			}
-			newServerID := res.Thread.ID
-			if nextTurnID != "" {
-				_ = client.Call(ctx, "thread/revert", map[string]any{"threadId": newServerID, "beforeTurnId": nextTurnID}, nil)
-			}
-			c.Dispatch(func() {
-				if c.Client != client {
+	if agentID == agentmeta.Codex && src.ServerID != "" {
+		pid := model.ThreadProfileID(src)
+		if client := c.codexClientForProfile(pid); client != nil {
+			forkID := fork.ID
+			srcServerID := src.ServerID
+			parentCtx := c.parentContext()
+			go func() {
+				ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
+				defer cancel()
+				var res codex.ThreadResponse
+				if err := client.Call(ctx, "thread/fork", map[string]any{"threadId": srcServerID}, &res); err != nil || res.Thread.ID == "" {
 					return
 				}
-				c.Update(forkID, func(th *model.Thread) {
-					if th.ServerID == "" {
-						th.ServerID = newServerID
-						th.Resumed = true
-						if len(res.Sandbox) > 0 {
-							th.NativeSandbox = res.Sandbox
-						}
+				newServerID := res.Thread.ID
+				if nextTurnID != "" {
+					_ = client.Call(ctx, "thread/revert", map[string]any{"threadId": newServerID, "beforeTurnId": nextTurnID}, nil)
+				}
+				c.Dispatch(func() {
+					if c.codexClientForProfile(pid) != client {
+						return
 					}
+					c.Update(forkID, func(th *model.Thread) {
+						if th.ServerID == "" {
+							th.ServerID = newServerID
+							th.Resumed = true
+							if len(res.Sandbox) > 0 {
+								th.NativeSandbox = res.Sandbox
+							}
+						}
+					})
 				})
-			})
-		}()
+			}()
+		}
 	}
 
 	return fork.ID, nil
@@ -188,7 +192,8 @@ func (c *Controller) AskAside(threadID int, question string) (int, error) {
 		// without touching the running main session.
 		completedPrompts := countCompletedUserTurns(src)
 		if agentID == agentmeta.Claude && src.ServerID != "" && completedPrompts > 0 {
-			if path := transcript.Find(cwd, src.ServerID); path != "" {
+			configDir := c.claudeConfigDirForProfile(model.ThreadProfileID(src))
+			if path := transcript.FindIn(configDir, cwd, src.ServerID); path != "" {
 				if forkedID, err := transcript.ForkThrough(path, completedPrompts); err == nil && forkedID != "" {
 					nativeForkID = forkedID
 				}
@@ -207,6 +212,7 @@ func (c *Controller) AskAside(threadID int, question string) (int, error) {
 	asideThread := model.Thread{
 		ID:               c.NextID(),
 		Agent:            agentID,
+		ProfileID:        src.ProfileID,
 		AgentConfig:      src.AgentConfig,
 		PermissionPolicy: agentpolicy.Read,
 		Title:            title,
@@ -227,6 +233,7 @@ func (c *Controller) AskAside(threadID int, question string) (int, error) {
 	req := model.SendRequest{
 		ThreadID:      asideThread.ID,
 		Agent:         agentID,
+		ProfileID:     asideThread.ProfileID,
 		Project:       cwd,
 		Text:          question,
 		Model:         modelChoice,

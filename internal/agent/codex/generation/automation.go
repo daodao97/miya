@@ -21,6 +21,12 @@ func Automation(ctx context.Context, project, prompt, schemaJSON string) ([]byte
 // schemaJSON, of model, its default when "". task says what for, in errors:
 // "draft the automation".
 func Structured(ctx context.Context, project, prompt, schemaJSON, model, task string) ([]byte, error) {
+	return StructuredWithLaunch(ctx, project, prompt, schemaJSON, model, task, nil, nil)
+}
+
+// StructuredWithLaunch runs Structured with profile-specific Codex CLI flags
+// and environment variables.
+func StructuredWithLaunch(ctx context.Context, project, prompt, schemaJSON, model, task string, extraArgs, extraEnv []string) ([]byte, error) {
 	bin, err := codex.Binary()
 	if err != nil {
 		return nil, err
@@ -34,13 +40,14 @@ func Structured(ctx context.Context, project, prompt, schemaJSON, model, task st
 	if err := os.WriteFile(schema, []byte(schemaJSON), 0o600); err != nil {
 		return nil, err
 	}
-	args := []string{"exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--output-schema", schema, "-o", last}
+	args := append([]string(nil), extraArgs...)
+	args = append(args, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--output-schema", schema, "-o", last)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
 	cmd := processenv.CommandContext(ctx, bin, append(args, prompt)...)
 	cmd.Dir = project
-	cmd.Env = processenv.Environ(bin)
+	cmd.Env = append(processenv.Environ(bin), extraEnv...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	processenv.Prepare(cmd)

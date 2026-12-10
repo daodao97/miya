@@ -9,7 +9,7 @@ import (
 )
 
 func NewMemoryEngine(c *Controller) *extractor.Engine {
-	cfg := c.claudeCLI()
+	cfg := c.claudeCLIForProfile(c.MemoryProfileID())
 	e := extractor.NewEngine(c.parentContext(), c.Memories().Store, cfg, c.MemorySaved)
 	// Memory work waits while the person's own conversations run.
 	e.SetHold(c.Pressure.Waiting)

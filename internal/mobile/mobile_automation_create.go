@@ -8,15 +8,17 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/profile"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
 
 type mobileAutomationForm struct {
-	Request, Project, Agent string
+	Request, Project, Agent, ProfileID string
 	Draft                   *automation.View
 	Enabled                 bool
 	Pending, Op             string
@@ -31,7 +33,12 @@ type mobileAutomationForm struct {
 func (m *App) OpenAutomationCreate() {
 	f := &m.Autos.Form
 	if f.Project == "" {
-		*f = mobileAutomationForm{Project: m.selectedProject().Path, Agent: m.composerAgent(), Enabled: true}
+		ag := m.composerAgent()
+		pid := ""
+		if len(m.State.Profiles) > 0 && ag != "" {
+			pid = m.composerProfileID(ag)
+		}
+		*f = mobileAutomationForm{Project: m.selectedProject().Path, Agent: ag, ProfileID: pid, Enabled: true}
 	}
 	m.Router().Push("/automation/new")
 }
@@ -54,7 +61,7 @@ func (m *App) sendAutomationForm(op string) {
 		}
 		if f.CreateKey == "" {
 			a := f.Draft.Automation
-			a.ID, a.Project, a.Agent, a.Request, a.Enabled = "", f.Project, f.Agent, strings.TrimSpace(f.Request), f.Enabled
+			a.ID, a.Project, a.Agent, a.ProfileID, a.Request, a.Enabled = "", f.Project, f.Agent, f.ProfileID, strings.TrimSpace(f.Request), f.Enabled
 			if err := a.Normalize(); err != nil {
 				f.err = err.Error()
 				return
@@ -187,11 +194,33 @@ func (m *App) automationCreatePage() {
 							menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
 								defer m.Refresh()
 								if f.Agent != agent {
-									f.Agent, f.Draft, f.err = agent, nil, ""
+									f.Agent, f.ProfileID, f.Draft, f.err = agent, "", nil, ""
 								}
 							})
 						}
 					})
+					if usable := m.usableProfiles(f.Agent); len(usable) > 1 || (f.ProfileID != "" && f.ProfileID != profile.LegacyID(f.Agent)) {
+						effective := strings.TrimSpace(f.ProfileID)
+						if effective == "" {
+							effective = m.defaultProfileID(f.Agent)
+						}
+						m.settingsSeparator()
+						profPick := m.settingsButton(tr("Profile")).Style(s.Gap(12)).Disabled(locked)
+						profPick.Children(func() {
+							ui.Text(tr("Profile")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+							ui.Text(textutil.FirstNonEmpty(m.profileLabel(effective), tr("Default"))).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+							widgets.Icon("chevron-down", 14, p.muted)
+						})
+						profPick.PopoverMenuButton(func(menu *ui.Menu) {
+							for _, v := range usable {
+								v := v
+								menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
+									defer m.Refresh()
+									f.ProfileID = v.ID
+								})
+							}
+						})
+					}
 				})
 				m.settingsGroup("", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {

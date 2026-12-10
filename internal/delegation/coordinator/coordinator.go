@@ -254,13 +254,13 @@ func (s *Coordinator) start(task dg.Task) {
 			}
 			parent, _ := s.host.ThreadByRef(task.From)
 			title += " · " + s.host.ThreadTitle(parent)
-			t = model.Thread{ID: s.host.NextID(), Agent: task.Agent, Title: title, Project: filepath.Base(task.Workspace), Loaded: true, HistoryLoaded: true, PermissionPolicy: task.Config.Policy}
+			t = model.Thread{ID: s.host.NextID(), Agent: task.Agent, ProfileID: task.ProfileID, Title: title, Project: filepath.Base(task.Workspace), Loaded: true, HistoryLoaded: true, PermissionPolicy: task.Config.Policy}
 			if task.Agent == model.AgentClaude {
 				t.ServerID = claude.NewSessionID()
 			}
 			s.host.AddThread(task.Workspace, t)
 		}
-		if !s.host.Agent(task.Agent).Ready {
+		if !s.host.AgentProfile(task.Agent, task.ProfileID).Ready {
 			return nil, errors.New("Target agent is not ready")
 		}
 		if s.Reservations == nil {
@@ -279,7 +279,7 @@ func (s *Coordinator) start(task dg.Task) {
 	}
 	t := prepared.(model.Thread)
 	if t.ServerID != "" {
-		if err := s.Manager.Observe(dg.Event{TaskID: task.ID, Target: model.ThreadRef{Source: referenceSourceOf(task.From), Backend: task.Agent, SessionID: t.ServerID}.URL()}); err != nil {
+		if err := s.Manager.Observe(dg.Event{TaskID: task.ID, Target: model.ThreadRef{Source: referenceSourceOf(task.From), Backend: task.Agent, ProfileID: t.ProfileID, SessionID: t.ServerID}.URL()}); err != nil {
 			s.Release(task.ID)
 			return
 		}
@@ -293,7 +293,7 @@ func (s *Coordinator) start(task dg.Task) {
 		if text == "" {
 			text = task.Prompt
 		}
-		id := s.host.Submit(model.SendRequest{ExecutionID: task.ID, Origin: "delegation", ThreadID: t.ID, Agent: task.Agent, Project: task.Workspace, Text: text, Model: task.Config.Model, Effort: task.Config.Effort, Policy: task.Config.Policy, ExplicitSettings: true, MemoryControl: true, From: &model.MessageSource{Kind: model.SourceThread, Ref: task.From}})
+		id := s.host.Submit(model.SendRequest{ExecutionID: task.ID, Origin: "delegation", ThreadID: t.ID, Agent: task.Agent, ProfileID: task.ProfileID, Project: task.Workspace, Text: text, Model: task.Config.Model, Effort: task.Config.Effort, Policy: task.Config.Policy, ExplicitSettings: true, MemoryControl: true, From: &model.MessageSource{Kind: model.SourceThread, Ref: task.From}})
 		if id == 0 {
 			return nil, errors.New("Native submission was not started")
 		}

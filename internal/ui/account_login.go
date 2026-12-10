@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
+	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
 
@@ -59,10 +62,13 @@ func applyLoginResult(state *AccountLoginUI, action string, result login.State, 
 	return completed
 }
 
-func (s *accountView) loginViews() {
+func (s *accountView) ensureLoginTarget() {
 	app := s.app
+	if app == nil || app.C == nil {
+		return
+	}
 	cl, remote := app.C.State().Remote, app.C.RemoteHost()
-	if s.logins == nil || cl != s.loginClient || remote != s.loginRemote {
+	if s.loginDone == nil || cl != s.loginClient || remote != s.loginRemote {
 		// Never send a code to a different machine after a tab/connection switch.
 		s.stopLogins()
 		s.loginClient, s.loginRemote = cl, remote
@@ -72,9 +78,292 @@ func (s *accountView) loginViews() {
 		for _, provider := range agentmeta.SignIn() {
 			s.logins[provider.UsageID] = &AccountLoginUI{}
 		}
+		s.profileLogins = make(map[string]*AccountLoginUI)
+		s.profileLoginAgent = make(map[string]string)
+		s.profileChecked = make(map[string]bool)
 	}
+}
+
+func (s *accountView) profileLoginState(profileID string) *AccountLoginUI {
+	s.ensureLoginTarget()
+	pid := strings.TrimSpace(profileID)
+	if s.profileLogins == nil {
+		s.profileLogins = make(map[string]*AccountLoginUI)
+	}
+	st := s.profileLogins[pid]
+	if st == nil {
+		st = &AccountLoginUI{}
+		s.profileLogins[pid] = st
+	}
+	return st
+}
+
+func (s *accountView) ensureProfileLoginChecked(agentID, profileID string) {
+	pid := strings.TrimSpace(profileID)
+	if pid == "" || agentmeta.For(agentID).LoginMethod == "" {
+		return
+	}
+	s.ensureLoginTarget()
+	if s.profileChecked[pid] {
+		return
+	}
+	s.profileChecked[pid] = true
+	s.profileLoginAction(agentID, pid, "check")
+}
+
+func (s *accountView) refreshAllNativeProfiles() {
+	if s.app == nil || s.app.C == nil {
+		return
+	}
+	s.ensureLoginTarget()
+	for _, v := range s.app.C.ProfileViews() {
+		if v.Archived || !v.Enabled || v.AuthMode != profile.AuthNative {
+			continue
+		}
+		if agentmeta.For(v.Agent).LoginMethod == "" {
+			continue
+		}
+		s.profileChecked[v.ID] = true
+		s.profileLoginAction(v.Agent, v.ID, "check")
+	}
+}
+
+func (s *accountView) profileEmail(v profile.View) string {
+	if v.AuthMode != profile.AuthNative {
+		return ""
+	}
+	desc := agentmeta.For(v.Agent)
+	if desc.LoginMethod == "" {
+		return ""
+	}
+	if s.profileLogins != nil {
+		if st := s.profileLogins[v.ID]; st != nil && st.State.Identity != nil && st.State.Identity.LoggedIn {
+			if email := strings.TrimSpace(st.State.Identity.Email); email != "" {
+				return email
+			}
+		}
+	}
+	if v.Legacy && s.app != nil && s.app.C != nil {
+		if v.Agent == agentmeta.Codex {
+			if id := s.app.C.State().AccountState.Identity; id != nil && strings.TrimSpace(id.Email) != "" {
+				return strings.TrimSpace(id.Email)
+			}
+		}
+		if desc.UsageID != "" {
+			if acct := strings.TrimSpace(s.app.EnsureUsage().reading(desc.UsageID).Account); acct != "" {
+				return acct
+			}
+		}
+	}
+	return ""
+}
+
+func (s *accountView) profileLoginAction(agentID, profileID, action string) {
+	if s.targetChanged() {
+		s.stopLogins()
+		return
+	}
+	desc := agentmeta.For(agentID)
+	if desc.LoginMethod == "" {
+		return
+	}
+	pid := strings.TrimSpace(profileID)
+	if pid == "" {
+		return
+	}
+	state := s.profileLoginState(pid)
+	if state == nil || state.Busy {
+		return
+	}
+	if state.timer != nil {
+		state.timer.Stop()
+	}
+	if s.profileLoginAgent == nil {
+		s.profileLoginAgent = make(map[string]string)
+	}
+	s.profileLoginAgent[pid] = desc.UsageID
+	req := login.Request{
+		Agent:     desc.UsageID,
+		ProfileID: pid,
+		Action:    action,
+		SessionID: state.State.SessionID,
+		Method:    desc.LoginMethod,
+	}
+	if action == "submit" {
+		req.Code, state.Draft = strings.TrimSpace(state.Draft), ""
+	}
+	state.Busy, state.Error = true, ""
+	state.changed()
+	call := s.app.C.AccountLoginTarget()
+	s.loginCall = call
+	done := s.loginDone
+	go func() {
+		result, err := call(req)
+		select {
+		case <-done:
+			if result.Active() {
+				cancelLogin(call, desc.UsageID, result.SessionID)
+			}
+			return
+		default:
+		}
+		s.app.C.Dispatch(func() {
+			if s.profileLogins[pid] != state || s.targetChanged() {
+				if result.Active() {
+					go cancelLogin(call, desc.UsageID, result.SessionID)
+				}
+				return
+			}
+			completed := applyLoginResult(state, action, result, err)
+			if completed {
+				s.app.C.RefreshAccount()
+				s.app.refreshUsage()
+			}
+			state.changed()
+			s.app.Bump()
+			if state.State.Active() {
+				state.timer = time.AfterFunc(2*time.Second, func() {
+					s.app.C.Dispatch(func() {
+						if s.profileLogins[pid] == state {
+							s.profileLoginAction(agentID, pid, "status")
+						}
+					})
+				})
+			}
+		})
+	}()
+}
+
+func (s *accountView) nativeAccountsOverview() {
+	app := s.app
+	s.ensureLoginTarget()
+	title, help := tr("Official accounts"), tr("Accounts authorized with official CLIs across your Agent profiles. Manage or sign in under Agents → Profiles.")
+	if app.C.RemoteHost() {
+		title, help = tr("Official accounts on the connected server"), tr("Accounts authorized with official CLIs on the connected server. Manage or sign in under Agents → Profiles.")
+	}
+
+	var nativeProfiles []profile.View
+	order := agentmeta.IDs()
+	for _, v := range app.C.ProfileViews() {
+		if v.Archived || !v.Enabled || v.AuthMode != profile.AuthNative {
+			continue
+		}
+		if agentmeta.For(v.Agent).LoginMethod == "" {
+			continue
+		}
+		nativeProfiles = append(nativeProfiles, v)
+	}
+	slices.SortStableFunc(nativeProfiles, func(a, b profile.View) int {
+		ia, ib := slices.Index(order, a.Agent), slices.Index(order, b.Agent)
+		if ia != ib {
+			return ia - ib
+		}
+		if a.Default != b.Default {
+			if a.Default {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+
+	rows := make([]func(), 0, len(nativeProfiles)+1)
+	for _, v := range nativeProfiles {
+		v := v
+		s.ensureProfileLoginChecked(v.Agent, v.ID)
+		rows = append(rows, func() {
+			s.nativeAccountRow(v)
+		})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, func() {
+			widgets.MutedText(tr("No official CLI profiles enabled. Add or enable a native sign-in profile in Settings → Agents."))
+		})
+	}
+
+	widgets.SettingsGroupActions(title, help, func() {
+		widgets.SmallButton(tr("Refresh"), false).Key("refresh-native-accounts").OnClick(func() {
+			defer app.Bump()
+			s.refreshAllNativeProfiles()
+			app.C.RefreshAccount()
+			app.refreshUsage()
+		})
+	}, rows...)
+}
+
+func (s *accountView) nativeAccountRow(v profile.View) {
+	app := s.app
+	st := s.profileLoginState(v.ID)
+	updates := st.updates()
+	updates.Get()
+
+	email := s.profileEmail(v)
+	var plan, method string
+	loggedIn := email != ""
+	if st.State.Identity != nil {
+		loggedIn = st.State.Identity.LoggedIn || loggedIn
+		plan = strings.TrimSpace(st.State.Identity.Plan)
+		method = strings.TrimSpace(st.State.Identity.Method)
+	}
+	if plan == "" && v.Legacy {
+		desc := agentmeta.For(v.Agent)
+		if desc.UsageID != "" {
+			plan = strings.TrimSpace(app.EnsureUsage().reading(desc.UsageID).Plan)
+		}
+	}
+
+	ui.Row().Key("native-account:"+v.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Radius(7), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			widgets.AgentIcon(v.Agent, 16)
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
+				ui.Text(textutil.FirstNonEmpty(v.Name, v.ID)).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink))
+				if v.Default {
+					badge(tr("Default"))
+				}
+				if plan != "" {
+					badge(plan)
+				}
+				if st.Busy && st.State.SessionID == "" {
+					badge(tr("Checking…"))
+				} else if loggedIn {
+					badge(tr("Signed in"))
+				} else if st.State.Identity != nil {
+					badge(tr("Not signed in"))
+				}
+			})
+			var detail string
+			switch {
+			case email != "":
+				detail = email
+				if method != "" {
+					detail += " · " + method
+				}
+			case st.Busy && st.State.SessionID == "":
+				detail = tr("Checking sign-in status…")
+			case loggedIn:
+				detail = textutil.FirstNonEmpty(method, tr("Signed in"))
+			case st.State.Identity != nil:
+				detail = tr("Not signed in — authorize in Agents → Profiles")
+			default:
+				detail = tr("Sign-in status not checked")
+			}
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Selectable()
+		})
+		widgets.SmallButton(tr("Manage in Profiles"), false).Key("manage:"+v.ID).OnClick(func() {
+			defer app.Bump()
+			app.openSettings(AgentsSettingsTab)
+			app.profileActionErr = ""
+			app.profileEdit = newProfileEditor(v, app.C.ProfileUsage(v.ID), v.Agent)
+		})
+	})
+}
+
+func (s *accountView) loginViews() {
+	s.ensureLoginTarget()
 	title, help := tr("Accounts on this computer"), tr("Sign in with the official CLI. Credentials are saved on this computer.")
-	if remote {
+	if s.loginRemote {
 		title, help = tr("Accounts on the connected server"), tr("Authorize here to sign in on the connected server. Credentials stay on that server.")
 	}
 	widgets.SettingsHeader(title, help, nil)
@@ -98,7 +387,20 @@ func (s *accountView) stopLogins() {
 			go cancelLogin(s.loginCall, agent, state.State.SessionID)
 		}
 	}
+	for pid, state := range s.profileLogins {
+		if state.timer != nil {
+			state.timer.Stop()
+		}
+		state.Draft = ""
+		if state.State.Active() && s.loginCall != nil {
+			agent := s.profileLoginAgent[pid]
+			go cancelLogin(s.loginCall, agent, state.State.SessionID)
+		}
+	}
 	s.logins = nil
+	s.profileLogins = nil
+	s.profileLoginAgent = nil
+	s.profileChecked = nil
 }
 
 func cancelLogin(call func(login.Request) (login.State, error), agent, sessionID string) {

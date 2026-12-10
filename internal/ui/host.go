@@ -6,6 +6,7 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
@@ -48,6 +49,23 @@ type Host interface {
 	DeleteProvider(id string) error
 	EnableProvider(agent, id string, on bool) error
 	ProviderModelsFetch(provider.Edit) func(context.Context) ([]string, error)
+	// Agent profiles configured in Miya (credential-free views and CRUD).
+	ProfileViews() []profile.View
+	ProfileDefaults() map[string]string
+	ProfileStoreError() string
+	SaveProfile(profile.Edit) (profile.View, error)
+	SetDefaultProfile(agentID, profileID string) error
+	ArchiveProfile(profileID string, archived bool) error
+	SetProfileEnabled(profileID string, enabled bool) error
+	SetProfileProvider(profileID, providerID string, on bool) error
+	DeleteProfile(profileID string) error
+	ProfileUsage(profileID string) profile.Usage
+	CurrentProfileID() string
+	SelectProfile(profileID string)
+	SelectThreadAgent(agentID string)
+	SelectThreadProfile(profileID string)
+	MemoryProfileID() string
+	SetMemoryProfileID(profileID string)
 	AgentSpeedBadge(agent string) string
 	AllThreads() []model.Thread
 	ApprovalDetail(a interaction.Request) string

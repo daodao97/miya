@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
+	"miya/internal/agent/profile"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
@@ -166,6 +167,7 @@ func (app *App) composerBox() {
 				app.attachFiles()
 			})
 			app.agentPicker()
+			app.profilePicker()
 			ui.Spacer()
 			app.permissionsPicker()
 			caps := cc.CurrentAgentControls().Caps()
@@ -646,6 +648,7 @@ func (app *App) picker(open *bool, width float32, trigger func(), panel func()) 
 	b.Children(trigger)
 	b.OnClick(func() {
 		defer app.Bump()
+		app.profileOpen = false
 		opened.Set(!opened.Peek())
 	})
 	ui.PopoverBase(b, opened, func(p ui.Element) {
@@ -708,8 +711,11 @@ func (app *App) agentPicker() {
 	agent := cc.CurrentAgent()
 	name := model.AgentName(agent)
 
-	// The agent is fixed once a conversation has its first message.
-	b := widgets.Quiet().Style(s.PaddingX(4)).Disabled(cc.Current().ID != 0)
+	locked := func() bool {
+		cur := cc.Current()
+		return cur.ID != 0 && (cur.Busy || cur.Loading || cur.ReadOnly)
+	}
+	b := widgets.Quiet().Style(s.PaddingX(4)).Disabled(locked)
 	b.Children(func() {
 		widgets.AgentIcon(agent, 18)
 		ui.Text(name)
@@ -722,12 +728,16 @@ func (app *App) agentPicker() {
 				return cc.AgentSpeedBadge(agent)
 			}).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
 		})
-		if cc.Current().ID == 0 {
+		ui.Show(func() bool { return !locked() }, func() {
 			widgets.Icon("chevron-down", 12, widgets.Muted)
-		}
+		})
 	})
 	b.OnClick(func() {
 		defer app.Bump()
+		if locked() {
+			return
+		}
+		app.profileOpen = false
 		opened.Set(!opened.Peek())
 	})
 	ui.PopoverBase(b, opened, func(p ui.Element) {
@@ -761,10 +771,107 @@ func (app *App) agentPicker() {
 			item.OnClick(func() {
 				defer app.Bump()
 				app.agentOpen = false
+				app.profileOpen = false
 				opened.Set(false)
-				cc.State().SetAgent(id)
+				cc.SelectThreadAgent(id)
 			})
 		})
+	}, ui.Placement{Side: ui.SideTop, Offset: 8, Align: s.Start})
+}
+
+func (app *App) profilePicker() {
+	cc := app.C
+	cur := cc.Current()
+	agent := cc.CurrentAgent()
+	views := cc.ProfileViews()
+	if len(views) == 0 {
+		return
+	}
+	var usable []profile.View
+	var active profile.View
+	var hasActive bool
+	curPID := cc.CurrentProfileID()
+	for _, v := range views {
+		if v.ID == curPID {
+			active = v
+			hasActive = true
+		}
+		if v.Agent == agent && !v.Archived && v.Enabled && v.Usable {
+			usable = append(usable, v)
+		}
+	}
+	// Keep the single legacy profile composer uncluttered; show the picker
+	// whenever the agent has multiple usable profiles, a non-legacy profile
+	// is active, or an existing thread is bound to a non-legacy profile.
+	show := len(usable) > 1 ||
+		(hasActive && !active.Legacy) ||
+		(cur.ID != 0 && curPID != "" && curPID != profile.LegacyID(agent))
+	if !show {
+		return
+	}
+
+	label := curPID
+	if hasActive {
+		label = textutil.FirstNonEmpty(active.Name, active.ID)
+	}
+	if label == "" {
+		label = tr("Default")
+	}
+
+	locked := func() bool {
+		c := cc.Current()
+		return c.ID != 0 && (c.Busy || c.Loading || c.ReadOnly)
+	}
+	opened := app.boundBool(func() bool { return app.profileOpen }, func(value bool) { app.profileOpen = value })
+	b := widgets.Quiet().Key("profile-picker").Style(s.PaddingX(6)).Disabled(locked).Label(label).Tooltip(tr("Switch profile for new conversation"))
+	b.Children(func() {
+		unhealthy := !hasActive || active.Archived || !active.Enabled || !active.Usable
+		color := widgets.Muted
+		if unhealthy {
+			color = widgets.Danger
+		}
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.SingleLine(true))
+		ui.Show(func() bool { return !locked() }, func() {
+			widgets.Icon("chevron-down", 12, widgets.Faint)
+		})
+	})
+	b.OnClick(func() {
+		defer app.Bump()
+		if locked() {
+			return
+		}
+		app.agentOpen = false
+		app.modelOpen, app.effortOpen, app.permissionsOpen = false, false, false
+		opened.Set(!opened.Peek())
+	})
+	ui.PopoverBase(b, opened, func(p ui.Element) {
+		p.Style(s.Width(240), s.Padding(5), s.Gap(1), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
+		ui.Text(tr("Profiles")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted), s.Padding(5, 9, 5, 9))
+		for _, v := range usable {
+			v := v
+			selected := v.ID == curPID
+			item := widgets.Quiet().Key("profile:"+v.ID).Style(s.Width(s.Fill)).Style(s.Height(36)).Style(s.Gap(8))
+			if selected {
+				item.Style(s.Background(widgets.SelectedBg))
+			}
+			item.Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+					ui.Text(textutil.FirstNonEmpty(v.Name, v.ID)).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"))
+					if sub := profileAuthSummary(v); sub != "" {
+						ui.Text(sub).Style(s.FontSize(10), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
+					}
+				})
+				if selected {
+					ui.Text("✓").Style(s.FontSize(13), s.TextColor(widgets.Muted))
+				}
+			})
+			item.OnClick(func() {
+				defer app.Bump()
+				app.profileOpen = false
+				opened.Set(false)
+				cc.SelectThreadProfile(v.ID)
+			})
+		}
 	}, ui.Placement{Side: ui.SideTop, Offset: 8, Align: s.Start})
 }
 
@@ -782,7 +889,7 @@ func (app *App) permissionsPicker() {
 	b.OnClick(func() {
 		defer app.Bump()
 		opened.Set(!opened.Peek())
-		app.modelOpen, app.effortOpen = false, false
+		app.modelOpen, app.effortOpen, app.profileOpen = false, false, false
 	})
 	ui.PopoverBase(b, opened, func(p ui.Element) {
 		p.Style(s.Width(390), s.Padding(16), s.Gap(10), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)

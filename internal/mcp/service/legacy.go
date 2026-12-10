@@ -22,6 +22,7 @@ func (api *Service) LegacyDelegate(r mcpproto.Request, caller model.Thread) (any
 	var raw struct {
 		Task           string `json:"task"`
 		Agent          string `json:"agent"`
+		ProfileID      string `json:"profile_id"`
 		Thread         string `json:"thread_id"`
 		IncludeContext *bool  `json:"include_context"`
 		Model          string `json:"model"`
@@ -30,7 +31,7 @@ func (api *Service) LegacyDelegate(r mcpproto.Request, caller model.Thread) (any
 	if err := json.Unmarshal(r.Arguments, &raw); err != nil {
 		return nil, err
 	}
-	a := coordinator.Args{RequestID: textutil.NewID(), Agent: raw.Agent, Thread: raw.Thread, Task: raw.Task, Context: "caller_summary", Notify: "none", Model: raw.Model, Effort: raw.Effort}
+	a := coordinator.Args{RequestID: textutil.NewID(), Agent: raw.Agent, ProfileID: raw.ProfileID, Thread: raw.Thread, Task: raw.Task, Context: "caller_summary", Notify: "none", Model: raw.Model, Effort: raw.Effort}
 	if raw.IncludeContext != nil && !*raw.IncludeContext {
 		a.Context = "none"
 	}

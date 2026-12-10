@@ -156,11 +156,12 @@ func (app *App) agentsPane() {
 
 	cc := app.C
 	app.agentSettings()
+	app.profileSettings()
 	permissionList(tr("Default permissions for new conversations"),
 		tr("Change them for the current conversation from the composer."),
 		cc.SelectedPermissionPolicy(), cc.State().SetPermissionPolicy)
 	app.providerSettings()
-	widgets.TranslationSettings(func(agent string) []widgets.TranslationModel {
+	widgets.TranslationSettingsWithProfiles(func(agent string) []widgets.TranslationModel {
 		var models []widgets.TranslationModel
 		for _, m := range cc.AgentModels(agent) {
 			if m.Value != "" {
@@ -168,6 +169,15 @@ func (app *App) agentsPane() {
 			}
 		}
 		return models
+	}, func(agent string) []widgets.TranslationProfile {
+		var out []widgets.TranslationProfile
+		for _, pv := range app.usableProfilesForAgent(agent) {
+			out = append(out, widgets.TranslationProfile{
+				Value: pv.ID,
+				Label: textutil.FirstNonEmpty(pv.Name, pv.ID),
+			})
+		}
+		return out
 	})
 }
 
@@ -207,14 +217,17 @@ func permissionList(title, footnote, selected string, pick func(string)) {
 // accountView shows the account the controller reads, from when the tab
 // opens and whenever the connection changes.
 type accountView struct {
-	app         *App
-	ready       bool
-	shown       bool
-	logins      map[string]*AccountLoginUI
-	loginCall   func(login.Request) (login.State, error)
-	loginClient *svcclient.Client
-	loginRemote bool
-	loginDone   chan struct{}
+	app               *App
+	ready             bool
+	shown             bool
+	logins            map[string]*AccountLoginUI
+	profileLogins     map[string]*AccountLoginUI
+	profileLoginAgent map[string]string
+	profileChecked    map[string]bool
+	loginCall         func(login.Request) (login.State, error)
+	loginClient       *svcclient.Client
+	loginRemote       bool
+	loginDone         chan struct{}
 }
 
 func (s *accountView) init(app *App) { s.app = app }
@@ -227,7 +240,7 @@ func (s *accountView) view() {
 		cc.RefreshAccount()
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
-		s.loginViews()
+		s.nativeAccountsOverview()
 		s.subscriptionSettings()
 		s.app.usageMenuBarSettings()
 	})
@@ -251,7 +264,7 @@ func AccountDetails(data account.Display) {
 			return
 		case data.Identity == nil:
 			ui.Text(tr("Not signed in")).Style(style.FontWeight(600))
-			ui.Text(tr("Use the sign-in controls above to connect your Codex account.")).Style(style.TextColor(widgets.Muted))
+			ui.Text(tr("Sign in from Settings → Agents → Agent profiles to connect your Codex account.")).Style(style.TextColor(widgets.Muted))
 			return
 		}
 		a := data.Identity
@@ -516,23 +529,13 @@ func usageTokenCount(n int) string {
 	return fmt.Sprint(n)
 }
 
-// agentSettings shows the settings agents declare, without knowing them.
+// agentSettings shows the agent switches and environment settings.
+// Per-agent command overrides are now managed inside each Agent profile.
 func (app *App) agentSettings() {
-
 	if app.settingDrafts == nil {
 		app.settingDrafts = map[string]string{}
 	}
 	app.agentSwitches()
-	settings := app.C.AgentSettings()
-	if len(settings) == 0 {
-		return
-	}
-	rows := make([]func(), 0, len(settings))
-	for _, s := range settings {
-		s := s
-		rows = append(rows, func() { app.agentSetting(s) })
-	}
-	widgets.SettingsGroup("", "", rows...)
 }
 
 // agentSwitches lists every agent, one row each, with whether its CLI is

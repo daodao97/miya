@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -135,6 +137,7 @@ func NewMirrorController() *Controller {
 	c := &Controller{WindowState: appmodel.WindowState{ProjectCache: map[string][]model.Thread{}}, Mirror: &svcclient.Mirror{Messages: map[int][]model.Message{}, Drafts: map[int]string{}}}
 	c.Ctx, c.Cancel = context.WithCancel(context.Background())
 	c.Agent, c.SetAgent = uiruntime.CreateSignal(c.Adapters()[0].ID())
+	c.SelectedProfile, c.SetSelectedProfile = uiruntime.CreateSignal("")
 	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
 	c.Projects, c.SetProjects = uiruntime.CreateSignal([]projectmodel.Project{})
 	c.Bots, c.SetBots = uiruntime.CreateSignal([]bot.View{})
@@ -358,9 +361,20 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.Pi.Model, c.Pi.Effort = s.PiModel, s.PiEffort
 	c.applyAntigravityServiceState(s.Antigravity)
 	c.Providers.views, c.Providers.use, c.Providers.err = s.Providers, s.ProviderUse, s.ProviderError
+	profilesChanged := !maps.Equal(c.Profiles.Defaults, s.ProfileDefaults) ||
+		!slices.EqualFunc(c.ProfileViewsCache, s.Profiles, func(a, b profile.View) bool {
+			return a.ID == b.ID && a.Name == b.Name && a.Agent == b.Agent &&
+				a.Enabled == b.Enabled && a.Archived == b.Archived && a.Legacy == b.Legacy &&
+				a.AuthMode == b.AuthMode && a.ProviderID == b.ProviderID && a.ProviderName == b.ProviderName &&
+				a.Default == b.Default && a.Usable == b.Usable && a.Reason == b.Reason
+		})
+	c.ProfileViewsCache = append([]profile.View(nil), s.Profiles...)
+	c.Profiles.Defaults = maps.Clone(s.ProfileDefaults)
+	c.ProfileError = s.ProfileError
+	c.memoryProfileID = s.MemoryProfileID
 	c.agentUpdates = s.AgentUpdates
 	c.agentEnvironment = s.AgentEnvironment
-	availabilityChanged := (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
+	availabilityChanged := profilesChanged || (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
 		!maps.Equal(c.AgentAccounts, s.AgentAccounts) || !maps.Equal(c.agents, s.AgentEnabled)
 	c.AgentAccounts = s.AgentAccounts
 	c.agents = agentSwitches{}

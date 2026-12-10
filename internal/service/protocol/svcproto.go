@@ -15,6 +15,7 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/account"
 	"miya/internal/agent/cliupdate"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/appdir"
 	"miya/internal/bot"
@@ -104,6 +105,12 @@ type State struct {
 	Providers     []provider.View   `json:"providers,omitempty"`
 	ProviderUse   map[string]string `json:"providerUse,omitempty"`
 	ProviderError string            `json:"providerError,omitempty"`
+	// Profiles are credential-free execution identity views synchronized to
+	// windows and mobile clients.
+	Profiles        []profile.View    `json:"profiles,omitempty"`
+	ProfileDefaults map[string]string `json:"profileDefaults,omitempty"`
+	ProfileError    string            `json:"profileError,omitempty"`
+	MemoryProfileID string            `json:"memoryProfileId,omitempty"`
 	// AgentUpdates is discovered and executed on the service host.
 	AgentUpdates     map[string]cliupdate.Info `json:"agentUpdates,omitempty"`
 	AgentEnvironment cliupdate.Environment     `json:"agentEnvironment,omitempty"`

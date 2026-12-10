@@ -46,13 +46,18 @@ func (h collaborationHostOf) TargetUnavailable(t model.Thread) bool {
 
 func (h collaborationHostOf) Agent(id string) model.AgentStatus { return h.c.agentStatus(id) }
 
+func (h collaborationHostOf) AgentProfile(agentID, profileID string) model.AgentStatus {
+	return h.c.agentStatusForProfile(agentID, profileID)
+}
+
 func (h collaborationHostOf) StopRun(t model.Thread) { h.c.stopAgentRun(t) }
 
-func (h collaborationHostOf) CodexEpoch() (string, bool) {
-	if h.c.Client == nil {
+func (h collaborationHostOf) CodexEpoch(profileID string) (string, bool) {
+	client := h.c.codexClientForProfile(profileID)
+	if client == nil {
 		return "", false
 	}
-	return h.c.Client.RuntimeEpoch(), true
+	return client.RuntimeEpoch(), true
 }
 
 func (h collaborationHostOf) PrepareRecheck(caller, id string) (any, error) {

@@ -21,9 +21,10 @@ type TranslationChoice struct {
 	// Auto translates the replies that show, without a click.
 	Auto   bool
 	Target translate.Target
-	// Agent translates, the conversation's when ""; Model is its model,
-	// its default when "", and only ever set with Agent.
-	Agent, Model string
+	// Agent translates, the conversation's when ""; ProfileID pins a specific
+	// profile of Agent (its default when ""); Model is its model, its default
+	// when "", and only ever set with Agent.
+	Agent, ProfileID, Model string
 }
 
 // translation holds the settings of reply translation. They are kept
@@ -68,7 +69,7 @@ func SetTranslationSettings(s translate.Settings) {
 func Translation() TranslationChoice {
 	_ = translationRev.Get()
 	s := translationSettings()
-	return TranslationChoice{On: !s.Off, Auto: s.Auto, Target: translate.TargetFor(s.Target), Agent: s.Agent, Model: s.Model}
+	return TranslationChoice{On: !s.Off, Auto: s.Auto, Target: translate.TargetFor(s.Target), Agent: s.Agent, ProfileID: s.ProfileID, Model: s.Model}
 }
 
 func setTranslation(f func(*translate.Settings)) {
@@ -103,9 +104,15 @@ func SetTranslationTarget(tag string) { setTranslation(func(s *translate.Setting
 func SetTranslationAgent(agent string) {
 	setTranslation(func(s *translate.Settings) {
 		if agent != s.Agent {
-			s.Agent, s.Model = agent, ""
+			s.Agent, s.ProfileID, s.Model = agent, "", ""
 		}
 	})
+}
+
+// SetTranslationProfile chooses the profile of the chosen translating agent,
+// "" for that agent's default profile.
+func SetTranslationProfile(profileID string) {
+	setTranslation(func(s *translate.Settings) { s.ProfileID = profileID })
 }
 
 // SetTranslationModel chooses the model of the chosen agent, "" for its
@@ -125,6 +132,9 @@ func TranslationAgentName(agent string) string {
 // TranslationModel is a model an agent offers for translating.
 type TranslationModel struct{ Value, Label string }
 
+// TranslationProfile is a profile an agent offers for translating.
+type TranslationProfile struct{ Value, Label string }
+
 // TranslationFootnote explains what a translation costs.
 func TranslationFootnote() string {
 	return tr("Replies in another language get a translate button. The agent translates them on your computer, using its quota. These settings are your computer's, shared by its windows and phones.")
@@ -133,6 +143,12 @@ func TranslationFootnote() string {
 // TranslationSettings is the desktop's group for reply translation; models
 // lists an agent's models.
 func TranslationSettings(models func(agent string) []TranslationModel) {
+	TranslationSettingsWithProfiles(models, nil)
+}
+
+// TranslationSettingsWithProfiles renders the desktop reply translation group
+// including an optional per-agent profile selector.
+func TranslationSettingsWithProfiles(models func(agent string) []TranslationModel, profiles func(agent string) []TranslationProfile) {
 	ui.Dynamic(func() {
 		choice := Translation()
 		rows := []func(){func() {
@@ -160,6 +176,27 @@ func TranslationSettings(models func(agent string) []TranslationModel) {
 				})
 			})
 			if choice.Agent != "" {
+				if profiles != nil {
+					if available := profiles(choice.Agent); len(available) > 1 || choice.ProfileID != "" {
+						rows = append(rows, func() {
+							SettingRow(tr("Translating profile"), "", func() {
+								list := append([]TranslationProfile{{"", tr("Default profile")}}, available...)
+								listed := false
+								for _, p := range list {
+									listed = listed || p.Value == choice.ProfileID
+								}
+								if !listed {
+									list = append(list, TranslationProfile{choice.ProfileID, choice.ProfileID})
+								}
+								opts := make([]Option[string], len(list))
+								for i, p := range list {
+									opts[i] = Option[string]{Value: p.Value, Label: p.Label}
+								}
+								SelectOption("translation-profile", choice.ProfileID, opts, func(el ui.Element) { el.Label(tr("Translating profile")) }, SetTranslationProfile)
+							})
+						})
+					}
+				}
 				rows = append(rows, func() {
 					SettingRow(tr("Translating model"), "", func() {
 						list := append([]TranslationModel{{"", tr("Default model")}}, models(choice.Agent)...)

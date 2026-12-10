@@ -29,10 +29,12 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 	}()
 	// The run's conversation may be in a background project.
 	here := c.ThreadWorkspace(id) == cwd
+	snap := c.Snapshot()
+	configDir, profileID := snap.ConfigDir, snap.ProfileID
 	if here {
 		sid := c.ThreadWithID(id).ServerID
 		go func() {
-			path := transcript.Find(cwd, sid)
+			path := transcript.FindIn(configDir, cwd, sid)
 			if path == "" {
 				return
 			}
@@ -105,7 +107,11 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 			}
 		}
 		claudeprojection.CompleteClaudeTiming(t)
-		claude.SaveHistory(*t)
+		pid := t.ProfileID
+		if pid == "" {
+			pid = profileID
+		}
+		claude.SaveHistoryFor(pid, *t)
 	})
 	pending := []interaction.Request{}
 	prefix := fmt.Sprintf("\"claude:%d:", id)

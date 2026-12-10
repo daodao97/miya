@@ -265,7 +265,11 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			}
 			if f.KeepingAlive && !f.WaitingForAgents {
 				claudeprojection.CompleteClaudeTiming(t)
-				claude.SaveHistory(*t)
+				pid := t.ProfileID
+				if pid == "" {
+					pid = c.Snapshot().ProfileID
+				}
+				claude.SaveHistoryFor(pid, *t)
 			}
 			memoryTurnDone = !f.IsError && !emptyResult && !f.WaitingForAgents
 		}

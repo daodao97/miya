@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/agent/integrations"
 	"miya/internal/appdir"
 	"miya/internal/async"
@@ -115,9 +117,51 @@ func (c *Controller) prepareTranslate(ctx context.Context, r translate.Request) 
 	if r.Project == "" {
 		r.Project = c.Cwd
 	}
-	agents, cache := integrations.TranslateAgents{Claude: c.claudeCLI()}, translationCache()
-	if pi := c.piSnapshot(); pi.Binary != "" {
-		agents.Pi = &pi
+	r.ProfileID = strings.TrimSpace(r.ProfileID)
+	if r.ProfileID == "" {
+		r.ProfileID = strings.TrimSpace(c.Translation.ProfileID)
+	}
+	cache := translationCache()
+	var agents integrations.TranslateAgents
+	if r.ProfileID != "" {
+		if len(c.Profiles.Profiles) == 0 {
+			return nil, fmt.Errorf("Translation profile %q is unavailable", r.ProfileID)
+		}
+		p, ok := c.Profiles.Find(r.ProfileID)
+		if !ok {
+			return nil, fmt.Errorf("Translation profile %q not found", r.ProfileID)
+		}
+		if _, err := c.BackendForProfile(r.ProfileID); err != nil {
+			return nil, err
+		}
+		r.Agent = p.Agent
+		agents.StrictAgent = true
+		switch p.Agent {
+		case catalog.Claude:
+			agents.Claude = c.claudeCLIForProfile(p.ID)
+		case catalog.Pi:
+			pi := c.piSnapshotForProfile(p.ID)
+			if pi.Binary == "" {
+				return nil, fmt.Errorf("Translation profile %q has no pi binary configured", p.ID)
+			}
+			agents.Pi = &pi
+		case catalog.Codex:
+			_, launch, _, err := c.codexLaunchForProfile(p.ID)
+			if err != nil {
+				return nil, err
+			}
+			agents.CodexArgs, agents.CodexEnv = launch.Args, launch.Env
+		default:
+			return nil, fmt.Errorf("Translation profile %q uses unsupported agent %q", p.ID, p.Agent)
+		}
+	} else {
+		agents.Claude = c.claudeCLI()
+		if pi := c.piSnapshot(); pi.Binary != "" {
+			agents.Pi = &pi
+		}
+		if _, launch, _, err := c.codexLaunchForProfile(c.DefaultProfileID(catalog.Codex)); err == nil && (len(launch.Args) > 0 || len(launch.Env) > 0) {
+			agents.CodexArgs, agents.CodexEnv = launch.Args, launch.Env
+		}
 	}
 	return async.Reply(func() (any, error) {
 		if s, ok := cache.Get(r.Text, r.Lang); ok {
@@ -254,6 +298,6 @@ func phoneTranslateFrame(r remote.Request, text string, err error) remote.Frame 
 
 // phoneTranslate translates a phone's reply text, off the main thread.
 func (c *Controller) phoneTranslate(ctx context.Context, r remote.Request) remote.Frame {
-	text, err := c.translateHere(ctx, translate.Request{Text: r.Text, Lang: r.Lang, Agent: r.Agent, Model: r.Model, Project: r.Project})
+	text, err := c.translateHere(ctx, translate.Request{Text: r.Text, Lang: r.Lang, Agent: r.Agent, ProfileID: r.ProfileID, Model: r.Model, Project: r.Project})
 	return phoneTranslateFrame(r, text, err)
 }

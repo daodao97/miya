@@ -44,7 +44,7 @@ func conversationAgentValues(t model.Thread, b agent.Controls) (string, string) 
 
 func (c *Controller) conversationModelOptions(t model.Thread, b agent.Adapter) []agent.ModelOption {
 	if b.ID() == catalog.Antigravity {
-		if options := (antigravityAgentHost{agentWorkspace{c}}).Metadata(c.ThreadWorkspace(t.ID), true).Models; len(options) > 0 {
+		if options := (antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: model.ThreadProfileID(t)}).Metadata(c.ThreadWorkspace(t.ID), true).Models; len(options) > 0 {
 			return options
 		}
 	}
@@ -67,15 +67,31 @@ func (c *Controller) setConversationAgentConfig(t model.Thread, change mcpproto.
 	options := c.conversationModelOptions(t, b)
 	index := slices.IndexFunc(options, func(option agent.ModelOption) bool { return option.Value == modelID })
 	if index < 0 {
-		return errors.New("Model is unavailable for this agent")
+		if change.Model != nil {
+			return errors.New("Model is unavailable for this agent")
+		}
+		if change.Effort != nil {
+			effort = *change.Effort
+			if effort != "" && !slices.Contains(b.EffortChoices(), effort) {
+				return errors.New("Effort is unavailable for the selected model")
+			}
+		}
+		c.Update(t.ID, func(t *model.Thread) {
+			t.AgentConfig = model.AgentConfig{Set: true, Model: modelID, Effort: effort}
+		})
+		return nil
 	}
 	option := options[index]
+	efforts := option.Efforts
+	if len(efforts) <= 1 {
+		efforts = b.EffortChoices()
+	}
 	if change.Effort != nil {
 		effort = *change.Effort
-		if effort != "" && !slices.Contains(option.Efforts, effort) {
+		if effort != "" && !slices.Contains(efforts, effort) {
 			return errors.New("Effort is unavailable for the selected model")
 		}
-	} else if effort != "" && !slices.Contains(option.Efforts, effort) {
+	} else if effort != "" && !slices.Contains(efforts, effort) {
 		effort = option.DefaultEffort
 	}
 	c.Update(t.ID, func(t *model.Thread) {
@@ -95,7 +111,15 @@ func (b conversationControls) Model() string  { return b.config.Model }
 func (b conversationControls) Effort() string { return b.config.Effort }
 func (b conversationControls) EffortChoices() []string {
 	for _, option := range b.option {
-		if option.Value == b.config.Model {
+		if option.Value == b.config.Model && len(option.Efforts) > 1 {
+			return option.Efforts
+		}
+	}
+	if choices := b.Controls.EffortChoices(); len(choices) > 0 {
+		return choices
+	}
+	for _, option := range b.option {
+		if option.Value == "" && len(option.Efforts) > 0 {
 			return option.Efforts
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	agentpkg "miya/internal/agent"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
@@ -33,12 +34,8 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		return dg.StartInput{}, errors.New("CALLER_UNAVAILABLE: The initiating session is not created yet")
 	}
 	agent := a.Agent
-	if agent == "" {
-		agent = model.ThreadAgent(caller)
-	}
-	if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
-		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
-	}
+	reqProfile := strings.TrimSpace(a.ProfileID)
+	profileID := ""
 	callerWorkspace := c.ThreadWorkspace(caller.ID)
 	_, callerIsBot := c.BotForPath(callerWorkspace)
 	var target model.Thread
@@ -49,6 +46,10 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("THREAD_NOT_FOUND: Target is unavailable")
 		}
 		agent = model.ThreadAgent(target)
+		profileID = model.ThreadProfileID(target)
+		if reqProfile != "" && reqProfile != profileID {
+			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: profile_id conflicts with target conversation's bound profile")
+		}
 		targetWorkspace := c.ThreadWorkspace(target.ID)
 		if targetWorkspace != callerWorkspace && !(callerIsBot && c.IsRegisteredProject(targetWorkspace)) {
 			return dg.StartInput{}, errors.New("ACCESS_DENIED: Target belongs to another project")
@@ -63,12 +64,59 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			c.prefetchThread(target.ID)
 			return dg.StartInput{}, errors.New("CONTEXT_LOADING: Target history is not loaded")
 		}
+	} else {
+		if reqProfile != "" {
+			if len(c.Profiles.Profiles) > 0 {
+				p, ok := c.Profiles.Find(reqProfile)
+				if !ok {
+					return dg.StartInput{}, fmt.Errorf("INVALID_ARGUMENT: Unknown profile %q", reqProfile)
+				}
+				if agent != "" {
+					norm := model.NormalizeAgentID(agent)
+					if norm == "" || norm != p.Agent {
+						return dg.StartInput{}, errors.New("INVALID_ARGUMENT: profile_id does not belong to the requested agent")
+					}
+				}
+				agent = p.Agent
+				profileID = p.ID
+			} else {
+				if agent == "" {
+					agent = model.ThreadAgent(caller)
+				}
+				if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+					return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+				}
+				profileID = reqProfile
+			}
+		} else {
+			if agent == "" {
+				agent = model.ThreadAgent(caller)
+			}
+			if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+				return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+			}
+			profileID = c.DefaultProfileID(agent)
+		}
 	}
-	if target.ID == 0 && !c.agentAvailable(agent) {
+	if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+	}
+	if target.ID == 0 && reqProfile == "" && !c.agentAvailable(agent) {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is unavailable for new conversations", model.AgentName(agent))
 	}
-	backend := c.BackendFor(agent)
-	b := c.agentStatus(agent)
+	var backend agentpkg.Adapter
+	var b model.AgentStatus
+	if len(c.Profiles.Profiles) > 0 && profileID != "" {
+		resolved, err := c.BackendForProfile(profileID)
+		if err != nil {
+			return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %v", err)
+		}
+		backend = resolved
+		b = c.agentStatusForProfile(agent, profileID)
+	} else {
+		backend = c.BackendFor(agent)
+		b = c.agentStatus(agent)
+	}
 	if !b.Ready {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is not connected", b.Name)
 	}
@@ -137,7 +185,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			policy = c.permissionForThread(target)
 		}
 	}
-	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
 	if caller.ExecutionID != "" && strings.HasPrefix(caller.ExecutionID, "task-") {
 		in.ParentTaskID = caller.ExecutionID
 	}

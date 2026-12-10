@@ -8,6 +8,7 @@ import (
 )
 
 type State struct {
+	ProfileID, ConfigDir                                string
 	Binary, Error, Command, Model, Effort, DefaultModel string
 	Args, Env                                           []string
 	// Models are those Claude Code last reported, nil until it has.

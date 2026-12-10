@@ -333,6 +333,7 @@ type Bot struct {
 	Name         string           `json:"name"`
 	Folder       string           `json:"folder"`
 	Agent        string           `json:"agent,omitempty"`
+	ProfileID    string           `json:"profileId,omitempty"`
 	Model        string           `json:"model,omitempty"`
 	Effort       string           `json:"effort,omitempty"`
 	Policy       string           `json:"policy,omitempty"`
@@ -356,6 +357,7 @@ type View struct {
 	HomePath     string    `json:"homePath"`
 	Purpose      string    `json:"purpose,omitempty"`
 	Agent        string    `json:"agent,omitempty"`
+	ProfileID    string    `json:"profileId,omitempty"`
 	Model        string    `json:"model,omitempty"`
 	Effort       string    `json:"effort,omitempty"`
 	Policy       string    `json:"policy,omitempty"`
@@ -388,12 +390,13 @@ type Detail struct {
 }
 
 type CreateInput struct {
-	Name    string `json:"name"`
-	Purpose string `json:"purpose,omitempty"`
-	Agent   string `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Effort  string `json:"effort,omitempty"`
-	Policy  string `json:"policy,omitempty"`
+	Name      string `json:"name"`
+	Purpose   string `json:"purpose,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	ProfileID string `json:"profileId,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Policy    string `json:"policy,omitempty"`
 }
 
 type UpdateInput struct {
@@ -401,6 +404,7 @@ type UpdateInput struct {
 	Version    uint64  `json:"version,omitempty"`
 	Name       *string `json:"name,omitempty"`
 	Agent      *string `json:"agent,omitempty"`
+	ProfileID  *string `json:"profileId,omitempty"`
 	Model      *string `json:"model,omitempty"`
 	Effort     *string `json:"effort,omitempty"`
 	Policy     *string `json:"policy,omitempty"`

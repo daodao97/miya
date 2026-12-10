@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"miya/internal/agent/account"
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/cliupdate"
 	codex "miya/internal/agent/codex/native"
@@ -21,6 +22,7 @@ import (
 	integrations "miya/internal/agent/integrations"
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
@@ -30,7 +32,6 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/desktop/control"
 	"miya/internal/mcp/access"
-	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
 	"miya/internal/prefs"
@@ -98,6 +99,13 @@ type Controller struct {
 	ClaudeError           string
 	ClaudeArgs, ClaudeEnv []string
 	ClaudeCommand         string
+	Profiles          profile.Config
+	ProfileViewsCache []profile.View
+	ProfileError      string
+	memoryProfileID   string
+	CodexRuntimes     *CodexRuntimeManager
+	claudeProfiles    map[string]*claudeProfileRuntime
+	piProfiles        map[string]*piProfileRuntime
 	// claudeModel and claudeEffort are Claude Code's choices, "" its default.
 	ClaudeModel, ClaudeEffort string
 	// claudeDefaultModel is the model Claude Code uses when none is chosen.
@@ -144,6 +152,11 @@ type Controller struct {
 	phoneQuota         phoneQuotaState
 	DraftPermission    func() string
 	SetDraftPermission func(string)
+	SelectedProfile        func() string
+	SetSelectedProfile     func(string)
+	pendingSwitchThreadID  int
+	pendingSwitchAgent     string
+	pendingSwitchProfileID string
 
 	SetProjects func([]projectmodel.Project)
 	SetBots     func([]bot.View)
@@ -210,6 +223,8 @@ func newChatController() *Controller {
 	c.InstallNotifications()
 	c.Active, c.SetActive = uiruntime.CreateSignal(0)
 	c.Agent, c.SetAgent = uiruntime.CreateSignal("codex")
+	c.SelectedProfile, c.SetSelectedProfile = uiruntime.CreateSignal("")
+	c.memoryProfileID = prefs.Load("memoryProfileID")
 	c.applyClaudeCommand(claude.LoadCommand())
 	c.ClaudeModel, c.ClaudeEffort = prefs.Load("claudeModel"), prefs.Load("claudeEffort")
 	c.claudeDefaultModel = prefs.Load("claudeDefaultModel")
@@ -223,6 +238,8 @@ func newChatController() *Controller {
 	c.Draft, c.SetDraft = uiruntime.CreateSignal("")
 	c.Model, c.SetModel = uiruntime.CreateSignal("")
 	c.Effort, c.SetEffort = uiruntime.CreateSignal("")
+	c.loadProfiles()
+	c.CodexRuntimes = NewCodexRuntimeManager()
 	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
 	initialPermissionPolicy := prefs.LoadPermissionPolicy()
 	var setPermissionPolicy func(string)
@@ -262,6 +279,7 @@ func newChatController() *Controller {
 		prefs.Save(lastWorkspaceKey, c.Cwd)
 	}
 	c.ProjectCache = threadlist.Load()
+	c.repairCachedThreadProfiles()
 	c.LoadDesktopUnread()
 	c.AssignCachedThreadIDs()
 	projects := projectregistry.LoadProjects(c.Cwd, integrations.Projects())
@@ -303,6 +321,9 @@ func newChatController() *Controller {
 		}
 		c.Closed = true
 		c.Cancel()
+		if c.CodexRuntimes != nil {
+			c.CodexRuntimes.CloseAll()
+		}
 		if c.Client != nil {
 			c.Client.Close()
 		}
@@ -348,12 +369,16 @@ func (c *Controller) removeThreadLocal(id int, serverID string) {
 	if serverID != "" {
 		c.clearActiveTurn(serverID)
 	}
+	target := c.ThreadWithID(id)
+	targetAgent := model.ThreadAgent(target)
+	targetProfile := model.ThreadProfileID(target)
 	project := c.ThreadWorkspace(id)
 	c.checkpointRemoveThread(id, serverID, project)
 	withoutThread := func(items []model.Thread) []model.Thread {
 		filtered := make([]model.Thread, 0, len(items))
 		for _, item := range items {
-			if item.ID == id || (serverID != "" && item.ServerID == serverID) {
+			if item.ID == id || (serverID != "" && item.ServerID == serverID &&
+				(target.ID == 0 || (model.ThreadAgent(item) == targetAgent && model.ThreadProfileID(item) == targetProfile))) {
 				continue
 			}
 			filtered = append(filtered, item)
@@ -606,86 +631,7 @@ func (c *Controller) RefreshProjectOrder() {
 }
 
 func (c *Controller) Connect() {
-	if c.Remote != nil {
-		c.forward("connect", nil)
-		return
-	}
-	if c.Connecting || c.Ready() {
-		return
-	}
-	c.resetCodexSessions()
-	c.Connecting = true
-	c.connectionID++
-	generation, cwd := c.connectionID, c.Cwd
-	launch := c.codexLaunch()
-	c.Providers.codexApplied, c.Providers.codexStale = launchKey(launch), false
-	if c.connectionCancel != nil {
-		c.connectionCancel()
-	}
-	connectionCtx, cancel := context.WithCancel(c.Ctx)
-	c.connectionCancel = cancel
-	c.SetStatus("Connecting to Codex…")
-	c.SetHistoryStatus("Loading conversations…")
-	go func() {
-		ctx, done := context.WithTimeout(connectionCtx, 15*time.Second)
-		client, err := codex.StartWithEnv(ctx, "", cwd, append(os.Environ(), launch.Env...), append(mcpconfig.CodexArgs(cwd), launch.Args...)...)
-		done()
-		if err != nil {
-			c.Dispatch(func() {
-				if c.connectionID != generation {
-					return
-				}
-				c.Connecting = false
-				c.SetStatus(err.Error())
-				c.SetHistoryStatus("Unable to load conversations: " + err.Error() + ". Reconnect to retry.")
-			})
-			return
-		}
-		go func() {
-			select {
-			case <-connectionCtx.Done():
-				client.Close()
-			case <-client.Done():
-			}
-		}()
-		c.Dispatch(func() {
-			if c.connectionID != generation {
-				go client.Close()
-				return
-			}
-			c.Client = client
-			c.Connecting = false
-			c.SetReady(true)
-			c.SetStatus("Connected · Codex app-server")
-			c.QuotaLimits = account.Limits{}
-			c.refreshQuota()
-			c.refreshAgentAccounts()
-			c.loadThreadList(connectionCtx, client, c.Cwd, generation)
-			c.loadModels(connectionCtx, client, generation)
-		})
-		for frame := range client.Events() {
-			f := frame
-			c.Dispatch(func() {
-				if c.Client == client && c.connectionID == generation {
-					c.Handle(f)
-					if f.Method == "turn/completed" {
-						c.codexTurnSettled()
-					}
-				}
-			})
-		}
-		c.Dispatch(func() {
-			if c.Client != client || c.connectionID != generation {
-				return
-			}
-			c.SetReady(false)
-			c.refreshAgentAccounts()
-			c.SetApprovals(nil)
-			c.SetStatus(client.Err().Error())
-			c.SetHistoryStatus("Connection lost. Reconnect to retry.")
-			c.resetCodexSessions()
-		})
-	}()
+	c.ConnectProfile(c.DefaultProfileID(catalog.Codex))
 }
 
 func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, cwd string, generation int) {
@@ -910,7 +856,14 @@ func (c *Controller) ChangeWorkspace(path string) error {
 	}
 	c.SetActive(0)
 	c.SetDraft("")
-	if c.Ready() && c.Client != nil {
+	refreshed := false
+	for _, rt := range c.codexRuntimes().All() {
+		if rt.Ready && rt.Client != nil {
+			c.loadThreadListForProfile(rt.ProfileID, c.parentContext(), rt.Client, abs, rt.Generation)
+			refreshed = true
+		}
+	}
+	if !refreshed && c.Ready != nil && c.Ready() && c.Client != nil {
 		c.loadThreadList(c.Ctx, c.Client, abs, c.connectionID)
 	}
 	c.discoverAll()
@@ -1024,7 +977,7 @@ func (c *Controller) Resume(t model.Thread, after *model.SendRequest) {
 		c.forward("resume", t.ID)
 		return
 	}
-	c.codexAdapter().Resume(t, after)
+	c.codexAdapterFor(model.ThreadProfileID(t)).Resume(t, after)
 }
 
 func (c *Controller) HistoryMessages(remote codex.Thread) []model.Message {
@@ -1045,10 +998,13 @@ func (c *Controller) SendDraft(steer bool) int {
 	if agent == "" {
 		return 0
 	}
+	cur := c.Current()
 	controls := c.CurrentAgentControls()
-	req := model.SendRequest{Steer: steer, ThreadID: c.Current().ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
+	profileID := c.CurrentProfileID()
+	req := model.SendRequest{Steer: steer, ThreadID: cur.ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, ProfileID: profileID, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
 	id := c.Submit(req)
 	if id != 0 {
+		c.ClearThreadSwitch()
 		c.SetActive(id)
 		c.RememberDraft("")
 		c.SetAttachments(nil)

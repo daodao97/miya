@@ -64,6 +64,10 @@ func (c *Controller) PhoneAutomationCreate(r remote.Request) remote.Frame {
 		return phoneAutomationFormFrame(r, nil, errors.New("No automation to save"))
 	}
 	a.ID, a.Created, a.Due = "", time.Time{}, time.Time{}
+	a, err = c.resolveAutomationProfile(a, false, automation.Automation{})
+	if err != nil {
+		return phoneAutomationFormFrame(r, nil, err)
+	}
 	a, err = c.Auto.SaveWithID(a, id)
 	if err != nil {
 		return phoneAutomationFormFrame(r, nil, err)
