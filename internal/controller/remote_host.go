@@ -19,7 +19,6 @@ import (
 	"miya/internal/agent/claude/native/transcript"
 	codex "miya/internal/agent/codex/native"
 	codexprojection "miya/internal/agent/codex/projection"
-	"miya/internal/agent/geminiweb"
 	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
 	"miya/internal/async"
@@ -538,8 +537,6 @@ func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, strin
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		messages, err = antigravity.History(cctx, t.agyBinary, t.cwd, th.ServerID)
-	} else if th.Agent == catalog.GeminiWeb {
-		messages, err = geminiweb.History(th.ServerID)
 	} else if th.Agent == "pi" {
 		// Pi conversations are kept by Miya and pi; Codex never saw them.
 		if messages, err = piagent.History(th.ServerID); err == nil {

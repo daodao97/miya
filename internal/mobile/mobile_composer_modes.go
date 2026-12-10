@@ -132,12 +132,9 @@ type wheelItem struct{ key, label string }
 // it was, puts the text back.
 func (m *App) composerPanel(agent string) {
 	p := m.Pal
-	web := agent == agentmeta.GeminiWeb
 	ui.Column().Key("panel").Style(style.Width(style.Fill), style.Gap(12), style.Padding(6, 4, 0, 0)).Children(func() {
-		if !web {
-			m.attachmentTiles()
-		}
-		if !web && m.compose == composePermissions {
+		m.attachmentTiles()
+		if m.compose == composePermissions {
 			o := m.SendOptions(agent)
 			var items []wheelItem
 			current := 0
@@ -151,7 +148,7 @@ func (m *App) composerPanel(agent string) {
 				o.Policy = items[i].key
 				m.setOptions(agent, o)
 			})
-		} else if !web {
+		} else {
 			a, o := m.agentOptions(agent), m.SendOptions(agent)
 			models := stripModels(a.Models, o.Model)
 			var items []wheelItem
@@ -424,7 +421,6 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 // amber while the agent may do anything.
 func (m *App) panelTools(agent string) {
 	p := m.Pal
-	web := agent == agentmeta.GeminiWeb
 	ui.Row().Key("tools").Style(style.Width(style.Fill), style.MinHeight(52), style.Align(style.Center)).Style(m.crossFade()).Children(func() {
 		ui.For(func() []string {
 			m.revision().Get()
@@ -455,32 +451,30 @@ func (m *App) panelTools(agent string) {
 			}, func() { ui.Spacer().Key("gap:" + id) })
 		})
 		ui.Spacer()
-		if !web {
-			files := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Choose files"))
-			files.Children(func() { widgets.Icon("paperclip", 26, p.ink.Alpha(0.6)) })
-			files.OnClick(func() {
-				defer m.Refresh()
-				m.addFiles()
-			})
-			color := p.ink.Alpha(0.6)
-			if m.SendOptions(agent).Policy == "never" {
-				// Full access is the mode to notice.
-				color = style.Hex("#e8a948")
-			} else if m.compose == composePermissions {
-				color = p.ink
-			}
-			perm := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Permission mode"))
-			perm.Children(func() { widgets.Icon("shield", 28, color) })
-			perm.OnClick(func() {
-				defer m.Refresh()
-				if m.compose == composePermissions {
-					m.compose = composeModels
-				} else {
-					m.compose = composePermissions
-				}
-				m.wheel.kind = ""
-			})
+		files := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Choose files"))
+		files.Children(func() { widgets.Icon("paperclip", 26, p.ink.Alpha(0.6)) })
+		files.OnClick(func() {
+			defer m.Refresh()
+			m.addFiles()
+		})
+		color := p.ink.Alpha(0.6)
+		if m.SendOptions(agent).Policy == "never" {
+			// Full access is the mode to notice.
+			color = style.Hex("#e8a948")
+		} else if m.compose == composePermissions {
+			color = p.ink
 		}
+		perm := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Permission mode"))
+		perm.Children(func() { widgets.Icon("shield", 28, color) })
+		perm.OnClick(func() {
+			defer m.Refresh()
+			if m.compose == composePermissions {
+				m.compose = composeModels
+			} else {
+				m.compose = composePermissions
+			}
+			m.wheel.kind = ""
+		})
 	})
 }
 

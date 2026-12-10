@@ -1,13 +1,4 @@
 {
-  "geminiWebURL": "Gemini conversation URL",
-  "geminiWebURLHelp": "Leave empty to start a new Gemini conversation automatically, or enter a Gemini start/conversation URL. Review tool approvals in Gemini.",
-  "geminiWebURLInvalid": "Enter a Gemini conversation URL.",
-  "geminiWebURLMissing": "Set a Gemini conversation URL in Agent settings.",
-  "geminiWebCLIMissing": "gemini-web CLI not found.",
-  "geminiWebTextOnly": "Gemini Web currently supports interactive text messages.",
-  "geminiWebProjectConflict": "This Gemini conversation is already linked to another Miya project.",
-  "geminiWebWaiting": "Waiting for Gemini Web…",
-  "geminiWebWaitStopped": "Stopped waiting for Gemini Web. Check Chrome before sending again.",
   "gitDiffTruncated": "Diff preview truncated.",
   "gitTitle": "Git",
   "gitNoRepository": "This project has no Git repository.",

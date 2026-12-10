@@ -365,9 +365,6 @@ def main() -> int:
     args = parser.parse_args()
 
     root = repo_root()
-    gemini_web = root / "scripts/gemini-web.mjs"
-    if gemini_web.is_file() and not os.access(gemini_web, os.X_OK):
-        gemini_web.chmod(gemini_web.stat().st_mode | 0o755)
     source = root / f"build/darwin-{args.arch}/Miya.app"
     target = Path(args.target).resolve()
     manifest = provenance.prepare(root, "macos", str(target), args.allow_regression)

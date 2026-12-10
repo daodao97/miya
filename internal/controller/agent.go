@@ -18,7 +18,7 @@ import (
 // Adapters returns integrations bound to this workspace. No adapter captures
 // another window's mutable state or shares it through a global registry.
 func (c *Controller) Adapters() []agent.Adapter {
-	return []agent.Adapter{codexagent.New(codexAgentHost{agentWorkspace{c}}), claudeagent.New(claudeAgentHost{agentWorkspace{c}}), piagent.New(piAgentHost{agentWorkspace{c}}), c.antigravityAdapter(), c.geminiWebAdapter()}
+	return []agent.Adapter{codexagent.New(codexAgentHost{agentWorkspace{c}}), claudeagent.New(claudeAgentHost{agentWorkspace{c}}), piagent.New(piAgentHost{agentWorkspace{c}}), c.antigravityAdapter()}
 }
 
 func (c *Controller) BackendFor(id string) agent.Adapter {

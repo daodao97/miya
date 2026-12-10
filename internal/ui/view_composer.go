@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
-	"miya/internal/agent/catalog"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
@@ -162,18 +161,13 @@ func (app *App) composerBox() {
 		})
 		app.composerInput()
 		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-			web := cc.CurrentAgent() == catalog.GeminiWeb
-			if !web {
-				widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
-					defer app.Bump()
-					app.attachFiles()
-				})
-			}
+			widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
+				defer app.Bump()
+				app.attachFiles()
+			})
 			app.agentPicker()
 			ui.Spacer()
-			if !web {
-				app.permissionsPicker()
-			}
+			app.permissionsPicker()
 			caps := cc.CurrentAgentControls().Caps()
 			if caps.Models {
 				app.modelPicker()
@@ -194,7 +188,7 @@ func (app *App) composerBox() {
 					label = tr("Add to queue")
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
-				if cur.Busy && hasDraft && !web {
+				if cur.Busy && hasDraft {
 					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)

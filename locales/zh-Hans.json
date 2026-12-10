@@ -1,13 +1,4 @@
 {
-  "geminiWebURL": "Gemini 对话网址",
-  "geminiWebURLHelp": "留空时新建对话会自动在 Gemini 网页开启新会话，也可以填写起始页或已有对话网址。工具调用确认在 Gemini 网页中处理。",
-  "geminiWebURLInvalid": "请输入 Gemini 对话网址。",
-  "geminiWebURLMissing": "请在 Agent 设置中填写 Gemini 对话网址。",
-  "geminiWebCLIMissing": "找不到 gemini-web CLI。",
-  "geminiWebTextOnly": "Gemini Web 目前支持手动发送文本消息。",
-  "geminiWebProjectConflict": "此 Gemini 对话已绑定到另一个 Miya 项目。",
-  "geminiWebWaiting": "正在等待 Gemini 网页回复…",
-  "geminiWebWaitStopped": "已停止等待 Gemini 网页回复。再次发送前请检查 Chrome。",
   "gitDiffTruncated": "差异预览已截断。",
   "gitTitle": "Git",
   "gitNoRepository": "此项目没有 Git 仓库。",
