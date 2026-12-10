@@ -88,7 +88,11 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 		}
 		return nil, fmt.Errorf("%s", tr("Install Node.js and npm in the selected environment first"))
 	}
-	p.via, p.args = "npm", []string{npm, "install", "-g", "--prefix", prefix, p.pkg + "@latest"}
+	if id == catalog.Pi {
+		p.via, p.args = "npm", []string{npm, "install", "-g", p.pkg + "@latest"}
+	} else {
+		p.via, p.args = "npm", []string{npm, "install", "-g", "--prefix", prefix, p.pkg + "@latest"}
+	}
 	if !wsl {
 		p.prefix = filepath.Dir(npm)
 	}

@@ -193,6 +193,58 @@ func TestScrollingDownNearLatestResumesFollowingActivity(t *testing.T) {
 	}
 }
 
+func TestPhoneLatestButtonHidesAtBottom(t *testing.T) {
+	host := newSnapshotHost(longReplyThread())
+	v := NewConversationView(host)
+	v.Mobile = true
+	inset := ui.NewSignal[float32](100)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			v.MessageListWithOverlay(host.ViewThread, inset.Get)
+			ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
+				v.Footer()
+				ui.Box().Style(style.Height(inset.Get))
+			})
+		})
+	}, 390, 600)
+	latest := tr("↓ Latest")
+	buttonShown := func() bool {
+		for _, node := range tt.Access().Nodes {
+			if node.Label == latest {
+				return true
+			}
+		}
+		return false
+	}
+	tt.Advance(time.Second)
+	if buttonShown() {
+		t.Fatal("the Latest button shows when opening at the bottom")
+	}
+
+	state := v.ListFor(host.thread.ID)
+	// A fractional change in the overlay inset can leave the last row
+	// effectively at the bottom while the list is holding its position.
+	state.HoldPlace()
+	inset.Set(100.5)
+	tt.Advance(time.Second)
+	if buttonShown() {
+		t.Errorf("the Latest button shows at the bottom: offset=%v max=%v", state.scroll.Y(), state.scroll.MaxY())
+	}
+
+	state.ScrollTo(0, style.Start)
+	tt.Advance(time.Second)
+	if !buttonShown() {
+		t.Fatal("the Latest button is missing while reading older messages")
+	}
+	if err := tt.Click(latest); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if buttonShown() || !state.AtEnd() {
+		t.Fatal("jumping to the latest message should return to the bottom and hide the button")
+	}
+}
+
 func TestOneFileOpensToItsDiff(t *testing.T) {
 	edit, _ := json.Marshal(map[string]any{"file_path": "/p/a.go", "old_string": "old", "new_string": "new"})
 	host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{

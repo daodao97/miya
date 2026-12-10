@@ -84,6 +84,8 @@ type Thread struct {
 	StartedAtMs, CompletedAtMs  int64
 	LastActivityAt              int64
 	LastOutputAtMs              int64
+	ReconnectSinceMs            int64 `json:"reconnectSinceMs,omitempty"`
+	ReconnectNextAtMs           int64 `json:"reconnectNextAtMs,omitempty"`
 	Loaded, Busy, StopRequested bool
 	ReadOnly                    bool
 	Resumed                     bool

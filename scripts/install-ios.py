@@ -16,6 +16,7 @@ import install_provenance as provenance
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True, help="iPhone UDID")
+    parser.add_argument("--keep-build", action="store_true", help="Keep local build/ios-arm64/*.ipa after install")
     parser.add_argument("--allow-regression", action="store_true", help="Proceed after reviewing build-input differences")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -38,6 +39,9 @@ def main():
         subprocess.run(["xcrun", "devicectl", "device", "info", "apps", "--device", target,
                         "--filter", f"bundleIdentifier == '{config['identifier']}'"], check=True)
     provenance.record("ios", target, manifest, package)
+    if not args.keep_build:
+        for ipa in package.parent.glob("miya-*.ipa"):
+            ipa.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -455,7 +455,10 @@ func responseStartMs(t model.Thread) int64 {
 	return start
 }
 
-var reconnectAttempt = regexp.MustCompile(`\b\d+\s*/\s*\d+\b`)
+var (
+	reconnectAttempt = regexp.MustCompile(`\b\d+\s*/\s*\d+\b`)
+	reconnectPrefix  = regexp.MustCompile(`(?i)^reconnecting(?:\.{3}|…)?(?:\s+\d+\s*/\s*\d+)?\s*(?:[:·—-]\s*)?`)
+)
 
 // Retry status is also understood by older desktop and phone versions: it
 // travels in the existing thread metadata, including updates with no text.
@@ -468,6 +471,42 @@ func ThreadReconnectLabel(t model.Thread) string {
 		label += " " + strings.ReplaceAll(attempt, " ", "")
 	}
 	return label
+}
+
+// ThreadReconnectTiming formats either the remaining countdown until the next
+// retry attempt (when a retry delay was reported) or the elapsed wait time of
+// the current reconnect attempt.
+func ThreadReconnectTiming(t model.Thread, now time.Time) string {
+	if !t.Busy || !strings.HasPrefix(t.Status, "Retrying: ") {
+		return ""
+	}
+	nowMs := now.UnixMilli()
+	if t.ReconnectNextAtMs > 0 {
+		if rem := t.ReconnectNextAtMs - nowMs; rem > 0 {
+			secs := (rem + 999) / 1000
+			return FormatElapsed(secs * 1000)
+		}
+	}
+	if t.ReconnectSinceMs > 0 {
+		if elapsed := nowMs - t.ReconnectSinceMs; elapsed >= 1000 {
+			return FormatElapsed(elapsed)
+		}
+	}
+	return ""
+}
+
+// ThreadReconnectDetail extracts the underlying error reason from a retrying
+// thread status without repeating the "Reconnecting... N/M" prefix.
+func ThreadReconnectDetail(t model.Thread) string {
+	if !t.Busy || !strings.HasPrefix(t.Status, "Retrying: ") {
+		return ""
+	}
+	detail := strings.TrimSpace(strings.TrimPrefix(t.Status, "Retrying: "))
+	detail = strings.TrimSpace(reconnectPrefix.ReplaceAllString(detail, ""))
+	if strings.HasPrefix(detail, "(") && strings.HasSuffix(detail, ")") && strings.Count(detail, "(") == 1 && strings.Count(detail, ")") == 1 {
+		detail = strings.TrimSpace(detail[1 : len(detail)-1])
+	}
+	return detail
 }
 
 // Group only consecutive activities; commentary and answers retain their order.

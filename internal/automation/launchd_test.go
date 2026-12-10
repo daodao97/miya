@@ -18,6 +18,7 @@ func TestLaunchAgentPlistOmitsKeepAliveAndEscapesPath(t *testing.T) {
 		"<string>/Applications/Miya &amp; Dev/Miya.app/Contents/MacOS/Miya</string>",
 		"<string>-server</string>",
 		"<key>RunAtLoad</key><true/>",
+		"<key>AbandonProcessGroup</key><true/>",
 	} {
 		if !strings.Contains(plist, want) {
 			t.Errorf("LaunchAgent plist missing %s:\n%s", want, plist)

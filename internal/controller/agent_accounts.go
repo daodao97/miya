@@ -105,6 +105,9 @@ func (c *Controller) agentAccountCheck(id string) func(context.Context) bool {
 	case catalog.Antigravity:
 		binary, _ := c.agentBinary(id)
 		return func(ctx context.Context) bool { return binary != "" && agyquota.SignedIn(ctx, binary) }
+	case catalog.GeminiWeb:
+		binary, _ := c.agentBinary(id)
+		return func(context.Context) bool { return binary != "" }
 	}
 	return unavailable
 }

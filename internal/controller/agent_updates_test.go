@@ -25,6 +25,9 @@ func updateTestController(t *testing.T) (*Controller, chan func(), string) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.2.3\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink(bin, filepath.Join(filepath.Dir(bin), "gemini-web")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CODEX_BINARY", bin)
 	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	q := make(chan func(), 10)

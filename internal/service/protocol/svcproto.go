@@ -54,9 +54,14 @@ type Answer struct {
 	Response interaction.Response `json:"response"`
 }
 
+type GeminiWebState struct {
+	URL, Binary, Problem string
+}
+
 // State is everything a window shows but the messages.
 type State struct {
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
+	GeminiWeb      *GeminiWebState            `json:"geminiWeb,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
 	BotsRevision   uint64                     `json:"botsRevision,omitempty"`

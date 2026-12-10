@@ -57,6 +57,23 @@ printf '#!/bin/sh\necho 1.3.0\n' > "$4/lib/node_modules/@openai/codex/bin/codex"
 		t.Fatalf("reinstalled existing CLI: %+v", again)
 	}
 }
+func TestInstallPiUsesGlobalNpmWithoutManagedPrefix(t *testing.T) {
+	unix(t)
+	isolateDiscovery(t)
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	tools := t.TempDir()
+	t.Setenv("PATH", tools)
+	npm := put(t, filepath.Join(tools, "npm"), "#!/bin/sh\nexit 0\n")
+	p, err := installPlan(context.Background(), "pi", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{npm, "install", "-g", "@earendil-works/pi-coding-agent@latest"}
+	if p.via != "npm" || strings.Join(p.args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("pi install args = %q, want %q", p.args, want)
+	}
+}
+
 func TestInstallZeroExitWithoutBinaryIsFailure(t *testing.T) {
 	unix(t)
 	isolateDiscovery(t)

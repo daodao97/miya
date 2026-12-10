@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent"
+	"miya/internal/agent/catalog"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
@@ -161,13 +162,18 @@ func (app *App) composerBox() {
 		})
 		app.composerInput()
 		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-			widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
-				defer app.Bump()
-				app.attachFiles()
-			})
+			web := cc.CurrentAgent() == catalog.GeminiWeb
+			if !web {
+				widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
+					defer app.Bump()
+					app.attachFiles()
+				})
+			}
 			app.agentPicker()
 			ui.Spacer()
-			app.permissionsPicker()
+			if !web {
+				app.permissionsPicker()
+			}
 			caps := cc.CurrentAgentControls().Caps()
 			if caps.Models {
 				app.modelPicker()
@@ -188,7 +194,7 @@ func (app *App) composerBox() {
 					label = tr("Add to queue")
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
-				if cur.Busy && hasDraft {
+				if cur.Busy && hasDraft && !web {
 					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)
@@ -713,9 +719,15 @@ func (app *App) agentPicker() {
 	b.Children(func() {
 		widgets.AgentIcon(agent, 18)
 		ui.Text(name)
-		if speed := cc.AgentSpeedBadge(agent); speed != "" {
-			ui.Text(speed).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
-		}
+		ui.Show(func() bool {
+			app.track()
+			return cc.AgentSpeedBadge(agent) != ""
+		}, func() {
+			ui.Text(func() string {
+				app.track()
+				return cc.AgentSpeedBadge(agent)
+			}).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
+		})
 		if cc.Current().ID == 0 {
 			widgets.Icon("chevron-down", 12, widgets.Muted)
 		}
@@ -739,17 +751,24 @@ func (app *App) agentPicker() {
 			item.Children(func() {
 				widgets.AgentIcon(id, 16)
 				ui.Text(model.AgentName(id)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0))
-				if speed := cc.AgentSpeedBadge(id); speed != "" {
-					ui.Text(speed).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
-				}
+				ui.Show(func() bool {
+					app.track()
+					return cc.AgentSpeedBadge(id) != ""
+				}, func() {
+					ui.Text(func() string {
+						app.track()
+						return cc.AgentSpeedBadge(id)
+					}).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(widgets.Muted))
+				})
 				if selected {
 					ui.Text("✓").Style(s.FontSize(13), s.TextColor(widgets.Muted))
 				}
 			})
 			item.OnClick(func() {
 				defer app.Bump()
-				cc.State().SetAgent(id)
+				app.agentOpen = false
 				opened.Set(false)
+				cc.State().SetAgent(id)
 			})
 		})
 	}, ui.Placement{Side: ui.SideTop, Offset: 8, Align: s.Start})

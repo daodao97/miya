@@ -12,6 +12,8 @@ import hashlib
 import json
 import os
 import platform
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -213,6 +215,130 @@ def classify_service_upgrade(status: dict) -> dict:
     }
 
 
+LSREGISTER = Path(
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister"
+)
+
+
+def lsregister_unregister(path: Path | str) -> bool:
+    if not LSREGISTER.is_file():
+        return False
+    proc = subprocess.run(
+        [str(LSREGISTER), "-u", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def lsregister_register(path: Path) -> None:
+    if not LSREGISTER.is_file():
+        return
+    subprocess.run(
+        [str(LSREGISTER), "-f", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def stale_lsregister_paths(target: Path) -> list[str]:
+    if not LSREGISTER.is_file():
+        return []
+    proc = subprocess.run(
+        [str(LSREGISTER), "-dump"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    target_str = str(target)
+    found: list[str] = []
+    seen: set[str] = set()
+    for line in proc.stdout.splitlines():
+        m = re.match(r"^\s*path:\s+(.+?)\s+\(0x[0-9a-fA-F]+\)\s*$", line)
+        if not m:
+            continue
+        raw = m.group(1).strip()
+        if raw in seen or raw == target_str:
+            continue
+        p = Path(raw)
+        name = p.name
+        if not (
+            name == "Miya.app"
+            or name.startswith(".Miya-backup-")
+            or name.startswith(".Miya-install-")
+            or (name.startswith("Miya ") and name.endswith(".app"))
+            or name.startswith(".Miya.app.old-")
+        ):
+            continue
+        parts = p.parts
+        if (
+            not p.exists()
+            or ".Trash" in parts
+            or "build" in parts
+            or p.parent == target.parent
+        ):
+            seen.add(raw)
+            found.append(raw)
+    return found
+
+
+def cleanup_stale_installs(
+    root: Path,
+    source: Path,
+    target: Path,
+    *,
+    keep_build: bool = False,
+) -> dict:
+    removed_backups: list[str] = []
+    removed_build_apps: list[str] = []
+    unregistered: list[str] = []
+
+    for pattern in (".Miya-backup-*", ".Miya-install-*.app"):
+        for path in sorted(target.parent.glob(pattern)):
+            if path == target:
+                continue
+            if lsregister_unregister(path):
+                unregistered.append(str(path))
+            shutil.rmtree(path, ignore_errors=True)
+            if not path.exists():
+                removed_backups.append(str(path))
+
+    build_apps = sorted((root / "build").glob("darwin-*/Miya.app"))
+    if source.exists() and source not in build_apps:
+        build_apps.append(source)
+    for app_path in build_apps:
+        if app_path.resolve() == target:
+            continue
+        if lsregister_unregister(app_path):
+            unregistered.append(str(app_path))
+        if not keep_build:
+            shutil.rmtree(app_path, ignore_errors=True)
+            sidecar = app_path.with_suffix(".provenance.json")
+            if sidecar.is_file():
+                sidecar.unlink(missing_ok=True)
+            if not app_path.exists():
+                removed_build_apps.append(str(app_path))
+
+    for stale in stale_lsregister_paths(target):
+        if stale in unregistered:
+            continue
+        if lsregister_unregister(stale):
+            unregistered.append(stale)
+
+    lsregister_register(target)
+
+    return {
+        "removed_backups": removed_backups,
+        "removed_build_apps": removed_build_apps,
+        "unregistered": unregistered,
+    }
+
+
 def query_service_status(status_script: Path, target: Path) -> dict | None:
     proc = subprocess.run(
         [sys.executable, str(status_script), "--app", str(target), "--json"],
@@ -234,10 +360,14 @@ def main() -> int:
     parser.add_argument("--no-build", action="store_true", help="Skip ./scripts/build-macos.sh")
     parser.add_argument("--target", default="/Applications/Miya.app")
     parser.add_argument("--no-reopen", action="store_true", help="Install only; skip quit/open")
+    parser.add_argument("--keep-build", action="store_true", help="Keep local build/darwin-*/Miya.app after install")
     parser.add_argument("--allow-regression", action="store_true", help="Proceed after reviewing build-input differences")
     args = parser.parse_args()
 
     root = repo_root()
+    gemini_web = root / "scripts/gemini-web.mjs"
+    if gemini_web.is_file() and not os.access(gemini_web, os.X_OK):
+        gemini_web.chmod(gemini_web.stat().st_mode | 0o755)
     source = root / f"build/darwin-{args.arch}/Miya.app"
     target = Path(args.target).resolve()
     manifest = provenance.prepare(root, "macos", str(target), args.allow_regression)
@@ -288,6 +418,13 @@ def main() -> int:
             window_status = f"unverified: {err}"
         print(json.dumps({"window": window_status}, ensure_ascii=False), flush=True)
 
+    cleanup_summary = cleanup_stale_installs(
+        root,
+        source,
+        target,
+        keep_build=args.keep_build or args.no_build,
+    )
+
     print("=== Running Miya processes ===")
     for line in miya_processes():
         print(line)
@@ -303,9 +440,10 @@ def main() -> int:
     )
     print("=== Verification summary ===")
     print(json.dumps({
-        "installed": {"app": str(target), "sha256": digest, "backup": str(backup) if backup else None},
+        "installed": {"app": str(target), "sha256": digest, "backup": str(backup) if backup and backup.exists() else None},
         "window": window_status,
         "service": service_summary,
+        "cleanup": cleanup_summary,
     }, ensure_ascii=False))
     return 0
 

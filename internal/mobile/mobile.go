@@ -2310,7 +2310,7 @@ func (m *App) renderComposer(agent string) {
 				m.revision().Get()
 				return strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
 			})
-			steerAvailable := func() bool { return busy.Get() && hasDraft.Get() && !asking }
+			steerAvailable := func() bool { return busy.Get() && hasDraft.Get() && !asking && agent != agentmeta.GeminiWeb }
 			showEffort := func() bool {
 				return len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()
 			}

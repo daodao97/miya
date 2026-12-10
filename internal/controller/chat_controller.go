@@ -111,6 +111,7 @@ type Controller struct {
 	// Pi is the pi agent's command, choices and running processes.
 	Pi                  piState
 	Antigravity         antigravityState
+	geminiWeb           geminiWebState
 	AgentAccounts       map[string]bool
 	agentAccountsCancel context.CancelFunc
 	// Providers are the model providers configured in Miya.
@@ -216,6 +217,7 @@ func newChatController() *Controller {
 	c.claudeModels = loadClaudeModels()
 	c.loadPiSettings()
 	c.loadAntigravitySettings()
+	c.geminiWeb.url = prefs.Load(geminiWebURLKey)
 	c.Translation = translate.LoadSettings(prefs.Load)
 	c.loadProjectIconPreference()
 	c.loadProviders()

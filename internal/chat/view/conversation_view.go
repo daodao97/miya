@@ -70,16 +70,6 @@ func (h *ListHandle) Visible() (first, last int) {
 	return h.el.Visible()
 }
 
-func (h *ListHandle) visibleTracked() (first, last int) {
-	if h == nil {
-		return 0, 0
-	}
-	if h.scroll != nil {
-		_ = h.scroll.Y()
-	}
-	return h.Visible()
-}
-
 func (h *ListHandle) AtEnd() bool {
 	if h == nil || h.el == nil || !h.el.Valid() {
 		return true
@@ -438,7 +428,6 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			}
 		})
 
-		// The list and, over its left margin, the rail of the person's messages.
 		var listEl *ui.ListElement[any, any]
 		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
@@ -466,9 +455,6 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 						})
 					})
 				})
-				if !app.Mobile {
-					app.promptRail(state, getGroups)
-				}
 			})
 		})
 
@@ -519,9 +505,10 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			// Latest jump button floats over the bottom of the list from a row of
 			// zero height, fading in when away from the end.
 			ui.Show(func() bool { return len(getGroups()) > 0 }, func() {
-				atEnd := func() bool { return state.AtEnd() }
 				shown := ui.AnimateTo(func() float32 {
-					if atEnd() {
+					// The floating composer can leave a subpixel scroll gap
+					// when its height changes. Treat that as the end on phones.
+					if listEl.AtEnd() || app.Mobile && scrollSt.MaxY()-scrollSt.Y() <= 1 {
 						return 0
 					}
 					return 1
@@ -587,9 +574,29 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 						row.Children(func() {
 							phoneHint, desktopHint := "", false
 							if label := msgfmt.ThreadReconnectLabel(t); t.Busy && label != "" {
-								ui.Row().Key("reconnecting").Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), widgets.SwapFade).Label(label).Children(func() {
+								timing := msgfmt.ThreadReconnectTiming(t, time.Now())
+								detail := msgfmt.ThreadReconnectDetail(t)
+								accessLabel := label
+								if timing != "" {
+									accessLabel += " · " + timing
+								}
+								if detail != "" {
+									accessLabel += " · " + detail
+								}
+								reconnectRow := ui.Row().Key("reconnecting").Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), widgets.SwapFade).Label(accessLabel)
+								if detail != "" {
+									desktopHint = true
+									reconnectRow.Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+								}
+								reconnectRow.Children(func() {
 									ui.Spinner().Style(mygostyle.FontSize(13), mygostyle.TextColor(widgets.WarnInk))
-									ui.Text(label).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+									ui.Text(label).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+									if timing != "" {
+										ui.Text("· "+timing).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+									}
+									if detail != "" {
+										ui.Text("· "+detail).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted)).Tooltip(t.Status)
+									}
 								})
 							} else if status != "" {
 								var label ui.Element

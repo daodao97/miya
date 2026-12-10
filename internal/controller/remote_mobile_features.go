@@ -47,27 +47,31 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 	if r.Options == nil {
 		return req, nil
 	}
-	options := c.BackendFor(agentID).ModelOptions()
-	selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
-		return option.Value == r.Options.Model
-	})
-	if selected < 0 {
-		return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
-	}
-	effort := r.Options.Effort
-	if effort != "" && !slices.Contains(options[selected].Efforts, effort) {
-		if agentID != agentmeta.Antigravity {
-			return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+	backend := c.BackendFor(agentID)
+	if backend.Caps().Models {
+		options := backend.ModelOptions()
+		selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
+			return option.Value == r.Options.Model
+		})
+		if selected < 0 {
+			return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
 		}
-		// Phones can have saved a level from an older Antigravity catalog.
-		effort = ""
+		effort := r.Options.Effort
+		if effort != "" && !slices.Contains(options[selected].Efforts, effort) {
+			if agentID != agentmeta.Antigravity {
+				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+			}
+			// Phones can have saved a level from an older Antigravity catalog.
+			effort = ""
+		}
+		req.Model, req.Effort = r.Options.Model, effort
 	}
 	switch r.Options.Policy {
 	case "", "on-request", "on-failure", "never":
 	default:
 		return req, errors.New("Invalid permission mode")
 	}
-	req.Model, req.Effort, req.Policy = r.Options.Model, effort, r.Options.Policy
+	req.Policy = r.Options.Policy
 	req.ExplicitSettings = true
 	return req, nil
 }

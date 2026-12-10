@@ -69,6 +69,9 @@ func (c *Controller) AgentInstall(id string) (path, problem string) {
 }
 
 func (c *Controller) agentBinary(id string) (path, problem string) {
+	if id == agentmeta.GeminiWeb && c.Remote != nil {
+		return c.geminiWeb.binary, c.geminiWeb.problem
+	}
 	if c.Remote != nil {
 		if info, ok := c.agentUpdates[id]; ok {
 			return info.Path, ""
@@ -99,8 +102,15 @@ func (c *Controller) agentBinary(id string) (path, problem string) {
 	if !ok || d.Command == "" {
 		return "", ""
 	}
-	cmd, err := claude.ParseCommandFor("", d.Command)
-	got := agentInstall{Path: cmd.Path, at: time.Now()}
+	var err error
+	if id == agentmeta.GeminiWeb {
+		path, err = processenv.LookPath(d.Command)
+	} else {
+		var cmd claude.Command
+		cmd, err = claude.ParseCommandFor("", d.Command)
+		path = cmd.Path
+	}
+	got := agentInstall{Path: path, at: time.Now()}
 	if err != nil {
 		got.Problem = err.Error()
 	}

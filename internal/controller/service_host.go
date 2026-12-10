@@ -502,6 +502,11 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "antigravityEffort":
 		_ = arg(&value)
 		antigravityAgentHost{agentWorkspace{c}}.SetEffort(value)
+	case "geminiWebURL":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		c.setGeminiWebURL(value)
 	case "agentEnabled":
 		var a struct {
 			ID      string `json:"id"`
@@ -682,6 +687,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
 		AgentAccounts: maps.Clone(c.AgentAccounts),
 		Antigravity:   c.antigravityServiceState(),
+		GeminiWeb:     c.geminiWebServiceState(),
 		Providers:     c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
 		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),

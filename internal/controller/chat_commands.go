@@ -2,6 +2,7 @@ package controller
 
 import (
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/uiruntime"
 )
 
 // RunThreadCommand routes an explicit command through the selected workspace
@@ -24,6 +25,7 @@ func (c *Controller) ThreadCommand(threadID int, agent, command, policy string) 
 			return 0, err.Error()
 		}
 		c.fastMode = r.FastMode
+		uiruntime.Invalidate()
 		return r.Thread, r.Message
 	}
 	t := c.ThreadWithID(threadID)
