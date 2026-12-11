@@ -392,7 +392,7 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 			ui.Row().Key("desktop-switcher-search-bar").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(38), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusControl)).Children(func() {
 				widgets.Icon("search", 16, pal.muted)
 				search := ui.TextInput(widgets.ValueSignal(&p.AppSearch)).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
-				search.Key("desktop-switcher-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(38), s.Padding(6, 0), s.FontSize(m.Font(14)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface))
+				search.Key("desktop-switcher-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(8, 0), s.FontSize(m.Font(14)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface))
 				search.OnSubmit(func() {
 					c.Blur()
 				})
@@ -403,7 +403,7 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 					})
 				}
 			})
-			refresh := m.phoneButton().Style(s.Width(38), s.Height(38), s.Padding(0), s.Radius(19), s.Justify(s.Center), s.Align(s.Center), s.Background(pal.surface)).Label(tr("Refresh list")).Disabled(p.appSwitcherLoading)
+			refresh := m.phoneButton().Style(s.Width(44), s.Height(44), s.Padding(0), s.Radius(22), s.Justify(s.Center), s.Align(s.Center), s.Background(pal.surface)).Label(tr("Refresh list")).Disabled(p.appSwitcherLoading)
 			refresh.Children(func() { widgets.Icon("refresh", 18, pal.ink) })
 			refresh.OnClick(func() {
 				defer m.Refresh()

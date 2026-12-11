@@ -118,9 +118,16 @@ func CaptureFrame(ctx context.Context, display *Display, window *Window, options
 	if err != nil || len(data) <= 2<<20 {
 		return data, err
 	}
-	// Detailed content can exceed the wire limit even on a fast link.
-	opts.MaxDimension = min(opts.MaxDimension, 1600)
-	opts.Quality = min(opts.Quality, .65)
+	// Detailed content can exceed the wire limit even on a fast link; step down
+	// gently first so zoomed Retina views retain legible text under 2 MiB.
+	if opts.MaxDimension > 2560 || opts.Quality > .78 {
+		retry := dc.CaptureOptions{MaxDimension: min(opts.MaxDimension, 2880), Quality: min(opts.Quality, .78), NativePixels: true}
+		if data, err = captureJPEG(ctx, d, w, retry); err != nil || len(data) <= 2<<20 {
+			return data, err
+		}
+	}
+	opts.MaxDimension = min(opts.MaxDimension, 1920)
+	opts.Quality = min(opts.Quality, .68)
 	data, err = captureJPEG(ctx, d, w, opts)
 	if len(data) > 2<<20 {
 		return nil, permissionError(10)

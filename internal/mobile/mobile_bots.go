@@ -202,7 +202,7 @@ func (m *App) drawerBots() {
 	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Style(widgets.Follow).Children(func() {
 		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 4, 0)).Children(func() {
 			ui.Text(tr("Bots")).Style(style.FontSize(m.Font(13)), style.FontWeight(500), style.TextColor(p.muted), style.Grow(1))
-			addBtn := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Style(widgets.HoverColors)
+			addBtn := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(mobileRadiusControl), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Style(widgets.HoverColors)
 			addBtn.Style(style.Pressed(style.Background(p.surface)))
 			addBtn.Children(func() {
 				widgets.Icon("plus", 18, p.muted)
@@ -245,7 +245,7 @@ func (m *App) drawerBots() {
 							case waiting:
 								widgets.SidebarWaitingDot(m.Dark, v.Name)
 							case running:
-								ui.Spinner().Key("running").Style(style.Width(15), style.Height(15)).Label(tr("Working…"))
+								m.mobileRunningDot(15, tr("Working…"))
 							case unread:
 								widgets.SidebarUnreadDot(m.Dark, v.Name)
 							}
@@ -256,7 +256,7 @@ func (m *App) drawerBots() {
 					defer m.Refresh()
 					m.openBotChat(v, false)
 				})
-				cfg := m.phoneButtonBase().Style(style.Width(36), style.Height(36), style.Radius(10), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Style(widgets.HoverColors)
+				cfg := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(mobileRadiusControl), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Style(widgets.HoverColors)
 				cfg.Style(style.Pressed(style.Background(p.surface)))
 				cfg.Children(func() {
 					widgets.Icon("settings", 18, p.muted)
@@ -300,7 +300,7 @@ func (m *App) mobileBotBanner(key, icon, text string, fg, bg style.Color) {
 }
 
 func (m *App) botsPage() {
-	if m.Open != 0 && !m.Router().Transitioning() {
+	if m.Router().Path() == "/bots" && m.Open != 0 && !m.Router().Transitioning() {
 		m.leave()
 	}
 	b := &m.Bots
@@ -1046,7 +1046,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 						ui.Text(ch.Error).Style(style.FontSize(m.Font(13)), style.TextColor(p.danger), style.MaxLines(2))
 					}
 					ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Padding(2, 0, 0, 0)).Children(func() {
-						editBtn := m.phoneButtonBase().Style(style.MinHeight(34), style.Padding(4, 2)).Disabled(b.Saving)
+						editBtn := m.phoneButtonBase().Style(style.MinHeight(44), style.Padding(4, 2)).Disabled(b.Saving)
 						editBtn.Children(func() {
 							ui.Text(tr("Edit")).Style(style.FontSize(m.Font(15)), style.TextColor(p.link))
 						})
@@ -1054,7 +1054,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 							defer m.Refresh()
 							b.StartEditChannel(ch)
 						})
-						remBtn := m.phoneButtonBase().Style(style.MinHeight(34), style.Padding(4, 2)).Disabled(b.Saving)
+						remBtn := m.phoneButtonBase().Style(style.MinHeight(44), style.Padding(4, 2)).Disabled(b.Saving)
 						remBtn.Children(func() {
 							ui.Text(tr("Remove")).Style(style.FontSize(m.Font(15)), style.TextColor(p.danger))
 						})

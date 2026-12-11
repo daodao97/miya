@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"miya/internal/desktop"
 	"miya/internal/desktop/control"
 	"miya/internal/desktop/control/controltest"
@@ -141,5 +143,68 @@ func TestDesktopPageFallsBackWhenStreamIsUnavailable(t *testing.T) {
 	}
 	if p.streamCtx != nil || p.frameStream {
 		t.Fatal("failed stream was left active")
+	}
+}
+
+func TestDesktopStreamUpgradesResolutionOnZoom(t *testing.T) {
+	var seenMaxEdge atomic.Int32
+	d := &control.Server{Native: control.Native{
+		Authorize: func() error { return nil },
+		CaptureFrame: func(_ context.Context, _ *desktop.Display, _ *desktop.Window, opts desktop.FrameOptions) ([]byte, error) {
+			seenMaxEdge.Store(int32(opts.MaxEdge))
+			scene := image.NewRGBA(image.Rect(0, 0, 64, 40))
+			scene.Set(0, 0, color.RGBA{R: uint8(opts.MaxEdge / 16), A: 255})
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, scene, nil); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
+		},
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	token, err := d.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.AllowPick(token)
+	client := controltest.Client(t, d, token)
+
+	posts := make(chan func(), 32)
+	old := uiruntime.RunOnMain
+	uiruntime.RunOnMain = func(f func()) { posts <- f }
+	defer func() {
+		cancel()
+		uiruntime.RunOnMain = old
+	}()
+	m := NewMobileApp()
+	p := &MobileDesktopPage{
+		Client: client, Ctx: ctx, Cancel: cancel,
+		View: ui.Rect{W: 390, H: 700}, Zoom: 1, frameScale: 3,
+	}
+	m.DesktopPage = p
+	m.DesktopInitialize(p)
+	for p.Image == nil {
+		select {
+		case f := <-posts:
+			f()
+		case <-ctx.Done():
+			t.Fatal("initial stream frame did not arrive")
+		}
+	}
+	// Pinching to 3x zoom must push an upgraded high-resolution stream target (>3000px).
+	m.desktopGestures(p, []ui.GestureEvent{
+		{Kind: "pinch", Phase: "begin", X: 195, Y: 350, Scale: 1},
+		{Kind: "pinch", Phase: "change", X: 195, Y: 350, Scale: 3},
+		{Kind: "pinch", Phase: "end", X: 195, Y: 350, Scale: 1},
+	})
+	for seenMaxEdge.Load() < 3000 {
+		select {
+		case f := <-posts:
+			f()
+		case <-time.After(15 * time.Millisecond):
+		case <-ctx.Done():
+			t.Fatalf("stream resolution did not upgrade on zoom: maxEdge=%d", seenMaxEdge.Load())
+		}
 	}
 }

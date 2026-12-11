@@ -17,6 +17,8 @@ const (
 	FrameInterval            = 250 * time.Millisecond
 	InteractiveFrameInterval = 90 * time.Millisecond
 	InteractiveFrameMaxEdge  = 1600
+	DefaultStreamMaxEdge     = 2560
+	DefaultStreamQuality     = 88
 )
 
 func frameOptions(query url.Values) (desktop.FrameOptions, bool) {

@@ -59,12 +59,23 @@ func (m *App) openLocalWebLink(port int, path string) {
 }
 
 func (m *App) webPage() {
-	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+	widgets.TimedView(func() {
+		m.revision().Get()
+		_ = m.Router().Path()
+	}, func(after func(time.Duration)) {
 
 		p := m.Pal
-		state := m.ProjectWebServices()
-		if state.ref.SessionID != "" {
-			after(time.Second)
+		active := m.Router().Path() == "/web"
+		var state *mobileWebServices
+		if active {
+			state = m.ProjectWebServices()
+			if state.ref.SessionID != "" {
+				after(time.Second)
+			}
+		} else if m.WebServices != nil {
+			state = m.WebServices
+		} else {
+			state = &mobileWebServices{Project: m.WebProject}
 		}
 		title := tr("Web services")
 		if m.WebDetails {

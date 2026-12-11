@@ -396,6 +396,84 @@ func TestEffortHeldAtAnEndStaysOpen(t *testing.T) {
 	tt.FingerUp(ui.Point{X: x, Y: y})
 }
 
+// TestEffortFlowPaintsAndAnimates checks that the effort track paints the
+// dot-matrix flow, animates across frames, flows faster at higher effort,
+// and settles its head onto the chosen level when released.
+func TestEffortFlowPaintsAndAnimates(t *testing.T) {
+	m := composerApp(t)
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Reasoning effort")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	track, ok := tt.Find(tr("Reasoning effort"))
+	if !ok {
+		t.Fatal("no track")
+	}
+	if m.effort.width <= 0 {
+		t.Fatalf("effort track did not paint: width=%.1f", m.effort.width)
+	}
+	if !tt.FrameRequested() {
+		t.Fatal("effort flow did not request animation frames")
+	}
+
+	// Render and verify pixels inside the track are not all identical background.
+	img := tt.Image()
+	x0, y0 := int(track.X)+2, int(track.Y)+2
+	x1, y1 := int(track.X+track.W)-2, int(track.Y+track.H)-2
+	first := img.RGBAAt(x0, y0)
+	distinct := false
+	for y := y0; y < y1 && !distinct; y++ {
+		for x := x0; x < x1; x++ {
+			if img.RGBAAt(x, y) != first {
+				distinct = true
+				break
+			}
+		}
+	}
+	if !distinct {
+		t.Fatalf("effort track painted uniform color %v with no dots", first)
+	}
+
+	// Hold at Low and measure flow travel.
+	y := track.Y + track.H/2
+	lowX := track.X + track.W*0.1
+	tt.FingerDown(ui.Point{X: lowX, Y: y})
+	tt.Advance(32 * time.Millisecond)
+	t0 := m.effort.travel
+	for i := 0; i < 6; i++ {
+		tt.Advance(16 * time.Millisecond)
+	}
+	lowDelta := m.effort.travel - t0
+	if lowDelta <= 0 {
+		t.Fatalf("effort flow did not advance at low level: delta=%.3f", lowDelta)
+	}
+
+	// Drag to High and measure flow travel: higher effort flows faster.
+	highX := track.X + track.W*0.95
+	tt.FingerMove(ui.Point{X: highX, Y: y})
+	tt.Advance(32 * time.Millisecond)
+	t1 := m.effort.travel
+	for i := 0; i < 6; i++ {
+		tt.Advance(16 * time.Millisecond)
+	}
+	highDelta := m.effort.travel - t1
+	if highDelta <= lowDelta*2 {
+		t.Fatalf("higher effort did not flow faster: lowDelta=%.3f highDelta=%.3f", lowDelta, highDelta)
+	}
+
+	// Drag partway between levels and release: head settles onto the chosen level.
+	midOffX := track.X + track.W*0.35
+	tt.FingerMove(ui.Point{X: midOffX, Y: y})
+	tt.Advance(16 * time.Millisecond)
+	tt.FingerUp(ui.Point{X: midOffX, Y: y})
+	tt.Advance(16 * time.Millisecond)
+	if m.effort.value != float64(m.effort.level) {
+		t.Fatalf("released head did not settle onto level %d: value=%.3f", m.effort.level, m.effort.value)
+	}
+}
+
 func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
 	m := composerApp(t)
 	m.State.Agents = []phoneproto.AgentOptions{{Agent: "claude-code", Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{

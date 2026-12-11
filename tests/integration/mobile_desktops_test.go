@@ -474,3 +474,128 @@ func TestMobileDesktopRenameSurvivesHostNameAndRelaunch(t *testing.T) {
 	m.SaveDesktops()
 	waitDesktopSave(t, m, store)
 }
+
+func TestMobileDesktopActionsSheetRenameAndRemoveFlow(t *testing.T) {
+	store := newDesktopTestStore()
+	m := multiDesktopApp(t)
+	m.Store = store
+	a, b := testDesktopLink(), testDesktopLink()
+	m.Connect(a)
+	m.Connected = true
+	m.Host = "fe5-0120"
+	_, _ = m.Desktops.Remember(a, "fe5-0120")
+	_, _ = m.Desktops.Remember(b, "MacBook Pro")
+
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	tt.Frame()
+	openMobileDrawer(t, tt)
+	if err := tt.Click("Switch desktop"); err != nil {
+		t.Fatal(err)
+	}
+	if m.Router().Path() != "/desktops" {
+		t.Fatalf("expected /desktops, got %q", m.Router().Path())
+	}
+
+	// Open native bottom action sheet for the connected desktop.
+	if err := tt.Click("Desktop actions fe5-0120"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	for _, want := range []string{"Share connection link", "Rename desktop", "Remove desktop", "Cancel"} {
+		if !tt.HasText(want) {
+			t.Fatalf("desktop actions sheet missing %q: %v", want, tt.Texts())
+		}
+	}
+	saveMobileNativeSnapshot(t, tt, "desktop-actions-sheet")
+
+	// Tap Rename desktop -> centered iOS alert dialog opens and saves immediately.
+	if err := tt.Click("Rename desktop"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("Save") || !tt.HasText("Cancel") {
+		t.Fatalf("rename dialog did not open: %v", tt.Texts())
+	}
+	saveMobileNativeSnapshot(t, tt, "desktop-rename-dialog")
+
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("prod-us")
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("prod-us") || tt.HasText("fe5-0120") {
+		t.Fatalf("desktop list did not update after rename: %v", tt.Texts())
+	}
+	if m.DesktopName() != "prod-us" {
+		t.Fatalf("DesktopName() = %q, want prod-us", m.DesktopName())
+	}
+	waitDesktopSave(t, m, store)
+
+	// Clearing the name and submitting with Return restores the reported host name.
+	if err := tt.Click("Desktop actions prod-us"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("Rename desktop"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("fe5-0120") || tt.HasText("prod-us") {
+		t.Fatalf("clearing rename did not restore host name in UI: %v", tt.Texts())
+	}
+
+	// Remove desktop confirmation: Cancel keeps it, Confirm removes it immediately.
+	if err := tt.Click("Desktop actions MacBook Pro"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("Remove desktop"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	saveMobileNativeSnapshot(t, tt, "desktop-remove-dialog")
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("MacBook Pro") {
+		t.Fatal("canceling remove confirmation still removed the desktop")
+	}
+
+	if err := tt.Click("Desktop actions MacBook Pro"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("Remove desktop"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if tt.HasText("MacBook Pro") || len(m.Desktops.Items) != 1 {
+		t.Fatalf("confirming remove did not remove desktop from UI: items=%d texts=%v", len(m.Desktops.Items), tt.Texts())
+	}
+}

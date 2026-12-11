@@ -94,7 +94,7 @@ func (m *App) requestPanel(a interaction.Request, more int) {
 		})
 		m.requestError(id)
 		if more > 0 {
-			ui.Textf(tr("%d more requests after this one"), more).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			ui.Textf(tr("%d more requests after this one"), more).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.FontFeatures("tnum"))
 		}
 		m.hairline()
 	})
@@ -202,14 +202,14 @@ func (m *App) profileStrip(agent string) {
 		})
 		return
 	}
-	row := ui.ScrollView().Key("profile-strip").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(38), style.NoShrink(true), m.crossFade())
+	row := ui.ScrollView().Key("profile-strip").Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(48), style.NoShrink(true), m.crossFade())
 	row.Children(func() {
-		ui.Row().Style(style.Gap(8), style.Padding(0, 2), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Padding(2, 2), style.Align(style.Center)).Children(func() {
 			for _, v := range usable {
 				v := v
 				selected := v.ID == activePID
 				label := textutil.FirstNonEmpty(v.Name, v.ID)
-				b := m.phoneButton().Key("mprofile:"+v.ID).Style(style.Height(34), style.Padding(0, 12), style.Radius(17), style.NoShrink(true)).Label(label).Role(ui.RoleRadio).Checked(selected)
+				b := m.phoneButton().Key("mprofile:"+v.ID).Style(style.MinHeight(44), style.Padding(0, 14), style.Radius(22), style.NoShrink(true)).Label(label).Role(ui.RoleRadio).Checked(selected)
 				if selected {
 					b.Style(style.Background(m.raised()))
 				} else {
@@ -531,7 +531,7 @@ func (m *App) panelTools(agent string) {
 		color := p.ink.Alpha(0.6)
 		if m.SendOptions(agent).Policy == "never" {
 			// Full access is the mode to notice.
-			color = style.Hex("#e8a948")
+			color = p.warn
 		} else if m.compose == composePermissions {
 			color = p.ink
 		}
@@ -660,6 +660,8 @@ func (m *App) effortBar(agent string) {
 			s.closeAt = time.Time{}
 			cancel()
 			if !held {
+				// Let go: the head settles on the level in use.
+				value.Set(float64(max(0, s.level)))
 				scheduleClose()
 			}
 		})
@@ -674,6 +676,28 @@ func (m *App) effortBar(agent string) {
 			if !s.dragging {
 				scheduleClose()
 			}
+		})
+		ui.Effect(func() {
+			value.Get()
+			track.Repaint()
+		})
+		track.Draw(func(pt *ui.Painter, r ui.Rect) {
+			pos := value.Peek()
+			s.value = pos
+			s.width = r.W
+			now := pt.Now()
+			t := 0.0
+			if !pt.ReduceMotion() {
+				t = float64(now.UnixNano()%1e12) / 1e9
+				if !s.painted.IsZero() {
+					// The flow goes on from where it was, at the speed of
+					// where the head is now.
+					s.travel += now.Sub(s.painted).Seconds() * effortSpeed(pos)
+				}
+				s.painted = now
+				pt.AnimationFrame()
+			}
+			drawEffortFlow(pt, r, pos, levels, s.travel, t, p.ink, p.muted.Alpha(0.5))
 		})
 	})
 }
@@ -847,7 +871,7 @@ func (m *App) recentTile(it imagepicker.Item, tile float32) {
 		m.attachmentFace(it.Thumbnail)
 		if it.Video {
 			d := int(it.Duration + 0.5)
-			ui.Textf("%d:%02d", d/60, d%60).Key("duration").Style(style.Position(style.Absolute), style.Left(10), style.Bottom(8), style.FontSize(12), style.FontWeight(600), style.TextColor(style.Hex("#ffffff")), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.5)}))
+			ui.Textf("%d:%02d", d/60, d%60).Key("duration").Style(style.Position(style.Absolute), style.Left(10), style.Bottom(8), style.FontSize(12), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(style.Hex("#ffffff")), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.5)}))
 		}
 		ui.Show(exporting, func() {
 			ui.Row().Key("mark").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Width(26), style.Height(26), style.Radius(13), style.Background(style.RGBA(0, 0, 0, 0.45)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {

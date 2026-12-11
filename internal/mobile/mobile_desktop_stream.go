@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"miya/internal/desktop"
 	"miya/internal/uiruntime"
 )
 
@@ -16,12 +17,43 @@ func (p *MobileDesktopPage) stopStreaming() {
 	if p.streamCancel != nil {
 		p.streamCancel()
 	}
-	p.stream, p.streamCtx, p.streamCancel = nil, nil, nil
+	p.stream, p.streamCtx, p.streamCancel, p.streamOptsCh = nil, nil, nil, nil
+	p.lastStreamOpts = desktop.FrameOptions{}
+	p.lastStreamOptsAt = time.Time{}
+}
+
+func (m *App) syncDesktopStreamOptions(p *MobileDesktopPage, immediate bool) {
+	if p == nil || !p.Active || p.Floating || !p.streamOptions || p.stream == nil || p.streamCtx == nil || p.streamOptsCh == nil {
+		return
+	}
+	opts := p.streamFrameOptions()
+	if opts == p.lastStreamOpts {
+		return
+	}
+	now := time.Now()
+	if !immediate && !p.lastStreamOptsAt.IsZero() && now.Sub(p.lastStreamOptsAt) < 120*time.Millisecond {
+		return
+	}
+	p.lastStreamOpts = opts
+	p.lastStreamOptsAt = now
+	// Latest-wins single-slot channel preserves strict option ordering so an
+	// earlier resolution update can never overtake a newer zoom/resize update.
+	select {
+	case <-p.streamOptsCh:
+	default:
+	}
+	select {
+	case p.streamOptsCh <- opts:
+	default:
+	}
 }
 
 func (m *App) startDesktopStream(p *MobileDesktopPage) {
 	ctx, cancel := context.WithCancel(p.Ctx)
-	p.streamCtx, p.streamCancel = ctx, cancel
+	optsCh := make(chan desktop.FrameOptions, 1)
+	p.streamCtx, p.streamCancel, p.streamOptsCh = ctx, cancel, optsCh
+	initialOpts := p.streamFrameOptions()
+	p.lastStreamOpts, p.lastStreamOptsAt = initialOpts, time.Now()
 	client, gen := p.Client, p.gen
 	apply := func(f func()) {
 		if ctx.Err() != nil {
@@ -51,12 +83,28 @@ func (m *App) startDesktopStream(p *MobileDesktopPage) {
 			m.DesktopPoll(p)
 		})
 		dialCtx, stop := context.WithTimeout(ctx, 8*time.Second)
-		stream, err := client.OpenFrameStream(dialCtx)
+		stream, err := client.OpenFrameStreamWithOptions(dialCtx, initialOpts)
 		stop()
 		if err != nil {
 			return
 		}
 		defer stream.Close()
+		optsDone := make(chan struct{})
+		optsCtx, stopOpts := context.WithCancel(ctx)
+		go func() {
+			defer close(optsDone)
+			for {
+				select {
+				case <-optsCtx.Done():
+					return
+				case opts := <-optsCh:
+					writeCtx, cancel := context.WithTimeout(optsCtx, 2*time.Second)
+					_ = stream.SetOptions(writeCtx, opts)
+					cancel()
+				}
+			}
+		}()
+		defer func() { stopOpts(); <-optsDone }()
 		var previousHash [32]byte
 		var haveFrame bool
 		for {
@@ -88,9 +136,13 @@ func (m *App) startDesktopStream(p *MobileDesktopPage) {
 				defer close(applied)
 				switch {
 				case notice == nil:
+					firstBind := p.stream == nil
 					p.stream = stream
 					bitmap := uiruntime.UpdateStreamBitmap(p.Image, decoded)
 					m.applyDesktopFrame(p, hash, bitmap, false, nil)
+					if firstBind {
+						m.syncDesktopStreamOptions(p, true)
+					}
 				case notice.Input:
 					if notice.Status == http.StatusGone {
 						m.DesktopFinish(p, notice.Message)

@@ -68,25 +68,31 @@ func (m *App) ReceiveMemory(raw json.RawMessage, message string) {
 }
 
 func (m *App) memoryPage() {
-	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+	widgets.TimedView(func() {
+		m.revision().Get()
+		_ = m.Router().Path()
+	}, func(after func(time.Duration)) {
 
+		active := m.Router().Path() == "/memory"
 		state := &m.Memories
 		project := m.selectedProject().Path
 		if state.Project != project {
 			*state = MobileMemory{Project: project, Scope: "project"}
 		}
-		if m.Open != 0 && !m.Router().Transitioning() {
+		if active && m.Open != 0 && !m.Router().Transitioning() {
 			m.leave()
 		}
-		if state.loading && time.Since(state.RequestedAt) > 10*time.Second {
-			state.loading = false
-			state.err = tr("Read timed out. Try again.")
-			state.RequestedAt = time.Now()
+		if active {
+			if state.loading && time.Since(state.RequestedAt) > 10*time.Second {
+				state.loading = false
+				state.err = tr("Read timed out. Try again.")
+				state.RequestedAt = time.Now()
+			}
+			if !state.loading && time.Since(state.RequestedAt) > 5*time.Second {
+				m.loadPhoneMemory()
+			}
+			after(time.Second)
 		}
-		if !state.loading && time.Since(state.RequestedAt) > 5*time.Second {
-			m.loadPhoneMemory()
-		}
-		after(time.Second)
 		p := m.Pal
 		m.navBar(navBarOptions{
 			Path:          "/memory",
@@ -162,18 +168,13 @@ func (m *App) memoryEntries(state *MobileMemory) {
 					if !ok {
 						return
 					}
-					for _, project := range m.State.Projects {
-						for _, thread := range project.Threads {
-							if (model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(thread), SessionID: thread.ServerID}) != ref {
-								continue
-							}
-							m.phoneButton().Style(s.MinHeight(44), s.Padding(0)).Label(tr("Source conversation")).Children(func() {
-								ui.Text(tr("Source conversation")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(p.link))
-							}).OnClick(func() {
-								defer m.Refresh()
-								m.OpenThread(thread)
-							})
-						}
+					if thread, _, found := m.referencedThread(ref); found {
+						m.phoneButton().Style(s.MinHeight(44), s.Padding(0)).Label(tr("Source conversation")).Children(func() {
+							ui.Text(tr("Source conversation")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(p.link))
+						}).OnClick(func() {
+							defer m.Refresh()
+							m.OpenThread(thread)
+						})
 					}
 				})
 			}

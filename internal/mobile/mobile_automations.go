@@ -127,29 +127,35 @@ func (m *App) ReceiveAutomations(data json.RawMessage, message string) {
 }
 
 func (m *App) automationsPage(detail bool) {
-	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+	widgets.TimedView(func() {
+		m.revision().Get()
+		_ = m.Router().Path()
+	}, func(after func(time.Duration)) {
 
-		p, a := m.Pal, &m.Autos
-		if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
-			a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
-			a.RequestedAt = time.Time{}
-		}
-		if m.Router().Path() != "/thread" && !m.Router().Transitioning() && m.Open != 0 {
-			m.leave()
-		}
-		if a.Loading && time.Since(a.RequestedAt) > 10*time.Second {
-			a.Loading, a.Err = false, tr("Read timed out. Try again.")
-			a.RequestedAt = time.Now()
-		}
-		if time.Since(a.RequestedAt) >= 5*time.Second {
-			m.loadPhoneAutomations()
-		}
-		if m.Connected && m.State.Automations {
-			after(time.Second)
-		}
 		path, title, trailingCount := "/automations", tr("Automations"), 2
 		if detail {
 			path, title, trailingCount = "/automation", tr("Automation details"), 1
+		}
+		active := m.Router().Path() == path
+		p, a := m.Pal, &m.Autos
+		if active {
+			if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
+				a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
+				a.RequestedAt = time.Time{}
+			}
+			if !m.Router().Transitioning() && m.Open != 0 {
+				m.leave()
+			}
+			if a.Loading && time.Since(a.RequestedAt) > 10*time.Second {
+				a.Loading, a.Err = false, tr("Read timed out. Try again.")
+				a.RequestedAt = time.Now()
+			}
+			if time.Since(a.RequestedAt) >= 5*time.Second {
+				m.loadPhoneAutomations()
+			}
+			if m.Connected && m.State.Automations {
+				after(time.Second)
+			}
 		}
 		m.navBar(navBarOptions{
 			Path:          path,
@@ -270,7 +276,10 @@ func (m *App) automationPhoneRow(v automation.View) {
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
 			widgets.Icon("clock", 14, p.muted).Style(s.Margin(3, 0, 0, 0))
-			ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3))
+			when := ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3), s.FontFeatures("tnum"))
+			if !v.Enabled {
+				when.Style(s.TextColor(p.muted))
+			}
 		})
 		m.hairline()
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -278,10 +287,10 @@ func (m *App) automationPhoneRow(v automation.View) {
 			if v.Enabled {
 				next = automationPhoneNext(v)
 			}
-			ui.Text(next).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+			ui.Text(next).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.MaxLines(2), s.FontFeatures("tnum"))
 			ui.Row().Style(s.NoShrink(true), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.Background(m.settingsBackground()), s.Align(s.Center)).Children(func() {
 				if v.Running {
-					ui.Spinner().Style(s.FontSize(m.Font(10)))
+					m.mobileRunningDot(12, tr("Running"))
 				} else {
 					widgets.Dot(color, 7)
 				}
@@ -338,14 +347,14 @@ func (m *App) automationPhoneDetail(v automation.View) {
 				}
 				if v.Running {
 					status = tr("Running")
-					ui.Spinner().Style(s.FontSize(m.Font(12)))
+					m.mobileRunningDot(14, tr("Running"))
 				}
 				ui.Text(status).Style(s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted))
 			})
 			if v.Enabled && !v.Next.IsZero() {
 				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Baseline)).Children(func() {
-					ui.Text(v.Next.Format("15:04")).Style(s.FontSize(m.Font(32)), s.FontWeight(600))
-					ui.Textf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()])).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
+					ui.Text(v.Next.Format("15:04")).Style(s.FontSize(m.Font(32)), s.FontWeight(600), s.FontFeatures("tnum"))
+					ui.Textf(tr("%d/%d %s"), v.Next.Month(), v.Next.Day(), tr(automation.WeekdayNames[v.Next.Weekday()])).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted), s.FontFeatures("tnum"))
 				})
 			}
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -396,7 +405,7 @@ func (m *App) automationPhoneDetail(v automation.View) {
 			}
 			if v.Check != "" {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(mobileRadiusControl), s.Background(m.groupedFieldBackground(true))).Children(func() {
-					ui.Textf(tr("Completion criteria · Up to %d turns"), v.Rounds).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted))
+					ui.Textf(tr("Completion criteria · Up to %d turns"), v.Rounds).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.FontFeatures("tnum"))
 					ui.Text(v.Check).Style(s.FontSize(m.Font(13)), s.Font(widgets.MonoFont)).Selectable()
 				})
 			}
@@ -463,11 +472,11 @@ func (m *App) automationPhoneRun(v automation.View, r automation.Run, running bo
 			if r.Quiet {
 				meta += tr(" · Nothing new, not notified")
 			}
-			ui.Text(meta).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(13)), s.TextColor(p.muted))
+			ui.Text(meta).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(13)), s.TextColor(p.muted), s.FontFeatures("tnum"))
 			label := automation.ResultLabel(r.Result)
 			if running {
 				label = tr("Running")
-				ui.Spinner().Style(s.FontSize(m.Font(12)))
+				m.mobileRunningDot(12, tr("Running"))
 			} else {
 				ui.Box().Style(s.Width(5), s.Height(5), s.Radius(2.5), s.Background(m.automationPhoneRunColor(r.Result)))
 			}

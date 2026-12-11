@@ -288,7 +288,7 @@ func (m *App) runtimeDetails(view rt.View) {
 				m.settingsSeparator()
 			}
 			ui.Row().Key(fmt.Sprintf("proc-%d", i)).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(10, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Textf("%s · PID %d", process.Name, process.Identity.PID).Style(s.FontSize(m.Font(15)), s.Grow(1), s.MinWidth(0))
+				ui.Textf("%s · PID %d", process.Name, process.Identity.PID).Style(s.FontSize(m.Font(15)), s.FontFeatures("tnum"), s.Grow(1), s.MinWidth(0))
 				ui.Text(widgets.RuntimeStatus(process.Status)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.NoShrink(true))
 			})
 		}
@@ -300,7 +300,7 @@ func (m *App) runtimeDetails(view rt.View) {
 				m.settingsSeparator()
 			}
 			ui.Row().Key(fmt.Sprintf("ep-%d", i)).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(10, 16), s.Align(s.Center)).Children(func() {
-				ui.Textf("%s:%d · TCP", endpoint.Host, endpoint.Port).Style(s.FontSize(m.Font(14)), s.Font(widgets.MonoFont), s.TextColor(p.muted))
+				ui.Textf("%s:%d · TCP", endpoint.Host, endpoint.Port).Style(s.FontSize(m.Font(14)), s.Font(widgets.MonoFont), s.FontFeatures("tnum"), s.TextColor(p.muted))
 			})
 		}
 	})

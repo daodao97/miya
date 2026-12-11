@@ -188,12 +188,14 @@ func TestUIPolishSnapshots(t *testing.T) {
 	m := mobileHomeFixture()
 	mtt := ui.NewTester(m.ViewRoot, 390, 844)
 	mtt.SetScale(2)
+	setSafeInsets(mtt, safeInsets{Top: 59, Bottom: 34})
+	mtt.SetDark(false)
 	mtt.Frame()
 	mtt.Advance(time.Second)
-	save("mobile-home-light.png", mtt)
+	save("mobile-polish-home-light.png", mtt)
 
-	m.Dark = true
+	mtt.SetDark(true)
 	mtt.Frame()
 	mtt.Advance(time.Second)
-	save("mobile-home-dark.png", mtt)
+	save("mobile-polish-home-dark.png", mtt)
 }

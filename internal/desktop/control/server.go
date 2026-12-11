@@ -248,6 +248,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Displays: l.pick && d.displaysAvailable(), Display: l.display,
 			InteractiveFrames: l.pick && d.CaptureFrame != nil,
 			FrameStream:       l.pick && d.CaptureFrame != nil,
+			StreamOptions:     l.pick && d.CaptureFrame != nil,
 		})
 		return
 	}

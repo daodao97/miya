@@ -2,7 +2,6 @@ package mobile
 
 import (
 	"runtime"
-	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -65,7 +64,7 @@ func (m *App) PhoneSwitch(on *bool, label string) ui.Element {
 		*on = value.Peek()
 		mobileFeedback(mygo.Haptics.Light)
 	})
-	pos := ui.NewAnimated(0, ui.Animation{Duration: 160 * time.Millisecond})
+	pos := ui.NewAnimated(0, widgets.SpringQuick)
 	if *on {
 		pos.Jump(1)
 	}

@@ -113,6 +113,7 @@ type Session struct {
 	Display           *desktop.Display `json:"display,omitempty"`
 	InteractiveFrames bool             `json:"interactiveFrames,omitempty"`
 	FrameStream       bool             `json:"frameStream,omitempty"`
+	StreamOptions     bool             `json:"streamOptions,omitempty"`
 }
 
 func (c *Client) Displays(ctx context.Context) ([]desktop.Display, error) {

@@ -146,3 +146,50 @@ func TestMobileDrawerChildPagesReturnToTheirParent(t *testing.T) {
 		})
 	}
 }
+
+func TestMobileKeptDrawerPagesDoNotEvictOpenConversation(t *testing.T) {
+	for _, keptPath := range []string{"/bots", "/memory", "/automations"} {
+		t.Run(keptPath, func(t *testing.T) {
+			m := mobileHomeFixture()
+			m.State.BotsSupported = true
+			m.State.Memory = true
+			m.State.Automations = true
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			tt.Frame()
+
+			// Visit the secondary drawer page so Router retains it in keptPages.
+			m.OpenDrawerPage(keptPath)
+			tt.Frame()
+			tt.Advance(time.Second)
+
+			// 1. Tap a conversation title from the Sidebar Drawer.
+			openMobileDrawer(t, tt)
+			if err := tt.Click("更新部署配置"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(1500 * time.Millisecond)
+			tt.Frame()
+			if m.Router().Path() != "/thread" || m.Open != 2 || tt.HasText("Let’s build") {
+				t.Fatalf("drawer session tap after visiting %s failed to stay in conversation: path=%q open=%d texts=%q", keptPath, m.Router().Path(), m.Open, tt.Texts())
+			}
+
+			// 2. Return to New thread (Home) and tap a conversation title on the Home card.
+			openMobileDrawer(t, tt)
+			if err := tt.Click("New thread"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(500 * time.Millisecond)
+			if err := tt.Click("实现手机端对话列表"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(1500 * time.Millisecond)
+			tt.Frame()
+			if m.Router().Path() != "/thread" || m.Open != 4 || tt.HasText("Let’s build") {
+				t.Fatalf("home card session tap after visiting %s failed to stay in conversation: path=%q open=%d texts=%q", keptPath, m.Router().Path(), m.Open, tt.Texts())
+			}
+		})
+	}
+}

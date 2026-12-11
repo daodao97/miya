@@ -190,9 +190,9 @@ func (m *App) drawerQuotaWindow(window phoneproto.QuotaWindow) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 			ui.Text(name).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
-			ui.Text(fmt.Sprintf(tr("%.0f%% used"), used)).Style(style.FontSize(m.Font(13)), style.FontWeight(600))
+			ui.Text(fmt.Sprintf(tr("%.0f%% used"), used)).Style(style.FontSize(m.Font(13)), style.FontWeight(600), style.FontFeatures("tnum"))
 			if reset := quotaResetLabel(window.ResetsAt); reset != "" {
-				ui.Text(reset).Style(style.FontSize(m.Font(12)), style.TextColor(m.Pal.muted))
+				ui.Text(reset).Style(style.FontSize(m.Font(12)), style.TextColor(m.Pal.muted), style.FontFeatures("tnum"))
 			}
 		})
 		ui.ProgressBar(used/100).Label(tr("Quota progress ")+name).

@@ -83,28 +83,45 @@ func TestDesktopPageTouchModes(t *testing.T) {
 	if len(p.Queue) != 1 {
 		t.Fatal("tap outside the image was sent")
 	}
+	// Default TouchModeMove (0) at 1x (nothing to pan): single-finger swipe directly scrolls remote scrollable areas.
 	p.Queue = nil
+	p.SetZoom(1)
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx, Y: cy - 30})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
+	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -60 {
+		t.Fatal("default move-screen mode at 1x did not scroll remote window", p.Queue)
+	}
+	// Default TouchModeMove (0) when zoomed: single-finger swipe pans the zoomed viewport and never scrolls remote scrollbars.
+	p.Queue = nil
+	p.SetZoom(2)
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy - 20})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy - 20})
+	if len(p.Queue) != 0 || p.PanX == 0 {
+		t.Fatal("default move-screen mode sent remote input or did not move the view", p.Queue, p.PanX)
+	}
+	// Stationary tap in default Move-screen mode still clicks cleanly while zoomed.
+	p.SetZoom(1)
+	tap(m, p, cx, cy)
+	if len(p.Queue) != 1 || p.Queue[0].Kind != "click" {
+		t.Fatal("tap in move-screen mode did not click", p.Queue)
+	}
+	// TouchModeScroll (1): single-finger swipe streams remote scroll.
+	p.Queue, p.TouchMode = nil, mobile.TouchModeScroll
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy - 20})
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy - 20})
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaX != 60 || p.Queue[0].DeltaY != -40 {
-		t.Fatal("swipe did not scroll", p.Queue)
+		t.Fatal("scroll mode swipe did not scroll", p.Queue)
 	}
-	p.Queue, p.TouchMode = nil, 1
+	// TouchModeDrag (2): single-finger swipe streams live drag.
+	p.Queue, p.TouchMode = nil, mobile.TouchModeDrag
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy})
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
 	if len(p.Queue) != 3 || p.Queue[0].Kind != "dragStart" || p.Queue[1].Kind != "dragMove" || p.Queue[2].Kind != "dragEnd" || p.Queue[2].X <= p.Queue[0].X {
 		t.Fatal("drag mode did not stream live drag", p.Queue)
-	}
-	p.Queue, p.TouchMode = nil, 2
-	p.SetZoom(2)
-	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
-	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 30, Y: cy})
-	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 30, Y: cy})
-	if len(p.Queue) != 0 || p.PanX == 0 {
-		t.Fatal("pan mode sent input or did not move the view", p.Queue, p.PanX)
 	}
 }
 
@@ -200,6 +217,27 @@ func TestDesktopPageRendersLiveConnectingAndEnded(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Move screen") {
 		t.Fatal("touch mode choices missing")
+	}
+	// Switching touch modes inside the open More panel must immediately update
+	// both p.TouchMode and the segmented control selection without closing it.
+	for _, step := range []struct {
+		label string
+		want  int
+	}{
+		{"Click / Scroll", mobile.TouchModeScroll},
+		{"Drag", mobile.TouchModeDrag},
+		{"Move screen", mobile.TouchModeMove},
+	} {
+		if err := tt.Click(step.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if p.TouchMode != step.want {
+			t.Fatalf("clicking %q left TouchMode=%d, want %d", step.label, p.TouchMode, step.want)
+		}
+		if !tt.Checked(step.label) {
+			t.Fatalf("clicking %q did not immediately mark segment checked", step.label)
+		}
 	}
 	m.DesktopStage(p, "connecting", "Connecting to Mac", "If your Mac is asleep, its screen will wake first.", true)
 	tt.Frame()
@@ -321,7 +359,7 @@ func TestDesktopPageTapRippleMarksQueuedClicks(t *testing.T) {
 	if len(p.Taps) != 1 || p.Taps[0].At.X < .49 || p.Taps[0].At.X > .51 {
 		t.Fatal("ripple not at the click", p.Taps)
 	}
-	p.TouchMode = 1
+	p.TouchMode = mobile.TouchModeDrag
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: r.X + 20, Y: r.Y + 20})
 	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: r.X + 80, Y: r.Y + 20})
@@ -372,7 +410,7 @@ func TestDesktopPageSavedPasswordLivesInMoreOptions(t *testing.T) {
 func TestDesktopPageTouchScrollsContinuouslyThroughViewport(t *testing.T) {
 	m := testMobileApp()
 	p := liveTestDesktopPage(t, m)
-	p.Phase, p.Trackpad = "live", false
+	p.Phase, p.Trackpad, p.TouchMode = "live", false, mobile.TouchModeScroll
 	tt := ui.NewTester(m.DesktopPageView, 390, 750)
 	tt.Frame()
 	tt.Frame()
@@ -402,18 +440,17 @@ func TestDesktopPageTouchScrollsContinuouslyThroughViewport(t *testing.T) {
 func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	m := testMobileApp()
 	p := liveTestDesktopPage(t, m)
-	p.Trackpad = false
+	p.Trackpad, p.TouchMode = false, mobile.TouchModeScroll
 	r, _ := p.ImageRect()
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	for range 5 {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportScroll, X: x, Y: y, DY: 0.2})
 	}
 	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY != -2 {
 		t.Fatal("native scroll lost fractional deltas", p.Queue)
 	}
 	p.Queue = nil
-	p.TouchMode = 2
+	p.TouchMode = mobile.TouchModeMove
 	p.SetZoom(2)
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportScroll, X: x, Y: y, DY: 20})
 	if len(p.Queue) != 0 {
@@ -421,10 +458,10 @@ func TestDesktopPageNativeScrollAndFractionalDeltas(t *testing.T) {
 	}
 }
 
-func TestDesktopPageTouchSingleFingerScrollsWhenZoomedAndCollapsesControls(t *testing.T) {
+func TestDesktopPageTouchSingleFingerMovesWhenZoomedAndCollapsesControls(t *testing.T) {
 	m := testMobileApp()
 	p := liveTestDesktopPage(t, m)
-	p.Phase, p.Trackpad, p.TouchMode = "live", false, 0
+	p.Phase, p.Trackpad, p.TouchMode = "live", false, mobile.TouchModeMove
 	p.SetZoom(2)
 	r, ok := p.ImageRect()
 	if !ok {
@@ -432,14 +469,13 @@ func TestDesktopPageTouchSingleFingerScrollsWhenZoomedAndCollapsesControls(t *te
 	}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerDown, X: cx, Y: cy})
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx, Y: cy - 30})
-	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx, Y: cy - 30})
-	if len(p.Queue) != 1 || p.Queue[0].Kind != "scroll" || p.Queue[0].DeltaY >= 0 {
-		t.Fatalf("single-finger swipe while zoomed did not scroll remote app: %+v", p.Queue)
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: widgets.ViewportMove, X: cx + 24, Y: cy - 30})
+	m.DesktopPointerInput(p, widgets.ViewportInput{Kind: ui.InputPointerUp, X: cx + 24, Y: cy - 30})
+	if len(p.Queue) != 0 {
+		t.Fatalf("single-finger pan in default touch mode unexpectedly scrolled remote app: %+v", p.Queue)
 	}
-	if p.PanX != 0 {
-		t.Fatalf("single-finger scroll while zoomed unexpectedly panned viewport: PanX=%v", p.PanX)
+	if p.PanX <= 0 {
+		t.Fatalf("single-finger swipe while zoomed did not pan viewport: PanX=%v", p.PanX)
 	}
 	// Reset zoom via the floating badge and verify controls can collapse/expand.
 	tt := ui.NewTester(m.DesktopPageView, 390, 750)

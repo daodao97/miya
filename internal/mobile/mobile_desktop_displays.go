@@ -26,7 +26,7 @@ func (p *MobileDesktopPage) InvalidateTarget() {
 	p.pointer = desktopPointer{}
 	p.lastTap, p.Taps = time.Time{}, nil
 	p.scrollX, p.scrollY = 0, 0
-	p.gestureActive, p.gestureCooldownUntil = false, time.Time{}
+	p.gesture = desktopGesture{}
 	p.pendingLaunchApp = nil
 }
 

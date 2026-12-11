@@ -38,6 +38,28 @@ func (p *MobileDesktopPage) frameOptions() desktop.FrameOptions {
 	return desktop.FrameOptions{MaxEdge: edge, Quality: level.quality}
 }
 
+func (p *MobileDesktopPage) streamFrameOptions() desktop.FrameOptions {
+	view, zoom := p.View, max(1, p.Zoom)
+	scale := p.frameScale
+	if scale <= 0 {
+		scale = 3
+	}
+	width, height := desktopFitSize(p.Image, view)
+	if width <= 0 || height <= 0 {
+		width, height = view.W, view.H
+	}
+	if width <= 0 || height <= 0 {
+		return desktop.FrameOptions{MaxEdge: control.DefaultStreamMaxEdge, Quality: 90}
+	}
+	pixels := int(math.Ceil(float64(max(width, height) * zoom * scale)))
+	// Keep at least 1920px headroom at 1x so 3x Retina displays avoid >2x
+	// downscale aliasing while staying sharp as a pinch begins.
+	edge := max(1920, pixels)
+	edge = ((edge + 127) / 128) * 128
+	edge = max(control.MinFrameEdge, min(control.MaxFrameEdge, edge))
+	return desktop.FrameOptions{MaxEdge: edge, Quality: 90}
+}
+
 func (q *desktopFrameQuality) observe(elapsed time.Duration, err error) {
 	status := control.Status(err)
 	switch {

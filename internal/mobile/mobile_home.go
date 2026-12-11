@@ -135,7 +135,7 @@ func (m *App) drawerProject(project *ui.Store[model.ProjectSnapshot]) {
 					case "waiting":
 						widgets.SidebarWaitingDot(m.Dark, name.Get())
 					case "running":
-						ui.Spinner().Key("running").Style(s.Width(16), s.Height(16)).Label(func() string { return tr("Project activity: ") + name.Get() })
+						m.mobileRunningDot(16, func() string { return tr("Project activity: ") + name.Get() })
 					case "unread":
 						widgets.SidebarUnreadDot(m.Dark, name.Get())
 					default:
@@ -238,7 +238,9 @@ func (m *App) drawerThread(thread func() model.Thread) {
 		})).Label(title)
 	row.Children(func() {
 		ui.DynamicOn(func() string { return model.ThreadAgent(thread()) }, func(agent string) { widgets.AgentIcon(agent, 18) })
-		label := ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(400), s.Grow(1), s.MinWidth(0), s.Ellipsis("…"))
+		// Cut at a character boundary without a trailing "…" (MyGo falls back
+		// to "…" when Ellipsis is empty).
+		label := ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(400), s.Grow(1), s.MinWidth(0), s.Ellipsis(" "))
 		if m.textScale > 1.3 {
 			row.Style(s.Padding(8, 10))
 			label.Style(s.MaxLines(3))
@@ -264,7 +266,7 @@ func (m *App) drawerThread(thread func() model.Thread) {
 				case "waiting":
 					widgets.SidebarWaitingDot(m.Dark, title())
 				case "running":
-					ui.Spinner().Key("running").Style(s.Width(16), s.Height(16)).Label(tr("Working…"))
+					m.mobileRunningDot(16, tr("Working…"))
 				case "unread":
 					widgets.SidebarUnreadDot(m.Dark, title())
 				}
@@ -326,7 +328,7 @@ func (m *App) homeActivityCards(items func() []homeActivityItem) {
 							case "waiting":
 								widgets.SidebarWaitingDot(m.Dark, title)
 							case "running":
-								ui.Spinner().Key("running").Style(s.Width(15), s.Height(15)).Label(tr("Working…"))
+								m.mobileRunningDot(15, tr("Working…"))
 							case "completed":
 								widgets.SidebarUnreadDot(m.Dark, title)
 							}

@@ -49,25 +49,27 @@ func (m *App) navBar(o navBarOptions) {
 	defer func() { m.activeNavPath = prevPath }()
 	trailingSlots := max(1, o.TrailingCount)
 	slotWidth := float32(trailingSlots)*44 + float32(max(0, trailingSlots-1))*8
+	ctx := ui.Current()
+	leadingWidth := func() float32 {
+		if trailingSlots > 1 && ctx.Size().Get().Width < 375 {
+			return 44
+		}
+		return slotWidth
+	}
 	ui.Column().Key("nav-bar").Style(style.Width(style.Fill), style.NoShrink(true)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.MinHeight(mobileNavHeight), style.Padding(0, 12), style.Gap(10), style.Align(style.Center)).Children(func() {
-			ui.Row().Key("nav-leading").Style(style.MinWidth(slotWidth), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
+			ui.Row().Key("nav-leading").Style(style.MinWidth(leadingWidth), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
 				m.navigationBack(o.Path)
 			})
-			ui.Column().Key("nav-title").Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(2)).Children(func() {
-				title := ui.Text(o.Title).Style(style.FontSize(min(m.Font(16), 22)), style.FontWeight(600), style.TextAlign(style.Center), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
-				if o.Subtitle != "" || o.SubtitleView != nil {
-					title.Style(style.SingleLine(true))
-				} else {
-					title.Style(style.MaxLines(2))
-				}
+			ui.Column().Key("nav-title").Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(2)).Children(func() {
+				ui.Text(o.Title).Style(style.Width(style.Fill), style.FontSize(min(m.Font(16), 20)), style.FontWeight(600), style.TextAlign(style.Center), style.SingleLine(true), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
 				if o.SubtitleView != nil {
 					o.SubtitleView()
 				} else if o.Subtitle != "" {
-					ui.Text(o.Subtitle).Style(style.FontSize(min(m.Font(12), 15)), style.TextColor(p.muted), style.TextAlign(style.Center), style.SingleLine(true), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
+					ui.Text(o.Subtitle).Style(style.Width(style.Fill), style.FontSize(min(m.Font(12), 15)), style.TextColor(p.muted), style.TextAlign(style.Center), style.SingleLine(true), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
 				}
 			})
-			ui.Row().Key("nav-trailing").Style(style.MinWidth(slotWidth), style.Gap(8), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+			ui.Row().Key("nav-trailing").Style(style.MinWidth(slotWidth), style.NoShrink(true), style.Gap(8), style.Align(style.Center), style.Justify(style.End)).Children(func() {
 				if o.Trailing != nil {
 					o.Trailing()
 				}
@@ -124,6 +126,17 @@ func (m *App) hairline() {
 			h = 1 / s
 		}
 		pt.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: r.W, H: h}, color, 0)
+	})
+}
+
+func (m *App) verticalHairline() {
+	color := m.Pal.sep
+	ui.Box().Style(style.Width(1), style.Height(style.Fill)).Draw(func(pt *ui.Painter, r ui.Rect) {
+		w := float32(1)
+		if s := pt.Scale(); s > 1 {
+			w = 1 / s
+		}
+		pt.Fill(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y, W: w, H: r.H}, color, 0)
 	})
 }
 
@@ -315,18 +328,62 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 	})
 }
 
+// mobileRunningDot renders a crisp static accent status dot matching
+// widgets.RunningLabel so active rows read clearly without continuous frame
+// redraws burning battery or CPU.
+func (m *App) mobileRunningDot(size float32, label any) ui.Element {
+	inner := float32(6)
+	if size <= 12 {
+		inner = 5
+	}
+	dot := ui.Row().Key("running").
+		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(m.Pal.link.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center))
+	switch v := label.(type) {
+	case string:
+		dot.Label(v)
+	case func() string:
+		dot.Label(v)
+	}
+	dot.Children(func() {
+		ui.Box().Style(style.Width(inner), style.Height(inner), style.Radius(inner/2), style.Background(m.Pal.link))
+	})
+	return dot
+}
+
+// mobileAlertDialog renders the unified iOS-style centered alert shell shared
+// by confirmation and single-field input dialogs.
+func (m *App) mobileAlertDialog(key string, isOpen func() bool, onDismiss func(), width float32, label string, content func(close func())) {
+	insets := ui.Current().SafeArea()
+	visible := ui.NewSignal(isOpen())
+	ui.Watch(func() bool {
+		m.revision().Get()
+		return isOpen()
+	}, func(value, _ bool) { visible.Set(value) })
+	ui.Watch(visible.Get, func(value, _ bool) {
+		if !value && isOpen() && onDismiss != nil {
+			onDismiss()
+		}
+	})
+	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
+		widgets.DialogMotion(backdrop, panel)
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.4)), style.Align(style.Center), style.Justify(style.Center),
+			style.Dynamic(func() style.Attr {
+				safe := insets.Get()
+				return style.Padding(safe.Top+24, safe.Right+24, safe.Bottom+24, safe.Left+24)
+			}))
+		panel.Key(key).Style(style.Direction(style.Vertical), style.Width(width), style.MaxWidth(320), style.Radius(mobileRadiusCard), style.Overflow(style.Clip), style.Background(m.groupedSurface()), style.Shadow(style.BoxShadow{Y: 12, Blur: 32, Color: style.RGBA(0, 0, 0, 0.25)})).Label(label)
+		content(func() { visible.Set(false) })
+	})
+}
+
 // mobileAlertConfirm shows an iOS-style centered confirmation dialog for
 // destructive actions (such as removing a paired desktop).
 func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirmLabel string, destructive bool, onConfirm func()) {
-	if !*open {
-		return
-	}
 	p := m.Pal
-	visible := widgets.ValueSignal(open)
-	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
-		widgets.DialogMotion(backdrop, panel)
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.4))).Style(style.Align(style.Center)).Style(style.Justify(style.Center)).Style(style.Padding(24))
-		panel.Key(key).Style(style.Direction(style.Vertical), style.Width(270), style.MaxWidth(320), style.Radius(14), style.Overflow(style.Clip), style.Background(m.groupedSurface()), style.Shadow(style.BoxShadow{Y: 12, Blur: 32, Color: style.RGBA(0, 0, 0, 0.25)})).Label(title)
+	m.mobileAlertDialog(key, func() bool { return *open }, func() {
+		*open = false
+		m.Refresh()
+	}, 270, title, func(close func()) {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(20, 16, 16, 16), style.Gap(6), style.Align(style.Center)).Children(func() {
 			ui.Text(title).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextAlign(style.Center))
 			if message != "" {
@@ -342,9 +399,9 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 			})
 			cancel.OnClick(func() {
 				defer m.Refresh()
-				visible.Set(false)
+				close()
 			})
-			ui.Box().Style(style.Width(0.5), style.Height(style.Fill), style.Background(p.sep))
+			m.verticalHairline()
 			confirmColor := p.link
 			if destructive {
 				confirmColor = p.danger
@@ -356,10 +413,9 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 			})
 			confirm.OnClick(func() {
 				defer m.Refresh()
-				visible.Set(false)
+				close()
 				onConfirm()
 			})
 		})
 	})
-
 }

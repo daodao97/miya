@@ -163,7 +163,7 @@ func (m *App) settingsView() {
 			}
 			row.Children(func() {
 				ui.Text(tr("Mark all as read")).Style(s.FontSize(m.Font(17)), s.TextColor(readAllColor), s.Grow(1), s.MinWidth(0))
-				ui.Textf("%d", len(m.State.Notifications.Unread)).Label(fmt.Sprintf(tr("%d unread conversations"), len(m.State.Notifications.Unread))).Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.NoShrink(true))
+				ui.Textf("%d", len(m.State.Notifications.Unread)).Label(fmt.Sprintf(tr("%d unread conversations"), len(m.State.Notifications.Unread))).Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.FontFeatures("tnum"), s.NoShrink(true))
 			})
 			row.OnClick(func() {
 				defer m.Refresh()

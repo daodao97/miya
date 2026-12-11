@@ -219,6 +219,7 @@ func (m *App) SaveDesktops() {
 			if err != nil {
 				m.desktopError = tr("Unable to save desktops. Try again.")
 			}
+			m.Refresh()
 		})
 	}()
 }
@@ -288,8 +289,15 @@ func (m *App) SwitchDesktop(id string) {
 func (m *App) RemoveDesktop(id string) {
 	item, found := m.Desktops.find(id)
 	current := found && item.Link == m.Link || id == m.CurrentDesktopID()
+	if m.desktopActionID == id {
+		m.desktopActionID = ""
+		m.desktopActionsOpen = false
+	}
 	if m.renamingDesktop == id {
 		m.renamingDesktop = ""
+	}
+	if m.confirmRemoveDesktop == id {
+		m.confirmRemoveDesktop = ""
 	}
 	if !found && !current {
 		return
@@ -504,6 +512,9 @@ func (m *App) ResetDesktopState() {
 	m.WebRef = model.ThreadRef{}
 	m.WebDetails = false
 	m.ConversationMenu = false
+	m.desktopActionsOpen = false
+	m.renamingDesktop = ""
+	m.confirmRemoveDesktop = ""
 	m.Home()
 	m.State, m.Host, m.Selected = phoneproto.State{}, "", ""
 	m.Autos = mobileAutomations{}

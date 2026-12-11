@@ -108,6 +108,8 @@ type App struct {
 	desktopSessions      map[string]phonecache.Session
 	DesktopWrites        desktopPersistence
 	desktopError         string
+	desktopActionID      string
+	desktopActionsOpen   bool
 	renamingDesktop      string
 	desktopNameDraft     string
 	confirmRemoveDesktop string
@@ -1879,7 +1881,13 @@ func (m *App) listPage(path string) {
 				case "/thread":
 					m.threadView(drawerVisible)
 				case "/bots":
-					ui.Dynamic(func() { m.revision().Get(); m.botsPage() })
+					ui.Dynamic(func() {
+						m.revision().Get()
+						if m.Router().Path() != "/bots" && !m.Router().Transitioning() {
+							return
+						}
+						m.botsPage()
+					})
 				case "/memory":
 					m.memoryPage()
 				case "/automations":

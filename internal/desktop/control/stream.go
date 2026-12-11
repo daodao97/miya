@@ -5,8 +5,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -21,32 +26,108 @@ const streamTimeout = 5 * time.Second
 const streamFrameInterval = time.Second / 30
 const streamRefreshInterval = time.Second
 
-var streamFrameOptions = [...]desktop.FrameOptions{
-	{MaxEdge: InteractiveFrameMaxEdge, Quality: 75},
-	{MaxEdge: 1280, Quality: 68},
-	{MaxEdge: 960, Quality: 60},
+var streamQualityTiers = [...]struct {
+	scale         float64
+	motionQuality int
+	sharpQuality  int
+	motionCap     int
+	minEdge       int
+}{
+	{1.00, 84, 90, 2560, 1280},
+	{0.82, 78, 85, 1920, 1280},
+	{0.65, 70, 78, 1440, 1024},
 }
 
 type streamQuality struct {
 	level, slow, fast int
 }
 
-func (q *streamQuality) observe(wait time.Duration) {
-	if wait >= 45*time.Millisecond {
+func (q *streamQuality) observe(wait time.Duration) bool {
+	prev := q.level
+	if wait >= 180*time.Millisecond {
 		q.fast = 0
 		q.slow++
 		if q.slow >= 4 {
-			q.level = min(q.level+1, len(streamFrameOptions)-1)
+			q.level = min(q.level+1, len(streamQualityTiers)-1)
 			q.slow = 0
 		}
-		return
+		return q.level != prev
 	}
-	q.slow = 0
-	q.fast++
-	if q.fast >= 45 {
-		q.level = max(0, q.level-1)
-		q.fast = 0
+	if wait < 90*time.Millisecond {
+		q.slow = 0
+		q.fast++
+		if q.fast >= 10 {
+			q.level = max(0, q.level-1)
+			q.fast = 0
+		}
+		return q.level != prev
 	}
+	q.slow, q.fast = 0, 0
+	return false
+}
+
+func (q *streamQuality) sharpOptions(target desktop.FrameOptions) desktop.FrameOptions {
+	tier := streamQualityTiers[q.level]
+	reqEdge := target.MaxEdge
+	if reqEdge <= 0 {
+		reqEdge = DefaultStreamMaxEdge
+	}
+	reqQuality := target.Quality
+	if reqQuality <= 0 {
+		reqQuality = DefaultStreamQuality
+	}
+	scaled := int(math.Round(float64(reqEdge) * tier.scale))
+	floor := min(reqEdge, tier.minEdge)
+	edge := max(MinFrameEdge, min(MaxFrameEdge, max(floor, scaled)))
+	quality := max(50, min(90, min(reqQuality, tier.sharpQuality)))
+	return desktop.FrameOptions{MaxEdge: edge, Quality: quality}
+}
+
+func (q *streamQuality) motionOptions(target desktop.FrameOptions) desktop.FrameOptions {
+	sharp := q.sharpOptions(target)
+	tier := streamQualityTiers[q.level]
+	return desktop.FrameOptions{
+		MaxEdge: min(sharp.MaxEdge, tier.motionCap),
+		Quality: min(sharp.Quality, tier.motionQuality),
+	}
+}
+
+type streamTarget struct {
+	mu      sync.Mutex
+	options desktop.FrameOptions
+	changed bool
+}
+
+func (t *streamTarget) set(opts desktop.FrameOptions) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.options == opts {
+		return false
+	}
+	t.options = opts
+	t.changed = true
+	return true
+}
+
+func (t *streamTarget) take() (desktop.FrameOptions, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	changed := t.changed
+	t.changed = false
+	return t.options, changed
+}
+
+func parseStreamOptions(raw []byte) (desktop.FrameOptions, bool) {
+	fields := strings.Fields(string(raw))
+	if len(fields) != 2 {
+		return desktop.FrameOptions{}, false
+	}
+	edge, edgeErr := strconv.Atoi(fields[0])
+	quality, qualityErr := strconv.Atoi(fields[1])
+	if edgeErr != nil || qualityErr != nil || edge < MinFrameEdge || edge > MaxFrameEdge || quality < 50 || quality > 90 {
+		return desktop.FrameOptions{}, false
+	}
+	return desktop.FrameOptions{MaxEdge: edge, Quality: quality}, true
 }
 
 type StreamNotice struct {
@@ -57,7 +138,15 @@ type StreamNotice struct {
 type FrameStream struct{ conn *websocket.Conn }
 
 func (c *Client) OpenFrameStream(ctx context.Context) (*FrameStream, error) {
-	conn, resp, err := websocket.Dial(ctx, "ws://desktop"+Prefix+"/stream", &websocket.DialOptions{
+	return c.OpenFrameStreamWithOptions(ctx, desktop.FrameOptions{})
+}
+
+func (c *Client) OpenFrameStreamWithOptions(ctx context.Context, options desktop.FrameOptions) (*FrameStream, error) {
+	url := "ws://desktop" + Prefix + "/stream"
+	if options.MaxEdge >= MinFrameEdge && options.MaxEdge <= MaxFrameEdge && options.Quality >= 50 && options.Quality <= 90 {
+		url = fmt.Sprintf("%s?maxEdge=%d&quality=%d", url, options.MaxEdge, options.Quality)
+	}
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{
 		HTTPClient: c.http,
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.token}},
 	})
@@ -102,6 +191,15 @@ func (s *FrameStream) SendInput(ctx context.Context, in desktop.Input, display d
 	return s.conn.Write(ctx, websocket.MessageText, data)
 }
 
+func (s *FrameStream) SetOptions(ctx context.Context, options desktop.FrameOptions) error {
+	if options.MaxEdge <= 0 || options.Quality <= 0 {
+		return nil
+	}
+	edge := max(MinFrameEdge, min(MaxFrameEdge, options.MaxEdge))
+	quality := max(50, min(90, options.Quality))
+	return s.conn.Write(ctx, websocket.MessageText, fmt.Appendf(nil, "opts %d %d", edge, quality))
+}
+
 // Called under Server.mu whenever a target changes.
 func (l *desktopLease) cancelStream() {
 	if l.streamCancel != nil {
@@ -125,6 +223,13 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 	window, display := l.window, l.display
 	d.mu.Unlock()
 
+	initialOpts := desktop.FrameOptions{MaxEdge: DefaultStreamMaxEdge, Quality: DefaultStreamQuality}
+	if parsed, ok := frameOptions(r.URL.Query()); ok && parsed.MaxEdge > 0 {
+		initialOpts = parsed
+	}
+	target := &streamTarget{options: initialOpts}
+	wake := make(chan struct{}, 1)
+
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -139,13 +244,17 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 	go func() {
 		defer close(readerDone)
 		defer cancel()
-		d.readStreamInput(ctx, conn, l, display, window, credits)
+		d.readStreamInput(ctx, conn, l, display, window, credits, target, wake)
 	}()
 	defer func() { cancel(); <-readerDone }()
 
 	var profile streamQuality
-	var previousHash [32]byte
-	var lastSent time.Time
+	var lastSharpHash, lastMotionHash [32]byte
+	var haveSharpHash, haveMotionHash bool
+	var lastSentData []byte
+	var lastSent, lastActivity time.Time
+	var inMotion bool
+	var consecutiveChanges, stillMotionTicks int
 	creditTimer := time.NewTimer(streamTimeout)
 	creditTimer.Stop()
 	defer creditTimer.Stop()
@@ -161,17 +270,36 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 			creditTimer.Stop()
 		}
 		started := time.Now()
+		drainStreamWake(wake)
+		req, reqChanged := target.take()
+		if reqChanged {
+			inMotion = false
+			consecutiveChanges, stillMotionTicks = 0, 0
+			haveSharpHash, haveMotionHash = false, false
+			lastActivity = started
+		}
+		sharpOpts := profile.sharpOptions(req)
+		motionOpts := profile.motionOptions(req)
+		if sharpOpts == motionOpts {
+			inMotion = false
+		}
+		captureOpts := sharpOpts
+		if inMotion {
+			captureOpts = motionOpts
+		}
 		interval := streamFrameInterval
 		if !d.work.TryLock() {
 			returnStreamCredit(credits)
 		} else {
-			data, locked, failure := d.captureStreamFrame(ctx, l, display, window, streamFrameOptions[profile.level])
+			data, locked, failure := d.captureStreamFrame(ctx, l, display, window, captureOpts)
 			d.work.Unlock()
 			if ctx.Err() != nil {
 				return
 			}
 			if locked || failure != nil {
-				lastSent = time.Time{}
+				lastSent, lastSentData = time.Time{}, nil
+				haveSharpHash, haveMotionHash = false, false
+				inMotion, consecutiveChanges, stillMotionTicks = false, 0, 0
 				returnStreamCredit(credits)
 				interval = 750 * time.Millisecond
 				if locked {
@@ -182,23 +310,77 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 				}
 			} else {
 				hash := sha256.Sum256(data)
-				if hash == previousHash && time.Since(lastSent) < streamRefreshInterval {
-					returnStreamCredit(credits)
-				} else {
+				sendPayload := func(payload []byte) bool {
 					writeStart := time.Now()
 					writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
-					err := conn.Write(writeCtx, websocket.MessageBinary, data)
+					err := conn.Write(writeCtx, websocket.MessageBinary, payload)
 					stop()
 					if err != nil {
-						return
+						return false
 					}
-					previousHash, lastSent = hash, time.Now()
-					profile.observe(max(started.Sub(waiting), time.Since(writeStart)))
+					now := time.Now()
+					lastSent, lastSentData = now, payload
+					if profile.observe(max(started.Sub(waiting), now.Sub(writeStart))) {
+						haveSharpHash = false
+					}
+					return true
+				}
+				if inMotion {
+					if haveMotionHash && hash == lastMotionHash {
+						stillMotionTicks++
+						if stillMotionTicks >= 3 {
+							inMotion = false
+							consecutiveChanges, stillMotionTicks = 0, 0
+							returnStreamCredit(credits)
+							interval = 0
+						} else if len(lastSentData) > 0 && time.Since(lastSent) >= streamRefreshInterval {
+							if !sendPayload(lastSentData) {
+								return
+							}
+						} else {
+							returnStreamCredit(credits)
+						}
+					} else {
+						stillMotionTicks = 0
+						lastMotionHash, haveMotionHash = hash, true
+						lastActivity = time.Now()
+						if !sendPayload(data) {
+							return
+						}
+					}
+				} else {
+					if haveSharpHash && hash == lastSharpHash {
+						consecutiveChanges = 0
+						if len(lastSentData) > 0 && time.Since(lastSent) >= streamRefreshInterval {
+							if !sendPayload(lastSentData) {
+								return
+							}
+						} else {
+							returnStreamCredit(credits)
+						}
+					} else {
+						lastSharpHash, haveSharpHash = hash, true
+						lastActivity = time.Now()
+						consecutiveChanges++
+						if !sendPayload(data) {
+							return
+						}
+						if consecutiveChanges >= 3 && sharpOpts != motionOpts {
+							inMotion = true
+							haveMotionHash = false
+							stillMotionTicks = 0
+						}
+					}
 				}
 			}
 		}
-		if remaining := time.Until(started.Add(interval)); remaining > 0 && !Wait(ctx, remaining) {
-			return
+		if interval > 0 {
+			if !inMotion && consecutiveChanges == 0 && sharpOpts.MaxEdge > DefaultStreamMaxEdge && !lastActivity.IsZero() && time.Since(lastActivity) > 500*time.Millisecond {
+				interval = 2 * streamFrameInterval
+			}
+			if remaining := time.Until(started.Add(interval)); remaining > 0 && !waitStreamOrWake(ctx, remaining, wake) {
+				return
+			}
 		}
 	}
 }
@@ -217,7 +399,7 @@ func (d *Server) captureStreamFrame(ctx context.Context, l *desktopLease, displa
 	return d.captureFrame(captureCtx, l, display, window, options, true)
 }
 
-func (d *Server) readStreamInput(ctx context.Context, conn *websocket.Conn, l *desktopLease, display *desktop.Display, window *desktop.Window, credits chan struct{}) {
+func (d *Server) readStreamInput(ctx context.Context, conn *websocket.Conn, l *desktopLease, display *desktop.Display, window *desktop.Window, credits chan struct{}, target *streamTarget, wake chan struct{}) {
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil || kind != websocket.MessageText {
@@ -225,6 +407,12 @@ func (d *Server) readStreamInput(ctx context.Context, conn *websocket.Conn, l *d
 		}
 		if bytes.Equal(data, []byte("ack")) {
 			returnStreamCredit(credits)
+			continue
+		}
+		if after, ok := bytes.CutPrefix(data, []byte("opts ")); ok {
+			if opts, valid := parseStreamOptions(after); valid && target.set(opts) {
+				notifyStreamWake(wake)
+			}
 			continue
 		}
 		var request desktopInputRequest
@@ -240,6 +428,33 @@ func (d *Server) readStreamInput(ctx context.Context, conn *websocket.Conn, l *d
 		if failure != nil && (!writeStreamNotice(ctx, conn, *failure, true) || failure.Status == 410) {
 			return
 		}
+	}
+}
+
+func notifyStreamWake(wake chan struct{}) {
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
+func drainStreamWake(wake <-chan struct{}) {
+	select {
+	case <-wake:
+	default:
+	}
+}
+
+func waitStreamOrWake(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wake:
+		return true
+	case <-timer.C:
+		return true
 	}
 }
 
