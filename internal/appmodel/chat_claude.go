@@ -2,6 +2,7 @@ package appmodel
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -15,8 +16,12 @@ func StalledHint(t model.Thread, waitingForUser bool, now time.Time) string {
 	if !t.Busy || agentmeta.For(model.ThreadAgent(t)).StallAfter <= 0 || t.LastOutputAtMs == 0 || waitingForUser {
 		return ""
 	}
-	if n := len(t.Messages); n > 0 && t.Messages[n-1].Role == "tool" && t.Messages[n-1].Status == "inProgress" {
-		return ""
+	if n := len(t.Messages); n > 0 {
+		last := t.Messages[n-1]
+		active := last.Status == "inProgress" || last.Status == "in_progress"
+		if active && (last.Role == "tool" || (last.Role == "activity" && !strings.EqualFold(last.Kind, "reasoning"))) {
+			return ""
+		}
 	}
 	quiet := now.Sub(time.UnixMilli(t.LastOutputAtMs))
 	if quiet < agentmeta.For(model.ThreadAgent(t)).StallAfter {

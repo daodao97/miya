@@ -48,7 +48,7 @@ func (m *App) sendAutomationForm(op string) {
 	if f.Pending != "" || !m.Connected || m.Conn == nil || !m.State.AutomationCreate {
 		return
 	}
-	r := remote.Request{Op: op, RequestID: automation.NewID() + automation.NewID(), Text: f.Request, Project: f.Project, Agent: f.Agent}
+	r := remote.Request{Op: op, RequestID: automation.NewID() + automation.NewID(), Text: f.Request, Project: f.Project, Agent: f.Agent, ProfileID: f.ProfileID}
 	switch op {
 	case "automation-draft":
 		if strings.TrimSpace(f.Request) == "" || f.CreateKey != "" {
@@ -194,7 +194,14 @@ func (m *App) automationCreatePage() {
 							menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
 								defer m.Refresh()
 								if f.Agent != agent {
-									f.Agent, f.ProfileID, f.Draft, f.err = agent, "", nil, ""
+									pid := ""
+									if len(m.State.Profiles) > 0 {
+										pid = m.defaultProfileID(agent)
+									}
+									f.Agent, f.ProfileID, f.err = agent, pid, ""
+									if f.Draft != nil {
+										f.Draft.Agent, f.Draft.ProfileID = agent, pid
+									}
 								}
 							})
 						}
@@ -216,7 +223,10 @@ func (m *App) automationCreatePage() {
 								v := v
 								menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
 									defer m.Refresh()
-									f.ProfileID = v.ID
+									f.ProfileID, f.err = v.ID, ""
+									if f.Draft != nil {
+										f.Draft.ProfileID = v.ID
+									}
 								})
 							}
 						})

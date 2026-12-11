@@ -77,6 +77,15 @@ func TurnDiffStats(messages []Message) DiffLineStats {
 				s.files.Added += stats.Added
 				s.files.Deleted += stats.Deleted
 			}
+		default:
+			if m.Status != "completed" || m.Presentation == nil || len(m.Presentation.Changes) == 0 {
+				continue
+			}
+			for _, change := range m.Presentation.Changes {
+				stats := CountDiffLines(change.Diff)
+				s.files.Added += stats.Added
+				s.files.Deleted += stats.Deleted
+			}
 		}
 		turns[m.TurnID] = s
 	}

@@ -544,6 +544,9 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 		return 0
 	}
 	if !b.Ready() {
+		if b.ID() == catalog.Codex && c.Remote == nil && c.Ctx != nil && c.Ctx.Err() == nil && len(c.Profiles.Profiles) > 0 {
+			c.ConnectProfile(req.ProfileID)
+		}
 		return 0
 	}
 	if t.ID != 0 && (req.ProfileID != model.ThreadProfileID(t) || req.Agent != model.ThreadAgent(t)) {

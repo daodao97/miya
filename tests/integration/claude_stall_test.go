@@ -195,7 +195,13 @@ func TestStalledHint(t *testing.T) {
 	idle.Busy = false
 	codex := base
 	codex.Agent = ""
-	for name, th := range map[string]model.Thread{"recent output": fresh, "tool running": tool, "not busy": idle, "codex": codex} {
+	agyIdle := model.Thread{Agent: "antigravity", Busy: true, LastOutputAtMs: now.Add(-2 * time.Minute).UnixMilli()}
+	if h := appmodel.StalledHint(agyIdle, false, now); !strings.Contains(h, "2m") {
+		t.Fatalf("antigravity stall hint = %q", h)
+	}
+	agyTool := agyIdle
+	agyTool.Messages = []model.Message{{Role: "activity", Kind: "tool", Status: "inProgress"}}
+	for name, th := range map[string]model.Thread{"recent output": fresh, "tool running": tool, "antigravity tool running": agyTool, "not busy": idle, "codex": codex} {
 		if h := appmodel.StalledHint(th, false, now); h != "" {
 			t.Errorf("%s: %q", name, h)
 		}

@@ -677,6 +677,12 @@ func (c *Controller) commitProfiles(cfg profile.Config) error {
 	c.ProfileViewsCache = c.Profiles.Views(c.Providers.cfg)
 	c.invalidateProfileRuntimes()
 	c.restartCodexForProviders()
+	if c.Remote == nil && c.Ctx != nil && c.Ctx.Err() == nil && (c.Client != nil || c.Connecting || len(c.codexRuntimes().All()) > 0) {
+		defCodex := c.DefaultProfileID(catalog.Codex)
+		if _, err := c.BackendForProfile(defCodex); err == nil && !c.codexReadyForProfile(defCodex) {
+			c.ConnectProfile(defCodex)
+		}
+	}
 	if c.Memories().Engine != nil {
 		c.Memories().Engine.Configure(c.claudeCLIForProfile(c.MemoryProfileID()))
 	}

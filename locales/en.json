@@ -2474,5 +2474,12 @@
   "checkingShort": "Checking…",
   "notSignedInAuthorizeInProfiles": "Not signed in — authorize in Agents → Profiles",
   "manageInProfiles": "Manage in Profiles",
-  "codexSignInInProfilesHelp": "Sign in from Settings → Agents → Agent profiles to connect your Codex account."
+  "codexSignInInProfilesHelp": "Sign in from Settings → Agents → Agent profiles to connect your Codex account.",
+  "thoughtForPrefix": "Thought for ",
+  "activitySkippedOne": "1 skipped",
+  "activitySkippedMany": "%d skipped",
+  "activityFilterAll": "All (%d)",
+  "activityFilterFailed": "Failed (%d)",
+  "planHiddenEarlier": "… %d earlier",
+  "planHiddenMore": "… %d more"
 }

@@ -101,12 +101,13 @@ type Controller struct {
 	ClaudeError           string
 	ClaudeArgs, ClaudeEnv []string
 	ClaudeCommand         string
-	Profiles          profile.Config
-	ProfileViewsCache []profile.View
-	ProfileError      string
-	memoryProfileID   string
-	CodexRuntimes     *CodexRuntimeManager
-	claudeProfiles    map[string]*claudeProfileRuntime
+	Profiles              profile.Config
+	ProfileViewsCache     []profile.View
+	ProfileError          string
+	memoryProfileID       string
+	CodexRuntimes         *CodexRuntimeManager
+	primaryCodexProfileID string
+	claudeProfiles        map[string]*claudeProfileRuntime
 	piProfiles        map[string]*piProfileRuntime
 	// claudeModel and claudeEffort are Claude Code's choices, "" its default.
 	ClaudeModel, ClaudeEffort string

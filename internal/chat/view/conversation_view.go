@@ -170,6 +170,12 @@ type View struct {
 	// filesOpen are the replies whose changed files show, by group ID, and
 	// the files whose diff shows, by group ID and path.
 	filesOpen map[string]bool
+	// planOpen overrides the default open state of a group's hoisted plan.
+	planOpen map[int]bool
+	// failedOnly records which expanded activity runs filter to failed items.
+	failedOnly map[int]bool
+	// subGroupOpen records which secondary exploration groups are expanded.
+	subGroupOpen map[int]bool
 	// revealReply are the conversations to open at the start of their
 	// latest reply, rather than at their end, once it shows.
 	revealReply map[int]bool
@@ -179,6 +185,7 @@ type View struct {
 	openRev      *ui.Signal[uint64]
 	copiedRev    *ui.Signal[uint64]
 	translateRev *ui.Signal[uint64]
+	liveTick     *ui.Signal[uint64]
 }
 
 func (app *View) sigOpenRev() *ui.Signal[uint64] {
@@ -388,6 +395,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			arm = func() {
 				busyCancel = c.After(time.Second, func() {
 					busyTick.Update(func(v uint64) uint64 { return v + 1 })
+					app.sigLiveTick().Update(func(v uint64) uint64 { return v + 1 })
 					if getThread().Busy {
 						arm()
 					}
@@ -757,42 +765,106 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 			ui.Text(func() string { return msgfmt.FormatMessageTimestamp(group().Timestamp) }).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), mygostyle.Margin(0, 0, replyGap-activityGap, 0))
 		})
 		ui.Column().Key("runs").Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-			type replyRun struct {
-				msgfmt.ActivityRun
+			type replyItem struct {
+				key       any
+				plan      *msgfmt.TurnPlan
+				run       msgfmt.ActivityRun
+				groupID   int
 				gap       float32
 				streaming bool
 			}
-			ui.ForStore(func() []replyRun {
+			ui.ForStore(func() []replyItem {
 				g := group()
-				runs := msgfmt.ActivityRuns(g.Messages)
-				items := make([]replyRun, len(runs))
-				for i, run := range runs {
-					gap := float32(0)
-					if i > 0 {
-						gap = replyGap
-						previous := runs[i-1]
-						if (previous.Activity && run.Messages[0].Role == "assistant") ||
-							(run.Activity && previous.Messages[0].Role == "assistant") {
-							gap = activityGap
+				plan, bodyMsgs := msgfmt.ExtractTurnPlan(g.Messages)
+				runs := msgfmt.ActivityRuns(bodyMsgs)
+
+				var items []replyItem
+				prevActivity := false
+				nextGap := func(isActivity bool) float32 {
+					if len(items) == 0 {
+						return 0
+					}
+					if prevActivity || isActivity {
+						return activityGap
+					}
+					return replyGap
+				}
+				appendPlan := func() {
+					p := plan
+					items = append(items, replyItem{
+						key:       fmt.Sprintf("plan:%d", g.ID),
+						plan:      &p,
+						groupID:   g.ID,
+						gap:       nextGap(true),
+						streaming: g.Streaming,
+					})
+					prevActivity = true
+				}
+
+				planInsert := -1
+				if len(plan.Steps) > 0 {
+					planInsert = len(runs)
+					if n := len(runs); n > 0 {
+						last := runs[n-1]
+						if g.Streaming && last.Activity {
+							// Pin live checklist directly above the active trailing tool group.
+							planInsert = n - 1
+						} else if !g.Streaming && !last.Activity && len(last.Messages) > 0 && last.Messages[0].Role == "assistant" {
+							// Keep completed plan compact right above the final reply.
+							planInsert = n - 1
 						}
 					}
-					items[i] = replyRun{run, gap, g.Streaming && i == len(runs)-1}
+				}
+
+				for i, run := range runs {
+					if i == planInsert {
+						appendPlan()
+					}
+					isAct := run.Activity || (len(run.Messages) > 0 && run.Messages[0].Role != "assistant")
+					items = append(items, replyItem{
+						key:       msgfmt.MessageViewKey(run.Messages[0]),
+						run:       run,
+						groupID:   g.ID,
+						gap:       nextGap(isAct),
+						streaming: g.Streaming && i == len(runs)-1,
+					})
+					prevActivity = isAct
+				}
+				if planInsert == len(runs) {
+					appendPlan()
 				}
 				return items
-			}, func(run replyRun) any {
-				return msgfmt.MessageViewKey(run.Messages[0])
-			}, func(run *ui.Store[replyRun]) {
-				margin := mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(run.Get().gap, 0, 0, 0) })
+			}, func(item replyItem) any {
+				return item.key
+			}, func(item *ui.Store[replyItem]) {
+				margin := mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(item.Get().gap, 0, 0, 0) })
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), margin).Children(func() {
-					ui.Show(func() bool { return run.Get().Messages[0].Role == "assistant" }, func() {
-						app.assistantText(func() string { return msgfmt.Message(run.Get().Messages[0]).Content }, func() bool {
-							tail := run.Get()
-							return !tail.streaming || tail.Messages[0].Status == "completed"
+					ui.Show(func() bool {
+						cur := item.Get()
+						return cur.plan == nil && len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "assistant"
+					}, func() {
+						app.assistantText(func() string {
+							cur := item.Get()
+							if len(cur.run.Messages) == 0 {
+								return ""
+							}
+							return msgfmt.Message(cur.run.Messages[0]).Content
+						}, func() bool {
+							cur := item.Get()
+							if len(cur.run.Messages) == 0 {
+								return true
+							}
+							return !cur.streaming || cur.run.Messages[0].Status == "completed"
 						}, rows)
 					}, func() {
 						ui.Dynamic(func() {
-							item := run.Get()
-							app.activityRunView(item.ActivityRun, item.streaming, rows)
+							cur := item.Get()
+							switch {
+							case cur.plan != nil:
+								app.planChecklistView(cur.groupID, *cur.plan, cur.streaming, rows)
+							case len(cur.run.Messages) > 0:
+								app.activityRunView(cur.run, cur.streaming, rows)
+							}
 						})
 					})
 				})
@@ -923,46 +995,6 @@ func (app *View) responseActions(g msgfmt.MessageGroup) {
 	})
 }
 
-func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *ListHandle) {
-	if !run.Activity || len(run.Messages) == 1 {
-		app.messageView(run.Messages[0], streaming, rows)
-		return
-	}
-	summary := msgfmt.SummarizeActivities(run.Messages)
-	agents := subagent.Latest(run.Messages)
-	label := summary.Label
-	if s := subagent.Counts(agents); s != "" {
-		label += " · " + s
-	}
-	isExpanded := func() bool { return app.isOpen(-run.ID) }
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
-		header := widgets.Quiet().Key("header").Style(widgets.HoverColors, mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Auto), mygostyle.MinHeight(app.activityRowHeight()), mygostyle.Padding(0, 0), mygostyle.Gap(6)).
-			Role(ui.RoleDisclosure).Expanded(isExpanded).Label(label)
-		header.Children(func() {
-			if summary.Running || subagent.AnyActive(agents) {
-				ui.Spinner().Style(mygostyle.FontSize(12), mygostyle.NoShrink(true))
-			}
-			widgets.MutedText(label).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Wrap(true))
-			diffStatsView(summary.DiffStats, false)
-			app.Chevron(isExpanded)
-		})
-		header.OnClick(func() {
-			holdList(rows)
-			app.toggleOpen(-run.ID)
-		})
-		// Collapsed activity details are not built at all.
-		ui.Show(isExpanded, func() {
-			ui.Column().Key("details").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(2), mygostyle.Margin(0, 0, 0, 6), mygostyle.Padding(2, 0, 2, 12), mygostyle.BorderColor(widgets.Line), mygostyle.BorderWidth(0, 0, 0, 1), widgets.FoldReveal).Children(func() {
-				for _, m := range run.Messages {
-					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-						app.messageView(m, streaming, rows)
-					})
-				}
-			})
-		})
-	})
-}
-
 func (app *View) Chevron(open any) {
 	widgets.Turn(widgets.Icon("chevron-down", 14, widgets.Muted), open, 180)
 }
@@ -1063,16 +1095,29 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 			header = ui.Row().Key("header").Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8))
 		}
 		header.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.Padding(0, 0)).Label(title)
+		active := m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents)
 		header.Children(func() {
-			widgets.Icon(presented.Icon, 14, widgets.Muted)
+			iconTint := widgets.Muted
+			if m.Status == "failed" {
+				iconTint = widgets.Failed
+			}
+			widgets.Icon(presented.Icon, 14, iconTint)
 			color := widgets.Muted
 			if m.Status == "failed" {
 				color = widgets.Failed
 			}
-			if m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents) {
+			if active {
 				ui.Spinner().Style(mygostyle.FontSize(12))
 			}
 			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(color))
+			if active && m.StartedAtMs > 0 {
+				ui.Dynamic(func() {
+					_ = app.sigLiveTick().Get()
+					if elapsed := time.Now().UnixMilli() - m.StartedAtMs; elapsed >= 1000 {
+						ui.Text(msgfmt.FormatElapsed(elapsed)).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(11), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(widgets.Muted))
+					}
+				})
+			}
 			if hasDetails {
 				app.Chevron(isExpanded)
 			}
@@ -1082,6 +1127,17 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 				holdList(rows)
 				app.toggleOpen(m.ID)
 			})
+		}
+		if streaming && active && strings.EqualFold(m.Kind, "reasoning") {
+			if preview := msgfmt.ReasoningPreview(presented.Content); preview != "" {
+				ui.Show(func() bool { return !isExpanded() }, func() {
+					ui.Text(msgfmt.NativeText(preview)).Style(
+						mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0),
+						mygostyle.SingleLine(true), mygostyle.Ellipsis("…"),
+						mygostyle.Padding(0, 0, 0, 22), mygostyle.FontSize(11), mygostyle.TextColor(widgets.Muted),
+					)
+				})
+			}
 		}
 		ui.Show(isExpanded, func() {
 			ui.Column().Key("detail").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Margin(0, 0, 0, 6), mygostyle.Padding(2, 0, 2, 14), mygostyle.BorderColor(widgets.Line), mygostyle.BorderWidth(0, 0, 0, 1), widgets.FoldReveal).Children(func() {
@@ -1114,10 +1170,15 @@ func (app *View) activityDetail(m model.Message, presentation model.MessagePrese
 		ui.Column().Style(mygostyle.Gap(8), mygostyle.Padding(12), mygostyle.Background(widgets.Subtle), mygostyle.Radius(8)).Children(func() {
 			for i, p := range presentation.Plan {
 				marker, color := "○", widgets.Muted
-				if p.Status == "completed" {
+				switch strings.ToLower(p.Status) {
+				case "completed", "done":
 					marker, color = "✓", widgets.Success
-				} else if p.Status == "in_progress" || p.Status == "inProgress" {
+				case "in_progress", "inprogress":
 					marker, color = "◉", widgets.Ink
+				case "failed":
+					marker, color = "✕", widgets.Failed
+				case "skipped":
+					marker, color = "–", widgets.Muted
 				}
 				ui.Row().Key(i).Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Start)).Children(func() {
 					ui.Text(marker).Style(mygostyle.TextColor(color))

@@ -17,6 +17,8 @@ import (
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/async"
+	"miya/internal/automation"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	projectmodel "miya/internal/project/model"
@@ -696,3 +698,194 @@ func lastAssistantText(t model.Thread) string {
 
 // Keep json imported if needed for future assertions.
 var _ = json.RawMessage{}
+
+func TestAutomationSaveAndRunNowConnectsSecondaryCodexProfile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake CLI test requires unix")
+	}
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+
+	cwd := realTempDir(t)
+	defaultHome := filepath.Join(realTempDir(t), "codex-default-home")
+	secondaryHome := filepath.Join(realTempDir(t), "codex-secondary-home")
+	logDir := realTempDir(t)
+
+	fakeCodex := writeExecutableScript(t, t.TempDir(), "fake-codex-auto", `#!/bin/sh
+LOGDIR="`+logDir+`"
+MARKER="$MIYA_CODEX_MARKER"
+printf 'CODEX_HOME=%s\nMARKER=%s\n' "$CODEX_HOME" "$MARKER" > "$LOGDIR/launch-${MARKER}.log"
+
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -nE 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{"userAgent":"fake-codex"}}\n' "$id"
+      ;;
+    *'"method":"model/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"config/read"'*)
+      printf '{"id":%s,"result":{"config":{}}}\n' "$id"
+      ;;
+    *'"method":"thread/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"account/rateLimits/read"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf 'THREAD_START=%s\n' "$MARKER" >> "$LOGDIR/turns-${MARKER}.log"
+      printf '{"id":%s,"result":{"thread":{"id":"auto-tid-%s"},"sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request"}}\n' "$id" "$MARKER"
+      ;;
+    *'"method":"turn/start"'*)
+      printf 'TURN_START=%s\n' "$MARKER" >> "$LOGDIR/turns-${MARKER}.log"
+      printf '{"id":%s,"result":{"turn":{"id":"turn-1-%s","status":"inProgress"}}}\n' "$id" "$MARKER"
+      printf '{"method":"item/completed","params":{"threadId":"auto-tid-%s","turnId":"turn-1-%s","item":{"id":"msg-1","type":"agentMessage","text":"done-by-%s"}}}\n' "$MARKER" "$MARKER" "$MARKER"
+      printf '{"method":"turn/completed","params":{"threadId":"auto-tid-%s","turn":{"id":"turn-1-%s","status":"completed"}}}\n' "$MARKER" "$MARKER"
+      ;;
+  esac
+done
+`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var dispatchMu sync.Mutex
+	onMain := func(fn func()) {
+		dispatchMu.Lock()
+		defer dispatchMu.Unlock()
+		fn()
+	}
+
+	c := &Controller{
+		Ctx:      ctx,
+		Cancel:   cancel,
+		Cwd:      cwd,
+		Run:      onMain,
+		Projects: func() []projectmodel.Project { return []projectmodel.Project{{Name: filepath.Base(cwd), Path: cwd}} },
+		Agent:    func() string { return agentmeta.Codex },
+		Profiles: profile.Config{
+			Version: profile.CurrentVersion,
+			Defaults: map[string]string{
+				agentmeta.Codex:  profile.LegacyID(agentmeta.Codex),
+				agentmeta.Claude: profile.LegacyID(agentmeta.Claude),
+			},
+			Profiles: []profile.Profile{
+				{
+					ID:        profile.LegacyID(agentmeta.Codex),
+					Agent:     agentmeta.Codex,
+					Name:      "Codex",
+					Legacy:    true,
+					Enabled:   true,
+					AuthMode:  profile.AuthNative,
+					ConfigDir: defaultHome,
+					Command:   fakeCodex,
+					Env:       map[string]string{"MIYA_CODEX_MARKER": "default"},
+				},
+				{
+					ID:        "codex-secondary",
+					Agent:     agentmeta.Codex,
+					Name:      "Codex Secondary",
+					Enabled:   true,
+					AuthMode:  profile.AuthNative,
+					ConfigDir: secondaryHome,
+					Command:   fakeCodex,
+					Env:       map[string]string{"MIYA_CODEX_MARKER": "secondary"},
+				},
+				{
+					ID:       profile.LegacyID(agentmeta.Claude),
+					Agent:    agentmeta.Claude,
+					Name:     "Claude Code",
+					Legacy:   true,
+					Enabled:  true,
+					AuthMode: profile.AuthNative,
+				},
+			},
+		},
+	}
+	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
+	c.Active, c.SetActive = uiruntime.CreateSignal(0)
+	c.Status, c.SetStatus = uiruntime.CreateSignal("")
+	c.HistoryStatus, c.SetHistoryStatus = uiruntime.CreateSignal("")
+	c.Ready, c.SetReady = uiruntime.CreateSignal(false)
+	c.Models, c.SetModels = uiruntime.CreateSignal([]codex.Model{})
+	c.Model, c.SetModel = uiruntime.CreateSignal("")
+	c.Effort, c.SetEffort = uiruntime.CreateSignal("")
+	c.Approvals, c.SetApprovals = uiruntime.CreateSignal([]interaction.Request{})
+	c.Draft, c.SetDraft = uiruntime.CreateSignal("")
+	c.Attachments, c.SetAttachments = uiruntime.CreateSignal([]string{})
+	c.PermissionPolicy = func() string { return "full" }
+
+	onMain(func() {
+		c.StartAutomations(filepath.Join(t.TempDir(), "automations.json"), false)
+		// Only connect the default Codex profile at startup, matching real service startup.
+		c.ConnectProfile(c.DefaultProfileID(agentmeta.Codex))
+	})
+	defer func() {
+		onMain(func() {
+			if c.CodexRuntimes != nil {
+				c.CodexRuntimes.CloseAll()
+			}
+		})
+	}()
+
+	waitUntil(t, 10*time.Second, func() bool {
+		var ready bool
+		onMain(func() {
+			ready = c.codexReadyForProfile(profile.LegacyID(agentmeta.Codex))
+		})
+		return ready
+	}, "default Codex profile ready")
+
+	// Save an initial Claude automation, then modify its execution agent/profile
+	// to the unconnected secondary Codex profile (Enabled: false, simulating
+	// "Save and run once" without enabling the schedule) and run it immediately.
+	var initial automation.View
+	onMain(func() {
+		res, err := c.AutomationOp("automationSave", automation.Request{
+			Automation: &automation.Automation{
+				Name:         "Switch Profile Run",
+				Project:      cwd,
+				Agent:        agentmeta.Claude,
+				Schedule:     "0 9 * * *",
+				Instructions: "Run check",
+				Enabled:      false,
+			},
+		})
+		if err != nil {
+			t.Fatalf("save initial automation: %v", err)
+		}
+		initial = res.(automation.View)
+	})
+
+	var runReply any
+	onMain(func() {
+		edited := initial.Automation
+		edited.Agent = agentmeta.Codex
+		edited.ProfileID = "codex-secondary"
+		edited.Enabled = false
+		if _, err := c.AutomationOp("automationSave", automation.Request{Automation: &edited}); err != nil {
+			t.Fatalf("save edited automation: %v", err)
+		}
+		var err error
+		runReply, err = c.AutomationOp("automationRunNow", automation.Request{ID: edited.ID})
+		if err != nil {
+			t.Fatalf("automationRunNow prepare failed: %v", err)
+		}
+	})
+
+	if d, ok := runReply.(async.Reply); ok {
+		if _, err := d(); err != nil {
+			t.Fatalf("automationRunNow async execution failed: %v", err)
+		}
+	}
+
+	waitUntil(t, 10*time.Second, func() bool {
+		turnsLog, err := os.ReadFile(filepath.Join(logDir, "turns-secondary.log"))
+		return err == nil && strings.Contains(string(turnsLog), "TURN_START=secondary")
+	}, "secondary Codex profile connected on demand and executed automation turn")
+
+	if _, err := os.Stat(filepath.Join(logDir, "turns-default.log")); err == nil {
+		t.Fatalf("default Codex profile must not receive secondary profile's automation run")
+	}
+}

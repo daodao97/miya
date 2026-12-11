@@ -84,6 +84,16 @@ func TurnFiles(messages []model.Message) []FileChange {
 			case "Write":
 				add(path, editDiff("", inputText(input, "content")))
 			}
+		default:
+			if _, ok := turnDiff[m.TurnID]; ok || m.Presentation == nil || len(m.Presentation.Changes) == 0 {
+				continue
+			}
+			if m.Status == "failed" || m.Status == "inProgress" || m.Status == "in_progress" || m.Status == "interrupted" {
+				continue
+			}
+			for _, change := range m.Presentation.Changes {
+				add(change.Path, change.Diff)
+			}
 		}
 	}
 	out := make([]FileChange, 0, len(order))

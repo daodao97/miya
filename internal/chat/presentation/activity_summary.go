@@ -12,6 +12,7 @@ type ActivitySummary struct {
 	Label     string
 	DiffStats model.DiffLineStats
 	Running   bool
+	Failed    int
 }
 
 // SummarizeActivities describes one consecutive run of activities. The turn
@@ -113,6 +114,61 @@ func SummarizeActivities(messages []model.Message) ActivitySummary {
 				other++
 			}
 		default:
+			if m.Presentation != nil {
+				if len(m.Presentation.Changes) > 0 || m.Presentation.Action == "edit" {
+					counted := false
+					for _, change := range m.Presentation.Changes {
+						if change.Path != "" {
+							edited[change.Path] = struct{}{}
+							counted = true
+						}
+						if m.Status == "completed" {
+							stats := model.CountDiffLines(change.Diff)
+							summary.DiffStats.Added += stats.Added
+							summary.DiffStats.Deleted += stats.Deleted
+						}
+					}
+					if !counted {
+						for _, p := range m.Presentation.Paths {
+							if p != "" {
+								edited[p] = struct{}{}
+								counted = true
+							}
+						}
+					}
+					if !counted {
+						other++
+					}
+					continue
+				}
+				switch m.Presentation.Action {
+				case "read":
+					counted := false
+					for _, p := range m.Presentation.Paths {
+						if p != "" {
+							read[p] = struct{}{}
+							counted = true
+						}
+					}
+					if !counted {
+						if title := strings.TrimSpace(m.Presentation.Title); title != "" {
+							read[title] = struct{}{}
+						} else {
+							other++
+						}
+					}
+					continue
+				case "search":
+					searches++
+					continue
+				case "list":
+					listings++
+					continue
+				case "execute":
+					commands++
+					continue
+				}
+			}
 			other++
 		}
 	}
@@ -143,5 +199,6 @@ func SummarizeActivities(messages []model.Message) ActivitySummary {
 	}
 	summary.Label = strings.Join(parts, " · ")
 	summary.Running = running > 0
+	summary.Failed = failed
 	return summary
 }

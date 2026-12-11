@@ -366,7 +366,7 @@ func (app *App) automationRow(v automation.View) {
 		})
 		open.OnClick(func() {
 			defer app.Bump()
-			a.Page, a.Detail, a.confirmDelete = "detail", v.ID, ""
+			a.Page, a.Detail, a.confirmDelete, a.err = "detail", v.ID, "", ""
 		})
 		ui.Column().Style(style.Width(170), style.NoShrink(true), style.Gap(3)).Children(func() {
 			ui.Row().Style(style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
@@ -437,6 +437,7 @@ func (app *App) toggleAutomation(id string, on bool) {
 
 func (app *App) runAutomationNow(id string) {
 	a := &app.Autos
+	a.err = ""
 	app.autoCall("automationRunNow", automation.Request{ID: id}, func(_ json.RawMessage, err error) {
 		if err != nil {
 			a.err = err.Error()
@@ -521,6 +522,9 @@ func (app *App) automationDetail() {
 			widgets.ToolButton("trash-2", tr("Delete")).Key("delete").OnClick(func() { a.confirmDelete = v.ID; app.Bump() })
 		}
 	})
+	if a.err != "" {
+		ui.Text(a.err).Key("detail-error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Style(widgets.Reveal)
+	}
 	passed, total, rounds := 0, 0, 0
 	for _, r := range v.Runs {
 		if r.Result == automation.Skipped || r.Result == automation.Running {
@@ -561,6 +565,7 @@ func (app *App) automationDetail() {
 	})
 	app.triggersView(v)
 	save := func(mutate func(*automation.Automation)) {
+		a.err = ""
 		next := v.Automation
 		mutate(&next)
 		app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
@@ -786,6 +791,9 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 	if a.Agent != "" && a.Agent == c.CurrentAgent() {
 		a.ProfileID = c.CurrentProfileID()
 	}
+	if a.Agent != "" && a.ProfileID == "" && len(c.ProfileViews()) > 0 {
+		a.ProfileID = app.defaultProfileForAgent(a.Agent)
+	}
 	a.gen++
 	// The window reads the recipe files itself: they are on this computer,
 	// and a background service of an earlier version could not list them.
@@ -794,6 +802,9 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 		draft := *v
 		a.editID, a.Request, a.Draft = v.ID, textutil.FirstNonEmpty(v.Request, v.Instructions), &draft
 		a.project, a.Agent, a.ProfileID, a.enable = v.Project, v.Agent, v.ProfileID, v.Enabled
+		if a.ProfileID == "" && a.Agent != "" && len(c.ProfileViews()) > 0 {
+			a.ProfileID = v.EffectiveProfileID()
+		}
 	}
 }
 
@@ -813,7 +824,7 @@ func (app *App) startDraft() {
 	app.invalidateDraft()
 	g := a.gen
 	a.Drafting, a.DraftErr = true, ""
-	req := automation.Request{Request: a.Request, Project: a.project, Agent: a.Agent}
+	req := automation.Request{Request: a.Request, Project: a.project, Agent: a.Agent, ProfileID: a.ProfileID}
 	app.autoCall("automationDraft", req, func(raw json.RawMessage, err error) {
 		if g != a.gen {
 			return
@@ -911,7 +922,7 @@ func (app *App) automationComposer() {
 				app.Bump()
 			}
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
 			pb := widgets.Quiet().Key("project").Style(style.Height(28)).Style(style.Gap(6)).Style(style.PaddingX(9)).Label(tr("Projects"))
 			pb.Children(func() {
 				widgets.Icon("folder", 14, widgets.Muted)
@@ -960,15 +971,32 @@ func (app *App) automationComposer() {
 					if a.Agent != ag {
 						a.Agent = ag
 						a.ProfileID = ""
-						app.invalidateDraft()
+						if len(app.C.ProfileViews()) > 0 {
+							a.ProfileID = app.defaultProfileForAgent(ag)
+						}
+						if a.Drafting {
+							a.gen++
+							a.Drafting = false
+						}
+						a.DraftErr = ""
+						if a.Draft != nil {
+							a.Draft.Agent = ag
+							a.Draft.ProfileID = a.ProfileID
+						}
 					}
 				})
 			}
-			if usable := app.usableProfilesForAgent(a.Agent); len(usable) > 1 || (a.ProfileID != "" && a.ProfileID != profile.LegacyID(a.Agent)) {
-				effective := strings.TrimSpace(a.ProfileID)
-				if effective == "" {
-					effective = app.defaultProfileForAgent(a.Agent)
-				}
+			usable := app.usableProfilesForAgent(a.Agent)
+			effective := strings.TrimSpace(a.ProfileID)
+			if effective == "" && len(app.C.ProfileViews()) > 0 && a.Agent != "" {
+				effective = app.defaultProfileForAgent(a.Agent)
+			}
+			effectiveUsable := slices.ContainsFunc(usable, func(pv profile.View) bool { return pv.ID == effective })
+			showProfiles := len(usable) > 1 ||
+				(len(usable) == 1 && usable[0].ID != profile.LegacyID(a.Agent)) ||
+				(effective != "" && !effectiveUsable && len(app.C.ProfileViews()) > 0)
+			if showProfiles {
+				ui.Box().Style(style.Width(1), style.Height(14), style.NoShrink(true), style.Background(widgets.Line), style.Margin(0, 4, 0, 4))
 				for _, pv := range usable {
 					pv := pv
 					label := textutil.FirstNonEmpty(pv.Name, pv.ID)
@@ -982,6 +1010,16 @@ func (app *App) automationComposer() {
 					pb.OnClick(func() {
 						defer app.Bump()
 						a.ProfileID = pv.ID
+						a.DraftErr = ""
+						if a.Draft != nil {
+							a.Draft.ProfileID = pv.ID
+						}
+					})
+				}
+				if effective != "" && !effectiveUsable {
+					label := app.profileDisplayName(effective)
+					ui.Row().Key("auto-profile-unavailable:"+effective).Style(style.Height(28), style.Padding(0, 9), style.Radius(7), style.Background(widgets.SelectedBg), style.Align(style.Center)).Children(func() {
+						ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.SingleLine(true))
 					})
 				}
 			}
@@ -1186,8 +1224,12 @@ func (app *App) saveAutomationForm(runNow bool) {
 		return
 	}
 	d := a.Draft.Automation
-	d.ID, d.Enabled, d.Request, d.Project, d.Agent, d.ProfileID = a.editID, a.enable, strings.TrimSpace(a.Request), a.project, a.Agent, a.ProfileID
-	a.Saving = true
+	profileID := strings.TrimSpace(a.ProfileID)
+	if profileID == "" && len(app.C.ProfileViews()) > 0 && a.Agent != "" {
+		profileID = app.defaultProfileForAgent(a.Agent)
+	}
+	d.ID, d.Enabled, d.Request, d.Project, d.Agent, d.ProfileID = a.editID, a.enable, strings.TrimSpace(a.Request), a.project, a.Agent, profileID
+	a.Saving, a.DraftErr, a.err = true, "", ""
 	app.autoCall("automationSave", automation.Request{Automation: &d}, func(raw json.RawMessage, err error) {
 		a.Saving = false
 		if err != nil {

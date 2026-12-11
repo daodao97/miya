@@ -303,15 +303,29 @@ func (ps *phoneSession) onAutomationCreate(r remote.Request) bool {
 
 // onAutomationRun answers a phone's "automation-run" request; false ends the connection.
 func (ps *phoneSession) onAutomationRun(r remote.Request) bool {
+	type runPrepared struct {
+		res any
+		err error
+	}
+	prep, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() runPrepared {
+		res, err := ps.c.AutomationOp("automationRunNow", automation.Request{ID: r.AutomationID})
+		return runPrepared{res, err}
+	})
+	if !ok {
+		return false
+	}
+	runErr := prep.err
+	if d, isAsync := prep.res.(async.Reply); isAsync && runErr == nil {
+		_, runErr = d()
+	}
 	frame, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame {
-		_, err := ps.c.AutomationOp("automationRunNow", automation.Request{ID: r.AutomationID})
 		result := phoneproto.AutomationRunResult{RequestID: r.RequestID}
 		list, _ := ps.c.AutomationOp("automationList", automation.Request{})
 		result.List, _ = list.([]automation.View)
 		data, _ := json.Marshal(result)
 		frame := remote.Frame{Type: "automation-run", Data: data}
-		if err != nil {
-			frame.Error = err.Error()
+		if runErr != nil {
+			frame.Error = runErr.Error()
 		}
 		return frame
 	})

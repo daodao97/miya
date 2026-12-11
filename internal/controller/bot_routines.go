@@ -362,7 +362,7 @@ func (c *Controller) RunBotLookAroundNow(id string) error {
 		}
 		autoID = saved.ID
 	}
-	return c.Auto.StartRun(autoID, false)
+	return c.AutomationCall("automationRunNow", automation.Request{ID: autoID}, nil)
 }
 
 func lookAroundInstructions(botName, focus string) string {

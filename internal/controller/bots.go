@@ -277,10 +277,23 @@ func (c *Controller) UpdateBot(in bot.UpdateInput) (bot.View, error) {
 	if err != nil {
 		return bot.View{}, err
 	}
-	if in.Paused != nil {
-		if b, ok := store.Get(in.ID); ok && b.LookAround.AutomationID != "" && c.Auto != nil {
+	if b, ok := store.Get(in.ID); ok && b.LookAround.AutomationID != "" && c.Auto != nil {
+		if in.Agent != nil || in.ProfileID != nil {
+			if idx, found := c.Auto.Store.Find(b.LookAround.AutomationID); found {
+				autoCopy := c.Auto.Store.Automations[idx]
+				autoCopy.Agent = textFirst(b.Agent, model.AgentCodex)
+				autoCopy.ProfileID = b.ProfileID
+				if autoCopy.ProfileID == "" && b.Agent != "" {
+					autoCopy.ProfileID = model.LegacyProfileID(b.Agent)
+				}
+				_, _ = c.AutomationOp("automationSave", automation.Request{Automation: &autoCopy})
+			}
+		}
+		if in.Paused != nil {
 			_, _ = c.AutomationOp("automationToggle", automation.Request{ID: b.LookAround.AutomationID, Enabled: b.LookAround.Enabled && !b.Paused})
 		}
+	}
+	if in.Paused != nil {
 		c.syncBotChannels()
 	}
 	c.botsChanged()

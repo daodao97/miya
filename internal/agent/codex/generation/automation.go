@@ -27,9 +27,19 @@ func Structured(ctx context.Context, project, prompt, schemaJSON, model, task st
 // StructuredWithLaunch runs Structured with profile-specific Codex CLI flags
 // and environment variables.
 func StructuredWithLaunch(ctx context.Context, project, prompt, schemaJSON, model, task string, extraArgs, extraEnv []string) ([]byte, error) {
-	bin, err := codex.Binary()
-	if err != nil {
-		return nil, err
+	return StructuredWithBinary(ctx, "", project, prompt, schemaJSON, model, task, extraArgs, extraEnv)
+}
+
+// StructuredWithBinary runs Structured with an optional explicit Codex binary
+// and profile-specific CLI flags and environment variables.
+func StructuredWithBinary(ctx context.Context, binary, project, prompt, schemaJSON, model, task string, extraArgs, extraEnv []string) ([]byte, error) {
+	bin := binary
+	if bin == "" {
+		var err error
+		bin, err = codex.Binary()
+		if err != nil {
+			return nil, err
+		}
 	}
 	dir, err := os.MkdirTemp("", "miya-draft-")
 	if err != nil {

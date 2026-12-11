@@ -86,6 +86,83 @@ func TestProjectionRecognizesRunMCPToolTitles(t *testing.T) {
 	}
 }
 
+func TestProjectionSemanticActionsDiffsUsageAndPlan(t *testing.T) {
+	var messages []model.Message
+	p := projection{prefix: "turn"}
+	nextID := 0
+	gen := func() int { nextID++; return nextID }
+
+	p.apply(&messages, native.Update{
+		Type:      "agent_thought_chunk",
+		MessageID: "th1",
+		Content:   native.Content{Text: "Inspecting the presentation pipeline."},
+	}, 1000, gen)
+	if got := presentation.Message(messages[0]).Title; got != "Thinking…" {
+		t.Fatalf("live reasoning title = %q, want Thinking…", got)
+	}
+
+	p.apply(&messages, native.Update{
+		Type: "tool_call",
+		ToolCall: native.ToolCall{
+			ID: "r1", Title: "Read events.go", Kind: "read", Status: "completed",
+			Locations: []struct{ Path string }{{Path: "internal/agent/antigravity/events.go"}},
+		},
+	}, 7000, gen)
+	if got := presentation.Message(messages[0]).Title; got != "Thought for 6s" {
+		t.Fatalf("completed reasoning title = %q, want Thought for 6s", got)
+	}
+
+	old := "a := 1\n"
+	p.apply(&messages, native.Update{
+		Type: "tool_call",
+		ToolCall: native.ToolCall{
+			ID: "e1", Title: "Edit events.go", Kind: "edit", Status: "completed",
+			Content: []native.Content{{Type: "diff", Path: "internal/agent/antigravity/events.go", OldText: &old, NewText: "a := 2\nb := 3\n"}},
+		},
+	}, 8000, gen)
+	if messages[2].Presentation.Format != "files" || len(messages[2].Presentation.Changes) != 1 {
+		t.Fatalf("diff tool presentation = %+v", messages[2].Presentation)
+	}
+
+	p.apply(&messages, native.Update{
+		Type: "tool_call",
+		ToolCall: native.ToolCall{
+			ID: "c1", Kind: "execute", Status: "completed",
+			RawInput: json.RawMessage(`{"toolSummary":"Run unit tests"}`),
+		},
+	}, 9000, gen)
+	if messages[3].Presentation.Title != "Run unit tests" || messages[3].Presentation.Action != "execute" {
+		t.Fatalf("fallback summary title = %+v", messages[3].Presentation)
+	}
+
+	p.apply(&messages, native.Update{
+		Type: "plan",
+		Entries: []native.PlanEntry{
+			{Content: "Read", Status: "done"},
+			{Content: "Skip", Status: "skipped"},
+		},
+	}, 10000, gen)
+	if messages[4].Status != "completed" || messages[4].Presentation.Plan[0].Status != "completed" || messages[4].Presentation.Plan[1].Status != "skipped" {
+		t.Fatalf("plan normalization = %+v", messages[4])
+	}
+
+	summary := presentation.SummarizeActivities(messages[1:4])
+	if summary.Label != "Edited 1 file · Read 1 file · Ran 1 command" || summary.DiffStats != (model.DiffLineStats{Added: 2, Deleted: 1}) {
+		t.Fatalf("summary = %+v", summary)
+	}
+	files := presentation.TurnFiles(messages)
+	if len(files) != 1 || files[0].Path != "internal/agent/antigravity/events.go" || files[0].Stats != (model.DiffLineStats{Added: 2, Deleted: 1}) {
+		t.Fatalf("turn files = %+v", files)
+	}
+
+	var th model.Thread
+	applyUsageUpdate(&th, native.Update{Used: 4200, OutputTokens: 120, ThoughtTokens: 80})
+	applyUsageUpdate(&th, native.Update{Usage: &native.TokenUsage{TotalTokens: 5000, OutputTokens: 50}})
+	if th.Tokens != 5000 || th.TurnOutputTokens == nil || *th.TurnOutputTokens != 250 {
+		t.Fatalf("usage update = tokens:%d turnOut:%v", th.Tokens, th.TurnOutputTokens)
+	}
+}
+
 func TestProjectionCompletesChunksAtStreamBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name, firstID, secondID, replyID string

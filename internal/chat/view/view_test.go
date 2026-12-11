@@ -169,51 +169,58 @@ func TestActivityRunsOnlyExpandManually(t *testing.T) {
 					}
 				})
 			}, width, 600)
-			assertVisible := func(want bool) {
+			assertExpanded := func(want bool) {
 				t.Helper()
-				if tt.HasText("Ran first") != want || (tt.HasText("Running second") || tt.HasText("Ran second")) != want {
-					t.Fatalf("activities visible = %v, want %v: %v", !want, want, tt.Texts())
+				if tt.HasText("Ran first") != want {
+					t.Fatalf("completed history visible = %v, want %v: %v", !want, want, tt.Texts())
 				}
 			}
-			assertVisible(false)
+			// Collapsed running run hides completed history while surfacing the live active step.
+			assertExpanded(false)
+			if !tt.HasText("Running second") {
+				t.Fatalf("live tail did not surface active step: %v", tt.Texts())
+			}
 			if err := tt.Click("Ran 1 command · 1 running"); err != nil {
 				t.Fatal(err)
 			}
-			assertVisible(true)
+			assertExpanded(true)
 			// Completion and incoming body text must preserve a manual expansion.
 			host.thread.Messages[2].Status = "completed"
 			host.thread.Messages = append(host.thread.Messages, model.Message{ID: 4, Role: "assistant", TurnID: "live", Content: "Result"})
 			host.bump()
 			tt.Frame()
-			assertVisible(true)
+			assertExpanded(true)
 			host.thread.Busy = false
 			host.bump()
 			tt.Frame()
-			assertVisible(true)
+			assertExpanded(true)
 			if err := tt.Click("Ran 2 commands"); err != nil {
 				t.Fatal(err)
 			}
-			assertVisible(false)
+			assertExpanded(false)
+			if tt.HasText("Ran second") {
+				t.Fatalf("completed step remained visible after collapse: %v", tt.Texts())
+			}
 			// Running again, including pending sub-agents, never opens a closed batch.
 			host.thread.Busy = true
 			host.thread.Messages[2].Agents = []model.SubAgent{{ID: "agent", Status: "running"}}
 			host.bump()
 			tt.Frame()
-			assertVisible(false)
+			assertExpanded(false)
 			if err := tt.Click("Ran 2 commands · 1 Running"); err != nil {
 				t.Fatal(err)
 			}
-			assertVisible(true)
+			assertExpanded(true)
 			if err := tt.Click("Ran 2 commands · 1 Running"); err != nil {
 				t.Fatal(err)
 			}
-			assertVisible(false)
+			assertExpanded(false)
 			// Reopened history starts collapsed as well.
 			fresh := NewConversationView(host)
 			fresh.Mobile = mobile
 			v.Set(fresh)
 			tt.Frame()
-			assertVisible(false)
+			assertExpanded(false)
 		})
 	}
 }
@@ -458,6 +465,122 @@ func TestReasoningWithoutSummaryHasNoExpandablePlaceholder(t *testing.T) {
 			if !tt.HasText(m.Content) {
 				t.Fatal("real summary did not expand")
 			}
+		}
+	}
+}
+
+func TestMessageStreamLivePlanFailureFilterAndArchive(t *testing.T) {
+	now := time.Now().UnixMilli()
+	read := func(id int, path string) model.Message {
+		return model.Message{
+			ID: id, Role: "activity", Kind: "tool", Status: "completed", TurnID: "t1",
+			Presentation: &model.MessagePresentation{Title: "Read " + path, Icon: "file-text", Action: "read", Paths: []string{path}},
+		}
+	}
+	msgs := []model.Message{
+		{ID: 1, Role: "user", TurnID: "t1", Content: "Fix the build"},
+		{ID: 2, Role: "activity", Kind: "plan", Status: "inProgress", TurnID: "t1",
+			Presentation: &model.MessagePresentation{
+				Title: "Plan",
+				Plan: []model.PresentedPlanStep{
+					{Step: "Inspect codebase", Status: "completed"},
+					{Step: "Fix failing test", Status: "inProgress"},
+					{Step: "Run full suite", Status: "pending"},
+				},
+			}},
+		read(3, "a.go"),
+		read(4, "b.go"),
+		read(5, "c.go"),
+		read(6, "d.go"),
+		{ID: 7, Role: "activity", Kind: "tool", Status: "failed", TurnID: "t1",
+			Presentation: &model.MessagePresentation{Title: "Ran go test ./...", Icon: "terminal-2", Action: "execute", Content: "FAIL"}},
+		read(8, "e.go"),
+		read(9, "f.go"),
+		{ID: 10, Role: "activity", Kind: "tool", Status: "inProgress", TurnID: "t1", StartedAtMs: now - 5000,
+			Presentation: &model.MessagePresentation{Title: "Running go vet ./...", Icon: "terminal-2", Action: "execute"}},
+	}
+	host := newSnapshotHost(model.Thread{ID: 1, Busy: true, TurnID: "t1", HistoryLoaded: true, Messages: msgs})
+	v := NewConversationView(host)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
+	}, 744, 700)
+	tt.Frame()
+
+	// Live hoisted plan is open by default while streaming.
+	for _, want := range []string{"Plan · 1 / 3 completed", "Inspect codebase", "Fix failing test", "Running go vet ./..."} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing live stream element %q in %v", want, tt.Texts())
+		}
+	}
+	// Completed reads remain folded while running.
+	if tt.HasText("Read a.go") {
+		t.Fatalf("completed read expanded while collapsed: %v", tt.Texts())
+	}
+
+	// Finish the active tool, complete plan, and finish the turn.
+	msgs[1].Presentation = &model.MessagePresentation{
+		Title: "Plan",
+		Plan: []model.PresentedPlanStep{
+			{Step: "Inspect codebase", Status: "completed"},
+			{Step: "Fix failing test", Status: "completed"},
+			{Step: "Run full suite", Status: "completed"},
+		},
+	}
+	msgs[1].Status = "completed"
+	msgs[9].Status = "completed"
+	msgs[9].Presentation.Title = "Ran go vet ./..."
+	msgs = append(msgs, model.Message{ID: 11, Role: "assistant", TurnID: "t1", Status: "completed", Content: "All fixed."})
+	host.set(model.Thread{ID: 1, Busy: false, HistoryLoaded: true, Messages: msgs})
+	tt.Frame()
+
+	// Plan auto-collapses to a single compact header once finished.
+	if !tt.HasText("Plan · 3 / 3 completed") || tt.HasText("Inspect codebase") {
+		t.Fatalf("finished plan did not collapse cleanly: %v", tt.Texts())
+	}
+	// Failure cue surfaces the failed tool while collapsed.
+	if !tt.HasText("Ran go test ./...") {
+		t.Fatalf("collapsed failure cue missing: %v", tt.Texts())
+	}
+	// Clicking the failure cue expands directly into Failed (1) filter.
+	if err := tt.Click("Ran go test ./..."); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Failed (1)") || !tt.HasText("All (8)") {
+		t.Fatalf("failed filter bar missing after clicking failure cue: %v", tt.Texts())
+	}
+	// Switching to All (8) shows the secondary read-only exploration group instead of dumping all reads flat.
+	if err := tt.Click("All (8)"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Read 4 files") || tt.HasText("Read a.go") {
+		t.Fatalf("secondary exploration group did not collapse 4 consecutive reads: %v", tt.Texts())
+	}
+	if err := tt.Click("Read 4 files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Read a.go") {
+		t.Fatalf("secondary exploration group did not expand: %v", tt.Texts())
+	}
+
+	// Multi-stage completed turn keeps each stage's text and compact activity run directly visible without an outer archive wrapper.
+	multiStage := append(slices.Clone(msgs[:len(msgs)-1]),
+		model.Message{ID: 11, Role: "assistant", TurnID: "t1", Status: "completed", Content: "Installed macOS desktop, building iOS next."},
+		read(12, "ios.py"),
+		read(13, "xcode.py"),
+		model.Message{ID: 14, Role: "assistant", TurnID: "t1", Status: "completed", Content: "Both platforms installed."},
+	)
+	fresh := NewConversationView(host)
+	host.set(model.Thread{ID: 1, Busy: false, HistoryLoaded: true, Messages: multiStage})
+	tt2 := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { fresh.MessageList(host.ViewThread) })
+	}, 744, 700)
+	tt2.Frame()
+	for _, want := range []string{"Read 6 files · Ran 1 command · 1 failed", "Installed macOS desktop, building iOS next.", "Read 2 files", "Both platforms installed."} {
+		if !tt2.HasText(want) {
+			t.Fatalf("multi-stage turn missing direct stage %q: %v", want, tt2.Texts())
 		}
 	}
 }

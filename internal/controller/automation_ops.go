@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/agent/integrations"
 	"miya/internal/appmodel"
 	"miya/internal/async"
@@ -92,9 +94,22 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		if err != nil {
 			return nil, err
 		}
+		if r.Action == "validate" {
+			validated := next
+			if err := validated.Normalize(); err != nil {
+				return nil, err
+			}
+			if !exists {
+				validated.ID = ""
+			}
+			return validated, nil
+		}
 		a, err := c.Auto.Save(next)
 		if err != nil {
 			return nil, err
+		}
+		if a.Enabled {
+			c.warmAutomationProfile(a)
 		}
 		return s.View(a, now), nil
 	case "automationToggle":
@@ -108,14 +123,16 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 			a.Due = now
 		}
 		a.Enabled = r.Enabled
+		if a.Enabled {
+			c.warmAutomationProfile(*a)
+		}
 		c.Auto.Changed()
 		return nil, nil
 	case "automationDelete":
 		s.Delete(r.ID)
 		return nil, nil
 	case "automationRunNow":
-		_, err := c.Auto.Wake(automation.WakeEvent{Automation: r.ID, Source: automation.SourceManual})
-		return nil, err
+		return c.prepareAutomationRunNow(r.ID)
 	case "automationWake":
 		return c.Auto.Ingress(r.ID, r.Trigger, "", false, r.Data, r.Dedupe)
 	case "automationWorktree":
@@ -149,12 +166,37 @@ func (c *Controller) prepareAutomationDraft(ctx context.Context, r automation.Re
 		return nil, errors.New("Agent must be codex or claude-code")
 	}
 	draftProfileID := strings.TrimSpace(r.ProfileID)
-	if draftProfileID == "" && len(c.Profiles.Profiles) > 0 {
-		draftProfileID = c.DefaultProfileID(agent)
+	if len(c.Profiles.Profiles) > 0 {
+		if draftProfileID != "" {
+			p, ok := c.Profiles.Find(draftProfileID)
+			if !ok {
+				return nil, fmt.Errorf("profile %q not found", draftProfileID)
+			}
+			if _, err := c.BackendForProfile(draftProfileID); err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(r.Agent) != "" && agent != p.Agent {
+				return nil, fmt.Errorf("profile %q does not belong to agent %s", draftProfileID, agent)
+			}
+			agent = p.Agent
+		} else {
+			draftProfileID = c.DefaultProfileID(agent)
+		}
 	}
-	cfg, now := c.claudeCLI(), c.Auto.Now()
+	agents := integrations.DraftAgents{Claude: c.claudeCLI()}
+	if agent == catalog.Claude && draftProfileID != "" {
+		agents.Claude = c.claudeCLIForProfile(draftProfileID)
+	}
+	codexPID := c.DefaultProfileID(catalog.Codex)
+	if agent == catalog.Codex && draftProfileID != "" {
+		codexPID = draftProfileID
+	}
+	if bin, launch, _, err := c.codexLaunchForProfile(codexPID); err == nil {
+		agents.CodexBinary, agents.CodexArgs, agents.CodexEnv = bin, launch.Args, launch.Env
+	}
+	now := c.Auto.Now()
 	return async.Reply(func() (any, error) {
-		d, err := integrations.DraftAutomation(ctx, cfg, agent, project, request, now)
+		d, err := integrations.DraftAutomationWithAgents(ctx, agents, agent, project, request, now)
 		if err != nil {
 			return nil, err
 		}
@@ -227,6 +269,69 @@ func (c *Controller) StartAutomations(path string, schedule bool) {
 		done = c.Ctx.Done()
 	}
 	c.Auto.Start(done, schedule)
+	if schedule {
+		for _, a := range c.Auto.Store.Automations {
+			if a.Enabled {
+				c.warmAutomationProfile(a)
+			}
+		}
+	}
+}
+
+func (c *Controller) warmAutomationProfile(a automation.Automation) {
+	if c.Remote != nil || c.Ctx == nil || c.Ctx.Err() != nil || len(c.Profiles.Profiles) == 0 {
+		return
+	}
+	if a.Agent != catalog.Codex {
+		return
+	}
+	pid := a.EffectiveProfileID()
+	if _, err := c.BackendForProfile(pid); err == nil && !c.codexReadyForProfile(pid) {
+		c.ConnectProfile(pid)
+	}
+}
+
+func (c *Controller) prepareAutomationRunNow(id string) (any, error) {
+	if c.Auto == nil {
+		return nil, errors.New("Automations require the Miya background service")
+	}
+	i, ok := c.Auto.Store.Find(id)
+	if !ok {
+		return nil, errors.New("Automation not found")
+	}
+	a := c.Auto.Store.Automations[i]
+	if a.Agent == catalog.Codex && c.Remote == nil && c.Ctx != nil && c.Ctx.Err() == nil && len(c.Profiles.Profiles) > 0 {
+		pid := a.EffectiveProfileID()
+		if _, err := c.BackendForProfile(pid); err == nil && !c.codexReadyForProfile(pid) {
+			c.ConnectProfile(pid)
+			if waitCh := c.codexRuntimes().ConnectWaitChannel(pid); waitCh != nil {
+				ctx := c.Ctx
+				return async.Reply(func() (any, error) {
+					timer := time.NewTimer(15 * time.Second)
+					defer timer.Stop()
+					select {
+					case <-waitCh:
+					case <-timer.C:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					runErr, ok := async.OnMain(ctx, c.Dispatch, func() error {
+						if c.Auto == nil {
+							return errors.New("Automations require the Miya background service")
+						}
+						_, err := c.Auto.Wake(automation.WakeEvent{Automation: id, Source: automation.SourceManual})
+						return err
+					})
+					if !ok {
+						return nil, ctx.Err()
+					}
+					return nil, runErr
+				}), nil
+			}
+		}
+	}
+	_, err := c.Auto.Wake(automation.WakeEvent{Automation: id, Source: automation.SourceManual})
+	return nil, err
 }
 
 // autoRunReport is the result of a run whose agent reported none: its last

@@ -55,7 +55,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			delete(p.items, "plan")
 		case "agent_thought_chunk":
 			role, kind = "activity", "reasoning"
-			view.Title, view.Icon = tr("Thought"), "bulb"
+			view.Icon = "bulb"
 		}
 		p.serial++
 		p.openKey, p.openIndex = key, len(*messages)
@@ -76,16 +76,29 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		view := *m.Presentation
 		if u.ToolCall.Title != "" {
 			view.Title = u.ToolCall.Title
+		} else if view.Title == "" {
+			if summary := rawInputSummary(u.RawInput); summary != "" {
+				view.Title = summary
+			}
 		}
 		if u.Kind != "" {
 			switch u.Kind {
 			case "execute":
-				view.Icon = "terminal-2"
+				view.Icon, view.Action = "terminal-2", "execute"
 			case "edit", "delete", "move":
-				view.Icon = "file"
-			case "read", "search":
-				view.Icon = "search"
+				view.Icon, view.Action = "file", "edit"
+			case "read":
+				view.Icon, view.Action = "file-text", "read"
+			case "search":
+				view.Icon, view.Action = "search", "search"
+			case "fetch":
+				view.Icon, view.Action = "globe", "search"
+			case "list":
+				view.Icon, view.Action = "folder", "list"
 			}
+		}
+		for _, loc := range u.ToolCall.Locations {
+			view.Paths = appendUniquePath(view.Paths, loc.Path)
 		}
 		if u.ToolCall.Content != nil {
 			view.Content, view.Changes = "", nil
@@ -98,6 +111,7 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 					view.Changes = append(view.Changes, model.PresentedFileChange{
 						Path: c.Path, Diff: diffLines(old, c.NewText),
 					})
+					view.Paths = appendUniquePath(view.Paths, c.Path)
 					continue
 				}
 				if text := contentText(c); text != "" {
@@ -106,6 +120,14 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 					}
 					view.Content += text
 				}
+			}
+			if len(view.Changes) > 0 {
+				view.Format = "files"
+				if view.Action == "" {
+					view.Action = "edit"
+				}
+			} else if view.Format == "files" {
+				view.Format = "text"
 			}
 		} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 			view.Content = string(u.RawOutput)
@@ -128,15 +150,67 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		p.completeChunk(*messages, now)
 		m := p.item(messages, "plan", "plan", now, nextID)
 		view := model.MessagePresentation{Title: tr("Plan"), Format: "text"}
+		allTerminal := len(u.Entries) > 0
 		for _, entry := range u.Entries {
-			status := entry.Status
-			if status == "in_progress" {
-				status = "inProgress"
+			status := normalizePlanStatus(entry.Status)
+			if status != "completed" && status != "skipped" && status != "failed" {
+				allTerminal = false
 			}
 			view.Plan = append(view.Plan, model.PresentedPlanStep{Step: entry.Content, Status: status})
 		}
 		m.Presentation = &view
+		if allTerminal {
+			m.Status, m.CompletedAtMs = "completed", now
+		} else {
+			m.Status, m.CompletedAtMs = "inProgress", 0
+		}
 	}
+}
+
+func normalizePlanStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "in_progress", "inprogress":
+		return "inProgress"
+	case "done", "completed":
+		return "completed"
+	case "skipped":
+		return "skipped"
+	case "failed":
+		return "failed"
+	default:
+		return "pending"
+	}
+}
+
+func rawInputSummary(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var args map[string]any
+	if json.Unmarshal(raw, &args) != nil {
+		return ""
+	}
+	for _, key := range []string{"toolSummary", "toolAction", "description"} {
+		if s, ok := args[key].(string); ok {
+			if s = strings.TrimSpace(s); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func appendUniquePath(paths []string, p string) []string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return paths
+	}
+	for _, existing := range paths {
+		if existing == p {
+			return paths
+		}
+	}
+	return append(paths, p)
 }
 
 // AGY includes toolSummary in the ACP activity and strips it before tools/call.
@@ -220,4 +294,27 @@ func diffLines(old, current string) string {
 		}
 	}
 	return out.String()
+}
+
+func applyUsageUpdate(t *model.Thread, u native.Update) {
+	if u.Used > 0 {
+		t.Tokens = u.Used
+	} else if u.TotalTokens > 0 {
+		t.Tokens = u.TotalTokens
+	} else if u.Usage != nil && u.Usage.TotalTokens > 0 {
+		t.Tokens = u.Usage.TotalTokens
+	}
+	out := u.OutputTokens + u.ThoughtTokens
+	if u.Usage != nil {
+		if n := u.Usage.OutputTokens + u.Usage.ThoughtTokens; n > out {
+			out = n
+		}
+	}
+	if out <= 0 {
+		return
+	}
+	if t.TurnOutputTokens != nil {
+		out += *t.TurnOutputTokens
+	}
+	t.TurnOutputTokens = new(out)
 }

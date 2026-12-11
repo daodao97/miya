@@ -249,6 +249,12 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 				}
 			case "user_message_chunk":
 				// The user message is already in the transcript.
+			case "usage_update":
+				if run.streaming {
+					c.Update(threadID, func(t *model.Thread) {
+						applyUsageUpdate(t, e.Update)
+					})
+				}
 			case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
 				if run.streaming {
 					now := time.Now().UnixMilli()

@@ -10,9 +10,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/profile"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
 	"miya/internal/controller"
+	"miya/internal/widgets"
 )
 
 func automationSnapshot(t *testing.T, tt *ui.Tester, name string) {
@@ -197,4 +199,96 @@ func TestSharedWebhookVisibleWithoutAutomations(t *testing.T) {
 		t.Fatal("global webhook address was not copied")
 	}
 	automationSnapshot(t, tt, "desktop-shared-webhook")
+}
+
+func TestAutomationsEditProfileSnapshots(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	c.Cwd = t.TempDir()
+	c.ClaudeBinary = "/bin/echo"
+	c.Profiles = profile.Config{
+		Version: profile.CurrentVersion,
+		Defaults: map[string]string{
+			appmodel.AgentCodex:  profile.LegacyID(appmodel.AgentCodex),
+			appmodel.AgentClaude: profile.LegacyID(appmodel.AgentClaude),
+		},
+		Profiles: []profile.Profile{
+			{
+				ID:       profile.LegacyID(appmodel.AgentCodex),
+				Agent:    appmodel.AgentCodex,
+				Name:     "Codex",
+				Legacy:   true,
+				Enabled:  true,
+				AuthMode: profile.AuthNative,
+			},
+			{
+				ID:       profile.LegacyID(appmodel.AgentClaude),
+				Agent:    appmodel.AgentClaude,
+				Name:     "Claude Code",
+				Legacy:   true,
+				Enabled:  true,
+				AuthMode: profile.AuthNative,
+			},
+			{
+				ID:        "claude-work",
+				Agent:     appmodel.AgentClaude,
+				Name:      "Claude Work",
+				Enabled:   true,
+				AuthMode:  profile.AuthNative,
+				ConfigDir: t.TempDir(),
+			},
+		},
+	}
+	c.AgentAccounts = map[string]bool{
+		appmodel.AgentCodex:  true,
+		appmodel.AgentClaude: true,
+	}
+	c.StartAutomations(filepath.Join(t.TempDir(), "automations.json"), false)
+	now := atLocal("2026-11-02 08:30")
+	c.Auto.Now = func() time.Time { return now }
+	saved, err := c.Auto.Save(automation.Automation{
+		Name:         "每日 Issue 巡检",
+		Project:      c.Cwd,
+		Agent:        appmodel.AgentCodex,
+		ProfileID:    profile.LegacyID(appmodel.AgentCodex),
+		Request:      "每个工作日早上 9 点检查新 Issue 并运行测试",
+		Instructions: "检查最近 24 小时新开的 Issue，能修复的修复并运行 go test ./...",
+		Schedule:     "0 9 * * 1-5",
+		Check:        "go test ./...",
+		Rounds:       3,
+		Enabled:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := c.Auto.View(saved, now)
+	app.ShowAutomations()
+	app.OpenAutomationForm(&ev)
+	tt.Frame()
+	if err := tt.Click("Claude Code"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Claude Work"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	if app.Autos.Draft == nil || !tt.HasText("Save and run once") || !tt.HasText("Save") {
+		t.Fatalf("expected edit form to keep draft and Save and run once after switching agent/profile: %q", tt.Texts())
+	}
+
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	app.Appearance = "light"
+	app.Refresh()
+	tt.Frame()
+	automationSnapshot(t, tt, "automations-edit-profile-light")
+
+	app.Appearance = "dark"
+	app.Refresh()
+	tt.Frame()
+	automationSnapshot(t, tt, "automations-edit-profile-dark")
+
+	app.Appearance = "light"
+	widgets.ApplyDesktopPalette(false)
 }

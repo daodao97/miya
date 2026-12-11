@@ -27,14 +27,46 @@ func BinaryAvailable(id string) bool {
 	return false
 }
 
+// DraftAgents holds profile-resolved CLI launch configurations for drafting an
+// automation.
+type DraftAgents struct {
+	Claude      cli.Config
+	CodexBinary string
+	CodexArgs   []string
+	CodexEnv    []string
+}
+
 func DraftAutomation(ctx context.Context, cfg cli.Config, id, project, request string, now time.Time) (automation.Draft, error) {
+	return DraftAutomationWithAgents(ctx, DraftAgents{Claude: cfg}, id, project, request, now)
+}
+
+func DraftAutomationWithAgents(ctx context.Context, agents DraftAgents, id, project, request string, now time.Time) (automation.Draft, error) {
 	generators := map[string]automation.DraftGenerator{
-		agentmeta.Codex: codexgeneration.Automation,
+		agentmeta.Codex: func(ctx context.Context, project, prompt, schema string) ([]byte, error) {
+			return codexgeneration.StructuredWithBinary(ctx, agents.CodexBinary, project, prompt, schema, "", "draft the automation", agents.CodexArgs, agents.CodexEnv)
+		},
 		agentmeta.Claude: func(ctx context.Context, project, prompt, schema string) ([]byte, error) {
-			return claudegeneration.Automation(ctx, cfg, project, prompt, schema)
+			return claudegeneration.Automation(ctx, agents.Claude, project, prompt, schema)
 		},
 	}
+	available := func(agentID string) bool {
+		switch agentID {
+		case agentmeta.Codex:
+			return agents.CodexBinary != "" || BinaryAvailable(agentmeta.Codex)
+		case agentmeta.Claude:
+			return agents.Claude.Binary != "" || BinaryAvailable(agentmeta.Claude)
+		}
+		return false
+	}
 	generate := generators[id]
+	if generate == nil || !available(id) {
+		for _, fallback := range []string{agentmeta.Codex, agentmeta.Claude} {
+			if available(fallback) {
+				generate = generators[fallback]
+				break
+			}
+		}
+	}
 	if generate == nil {
 		generate = generators[agentmeta.Codex]
 	}

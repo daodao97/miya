@@ -252,6 +252,14 @@ type Resource struct {
 type Command struct{ Name, Description string }
 type PlanEntry struct{ Content, Status string }
 
+type TokenUsage struct {
+	InputTokens      int `json:"inputTokens,omitempty"`
+	OutputTokens     int `json:"outputTokens,omitempty"`
+	ThoughtTokens    int `json:"thoughtTokens,omitempty"`
+	TotalTokens      int `json:"totalTokens,omitempty"`
+	CachedReadTokens int `json:"cachedReadTokens,omitempty"`
+}
+
 type ToolCall struct {
 	ID        string                  `json:"toolCallId"`
 	Title     string                  `json:"title"`
@@ -264,12 +272,18 @@ type ToolCall struct {
 }
 
 type Update struct {
-	Type      string      `json:"sessionUpdate"`
-	Content   Content     `json:"content"`
-	Commands  []Command   `json:"availableCommands"`
-	Configs   []Config    `json:"configOptions"`
-	Entries   []PlanEntry `json:"entries"`
-	MessageID string      `json:"messageId"`
+	Type          string      `json:"sessionUpdate"`
+	Content       Content     `json:"content"`
+	Commands      []Command   `json:"availableCommands"`
+	Configs       []Config    `json:"configOptions"`
+	Entries       []PlanEntry `json:"entries"`
+	MessageID     string      `json:"messageId"`
+	Used          int         `json:"used,omitempty"`
+	Size          int         `json:"size,omitempty"`
+	OutputTokens  int         `json:"outputTokens,omitempty"`
+	ThoughtTokens int         `json:"thoughtTokens,omitempty"`
+	TotalTokens   int         `json:"totalTokens,omitempty"`
+	Usage         *TokenUsage `json:"usage,omitempty"`
 	ToolCall
 }
 

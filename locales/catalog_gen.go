@@ -29737,3 +29737,87 @@ func CodexSignInInProfilesHelp() string {
 func (msgs Messages) CodexSignInInProfilesHelp() string {
 	return Catalog.Format(msgs.locale, "codexSignInInProfilesHelp", nil)
 }
+
+// ThoughtForPrefix says "Thought for "
+// in the language the app shows.
+func ThoughtForPrefix() string {
+	return i18n.Say(func(l string) string { return In(l).ThoughtForPrefix() })
+}
+
+// ThoughtForPrefix says "Thought for "
+// in the language of msgs.
+func (msgs Messages) ThoughtForPrefix() string {
+	return Catalog.Format(msgs.locale, "thoughtForPrefix", nil)
+}
+
+// ActivitySkippedOne says "1 skipped"
+// in the language the app shows.
+func ActivitySkippedOne() string {
+	return i18n.Say(func(l string) string { return In(l).ActivitySkippedOne() })
+}
+
+// ActivitySkippedOne says "1 skipped"
+// in the language of msgs.
+func (msgs Messages) ActivitySkippedOne() string {
+	return Catalog.Format(msgs.locale, "activitySkippedOne", nil)
+}
+
+// ActivitySkippedMany says "%d skipped"
+// in the language the app shows.
+func ActivitySkippedMany() string {
+	return i18n.Say(func(l string) string { return In(l).ActivitySkippedMany() })
+}
+
+// ActivitySkippedMany says "%d skipped"
+// in the language of msgs.
+func (msgs Messages) ActivitySkippedMany() string {
+	return Catalog.Format(msgs.locale, "activitySkippedMany", nil)
+}
+
+// ActivityFilterAll says "All (%d)"
+// in the language the app shows.
+func ActivityFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityFilterAll() })
+}
+
+// ActivityFilterAll says "All (%d)"
+// in the language of msgs.
+func (msgs Messages) ActivityFilterAll() string {
+	return Catalog.Format(msgs.locale, "activityFilterAll", nil)
+}
+
+// ActivityFilterFailed says "Failed (%d)"
+// in the language the app shows.
+func ActivityFilterFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityFilterFailed() })
+}
+
+// ActivityFilterFailed says "Failed (%d)"
+// in the language of msgs.
+func (msgs Messages) ActivityFilterFailed() string {
+	return Catalog.Format(msgs.locale, "activityFilterFailed", nil)
+}
+
+// PlanHiddenEarlier says "… %d earlier"
+// in the language the app shows.
+func PlanHiddenEarlier() string {
+	return i18n.Say(func(l string) string { return In(l).PlanHiddenEarlier() })
+}
+
+// PlanHiddenEarlier says "… %d earlier"
+// in the language of msgs.
+func (msgs Messages) PlanHiddenEarlier() string {
+	return Catalog.Format(msgs.locale, "planHiddenEarlier", nil)
+}
+
+// PlanHiddenMore says "… %d more"
+// in the language the app shows.
+func PlanHiddenMore() string {
+	return i18n.Say(func(l string) string { return In(l).PlanHiddenMore() })
+}
+
+// PlanHiddenMore says "… %d more"
+// in the language of msgs.
+func (msgs Messages) PlanHiddenMore() string {
+	return Catalog.Format(msgs.locale, "planHiddenMore", nil)
+}

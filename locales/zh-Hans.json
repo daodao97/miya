@@ -2474,5 +2474,12 @@
   "checkingShort": "检测中…",
   "notSignedInAuthorizeInProfiles": "未登录 — 请在 智能体 → Profile 中授权登录",
   "manageInProfiles": "管理登录",
-  "codexSignInInProfilesHelp": "请在 设置 → 智能体 → 代理 Profile 中完成登录以连接 Codex 账号。"
+  "codexSignInInProfilesHelp": "请在 设置 → 智能体 → 代理 Profile 中完成登录以连接 Codex 账号。",
+  "thoughtForPrefix": "已思考 ",
+  "activitySkippedOne": "1 项已跳过",
+  "activitySkippedMany": "%d 项已跳过",
+  "activityFilterAll": "全部 (%d)",
+  "activityFilterFailed": "仅失败 (%d)",
+  "planHiddenEarlier": "… 前面还有 %d 步",
+  "planHiddenMore": "… 后面还有 %d 步"
 }

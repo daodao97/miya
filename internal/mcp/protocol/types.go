@@ -126,6 +126,8 @@ type AutomationArgs struct {
 	Check          string  `json:"check,omitempty"`
 	Rounds         int     `json:"rounds,omitempty"`
 	Agent          string  `json:"agent,omitempty"`
+	ProfileID      string  `json:"profile_id,omitempty"`
+	AltProfileID   string  `json:"profileId,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
 	Worktree       *bool   `json:"worktree,omitempty"`
 	StallAfter     *int    `json:"stallAfter,omitempty"`

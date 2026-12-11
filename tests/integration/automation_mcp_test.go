@@ -6,6 +6,7 @@ import (
 	"time"
 
 	codex "miya/internal/agent/codex/native"
+	"miya/internal/agent/profile"
 	"miya/internal/appmodel"
 	"miya/internal/async"
 	"miya/internal/automation"
@@ -171,5 +172,94 @@ func TestMCPCreateAutomationFromBackgroundProject(t *testing.T) {
 		if th.ID == 77 {
 			t.Fatal("the caller listed itself")
 		}
+	}
+}
+
+func TestMCPUpdateAutomationAgentAndProfile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	h := newAutomationHarness(t)
+	h.c.Run = func(f func()) { f() }
+	h.c.ClaudeBinary = "/bin/echo"
+	h.c.Profiles = profile.Config{
+		Version: profile.CurrentVersion,
+		Defaults: map[string]string{
+			appmodel.AgentClaude: profile.LegacyID(appmodel.AgentClaude),
+			appmodel.AgentCodex:  profile.LegacyID(appmodel.AgentCodex),
+		},
+		Profiles: []profile.Profile{
+			{
+				ID:       profile.LegacyID(appmodel.AgentClaude),
+				Agent:    appmodel.AgentClaude,
+				Name:     "Claude Code",
+				Legacy:   true,
+				Enabled:  true,
+				AuthMode: profile.AuthNative,
+			},
+			{
+				ID:        "claude-work",
+				Agent:     appmodel.AgentClaude,
+				Name:      "Claude Work",
+				Enabled:   true,
+				AuthMode:  profile.AuthNative,
+				ConfigDir: t.TempDir(),
+			},
+			{
+				ID:       profile.LegacyID(appmodel.AgentCodex),
+				Agent:    appmodel.AgentCodex,
+				Name:     "Codex",
+				Legacy:   true,
+				Enabled:  true,
+				AuthMode: profile.AuthNative,
+			},
+			{
+				ID:        "codex-work",
+				Agent:     appmodel.AgentCodex,
+				Name:      "Codex Work",
+				Enabled:   true,
+				AuthMode:  profile.AuthNative,
+				ConfigDir: t.TempDir(),
+			},
+		},
+	}
+
+	a := h.add(t, automation.Automation{
+		Name:         "Profile Switch Check",
+		Agent:        appmodel.AgentClaude,
+		ProfileID:    "claude-work",
+		Instructions: "Check issues",
+		Schedule:     "0 9 * * 1-5",
+	})
+
+	// 1. Updating agent without profile_id must clear stale claude-work ProfileID
+	// and resolve to Codex's default profile instead of failing profile/agent mismatch.
+	automationCaller(h, "update_automation")
+	res, err := h.c.MCP().Handle("mcpAutomationUpdate", mcpproto.Request{
+		Tool: "update_automation",
+		Auto: &mcpproto.AutomationArgs{ID: a.ID, Agent: appmodel.AgentCodex},
+	})
+	out := startDeferred(t, res, err)
+	card := miyaCard(t, h.c)
+	h.c.Respond(card, codex.ApprovalResult(card, true))
+	if got := await(t, out); !strings.Contains(got, "Updated") {
+		t.Fatalf("unexpected update reply: %q", got)
+	}
+	if got := h.s.Store.Automations[0]; got.Agent != appmodel.AgentCodex || got.ProfileID != profile.LegacyID(appmodel.AgentCodex) {
+		t.Fatalf("expected codex/%s after agent switch, got %s/%s", profile.LegacyID(appmodel.AgentCodex), got.Agent, got.ProfileID)
+	}
+
+	// 2. Updating profile_id directly (even across agents) resolves the target agent & profile.
+	automationCaller(h, "update_automation")
+	res, err = h.c.MCP().Handle("mcpAutomationUpdate", mcpproto.Request{
+		Tool: "update_automation",
+		Auto: &mcpproto.AutomationArgs{ID: a.ID, ProfileID: "claude-work"},
+	})
+	out = startDeferred(t, res, err)
+	card = miyaCard(t, h.c)
+	h.c.Respond(card, codex.ApprovalResult(card, true))
+	if got := await(t, out); !strings.Contains(got, "Updated") {
+		t.Fatalf("unexpected profile update reply: %q", got)
+	}
+	if got := h.s.Store.Automations[0]; got.Agent != appmodel.AgentClaude || got.ProfileID != "claude-work" {
+		t.Fatalf("expected claude-code/claude-work after profile_id switch, got %s/%s", got.Agent, got.ProfileID)
 	}
 }
