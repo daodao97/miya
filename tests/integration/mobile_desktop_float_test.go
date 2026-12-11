@@ -109,3 +109,133 @@ func TestDesktopFloatEndedSessionCloses(t *testing.T) {
 		t.Fatal("tapping the ended floating window should dismiss it")
 	}
 }
+
+func TestDesktopFloatDocksToEdgeAndExpands(t *testing.T) {
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Phase, p.Trackpad, p.Status = "live", true, "Connected · Full desktop"
+	m.Router().Push("/desktop")
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(tt, safeInsets{Top: 47, Bottom: 34})
+	tt.UsePointer(ui.PointerTouch, 1)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Show as floating window"); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		tt.Frame()
+	}
+
+	floatLabel := "Remote desktop floating window. Tap to return; drag to move."
+	dockLabel := "Remote desktop docked to edge. Tap to expand."
+
+	// Swipe from the right edge further right to dock to the right edge.
+	r, ok := tt.Find(floatLabel)
+	if !ok {
+		t.Fatal("floating window missing")
+	}
+	tt.FingerDown(ui.Point{X: r.X + 30, Y: r.Y + 30})
+	tt.Frame()
+	for _, dx := range []float32{24, 52, 76} {
+		tt.Advance(16 * time.Millisecond)
+		tt.FingerMove(ui.Point{X: r.X + 30 + dx, Y: r.Y + 30})
+		tt.Frame()
+	}
+	tt.FingerUp(ui.Point{X: r.X + 106, Y: r.Y + 30})
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	rightDock, ok := tt.Find(dockLabel)
+	if !ok || math.Abs(float64(rightDock.X+rightDock.W-390)) > 1 {
+		t.Fatalf("right docked handle missing or misaligned: %v", rightDock)
+	}
+	saveMobileNativeSnapshot(t, tt, "desktop-float-docked-right-light")
+	tt.SetDark(true)
+	tt.Advance(time.Second)
+	tt.Frame()
+	saveMobileNativeSnapshot(t, tt, "desktop-float-docked-right-dark")
+	tt.SetDark(false)
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	// Tap the right handle to expand back to the floating window (staying off /desktop).
+	if err := tt.Click(dockLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if m.Router().Path() == "/desktop" || !p.Floating {
+		t.Fatalf("expanding from docked edge should keep floating window instead of jumping to /desktop: path=%q floating=%v", m.Router().Path(), p.Floating)
+	}
+	expanded, ok := tt.Find(floatLabel)
+	if !ok {
+		t.Fatal("expanded floating window missing after tapping right handle")
+	}
+
+	// Move to the left edge, then swipe further left to dock to the left edge.
+	tt.FingerDown(ui.Point{X: expanded.X + 40, Y: expanded.Y + 30})
+	tt.Frame()
+	for _, dx := range []float32{70, 150, 205} {
+		tt.Advance(16 * time.Millisecond)
+		tt.FingerMove(ui.Point{X: expanded.X + 40 - dx, Y: expanded.Y + 30})
+		tt.Frame()
+	}
+	tt.FingerUp(ui.Point{X: expanded.X + 40 - 205, Y: expanded.Y + 30})
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	leftFloat, ok := tt.Find(floatLabel)
+	if !ok || math.Abs(float64(leftFloat.X-12)) > 1 {
+		t.Fatalf("floating window did not snap to left edge: %v", leftFloat)
+	}
+	tt.FingerDown(ui.Point{X: leftFloat.X + 80, Y: leftFloat.Y + 30})
+	tt.Frame()
+	for _, dx := range []float32{25, 55, 80} {
+		tt.Advance(16 * time.Millisecond)
+		tt.FingerMove(ui.Point{X: leftFloat.X + 80 - dx, Y: leftFloat.Y + 30})
+		tt.Frame()
+	}
+	tt.FingerUp(ui.Point{X: leftFloat.X, Y: leftFloat.Y + 30})
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	leftDock, ok := tt.Find(dockLabel)
+	if !ok || math.Abs(float64(leftDock.X)) > 1 {
+		t.Fatalf("left docked handle missing or misaligned: %v", leftDock)
+	}
+	saveMobileNativeSnapshot(t, tt, "desktop-float-docked-left-light")
+	tt.SetDark(true)
+	tt.Advance(time.Second)
+	tt.Frame()
+	saveMobileNativeSnapshot(t, tt, "desktop-float-docked-left-dark")
+	tt.SetDark(false)
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	// Tap the left handle to expand, then tap the expanded floating window to return to /desktop.
+	if err := tt.Click(dockLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find(floatLabel); !ok {
+		t.Fatal("expanded floating window missing after tapping left handle")
+	}
+	if err := tt.Click(floatLabel); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		tt.Frame()
+	}
+	if m.Router().Path() != "/desktop" || p.Floating {
+		t.Fatalf("tapping expanded floating window should restore /desktop: path=%q floating=%v", m.Router().Path(), p.Floating)
+	}
+}

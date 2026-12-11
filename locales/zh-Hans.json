@@ -2481,5 +2481,6 @@
   "activityFilterAll": "全部 (%d)",
   "activityFilterFailed": "仅失败 (%d)",
   "planHiddenEarlier": "… 前面还有 %d 步",
-  "planHiddenMore": "… 后面还有 %d 步"
+  "planHiddenMore": "… 后面还有 %d 步",
+  "remoteDesktopDockedToEdgeTapToExpand": "远程桌面已吸附到侧边。轻点展开。"
 }

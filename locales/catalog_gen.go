@@ -29821,3 +29821,15 @@ func PlanHiddenMore() string {
 func (msgs Messages) PlanHiddenMore() string {
 	return Catalog.Format(msgs.locale, "planHiddenMore", nil)
 }
+
+// RemoteDesktopDockedToEdgeTapToExpand says "Remote desktop docked to edge. Tap to expand."
+// in the language the app shows.
+func RemoteDesktopDockedToEdgeTapToExpand() string {
+	return i18n.Say(func(l string) string { return In(l).RemoteDesktopDockedToEdgeTapToExpand() })
+}
+
+// RemoteDesktopDockedToEdgeTapToExpand says "Remote desktop docked to edge. Tap to expand."
+// in the language of msgs.
+func (msgs Messages) RemoteDesktopDockedToEdgeTapToExpand() string {
+	return Catalog.Format(msgs.locale, "remoteDesktopDockedToEdgeTapToExpand", nil)
+}
