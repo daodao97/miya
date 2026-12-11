@@ -103,12 +103,7 @@ func TestActivityStreamSnapshots(t *testing.T) {
 			Content: "已全部修复并通过回归测试，详情见下方变更文件列表。"},
 	}
 
-	app, tt := testApp(t)
-	tt.SetScale(2)
-	app.Sidebar = false
 	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
-	c := app.C.(*controller.Controller)
-	c.SetReady(true)
 
 	liveThread := model.Thread{
 		ID: 1, Agent: catalog.Antigravity, ServerID: "s-live", Title: "长工具调用实时流",
@@ -122,17 +117,23 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		StartedAtMs: now - 180_000, CompletedAtMs: now - 10_000,
 		Messages: doneMessages,
 	}
-	c.SetThreads([]model.Thread{liveThread, doneThread})
 
 	for _, theme := range []struct {
 		name string
 		dark bool
 	}{{"light", false}, {"dark", true}} {
+		app, tt := testApp(t)
+		tt.SetScale(2)
+		app.Sidebar = false
 		if theme.dark {
 			app.Appearance = "dark"
 		} else {
 			app.Appearance = "light"
 		}
+		c := app.C.(*controller.Controller)
+		c.SetReady(true)
+		c.SetThreads([]model.Thread{liveThread, doneThread})
+
 		c.SetActive(1)
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -142,6 +143,13 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		save("desktop-stream-done-"+theme.name+".png", tt)
+
+		if err := tt.Click("Edited 2 files"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Advance(time.Second)
+		save("desktop-stream-expanded-"+theme.name+".png", tt)
 	}
 
 	// Mobile Light + Dark snapshots for live stream.

@@ -114,7 +114,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 		ui.Show(func() bool { return !isExpanded() && showLiveTail }, func() {
 			ui.Column().Key("live-tail").Style(
 				s.Width(s.Fill), s.MinWidth(0), s.Gap(2),
-				s.Margin(0, 0, 0, 6), s.Padding(2, 0, 2, 12),
+				s.Padding(2, 0, 2, 12),
 				s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 0, 1),
 				widgets.SwapFade,
 			).Children(func() {
@@ -212,7 +212,7 @@ func (app *View) failedCueRow(last model.Message, count int, onOpen func()) {
 	}
 	ui.Column().Key("failed-cue").Style(
 		s.Width(s.Fill), s.MinWidth(0),
-		s.Margin(0, 0, 0, 6), s.Padding(2, 0, 2, 12),
+		s.Padding(2, 0, 2, 12),
 		s.BorderColor(widgets.Failed.Alpha(0.45)), s.BorderWidth(0, 0, 0, 1),
 	).Children(func() {
 		btn := widgets.Quiet().Key("failed-btn").Style(
@@ -234,7 +234,7 @@ func (app *View) expandedActivityDetails(run msgfmt.ActivityRun, streaming bool,
 	showFilter := failedCount > 0 && len(run.Messages) >= failedFilterMinItems
 	ui.Column().Key("details").Style(
 		s.Width(s.Fill), s.MinWidth(0), s.Gap(4),
-		s.Margin(0, 0, 0, 6), s.Padding(2, 0, 2, 12),
+		s.Padding(2, 0, 2, 12),
 		s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 0, 1),
 		widgets.FoldReveal,
 	).Children(func() {

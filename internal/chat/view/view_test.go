@@ -584,3 +584,79 @@ func TestMessageStreamLivePlanFailureFilterAndArchive(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityGuideLineLeftAlignedWithHeader(t *testing.T) {
+	firstNonBgX := func(tt *ui.Tester, x0, x1, y int) (int, bool) {
+		img := tt.Image()
+		bg := img.RGBAAt(0, 0)
+		for x := x0; x <= x1; x++ {
+			if img.RGBAAt(x, y) != bg {
+				return x, true
+			}
+		}
+		return 0, false
+	}
+
+	for _, mobile := range []bool{false, true} {
+		name, width := "desktop", float32(744)
+		if mobile {
+			name, width = "phone", 390
+		}
+		t.Run(name, func(t *testing.T) {
+			msgs := []model.Message{
+				{ID: 1, Role: "user", TurnID: "t1", Content: "Check guide line alignment"},
+				{ID: 2, Role: "activity", Kind: "tool", Status: "completed", TurnID: "t1",
+					Presentation: &model.MessagePresentation{Title: "Read a.go", Icon: "file-text", Action: "read", Paths: []string{"a.go"}}},
+				{ID: 3, Role: "activity", Kind: "tool", Status: "failed", TurnID: "t1",
+					Presentation: &model.MessagePresentation{Title: "Ran go test ./...", Icon: "terminal-2", Action: "execute", Content: "FAIL"}},
+			}
+			host := newSnapshotHost(model.Thread{ID: 1, Busy: false, HistoryLoaded: true, Messages: msgs})
+			v := NewConversationView(host)
+			v.Mobile = mobile
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
+			}, width, 600)
+			tt.Frame()
+
+			header, ok := tt.Find("Read 1 file · 1 failed")
+			if !ok {
+				t.Fatalf("missing activity run header in %v", tt.Texts())
+			}
+			cue, ok := tt.Find("Ran go test ./...")
+			if !ok {
+				t.Fatalf("missing collapsed failure cue in %v", tt.Texts())
+			}
+			// Collapsed failure cue guide line must align with the left edge of the header text.
+			cueGuideX, ok := firstNonBgX(tt, int(header.X)-2, int(cue.X)-1, int(cue.Y+cue.H/2))
+			if !ok {
+				t.Fatalf("failed-cue guide line not drawn between x=%d and x=%d at y=%d", int(header.X)-2, int(cue.X)-1, int(cue.Y+cue.H/2))
+			}
+			if diff := cueGuideX - int(header.X); diff < -1 || diff > 1 {
+				t.Fatalf("failed-cue guide line x=%d not aligned with header text x=%.1f", cueGuideX, header.X)
+			}
+
+			// Expand the activity run and verify the expanded details guide line aligns with the header text.
+			if err := tt.Click("Read 1 file · 1 failed"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(time.Second)
+
+			header, ok = tt.Find("Read 1 file · 1 failed")
+			if !ok {
+				t.Fatal("header disappeared after expand")
+			}
+			child, ok := tt.Find("Read a.go")
+			if !ok {
+				t.Fatalf("expanded child missing in %v", tt.Texts())
+			}
+			detailsGuideX, ok := firstNonBgX(tt, int(header.X)-2, int(child.X)-1, int(child.Y+child.H/2))
+			if !ok {
+				t.Fatalf("expanded details guide line not drawn between x=%d and x=%d at y=%d", int(header.X)-2, int(child.X)-1, int(child.Y+child.H/2))
+			}
+			if diff := detailsGuideX - int(header.X); diff < -1 || diff > 1 {
+				t.Fatalf("expanded details guide line x=%d not aligned with header text x=%.1f", detailsGuideX, header.X)
+			}
+		})
+	}
+}
