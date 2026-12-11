@@ -268,9 +268,10 @@ func (c *Controller) threadRefWithProfile(t model.Thread) model.ThreadRef {
 	return ref
 }
 
-// resolveSendProfile resolves and validates the profile for a send request
-// without silently overriding an existing thread's bound profile, allowing a
-// mismatched agent, or falling back when a profile is archived/disabled/invalid.
+// resolveSendProfile resolves and validates the target agent/profile for a send
+// request (supporting explicit in-conversation agent/profile switches) while
+// rejecting agent/profile mismatches and archived/disabled/invalid profiles
+// without silent fallback.
 func (c *Controller) resolveSendProfile(t model.Thread, req *model.SendRequest) error {
 	if req == nil {
 		return nil

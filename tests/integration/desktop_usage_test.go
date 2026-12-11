@@ -205,8 +205,8 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
 	app.Refresh()
 	tt.Frame()
-	if !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Sign in to Codex") || !tt.HasText("Sign in to Claude Code") || !tt.HasText("Gemini Models · 7 days") || !tt.HasText("24% used") {
-		t.Fatalf("account page is missing sign-in or usage: %q", tt.Texts())
+	if !tt.HasText("Official accounts") || !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Gemini Models · 7 days") || !tt.HasText("24% used") {
+		t.Fatalf("account page is missing sign-in overview or usage: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Usage"); ok {
 		t.Fatal("separate usage tab remains")

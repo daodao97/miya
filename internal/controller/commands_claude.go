@@ -83,7 +83,7 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 		c.setClaudeCommands(cwd, nil, claudeCommandsFailed)
 		return
 	}
-	go func() {
+	c.goBg(func() {
 		cat, err := claude.ReadCatalog(ctx, binary, args, env, cwd)
 		list := cat.Commands
 		choices := make([]model.ComposerChoice, 0, len(list))
@@ -114,7 +114,7 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 			}
 			c.setClaudeCommands(cwd, choices, keep)
 		})
-	}()
+	})
 }
 
 func (c *Controller) setClaudeCommands(cwd string, choices []model.ComposerChoice, keep time.Duration) {

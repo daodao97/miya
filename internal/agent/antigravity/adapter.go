@@ -120,18 +120,18 @@ func (b *Adapter) Caps() catalog.Capabilities {
 
 func (b *Adapter) Effort() string {
 	effort := b.host.State().Effort
-	if option, ok := b.selectedModel(false); ok && len(option.Efforts) > 1 && !slices.Contains(option.Efforts, effort) {
+	if option, ok := b.selectedModel(false); ok && len(option.Efforts) > 0 && !slices.Contains(option.Efforts, effort) {
 		return ""
 	}
 	return effort
 }
 
 func (b *Adapter) EffortChoices() []string {
-	if option, ok := b.selectedModel(true); ok && len(option.Efforts) > 1 {
+	if option, ok := b.selectedModel(true); ok && len(option.Efforts) > 0 {
 		return option.Efforts
 	}
 	for _, option := range b.host.Metadata(b.host.Cwd(), true).Models {
-		if option.Value == "" && len(option.Efforts) > 1 {
+		if option.Value == "" && len(option.Efforts) > 0 {
 			return option.Efforts
 		}
 	}

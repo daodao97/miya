@@ -43,6 +43,7 @@ func TestClaudeReferencePromptTitles(t *testing.T) {
 }
 
 func TestClaudeReferenceSessionTitlePriorityAndRefresh(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	uiruntime.InlineDispatch.Store(true)
 	t.Cleanup(func() { uiruntime.InlineDispatch.Store(false) })

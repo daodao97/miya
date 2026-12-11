@@ -11,6 +11,8 @@ import (
 
 func TestSwitchThreadProfileSavesSessionAndHandsOffUnseenContext(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_SERVICE", "0")
 
 	c := NewLocalWindowController()

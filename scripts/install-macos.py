@@ -273,7 +273,7 @@ def stale_lsregister_paths(target: Path) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
     for line in proc.stdout.splitlines():
-        m = re.match(r"^\s*path:\s+(.+?)\s+\(0x[0-9a-fA-F]+\)\s*$", line)
+        m = re.match(r"^\s*path:\s+(.+?)\s+\(0x[\da-fA-F]+\)\s*$", line)
         if not m:
             continue
         raw = m.group(1).strip()

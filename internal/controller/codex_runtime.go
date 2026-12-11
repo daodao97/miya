@@ -51,6 +51,7 @@ type CodexRuntime struct {
 type CodexRuntimeManager struct {
 	mu       sync.RWMutex
 	runtimes map[string]*CodexRuntime
+	wg       sync.WaitGroup
 }
 
 func NewCodexRuntimeManager() *CodexRuntimeManager {
@@ -164,6 +165,7 @@ func (m *CodexRuntimeManager) CloseAll() {
 			rt.Client.Close()
 		}
 	}
+	m.wg.Wait()
 }
 
 func (c *Controller) codexRuntimes() *CodexRuntimeManager {
@@ -413,11 +415,14 @@ func (c *Controller) ConnectProfile(profileID string) {
 		}
 	}
 
+	rtMgr := c.codexRuntimes()
+	rtMgr.wg.Add(1)
 	go func() {
 		ctx, done := context.WithTimeout(connectionCtx, 15*time.Second)
 		client, err := codex.StartWithEnv(ctx, binary, cwd, launch.Env, append(mcpconfig.CodexArgs(cwd), launch.Args...)...)
 		done()
 		if err != nil {
+			defer rtMgr.wg.Done()
 			c.Dispatch(func() {
 				if !c.codexRuntimes().AcceptGeneration(pid, generation) {
 					return
@@ -439,6 +444,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 			return
 		}
 		go func() {
+			defer rtMgr.wg.Done()
 			select {
 			case <-connectionCtx.Done():
 				client.Close()

@@ -652,7 +652,7 @@ func (c *Controller) loadClaudeCommandsForProfile(profileID, cwd string) {
 		return
 	}
 	binary, args, env, ctx := snap.Binary, append([]string(nil), snap.Args...), append([]string(nil), snap.Env...), c.Ctx
-	go func() {
+	c.goBg(func() {
 		cat, err := claude.ReadCatalog(ctx, binary, args, env, cwd)
 		choices := claudeCatalogChoices(cat.Commands)
 		c.Dispatch(func() {
@@ -669,7 +669,7 @@ func (c *Controller) loadClaudeCommandsForProfile(profileID, cwd string) {
 			}
 			c.setClaudeCommandsForProfile(profileID, cwd, choices, keep)
 		})
-	}()
+	})
 }
 
 func (c *Controller) setClaudeCommandsForProfile(profileID, cwd string, choices []model.ComposerChoice, keep time.Duration) {
@@ -768,7 +768,7 @@ func (c *Controller) loadPiCommandsForProfile(profileID, cwd string) {
 		return
 	}
 	s, ctx := c.piSnapshotForProfile(profileID), c.Ctx
-	go func() {
+	c.goBg(func() {
 		if s.Binary == "" {
 			finish(nil, context.Canceled)
 			return
@@ -777,7 +777,7 @@ func (c *Controller) loadPiCommandsForProfile(profileID, cwd string) {
 		defer cancel()
 		choices, err := piagent.ReadCommands(ctx, s, cwd)
 		finish(choices, err)
-	}()
+	})
 }
 
 func (c *Controller) setPiCommandsForProfile(profileID, cwd string, choices []model.ComposerChoice, keep time.Duration) {

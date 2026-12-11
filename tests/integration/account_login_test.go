@@ -7,7 +7,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
+	"miya/internal/controller"
 	desktopui "miya/internal/ui"
 	"miya/internal/widgets"
 	"miya/locales"
@@ -61,13 +64,42 @@ func TestNativeLoginCardsShowProviderSpecificCodeDirection(t *testing.T) {
 }
 
 func TestAccountTabHasLocalNativeLoginEntryPoints(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	app, tt := testApp(t)
+	cc := app.C.(*controller.Controller)
+	if _, err := cc.SaveProfile(profile.Edit{
+		ID:       profile.LegacyID(catalog.Codex),
+		Agent:    catalog.Codex,
+		Name:     "Codex",
+		AuthMode: profile.AuthNative,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cc.SaveProfile(profile.Edit{
+		ID:       profile.LegacyID(catalog.Claude),
+		Agent:    catalog.Claude,
+		Name:     "Claude Code",
+		AuthMode: profile.AuthNative,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	app.Section, app.SettingsTab = "Settings", desktopui.AccountSettingsTab
 	app.Refresh()
 	tt.Frame()
-	for _, label := range []string{"Accounts on this computer", "Sign in to Codex", "Sign in to Claude Code", "Check Codex sign-in", "Check Claude Code sign-in"} {
+	for _, label := range []string{"Official accounts", "Codex", "Claude Code", "Manage in Profiles"} {
 		if _, ok := tt.Find(label); !ok {
-			t.Fatalf("missing account login entry %q in %q", label, tt.Texts())
+			t.Fatalf("missing account overview entry %q in %q", label, tt.Texts())
+		}
+	}
+	// Clicking Manage in Profiles jumps to Agents → Profiles and opens Official CLI sign-in.
+	if err := tt.Click("Manage in Profiles"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, label := range []string{"Official CLI sign-in", "Sign in to Codex", "Check Codex sign-in"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing Codex profile login entry %q in %q", label, tt.Texts())
 		}
 	}
 }

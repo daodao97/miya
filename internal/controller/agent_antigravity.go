@@ -377,7 +377,7 @@ func (h antigravityAgentHost) Metadata(project string, load bool) agent.SessionM
 	env := append([]string(nil), st.Env...)
 	deadline := time.Now().Add(35 * time.Second)
 	(*probesMap)[project] = deadline
-	go func() {
+	h.Controller.goBg(func() {
 		ctx, cancel := context.WithTimeout(h.Context(), 30*time.Second)
 		defer cancel()
 		sessions, m, err := antigravity.DiscoverWithEnv(ctx, binary, project, pid, env)
@@ -444,7 +444,7 @@ func (h antigravityAgentHost) Metadata(project string, load bool) agent.SessionM
 				h.RefreshProjectOrder()
 			}
 		})
-	}()
+	})
 	return meta
 }
 

@@ -48,7 +48,9 @@ func (c *Controller) claudeDiscoveryTargets() []claudeDiscoveryTarget {
 func (c *Controller) loadClaudeSessions() {
 	cwd := c.Cwd
 	targets := c.claudeDiscoveryTargets()
-	go c.loadClaudeSessionsWithTargets(cwd, targets)
+	c.goBg(func() {
+		c.loadClaudeSessionsWithTargets(cwd, targets)
+	})
 }
 
 // loadClaudeSessionsSync reads the sessions on the calling goroutine.

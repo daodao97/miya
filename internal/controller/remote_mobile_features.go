@@ -49,7 +49,8 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 		return req, nil
 	}
 	backend := c.BackendFor(agentID)
-	if pid := strings.TrimSpace(r.ProfileID); pid != "" {
+	pid := strings.TrimSpace(r.ProfileID)
+	if pid != "" {
 		if pb, err := c.BackendForProfile(pid); err == nil {
 			backend = pb
 		}
@@ -61,9 +62,11 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 			return option.Value == modelVal
 		})
 		if selected < 0 {
-			if agentID == agentmeta.Antigravity || strings.TrimSpace(r.ProfileID) != "" {
-				// Mobile caches options per agent rather than per profile; fall
-				// back to the target profile's default model instead of blocking send.
+			nonDefaultProfile := pid != "" && pid != c.DefaultProfileID(agentID)
+			if nonDefaultProfile {
+				// Mobile caches options per agent (default profile) rather than per
+				// profile; fall back to the target profile's default model instead
+				// of blocking send when switching or targeting a custom profile.
 				modelVal = ""
 				selected = slices.IndexFunc(options, func(option agent.ModelOption) bool {
 					return option.Value == ""
@@ -77,7 +80,7 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 		if selected >= 0 {
 			allowedEfforts = options[selected].Efforts
 		}
-		if len(allowedEfforts) <= 1 {
+		if len(allowedEfforts) == 0 {
 			allowedEfforts = backend.EffortChoices()
 		}
 		if effort != "" && !slices.Contains(allowedEfforts, effort) {

@@ -15,8 +15,20 @@ import (
 	"miya/internal/chat/model"
 )
 
+func fakeAgyPath(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestStage5AntigravityProfileValidationAndForcedFileStorage(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", fakeAgyPath(t))
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_SERVICE", "0")
 
 	c := NewLocalWindowController()
@@ -82,6 +94,8 @@ func TestStage5AntigravityProfileValidationAndForcedFileStorage(t *testing.T) {
 
 func TestStage5ProfileAwareLoginManagerAndAccountChecks(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_SERVICE", "0")
 
 	c := NewLocalWindowController()
@@ -195,6 +209,7 @@ func TestStage5ProfileAwareLoginManagerAndAccountChecks(t *testing.T) {
 
 func TestStage5AntigravityProviderWritesSettingsAndEnv(t *testing.T) {
 	t.Setenv("HOME", realTempDir(t))
+	t.Setenv("PATH", fakeAgyPath(t))
 	t.Setenv("MIYA_ISOLATED_DIR", realTempDir(t))
 	t.Setenv("MIYA_SERVICE", "0")
 
@@ -273,6 +288,7 @@ func TestRepairCachedThreadProfilesAntigravity(t *testing.T) {
 	isolated := realTempDir(t)
 	project := realTempDir(t)
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	t.Setenv("MIYA_ISOLATED_DIR", isolated)
 	t.Setenv("MIYA_SERVICE", "0")
 	t.Setenv("QUICKGUI_WORKSPACE", project)

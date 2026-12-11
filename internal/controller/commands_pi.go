@@ -55,7 +55,7 @@ func (c *Controller) loadPiCommands(cwd string) {
 		return
 	}
 	s, ctx := c.piSnapshot(), c.Ctx
-	go func() {
+	c.goBg(func() {
 		if s.Binary == "" {
 			finish(nil, context.Canceled)
 			return
@@ -64,7 +64,7 @@ func (c *Controller) loadPiCommands(cwd string) {
 		defer cancel()
 		choices, err := piagent.ReadCommands(ctx, s, cwd)
 		finish(choices, err)
-	}()
+	})
 }
 
 func (c *Controller) setPiCommands(cwd string, choices []model.ComposerChoice, keep time.Duration) {

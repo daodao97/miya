@@ -185,6 +185,8 @@ func TestComposerProfilePickerSwitchAndBoundBadge(t *testing.T) {
 
 func TestSettingsAgentsProfilesAndProviderReferenceProtection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_SERVICE", "0")
 
 	cc := controller.NewLocalWindowController()
@@ -297,6 +299,8 @@ func TestSettingsAgentsProfilesAndProviderReferenceProtection(t *testing.T) {
 
 func TestDesktopBotAutomationMemoryAndTranslationProfileSelectors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_SERVICE", "0")
 
 	cc := controller.NewLocalWindowController()

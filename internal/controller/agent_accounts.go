@@ -50,7 +50,7 @@ func (c *Controller) refreshAgentAccounts() {
 			continue
 		}
 		check := c.agentAccountCheck(id)
-		go func() {
+		c.goBg(func() {
 			ctx, stop := context.WithTimeout(parent, 15*time.Second)
 			defer stop()
 			available := check(ctx)
@@ -63,7 +63,7 @@ func (c *Controller) refreshAgentAccounts() {
 				c.AgentAccounts = accounts
 				c.agentAvailabilityChanged()
 			})
-		}()
+		})
 	}
 }
 

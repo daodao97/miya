@@ -62,17 +62,20 @@ func TestResolveSendProfileRejectsMismatchAndConflict(t *testing.T) {
 	c.loadProviders()
 	c.loadProfiles()
 
-	// Existing thread bound to codex-default rejects mismatched agent.
+	// Existing thread bound to codex-default switches cleanly to Claude's default profile when requested.
 	th := model.Thread{ID: 10, Agent: agentmeta.Codex, ProfileID: "codex-default"}
-	reqWrongAgent := model.SendRequest{ThreadID: 10, Agent: agentmeta.Claude, Text: "hi"}
-	if err := c.resolveSendProfile(th, &reqWrongAgent); err == nil {
-		t.Fatal("expected error when request agent conflicts with thread agent")
+	reqSwitchAgent := model.SendRequest{ThreadID: 10, Agent: agentmeta.Claude, Text: "hi"}
+	if err := c.resolveSendProfile(th, &reqSwitchAgent); err != nil {
+		t.Fatalf("unexpected error when switching thread agent to Claude: %v", err)
+	}
+	if reqSwitchAgent.Agent != agentmeta.Claude || reqSwitchAgent.ProfileID != profile.LegacyID(agentmeta.Claude) {
+		t.Fatalf("expected resolved switch to %s/%s, got %s/%s", agentmeta.Claude, profile.LegacyID(agentmeta.Claude), reqSwitchAgent.Agent, reqSwitchAgent.ProfileID)
 	}
 
-	// Existing thread bound to codex-default rejects conflicting profileID.
-	reqConflictProfile := model.SendRequest{ThreadID: 10, Agent: agentmeta.Codex, ProfileID: "claude-default", Text: "hi"}
+	// Existing thread rejects profileID that belongs to a different agent than req.Agent.
+	reqConflictProfile := model.SendRequest{ThreadID: 10, Agent: agentmeta.Codex, ProfileID: profile.LegacyID(agentmeta.Claude), Text: "hi"}
 	if err := c.resolveSendProfile(th, &reqConflictProfile); err == nil {
-		t.Fatal("expected error when request profile conflicts with thread bound profile")
+		t.Fatal("expected error when request profile belongs to a different agent than request agent")
 	}
 
 	// New thread with profile belonging to another agent fails.

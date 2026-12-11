@@ -73,6 +73,8 @@ type Controller struct {
 
 	// auto is the automations, in the controller that runs them.
 	Auto *automation.Runner
+
+	bgWg sync.WaitGroup
 	// miyaPending are the answers Miya's own cards wait for.
 	miyaPending map[string]chan bool
 	miyaSerial  int
@@ -314,19 +316,30 @@ func newChatController() *Controller {
 		c.SetThreads(cached)
 		c.SetHistoryStatus("")
 	}
-	c.Ctx, c.Cancel = context.WithCancel(context.Background())
+	baseCtx, baseCancel := context.WithCancel(context.Background())
+	c.Ctx = baseCtx
+	var cancelOnce sync.Once
+	c.Cancel = func() {
+		cancelOnce.Do(func() {
+			c.Closed = true
+			if c.agentAccountsCancel != nil {
+				c.agentAccountsCancel()
+			}
+			baseCancel()
+			if c.CodexRuntimes != nil {
+				c.CodexRuntimes.CloseAll()
+			}
+			if c.Client != nil {
+				c.Client.Close()
+			}
+			c.bgWg.Wait()
+		})
+	}
 	uiruntime.OnCleanup(func() {
 		for _, t := range c.Threads() {
 			c.BackendOf(t).Suspend(t)
 		}
-		c.Closed = true
 		c.Cancel()
-		if c.CodexRuntimes != nil {
-			c.CodexRuntimes.CloseAll()
-		}
-		if c.Client != nil {
-			c.Client.Close()
-		}
 	})
 	c.startAgentAccountChecks()
 	c.discoverAll()
@@ -460,7 +473,21 @@ func (c *Controller) DeleteProject(path string) {
 	c.removeProject(path, true)
 }
 
+func (c *Controller) goBg(fn func()) {
+	if c.Closed {
+		return
+	}
+	c.bgWg.Add(1)
+	go func() {
+		defer c.bgWg.Done()
+		fn()
+	}()
+}
+
 func (c *Controller) Dispatch(f func()) {
+	if c.Closed {
+		return
+	}
 	run := c.Run
 	if run == nil {
 		run = uiruntime.RunOnMain
