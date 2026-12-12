@@ -42,6 +42,10 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.Memories().Store = memory.New(filepath.Join(appdir.Dir(), "memory"))
 	s := serviceserver.New(c, ex)
 	c.Push = notification.NewHub()
+	// A missing or damaged file is not proof that all completions were read.
+	if c.desktopUnreadLoaded {
+		c.Push.ReconcileCompletions(c.DesktopUnread)
+	}
 	c.Pressure = pressure.New(integrations.Quotas().Read, func(agent string) string {
 		// No guess for an agent the catalog does not know; "" is the default.
 		d, ok := catalog.Lookup(agent)

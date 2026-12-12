@@ -235,7 +235,11 @@ func (b *Adapter) Stop(t model.Thread) {
 			return
 		}
 		for _, approval := range pending {
-			replyPermission(client, approval.nativeID, approval.permission, "")
+			if approval.form != nil {
+				replyForm(client, approval.nativeID, map[string]any{"action": "cancel"})
+			} else {
+				replyPermission(client, approval.nativeID, approval.permission, "")
+			}
 		}
 	}()
 }

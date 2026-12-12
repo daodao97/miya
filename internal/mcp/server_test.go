@@ -133,3 +133,30 @@ func TestAdditionalPropertiesFalseEnforcedAtRuntime(t *testing.T) {
 		t.Fatalf("expected unknown argument rejection, got: %s", output.String())
 	}
 }
+
+func TestAgentConfigReadNormalizesOmittedArguments(t *testing.T) {
+	var gotArgs string
+	var output bytes.Buffer
+	input := strings.NewReader(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"agent_config_read\"}}\n",
+	)
+	err := mcp.Serve(input, &output, "/workspace", func(_ string, args, out any) error {
+		raw, _ := json.Marshal(args)
+		var req struct {
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		gotArgs = string(req.Arguments)
+		if dst, ok := out.(*json.RawMessage); ok {
+			*dst = json.RawMessage(`{"ok":true}`)
+		}
+		return nil
+	}, func(time.Duration) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotArgs != `{}` {
+		t.Fatalf("omitted arguments normalized to %q, want {}", gotArgs)
+	}
+}

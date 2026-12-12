@@ -139,6 +139,7 @@ func (c *Controller) checkpointOnThreadUpdate(old, next model.Thread, cwd string
 				return
 			}
 			patch := diffRes.Patch
+			stats := model.CountDiffLines(patch)
 			if len(patch) > checkpointMaxTurnPatch {
 				patch = patch[:checkpointMaxTurnPatch]
 			}
@@ -154,13 +155,15 @@ func (c *Controller) checkpointOnThreadUpdate(old, next model.Thread, cwd string
 					if turnAlreadyHasDiff(t.Messages) {
 						return
 					}
+					statsCopy := stats
 					t.Messages = append(t.Messages, model.Message{
 						ID:            c.NextID(),
 						Role:          "activity",
 						Kind:          "diff",
 						ItemID:        "checkpoint:" + rec.TurnID,
-						TurnID:        rec.TurnID,
+						TurnID:        latestTurnMessageTurnID(t.Messages, rec.TurnID),
 						Content:       patch,
+						DiffStats:     &statsCopy,
 						Status:        "completed",
 						CompletedAtMs: rec.CompletedAt.UnixMilli(),
 					})
@@ -168,6 +171,18 @@ func (c *Controller) checkpointOnThreadUpdate(old, next model.Thread, cwd string
 			})
 		}()
 	}
+}
+
+func latestTurnMessageTurnID(messages []model.Message, fallback string) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if id := strings.TrimSpace(messages[i].TurnID); id != "" {
+			return id
+		}
+		if messages[i].Role == "user" {
+			break
+		}
+	}
+	return fallback
 }
 
 func turnAlreadyHasDiff(messages []model.Message) bool {

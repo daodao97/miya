@@ -12,6 +12,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
+	"miya/internal/interaction/legacy"
 	"miya/internal/uiruntime"
 )
 
@@ -174,7 +175,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 }
 
 func (b Adapter) Reply(a interaction.Request, reply interaction.Response) {
-	b.host.Respond(a, encodeLegacyResponse(reply))
+	b.host.Respond(a, legacy.EncodeResponse(a, reply))
 }
 
 func (b Adapter) RunCommand(_ int, command, _ string) (int, string) {

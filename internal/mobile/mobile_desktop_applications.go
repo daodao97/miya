@@ -387,39 +387,48 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 		p.overlays = append(p.overlays, ui.Rect{X: left, Y: p.View.H - bottom - b.H, W: width, H: b.H})
 	}
 	maxH := max(140, min(p.View.H-bottom-28, 420))
+	filter := widgets.ValueSignal(&p.AppSearch)
+	loading := ui.NewMemo(func() bool {
+		m.revision().Get()
+		return p.appSwitcherLoading
+	})
 	panel.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Row().Key("desktop-switcher-search-bar").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(38), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusControl)).Children(func() {
 				widgets.Icon("search", 16, pal.muted)
-				search := ui.TextInput(widgets.ValueSignal(&p.AppSearch)).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
+				search := ui.TextInput(filter).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
 				search.Key("desktop-switcher-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(8, 0), s.FontSize(m.Font(14)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface))
 				search.OnSubmit(func() {
 					c.Blur()
 				})
-				if p.AppSearch != "" {
+				ui.Show(func() bool { return filter.Get() != "" }, func() {
 					m.navActionTinted("clear-switcher-search", tr("Close search"), "x", 14, pal.muted).OnClick(func() {
-						defer m.Refresh()
-						p.AppSearch = ""
+						filter.Set("")
 					})
-				}
+				})
 			})
-			refresh := m.phoneButton().Style(s.Width(44), s.Height(44), s.Padding(0), s.Radius(22), s.Justify(s.Center), s.Align(s.Center), s.Background(pal.surface)).Label(tr("Refresh list")).Disabled(p.appSwitcherLoading)
+			refresh := m.phoneButton().Style(s.Width(44), s.Height(44), s.Padding(0), s.Radius(22), s.Justify(s.Center), s.Align(s.Center), s.Background(pal.surface)).Label(tr("Refresh list")).Disabled(loading)
 			refresh.Children(func() { widgets.Icon("refresh", 18, pal.ink) })
 			refresh.OnClick(func() {
 				defer m.Refresh()
 				m.desktopRefreshAppSwitcher(p)
 			})
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(maxH-64)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		// Keep the scroll view and its active touch alive across desktop frames.
+		// A new search starts at the top, a window refresh keeps the offset.
+		list := ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(maxH-64), s.Gap(10))
+		ui.Watch(filter.Get, func(_, _ string) { list.ScrollTo(0, 0) })
+		list.Children(func() {
+			ui.Dynamic(func() {
+				busy := loading.Get()
+				query := strings.ToLower(strings.TrimSpace(filter.Get()))
 				if p.runningErr != "" {
 					ui.Text(p.runningErr).Style(s.FontSize(m.Font(13)), s.TextColor(pal.muted), s.LineHeight(1.4))
 				}
-				if p.appSwitcherLoading && len(p.runningWindows) == 0 && len(p.Apps) == 0 {
+				if busy && len(p.runningWindows) == 0 && len(p.Apps) == 0 {
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(12)).Children(func() { ui.Spinner() })
 					return
 				}
-				query := strings.ToLower(strings.TrimSpace(p.AppSearch))
 				var running []desktop.Window
 				for _, w := range p.runningWindows {
 					if query == "" || strings.Contains(strings.ToLower(w.App+" "+w.Title+" "+w.BundleID), query) {
@@ -463,8 +472,8 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 						}
 					})
 				}
+				var apps []desktop.Application
 				if p.AppsAvailable {
-					var apps []desktop.Application
 					for _, app := range p.Apps {
 						if query == "" || strings.Contains(strings.ToLower(app.Name+" "+app.BundleID+" "+app.ID), query) {
 							apps = append(apps, app)
@@ -499,7 +508,7 @@ func (m *App) desktopAppSwitcherPanel(p *MobileDesktopPage, left, bottom, width 
 						}
 					}
 				}
-				if len(running) == 0 && len(p.Apps) == 0 && !p.appSwitcherLoading && p.runningErr == "" {
+				if len(running) == 0 && len(apps) == 0 && !busy && p.runningErr == "" {
 					ui.Text(tr("No apps found.")).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted))
 				}
 			})

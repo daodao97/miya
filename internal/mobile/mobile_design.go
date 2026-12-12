@@ -189,12 +189,18 @@ func (m *App) mobileInputSignal(key string, value *ui.Signal[string], label, pla
 
 // mobileTextArea creates a consistently styled iOS multiline text area.
 func (m *App) mobileTextArea(key string, value *string, label, placeholder string, minLines, maxLines int, insideCard bool) ui.Element {
+	return m.mobileTextAreaSignal(key, widgets.ValueSignal(value), label, placeholder, minLines, maxLines, insideCard).Element
+}
+
+func (m *App) mobileTextAreaSignal(key string, value *ui.Signal[string], label, placeholder string, minLines, maxLines int, insideCard bool) *ui.TextAreaElement {
 	bg := m.groupedFieldBackground(insideCard)
-	return ui.TextAreaBase(widgets.ValueSignal(value)).
+	input := ui.TextAreaBase(value)
+	input.
 		Placeholder(placeholder).
 		Lines(minLines, maxLines).Key(key).
 		Label(label).
 		Style(style.Width(style.Fill), style.MinHeight(88), style.Padding(12, 14), style.FontSize(m.Font(16)), style.Background(bg), style.BorderWidth(0.5), style.BorderColor(m.Pal.line), style.Radius(mobileRadiusControl))
+	return input
 }
 
 // settingsSwitchRow draws a standard iOS Inset Grouped toggle row: title on the

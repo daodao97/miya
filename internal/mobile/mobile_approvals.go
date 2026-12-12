@@ -20,6 +20,9 @@ import (
 )
 
 func (m *App) FieldsFor(a interaction.Request) map[string]string {
+	if a.Kind() == interaction.Questions {
+		return m.questionDraft(a).Text
+	}
 	if m.ApprovalFields == nil {
 		m.ApprovalFields = map[string]map[string]string{}
 	}
@@ -69,6 +72,7 @@ func (m *App) ApprovalAnswered(id json.RawMessage, message string) {
 		return
 	}
 	delete(m.ApprovalFields, key)
+	delete(m.questionDrafts, key)
 	delete(m.DesktopPreviews, key)
 	delete(m.FormErrors, key)
 	out := make([]interaction.Request, 0, len(m.State.Approvals))
@@ -371,9 +375,20 @@ func (m *App) choiceList(choices []mobileChoice, choose func(int)) {
 	})
 }
 
+func (m *App) questionDraft(a interaction.Request) *interaction.QuestionDraft {
+	if m.questionDrafts == nil {
+		m.questionDrafts = map[string]*interaction.QuestionDraft{}
+	}
+	id := string(a.ID)
+	if m.questionDrafts[id] == nil {
+		m.questionDrafts[id] = interaction.NewQuestionDraft(a.Questions)
+	}
+	return m.questionDrafts[id]
+}
+
 func (m *App) questionFields(a interaction.Request) {
 	p := m.Pal
-	fields := m.FieldsFor(a)
+	draft := m.questionDraft(a)
 	for i, q := range a.Questions {
 		ui.Column().Key(q.ID).Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			var eyebrow []string
@@ -383,37 +398,54 @@ func (m *App) questionFields(a interaction.Request) {
 			if q.Header != "" && q.Header != q.Question {
 				eyebrow = append(eyebrow, q.Header)
 			}
+			if q.Optional {
+				eyebrow = append(eyebrow, tr("Optional"))
+			}
+			if q.MultiSelect {
+				eyebrow = append(eyebrow, tr("Select all that apply"))
+			}
 			if len(eyebrow) > 0 {
 				ui.Text(strings.Join(eyebrow, " · ")).Style(s.Width(s.Fill), s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted))
 			}
 			ui.Text(q.Question).Style(s.Width(s.Fill), s.FontSize(m.Font(17)), s.FontWeight(600), s.LineHeight(1.35)).Selectable()
+			answer := ui.NewSignal(draft.WriteIn(q))
 			if len(q.Options) > 0 {
-				choices := make([]mobileChoice, len(q.Options))
-				for j, option := range q.Options {
-					choices[j] = mobileChoice{option.Label, option.Description, fields[q.ID] == option.Label}
-				}
-				m.choiceList(choices, func(j int) {
-					fields[q.ID] = q.Options[j].Label
+				ui.Dynamic(func() {
+					m.revision().Get()
+					choices := make([]mobileChoice, len(q.Options))
+					for j, option := range q.Options {
+						choices[j] = mobileChoice{option.Label, option.Description, draft.Selected(q, option.Label)}
+					}
+					m.choiceList(choices, func(j int) {
+						draft.Choose(q, q.Options[j].Label)
+						answer.Set(draft.WriteIn(q))
+					})
 				})
 			}
-			value := fields[q.ID]
-			if q.HasOption(value) {
-				// A chosen option is not also typed into the answer field.
-				value = ""
+			if q.OptionsOnly {
+				return
 			}
 			placeholder := tr("Type your answer…")
 			if len(q.Options) > 0 {
 				placeholder = tr("You can also enter your own answer")
 			}
-			answer := ui.NewSignal(value)
-			input := m.mobileInputSignal("answer", answer, textutil.FirstNonEmpty(q.Header, q.Question), placeholder, false)
+			placeholder = textutil.FirstNonEmpty(q.Placeholder, placeholder)
+			label := textutil.FirstNonEmpty(q.Header, q.Question)
+			if q.Multiline && !q.IsSecret {
+				input := m.mobileTextAreaSignal("answer", answer, label, placeholder, 3, 8, false)
+				revealApprovalField(input.Element)
+				input.OnChange(func() { draft.Text[q.ID] = answer.Peek(); m.Refresh() })
+				return
+			}
+			input := m.mobileInputSignal("answer", answer, label, placeholder, false)
 			input.Style(s.MinHeight(48))
 			revealApprovalField(input.Element)
 			if q.IsSecret {
 				input.Password(true)
 			}
 			input.OnChange(func() {
-				fields[q.ID] = answer.Peek()
+				draft.Text[q.ID] = answer.Peek()
+				m.Refresh()
 			})
 		})
 	}
@@ -437,13 +469,8 @@ func revealApprovalField(input ui.Element) {
 }
 
 func (m *App) questionActions(a interaction.Request) {
-	fields := m.FieldsFor(a)
-	complete := true
-	for _, q := range a.Questions {
-		if strings.TrimSpace(fields[q.ID]) == "" {
-			complete = false
-		}
-	}
+	draft := m.questionDraft(a)
+	complete := draft.Progress(a.Questions).Complete
 	pending := m.ApprovalPending[string(a.ID)]
 	submit, skip := tr("Submit answer"), tr("Skip question")
 	if len(a.Questions) > 1 {
@@ -451,11 +478,7 @@ func (m *App) questionActions(a interaction.Request) {
 	}
 	m.ApprovalButton("submit", submit, true, !complete || pending).Style(s.Width(s.Fill)).OnClick(func() {
 		defer m.Refresh()
-		answers := map[string]string{}
-		for _, q := range a.Questions {
-			answers[q.ID] = fields[q.ID]
-		}
-		m.submitApproval(a, interaction.Response{Action: interaction.Submit, Answers: answers}, false)
+		m.submitApproval(a, draft.Response(a.Questions), false)
 	})
 	m.textButton("skip", skip, pending).OnClick(func() {
 		defer m.Refresh()

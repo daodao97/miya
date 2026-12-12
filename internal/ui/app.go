@@ -22,6 +22,7 @@ import (
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
+	"miya/internal/interaction"
 	"miya/internal/prefs"
 	projectmodel "miya/internal/project/model"
 	svcproto "miya/internal/service/protocol"
@@ -69,19 +70,19 @@ type App struct {
 	desktopReadIntent                   appmodel.DesktopRead // a completed result the user chose to view
 	desktopReadPainted                  appmodel.DesktopRead
 
-	answers        map[string]map[string]string // question answers, by approval ID
-	forms          map[string]map[string]string // MCP form field values, by approval ID
-	formErrors     map[string]string
-	SettingsTab    int
-	settingDrafts  map[string]string
+	answers          map[string]*interaction.QuestionDraft // question answers, by approval ID
+	forms            map[string]map[string]string          // MCP form field values, by approval ID
+	formErrors       map[string]string
+	SettingsTab      int
+	settingDrafts    map[string]string
 	providerEdit     providerEditor
 	providerRowErr   string
 	profileEdit      profileEditor
 	profileActionErr string
-	ServiceRestart ServiceRestartUI
-	remoteControl  *remoteControlUI
-	MiyaUpdate     MiyaUpdateUI
-	WorkspaceHub   *DesktopWorkspaces
+	ServiceRestart   ServiceRestartUI
+	remoteControl    *remoteControlUI
+	MiyaUpdate       MiyaUpdateUI
+	WorkspaceHub     *DesktopWorkspaces
 
 	// appearance is "", "light" or "dark"; dark and themed the palette applied.
 	Appearance   string
@@ -196,7 +197,7 @@ func NewChatAppWithController(c Host) *App {
 		ExpandedProject:     c.State().Cwd,
 		threadListExpanded:  map[string]bool{},
 		automationRunsShown: map[string]bool{},
-		answers:             map[string]map[string]string{},
+		answers:             map[string]*interaction.QuestionDraft{},
 		forms:               map[string]map[string]string{},
 		formErrors:          map[string]string{},
 		settingDrafts:       map[string]string{},

@@ -13,6 +13,7 @@ type Request struct {
 	Agent           string          `json:"agent,omitempty"`
 	ProfileID       string          `json:"profileId,omitempty"`
 	Generation      uint64          `json:"generation,omitempty"`
+	Async           bool            `json:"async,omitempty"`
 	Category        Kind            `json:"kind,omitempty"`
 	Permissions     json.RawMessage `json:"permissions"`
 	Payload         json.RawMessage
@@ -34,14 +35,31 @@ type Request struct {
 }
 
 type Question struct {
-	ID       string `json:"id"`
-	Header   string `json:"header"`
-	Question string `json:"question"`
-	IsSecret bool   `json:"isSecret"`
-	Options  []struct {
-		Label       string `json:"label"`
-		Description string `json:"description"`
-	} `json:"options"`
+	ID          string   `json:"id"`
+	Header      string   `json:"header"`
+	Question    string   `json:"question"`
+	IsSecret    bool     `json:"isSecret"`
+	Optional    bool     `json:"optional,omitempty"`
+	MultiSelect bool     `json:"multiSelect,omitempty"`
+	OptionsOnly bool     `json:"optionsOnly,omitempty"`
+	Multiline   bool     `json:"multiline,omitempty"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Prefill     string   `json:"prefill,omitempty"`
+	Options     []Option `json:"options"`
+}
+
+type Option = struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+func (r Request) QuestionByID(id string) (Question, bool) {
+	for _, q := range r.Questions {
+		if q.ID == id {
+			return q, true
+		}
+	}
+	return Question{}, false
 }
 
 // HasOption reports whether label is one of the question's offered answers,
@@ -117,8 +135,9 @@ const (
 
 // Response expresses user intent; adapters encode it into their native protocol.
 type Response struct {
-	Action  Action            `json:"action"`
-	Answers map[string]string `json:"answers,omitempty"`
+	Action       Action              `json:"action"`
+	Answers      map[string]string   `json:"answers,omitempty"`
+	MultiAnswers map[string][]string `json:"multiAnswers,omitempty"`
 	// An empty object confirms a form with no fields; nil means no form
 	// was submitted. Preserve that distinction across the phone transport.
 	Content map[string]any `json:"content"`

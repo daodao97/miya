@@ -18,7 +18,7 @@ func IsDelegationCall(m model.Message) bool { return miyaTool(m) == "start_task"
 // miyaTool names a Miya MCP call without decoding its arguments; it runs for
 // every tool row on every frame.
 func miyaTool(m model.Message) string {
-	if m.Role != "tool" {
+	if m.Role != "tool" && m.Role != "activity" {
 		return ""
 	}
 	switch strings.ToLower(m.Kind) {
@@ -84,7 +84,7 @@ func DelegationRead(m model.Message) (string, bool) {
 // FoldedDelegationRead is a read_task call the timeline merged into the
 // receipt it followed.
 func FoldedDelegationRead(m model.Message) bool {
-	return m.Role == "tool" && len(m.Delegations) == 1 && m.Delegations[0].Read
+	return (m.Role == "tool" || m.Role == "activity") && len(m.Delegations) == 1 && m.Delegations[0].Read
 }
 
 // failureText prefers the message of a structured tool error over its JSON.

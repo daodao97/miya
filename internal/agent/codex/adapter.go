@@ -55,6 +55,9 @@ func (b Adapter) Suspend(model.Thread) {}
 
 func (b Adapter) RespondNative(a codex.Approval, result any) {
 	c := b.host
+	if a.Async {
+		return
+	}
 	client := c.Snapshot().Client
 	c.RemoveRequest(a.ID)
 	if client == nil {
@@ -157,7 +160,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 			})
 			retry := req
 			retry.Steer = false
-			if c.Submit(retry) == 0 {
+			if c.SubmitExpanded(retry) == 0 {
 				c.ReturnDraft(t.ID, req.Text, req.Attachments)
 			}
 		})
@@ -166,5 +169,9 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 }
 
 func (b Adapter) Reply(a interaction.Request, reply interaction.Response) {
+	if a.Async {
+		b.answerAsync(a, reply)
+		return
+	}
 	b.host.Respond(a, codex.EncodeResponse(a, reply))
 }

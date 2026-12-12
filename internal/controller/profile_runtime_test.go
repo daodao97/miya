@@ -444,7 +444,7 @@ MODEL=""
 PREV=""
 for arg in "$@"; do
   if [ "$PREV" = "--extension" ] || [ "$PREV" = "-e" ]; then
-    EXT="$arg"
+    EXT="$EXT ${arg##*/}"
   elif [ "$PREV" = "--model" ]; then
     MODEL="$arg"
   fi
@@ -617,10 +617,10 @@ done
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(natLog), "DIR="+piNativeDir) || !strings.Contains(string(natLog), "EXT=\n") {
+	if !strings.Contains(string(natLog), "DIR="+piNativeDir) || !strings.Contains(string(natLog), "EXT= miya-questions.ts\n") {
 		t.Fatalf("unexpected pi-native log:\n%s", natLog)
 	}
-	if !strings.Contains(string(provLog), "DIR="+piProvDir) || strings.Contains(string(provLog), "EXT=\n") || !strings.Contains(string(provLog), "MODEL=gpt-pi") {
+	if !strings.Contains(string(provLog), "DIR="+piProvDir) || !strings.Contains(string(provLog), "miya-provider.ts") || !strings.Contains(string(provLog), "miya-questions.ts") || !strings.Contains(string(provLog), "MODEL=gpt-pi") {
 		t.Fatalf("unexpected pi-prov log:\n%s", provLog)
 	}
 

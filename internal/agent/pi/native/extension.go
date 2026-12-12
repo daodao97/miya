@@ -12,15 +12,22 @@ import (
 //go:embed assets/miya-provider.ts
 var extensionSource []byte
 
+//go:embed assets/miya-questions.ts
+var questionSource []byte
+
 // EnsureExtension writes Miya's provider extension where pi can load it and
 // returns its path. It holds no credentials.
 func EnsureExtension() (string, error) {
+	return extensionFile("miya-provider.ts", extensionSource)
+}
+
+func extensionFile(name string, source []byte) (string, error) {
 	dir := appdir.Dir()
 	if dir == "" {
 		return "", os.ErrNotExist
 	}
-	path := filepath.Join(dir, "pi", "miya-provider.ts")
-	if err := fsutil.WritePrivateFileIfChanged(path, extensionSource); err != nil {
+	path := filepath.Join(dir, "pi", name)
+	if err := fsutil.WritePrivateFileIfChanged(path, source); err != nil {
 		return "", err
 	}
 	return path, nil

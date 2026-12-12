@@ -75,8 +75,11 @@ func readHistoryFor(profileID, id string) ([]model.Message, error) {
 		return nil, err
 	}
 	var messages []model.Message
-	err = json.Unmarshal(data, &messages)
-	return messages, err
+	if err := json.Unmarshal(data, &messages); err != nil {
+		return nil, err
+	}
+	upgradeLegacySavedDiffs(messages)
+	return messages, nil
 }
 
 func saveHistory(id string, messages []model.Message) error {

@@ -40,17 +40,31 @@ func TurnFiles(messages []model.Message) []FileChange {
 			f.Diff += diff
 		}
 	}
-	// The last diff of each Codex turn holds the whole turn.
+	// A checkpoint diff snapshots the whole reply since the last user prompt;
+	// Codex's last turn diff holds the whole turn for its TurnID.
+	superseded := model.CheckpointSupersededMessages(messages)
 	turnDiff := map[string]string{}
-	for _, m := range messages {
-		if strings.EqualFold(m.Kind, "diff") && strings.TrimSpace(m.Content) != "" {
+	for i, m := range messages {
+		if superseded[i] {
+			continue
+		}
+		if strings.EqualFold(m.Kind, "diff") && !strings.HasPrefix(m.ItemID, "checkpoint:") && strings.TrimSpace(m.Content) != "" {
 			turnDiff[m.TurnID] = m.Content
 		}
 	}
 	diffed := map[string]bool{}
-	for _, m := range messages {
+	for i, m := range messages {
+		if superseded[i] {
+			continue
+		}
 		switch strings.ToLower(m.Kind) {
 		case "diff":
+			if strings.HasPrefix(m.ItemID, "checkpoint:") {
+				for _, part := range splitUnifiedDiff(m.Content) {
+					add(part.Path, part.Diff)
+				}
+				continue
+			}
 			if diffed[m.TurnID] {
 				continue
 			}
@@ -66,6 +80,9 @@ func TurnFiles(messages []model.Message) []FileChange {
 				add(change.Path, change.Diff)
 			}
 		case "claudetool":
+			if _, ok := turnDiff[m.TurnID]; ok {
+				continue
+			}
 			if m.Status == "failed" || m.Status == "inProgress" || m.Status == "in_progress" || m.Status == "interrupted" {
 				continue
 			}

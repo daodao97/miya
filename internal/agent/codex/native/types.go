@@ -19,7 +19,14 @@ type Model struct {
 		ReasoningEffort string `json:"reasoningEffort"`
 	} `json:"supportedReasoningEfforts"`
 }
+type AsyncQuestion struct {
+	Title   string   `json:"title"`
+	Options []string `json:"options"`
+}
+
 type Item struct {
+	Delivery          string          `json:"delivery,omitempty"`
+	Questions         []AsyncQuestion `json:"questions,omitempty"`
 	Cwd               string          `json:"cwd"`
 	ProcessID         string          `json:"processId"`
 	ID                string          `json:"id"`
@@ -158,11 +165,11 @@ type Event struct {
 	Plan        []PlanStep      `json:"plan"`
 	TokenUsage  *TokenUsage     `json:"tokenUsage"`
 
-	ThreadID string `json:"threadId"`
-	Name     string `json:"name"`
-	TurnID   string `json:"turnId"`
-	ItemID   string `json:"itemId"`
-	Delta    string `json:"delta"`
+	ThreadID  string     `json:"threadId"`
+	Name      string     `json:"name"`
+	TurnID    string     `json:"turnId"`
+	ItemID    string     `json:"itemId"`
+	Delta     string     `json:"delta"`
 	Item      Item       `json:"item"`
 	Turn      Turn       `json:"turn"`
 	Error     *TurnError `json:"error"`

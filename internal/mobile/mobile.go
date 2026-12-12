@@ -85,11 +85,13 @@ type App struct {
 	Options                      map[string]remote.SendOptions
 	ApprovalPending              map[string]bool
 	ApprovalFields               map[string]map[string]string
+	questionDrafts               map[string]*interaction.QuestionDraft
 	readPending                  map[string]uint64
 	CompletionRead               appmodel.DesktopRead
 	CompletionReceived           appmodel.DesktopRead
 	BadgeRevision                uint64
 	badgeApplied                 int
+	setBadgeCount                func(int)
 	pushOpenRef                  remote.Request
 	pushID, pushToken, pushError string
 	PushDisabled, pushRequesting bool
@@ -347,6 +349,7 @@ func mobileMain() {
 		m.win = mygo.NewWindow(mygo.WindowOptions{Title: "Miya", Width: 390, Height: 844, ExtendIntoSafeArea: true, Content: ui.View(m.ViewRoot)})
 		uiruntime.SetAppWindow(m.win)
 		m.watchNetwork()
+		m.setBadgeCount = mygo.App.SetBadgeCount
 		m.setupPush()
 		go m.loadSaved()
 		m.checkMobileUpdate()
@@ -362,10 +365,9 @@ func mobileMain() {
 	})
 	mygo.App.OnDidBecomeActive(func() {
 		uiruntime.RunOnMain(func() {
-			m.updateBadge()
+			m.activateNotifications()
 			m.checkMobileUpdate()
 			m.requestPush()
-			m.markCompletionRead()
 		})
 	})
 	mygo.App.OnWillEnterForeground(func() {
@@ -530,9 +532,6 @@ func (m *App) ForceReconnect() {
 // so returning to the app can reuse them without a visible reconnect.
 func (m *App) enterBackground(_ bool) {
 	m.background = true
-	// Pushes set the icon's badge while the app is away: the next unread
-	// state the desktop sends sets it again, even if the count is unchanged.
-	m.badgeApplied = -1
 	m.cancelVoice()
 	m.FlushCache(true)
 	m.suspendDesktopPage()
@@ -540,7 +539,6 @@ func (m *App) enterBackground(_ bool) {
 
 func (m *App) enterForeground() {
 	m.background = false
-	m.updateBadge()
 	m.updateKeepRunning()
 	m.syncFromICloud()
 	switch {
@@ -865,7 +863,10 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		case "read":
 			var n notification.PhoneState
 			if json.Unmarshal(f.Data, &n) == nil {
-				m.onMain(gen, func() { m.ApplyNotifications(n) })
+				m.onMain(gen, func() {
+					m.ApplyNotifications(n)
+					m.PersistState()
+				})
 			}
 		case "notice":
 			var n notification.LiveMessage
@@ -963,6 +964,10 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 		if !same {
 			id := string(old.ID)
 			delete(m.ApprovalFields, id)
+			delete(m.questionDrafts, id)
+			if old.Kind() == interaction.Questions && m.Router().Path() == "/approval" && textutil.SameJSON(old.ID, m.approvalID) {
+				m.Router().Back()
+			}
 			delete(m.ApprovalPending, id)
 			delete(m.DesktopPreviews, id)
 			delete(m.FormErrors, id)
@@ -1005,6 +1010,7 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 		}
 		if !live {
 			delete(m.ApprovalFields, id)
+			delete(m.questionDrafts, id)
 			delete(m.ApprovalPending, id)
 			delete(m.FormErrors, id)
 		}
@@ -2156,16 +2162,22 @@ func (m *App) threadView(drawerVisible func() bool) {
 		})
 		bar.Children(func() {
 			m.View.Footer()
-			ui.Dynamic(func() {
+			// Streaming can continue while a question is on screen. Only play
+			// the card's entrance when the request actually arrives.
+			ui.For(func() []interaction.Request {
 				m.revision().Get()
-				for _, a := range m.ApprovalsFor(m.Viewer.Current().ServerID) {
-					if inComposer(a) {
-						continue // the composer asks it
-					}
-					// A request rises into place over the composer as it comes,
-					// and fades as it is answered.
-					ui.Column().Key("approval:" + string(a.ID)).Style(mygostyle.Width(mygostyle.Fill)).Style(widgets.Reveal).Children(func() { m.approvalCard(a) })
+				return m.ApprovalsFor(m.Viewer.Current().ServerID)
+			}, func(a interaction.Request) string { return string(a.ID) }, func(a interaction.Request) {
+				if inComposer(a) {
+					return
 				}
+				ui.Column().Key("approval:"+string(a.ID)).Style(mygostyle.Width(mygostyle.Fill), widgets.Reveal).Children(func() {
+					if a.Kind() == interaction.Questions {
+						m.approvalCard(a)
+						return
+					}
+					ui.DynamicOn(m.revision().Get, func(uint64) { m.approvalCard(a) })
+				})
 			})
 			m.composer(m.activeComposerAgent)
 		})
@@ -2307,7 +2319,11 @@ func (m *App) renderComposer(agent string) {
 			}
 			m.commandMenu(agent, m.ComposerProject())
 			m.threadMenu(m.ComposerProject())
-			m.queueView()
+		})
+		// Keep the queue mounted across stream updates so its entrance
+		// animation only runs when the queue appears.
+		m.queueView(busy)
+		ui.DynamicOn(m.revision().Get, func(_ uint64) {
 			m.taskStatus()
 			m.collaborationTasks()
 			if hint := m.InlineInput.CommandHint(); hint != "" {

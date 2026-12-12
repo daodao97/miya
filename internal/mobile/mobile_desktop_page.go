@@ -1734,10 +1734,7 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 	p.overlays = append(p.overlays, ui.Rect{X: x, Y: y, W: w, H: h})
 	if p.appSwitcher {
 		pw := min(p.View.W-24, 360)
-		ui.Dynamic(func() {
-			m.revision().Get()
-			m.desktopAppSwitcherPanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
-		})
+		m.desktopAppSwitcherPanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	} else if p.More {
 		pw := min(p.View.W-24, 340)
 		m.desktopMorePanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)

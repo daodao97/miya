@@ -13,6 +13,118 @@ import (
 	"miya/internal/mobile"
 )
 
+func TestDesktopAppSwitcherScrollDuringStreaming(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			_, wait := unlockUI(t)
+			d, token, launches := controltest.Application(t)
+			d.Windows = func() ([]desktop.Window, error) {
+				var windows []desktop.Window
+				for i := 1; i <= 12; i++ {
+					windows = append(windows, desktop.Window{ID: uint32(i), PID: 101, App: "Safari", Title: fmt.Sprintf("Window %d", i)})
+				}
+				return windows, nil
+			}
+			m := testMobileApp()
+			p := liveTestDesktopPage(t, m)
+			p.Client, p.Pickable, p.AppsAvailable = controltest.Client(t, d, token), true, true
+			m.Router().Push("/desktop")
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.SetDark(theme == "dark")
+			tt.Advance(time.Second)
+			if err := tt.Click("Open app"); err != nil {
+				t.Fatal(err)
+			}
+			wait(func() bool { return len(p.Apps) == 1 })
+			tt.Advance(time.Second)
+			get := func(label string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatal("missing", label)
+				}
+				return r
+			}
+			search, start := get("Search apps"), get("Window 5")
+			saveMobileNativeSnapshot(t, tt, "switcher-top-"+theme)
+			pt := start.Center()
+			tt.FingerDown(pt)
+			pt.Y -= 15
+			tt.FingerMove(pt)
+			for i := 1; i <= 5; i++ {
+				pt.Y -= 40
+				tt.FingerMove(pt)
+				m.Refresh() // The live screen keeps receiving frames during the swipe.
+				tt.Frame()
+				if got := get("Window 5"); got.Y > start.Y-float32(i*40)+1 {
+					t.Fatalf("list lost scroll on frame %d: %v -> %v", i, start, got)
+				}
+			}
+			tt.FingerUp(pt)
+			m.Refresh()
+			tt.Advance(3 * time.Second)
+			if get("Search apps") != search || len(p.Queue) != 0 {
+				t.Fatalf("swipe moved the search field or reached the Mac: %v", p.Queue)
+			}
+			saveMobileNativeSnapshot(t, tt, "switcher-bottom-"+theme)
+			notes := get("Open Notes")
+			if notes.Y < search.Y+search.H || notes.Y+notes.H > get("Open app").Y {
+				t.Fatalf("installed app out of reach after fling: %v", notes)
+			}
+			tt.FingerDown(notes.Center())
+			tt.FingerUp(notes.Center())
+			wait(func() bool { return launches.Load() == 1 })
+		})
+	}
+}
+
+func TestDesktopAppSwitcherSearchAndRefresh(t *testing.T) {
+	_, wait := unlockUI(t)
+	d, token, _ := controltest.Application(t)
+	titles := make(chan string, 2)
+	titles <- "First tab"
+	titles <- "Second tab"
+	close(titles)
+	d.Windows = func() ([]desktop.Window, error) {
+		return []desktop.Window{{ID: 1, PID: 101, App: "Safari", Title: <-titles}}, nil
+	}
+	m := testMobileApp()
+	p := liveTestDesktopPage(t, m)
+	p.Client, p.Pickable, p.AppsAvailable = controltest.Client(t, d, token), true, true
+	m.DesktopToggleAppSwitcher(p)
+	wait(func() bool { return len(p.Apps) == 1 })
+	tt := ui.NewTester(m.DesktopPageView, 390, 750)
+	tt.Advance(time.Second)
+	if err := tt.Click("Search apps"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("saf")
+	m.Refresh()
+	tt.Frame()
+	tt.Type("ari")
+	if p.AppSearch != "safari" || !tt.HasText("First tab") || tt.HasText("Notes") {
+		t.Fatalf("search was lost or didn't filter: %q", p.AppSearch)
+	}
+	tt.Type("x")
+	if !tt.HasText("No apps found.") {
+		t.Fatal("missing empty search result")
+	}
+	if err := tt.Click("Close search"); err != nil {
+		t.Fatal(err)
+	}
+	if p.AppSearch != "" || !tt.HasText("Notes") {
+		t.Fatal("clearing search did not restore apps")
+	}
+	if err := tt.Click("Refresh list"); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool {
+		tt.Frame()
+		return tt.HasText("Second tab")
+	})
+}
+
 func TestDesktopApplicationPickerLaunchesAndShowsWindow(t *testing.T) {
 	_, wait := unlockUI(t)
 	d, token, calls := controltest.Application(t)

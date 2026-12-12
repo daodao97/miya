@@ -8,25 +8,6 @@ import (
 	"miya/internal/interaction"
 )
 
-// The compatibility Host accepts the established permission/answer envelope.
-// Its translation to stream-json is owned by RespondLegacy in this adapter.
-func encodeLegacyResponse(reply interaction.Response) any {
-	if reply.Action == interaction.Submit || reply.Action == interaction.Skip {
-		answers := map[string]any{}
-		if reply.Action != interaction.Skip {
-			for id, text := range reply.Answers {
-				answers[id] = map[string]any{"answers": []string{text}}
-			}
-		}
-		return map[string]any{"answers": answers}
-	}
-	decision := "decline"
-	if reply.Action == interaction.Allow {
-		decision = "accept"
-	}
-	return map[string]string{"decision": decision}
-}
-
 func (b Adapter) RespondLegacy(a interaction.Request, result any) bool {
 	c := b.host
 	var id string

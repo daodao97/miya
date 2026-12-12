@@ -52,19 +52,14 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			var input struct {
 				Questions []struct {
 					Question, Header string
-					Options          []struct{ Label, Description string }
+					MultiSelect      bool
+					Options          []interaction.Option
 				}
 			}
 			_ = json.Unmarshal(f.Request.Input, &input)
 			a.Method = "item/tool/requestUserInput"
 			for _, q := range input.Questions {
-				question := interaction.Question{ID: q.Question, Header: q.Header, Question: q.Question}
-				for _, o := range q.Options {
-					question.Options = append(question.Options, struct {
-						Label       string `json:"label"`
-						Description string `json:"description"`
-					}{Label: o.Label, Description: o.Description})
-				}
+				question := interaction.Question{ID: q.Question, Header: q.Header, Question: q.Question, Options: q.Options, MultiSelect: q.MultiSelect}
 				a.Questions = append(a.Questions, question)
 			}
 		}

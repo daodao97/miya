@@ -20,6 +20,7 @@ type State struct {
 }
 
 type Host interface {
+	SubmitExpanded(model.SendRequest) int
 	RemoveThread(int, string)
 	FindThread(string) model.Thread
 	NoteRuntime(model.Thread)

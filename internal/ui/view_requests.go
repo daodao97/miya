@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -25,9 +24,6 @@ import (
 
 func (app *App) approvalView(a interaction.Request) {
 	switch a.Kind() {
-	case interaction.Questions:
-		app.questionView(a)
-		return
 	case interaction.Form:
 		app.elicitationView(a)
 		return
@@ -111,10 +107,10 @@ func codeBlock(text string, maxHeight float32) {
 // choiceRow is one answer of a question or form: a radio mark, the label
 // and its description, the whole row the target.
 func choiceRow(label, detail string, chosen bool) ui.Element {
-	return numberedChoiceRow(0, label, detail, chosen)
+	return numberedChoiceRow(0, label, detail, chosen, false)
 }
 
-func numberedChoiceRow(index int, label, detail string, chosen bool) ui.Element {
+func numberedChoiceRow(index int, label, detail string, chosen, multi bool) ui.Element {
 	b := ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Start), s.Gap(10), s.Padding(8, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Cursor(s.CursorPointer)).Label(label)
 	if chosen {
 		b.Style(s.BorderWidth(1), s.BorderColor(widgets.LinkInk)).Style(s.Background(widgets.LinkInk.Mix(widgets.Panel, 0.92)))
@@ -127,8 +123,14 @@ func numberedChoiceRow(index int, label, detail string, chosen bool) ui.Element 
 		if chosen {
 			mark = widgets.LinkInk
 		}
-		ui.Row().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Margin(1, 0, 0, 0), s.Radius(8), s.BorderWidth(1), s.BorderColor(mark), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-			if chosen {
+		radius := float32(8)
+		if multi {
+			radius = 4
+		}
+		ui.Row().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Margin(1, 0, 0, 0), s.Radius(radius), s.BorderWidth(1), s.BorderColor(mark), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			if chosen && multi {
+				widgets.Icon("check", 14, mark)
+			} else if chosen {
 				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(widgets.LinkInk))
 			}
 		})
@@ -148,10 +150,10 @@ func numberedChoiceRow(index int, label, detail string, chosen bool) ui.Element 
 }
 
 func (app *App) questionView(a interaction.Request) {
-	id := string(a.ID)
+	id := phoneproto.ApprovalFingerprint(a)
 	answers := app.answers[id]
 	if answers == nil {
-		answers = map[string]string{}
+		answers = interaction.NewQuestionDraft(a.Questions)
 		app.answers[id] = answers
 	}
 	agent := widgets.RequestAgent(a)
@@ -161,24 +163,19 @@ func (app *App) questionView(a interaction.Request) {
 		title = fmt.Sprintf(tr("%s has some questions"), agent)
 		submit, skip = tr("Submit answers"), tr("Skip questions")
 	}
-	answered := 0
-	for _, q := range a.Questions {
-		if strings.TrimSpace(answers[q.ID]) != "" {
-			answered++
-		}
-	}
-	complete := answered == len(a.Questions)
+	progress := ui.NewSignal(answers.Progress(a.Questions))
+	changed := func() { progress.Set(answers.Progress(a.Questions)) }
 	requestCard("message-circle", widgets.LinkInk, title, app.C.DescribeApproval(a).Thread, func() {
 		ui.ScrollView().Key("questions").Style(s.Width(s.Fill), s.MaxHeight(340)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 				for _, q := range a.Questions {
-					app.questionField(q, answers)
+					app.questionField(q, answers, changed)
 				}
 			})
 		})
 	}, func() {
 		if len(a.Questions) > 1 {
-			ui.Textf(tr("%d of %d answered"), answered, len(a.Questions)).Style(s.FontSize(12), s.TextColor(widgets.Muted))
+			ui.Text(func() string { return fmt.Sprintf(tr("%d of %d answered"), progress.Get().Answered, len(a.Questions)) }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(widgets.Muted))
 		}
 		ui.Box().Style(s.Grow(1))
 		ui.Button(skip).Key("skip").OnClick(func() {
@@ -186,47 +183,63 @@ func (app *App) questionView(a interaction.Request) {
 			delete(app.answers, id)
 			app.C.Answer(a, interaction.Response{Action: interaction.Skip})
 		})
-		ui.PrimaryButton(submit).Key("submit").Disabled(!complete).OnClick(func() {
+		ui.PrimaryButton(submit).Key("submit").Disabled(func() bool { return !progress.Get().Complete }).OnClick(func() {
 			defer app.Bump()
 			delete(app.answers, id)
-			app.C.Answer(a, interaction.Response{Action: interaction.Submit, Answers: answers})
+			app.C.Answer(a, answers.Response(a.Questions))
 		})
 	})
 }
 
-func (app *App) questionField(q interaction.Question, answers map[string]string) {
+func (app *App) questionField(q interaction.Question, answers *interaction.QuestionDraft, changed func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		if q.Header != "" && q.Header != q.Question {
 			ui.Text(q.Header).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted))
 		}
 		ui.Text(q.Question).Style(s.Width(s.Fill), s.FontSize(13), s.FontWeight(500), s.LineHeight(1.45)).Selectable()
-		if len(q.Options) > 0 {
-			ui.Column().Key("options").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				for i, o := range q.Options {
-					numberedChoiceRow(i+1, o.Label, o.Description, answers[q.ID] == o.Label).OnClick(func() {
-						defer app.Bump()
-						answers[q.ID] = o.Label
-					})
-				}
-			})
+		value := ui.NewSignal(answers.WriteIn(q))
+		if q.Optional {
+			widgets.MutedText(tr("Optional")).Style(s.FontSize(12))
 		}
-		value := answers[q.ID]
-		if q.HasOption(value) {
-			// A chosen option is not also typed into the answer field.
-			value = ""
+		if q.MultiSelect {
+			widgets.MutedText(tr("Select all that apply")).Style(s.FontSize(12))
+		}
+		if len(q.Options) > 0 {
+			rev := ui.NewSignal(0)
+			ui.DynamicOn(rev.Get, func(int) {
+				ui.Column().Key("options").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					for i, o := range q.Options {
+						numberedChoiceRow(i+1, o.Label, o.Description, answers.Selected(q, o.Label), q.MultiSelect).OnClick(func() {
+							answers.Choose(q, o.Label)
+							value.Set(answers.WriteIn(q))
+							changed()
+							rev.Set(rev.Peek() + 1)
+						})
+					}
+				})
+			})
+			ui.Watch(value.Get, func(_, _ string) { rev.Set(rev.Peek() + 1) })
+		}
+		if q.OptionsOnly {
+			return
 		}
 		placeholder := tr("Type your answer…")
 		if len(q.Options) > 0 {
 			placeholder = tr("You can also enter your own answer")
 		}
-		in := ui.TextInput(widgets.ValueSignal(&value)).Placeholder(placeholder)
-		in.Key("answer").Style(s.Width(s.Fill)).Label(textutil.FirstNonEmpty(q.Header, q.Question))
+		placeholder = textutil.FirstNonEmpty(q.Placeholder, placeholder)
+		label := textutil.FirstNonEmpty(q.Header, q.Question)
+		change := func() { answers.Text[q.ID] = value.Peek(); changed() }
+		if q.Multiline && !q.IsSecret {
+			ui.TextArea(value).Lines(3, 8).Placeholder(placeholder).OnChange(change).Key("answer").Style(s.Width(s.Fill)).Label(label)
+			return
+		}
+		in := ui.TextInput(value).Placeholder(placeholder)
+		in.Key("answer").Style(s.Width(s.Fill)).Label(label)
 		if q.IsSecret {
 			in.Password(true)
 		}
-		in.OnChange(func() {
-			answers[q.ID] = value
-		})
+		in.OnChange(change)
 	})
 }
 

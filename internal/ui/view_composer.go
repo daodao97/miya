@@ -16,6 +16,7 @@ import (
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	conversation "miya/internal/chat/view"
+	"miya/internal/interaction"
 	projectfiles "miya/internal/project/files"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
@@ -61,24 +62,26 @@ func (app *App) composerArea() {
 			ui.Dynamic(func() {
 				app.track()
 				msg, reconnect := cc.CurrentAgentControls().Problem()
-				if msg != "" || len(cc.State().Approvals()) > 0 {
-					ui.Column().Key("requests").Style(s.Width(s.Fill), s.Gap(8)).Style(widgets.Reveal).Children(func() {
-						if msg != "" {
-							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-								widgets.MutedText(msg).Style(s.Grow(1)).Style(s.MinWidth(0))
-								widgets.Quiet().Key("reconnect").Children(func() { ui.Text(tr("Reconnect")) }).OnClick(func() {
-									defer app.Bump()
-									if reconnect {
-										cc.CurrentAgentControls().Reconnect()
-									}
-								})
-							})
-						}
-						for _, a := range cc.State().Approvals() {
-							app.approvalView(a)
-						}
+				if msg != "" {
+					ui.Row().Key("problem").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), widgets.Reveal).Children(func() {
+						widgets.MutedText(msg).Style(s.Grow(1)).Style(s.MinWidth(0))
+						widgets.Quiet().Key("reconnect").Children(func() { ui.Text(tr("Reconnect")) }).OnClick(func() {
+							defer app.Bump()
+							if reconnect {
+								cc.CurrentAgentControls().Reconnect()
+							}
+						})
 					})
 				}
+			})
+			ui.For(cc.State().Approvals, func(a interaction.Request) string { return a.ProfileID + ":" + string(a.ID) }, func(a interaction.Request) {
+				ui.Column().Style(s.Width(s.Fill), widgets.Reveal).Children(func() {
+					if a.Kind() == interaction.Questions {
+						app.questionView(a)
+						return
+					}
+					ui.Dynamic(func() { app.track(); app.approvalView(a) })
+				})
 			})
 			app.queueView(cur.ID)
 			ui.Dynamic(func() {
@@ -850,7 +853,7 @@ func (app *App) profilePicker() {
 		for _, v := range usable {
 			v := v
 			selected := v.ID == curPID
-			item := widgets.Quiet().Key("profile:"+v.ID).Style(s.Width(s.Fill)).Style(s.Height(36)).Style(s.Gap(8))
+			item := widgets.Quiet().Key("profile:" + v.ID).Style(s.Width(s.Fill)).Style(s.Height(36)).Style(s.Gap(8))
 			if selected {
 				item.Style(s.Background(widgets.SelectedBg))
 			}

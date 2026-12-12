@@ -24,6 +24,7 @@ func (b Adapter) HandleRequest(f codex.Frame) {
 		// lands in Category, whose tag it shares; Miya's kind of request
 		// follows from the method.
 		a.Category = ""
+		a.Async = false
 		a.Agent = agentmeta.Codex
 		a.ProfileID = snap.ProfileID
 		a.Generation = snap.Generation

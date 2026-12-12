@@ -129,13 +129,22 @@ func (m *App) DesiredBadge() int {
 	return len(m.State.Notifications.Unread)
 }
 
+// A push can change the icon after the last background state update, or
+// while inactive without a background transition. Always write on activation.
+func (m *App) activateNotifications() {
+	m.badgeApplied = -1
+	m.updateBadge()
+	m.markOpenRead()
+	m.markCompletionRead()
+}
+
 func (m *App) updateBadge() {
 	count := m.DesiredBadge()
-	if m.win == nil || m.badgeApplied == count {
+	if m.setBadgeCount == nil || m.badgeApplied == count {
 		return
 	}
 	m.badgeApplied = count
-	mygo.App.SetBadgeCount(count)
+	m.setBadgeCount(count)
 }
 
 func notificationTarget(data map[string]string) remote.Request {

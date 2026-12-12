@@ -16,10 +16,18 @@ import (
 func (b Adapter) Handle(id int, e pinative.Event) {
 	c := b.host
 	switch e.Type {
+	case "extension_ui_request":
+		if e.Dialog != nil {
+			b.dialog(id, *e.Dialog)
+		}
+		return
 	case "agent_start":
 		c.ManagedStarted(id)
 		c.NoteRuntime(c.ThreadWithID(id))
 	case "agent_end":
+		if run := c.Run(id); run != nil {
+			b.dismissDialogs(run, false)
+		}
 		b.endTurn(id, e.Messages)
 		return
 	}
@@ -192,6 +200,7 @@ func settle(t *model.Thread, state dg.State) {
 // Finish handles the end of a conversation's pi process.
 func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 	c := b.host
+	b.dismissDialogs(run, false)
 	c.SetRun(id, nil)
 	t := c.ThreadWithID(id)
 	if t.ID == 0 {

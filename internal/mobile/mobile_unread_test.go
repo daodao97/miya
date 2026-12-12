@@ -39,3 +39,31 @@ func TestDesiredBadgeAndApplyNotificationsSync(t *testing.T) {
 		t.Fatalf("when PushDisabled DesiredBadge() = %d, want 0", got)
 	}
 }
+
+func TestActivationRepairsBadgeEvenAfterBackgroundSync(t *testing.T) {
+	m := NewMobileApp()
+	icon, writes := 0, 0
+	m.setBadgeCount = func(n int) { icon = n; writes++ }
+	m.ApplyNotifications(notification.PhoneState{Revision: 1, Unread: make([]notification.Unread, 13)})
+	m.enterBackground(false)
+	empty := notification.PhoneState{Revision: 2, Unread: []notification.Unread{}}
+	m.ApplyNotifications(empty)
+	icon = 13 // A delayed APNs delivery after the last desktop snapshot.
+	m.enterForeground()
+	m.activateNotifications()
+	if icon != 0 {
+		t.Fatalf("activation left badge at %d", icon)
+	}
+	before := writes
+	m.ApplyNotifications(empty)
+	if writes != before {
+		t.Fatal("an unchanged foreground snapshot rewrote the badge")
+	}
+
+	m.ApplyNotifications(notification.PhoneState{Revision: 3, Unread: make([]notification.Unread, 2)})
+	icon = 0
+	m.activateNotifications() // Inactive -> active, without entering background.
+	if icon != 2 {
+		t.Fatalf("activation lost real unread notifications, badge = %d", icon)
+	}
+}

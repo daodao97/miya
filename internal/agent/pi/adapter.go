@@ -13,7 +13,6 @@ import (
 	pinative "miya/internal/agent/pi/native"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
-	"miya/internal/interaction"
 	rt "miya/internal/runtime"
 	"miya/internal/runtime/tracker"
 	"miya/internal/textutil"
@@ -74,6 +73,7 @@ func (b Adapter) Open(t model.Thread)          { b.LoadHistory(t) }
 // Stop aborts the running turn; the process stays for the next one.
 func (b Adapter) Stop(t model.Thread) {
 	if run := b.host.Run(t.ID); run != nil {
+		b.dismissDialogs(run, true)
 		go func() {
 			if run.Abort() != nil {
 				run.Stop()
@@ -84,6 +84,7 @@ func (b Adapter) Stop(t model.Thread) {
 
 func (b Adapter) stopProcess(t model.Thread) {
 	if run := b.host.Run(t.ID); run != nil {
+		b.dismissDialogs(run, true)
 		b.host.SetRun(t.ID, nil)
 		go run.Stop()
 	}
@@ -113,9 +114,6 @@ func (b Adapter) Suspend(t model.Thread) {
 	}
 	pinative.SaveRecordFor(pid, t, "")
 }
-
-// Pi runs its tools without asking, so there is nothing to reply to.
-func (b Adapter) Reply(interaction.Request, interaction.Response) {}
 
 func (b Adapter) Settings() []agent.Setting {
 	c := b.host

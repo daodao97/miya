@@ -152,7 +152,7 @@ func (c *Controller) ThreadAwaitsUser(t model.Thread) bool {
 	for _, a := range c.Approvals() {
 		// A review does not hold up the run that asked: it already ended
 		// the call, and the decision comes as a new wake.
-		if _, review := reviewOfApproval(a); review {
+		if _, review := reviewOfApproval(a); review || a.Async {
 			continue
 		}
 		if at, ok := c.approvalThread(a); ok && at.ID == t.ID {
@@ -170,7 +170,7 @@ func (c *Controller) Answer(a interaction.Request, reply interaction.Response) {
 	}
 	backend := c.ApprovalOwner(a)
 	if c.Remote != nil {
-		if _, legacy := backend.(agent.LegacyResponder); !legacy {
+		if _, legacy := backend.(agent.LegacyResponder); !legacy || a.Async {
 			c.forward("answer", svcproto.Answer{ID: a.ID, Response: reply})
 			return
 		}

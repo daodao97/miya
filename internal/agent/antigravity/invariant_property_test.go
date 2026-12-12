@@ -83,9 +83,50 @@ func TestAntigravityMCPToolAndArgumentsInvariants(t *testing.T) {
 	}
 
 	// Unrelated titles never match.
-	for _, title := range []string{"", "Bash", "Run ls -la", "MCP tool: other/foo", strings.Repeat("x", 64)} {
+	for _, title := range []string{"", "Bash", "Run ls -la", "MCP tool: other/foo", "MCP Tool search_memory", strings.Repeat("x", 64)} {
 		if got, ok := mcpTool(title); ok {
 			t.Fatalf("mcpTool(%q) unexpectedly matched %q", title, got)
 		}
+	}
+
+	// 3. Lazy call_mcp_tool envelope unwrapping and server isolation properties
+	for i := 0; i < 100; i++ {
+		inner := map[string]any{}
+		n := rng.Intn(len(keys)) + 1
+		for j := 0; j < n; j++ {
+			k := keys[rng.Intn(len(keys))]
+			inner[k] = "val-" + k
+		}
+		toolName := validNames[rng.Intn(len(validNames))]
+		serverName := "miya"
+		if i%3 == 0 {
+			serverName = "external_srv"
+		}
+		envelope, err := json.Marshal(map[string]any{
+			"ServerName": serverName,
+			"ToolName":   toolName,
+			"Arguments":  inner,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		title := "MCP Tool " + toolName
+		srv, gotTool, gotArgs, hasArgs, ok := mcpCall(title, title, "call_mcp_tool", envelope)
+		if !ok || !hasArgs || srv != serverName || gotTool != toolName {
+			t.Fatalf("mcpCall lazy = (%q, %q, hasArgs=%v, ok=%v), want (%q, %q, true, true)", srv, gotTool, hasArgs, ok, serverName, toolName)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(gotArgs, &decoded); err != nil || !reflect.DeepEqual(decoded, inner) {
+			t.Fatalf("unwrapped lazy args = %#v (err=%v), want %#v", decoded, err, inner)
+		}
+	}
+
+	// Contradictory title or non-MCP built-in tool name must never match lazyMCPCall.
+	badLazy := json.RawMessage(`{"ServerName":"miya","ToolName":"search_memory","Arguments":{"query":"x"}}`)
+	if _, _, _, ok := lazyMCPCall("MCP Tool other_tool", "call_mcp_tool", badLazy); ok {
+		t.Fatal("lazyMCPCall accepted contradictory MCP Tool title")
+	}
+	if _, _, _, ok := lazyMCPCall("", "run_command", badLazy); ok {
+		t.Fatal("lazyMCPCall accepted non-call_mcp_tool native tool name")
 	}
 }

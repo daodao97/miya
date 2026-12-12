@@ -12480,6 +12480,18 @@ func (msgs Messages) OpeningWindow5550fd() string {
 	return Catalog.Format(msgs.locale, "openingWindow_5550fd", nil)
 }
 
+// OptionalField says "Optional"
+// in the language the app shows.
+func OptionalField() string {
+	return i18n.Say(func(l string) string { return In(l).OptionalField() })
+}
+
+// OptionalField says "Optional"
+// in the language of msgs.
+func (msgs Messages) OptionalField() string {
+	return Catalog.Format(msgs.locale, "optionalField", nil)
+}
+
 // OptionalRfc3339TimeEmptyMeansNoExpiration9bcc42 says "Optional RFC3339 time; empty means no expiration. Progress defaults to 7 days."
 // in the language the app shows.
 func OptionalRfc3339TimeEmptyMeansNoExpiration9bcc42() string {
@@ -15178,6 +15190,18 @@ func SecondaryQuota7e7bb6() string {
 // in the language of msgs.
 func (msgs Messages) SecondaryQuota7e7bb6() string {
 	return Catalog.Format(msgs.locale, "secondaryQuota_7e7bb6", nil)
+}
+
+// SelectAllThatApply83c8fb says "Select all that apply"
+// in the language the app shows.
+func SelectAllThatApply83c8fb() string {
+	return i18n.Say(func(l string) string { return In(l).SelectAllThatApply83c8fb() })
+}
+
+// SelectAllThatApply83c8fb says "Select all that apply"
+// in the language of msgs.
+func (msgs Messages) SelectAllThatApply83c8fb() string {
+	return Catalog.Format(msgs.locale, "selectAllThatApply_83c8fb", nil)
 }
 
 // SelectAgentsMdOrClaudeMd3132d6 says "Select AGENTS.md or CLAUDE.md"

@@ -25,7 +25,8 @@ import (
 const ProviderName = "miya-claude"
 
 type Options struct {
-	Binary string
+	Dialogs bool // route extension dialogs to the event handler
+	Binary  string
 	// Args go before Miya's own options, Env is added to the environment.
 	Args, Env []string
 	Cwd       string
@@ -120,7 +121,7 @@ type Event struct {
 	PartialResult *ToolResult     `json:"partialResult,omitempty"`
 	IsError       bool            `json:"isError,omitempty"`
 
-	Method string `json:"method,omitempty"`
+	Dialog *Dialog `json:"-"`
 
 	ErrorMessage string `json:"errorMessage,omitempty"`
 	FinalError   string `json:"finalError,omitempty"`
@@ -173,6 +174,7 @@ func Input(text string, paths []string) (string, []Image, error) {
 
 // Client is one running pi process.
 type Client struct {
+	dialogs   bool
 	binary    string
 	pid       int
 	epoch     string
@@ -198,6 +200,13 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 	if err != nil {
 		return nil, fmt.Errorf("prepare pi system prompt: %w", err)
 	}
+	if o.Dialogs {
+		path, err := extensionFile("miya-questions.ts", questionSource)
+		if err != nil {
+			return nil, fmt.Errorf("prepare pi questions: %w", err)
+		}
+		o.Args = append(o.Args, "--extension", path)
+	}
 	o.Binary, err = processenv.PinWSL(parent, o.Binary)
 	if err != nil {
 		return nil, err
@@ -217,7 +226,7 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 		cancel()
 		return nil, err
 	}
-	c := &Client{binary: o.Binary, pid: cmd.Process.Pid, epoch: fmt.Sprintf("pi:%d:%d", cmd.Process.Pid, time.Now().UnixNano()), in: in, cancel: cancel, done: make(chan struct{}), pending: map[string]chan Event{}}
+	c := &Client{dialogs: o.Dialogs, binary: o.Binary, pid: cmd.Process.Pid, epoch: fmt.Sprintf("pi:%d:%d", cmd.Process.Pid, time.Now().UnixNano()), in: in, cancel: cancel, done: make(chan struct{}), pending: map[string]chan Event{}}
 	go func() {
 		defer close(c.done)
 		defer cancel()
@@ -288,7 +297,23 @@ func launchIn(o Options, mode ...string) (args, env []string) {
 
 func (c *Client) receive(line []byte, onEvent func(Event)) {
 	var e Event
-	if json.Unmarshal(processenv.ProtocolPaths(line, c.binary, false), &e) != nil {
+	data := processenv.ProtocolPaths(line, c.binary, false)
+	// Extension dialogs use a string "message", unlike agent messages.
+	if bytes.Contains(data, []byte(`"extension_ui_request"`)) {
+		var d Dialog
+		if json.Unmarshal(data, &d) == nil && d.Type == "extension_ui_request" {
+			switch d.Method {
+			case "confirm", "select", "input", "editor":
+				if c.dialogs && onEvent != nil {
+					onEvent(Event{Type: d.Type, ID: d.ID, Dialog: &d})
+				} else {
+					go c.ReplyDialog(d.ID, nil)
+				}
+			}
+			return
+		}
+	}
+	if json.Unmarshal(data, &e) != nil {
 		return
 	}
 	switch e.Type {
@@ -305,17 +330,32 @@ func (c *Client) receive(line []byte, onEvent func(Event)) {
 		c.streaming.Store(true)
 	case "agent_end":
 		c.streaming.Store(false)
-	case "extension_ui_request":
-		// Miya has no dialogs for extensions yet: dismiss them rather than
-		// leave the agent waiting on one nobody sees.
-		switch e.Method {
-		case "select", "confirm", "input", "editor":
-			go c.write(map[string]any{"type": "extension_ui_response", "id": e.ID, "cancelled": true})
-		}
 	}
 	if onEvent != nil {
 		onEvent(e)
 	}
+}
+
+type Dialog struct {
+	Type, ID, Method, Title, Message, Placeholder, Prefill string
+	Options                                                []string
+	Timeout                                                int64
+}
+
+// A nil answer cancels the dialog. Confirm returns a boolean, even for No.
+func (c *Client) ReplyDialog(id string, answer any) error {
+	response := map[string]any{"type": "extension_ui_response", "id": id}
+	switch v := answer.(type) {
+	case nil:
+		response["cancelled"] = true
+	case bool:
+		response["confirmed"] = v
+	case string:
+		response["value"] = v
+	default:
+		return errors.New("invalid pi dialog answer")
+	}
+	return c.write(response)
 }
 
 func (c *Client) failPending() {

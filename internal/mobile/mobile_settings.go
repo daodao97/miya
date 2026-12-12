@@ -155,15 +155,22 @@ func (m *App) settingsView() {
 				m.setPushEnabled(enabled)
 			})
 			m.settingsSeparator()
-			readAllDisabled := len(m.State.Notifications.Unread) == 0 || !m.Connected
-			row := m.settingsButton(tr("Mark all as read")).Disabled(readAllDisabled)
-			readAllColor := m.Pal.link
-			if readAllDisabled {
-				readAllColor = m.Pal.muted
+			unread := func() int {
+				m.revision().Get()
+				return m.DesiredBadge()
 			}
+			readAllDisabled := func() bool { return unread() == 0 || !m.Connected }
+			row := m.settingsButton(tr("Mark all as read")).Disabled(readAllDisabled)
 			row.Children(func() {
-				ui.Text(tr("Mark all as read")).Style(s.FontSize(m.Font(17)), s.TextColor(readAllColor), s.Grow(1), s.MinWidth(0))
-				ui.Textf("%d", len(m.State.Notifications.Unread)).Label(fmt.Sprintf(tr("%d unread conversations"), len(m.State.Notifications.Unread))).Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.FontFeatures("tnum"), s.NoShrink(true))
+				ui.Text(tr("Mark all as read")).Style(s.FontSize(m.Font(17)), s.TextColor(func() s.Color {
+					if readAllDisabled() {
+						return m.Pal.muted
+					}
+					return m.Pal.link
+				}), s.Grow(1), s.MinWidth(0))
+				ui.Text(func() string { return fmt.Sprint(unread()) }).
+					Label(func() string { return fmt.Sprintf(tr("%d unread conversations"), unread()) }).
+					Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.FontFeatures("tnum"), s.NoShrink(true))
 			})
 			row.OnClick(func() {
 				defer m.Refresh()

@@ -74,10 +74,11 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		}
 		m := p.item(messages, "tool:"+u.ID, "tool", now, nextID)
 		view := *m.Presentation
+		input := toolInput(u.ToolCall)
 		if u.ToolCall.Title != "" {
 			view.Title = u.ToolCall.Title
 		} else if view.Title == "" {
-			if summary := rawInputSummary(u.RawInput); summary != "" {
+			if summary := rawInputSummary(input); summary != "" {
 				view.Title = summary
 			}
 		}
@@ -131,14 +132,23 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			}
 		} else if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 			view.Content = string(u.RawOutput)
-		} else if view.Content == "" && len(u.RawInput) > 0 && string(u.RawInput) != "null" {
-			view.Content = string(u.RawInput)
+		} else if view.Content == "" && len(input) > 0 {
+			view.Content = string(input)
+		}
+		if server, name, args, hasArgs, ok := mcpCall(view.Title, u.ToolCall.Title, u.ToolCall.Name, input); ok && (hasArgs || m.Item == nil) {
+			if !hasArgs {
+				args = json.RawMessage(`{}`)
+			}
+			m.Kind = "mcpToolCall"
+			m.Item = &model.Activity{Server: server, Tool: name, Arguments: args}
+		}
+		if m.Kind == "mcpToolCall" {
+			view.Action = ""
+			if view.Title == "" && m.Item != nil && m.Item.Tool != "" {
+				view.Title = "MCP Tool " + m.Item.Tool
+			}
 		}
 		m.Presentation = &view
-		if name, ok := mcpTool(view.Title); ok && len(u.RawInput) > 0 && string(u.RawInput) != "null" {
-			m.Kind = "mcpToolCall"
-			m.Item = &model.Activity{Server: "miya", Tool: name, Arguments: mcpArguments(u.RawInput)}
-		}
 		m.Content = view.Content
 		switch u.Status {
 		case "completed", "failed":
@@ -279,21 +289,6 @@ func finishHistory(messages []model.Message) {
 		m.Parts = model.MessageParts(own)
 		m.Presentation = nil
 	}
-}
-
-func diffLines(old, current string) string {
-	var out strings.Builder
-	for _, revision := range []struct{ sign, text string }{{"-", old}, {"+", current}} {
-		if revision.text == "" {
-			continue
-		}
-		for _, line := range strings.Split(strings.TrimSuffix(revision.text, "\n"), "\n") {
-			out.WriteString(revision.sign)
-			out.WriteString(line)
-			out.WriteByte('\n')
-		}
-	}
-	return out.String()
 }
 
 func applyUsageUpdate(t *model.Thread, u native.Update) {

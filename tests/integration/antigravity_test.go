@@ -79,6 +79,18 @@ func TestAntigravityACPThroughController(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		waitCodexResume(t, c, d, func() bool { return len(c.Approvals()) > 0 || !c.ThreadWithID(id).Busy })
+		if len(c.Approvals()) != 1 {
+			t.Fatal("missing ACP questions")
+		}
+		form := c.Approvals()[0]
+		if form.Kind() != interaction.Questions || len(form.Questions) != 2 || !form.Questions[1].MultiSelect {
+			t.Fatalf("unexpected ACP questions: %+v", form)
+		}
+		reply := interaction.Response{Action: interaction.Submit, Answers: map[string]string{"target": "Local"}, MultiAnswers: map[string][]string{"tests": {"Unit", "UI"}}}
+		if err := c.PhoneApprovalResponse(remote.Request{Approval: form.ID, Response: &reply}); err != nil {
+			t.Fatal(err)
+		}
 		waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
 		if len(c.Approvals()) != 0 {
 			t.Fatal("answered approval is still visible")
@@ -251,6 +263,7 @@ while IFS= read -r line; do
     id=${id%%,*}
     case "$line" in
       *'"method":"initialize"'*)
+        case "$line" in *'"elicitation":{"form":{}}'*) ;; *) exit 8 ;; esac
         reply '{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"list":{},"resume":{},"close":{}},"_meta":{"antigravity":{"systemPrompt":{"append":true}}}}}'
         ;;
       *'"method":"session/list"'*)
@@ -298,6 +311,13 @@ while IFS= read -r line; do
             ;;
           *'"id":"approve"'*'"optionId":"once"'*) ;;
           *) exit 4 ;;
+        esac
+        case "$line" in
+          *'"text":"hello"'*|*'"text":"again"'*)
+            printf '%s\n' '{"jsonrpc":"2.0","id":"ask","method":"elicitation/create","params":{"sessionId":"fixture-chat","mode":"form","message":"Configure validation","requestedSchema":{"type":"object","properties":{"target":{"type":"string","title":"Target","oneOf":[{"const":"local","title":"Local"}]},"tests":{"type":"array","title":"Tests","items":{"anyOf":[{"const":"unit","title":"Unit"},{"const":"ui","title":"UI"}]}}},"required":["target","tests"]}}}'
+            IFS= read -r answer
+            case "$answer" in *'"id":"ask"'*'"action":"accept"'*'"target":"local"'*'"tests":["unit","ui"]'*) ;; *) exit 9 ;; esac
+            ;;
         esac
         printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ACP "}}}}'
         printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"OK"}}}}'

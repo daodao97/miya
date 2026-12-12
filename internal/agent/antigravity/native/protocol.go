@@ -34,7 +34,7 @@ func (c *Client) Initialize(ctx context.Context) (Capabilities, error) {
 		Caps    Capabilities `json:"agentCapabilities"`
 	}
 	err := c.Call(ctx, "initialize", map[string]any{
-		"protocolVersion": 1, "clientCapabilities": map[string]any{},
+		"protocolVersion": 1, "clientCapabilities": map[string]any{"elicitation": map[string]any{"form": struct{}{}}},
 		"clientInfo": map[string]string{"name": "Miya", "version": "1"},
 	}, &result)
 	if err == nil && result.Version != 1 {
@@ -262,6 +262,8 @@ type TokenUsage struct {
 
 type ToolCall struct {
 	ID        string                  `json:"toolCallId"`
+	Name      string                  `json:"name,omitempty"`
+	Args      json.RawMessage         `json:"args,omitempty"`
 	Title     string                  `json:"title"`
 	Kind      string                  `json:"kind"`
 	Status    string                  `json:"status"`

@@ -22,6 +22,9 @@ func init() {
 }
 
 func agentConfigTool(s *Server, name string, raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		raw = json.RawMessage(`{}`)
+	}
 	var out json.RawMessage
 	if err := s.CallService(mcpproto.AgentConfigOp, mcpproto.Request{Tool: name, Arguments: raw}, &out); err != nil {
 		return "", err

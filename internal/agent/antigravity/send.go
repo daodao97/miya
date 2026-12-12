@@ -210,6 +210,15 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 	return func(client *native.Client, method string, id, params json.RawMessage) {
 		if len(id) != 0 {
+			if method == "elicitation/create" {
+				var form elicitation
+				if json.Unmarshal(params, &form) != nil || form.Mode != "form" || form.SessionID == "" {
+					_ = client.Reject(id, -32602, "Unsupported elicitation")
+					return
+				}
+				b.host.Dispatch(func() { b.elicit(run, client, threadID, id, form) })
+				return
+			}
 			if method != "session/request_permission" {
 				_ = client.Reject(id, -32601, "Unsupported client method")
 				return

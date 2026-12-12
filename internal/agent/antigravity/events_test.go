@@ -86,6 +86,63 @@ func TestProjectionRecognizesRunMCPToolTitles(t *testing.T) {
 	}
 }
 
+func TestProjectionRecognizesLazyCallMCPTool(t *testing.T) {
+	const wire = `
+{"sessionUpdate":"tool_call","toolCallId":"call_1","name":"call_mcp_tool","status":"in_progress","kind":"execute","title":"MCP Tool search_memory","rawInput":{"Arguments":{"alternates":["start","docker compose"],"query":"启动服务"},"ServerName":"miya","ToolName":"search_memory"}}
+{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","kind":"execute","content":[{"type":"content","content":{"type":"text","text":"0 memories"}}]}
+{"sessionUpdate":"tool_call","toolCallId":"call_2","name":"call_mcp_tool","status":"in_progress","kind":"execute","title":"MCP Tool list_projects","rawInput":{"Arguments":null,"ServerName":"miya","ToolName":"list_projects"}}
+{"sessionUpdate":"tool_call","toolCallId":"call_3","name":"call_mcp_tool","status":"in_progress","kind":"execute","title":"MCP Tool start_task","rawInput":{"Arguments":{"request_id":"req-1","title":"Inspect","task":"Check health","agent":"codex"},"ServerName":"miya","ToolName":"start_task"}}
+{"sessionUpdate":"tool_call","toolCallId":"call_4","name":"call_mcp_tool","status":"in_progress","kind":"execute","title":"MCP Tool search_memory","rawInput":{"Arguments":{"query":"external"},"ServerName":"other","ToolName":"search_memory"}}
+`
+	var messages []model.Message
+	p := projection{prefix: "turn"}
+	i := 0
+	lines := strings.Split(strings.TrimSpace(wire), "\n")
+	applyLine := func(line string) {
+		var u native.Update
+		if err := json.Unmarshal([]byte(line), &u); err != nil {
+			t.Fatal(err)
+		}
+		p.apply(&messages, u, 1, func() int { i++; return i })
+	}
+
+	applyLine(lines[0])
+	call, ok := presentation.ToolCall(messages[0])
+	if !ok || call.Server != "miya" || call.Name != "search_memory" || string(call.Arguments) != `{"alternates":["start","docker compose"],"query":"启动服务"}` {
+		t.Fatalf("live lazy MCP caller evidence = %+v, ok = %v", call, ok)
+	}
+	if messages[0].Status != "inProgress" || messages[0].Presentation.Action != "" {
+		t.Fatalf("live lazy MCP presentation = %+v", messages[0])
+	}
+
+	applyLine(lines[1])
+	call, ok = presentation.ToolCall(messages[0])
+	if !ok || call.Server != "miya" || call.Name != "search_memory" || string(call.Arguments) != `{"alternates":["start","docker compose"],"query":"启动服务"}` {
+		t.Fatalf("completed lazy MCP caller evidence = %+v, ok = %v", call, ok)
+	}
+	if messages[0].Status != "completed" || messages[0].Presentation.Content != "0 memories" || messages[0].Presentation.Action != "" {
+		t.Fatalf("completed lazy MCP presentation = %+v", messages[0])
+	}
+	if summary := presentation.SummarizeActivities(messages[:1]); summary.Label != "1 activity" {
+		t.Fatalf("lazy MCP summary label = %q, want 1 activity", summary.Label)
+	}
+
+	applyLine(lines[2])
+	if call, ok := presentation.ToolCall(messages[1]); !ok || call.Server != "miya" || call.Name != "list_projects" || string(call.Arguments) != `{}` {
+		t.Fatalf("null-arguments lazy MCP caller evidence = %+v, ok = %v", call, ok)
+	}
+
+	applyLine(lines[3])
+	if reqID, card, ok := presentation.DelegationCall(messages[2]); !ok || reqID != "req-1" || card.Title != "Inspect" {
+		t.Fatalf("lazy MCP delegation card = (%q, %+v, %v)", reqID, card, ok)
+	}
+
+	applyLine(lines[4])
+	if call, ok := presentation.ToolCall(messages[3]); !ok || call.Server != "other" || call.Name != "search_memory" {
+		t.Fatalf("non-miya lazy MCP server = %+v, ok = %v", call, ok)
+	}
+}
+
 func TestProjectionSemanticActionsDiffsUsageAndPlan(t *testing.T) {
 	var messages []model.Message
 	p := projection{prefix: "turn"}
@@ -266,5 +323,43 @@ func TestPermissionModes(t *testing.T) {
 		if mode := permissionMode(tt.policy); mode != tt.mode || option != tt.option || auto != tt.auto {
 			t.Errorf("%s/%s: mode = %s, option = %s, auto = %v", tt.policy, tt.kind, mode, option, auto)
 		}
+	}
+
+	lazyReadOnly := native.ToolCall{
+		Name:     "call_mcp_tool",
+		Title:    "MCP Tool update_status",
+		Kind:     "execute",
+		RawInput: json.RawMessage(`{"ServerName":"miya","ToolName":"update_status","Arguments":{"purpose":"test"}}`),
+	}
+	for _, policy := range []string{"read", "edit", "on-request", "on-failure", "never"} {
+		if option, auto := autoPermission(policy, lazyReadOnly); option != "allow_once" || !auto {
+			t.Errorf("lazy miya read-only tool under %s = (%q, %v), want (allow_once, true)", policy, option, auto)
+		}
+	}
+
+	lazyMutating := native.ToolCall{
+		Name:     "call_mcp_tool",
+		Title:    "MCP Tool start_task",
+		Kind:     "execute",
+		RawInput: json.RawMessage(`{"ServerName":"miya","ToolName":"start_task","Arguments":{"request_id":"r1","task":"x"}}`),
+	}
+	if option, auto := autoPermission("read", lazyMutating); option != "reject_once" || !auto {
+		t.Errorf("lazy miya mutating tool under read = (%q, %v), want (reject_once, true)", option, auto)
+	}
+	if option, auto := autoPermission("on-request", lazyMutating); option != "" || auto {
+		t.Errorf("lazy miya mutating tool under on-request = (%q, %v), want (\"\", false)", option, auto)
+	}
+
+	lazyExternal := native.ToolCall{
+		Name:     "call_mcp_tool",
+		Title:    "MCP Tool search_memory",
+		Kind:     "execute",
+		RawInput: json.RawMessage(`{"ServerName":"other","ToolName":"search_memory","Arguments":{"query":"x"}}`),
+	}
+	if option, auto := autoPermission("read", lazyExternal); option != "reject_once" || !auto {
+		t.Errorf("external lazy MCP tool under read = (%q, %v), want (reject_once, true)", option, auto)
+	}
+	if option, auto := autoPermission("on-request", lazyExternal); option != "" || auto {
+		t.Errorf("external lazy MCP tool under on-request = (%q, %v), want (\"\", false)", option, auto)
 	}
 }

@@ -67,6 +67,9 @@ func (b Adapter) Handle(f codex.Frame) {
 	if e.Item.Type == "commandExecution" || e.Item.Type == "dynamicToolCall" || e.Item.Type == "mcpToolCall" || f.Method == "turn/started" || f.Method == "item/commandExecution/outputDelta" || f.Method == "item/commandExecution/terminalInteraction" || f.Method == "turn/completed" {
 		c.NoteRuntime(target)
 	}
+	if f.Method == "item/completed" && e.Item.Type == "agentMessage" && e.Item.Delivery == "async" && len(e.Item.Questions) > 0 {
+		b.askAsync(target, e)
+	}
 	completedMemory := false
 	c.Update(target.ID, func(t *model.Thread) {
 		// Only fresh model output proves an upstream reconnection succeeded.
@@ -92,6 +95,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			t.GoalRevision++
 			codexprojection.ApplyGoal(t, nil)
 		case "thread/closed":
+			b.expireAsync(e.ThreadID, "")
 			model.ResetConnectionSession(t)
 			t.Status = ""
 			clearReconnect(t)
@@ -100,6 +104,7 @@ func (b Adapter) Handle(f codex.Frame) {
 				t.Title = strings.TrimSpace(e.Name)
 			}
 		case "turn/started":
+			b.expireAsync(e.ThreadID, e.Turn.ID)
 			if t.TurnID != e.Turn.ID {
 				msgfmt.ResetTurnOutput(t)
 			}
@@ -265,7 +270,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			} else if e.Turn.Status == "failed" {
 				c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: t.Status, TurnID: e.Turn.ID, ItemID: "turn-error", Status: "failed"})
 			}
-			b.clearApprovals(e.ThreadID, e.Turn.ID)
+			b.clearApprovals(e.ThreadID, e.Turn.ID, completedMemory)
 		case "error":
 			if e.TurnID != "" && t.TurnID != "" && e.TurnID != t.TurnID {
 				return
@@ -299,11 +304,11 @@ func (b Adapter) Handle(f codex.Frame) {
 	c.ManagedCodexOutput(target, f.Method, e)
 }
 
-func (b Adapter) clearApprovals(thread, turn string) {
+func (b Adapter) clearApprovals(thread, turn string, keepAsync bool) {
 	c := b.host
 	out := []codex.Approval{}
 	for _, a := range c.Approvals() {
-		if a.ThreadID != thread || a.TurnID != turn {
+		if a.ThreadID != thread || a.TurnID != turn || (a.Async && keepAsync) {
 			out = append(out, a)
 		}
 	}

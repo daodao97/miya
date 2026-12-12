@@ -94,6 +94,7 @@ type Controller struct {
 	mcpSessionAccess    access.Grants
 	fastMode            bool
 	Push                *notification.Hub
+	desktopUnreadLoaded bool
 	// Pressure tells background model work to hold back; only the
 	// background service has one.
 	Pressure              *pressure.Monitor

@@ -160,7 +160,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, modelID, thinking string) (*pinative.Client, string, error) {
 	c := b.host
 	snap := c.Snapshot()
-	opts := pinative.Options{Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
+	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
 	if snap.Provider.Usable() {
 		ext, err := pinative.EnsureExtension()
 		if err != nil {

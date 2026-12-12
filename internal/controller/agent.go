@@ -166,8 +166,8 @@ func (c *Controller) agentList(_ string) map[string]any {
 func (c *Controller) stopAgentRun(t model.Thread) { c.BackendOf(t).Stop(t) }
 
 func (c *Controller) ApprovalOwner(a codex.Approval) agent.Adapter {
-	if a.Owner() == catalog.Codex && strings.TrimSpace(a.ProfileID) != "" {
-		return c.codexAdapterFor(a.ProfileID)
+	if strings.TrimSpace(a.ProfileID) != "" {
+		return c.BackendOf(model.Thread{Agent: a.Owner(), ProfileID: a.ProfileID})
 	}
 	return c.BackendFor(a.Owner())
 }
