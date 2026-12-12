@@ -2,6 +2,7 @@ package controller
 
 import (
 	"miya/internal/agent"
+	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	mcpproto "miya/internal/mcp/protocol"
@@ -13,6 +14,13 @@ func (c *Controller) CurrentAgentControls() agent.Controls {
 	b, t := c.CurrentBackend(), c.Current()
 	if !t.AgentConfig.Set {
 		return b
+	}
+	if pi, ok := b.(*piagent.Adapter); ok {
+		// Switching profiles clears the previous conversation override on send.
+		if _, pid := c.threadSwitchTarget(t.ID); pid != "" {
+			return b
+		}
+		t.AgentConfig.Model = pi.ServedModel(t.AgentConfig.Model)
 	}
 	return conversationControls{Controls: b, option: c.conversationModelOptions(t, b), config: t.AgentConfig, update: func(change mcpproto.AgentConfigChange) {
 		if c.Remote != nil {

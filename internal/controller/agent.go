@@ -194,6 +194,10 @@ func (c *Controller) newConversationAgent() string {
 	return ""
 }
 
+func (c *Controller) hasProfileBackend(pid string) bool {
+	return pid != "" && (len(c.Profiles.Profiles) > 0 || c.mirroredProfile(catalog.Pi, pid) != nil)
+}
+
 func (c *Controller) CurrentBackend() agent.Adapter {
 	if t := c.Current(); t.ID != 0 {
 		if _, pid := c.threadSwitchTarget(t.ID); pid != "" {
@@ -203,7 +207,7 @@ func (c *Controller) CurrentBackend() agent.Adapter {
 		}
 		return c.BackendOf(t)
 	}
-	if pid := c.CurrentProfileID(); pid != "" && len(c.Profiles.Profiles) > 0 {
+	if pid := c.CurrentProfileID(); c.hasProfileBackend(pid) {
 		if b, err := c.BackendForProfile(pid); err == nil {
 			return b
 		}
@@ -224,7 +228,7 @@ func (c *Controller) BackendReady() bool {
 	if id == "" {
 		return false
 	}
-	if pid := c.CurrentProfileID(); pid != "" && len(c.Profiles.Profiles) > 0 {
+	if pid := c.CurrentProfileID(); c.hasProfileBackend(pid) {
 		b, err := c.BackendForProfile(pid)
 		return err == nil && b.Ready()
 	}

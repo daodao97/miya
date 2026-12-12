@@ -11,9 +11,11 @@ import (
 	"slices"
 	"time"
 
+	"miya/internal/agent/catalog"
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
+	"miya/internal/agent/provider"
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -358,6 +360,11 @@ func (c *Controller) ApplyState(s svcproto.State) {
 		c.forgetInstalls()
 	}
 	c.Pi.Command, c.Pi.Error, c.Pi.Binary, c.Pi.Args, c.Pi.Env = s.PiCommand, s.PiError, s.PiBinary, s.PiArgs, s.PiEnv
+	modelChoicesChanged := c.Pi.Model != s.PiModel || c.Pi.Effort != s.PiEffort ||
+		c.Providers.use[catalog.Pi] != s.ProviderUse[catalog.Pi] ||
+		!slices.EqualFunc(c.Providers.views, s.Providers, func(a, b provider.View) bool {
+			return a.ID == b.ID && slices.Equal(a.Models, b.Models)
+		})
 	c.Pi.Model, c.Pi.Effort = s.PiModel, s.PiEffort
 	c.applyAntigravityServiceState(s.Antigravity)
 	c.Providers.views, c.Providers.use, c.Providers.err = s.Providers, s.ProviderUse, s.ProviderError
@@ -366,6 +373,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 			return a.ID == b.ID && a.Name == b.Name && a.Agent == b.Agent &&
 				a.Enabled == b.Enabled && a.Archived == b.Archived && a.Legacy == b.Legacy &&
 				a.AuthMode == b.AuthMode && a.ProviderID == b.ProviderID && a.ProviderName == b.ProviderName &&
+				a.ReuseClaudeProfileID == b.ReuseClaudeProfileID && a.Model == b.Model && a.Effort == b.Effort &&
 				a.Default == b.Default && a.Usable == b.Usable && a.Reason == b.Reason
 		})
 	c.ProfileViewsCache = append([]profile.View(nil), s.Profiles...)
@@ -374,7 +382,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.memoryProfileID = s.MemoryProfileID
 	c.agentUpdates = s.AgentUpdates
 	c.agentEnvironment = s.AgentEnvironment
-	availabilityChanged := profilesChanged || (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
+	availabilityChanged := modelChoicesChanged || profilesChanged || (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
 		!maps.Equal(c.AgentAccounts, s.AgentAccounts) || !maps.Equal(c.agents, s.AgentEnabled)
 	c.AgentAccounts = s.AgentAccounts
 	c.agents = agentSwitches{}

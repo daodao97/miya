@@ -31,6 +31,9 @@ type State struct {
 	// endpoint of Miya's Claude Code settings; pi uses it when it is usable,
 	// otherwise its own configuration.
 	Provider pinative.Provider
+	// MirroredProvider means a service window has the provider's model
+	// catalog without the credentials needed to launch it.
+	MirroredProvider bool
 	// ClaudeModel is the model Claude Code runs by default.
 	ClaudeModel string
 }
@@ -224,9 +227,13 @@ func providerModels(s State) []string {
 	return out
 }
 
+func (s State) hasProviderModels() bool {
+	return s.MirroredProvider || s.Provider.Usable()
+}
+
 // defaultModel is what a turn runs when no model is chosen.
 func defaultModel(s State) string {
-	if !s.Provider.Usable() {
+	if !s.hasProviderModels() {
 		return ""
 	}
 	if len(s.Provider.Models) > 0 {
@@ -240,16 +247,22 @@ func defaultModel(s State) string {
 // as a Claude model after switching to a configured one, is "", the
 // provider's default, since pi would reject it as not found.
 func servedModel(s State, v string) string {
-	if v == "" || !s.Provider.Usable() || slices.Contains(providerModels(s), v) {
+	if v == "" || !s.hasProviderModels() || slices.Contains(providerModels(s), v) {
 		return v
 	}
 	return ""
 }
 
+// ServedModel applies the same provider check to a conversation override
+// as to the profile selection and the model sent to pi.
+func (b Adapter) ServedModel(v string) string {
+	return servedModel(b.host.Snapshot(), v)
+}
+
 func (b Adapter) ModelChoices() []string {
 	s := b.host.Snapshot()
 	out := []string{""}
-	if s.Provider.Usable() {
+	if s.hasProviderModels() {
 		return append(out, providerModels(s)...)
 	}
 	if s.Model != "" {

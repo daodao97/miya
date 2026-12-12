@@ -212,6 +212,13 @@ func (c *Controller) BackendForProfile(profileID string) (agent.Adapter, error) 
 		return nil, fmt.Errorf("invalid profile id %q", id)
 	}
 	if len(c.Profiles.Profiles) == 0 {
+		// A service window resolves Pi controls from credential-free views.
+		if p := c.mirroredProfile(catalog.Pi, id); p != nil {
+			if !p.Enabled || p.Archived {
+				return nil, fmt.Errorf("Pi profile %q is unavailable", id)
+			}
+			return piagent.New(piAgentHost{agentWorkspace: agentWorkspace{c}, profileID: id}), nil
+		}
 		// Compatibility path when a controller was initialized without profiles.
 		for _, b := range c.Adapters() {
 			if profile.LegacyID(b.ID()) == id {

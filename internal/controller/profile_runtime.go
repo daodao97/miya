@@ -327,10 +327,65 @@ func (c *Controller) piProviderFromClaudeProfile(piProfileID, claudeProfileID st
 	return rt.provider, claudeModel, nil
 }
 
+func (c *Controller) mirroredProfile(agentID, pid string) *profile.View {
+	if c.Mirror == nil {
+		return nil
+	}
+	for i := range c.ProfileViewsCache {
+		p := &c.ProfileViewsCache[i]
+		if p.ID == pid && p.Agent == agentID {
+			return p
+		}
+	}
+	return nil
+}
+
+// The window only receives provider and profile views. Resolve the binding
+// from those views before considering the legacy Claude settings fallback.
+func (c *Controller) mirroredPiSnapshot(pid string) piagent.State {
+	s := piagent.State{
+		ProfileID: pid, Binary: c.Pi.Binary, Error: c.Pi.Error,
+		Command: c.Pi.Command, Args: c.Pi.Args, Env: c.Pi.Env,
+	}
+	legacy := pid == profile.LegacyID(catalog.Pi)
+	var providerID string
+	if p := c.mirroredProfile(catalog.Pi, pid); p != nil {
+		legacy = legacy || p.Legacy
+		s.Model, s.Effort = p.Model, p.Effort
+		if p.AuthMode == profile.AuthProvider {
+			providerID = p.ProviderID
+		} else if p.ReuseClaudeProfileID != "" {
+			if cp := c.mirroredProfile(catalog.Claude, p.ReuseClaudeProfileID); cp != nil && cp.AuthMode == profile.AuthProvider {
+				providerID = cp.ProviderID
+			}
+		}
+	}
+	if legacy {
+		s.Model, s.Effort = textFirst(s.Model, c.Pi.Model), textFirst(s.Effort, c.Pi.Effort)
+		providerID = textFirst(providerID, c.Providers.use[catalog.Pi])
+	}
+	if providerID != "" {
+		for _, v := range c.Providers.views {
+			if v.ID == providerID {
+				s.MirroredProvider = true
+				s.Provider.Models = v.Models
+				break
+			}
+		}
+	} else if legacy {
+		s.Provider = c.piProvider()
+		s.ClaudeModel = textFirst(c.ClaudeModel, c.claudeDefaultModel)
+	}
+	return s
+}
+
 func (c *Controller) piSnapshotForProfile(profileID string) piagent.State {
 	pid := strings.TrimSpace(profileID)
 	if pid == "" {
 		pid = c.DefaultProfileID(catalog.Pi)
+	}
+	if c.Mirror != nil {
+		return c.mirroredPiSnapshot(pid)
 	}
 	if len(c.Profiles.Profiles) == 0 {
 		if pid != profile.LegacyID(catalog.Pi) {
@@ -511,7 +566,32 @@ func (c *Controller) setClaudeCommandForProfile(profileID, v string) {
 	c.updateProfileField(profileID, func(p *profile.Profile) { p.Command = strings.TrimSpace(v) })
 }
 
+type piProfileChoice struct {
+	ProfileID     string
+	Model, Effort *string
+}
+
+// Mirror the selection immediately while the service saves it. Legacy
+// profiles keep the string operations understood by older services.
+func (c *Controller) setMirroredPiChoice(choice piProfileChoice) {
+	if p := c.mirroredProfile(catalog.Pi, choice.ProfileID); p != nil {
+		if choice.Model != nil {
+			p.Model = *choice.Model
+		}
+		if choice.Effort != nil {
+			p.Effort = *choice.Effort
+		}
+	}
+	if !c.isLegacyProfile(catalog.Pi, choice.ProfileID) {
+		c.forward("piProfileChoice", choice)
+		uiruntime.Invalidate()
+	}
+}
+
 func (c *Controller) setPiModelForProfile(profileID, v string) {
+	if c.Mirror != nil {
+		c.setMirroredPiChoice(piProfileChoice{ProfileID: profileID, Model: &v})
+	}
 	if c.isLegacyProfile(catalog.Pi, profileID) {
 		c.setAgentChoice("piModel", &c.Pi.Model, v)
 		c.updateProfileField(profile.LegacyID(catalog.Pi), func(p *profile.Profile) { p.Model = v })
@@ -521,6 +601,9 @@ func (c *Controller) setPiModelForProfile(profileID, v string) {
 }
 
 func (c *Controller) setPiEffortForProfile(profileID, v string) {
+	if c.Mirror != nil {
+		c.setMirroredPiChoice(piProfileChoice{ProfileID: profileID, Effort: &v})
+	}
 	if c.isLegacyProfile(catalog.Pi, profileID) {
 		c.setAgentChoice("piEffort", &c.Pi.Effort, v)
 		c.updateProfileField(profile.LegacyID(catalog.Pi), func(p *profile.Profile) { p.Effort = v })

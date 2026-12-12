@@ -558,12 +558,30 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "piCommand":
 		_ = arg(&value)
 		c.SetPiCommand(value)
+	case "piProfileChoice":
+		var choice piProfileChoice
+		if err := arg(&choice); err != nil {
+			return nil, err
+		}
+		b, err := c.BackendForProfile(choice.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if b.ID() != catalog.Pi {
+			return nil, fmt.Errorf("profile %q is not a Pi profile", choice.ProfileID)
+		}
+		if choice.Model != nil {
+			b.SetModel(*choice.Model)
+		}
+		if choice.Effort != nil {
+			b.SetEffort(*choice.Effort)
+		}
 	case "piModel":
 		_ = arg(&value)
-		c.setAgentChoice("piModel", &c.Pi.Model, value)
+		c.setPiModelForProfile(profile.LegacyID(catalog.Pi), value)
 	case "piEffort":
 		_ = arg(&value)
-		c.setAgentChoice("piEffort", &c.Pi.Effort, value)
+		c.setPiEffortForProfile(profile.LegacyID(catalog.Pi), value)
 	case "antigravityModel":
 		_ = arg(&value)
 		antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Antigravity)}.SetModel(value)

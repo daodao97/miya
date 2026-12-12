@@ -679,16 +679,20 @@ func (app *App) choiceList(items []string, selected string, label func(string) s
 
 func (app *App) modelPicker() {
 	cc := app.C
-	b := cc.CurrentAgentControls()
 	app.picker(&app.modelOpen, 280, func() {
 		ui.Text(func() string {
 			app.track()
+			b := cc.CurrentAgentControls()
 			return b.ModelLabel(b.Model())
 		}).Style(s.FontSize(12), s.FontWeight(500))
 		widgets.Icon("chevron-down", 12, widgets.Faint)
 	}, func() {
 		ui.Text(tr("Model")).Style(s.FontWeight(600))
-		app.choiceList(b.ModelChoices(), b.Model(), func(v string) string { return b.ModelLabel(v) }, func(v string) { b.SetModel(v); app.modelOpen = false })
+		ui.Dynamic(func() {
+			app.track()
+			b := cc.CurrentAgentControls()
+			app.choiceList(b.ModelChoices(), b.Model(), b.ModelLabel, func(v string) { b.SetModel(v); app.modelOpen = false })
+		})
 	})
 }
 
