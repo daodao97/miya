@@ -53,7 +53,10 @@ func (app *View) imageThumbnail(src string) {
 		})
 	}
 	ui.Loading(placeholder, func() {
-		ui.DynamicOn(image, func(img ui.ImageSource) {
+		// A remote thumbnail can resolve to nil before the file arrives.
+		// Track the source directly so nil never becomes a pointer key.
+		ui.Dynamic(func() {
+			img := image()
 			if img == nil {
 				placeholder()
 				return
