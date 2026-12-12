@@ -444,7 +444,6 @@ func (m *Manager) OnThreadSettledWithContinuation(threadID int, serverID, agent,
 	m.mu.Unlock()
 
 	for _, d := range deliveries {
-		d := d
 		go func() {
 			ctx, cancel := context.WithTimeout(m.parent, 15*time.Second)
 			defer cancel()

@@ -851,7 +851,6 @@ func (app *App) profilePicker() {
 		p.Style(s.Width(240), s.Padding(5), s.Gap(1), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
 		ui.Text(tr("Profiles")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Muted), s.Padding(5, 9, 5, 9))
 		for _, v := range usable {
-			v := v
 			selected := v.ID == curPID
 			item := widgets.Quiet().Key("profile:" + v.ID).Style(s.Width(s.Fill)).Style(s.Height(36)).Style(s.Gap(8))
 			if selected {

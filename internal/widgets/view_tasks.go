@@ -38,7 +38,6 @@ func TaskStatusBar(t model.Thread, approval bool, p TaskPalette, action func(str
 			// its rows at once, rather than collapse and grow them.
 			ui.Column().Key(t.ID).Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 12)).Children(func() {
 				for _, task := range t.Tasks {
-					task := task
 					ui.Row().Key(task.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(40), s.Gap(10), s.Align(s.Center), RowMotion).Children(func() {
 						label := appmodel.TaskStatusLabel(t, task, approval)
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {

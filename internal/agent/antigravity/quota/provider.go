@@ -60,10 +60,6 @@ func (p Provider) read(ctx context.Context, includeAccount bool) (quota.Reading,
 
 var errUsageUnavailable = errors.New("Failed to read Antigravity usage. Check CLI sign-in.")
 
-func usageResponse(ctx context.Context, binary string) ([]byte, error) {
-	return usageResponseWithEnv(ctx, binary, nil)
-}
-
 func usageResponseWithEnv(ctx context.Context, binary string, env []string) ([]byte, error) {
 	if !SignedInWithEnv(ctx, binary, env) {
 		if ctx.Err() != nil {

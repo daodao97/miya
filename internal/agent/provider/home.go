@@ -408,15 +408,10 @@ func syncAntigravityHomeSettings(homeDir string, target *Target) error {
 		}
 	}
 
+	previous := len(customModels)
+	maps.DeleteFunc(customModels, func(k string, _ any) bool { return strings.HasPrefix(k, "miya-") })
 	if target != nil {
 		obj["modelProvider"] = "gemini"
-		if customModels != nil {
-			for k := range customModels {
-				if strings.HasPrefix(k, "miya-") {
-					delete(customModels, k)
-				}
-			}
-		}
 		if len(target.Models) > 0 {
 			if cfgMap == nil {
 				cfgMap = map[string]any{}
@@ -430,50 +425,25 @@ func syncAntigravityHomeSettings(homeDir string, target *Target) error {
 					"label":     m,
 				}
 			}
-			cfgMap["customModels"] = customModels
-			obj["customModelsConfig"] = cfgMap
-		} else if cfgMap != nil {
-			if len(customModels) == 0 {
-				delete(cfgMap, "customModels")
-			} else {
-				cfgMap["customModels"] = customModels
-			}
-			if len(cfgMap) == 0 {
-				delete(obj, "customModelsConfig")
-			} else {
-				obj["customModelsConfig"] = cfgMap
-			}
 		}
-		return writeJSONObject(path, obj)
+	} else if obj["modelProvider"] == "gemini" {
+		delete(obj, "modelProvider")
+	} else if len(customModels) == previous {
+		return nil
 	}
 
-	changed := false
-	if mp, ok := obj["modelProvider"].(string); ok && mp == "gemini" {
-		delete(obj, "modelProvider")
-		changed = true
-	}
-	if customModels != nil {
-		for k := range customModels {
-			if strings.HasPrefix(k, "miya-") {
-				delete(customModels, k)
-				changed = true
-			}
+	// On unbind, leave a missing or null customModels field untouched.
+	if cfgMap != nil && (target != nil || customModels != nil) {
+		if len(customModels) == 0 {
+			delete(cfgMap, "customModels")
+		} else {
+			cfgMap["customModels"] = customModels
 		}
-		if changed {
-			if len(customModels) == 0 {
-				delete(cfgMap, "customModels")
-			} else {
-				cfgMap["customModels"] = customModels
-			}
-			if len(cfgMap) == 0 {
-				delete(obj, "customModelsConfig")
-			} else {
-				obj["customModelsConfig"] = cfgMap
-			}
+		if len(cfgMap) == 0 {
+			delete(obj, "customModelsConfig")
+		} else {
+			obj["customModelsConfig"] = cfgMap
 		}
-	}
-	if !changed {
-		return nil
 	}
 	return writeJSONObject(path, obj)
 }

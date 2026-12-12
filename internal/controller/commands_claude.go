@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"strings"
 	"time"
 
 	"miya/internal/agent/catalog"
@@ -85,21 +84,7 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 	}
 	c.goBg(func() {
 		cat, err := claude.ReadCatalog(ctx, binary, args, env, cwd)
-		list := cat.Commands
-		choices := make([]model.ComposerChoice, 0, len(list))
-		for _, cmd := range list {
-			if cmd.Name == "" {
-				continue
-			}
-			detail := strings.TrimSpace(cmd.Description)
-			if r := []rune(detail); len(r) > 140 {
-				detail = string(r[:140]) + "…"
-			}
-			if cmd.ArgumentHint != "" {
-				detail = cmd.ArgumentHint + "  " + detail
-			}
-			choices = append(choices, model.ComposerChoice{Name: cmd.Name, Detail: detail, ArgumentHint: cmd.ArgumentHint})
-		}
+		choices := claudeCatalogChoices(cat.Commands)
 		c.Dispatch(func() {
 			delete(c.claudeCmdLoading, cwd)
 			if err == nil {

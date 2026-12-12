@@ -205,7 +205,6 @@ func (app *App) sidebarBots() {
 	ui.Column().Key("bots-list").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Style(widgets.Follow).Children(func() {
 		cwd := app.C.State().Cwd
 		for _, v := range bots {
-			v := v
 			active := app.Section == "" && cwd == v.HomePath || (app.Section == "Bots" && app.Bots.Mode == "detail" && app.Bots.SelectedID == v.ID)
 			busy := app.C.ProjectBusy(v.HomePath)
 			waiting, unread := app.projectAttention(v.HomePath)
@@ -351,7 +350,6 @@ func (app *App) botsListView() {
 		}
 		ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(14), style.Overflow(style.Clip)).Children(func() {
 			for i, v := range bots {
-				v := v
 				if i > 0 {
 					ui.Box().Key("sep:"+v.ID).Style(style.Width(style.Fill), style.Padding(0, 0, 0, 64)).Children(func() {
 						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
@@ -469,7 +467,6 @@ func (app *App) botAgentList(title, selected string, pick func(string)) {
 	agents := app.C.AvailableAgents()
 	rows := make([]func(), 0, len(agents))
 	for _, id := range agents {
-		id := id
 		rows = append(rows, func() {
 			b := ui.ButtonBase().Key("agent:"+id).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(12), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(model.AgentName(id))
 			b.Style(style.Hover(style.Background(widgets.Hover)))
@@ -509,7 +506,6 @@ func (app *App) botProfileList(title, agentID, selectedProfileID string, pick fu
 	rows := make([]func(), 0, len(usable)+1)
 	listed := false
 	for _, v := range usable {
-		v := v
 		if v.ID == effective {
 			listed = true
 		}

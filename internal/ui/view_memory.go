@@ -308,7 +308,6 @@ func (app *App) memorySettings() {
 								app.C.SetMemoryProfileID("")
 							})
 							for _, pv := range usable {
-								pv := pv
 								label := textutil.FirstNonEmpty(pv.Name, pv.ID)
 								btn := widgets.Quiet().Key("memory-profile:"+pv.ID).Style(s.Height(28)).Style(s.PaddingX(10)).Style(s.BorderWidth(1), s.BorderColor(widgets.Line)).Label(label).Disabled(busy)
 								if curPID == pv.ID {

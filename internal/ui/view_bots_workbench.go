@@ -127,7 +127,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	if len(d.Automations) > 0 {
 		autoRows := make([]func(), 0, len(d.Automations))
 		for _, a := range d.Automations {
-			a := a
 			autoRows = append(autoRows, func() {
 				row := ui.ButtonBase().Key("bauto:"+a.ID).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(52), style.Align(style.Center), style.Gap(12), style.Padding(9, 14), style.Cursor(style.CursorPointer)).Label(a.Name)
 				row.Style(style.Hover(style.Background(widgets.Hover)))
@@ -165,7 +164,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	if len(d.Threads) > 0 {
 		thRows := make([]func(), 0, len(d.Threads))
 		for _, th := range d.Threads {
-			th := th
 			thRows = append(thRows, func() {
 				row := ui.ButtonBase().Key("bth:"+th.ServerID+th.Title).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(44), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(th.Title)
 				row.Style(style.Hover(style.Background(widgets.Hover)))
@@ -198,7 +196,6 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 	if len(d.ActiveTasks) > 0 {
 		taskRows := make([]func(), 0, len(d.ActiveTasks))
 		for _, task := range d.ActiveTasks {
-			task := task
 			taskRows = append(taskRows, func() {
 				ui.Row().Key("btask:"+task.ID).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 					widgets.Icon("stack-2", 15, widgets.Muted)
@@ -225,7 +222,6 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 		})
 	} else {
 		for _, ch := range d.Channels {
-			ch := ch
 			listRows = append(listRows, func() {
 				ui.Row().Key("bch:"+ch.ID).Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {

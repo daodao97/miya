@@ -124,15 +124,10 @@ func (e *profileEditor) buildEdit() (profile.Edit, error) {
 	return out, nil
 }
 
-// profileSettings renders the Agent profiles management group under Settings → Agents.
-func (app *App) profileSettings() {
-	views := app.C.ProfileViews()
-	rows := make([]func(), 0, len(views)+2)
-
+func sortProfileViews(views []profile.View) {
 	// Group views in catalog agent order so each agent's profiles stay together.
 	order := catalog.IDs()
-	ordered := append([]profile.View(nil), views...)
-	slices.SortStableFunc(ordered, func(a, b profile.View) int {
+	slices.SortStableFunc(views, func(a, b profile.View) int {
 		ia, ib := slices.Index(order, a.Agent), slices.Index(order, b.Agent)
 		if ia != ib {
 			return ia - ib
@@ -151,9 +146,15 @@ func (app *App) profileSettings() {
 		}
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
+}
+
+// profileSettings renders the Agent profiles management group under Settings → Agents.
+func (app *App) profileSettings() {
+	ordered := slices.Clone(app.C.ProfileViews())
+	sortProfileViews(ordered)
+	rows := make([]func(), 0, len(ordered)+2)
 
 	for _, v := range ordered {
-		v := v
 		rows = append(rows, func() {
 			app.profileRow(v)
 		})
@@ -399,7 +400,6 @@ func (app *App) profileForm() {
 					ui.Field(tr("Agent"), func() {
 						ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 							for _, id := range catalog.IDs() {
-								id := id
 								chosen := e.agent == id
 								btn := widgets.SmallButton(model.AgentName(id), false).Key("agent-pick:" + id)
 								if chosen {
@@ -492,7 +492,6 @@ func (app *App) profileForm() {
 								} else {
 									ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 										for _, pv := range compatibleProviders {
-											pv := pv
 											chosen := e.providerID == pv.ID
 											btn := widgets.SmallButton(pv.Name, authLocked).Key("prov-pick:" + pv.ID)
 											if chosen {

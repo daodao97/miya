@@ -220,7 +220,6 @@ func (m *App) automationCreatePage() {
 						})
 						profPick.PopoverMenuButton(func(menu *ui.Menu) {
 							for _, v := range usable {
-								v := v
 								menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
 									defer m.Refresh()
 									f.ProfileID, f.err = v.ID, ""

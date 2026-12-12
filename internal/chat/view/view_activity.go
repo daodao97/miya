@@ -119,7 +119,6 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 				widgets.SwapFade,
 			).Children(func() {
 				for _, m := range liveItems {
-					m := m
 					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 						app.liveTailRow(m, func() {
 							holdList(rows)
@@ -251,7 +250,6 @@ func (app *View) expandedActivityDetails(run msgfmt.ActivityRun, streaming bool,
 			renderBlocks := func() {
 				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(func() {
 					for _, block := range blocks {
-						block := block
 						if block.Grouped {
 							ui.Column().Key(fmt.Sprintf("sub:%d:%d", run.ID, block.ID)).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 								app.activitySubGroupView(block, streaming, rows)
@@ -347,7 +345,6 @@ func (app *View) activitySubGroupView(block msgfmt.ActivityBlock, streaming bool
 				widgets.FoldReveal,
 			).Children(func() {
 				for _, m := range block.Messages {
-					m := m
 					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 						app.messageView(m, streaming, rows)
 					})
@@ -418,7 +415,6 @@ func (app *View) planChecklistView(groupID int, plan msgfmt.TurnPlan, streaming 
 				ui.Text(fmt.Sprintf(tr("… %d earlier"), hiddenBefore)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted), s.Padding(0, 0, 0, 22))
 			}
 			for i, step := range visible {
-				step := step
 				ui.Row().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Start)).Children(func() {
 					planStepMarker(step.Status)
 					textColor := widgets.Muted

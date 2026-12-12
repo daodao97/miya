@@ -145,7 +145,6 @@ func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, bu
 	ui.ScrollView().Key("task-cards").Style(s.Width(s.Fill), s.MaxHeight(218)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
 			for _, task := range p.Rows {
-				task := task
 				b := ui.ButtonBase().Key(task.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(9), s.Radius(9), s.BorderWidth(1), s.BorderColor(pals.Border)).Label(task.Title)
 				b.Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {

@@ -187,7 +187,6 @@ func permissionList(title, footnote, selected string, pick func(string)) {
 	choices := permissionChoices()
 	rows := make([]func(), 0, len(choices))
 	for _, choice := range choices {
-		choice := choice
 		rows = append(rows, func() {
 			b := ui.ButtonBase().Key(choice.value).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(52), style.Align(style.Center), style.Gap(12), style.Padding(9, 14), style.Cursor(style.CursorPointer)).Label(choice.title)
 			b.Style(style.Hover(style.Background(widgets.Hover)))
@@ -555,7 +554,6 @@ func (app *App) agentSwitches() {
 	}
 	rows := make([]func(), 0, len(agents))
 	for _, a := range agents {
-		a := a
 		rows = append(rows, func() {
 			ui.Row().Key("agent:"+a.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
 				ui.Box().Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Radius(7), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center)).Children(func() {

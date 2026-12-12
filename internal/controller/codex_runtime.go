@@ -680,7 +680,6 @@ func (c *Controller) loadThreadListForProfile(profileID string, ctx context.Cont
 
 	sem := make(chan struct{}, 4)
 	for _, projectPath := range projectPaths {
-		projectPath := projectPath
 		go func() {
 			info, err := os.Stat(projectPath)
 			if err != nil {

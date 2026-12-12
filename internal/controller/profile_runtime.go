@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -38,8 +37,7 @@ type piProfileRuntime struct {
 	providerFrom string
 	providerAt   time.Time
 
-	cmdCache   map[string]ClaudeCommandList
-	cmdLoading map[string]bool
+	commands piCommandCache
 }
 
 func (c *Controller) claudeRuntime(profileID string) *claudeProfileRuntime {
@@ -704,94 +702,4 @@ func claudeCatalogChoices(list []claude.SlashCommand) []model.ComposerChoice {
 		choices = append(choices, model.ComposerChoice{Name: cmd.Name, Detail: detail, ArgumentHint: cmd.ArgumentHint})
 	}
 	return choices
-}
-
-func (c *Controller) piHostCommands(profileID, project string, load bool) ([]model.ComposerChoice, bool) {
-	if load {
-		return c.PiCommandsForProfile(profileID, project)
-	}
-	if c.isLegacyProfile(catalog.Pi, profileID) {
-		list, known := c.Pi.cmdCache[project]
-		return list.Choice, known
-	}
-	rt := c.piRuntime(profileID)
-	list, known := rt.cmdCache[project]
-	return list.Choice, known
-}
-
-// PiCommandsForProfile returns pi's slash commands in cwd scoped to profileID.
-func (c *Controller) PiCommandsForProfile(profileID, cwd string) ([]model.ComposerChoice, bool) {
-	if c.isLegacyProfile(catalog.Pi, profileID) {
-		return c.PiCommandsFor(cwd)
-	}
-	rt := c.piRuntime(profileID)
-	l, ok := rt.cmdCache[cwd]
-	if !ok || time.Since(l.At) >= l.Keep {
-		c.loadPiCommandsForProfile(profileID, cwd)
-	}
-	return l.Choice, ok
-}
-
-func (c *Controller) loadPiCommandsForProfile(profileID, cwd string) {
-	if c.isLegacyProfile(catalog.Pi, profileID) {
-		c.loadPiCommands(cwd)
-		return
-	}
-	rt := c.piRuntime(profileID)
-	if cwd == "" || rt.cmdLoading[cwd] || c.Ctx == nil {
-		return
-	}
-	if rt.cmdLoading == nil {
-		rt.cmdLoading = map[string]bool{}
-	}
-	rt.cmdLoading[cwd] = true
-	finish := func(choices []model.ComposerChoice, err error) {
-		c.Dispatch(func() {
-			delete(rt.cmdLoading, cwd)
-			keep := claudeCommandsKept
-			if err != nil {
-				keep = claudeCommandsFailed
-				if old, ok := rt.cmdCache[cwd]; ok && len(old.Choice) > 0 {
-					choices = old.Choice
-				}
-			}
-			c.setPiCommandsForProfile(profileID, cwd, choices, keep)
-		})
-	}
-	if c.RemoteHost() {
-		cl := c.Remote
-		go func() {
-			var list svcproto.HostCommands
-			err := cl.Call("piCommands", cwd, &list)
-			finish(list.Choices, err)
-		}()
-		return
-	}
-	s, ctx := c.piSnapshotForProfile(profileID), c.Ctx
-	c.goBg(func() {
-		if s.Binary == "" {
-			finish(nil, context.Canceled)
-			return
-		}
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		choices, err := piagent.ReadCommands(ctx, s, cwd)
-		finish(choices, err)
-	})
-}
-
-func (c *Controller) setPiCommandsForProfile(profileID, cwd string, choices []model.ComposerChoice, keep time.Duration) {
-	if c.isLegacyProfile(catalog.Pi, profileID) {
-		c.setPiCommands(cwd, choices, keep)
-		return
-	}
-	rt := c.piRuntime(profileID)
-	if rt.cmdCache == nil {
-		rt.cmdCache = map[string]ClaudeCommandList{}
-	}
-	rt.cmdCache[cwd] = ClaudeCommandList{At: time.Now(), Keep: keep, Choice: choices}
-	if c.CommandsChanged != nil {
-		c.CommandsChanged()
-	}
-	uiruntime.Invalidate()
 }

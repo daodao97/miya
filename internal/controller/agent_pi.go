@@ -25,8 +25,7 @@ type piState struct {
 	provider   pinative.Provider
 	providerAt time.Time
 
-	cmdCache   map[string]ClaudeCommandList
-	cmdLoading map[string]bool
+	commands piCommandCache
 }
 
 type piAgentHost struct {

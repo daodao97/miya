@@ -514,12 +514,20 @@ func ValidateConfig(cfg Config, provCfg provider.Config) error {
 	return nil
 }
 
+// Index returns the first matching profile index, or -1 if absent.
+func (c Config) Index(id string) int {
+	for i := range c.Profiles {
+		if c.Profiles[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
 // Find looks up a profile by ID.
 func (c Config) Find(id string) (Profile, bool) {
-	for _, p := range c.Profiles {
-		if p.ID == id {
-			return p, true
-		}
+	if i := c.Index(id); i >= 0 {
+		return c.Profiles[i], true
 	}
 	return Profile{}, false
 }

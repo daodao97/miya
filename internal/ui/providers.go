@@ -96,7 +96,6 @@ func (app *App) providerSettings() {
 	}
 	rows := make([]func(), 0, len(views)+3)
 	for _, v := range views {
-		v := v
 		rows = append(rows, func() {
 			app.providerRow(v, use, names, profiles)
 		})

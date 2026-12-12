@@ -19,10 +19,6 @@ import (
 	"miya/internal/textutil"
 )
 
-func recordPath(id, suffix string) string {
-	return recordPathFor("", id, suffix)
-}
-
 func recordPathFor(profileID, id, suffix string) string {
 	pid := strings.TrimSpace(profileID)
 	file := fmt.Sprintf("%x%s", sha256.Sum256([]byte(id)), suffix)

@@ -220,6 +220,12 @@ func dialLAN(ctx context.Context, addr tailcat.Addr, addrs []string, port uint16
 	if !ok {
 		return nil, "", fmt.Errorf("remote: unsupported LAN port %d", port)
 	}
+	return dialLANStream(ctx, addr, addrs, stream)
+}
+
+// A probe closes the winning connection immediately. Other streams transfer
+// ownership to the caller. Late connections are always closed.
+func dialLANStream(ctx context.Context, addr tailcat.Addr, addrs []string, stream byte) (net.Conn, string, error) {
 	clean := NormalizeLANAddrs(addrs)
 	if len(clean) == 0 {
 		return nil, "", errors.New("remote: no LAN addresses")
@@ -246,6 +252,10 @@ func dialLAN(ctx context.Context, addr tailcat.Addr, addrs []string, port uint16
 	for i := range clean {
 		r := <-results
 		if r.err == nil {
+			if stream == lanStreamProbe {
+				r.conn.Close()
+				r.conn = nil
+			}
 			cancel()
 			if remaining := len(clean) - 1 - i; remaining > 0 {
 				go func(n int) {
@@ -296,46 +306,8 @@ func ProbeLAN(ctx context.Context, raw string, addrs []string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	clean := NormalizeLANAddrs(addrs)
-	if len(clean) == 0 {
-		return "", false
-	}
-	serverPub, psk, err := lanCredentials(addr)
-	if err != nil {
-		return "", false
-	}
-	dctx, cancel := context.WithTimeout(ctx, lanDialTimeout+lanAuthTimeout)
-	defer cancel()
-	type result struct {
-		conn net.Conn
-		addr string
-		err  error
-	}
-	results := make(chan result, len(clean))
-	for _, hp := range clean {
-		go func(target string) {
-			nc, err := dialLANAddr(dctx, target, serverPub, psk, lanStreamProbe)
-			results <- result{conn: nc, addr: target, err: err}
-		}(hp)
-	}
-	for i := range clean {
-		r := <-results
-		if r.err == nil {
-			r.conn.Close()
-			cancel()
-			if remaining := len(clean) - 1 - i; remaining > 0 {
-				go func(n int) {
-					for range n {
-						if extra := <-results; extra.conn != nil {
-							extra.conn.Close()
-						}
-					}
-				}(remaining)
-			}
-			return r.addr, true
-		}
-	}
-	return "", false
+	_, winner, err := dialLANStream(ctx, addr, addrs, lanStreamProbe)
+	return winner, err == nil
 }
 
 // NormalizeLANAddrs validates and deduplicates host:port candidates for LAN direct

@@ -1510,7 +1510,6 @@ func (app *View) threadMessage(message model.Message) {
 		ui.Column().Selectable().Children(func() {
 			ui.RichText(func() {
 				for i, part := range pieces {
-					part := part
 					if part.span.Text == "" {
 						continue
 					}

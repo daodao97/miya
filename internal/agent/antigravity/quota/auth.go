@@ -119,10 +119,6 @@ func profileDirFromEnv(env []string) string {
 	return ""
 }
 
-func profileDir() string {
-	return profileDirFromEnv(nil)
-}
-
 func savedTokenIn(dir string) bool {
 	if dir == "" {
 		return false
@@ -135,15 +131,7 @@ func savedTokenIn(dir string) bool {
 	return false
 }
 
-func savedToken() bool {
-	return savedTokenIn(profileDir())
-}
-
 func fileOnly(value string) bool { return value == "1" || strings.EqualFold(value, "true") }
-
-func wslLogin(ctx context.Context, distribution string) bool {
-	return wslLoginWithEnv(ctx, distribution, nil)
-}
 
 func wslLoginWithEnv(ctx context.Context, distribution string, env []string) bool {
 	// Resolve the profile in the Linux account that actually runs agy.

@@ -58,7 +58,6 @@ func (app *View) turnFilesView(g msgfmt.MessageGroup, rows *ListHandle) {
 // turnFileRows are the files of a reply, each opening to its diff.
 func (app *View) turnFileRows(g msgfmt.MessageGroup, key string, height float32, rows *ListHandle) {
 	for _, f := range g.Files {
-		f := f
 		fileKey := key + ":" + f.Path
 		isShown := func() bool { return app.isFileOpen(fileKey) }
 		row := widgets.Quiet().Key(fileKey).Style(s.Width(s.Fill), s.Height(height), s.Padding(0, 8, 0, 20), s.Gap(8), widgets.HoverColors).

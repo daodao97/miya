@@ -146,7 +146,6 @@ func WebhookSettings(v *automation.WebhookView, toggle func(bool)) {
 	}
 	rows = make([]func(), 0, len(messages))
 	for _, message := range messages {
-		message := message
 		rows = append(rows, func() {
 			ui.Row().Key(message.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.Align(s.Start)).Children(func() {
 				Dot(WebhookToneColor(WebhookMessageTone(message), webhookOK, Muted), 7).Style(s.Margin(5, 0, 0, 0))

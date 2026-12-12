@@ -222,7 +222,6 @@ func GitChanges(p *GitChangesState, touch bool, refresh func(), openFile func(in
 			ui.ScrollView().Key("changed-files").Style(style.MaxHeight(180), style.NoShrink(true)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(4, 8), style.Gap(1)).Children(func() {
 					for i, f := range p.Snapshot.Files {
-						i := i
 						gitChangedFile(f, f.Path == p.Path, touch, func() {
 							openFile(i)
 						})

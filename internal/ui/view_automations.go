@@ -998,7 +998,6 @@ func (app *App) automationComposer() {
 			if showProfiles {
 				ui.Box().Style(style.Width(1), style.Height(14), style.NoShrink(true), style.Background(widgets.Line), style.Margin(0, 4, 0, 4))
 				for _, pv := range usable {
-					pv := pv
 					label := textutil.FirstNonEmpty(pv.Name, pv.ID)
 					pb := widgets.Quiet().Key("auto-profile:" + pv.ID).Style(style.Height(28)).Style(style.PaddingX(9)).Label(label)
 					if effective == pv.ID {

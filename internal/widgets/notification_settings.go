@@ -13,7 +13,6 @@ func NotificationSettings(_ bool) {
 	}
 	rows := make([]func(), 0, len(options))
 	for _, option := range options {
-		option := option
 		rows = append(rows, func() {
 			label := option.en
 			on := ui.NewSignal(prefs.Load("notifications-"+option.key) != "off")

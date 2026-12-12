@@ -213,7 +213,6 @@ func (m *App) drawerBots() {
 			})
 		})
 		for _, v := range m.State.Bots {
-			v := v
 			active := m.Selected == v.HomePath
 			ui.Row().Key("drawer-bot:"+v.ID).Style(style.Width(style.Fill), style.Align(style.Center)).Style(widgets.RowMotion).Children(func() {
 				row := m.phoneButtonBase().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(44), style.Padding(0, 10), style.Gap(10), style.Radius(10)).Label(v.Name).Style(widgets.HoverColors)
@@ -397,7 +396,6 @@ func (m *App) mobileBotsListView() {
 	}
 	m.settingsGroup(tr("Bots"), "", func() {
 		for i, v := range m.State.Bots {
-			v := v
 			if i > 0 {
 				m.settingsSeparator()
 			}
@@ -479,7 +477,6 @@ func (m *App) mobileBotAgentGroup(selected string, disabled bool, pick func(stri
 	m.settingsGroup(tr("Default agent"), "", func() {
 		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Default agent")).Children(func() {
 			for i, id := range agents {
-				id := id
 				if i > 0 {
 					m.settingsSeparator()
 				}
@@ -518,7 +515,6 @@ func (m *App) mobileBotProfileGroup(agentID, selectedProfileID string, disabled 
 	m.settingsGroup(tr("Profile"), tr("Pins this bot to a specific profile so changing default profiles does not switch its account or provider."), func() {
 		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Profile")).Children(func() {
 			for i, v := range usable {
-				v := v
 				if i > 0 {
 					m.settingsSeparator()
 				}
@@ -554,7 +550,6 @@ func (m *App) mobileBotPermissionGroup(selected string, disabled bool, pick func
 	m.settingsGroup(tr("Permission mode"), tr("Controls whether this bot asks for approval before running commands or editing files."), func() {
 		ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Permission mode")).Children(func() {
 			for i, ch := range choices {
-				ch := ch
 				if i > 0 {
 					m.settingsSeparator()
 				}
@@ -740,7 +735,6 @@ func (m *App) mobileBotAttentionGroup(d *bot.Detail) {
 	p := m.Pal
 	m.settingsGroup(tr("Needs you"), "", func() {
 		for i, att := range d.Attention {
-			att := att
 			if i > 0 {
 				m.settingsSeparator()
 			}
@@ -905,7 +899,6 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 	if len(d.Automations) > 0 {
 		m.settingsGroup(tr("Automations"), "", func() {
 			for i, a := range d.Automations {
-				a := a
 				if i > 0 {
 					m.settingsSeparator()
 				}
@@ -938,7 +931,6 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 	if len(d.Threads) > 0 {
 		m.settingsGroup(tr("Conversations"), "", func() {
 			for i, th := range d.Threads {
-				th := th
 				if i > 0 {
 					m.settingsSeparator()
 				}
@@ -993,7 +985,6 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 			})
 		} else {
 			for i, ch := range d.Channels {
-				ch := ch
 				if i > 0 {
 					m.settingsSeparator()
 				}

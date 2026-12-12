@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -243,7 +242,6 @@ func (s *accountView) nativeAccountsOverview() {
 	}
 
 	var nativeProfiles []profile.View
-	order := agentmeta.IDs()
 	for _, v := range app.C.ProfileViews() {
 		if v.Archived || !v.Enabled || v.AuthMode != profile.AuthNative {
 			continue
@@ -253,23 +251,10 @@ func (s *accountView) nativeAccountsOverview() {
 		}
 		nativeProfiles = append(nativeProfiles, v)
 	}
-	slices.SortStableFunc(nativeProfiles, func(a, b profile.View) int {
-		ia, ib := slices.Index(order, a.Agent), slices.Index(order, b.Agent)
-		if ia != ib {
-			return ia - ib
-		}
-		if a.Default != b.Default {
-			if a.Default {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
+	sortProfileViews(nativeProfiles)
 
 	rows := make([]func(), 0, len(nativeProfiles)+1)
 	for _, v := range nativeProfiles {
-		v := v
 		s.ensureProfileLoginChecked(v.Agent, v.ID)
 		rows = append(rows, func() {
 			s.nativeAccountRow(v)
@@ -358,19 +343,6 @@ func (s *accountView) nativeAccountRow(v profile.View) {
 			app.profileEdit = newProfileEditor(v, app.C.ProfileUsage(v.ID), v.Agent)
 		})
 	})
-}
-
-func (s *accountView) loginViews() {
-	s.ensureLoginTarget()
-	title, help := tr("Accounts on this computer"), tr("Sign in with the official CLI. Credentials are saved on this computer.")
-	if s.loginRemote {
-		title, help = tr("Accounts on the connected server"), tr("Authorize here to sign in on the connected server. Credentials stay on that server.")
-	}
-	widgets.SettingsHeader(title, help, nil)
-	for _, provider := range agentmeta.SignIn() {
-		agent := provider.UsageID
-		NativeLoginCard(agent, s.logins[agent], func(action string) { s.loginAction(agent, action) })
-	}
 }
 
 func (s *accountView) stopLogins() {

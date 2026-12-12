@@ -206,7 +206,6 @@ func (m *App) profileStrip(agent string) {
 	row.Children(func() {
 		ui.Row().Style(style.Gap(8), style.Padding(2, 2), style.Align(style.Center)).Children(func() {
 			for _, v := range usable {
-				v := v
 				selected := v.ID == activePID
 				label := textutil.FirstNonEmpty(v.Name, v.ID)
 				b := m.phoneButton().Key("mprofile:"+v.ID).Style(style.MinHeight(44), style.Padding(0, 14), style.Radius(22), style.NoShrink(true)).Label(label).Role(ui.RoleRadio).Checked(selected)

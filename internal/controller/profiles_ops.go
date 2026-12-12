@@ -183,12 +183,7 @@ func (c *Controller) SaveProfile(e profile.Edit) (profile.View, error) {
 	id := strings.TrimSpace(e.ID)
 	idx := -1
 	if id != "" {
-		for i := range cfg.Profiles {
-			if cfg.Profiles[i].ID == id {
-				idx = i
-				break
-			}
-		}
+		idx = cfg.Index(id)
 	}
 
 	var next profile.Profile
@@ -359,13 +354,7 @@ func (c *Controller) ArchiveProfile(profileID string, archived bool) error {
 	}
 	pid := strings.TrimSpace(profileID)
 	cfg := cloneProfiles(c.Profiles)
-	idx := -1
-	for i := range cfg.Profiles {
-		if cfg.Profiles[i].ID == pid {
-			idx = i
-			break
-		}
-	}
+	idx := cfg.Index(pid)
 	if idx < 0 {
 		return fmt.Errorf("profile %q not found", pid)
 	}
@@ -388,13 +377,7 @@ func (c *Controller) SetProfileEnabled(profileID string, enabled bool) error {
 	}
 	pid := strings.TrimSpace(profileID)
 	cfg := cloneProfiles(c.Profiles)
-	idx := -1
-	for i := range cfg.Profiles {
-		if cfg.Profiles[i].ID == pid {
-			idx = i
-			break
-		}
-	}
+	idx := cfg.Index(pid)
 	if idx < 0 {
 		return fmt.Errorf("profile %q not found", pid)
 	}
@@ -418,13 +401,7 @@ func (c *Controller) DeleteProfile(profileID string) error {
 	}
 	pid := strings.TrimSpace(profileID)
 	cfg := cloneProfiles(c.Profiles)
-	idx := -1
-	for i := range cfg.Profiles {
-		if cfg.Profiles[i].ID == pid {
-			idx = i
-			break
-		}
-	}
+	idx := cfg.Index(pid)
 	if idx < 0 {
 		return fmt.Errorf("profile %q not found", pid)
 	}
@@ -468,12 +445,13 @@ func (c *Controller) CurrentProfileID() string {
 	agentID := c.CurrentAgent()
 	if c.SelectedProfile != nil {
 		if pid := strings.TrimSpace(c.SelectedProfile()); pid != "" {
-			for _, v := range c.ProfileViews() {
+			views := c.ProfileViews()
+			for _, v := range views {
 				if v.ID == pid && v.Agent == agentID && v.Enabled && !v.Archived {
 					return pid
 				}
 			}
-			if len(c.ProfileViews()) == 0 {
+			if len(views) == 0 {
 				return pid
 			}
 		}
@@ -554,13 +532,7 @@ func (c *Controller) SetProfileProvider(profileID, providerID string, on bool) e
 	pid := strings.TrimSpace(profileID)
 	provID := strings.TrimSpace(providerID)
 	cfg := cloneProfiles(c.Profiles)
-	idx := -1
-	for i := range cfg.Profiles {
-		if cfg.Profiles[i].ID == pid {
-			idx = i
-			break
-		}
-	}
+	idx := cfg.Index(pid)
 	if idx < 0 {
 		return fmt.Errorf("profile %q not found", pid)
 	}

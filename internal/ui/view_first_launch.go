@@ -481,7 +481,6 @@ func (fl *FirstLaunch) renderProject() {
 				})
 				ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 					for i, p := range fl.discoveredProjects {
-						p := p
 						if i > 0 {
 							widgets.SettingsSeparator()
 						}

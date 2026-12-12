@@ -752,7 +752,6 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 
 	sem := make(chan struct{}, 4)
 	for _, projectPath := range projectPaths {
-		projectPath := projectPath
 		go func() {
 			info, err := os.Stat(projectPath)
 			if err != nil {
@@ -783,45 +782,6 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 	go func() {
 		<-ctx.Done()
 		watchdog.Stop()
-	}()
-}
-
-func (c *Controller) loadModels(ctx context.Context, client *codex.Client, generation int) {
-	go func() {
-		var models struct {
-			Data []codex.Model `json:"data"`
-		}
-		var config struct {
-			Config struct {
-				Model string `json:"model"`
-			} `json:"config"`
-		}
-		if err := client.Call(ctx, "model/list", map[string]any{"limit": 100}, &models); err != nil {
-			return
-		}
-		_ = client.Call(ctx, "config/read", map[string]any{}, &config)
-		c.Dispatch(func() {
-			if c.Client != client || c.connectionID != generation {
-				return
-			}
-			if list, ok := c.codexProviderModels(); ok {
-				models.Data = list
-			}
-			c.SetModels(models.Data)
-			selected := config.Config.Model
-			if selected == "" {
-				for _, m := range models.Data {
-					if m.IsDefault {
-						selected = m.Model
-						break
-					}
-				}
-			}
-			if selected == "" && len(models.Data) > 0 {
-				selected = models.Data[0].Model
-			}
-			c.SelectModel(selected)
-		})
 	}()
 }
 

@@ -15,10 +15,6 @@ import (
 	"miya/internal/processenv"
 )
 
-func subscriptionAccount(ctx context.Context, binary string) (email, plan string) {
-	return subscriptionAccountWithEnv(ctx, binary, nil)
-}
-
 func subscriptionAccountWithEnv(ctx context.Context, binary string, env []string) (email, plan string) {
 	// Leave time for the already completed quota read to return even if
 	// account metadata times out.
@@ -33,10 +29,6 @@ func subscriptionAccountWithEnv(ctx context.Context, binary string, env []string
 	}
 	email = activeEmailWithEnv(ctx, binary, env)
 	return email, subscriptionTierWithEnv(ctx, binary, env)
-}
-
-func activeEmail(ctx context.Context, binary string) string {
-	return activeEmailWithEnv(ctx, binary, nil)
 }
 
 // ActiveEmailWithEnv returns the active Antigravity account email from
@@ -95,10 +87,6 @@ func activeEmailWithEnv(ctx context.Context, binary string, env []string) string
 // agy usage reports buckets only. ACP exposes the subscription tier on the
 // session response. Close the empty session before stopping the subprocess so
 // it does not show up as a conversation.
-func subscriptionTier(ctx context.Context, binary string) string {
-	return subscriptionTierWithEnv(ctx, binary, nil)
-}
-
 func subscriptionTierWithEnv(ctx context.Context, binary string, env []string) string {
 	dir, err := os.MkdirTemp("", "miya-agy-subscription-")
 	if err != nil {

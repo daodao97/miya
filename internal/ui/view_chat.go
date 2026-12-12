@@ -116,7 +116,6 @@ func (app *App) homeProjectPicker() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Dynamic(func() {
 					for _, p := range app.C.State().Projects() {
-						p := p
 						selected := p.Path == app.Workspace
 						item := widgets.Quiet().Key("pick:" + p.Path).Style(s.Width(s.Fill)).Style(s.Height(34)).Style(s.Gap(8)).Style(widgets.HoverColors)
 						if selected {
