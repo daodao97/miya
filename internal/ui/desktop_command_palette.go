@@ -192,7 +192,7 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 		})
 	}
 	add(desktopPaletteItem{id: "automations", title: "Open automations", detail: "Command", icon: "clock", run: app.ShowAutomations})
-	add(desktopPaletteItem{id: "skills", title: "Open skills", detail: "Command", icon: "stack-2", run: func() { app.Section = "Skills" }})
+	add(desktopPaletteItem{id: "skills", title: "Open skills", detail: "Command", icon: "stack-2", run: func() { app.extensions.invalidate(); app.Section = "Skills" }})
 	add(desktopPaletteItem{id: "add-project", title: "Add project…", detail: "Command", icon: "folder-plus", run: app.OpenProjectDialog})
 	for _, kind := range []surfaceKind{SurfaceFiles, surfaceDiff, surfaceBrowser, SurfaceRuntime} {
 		title := map[surfaceKind]string{SurfaceFiles: "Open files", surfaceDiff: "Git", surfaceBrowser: "Open browser", SurfaceRuntime: "Open background tasks"}[kind]

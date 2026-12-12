@@ -34,6 +34,174 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// ExtensionsTitle says "Extensions"
+// in the language the app shows.
+func ExtensionsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsTitle() })
+}
+
+// ExtensionsTitle says "Extensions"
+// in the language of msgs.
+func (msgs Messages) ExtensionsTitle() string {
+	return Catalog.Format(msgs.locale, "extensionsTitle", nil)
+}
+
+// ExtensionsLocal says "Local agent extensions"
+// in the language the app shows.
+func ExtensionsLocal() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsLocal() })
+}
+
+// ExtensionsLocal says "Local agent extensions"
+// in the language of msgs.
+func (msgs Messages) ExtensionsLocal() string {
+	return Catalog.Format(msgs.locale, "extensionsLocal", nil)
+}
+
+// ExtensionsRestart says "Changes apply to this computer. Restart open agents to load them."
+// in the language the app shows.
+func ExtensionsRestart() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsRestart() })
+}
+
+// ExtensionsRestart says "Changes apply to this computer. Restart open agents to load them."
+// in the language of msgs.
+func (msgs Messages) ExtensionsRestart() string {
+	return Catalog.Format(msgs.locale, "extensionsRestart", nil)
+}
+
+// ExtensionsUnreadable says "Could not read settings for %s."
+// in the language the app shows.
+func ExtensionsUnreadable() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsUnreadable() })
+}
+
+// ExtensionsUnreadable says "Could not read settings for %s."
+// in the language of msgs.
+func (msgs Messages) ExtensionsUnreadable() string {
+	return Catalog.Format(msgs.locale, "extensionsUnreadable", nil)
+}
+
+// ExtensionsMCP says "MCP servers"
+// in the language the app shows.
+func ExtensionsMCP() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsMCP() })
+}
+
+// ExtensionsMCP says "MCP servers"
+// in the language of msgs.
+func (msgs Messages) ExtensionsMCP() string {
+	return Catalog.Format(msgs.locale, "extensionsMCP", nil)
+}
+
+// ExtensionsCredentials says "Enabling a server for a new agent copies its connection settings, including credentials."
+// in the language the app shows.
+func ExtensionsCredentials() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsCredentials() })
+}
+
+// ExtensionsCredentials says "Enabling a server for a new agent copies its connection settings, including credentials."
+// in the language of msgs.
+func (msgs Messages) ExtensionsCredentials() string {
+	return Catalog.Format(msgs.locale, "extensionsCredentials", nil)
+}
+
+// ExtensionsDriver says "Install Cua Driver and refresh to enable it."
+// in the language the app shows.
+func ExtensionsDriver() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDriver() })
+}
+
+// ExtensionsDriver says "Install Cua Driver and refresh to enable it."
+// in the language of msgs.
+func (msgs Messages) ExtensionsDriver() string {
+	return Catalog.Format(msgs.locale, "extensionsDriver", nil)
+}
+
+// ExtensionsSkills says "Disabling a skill keeps its files for later use."
+// in the language the app shows.
+func ExtensionsSkills() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsSkills() })
+}
+
+// ExtensionsSkills says "Disabling a skill keeps its files for later use."
+// in the language of msgs.
+func (msgs Messages) ExtensionsSkills() string {
+	return Catalog.Format(msgs.locale, "extensionsSkills", nil)
+}
+
+// ExtensionsShared says "Disable for %s? Miya will move this skill out of the shared folder and keep it available to the other agents listed h…"
+// in the language the app shows.
+func ExtensionsShared() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsShared() })
+}
+
+// ExtensionsShared says "Disable for %s? Miya will move this skill out of the shared folder and keep it available to the other agents listed h…"
+// in the language of msgs.
+func (msgs Messages) ExtensionsShared() string {
+	return Catalog.Format(msgs.locale, "extensionsShared", nil)
+}
+
+// ExtensionsEmpty says "No local skills found."
+// in the language the app shows.
+func ExtensionsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsEmpty() })
+}
+
+// ExtensionsEmpty says "No local skills found."
+// in the language of msgs.
+func (msgs Messages) ExtensionsEmpty() string {
+	return Catalog.Format(msgs.locale, "extensionsEmpty", nil)
+}
+
+// ExtensionsAmbiguous says "Agents have different settings for this server. Configure it in the target agent and refresh."
+// in the language the app shows.
+func ExtensionsAmbiguous() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsAmbiguous() })
+}
+
+// ExtensionsAmbiguous says "Agents have different settings for this server. Configure it in the target agent and refresh."
+// in the language of msgs.
+func (msgs Messages) ExtensionsAmbiguous() string {
+	return Catalog.Format(msgs.locale, "extensionsAmbiguous", nil)
+}
+
+// ExtensionsConflict says "Configuration changed. Check the refreshed list and try again."
+// in the language the app shows.
+func ExtensionsConflict() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsConflict() })
+}
+
+// ExtensionsConflict says "Configuration changed. Check the refreshed list and try again."
+// in the language of msgs.
+func (msgs Messages) ExtensionsConflict() string {
+	return Catalog.Format(msgs.locale, "extensionsConflict", nil)
+}
+
+// ExtensionsUnsupported says "This configuration cannot be changed here."
+// in the language the app shows.
+func ExtensionsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsUnsupported() })
+}
+
+// ExtensionsUnsupported says "This configuration cannot be changed here."
+// in the language of msgs.
+func (msgs Messages) ExtensionsUnsupported() string {
+	return Catalog.Format(msgs.locale, "extensionsUnsupported", nil)
+}
+
+// ExtensionsFailed says "Could not update the extension. Check file permissions and try again."
+// in the language the app shows.
+func ExtensionsFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsFailed() })
+}
+
+// ExtensionsFailed says "Could not update the extension. Check file permissions and try again."
+// in the language of msgs.
+func (msgs Messages) ExtensionsFailed() string {
+	return Catalog.Format(msgs.locale, "extensionsFailed", nil)
+}
+
 // GitDiffTruncated says "Diff preview truncated."
 // in the language the app shows.
 func GitDiffTruncated() string {

@@ -74,6 +74,7 @@ type App struct {
 	forms            map[string]map[string]string          // MCP form field values, by approval ID
 	formErrors       map[string]string
 	SettingsTab      int
+	extensions       extensionState
 	settingDrafts    map[string]string
 	providerEdit     providerEditor
 	providerRowErr   string

@@ -25,6 +25,9 @@ func (app *App) openSettings(tab int) bool {
 	if tab >= 0 {
 		app.SettingsTab = tab
 	}
+	if app.SettingsTab == ExtensionsSettingsTab {
+		app.extensions.invalidate()
+	}
 	if app.SettingsTab == remoteControlSettingsTab {
 		app.refreshRemotePermissions()
 	}
@@ -75,6 +78,9 @@ func (app *App) showSettingsWindow() {
 		w.Update(func() {
 			if source := hub.settingsWorkspace(); source.SettingsTab == remoteControlSettingsTab {
 				source.refreshRemotePermissions()
+			} else if source.SettingsTab == ExtensionsSettingsTab {
+				source.extensions.invalidate()
+				source.Bump()
 			}
 		})
 	})

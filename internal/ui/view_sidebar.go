@@ -546,7 +546,7 @@ func (app *App) sectionView() {
 			case "Bots":
 				ui.Dynamic(func() { app.track(); app.botsView() })
 			case "Skills":
-				ui.Text(tr("Reusable instructions for the way you work.")).Style(style.TextColor(widgets.Muted))
+				ui.Dynamic(func() { app.track(); app.extensionSettings(true) })
 			case "Settings":
 				app.settingsView()
 			}

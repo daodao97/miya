@@ -33,17 +33,19 @@ const (
 	PhoneSettingsTab
 	MemorySettingsTab
 	AdvancedSettingsTab
+	ExtensionsSettingsTab
 	BrowserSettingsTab
 )
 
 func settingsPanes() []settingsPane {
 	panes := []settingsPane{
-		GeneralSettingsTab:  {tr("General"), "settings"},
-		AgentsSettingsTab:   {tr("Agents"), "terminal-2"},
-		AccountSettingsTab:  {tr("Account"), "user-circle"},
-		PhoneSettingsTab:    {tr("Phone"), "device-mobile"},
-		MemorySettingsTab:   {tr("Memory"), "bulb"},
-		AdvancedSettingsTab: {tr("Advanced"), "server"},
+		GeneralSettingsTab:    {tr("General"), "settings"},
+		AgentsSettingsTab:     {tr("Agents"), "terminal-2"},
+		AccountSettingsTab:    {tr("Account"), "user-circle"},
+		PhoneSettingsTab:      {tr("Phone"), "device-mobile"},
+		MemorySettingsTab:     {tr("Memory"), "bulb"},
+		AdvancedSettingsTab:   {tr("Advanced"), "server"},
+		ExtensionsSettingsTab: {tr("Extensions"), "stack-2"},
 	}
 	if runtime.GOOS == "darwin" {
 		panes = append(panes, settingsPane{tr("Browser"), "globe"})
@@ -81,6 +83,8 @@ func (app *App) settingsView() {
 						app.remoteControlSettings()
 					case MemorySettingsTab:
 						app.memoryView()
+					case ExtensionsSettingsTab:
+						app.extensionSettings(false)
 					case BrowserSettingsTab:
 						app.browserSettings()
 					case AdvancedSettingsTab:
@@ -122,6 +126,8 @@ func (app *App) settingsToolbar() {
 					app.SettingsTab = i
 					if i == remoteControlSettingsTab {
 						app.refreshRemotePermissions()
+					} else if i == ExtensionsSettingsTab {
+						app.extensions.invalidate()
 					} else if i == BrowserSettingsTab {
 						app.refreshChromeProfiles()
 					}
