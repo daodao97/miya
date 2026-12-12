@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -103,5 +104,60 @@ func TestLatestResponseToolbarWithoutDuration(t *testing.T) {
 		if strings.HasPrefix(s, "Worked for ") {
 			t.Fatal("invented response duration", s)
 		}
+	}
+}
+
+func TestCopyResponseAcrossTurnsBetweenUserMessages(t *testing.T) {
+	messages := []model.Message{
+		{ID: 1, Role: "user", Content: "Check the build"},
+		{ID: 2, Role: "assistant", TurnID: "a", Content: "Checking…"},
+		{ID: 3, Role: "tool", Kind: "commandExecution", Content: "build log", Status: "completed"},
+		{ID: 4, Role: "activity", Kind: "reasoning", Content: "thought", Status: "completed"},
+		{ID: 5, Role: "assistant", TurnID: "a", Content: "raw", Presentation: &model.MessagePresentation{Content: "Build passed."}},
+		{ID: 6, Role: "assistant", TurnID: "b", Content: "**Done**"},
+	}
+	const want = "Checking…\n\nBuild passed.\n\n**Done**"
+	checkCopy := func(t *testing.T, tt *ui.Tester) {
+		t.Helper()
+		tt.MoveTo(ui.Point{X: -1, Y: -1})
+		tt.Frame()
+		tt.Advance(time.Second)
+		if err := tt.Click("Copy response"); err != nil {
+			t.Fatal(err)
+		}
+		if got := tt.Clipboard(); got != want {
+			t.Fatalf("copied %q, want %q", got, want)
+		}
+	}
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("latest/"+theme, func(t *testing.T) {
+			app, tt := testApp(t)
+			app.Appearance = theme
+			app.Refresh()
+			c := app.C.(*controller.Controller)
+			c.SetThreads([]model.Thread{{ID: 1, ServerID: "s1", Title: "Build", HistoryLoaded: true, Messages: append([]model.Message{
+				{ID: 10, Role: "user", Content: "Hello"},
+				{ID: 11, Role: "assistant", Content: "Hi"},
+			}, messages...)}})
+			c.SetActive(1)
+			checkCopy(t, tt)
+			saveMobileNativeSnapshot(t, tt, "copy-response-"+theme)
+		})
+	}
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("historical/"+theme, func(t *testing.T) {
+			m := testMobileApp()
+			th := m.State.Projects[0].Threads[0]
+			th.HistoryLoaded = true
+			th.Messages = append(messages, model.Message{ID: 7, Role: "user", Content: "Next"}, model.Message{ID: 8, Role: "assistant", Content: "Other reply"})
+			m.State.Projects[0].Threads[0] = th
+			m.OpenThread(th)
+			m.ShowThread(th)
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			tt.SetDark(theme == "dark")
+			t.Cleanup(func() { tt.SetDark(false) })
+			checkCopy(t, tt)
+			saveMobileNativeSnapshot(t, tt, "copy-historical-"+theme)
+		})
 	}
 }

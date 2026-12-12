@@ -350,6 +350,32 @@ func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
 	return groups, starts
 }
 
+// ResponseText joins the assistant's reply between user messages. A provider
+// can split one reply across several turns, each with its own footer.
+func ResponseText(groups []MessageGroup, index int) string {
+	if index < 0 || index >= len(groups) || groups[index].User {
+		return ""
+	}
+	for index > 0 && !groups[index-1].User {
+		index--
+	}
+	var parts []string
+	for _, g := range groups[index:] {
+		if g.User {
+			break
+		}
+		for _, m := range g.Messages {
+			if m.Role != "assistant" {
+				continue
+			}
+			if text := Message(m).Content; strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 func MessageGroupText(g MessageGroup) string {
 	var parts []string
 	for _, m := range g.Messages {

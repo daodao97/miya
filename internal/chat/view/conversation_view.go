@@ -630,7 +630,9 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 								if len(groups[completedGroup].Files) == 0 {
 									diffStatsView(groups[completedGroup].DiffStats, true)
 								}
-								app.responseActions(groups[completedGroup])
+								app.responseActions(groups[completedGroup], func() string {
+									return msgfmt.ResponseText(groups, completedGroup)
+								})
 							}
 							trailing := ui.Row().Key("trailing").Style(mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center))
 							if desktopHint {
@@ -717,7 +719,9 @@ func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, g
 		})
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth())).Children(func() {
-				app.groupView(rowGroup.Get, func() bool { return r.Index() != completedGroup.Get() }, state)
+				app.groupView(rowGroup.Get, func() bool { return r.Index() != completedGroup.Get() }, func() string {
+					return msgfmt.ResponseText(getGroups(), r.Index())
+				}, state)
 			})
 		})
 	}).RowStyle(mygostyle.Of(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))).FollowEnd().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), padding, mygostyle.Gap(pad))
@@ -747,10 +751,12 @@ func (app *View) TurnStatusVisible(t model.Thread) bool {
 }
 
 func (app *View) GroupView(g msgfmt.MessageGroup) {
-	app.groupView(func() msgfmt.MessageGroup { return g }, func() bool { return true }, nil)
+	app.groupView(func() msgfmt.MessageGroup { return g }, func() bool { return true }, func() string {
+		return msgfmt.ResponseText([]msgfmt.MessageGroup{g}, 0)
+	}, nil)
 }
 
-func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func() bool, rows *ListHandle) {
+func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func() bool, responseText func() string, rows *ListHandle) {
 	if ui.Untrack(group).User {
 		ui.Dynamic(func() { app.userGroupView(group(), rows) })
 		return
@@ -873,7 +879,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 		ui.Show(func() bool { return !group().Streaming }, func() {
 			ui.Dynamic(func() { app.turnFilesView(group(), rows) })
 			ui.Show(inlineFooter, func() {
-				ui.Dynamic(func() { app.groupFooter(group(), hovered) })
+				ui.Dynamic(func() { app.groupFooter(group(), hovered, responseText) })
 			})
 		})
 	})
@@ -909,7 +915,7 @@ func (app *View) activityRowHeight() float32 {
 
 // groupFooter is the row under a finished reply: how long it took, what it
 // changed and, on hover, its actions.
-func (app *View) groupFooter(g msgfmt.MessageGroup, hovered *ui.Signal[bool]) {
+func (app *View) groupFooter(g msgfmt.MessageGroup, hovered *ui.Signal[bool], responseText func() string) {
 	ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8), mygostyle.Height(app.activityRowHeight())).Children(func() {
 		elapsed := msgfmt.TurnElapsedLabel(g.Messages, false)
 		if elapsed != "" {
@@ -927,7 +933,7 @@ func (app *View) groupFooter(g msgfmt.MessageGroup, hovered *ui.Signal[bool]) {
 		ui.Show(func() bool {
 			return app.Mobile || hovered.Get() || app.isCopied(g.ID)
 		}, func() {
-			app.responseActions(g)
+			app.responseActions(g, responseText)
 		})
 	})
 }
@@ -945,7 +951,7 @@ func (app *View) isCopied(id int) bool {
 	return true
 }
 
-func (app *View) responseActions(g msgfmt.MessageGroup) {
+func (app *View) responseActions(g msgfmt.MessageGroup, responseText func() string) {
 	c := ui.Current()
 	size, gap := float32(28), float32(8)
 	copyAlign, handoffAlign := mygostyle.Center, mygostyle.Center
@@ -965,7 +971,11 @@ func (app *View) responseActions(g msgfmt.MessageGroup) {
 			})
 		})
 		b.OnClick(func() {
-			c.WriteClipboard(msgfmt.MessageGroupText(g))
+			text := responseText()
+			if text == "" {
+				return
+			}
+			c.WriteClipboard(text)
 			if app.Copied == nil {
 				app.Copied = map[int]bool{}
 			}
