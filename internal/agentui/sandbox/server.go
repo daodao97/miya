@@ -154,7 +154,8 @@ func (s *Server) event(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.opts.Resize != nil {
-			s.opts.Resize(min(720, max(80, height)))
+			// The inline renderer caps the requested height to its current viewport.
+			s.opts.Resize(height)
 		}
 	case "submit", "emit", "close":
 		if s.opts.Event == nil || s.opts.Event(q) != nil {

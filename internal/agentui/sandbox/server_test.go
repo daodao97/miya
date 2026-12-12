@@ -13,8 +13,8 @@ import (
 
 func TestDocumentIsolation(t *testing.T) {
 	doc := agentui.Document{HTML: "<h1>Demo</h1>", Data: json.RawMessage(`"</script><script>oops()</script>"`), Assets: map[string][]byte{"view.js": []byte("ok")}}
-	called := 0
-	s, err := Start(doc, Options{Event: func(q agentui.Request) error {
+	called, height := 0, 0
+	s, err := Start(doc, Options{Resize: func(h int) { height = h }, Event: func(q agentui.Request) error {
 		if q.Action != "submit" || string(q.Data) != "true" {
 			t.Fatal(q)
 		}
@@ -80,6 +80,9 @@ func TestDocumentIsolation(t *testing.T) {
 		if post(s.host, origin, body, true) < 400 {
 			t.Fatal("untrusted operation passed")
 		}
+	}
+	if code := post(s.host, origin, `{"action":"resize","data":814}`, true); code != 204 || height != 814 || called != 0 {
+		t.Fatalf("resize must preserve the requested height locally: code=%d height=%d calls=%d", code, height, called)
 	}
 	code := post(s.host, origin, valid, true)
 	if code != 204 || called != 1 {

@@ -36,14 +36,15 @@ type Host interface {
 // conversation so callers outside the list can scroll to rows, read the
 // visible range, and preserve scroll position across fold toggles.
 type ListHandle struct {
-	el        *ui.ListElement[any, any]
-	scroll    *ui.ScrollState
-	followEnd bool
-	pending   bool
-	scrollRow int
-	scrollAl  mygostyle.Alignment
-	scrollEnd bool
-	rev       *ui.Signal[uint64]
+	el             *ui.ListElement[any, any]
+	scroll         *ui.ScrollState
+	viewportHeight func() float32
+	followEnd      bool
+	pending        bool
+	scrollRow      int
+	scrollAl       mygostyle.Alignment
+	scrollEnd      bool
+	rev            *ui.Signal[uint64]
 }
 
 func newListHandle() *ListHandle {
@@ -439,7 +440,10 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 
 		var listEl *ui.ListElement[any, any]
 		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
-			ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+			messages := ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill))
+			size := messages.Size()
+			state.viewportHeight = func() float32 { return size.Get().Height - inset() }
+			messages.Children(func() {
 				listEl = app.messageRows(getThread, state, getGroups, pad, padding, fresh)
 				ui.Show(func() bool { return len(getGroups()) == 0 }, func() {
 					ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0)).Children(func() {
@@ -874,7 +878,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 							}
 						})
 					})
-					app.generatedRows(func() msgfmt.ActivityRun { return item.Get().run })
+					app.generatedRows(func() msgfmt.ActivityRun { return item.Get().run }, rows)
 				})
 			})
 		})

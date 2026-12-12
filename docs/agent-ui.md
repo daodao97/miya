@@ -15,7 +15,7 @@
   "title": "发布清单",
   "display": "inline",
   "waitForResponse": true,
-  "html": "<label><input type='checkbox' id='docs'> 更新文档</label> <button onclick='miya.submit({docs: document.getElementById(\"docs\").checked})'>确认</button><script>miya.resize(96)</script>"
+  "html": "<label><input type='checkbox' id='docs'> 更新文档</label> <button onclick='miya.submit({docs: document.getElementById(\"docs\").checked})'>确认</button>"
 }
 ```
 
@@ -33,6 +33,7 @@
 ```
 
 - `inline` 是默认值，页面出现在对话里。桌面端的 `panel` 出现在右侧，`fullscreen` 占满应用内容区。手机上的两个展开模式都使用会话正文区域。
+- 内嵌页面默认按内容自动调整高度，内容增减、图片加载或宽度变化后会重新测量。高度至少为 80，最多占用消息区扣除输入框和卡片标题后的可用空间。内容更长时可在页面内滚动。侧栏和全屏仍填满可用区域。
 - 点消息卡片的标题或折叠箭头，可以在消息流中直接展开或收起页面。页面在侧栏中时，点原消息的标题可将它移回消息流。
 - 桌面端点卡片右侧的 ↗「打开」会使用右侧面板。拖动分隔条可调整宽度，点「展开」可进入全屏。点面板右上角的 ×、全屏左上角的「返回对话」或按 Esc，页面会回到原消息。手机上点 ↗ 打开全屏，点「收起」返回。
 - 收起卡片或面板只影响当前窗口，不会结束本轮等待。在消息的「更多」菜单选择「关闭页面」会结束等待。已关闭、已提交或重启后收起的页面，都可以从原消息直接展开，继续操作、收发事件和提交。
@@ -48,7 +49,7 @@
 | `miya.data` | 初始或最近更新的 JSON 数据 |
 | `miya.on('update', fn)` | 接收数据更新，返回取消订阅的函数 |
 | `miya.on('error', fn)` | 接收宿主投递失败提示 |
-| `miya.resize(height)` | 设置内嵌页面高度，限制在 80 至 720 之间 |
+| `miya.resize(height)` | 手动指定内嵌高度（CSS 像素），仍受可用空间限制。首次有效调用后停止自动测高，直到页面重载 |
 | `miya.emit(name, data)` | 发送一个有名称的事件，保持页面打开 |
 | `miya.submit(data)` | 提交本轮 JSON 结果并收起页面 |
 | `miya.close()` | 关闭页面，不提交结果 |

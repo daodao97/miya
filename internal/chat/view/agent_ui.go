@@ -126,7 +126,14 @@ func (p *AgentPages) current() pageChoice {
 	return latest
 }
 
-func (app *View) generatedRows(get func() msgfmt.ActivityRun) {
+func (app *View) pageHeaderHeight() float32 {
+	if app.Mobile {
+		return 48
+	}
+	return 36
+}
+
+func (app *View) generatedRows(get func() msgfmt.ActivityRun, rows *ListHandle) {
 	p := app.Pages
 	if p == nil {
 		return
@@ -162,7 +169,15 @@ func (app *View) generatedRows(get func() msgfmt.ActivityRun) {
 				holdList(app.Lists[app.shownThread])
 				reveal = p.toggleInline(row.Get())
 			})
-			app.pageBody(row.Get, true)
+			window := ui.Current().Size()
+			viewport := func() float32 { return window.Get().Height }
+			if rows != nil && rows.viewportHeight != nil {
+				viewport = rows.viewportHeight
+			}
+			app.pageBody(row.Get, func() float32 {
+				// Reserve the header, card margins, border and bottom padding.
+				return viewport() - app.pageHeaderHeight() - 14
+			})
 		})
 	})
 }
@@ -222,7 +237,7 @@ func (app *View) agentSurface(panel bool) {
 		surface.Style(s.Background(widgets.Canvas), s.MinHeight(0), s.Padding(0, 10, 8, 10)).Children(func() {
 			ui.Shortcut(0, ui.KeyEscape, func() { app.DismissAgentPage() })
 			app.pageHeader(get, choice.Mode, nil)
-			app.pageBody(get, false)
+			app.pageBody(get, nil)
 		})
 	})
 }
@@ -230,10 +245,8 @@ func (app *View) agentSurface(panel bool) {
 func (app *View) pageHeader(get func() agentui.Meta, mode string, toggle func()) {
 	p := app.Pages
 	ctx := ui.Current()
-	header := ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Gap(5), s.NoShrink(true))
-	if app.Mobile {
-		header.Style(s.Height(48))
-	} else if mode != "inline" {
+	header := ui.Row().Style(s.Width(s.Fill), s.Height(app.pageHeaderHeight()), s.Align(s.Center), s.Gap(5), s.NoShrink(true))
+	if !app.Mobile && mode != "inline" {
 		bar := ctx.TitleBar()
 		header.DragWindow().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
@@ -410,12 +423,12 @@ func (page *pageSession) reset() {
 	}
 }
 
-func (app *View) pageBody(get func() agentui.Meta, inline bool) {
+func (app *View) pageBody(get func() agentui.Meta, inlineLimit func() float32) {
 	p := app.Pages
 	ui.DynamicOn(func() pageMount {
 		m := get()
 		reopen := m.Status != agentui.Open
-		if inline {
+		if inlineLimit != nil {
 			if !p.inlineMounted(m) {
 				return pageMount{}
 			}
@@ -440,10 +453,12 @@ func (app *View) pageBody(get func() agentui.Meta, inline bool) {
 		}
 		ui.Watch(func() uint64 { return get().Revision }, func(rev, _ uint64) { load(rev) })
 		body := ui.Column().Key("generated-body:"+key.ID).Style(s.Width(s.Fill), s.MinHeight(0))
-		if inline {
+		if inlineLimit != nil {
 			// Hide the native view without rebuilding the document on expand.
 			fold := p.fold(key.ID)
-			body.Style(s.Height(page.height.Get)).Hidden(func() bool { return fold.Get().Collapsed })
+			body.Style(s.Height(func() float32 {
+				return max(80, min(page.height.Get(), inlineLimit()))
+			})).Hidden(func() bool { return fold.Get().Collapsed })
 		} else {
 			body.Style(s.Grow(1))
 		}

@@ -260,3 +260,66 @@ func TestAgentUIInlineKeepsReadingPosition(t *testing.T) {
 		tt.Close()
 	}
 }
+
+func TestAgentUIInlineHeightFollowsViewport(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
+			{ID: 1, Role: "tool", Kind: "mcpToolCall", ItemID: "call", Status: "completed", Item: &model.Activity{Tool: "show_ui", Server: "miya"}},
+		}})
+		v := NewConversationView(host)
+		v.Mobile = mobile
+		v.Pages = &AgentPages{
+			List: func() []agentui.Meta {
+				return []agentui.Meta{{ID: "shop", Item: "call", Version: 1, Status: agentui.Open, Display: "inline", Title: "Shop"}}
+			},
+			Window:     func() *mygo.Window { return nil },
+			Connection: func() any { return nil },
+			Dark:       func() bool { return false },
+			Call:       func() PageCall { return nil },
+		}
+		inset := ui.NewSignal[float32](0)
+		tt := ui.NewTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				v.MessageListWithOverlay(host.ViewThread, inset.Get)
+			})
+		}, 390, 1000)
+		tt.Advance(time.Second)
+		page := v.Pages.sessions[pageMount{ID: "shop", Version: 1}]
+		if page == nil {
+			t.Fatal("missing inline page")
+		}
+		// The headless fallback is centered in the WebView slot, so its
+		// distance from the header changes by half the height delta.
+		offset := func() float32 {
+			t.Helper()
+			tt.Advance(time.Second)
+			title, ok := tt.Find("Shop")
+			body, found := tt.Find(tr("The browser requires an app window"))
+			if !ok || !found {
+				t.Fatal("missing page controls")
+			}
+			return body.Y - title.Y
+		}
+		page.height.Set(80)
+		base := offset()
+		check := func(want float32) {
+			t.Helper()
+			if got := 80 + 2*(offset()-base); got < want-2 || got > want+2 {
+				t.Fatalf("mobile=%v: inline height = %v, want %v", mobile, got, want)
+			}
+		}
+		page.height.Set(814)
+		check(814)
+		tt.Resize(390, 720)
+		check(720 - v.pageHeaderHeight() - 14)
+		inset.Set(112)
+		check(720 - 112 - v.pageHeaderHeight() - 14)
+		tt.Resize(390, 1100)
+		check(814)
+		page.height.Set(110)
+		check(110)
+		page.height.Set(12)
+		check(80)
+		tt.Close()
+	}
+}
