@@ -17,7 +17,55 @@ import (
 	"miya/internal/controller"
 	phoneproto "miya/internal/phone/protocol"
 	phoneserver "miya/internal/phone/server"
+	"miya/internal/widgets"
 )
+
+func TestComposerCodexConnectionAfterSelection(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			app, tt := testApp(t)
+			t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+			app.Appearance = theme
+			c := app.C.(*controller.Controller)
+			const connected = "Connected · Codex app-server"
+			c.SetStatus(connected)
+			c.SetReady(true)
+			tt.Frame()
+
+			// The window stores selections locally while the service owns the connection.
+			checkConnected := func() {
+				t.Helper()
+				app.Refresh()
+				tt.Frame()
+				if !c.BackendReady() || tt.HasText(appmodel.Tr(connected)) || tt.HasText(appmodel.Tr("Reconnect")) {
+					t.Fatalf("connected composer shows a connection problem: %q", tt.Texts())
+				}
+			}
+			c.CurrentAgentControls().SetModel("gpt-other")
+			checkConnected()
+			c.CurrentAgentControls().SetEffort("high")
+			checkConnected()
+			tt.Advance(time.Second)
+			checkConnected()
+			saveReconnectSnapshot(t, tt, "desktop-connected-"+theme)
+
+			c.SetStatus("Connection lost")
+			c.SetReady(false)
+			tt.Frame()
+			tt.Advance(time.Second)
+			if !tt.HasText("Connection lost") || !tt.HasText(appmodel.Tr("Reconnect")) {
+				t.Fatalf("missing reconnect action: %q", tt.Texts())
+			}
+			c.SetStatus(connected)
+			c.SetReady(true)
+			tt.Frame()
+			tt.Advance(time.Second)
+			if tt.HasText(appmodel.Tr("Reconnect")) || tt.HasText("Connection lost") {
+				t.Fatalf("connection problem remained after recovery: %q", tt.Texts())
+			}
+		})
+	}
+}
 
 func TestReconnectStateReachesDesktopAndPhone(t *testing.T) {
 	for _, surface := range []string{"desktop", "phone"} {

@@ -253,10 +253,16 @@ func (c *Controller) codexClientForProfile(profileID string) *codex.Client {
 	return nil
 }
 
+// Selecting a model or effort can create a runtime in a desktop window
+// even when the background service owns the connection.
+func (rt *CodexRuntime) hasConnectionState() bool {
+	return rt != nil && (rt.Client != nil || rt.Connecting || rt.Ready || rt.Status != "")
+}
+
 // codexReadyForProfile reports whether profileID's Codex runtime is ready.
 func (c *Controller) codexReadyForProfile(profileID string) bool {
 	pid := c.normalizeCodexProfileID(profileID)
-	if rt, ok := c.codexRuntimes().Get(pid); ok && (rt.Client != nil || rt.Connecting || rt.Status != "") {
+	if rt, _ := c.codexRuntimes().Get(pid); rt.hasConnectionState() {
 		return rt.Ready
 	}
 	if c.ownsPrimaryCodexClient(pid) && c.Ready != nil {
@@ -375,7 +381,7 @@ func (c *Controller) codexSnapshotForProfile(profileID string) codexagent.State 
 	}
 	if ownsPrimary {
 		s.Client = c.Client
-		if !hasRT && c.Ready != nil {
+		if !rt.hasConnectionState() && c.Ready != nil {
 			s.Ready = c.Ready()
 		}
 		if s.Status == "" && c.Status != nil {
