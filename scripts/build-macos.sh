@@ -82,10 +82,13 @@ if [ -n "$SIGNING_IDENTITY" ]; then
     set -- -sign "$SIGNING_IDENTITY" "$@"
 fi
 
+mkdir -p "$ROOT/.mygo"
+STAGE=$(mktemp -d "$ROOT/.mygo/macos-config-XXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+bash "$ROOT/scripts/stage-mygo.sh" "$STAGE"
+export GOWORK="$STAGE/go.work"
+
 if [ -n "$PROFILE_PATH" ] && [ -r "$ROOT/resources/darwin/Miya.entitlements" ]; then
-    mkdir -p "$ROOT/.mygo"
-    STAGE=$(mktemp -d "$ROOT/.mygo/macos-config-XXXXXX")
-    trap 'rm -rf "$STAGE"' EXIT
     python3 - "$ROOT" "$STAGE" "$PROFILE_PATH" <<'PY'
 import json, sys
 from pathlib import Path
@@ -115,4 +118,4 @@ PY
     exit $?
 fi
 
-exec go tool mygo build -platform "darwin/$(go env GOARCH)" -skip-dmg "$@"
+go tool mygo build -platform "darwin/$(go env GOARCH)" -skip-dmg "$@"

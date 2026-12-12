@@ -1,0 +1,77 @@
+--- a/ui/textselect.go
++++ b/ui/textselect.go
+@@ -511,1 +511,12 @@
+-// drag notes that the pointer drags at at, in the window, selecting in
++// Miya's message list reserves extra bottom padding for the floating
++// composer. Both edge scrolling and touch handles need the visible area.
++func (e *engine) selectionViewport(id nodeID) Rect {
++	b := e.absRect(id)
++	if x := e.ext[id]; x != nil && x.virt != nil {
++		_, top, _, bottom := e.style(id).edges()
++		b.H = max(0, b.H-max(0, bottom-top))
++	}
++	return b
++}
++
++// drag notes that the pointer drags at at, in the window, selecting in
+@@ -524,23 +535,37 @@
+-		b := e.absRect(id)
+-		var dx, dy float32
+-		if sx {
+-			dx = dragScrollSpeed(s.at.X-b.X, b.W)
+-		}
+-		if sy {
+-			dy = dragScrollSpeed(s.at.Y-b.Y, b.H)
+-		}
+-		x := e.x(id)
+-		ox, oy := x.scrollX, x.scrollY
+-		if dx != 0 || dy != 0 {
+-			e.scrollBy(id, dx, dy)
+-		}
+-		if x.scrollX == ox && x.scrollY == oy {
+-			return
+-		}
+-		follow(s.at)
+-		s.timer = e.schedule(16*time.Millisecond, func() {
+-			s.timer = nil
+-			if e.n(from).flags&flagRemoved == 0 {
+-				s.drag(e, from, s.at, on, follow)
+-			}
+-		})
++		b := e.selectionViewport(id)
++		x := e.x(id)
++		virtual := x.virt != nil
++		var dx, dy float32
++		if sx {
++			dx = dragScrollSpeed(s.at.X-b.X, b.W)
++		}
++		if sy {
++			dy = dragScrollSpeed(s.at.Y-b.Y, b.H)
++		}
++		if virtual {
++			// Lists place their rows on the next layout. Hit-test on the
++			// next tick, once the text has moved under the pointer.
++			if dy == 0 || x.onScroll == nil || !x.onScroll(0, dy) {
++				return
++			}
++		} else {
++			ox, oy := x.scrollX, x.scrollY
++			if dx != 0 || dy != 0 {
++				e.scrollBy(id, dx, dy)
++			}
++			if x.scrollX == ox && x.scrollY == oy {
++				return
++			}
++			follow(s.at)
++		}
++		gen := e.n(from).gen
++		s.timer = e.schedule(16*time.Millisecond, func() {
++			s.timer = nil
++			if !e.alive(from, gen) || !on() {
++				return
++			}
++			if virtual {
++				follow(s.at)
++			}
++			s.drag(e, from, s.at, on, follow)
++		})

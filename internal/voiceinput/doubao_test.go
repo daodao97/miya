@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/plugins/microphone"
+	"github.com/egoist/mygo/plugins/audiocapture"
 )
 
 func TestTranscriptRevisesSentencesAndHandlesCumulativeBackend(t *testing.T) {
@@ -46,19 +46,36 @@ func TestParseResponseRejectsTruncationAndKeepsUnknownFields(t *testing.T) {
 	}
 }
 
-func TestCaptureOverflowClosesBoundedBuffer(t *testing.T) {
-	s := &recording{audio: make(chan []byte, 1)}
-	s.capture(microphone.Chunk{PCM: []byte{1, 2}})
-	s.capture(microphone.Chunk{PCM: []byte{3, 4}})
-	if !s.closed || s.captureError == nil {
-		t.Fatal("overflow did not end capture")
-	}
-	s.capture(microphone.Chunk{PCM: []byte{5, 6}})
-	if b := <-s.audio; len(b) != 2 || b[0] != 1 {
-		t.Fatal("capture corrupted buffered audio")
-	}
-	if _, ok := <-s.audio; ok {
-		t.Fatal("audio not closed")
+func TestCapturePCMAndOverflow(t *testing.T) {
+	for _, capacity := range []int{1, 16} {
+		samples := make([]float32, 3200)
+		samples[0], samples[1600] = 0.5, -0.5
+		mic, err := audiocapture.Open(audiocapture.Options{
+			Format:  audiocapture.PresetSpeech,
+			Backend: audiocapture.NewSliceBackend(audiocapture.PresetSpeech, samples),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mic.Start(); err != nil {
+			t.Fatal(err)
+		}
+		s := &recording{mic: mic, audio: make(chan []byte, capacity)}
+		s.capture(t.Context())
+		var pcm []byte
+		for chunk := range s.audio {
+			pcm = append(pcm, chunk...)
+		}
+		if len(pcm) < 2 || binary.LittleEndian.Uint16(pcm) != 16384 {
+			t.Fatal("capture corrupted buffered audio")
+		}
+		if capacity == 1 {
+			if s.captureErr() == nil {
+				t.Fatal("overflow did not end capture")
+			}
+		} else if s.captureErr() != nil || len(pcm) != 6400 || int16(binary.LittleEndian.Uint16(pcm[3200:])) != -16384 {
+			t.Fatal("capture lost samples", len(pcm), s.captureErr())
+		}
 	}
 }
 

@@ -3,10 +3,11 @@ package voiceinput
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/plugins/microphone"
+	"github.com/egoist/mygo/plugins/audiocapture"
 	"github.com/egoist/mygo/plugins/speech"
 )
 
@@ -14,7 +15,7 @@ import (
 // WeChat's cloud service.
 const ProviderName = "wechat"
 
-// Provider captures with plugins/microphone and streams the audio to the cloud.
+// Provider captures with plugins/audiocapture and streams the audio to the cloud.
 // Dir keeps the service's device identity.
 type Provider struct{ Dir string }
 
@@ -38,15 +39,31 @@ func (p Provider) Start(ctx context.Context, _ speech.Options, emit func(speech.
 	// round trips that follow.
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	r := &recording{audio: make(chan []byte, 640), cancel: cancel}
-	mic, err := microphone.StartWithOptions(ctx, microphone.Options{IOSBuiltInMic: true}, r.capture)
+	mic, err := audiocapture.Open(audiocapture.Options{
+		Format:        audiocapture.PresetSpeech,
+		IOSBuiltInMic: true,
+	})
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 	r.mic = mic
+	stop := context.AfterFunc(ctx, mic.RequestStop)
+	if err := mic.Start(); err != nil {
+		stop()
+		cancel()
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		mic.RequestStop()
+		cancel()
+		return nil, err
+	}
+	go r.capture(ctx)
 	go func() {
 		defer cancel()
-		defer mic.Cancel()
+		defer mic.RequestStop()
+		defer stop()
 		text, err := recognizeWechat(ctx, p.Dir, r.audio, func(text string) { emit(speech.Result{Text: text}) })
 		if captureError := r.captureErr(); captureError != nil {
 			err = captureError
@@ -62,21 +79,20 @@ type recording struct {
 	mu           sync.Mutex
 	audio        chan []byte
 	captureError error
-	closed       bool
-	mic          *microphone.Capture
+	mic          *audiocapture.Recorder
 	cancel       context.CancelFunc
 	stopOnce     sync.Once
 }
 
 func (r *recording) Stop() {
 	r.stopOnce.Do(func() {
-		r.mic.Stop()
+		r.mic.RequestStop()
 		// Also bound finalization when release precedes the cloud handshake.
 		time.AfterFunc(20*time.Second, r.cancel)
 	})
 }
 
-func (r *recording) Cancel() { r.cancel(); r.mic.Cancel() }
+func (r *recording) Cancel() { r.cancel(); r.mic.RequestStop() }
 
 func (r *recording) captureErr() error {
 	r.mu.Lock()
@@ -84,24 +100,28 @@ func (r *recording) captureErr() error {
 	return r.captureError
 }
 
-// capture runs on the audio thread; it never blocks.
-func (r *recording) capture(c microphone.Chunk) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return
-	}
-	err, end := c.Err, c.End
-	if len(c.PCM) > 0 {
-		select {
-		case r.audio <- c.PCM:
-		default:
-			err, end = errors.New("voice audio buffer full"), true
+// capture drains 16 kHz mono PCM through the last frame after RequestStop.
+// Each buffer belongs to the recognizer once queued.
+func (r *recording) capture(ctx context.Context) {
+	defer close(r.audio)
+	defer r.mic.Close()
+	for {
+		pcm := make([]byte, 3200)
+		n, err := r.mic.ReadPCM16(ctx, pcm)
+		if n > 0 {
+			select {
+			case r.audio <- pcm[:n]:
+			default:
+				err = errors.New("voice audio buffer full")
+			}
 		}
-	}
-	if err != nil || end {
-		r.captureError = err
-		r.closed = true
-		close(r.audio)
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				r.mu.Lock()
+				r.captureError = err
+				r.mu.Unlock()
+			}
+			return
+		}
 	}
 }

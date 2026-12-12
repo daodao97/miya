@@ -1,6 +1,6 @@
 --- a/ui/hooks.go
 +++ b/ui/hooks.go
-@@ -155,7 +155,13 @@
+@@ -157,7 +157,13 @@
  // (commander).
  func (e *engine) takeCommands() {
  	if e.events[platform.SurfaceCommand] == nil {
@@ -17,7 +17,7 @@
  }
 --- a/ui/richtext.go
 +++ b/ui/richtext.go
-@@ -505,6 +505,10 @@
+@@ -548,6 +548,10 @@
  			tn.focusLink(tn.press)
  		}
  		tn.scoped = nil
@@ -30,7 +30,7 @@
  			// container selects in the container.
 --- a/ui/textselect.go
 +++ b/ui/textselect.go
-@@ -411,7 +411,7 @@
+@@ -441,7 +441,7 @@
  	p := ev.Window
  	switch ev.Kind {
  	case PointerPress:
@@ -41,7 +41,7 @@
  		at := sc.textAt(p)
 --- a/ui/touch.go
 +++ b/ui/touch.go
-@@ -404,17 +404,27 @@
+@@ -474,7 +474,17 @@
  func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
  	e := f.e
  	t := &f.t
@@ -60,9 +60,7 @@
  	x, y := float32(ev.X), float32(ev.Y)
  	switch ev.Kind {
  	case platform.PointerDown:
- 		f.stopTimers()
- 		*t = touchPan{down: true, x0: x, y0: y, lx: x, ly: y, aimX: t.aimX, aimY: t.aimY}
- 		t.sample(f.now(), x, y)
+@@ -484,7 +494,7 @@
 -		if h := f.handleAt(x, y); h != handleNone {
 +		if handle != handleNone {
  			// A text handle takes the finger before what is under it;
@@ -72,7 +70,7 @@
  			f.hideEditMenu()
  			return true
  		}
-@@ -431,15 +441,20 @@
+@@ -501,15 +511,20 @@
  		}
  		if f.overScroller(x, y) {
  			t.waiting, t.clicks = true, max(ev.Clicks, 1)
@@ -100,7 +98,7 @@
  		return false
  	case platform.PointerMove:
  		if !t.down {
-@@ -546,7 +561,8 @@
+@@ -641,7 +656,8 @@
  			return true
  		}
  		if was.waiting {
@@ -110,21 +108,7 @@
  			f.pressNow()
  			f.e.schedule(0, f.textTapped)
  			return false
-@@ -682,8 +698,11 @@
- func (f *fingers) overScroller(x, y float32) bool {
- 	e := f.e
- 	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
--		if xe := e.ext[id]; xe != nil && (xe.onPointer != nil || xe.touch != nil && xe.touch.touchPointer) && e.n(id).flags&flagDisabled == 0 {
--			return false
-+		if xe := e.ext[id]; xe != nil && e.n(id).flags&flagDisabled == 0 {
-+			if xe.touch != nil && xe.touch.touchPointer ||
-+				xe.onPointer != nil && (!xe.textPointer() || xe.touch != nil && xe.touch.drags != 0) {
-+				return false
-+			}
- 		}
- 		if v, h := f.scrollsAlong(id); v || h {
- 			return true
-@@ -716,6 +735,9 @@
+@@ -823,6 +839,9 @@
  
  func (f *fingers) dismissKeyboardOnPan(x, y float32) {
  	e := f.e
@@ -134,27 +118,7 @@
  	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
  		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss != KeyboardDismissNone {
  			e.ctx.Blur()
-@@ -775,6 +797,9 @@
- 	}
- 	if xe.touch != nil && xe.touch.drags != 0 {
- 		return xe.touch.drags&axis != 0
-+	}
-+	if xe.textPointer() {
-+		return false
- 	}
- 	n := e.n(p)
- 	crosswise := axis == panY && n.w > n.h || axis == panX && n.h > n.w
-@@ -1322,6 +1347,9 @@
- 		if xe != nil && (xe.touch != nil && xe.touch.onLongPress != nil || xe.onMenu != nil) || n.flags&flagTextInput != 0 {
- 			return id
- 		}
-+		if tn, sc := e.readOnlyText(id); tn != nil || sc != nil {
-+			return id
-+		}
- 	}
- 	return 0
- }
-@@ -1344,6 +1372,7 @@
+@@ -1604,6 +1623,7 @@
  		f.pressTimer = nil
  	}
  	f.cancelPress()
@@ -162,10 +126,18 @@
  	t.swallow = true
  	switch {
  	case xe != nil && xe.touch != nil && xe.touch.onLongPress != nil:
-@@ -1354,6 +1383,8 @@
+@@ -1614,14 +1634,8 @@
  		e.pointerDown(p, 0, 2, e.mods)
  		e.pointerUp(p, 0, false, e.mods)
  		f.wordChosen(id)
+-	case e.selectsWord(id):
+-		// The same in a text that can be selected, which takes the
+-		// focus, with the system's edit menu over it.
+-		e.pointerDown(p, 0, 2, e.mods)
+-		e.pointerUp(p, 0, false, e.mods)
+-		if e.focused != 0 {
+-			f.wordChosen(e.focused)
+-		}
 +	case f.selectReadOnlyWord(id, p):
 +		// The native selection menu is open.
  	default:
@@ -330,7 +302,7 @@
  		x, y = float64(r.X+r.W/2), float64(r.Y)
 --- /dev/null
 +++ b/ui/touch_readonly.go
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,205 @@
 +package ui
 +
 +import (
@@ -339,16 +311,6 @@
 +	"github.com/egoist/mygo/internal/platform"
 +	"github.com/egoist/mygo/internal/text"
 +)
-+
-+// textPointer distinguishes mouse text and link handlers from controls
-+// whose pointer handlers also drive a finger drag.
-+func (x *nodeExt) textPointer() bool {
-+	switch x.widget.(type) {
-+	case *textNode, *selScope:
-+		return true
-+	}
-+	return false
-+}
 +
 +// readOnlyText returns the paragraph or selection container responsible
 +// for a piece of selectable, non-editable text.
@@ -437,29 +399,62 @@
 +	if !selected {
 +		return false
 +	}
++	id, gen, held := f.tx.id, f.tx.gen, f.tx.held
++	tn, sc := f.e.readOnlyText(id)
++	var edge *edgeScroll
++	if sc != nil {
++		edge = &sc.edge
++	} else {
++		edge = &tn.edge
++	}
++	// Scroll at the finger, but keep the knob reachable after release.
++	// Only a finger move should cause haptic feedback, not every tick.
++	at := Point{x, y}
++	if f.moveReadOnlyHandle(at, a, b) {
++		f.haptic("selection")
++	}
++	edge.drag(f.e, id, at, func() bool {
++		return f.t.down && f.tx.held == held && f.tx.id == id && f.tx.gen == gen && f.e.focused == id
++	}, func(at Point) {
++		if a, b, ok := f.readOnlyBounds(); ok {
++			f.moveReadOnlyHandle(at, a, b)
++		}
++	})
++	return true
++}
++
++func (f *fingers) moveReadOnlyHandle(p Point, a, b textPoint) bool {
++	p.Y -= 12
++	for id := f.tx.id; id != 0; id = f.e.n(id).parent {
++		if x := f.e.ext[id]; x != nil && x.virt != nil {
++			box := f.e.selectionViewport(id)
++			margin := min(dragScrollEdge, box.H/2)
++			p.Y = max(box.Y+margin, min(p.Y, box.Y+box.H-margin))
++			break
++		}
++	}
 +	e := f.e
-+	p := Point{x, y - 12}
 +	tn, sc := e.readOnlyText(f.tx.id)
 +	if sc != nil {
 +		at := sc.textAt(p)
 +		if at.id == 0 {
-+			return true
++			return false
 +		}
 +		switch f.tx.held {
 +		case handleStart:
 +			if at != a && sc.compare(at, b) < 0 {
 +				sc.anchor, sc.caret = at, b
 +				sc.sync()
-+				f.haptic("selection")
++				return true
 +			}
 +		case handleEnd:
 +			if at != b && sc.compare(at, a) > 0 {
 +				sc.anchor, sc.caret = a, at
 +				sc.sync()
-+				f.haptic("selection")
++				return true
 +			}
 +		}
-+		return true
++		return false
 +	}
 +	if tn != nil {
 +		p = e.unpose(tn.id, p)
@@ -473,10 +468,10 @@
 +		if from, to := tn.sel(); from != a.at || to != b.at {
 +			tn.anchor, tn.caret = a.at, b.at
 +			e.mark(tn.id, dirtyPaint)
-+			f.haptic("selection")
++			return true
 +		}
 +	}
-+	return true
++	return false
 +}
 +
 +// Keep editing commands on the native menu, with the same behavior for

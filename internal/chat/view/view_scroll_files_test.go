@@ -263,3 +263,40 @@ func TestOneFileOpensToItsDiff(t *testing.T) {
 		t.Fatalf("the one file's line did not open to its diff: %v", tt.Texts())
 	}
 }
+
+// A wheel or trackpad can move a single wrapped paragraph under the pointer
+// while the primary button stays down. The original anchor must survive.
+func TestReplySelectionContinuesAfterWheel(t *testing.T) {
+	var body strings.Builder
+	for i := range 160 {
+		fmt.Fprintf(&body, "Section %03d has a long line of text. ", i)
+	}
+	host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
+		{ID: 1, Role: "assistant", Content: strings.TrimSpace(body.String()), Status: "completed"},
+	}})
+	v := NewConversationView(host)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			v.MessageList(host.ViewThread)
+		})
+	}, 390, 500)
+	tt.Frame()
+	v.ListFor(1).ScrollTo(0, style.Start)
+	tt.Advance(time.Second)
+	r, ok := tt.Find(strings.TrimSpace(body.String()))
+	if !ok || r.Y < 0 || r.Y > 100 {
+		t.Fatalf("opening line is not visible: %v", r)
+	}
+	tt.Press(ui.Point{X: r.X + 1, Y: r.Y + 8}, 0)
+	p := ui.Point{X: r.X + 80, Y: 210}
+	tt.MoveTo(p)
+	tt.Scroll(p, 0, 800)
+	p.Y += 80
+	tt.MoveTo(p)
+	tt.Release(p)
+	tt.Key(ui.Cmd, ui.KeyC)
+	got := tt.Clipboard()
+	if !strings.HasPrefix(got, "Section 000") || !strings.Contains(got, "Section 030") || !strings.HasPrefix(body.String(), got) {
+		t.Fatalf("wheel broke selection: %q", got)
+	}
+}
