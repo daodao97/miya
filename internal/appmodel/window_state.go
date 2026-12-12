@@ -6,6 +6,7 @@ import (
 	"miya/internal/uiruntime"
 
 	"miya/internal/agent/account"
+	"miya/internal/agentui"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
@@ -15,6 +16,7 @@ import (
 
 // WindowState is the observable state of one window. Mutations run on its executor.
 type WindowState struct {
+	AgentUIs     []agentui.Meta
 	AccountReset account.ResetAction
 	AccountState account.Display
 	Active       func() int

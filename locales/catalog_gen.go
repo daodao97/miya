@@ -30241,3 +30241,15 @@ func RemoteDesktopDockedToEdgeTapToExpand() string {
 func (msgs Messages) RemoteDesktopDockedToEdgeTapToExpand() string {
 	return Catalog.Format(msgs.locale, "remoteDesktopDockedToEdgeTapToExpand", nil)
 }
+
+// ClosePage says "Close page"
+// in the language the app shows.
+func ClosePage() string {
+	return i18n.Say(func(l string) string { return In(l).ClosePage() })
+}
+
+// ClosePage says "Close page"
+// in the language of msgs.
+func (msgs Messages) ClosePage() string {
+	return Catalog.Format(msgs.locale, "closePage", nil)
+}

@@ -14,6 +14,7 @@ import (
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/agentui"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/async"
@@ -41,6 +42,7 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.runtimePath = filepath.Join(appdir.Dir(), "runtime.json")
 	c.Memories().Store = memory.New(filepath.Join(appdir.Dir(), "memory"))
 	s := serviceserver.New(c, ex)
+	c.uiStore = agentui.New(filepath.Join(appdir.Dir(), "agent-ui"), uiruntime.Invalidate)
 	c.Push = notification.NewHub()
 	// A missing or damaged file is not proof that all completions were read.
 	if c.desktopUnreadLoaded {
@@ -78,6 +80,9 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if err := arg(&request); err != nil {
 			return nil, err
 		}
+		if req.Op == mcpproto.UIOp {
+			return c.agentUITool(req.Context, request)
+		}
 		if req.Op == mcpproto.RemoteWorkOp {
 			return c.MCP().RemoteWork(req.Context, request)
 		}
@@ -89,6 +94,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	var id int
 	var value string
 	switch req.Op {
+	case "agentUI":
+		var q agentui.Request
+		if err := arg(&q); err != nil {
+			return nil, err
+		}
+		return async.Reply(func() (any, error) { return c.uiStore.Client(q) }), nil
 	case conversationConfigOp:
 		var input struct {
 			Thread int
@@ -667,6 +678,7 @@ func (c *Controller) ServiceBusy() bool {
 }
 
 func (c *Controller) ServiceStop() {
+	c.uiStore.Stop()
 	c.stopIdleCompactions()
 	c.stopCheckpoints()
 	c.stopAutoResumes()
@@ -746,6 +758,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 	translation := c.Translation
 	waiting, waitingVersions := c.waitingSnapshot()
 	return svcproto.State{
+		AgentUIs:            c.uiStore.List(),
 		Collaboration:       c.CollaborationCapabilities(),
 		ReferenceSource:     c.ReferenceSource,
 		MemoryRevision:      c.MemoryRevision,

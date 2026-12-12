@@ -35,10 +35,10 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 			app.closeMenus()
 			app.focusComposer = true
 		}},
-		{ui.Cmd, ui.KeyB, "B", "Show / Hide sidebar", func() { app.Sidebar = !app.Sidebar }},
+		{ui.Cmd, ui.KeyB, "B", "Show / Hide sidebar", app.toggleSidebar},
 		{ui.Cmd | ui.Alt, ui.KeyB, "B", "Show / Hide right panel", func() {
 			p := app.Panel()
-			if p.Visible {
+			if app.DismissAgentPage() || p.Visible {
 				app.HidePanel(p)
 			} else {
 				app.openPanel(p)

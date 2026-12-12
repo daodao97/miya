@@ -178,9 +178,9 @@ func TestActivityRunsOnlyExpandManually(t *testing.T) {
 			// Collapsed running run hides completed history while surfacing the live active step.
 			assertExpanded(false)
 			if !tt.HasText("Running second") {
-				t.Fatalf("live tail did not surface active step: %v", tt.Texts())
+				t.Fatalf("summary did not surface active step: %v", tt.Texts())
 			}
-			if err := tt.Click("Ran 1 command · 1 running"); err != nil {
+			if err := tt.Click("Running second"); err != nil {
 				t.Fatal(err)
 			}
 			assertExpanded(true)
@@ -507,7 +507,7 @@ func TestMessageStreamLivePlanFailureFilterAndArchive(t *testing.T) {
 	tt.Frame()
 
 	// Live hoisted plan is open by default while streaming.
-	for _, want := range []string{"Plan · 1 / 3 completed", "Inspect codebase", "Fix failing test", "Running go vet ./..."} {
+	for _, want := range []string{"Plan · 1 / 3 completed", "Inspect codebase", "Fix failing test", "Running go vet ./...", "1 failed", "8 activities"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing live stream element %q in %v", want, tt.Texts())
 		}
@@ -537,17 +537,16 @@ func TestMessageStreamLivePlanFailureFilterAndArchive(t *testing.T) {
 	if !tt.HasText("Plan · 3 / 3 completed") || tt.HasText("Inspect codebase") {
 		t.Fatalf("finished plan did not collapse cleanly: %v", tt.Texts())
 	}
-	// Failure cue surfaces the failed tool while collapsed.
-	if !tt.HasText("Ran go test ./...") {
-		t.Fatalf("collapsed failure cue missing: %v", tt.Texts())
+	// A failure stays on the summary line, and its count opens the filter.
+	if !tt.HasExactText("1 failed") || tt.HasText("Ran go test ./...") {
+		t.Fatalf("expected only an inline failure count: %v", tt.Texts())
 	}
-	// Clicking the failure cue expands directly into Failed (1) filter.
-	if err := tt.Click("Ran go test ./..."); err != nil {
+	if err := tt.Click("1 failed"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Failed (1)") || !tt.HasText("All (8)") {
-		t.Fatalf("failed filter bar missing after clicking failure cue: %v", tt.Texts())
+	if !tt.HasText("Failed (1)") || !tt.HasText("All (8)") || !tt.HasText("Ran go test ./...") || tt.HasText("Read a.go") || tt.HasText("Read 4 files") {
+		t.Fatalf("failure shortcut did not isolate the failed command: %v", tt.Texts())
 	}
 	// Switching to All (8) shows the secondary read-only exploration group instead of dumping all reads flat.
 	if err := tt.Click("All (8)"); err != nil {
@@ -622,17 +621,9 @@ func TestActivityGuideLineLeftAlignedWithHeader(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing activity run header in %v", tt.Texts())
 			}
-			cue, ok := tt.Find("Ran go test ./...")
-			if !ok {
-				t.Fatalf("missing collapsed failure cue in %v", tt.Texts())
-			}
-			// Collapsed failure cue guide line must align with the left edge of the header text.
-			cueGuideX, ok := firstNonBgX(tt, int(header.X)-2, int(cue.X)-1, int(cue.Y+cue.H/2))
-			if !ok {
-				t.Fatalf("failed-cue guide line not drawn between x=%d and x=%d at y=%d", int(header.X)-2, int(cue.X)-1, int(cue.Y+cue.H/2))
-			}
-			if diff := cueGuideX - int(header.X); diff < -1 || diff > 1 {
-				t.Fatalf("failed-cue guide line x=%d not aligned with header text x=%.1f", cueGuideX, header.X)
+			cue, ok := tt.Find("1 failed")
+			if !ok || cue.Y < header.Y || cue.Y+cue.H > header.Y+header.H || header.H != v.activityRowHeight() {
+				t.Fatalf("failure count %v should fit in one header %v: %v", cue, header, tt.Texts())
 			}
 
 			// Expand the activity run and verify the expanded details guide line aligns with the header text.
@@ -658,5 +649,139 @@ func TestActivityGuideLineLeftAlignedWithHeader(t *testing.T) {
 				t.Fatalf("expanded details guide line x=%d not aligned with header text x=%.1f", detailsGuideX, header.X)
 			}
 		})
+	}
+}
+
+func TestCollapsedActivityKeepsReadingPosition(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		name, width := "desktop", float32(744)
+		if mobile {
+			name, width = "phone", 390
+		}
+		t.Run(name, func(t *testing.T) {
+			thread := longReplyThread()
+			thread.Busy, thread.TurnID = true, "live"
+			thread.Messages = append(thread.Messages, model.Message{
+				ID: 3, Role: "activity", Kind: "reasoning", TurnID: "live", Status: "inProgress", Content: "A thought preview.",
+			})
+			host := newSnapshotHost(thread)
+			v := NewConversationView(host)
+			v.Mobile = mobile
+			tt := ui.NewTester(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
+			}, width, 400)
+			tt.Advance(time.Second)
+			anchor, ok := tt.Find("Reply ends here.")
+			thought, hasThought := tt.Find("Thinking…")
+			preview, hasPreview := tt.Find("A thought preview.")
+			if !ok || !hasThought || !hasPreview || preview.Y < thought.Y || preview.Y+preview.H > thought.Y+thought.H {
+				t.Fatalf("expected one collapsed thought after the reply: %v", tt.Texts())
+			}
+			check := func(want ...string) {
+				t.Helper()
+				host.bump()
+				tt.Frame()
+				for _, d := range []time.Duration{0, 70 * time.Millisecond, time.Second} {
+					tt.Advance(d)
+					r, ok := tt.Find("Reply ends here.")
+					if !ok || r.Y != anchor.Y || !v.ListFor(thread.ID).AtEnd() {
+						t.Fatalf("reply moved from %v to %v during %v", anchor, r, want)
+					}
+				}
+				for _, text := range want {
+					if !tt.HasExactText(text) {
+						t.Fatalf("missing %q: %v", text, tt.Texts())
+					}
+				}
+			}
+			host.thread.Messages[2].Status = "completed"
+			check("Thought", "A thought preview.")
+			command := model.Message{ID: 4, Role: "tool", Kind: "commandExecution", TurnID: "live", Status: "inProgress", Item: &model.Activity{Command: "go test"}}
+			host.thread.Messages = append(host.thread.Messages, command)
+			check("Running go test", "2 activities")
+			command.ID, command.Item = 5, &model.Activity{Command: strings.Repeat("long path ", 30)}
+			host.thread.Messages = append(host.thread.Messages, command)
+			check("Running "+command.Item.Command, "+1", "3 activities")
+			host.thread.Messages[4].Status = "failed"
+			check("Running go test", "1 failed")
+			host.thread.Messages[3].Status = "completed"
+			check("Failed · "+command.Item.Command, "1 failed")
+			host.thread.Busy = false
+			check("Ran 1 command · 1 other activity", "1 failed")
+		})
+	}
+}
+
+func TestShortActivityTitleDoesNotFlash(t *testing.T) {
+	v := NewConversationView(newSnapshotHost(model.Thread{}))
+	step := ui.NewSignal("quick")
+	start := time.Now().UnixMilli()
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			v.activityRunView(msgfmt.ActivityRun{ID: 1, Activity: true, Messages: []model.Message{
+				{ID: 1, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "pwd"}},
+				{ID: 2, Role: "tool", Kind: "commandExecution", Status: "inProgress", StartedAtMs: start, Item: &model.Activity{Command: step.Get()}},
+			}}, true, nil)
+		})
+	}, 390, 300)
+	if !tt.HasExactText("Ran pwd") || tt.HasText("Running quick") || tt.HasText("Working…") {
+		t.Fatalf("brief step flashed: %v", tt.Texts())
+	}
+	step.Set("slow")
+	tt.Frame()
+	tt.Advance(350 * time.Millisecond)
+	if tt.HasText("Running quick") || !tt.HasText("Running slow") {
+		t.Fatalf("delayed title did not follow the latest action: %v", tt.Texts())
+	}
+}
+
+func TestSingleFailureStaysVisibleAsActivityGroupGrows(t *testing.T) {
+	host := newSnapshotHost(model.Thread{ID: 1, Busy: true, HistoryLoaded: true, Messages: []model.Message{
+		{ID: 1, Role: "tool", Kind: "commandExecution", Status: "failed", Item: &model.Activity{Command: "go test"}, Content: "missing file"},
+	}})
+	v := NewConversationView(host)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
+	}, 390, 400)
+	if err := tt.Click("1 failed"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("missing file") {
+		t.Fatalf("failed output did not open: %v", tt.Texts())
+	}
+	host.thread.Messages = append(host.thread.Messages, model.Message{ID: 2, Role: "tool", Kind: "commandExecution", Status: "inProgress", Item: &model.Activity{Command: "ls"}})
+	host.bump()
+	tt.Frame()
+	if !tt.HasText("missing file") || !tt.HasText("Running ls") {
+		t.Fatalf("opened activity lost on grouping: %v", tt.Texts())
+	}
+}
+
+func TestBusyTurnPreviewsLastActionUntilNextSummary(t *testing.T) {
+	v := NewConversationView(newSnapshotHost(model.Thread{}))
+	v.Mobile = true
+	messages := []model.Message{
+		{ID: 1, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "pwd"}},
+		{ID: 2, Role: "tool", Kind: "commandExecution", Status: "completed", Item: &model.Activity{Command: "go test ./..."}, Content: "private command output"},
+		{ID: 3, Role: "tool", Kind: "diff", Content: "private diff"},
+	}
+	run := ui.NewSignalFunc(messages, nil)
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() { v.activityRunView(msgfmt.ActivityRun{ID: 1, Activity: true, Messages: run.Get()}, true, nil) })
+	}, 390, 300)
+	if !tt.HasExactText("Ran go test ./...") || tt.HasText("Working…") || tt.HasText("private") {
+		t.Fatalf("gap should show the last tool title without its raw output: %v", tt.Texts())
+	}
+	messages = append(messages, model.Message{ID: 4, Role: "activity", Kind: "reasoning", Status: "inProgress"})
+	run.Set(messages)
+	tt.Frame()
+	if !tt.HasExactText("Thinking…") || !tt.HasExactText("Ran go test ./...") {
+		t.Fatalf("preview lost before the summary arrives: %v", tt.Texts())
+	}
+	messages[3].Presentation = &model.MessagePresentation{Content: "## Progress\n- Reviewing **test results**."}
+	run.Set(messages)
+	tt.Frame()
+	if !tt.HasExactText("Reviewing test results.") || tt.HasText("Ran go test ./...") || tt.HasText("Progress") {
+		t.Fatalf("latest summary should replace the previous action in place: %v", tt.Texts())
 	}
 }

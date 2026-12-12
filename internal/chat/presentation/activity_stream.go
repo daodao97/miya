@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
-	"miya/internal/chat/subagent"
 	chattext "miya/internal/chat/text"
 )
 
@@ -84,32 +83,6 @@ func WindowPlanSteps(steps []model.PresentedPlanStep, maxVisible int) (visible [
 	}
 	end := start + maxVisible
 	return steps[start:end], start, len(steps) - end
-}
-
-// LiveTailActivities returns up to limit currently running activities from the
-// tail of an ActivityRun in chronological order.
-func LiveTailActivities(messages []model.Message, limit int) []model.Message {
-	if limit <= 0 {
-		return nil
-	}
-	var active []model.Message
-	for _, m := range messages {
-		if isActivityRunning(m) {
-			active = append(active, m)
-		}
-	}
-	if len(active) > limit {
-		active = active[len(active)-limit:]
-	}
-	return active
-}
-
-func isActivityRunning(m model.Message) bool {
-	switch m.Status {
-	case "inProgress", "in_progress", "running":
-		return true
-	}
-	return subagent.AnyActive(m.Agents)
 }
 
 // FailedActivities returns all failed messages in an ActivityRun.

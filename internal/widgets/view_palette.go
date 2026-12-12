@@ -123,3 +123,5 @@ func WatchSystemAppearance() {
 		uiruntime.RunOnMain(func() { SystemDarkSignal.Set(dark) })
 	})
 }
+
+func (p DesktopPalette) AccentColor() s.Color { return p.accent }

@@ -41,6 +41,7 @@ type App struct {
 
 	Sidebar         bool
 	sidebarWidth    float32
+	compactPreview  *ui.Memo[bool]
 	Section         string // empty in chat, otherwise the page title
 	modelOpen       bool
 	effortOpen      bool
@@ -192,6 +193,7 @@ func NewChatAppWithController(c Host) *App {
 		C:                   c,
 		View:                conversation.NewConversationView(c),
 		Sidebar:             true,
+		sidebarWidth:        260,
 		Workspace:           c.State().Cwd,
 		ProjectName:         filepath.Base(c.State().Cwd),
 		ProjectPath:         c.State().Cwd,
@@ -206,6 +208,7 @@ func NewChatAppWithController(c Host) *App {
 		showProjectIcons:    prefs.ProjectIconsShown(),
 		rev:                 ui.NewSignal[uint64](0),
 	}
+	app.Pages = app.agentPages()
 	c.SetPanelHandler(app.handlePanelRequest)
 	app.ResolveTitle = app.desktopReferenceTitle
 	app.OnRetry = func(req appmodel.RetryRequest) {
@@ -756,11 +759,14 @@ func (app *App) renderWorkspace() {
 			app.Memories.LoadedAt = time.Time{}
 		}
 	})
+	// A narrow window has room for the conversation and the preview. Leave
+	// the sidebar preference intact so it returns when the preview closes.
+	app.compactPreview = ui.NewMemo(func() bool {
+		app.revSignal().Get()
+		return app.AgentPanelVisible() && ctx.Size().Get().Width < app.sidebarWidth+minChatWidth+minPanelWidth+2
+	})
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
-		ui.Show(func() bool {
-			app.revSignal().Get()
-			return app.Sidebar
-		}, func() {
+		ui.Show(app.sidebarVisible, func() {
 			app.SidebarView()
 			app.sidebarDivider()
 		})
@@ -787,10 +793,11 @@ func (app *App) renderWorkspace() {
 		})
 		ui.Show(func() bool {
 			app.revSignal().Get()
-			return app.Panel().Visible
+			return app.Panel().Visible || app.AgentPanelVisible()
 		}, func() {
 			app.rightPanel(app.Panel())
 		})
+		app.AgentOverlay()
 	})
 	app.projectDialogView()
 	app.profileDialogView()

@@ -8,6 +8,7 @@ import (
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/profile"
+	"miya/internal/agentui"
 	"miya/internal/automation"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -19,6 +20,7 @@ import (
 )
 
 type State struct {
+	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`
 	DesktopControl bool                       `json:"desktopControl,omitempty"`

@@ -16,6 +16,20 @@ import (
 
 const desktopTopBarHeight = 44
 
+func (app *App) sidebarVisible() bool {
+	app.revSignal().Get()
+	return app.Sidebar && (app.compactPreview == nil || !app.compactPreview.Get())
+}
+
+func (app *App) toggleSidebar() {
+	if app.compactPreview != nil && app.compactPreview.Peek() {
+		app.DismissAgentPage()
+		app.Sidebar = true
+		return
+	}
+	app.Sidebar = !app.Sidebar
+}
+
 func (app *App) SidebarView() {
 	c := ui.Current()
 	bar := c.TitleBar().Get()
@@ -497,11 +511,11 @@ func (app *App) header() {
 	c := ui.Current()
 	bar := c.TitleBar().Get()
 	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
-		if !app.Sidebar {
+		if !app.sidebarVisible() {
 			ui.Box().Style(style.Width(max(bar.Left, 52)))
 			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {
 				defer app.Bump()
-				app.Sidebar = true
+				app.toggleSidebar()
 			})
 		}
 		title := strings.Join(strings.Fields(app.C.Current().Title), " ")
@@ -520,7 +534,7 @@ func (app *App) header() {
 		} else if app.Section == "" {
 			app.headerRepoStatus(app.C.Current())
 		}
-		if p := app.Panel(); !p.Visible {
+		if p := app.Panel(); !p.Visible && !app.AgentPanelVisible() {
 			widgets.ToolButton("layout-sidebar-right", tr("Show right panel")).Key("show-panel").Tooltip(tr("Show right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).OnClick(func() {
 				defer app.Bump()
 				app.openPanel(p)

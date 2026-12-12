@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 )
 
 const (
-	liveTailMaxItems      = 2
 	planStreamingMaxSteps = 7
 	failedFilterMinItems  = 8
 	expandedScrollMinRows = 12
@@ -78,154 +78,238 @@ func (app *View) toggleSubGroupOpen(id int) {
 }
 
 func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *ListHandle) {
-	if !run.Activity || len(run.Messages) == 1 {
+	if !run.Activity {
 		app.messageView(run.Messages[0], streaming, rows)
 		return
 	}
-	summary := msgfmt.SummarizeActivities(run.Messages)
-	agents := subagent.Latest(run.Messages)
-	label := summary.Label
-	if count := subagent.Counts(agents); count != "" {
-		label += " · " + count
-	}
-	isExpanded := func() bool { return app.isOpen(-run.ID) }
-	liveItems := msgfmt.LiveTailActivities(run.Messages, liveTailMaxItems)
-	failedItems := msgfmt.FailedActivities(run.Messages)
-	showLiveTail := streaming && len(liveItems) > 0
-	showFailedCue := len(failedItems) > 0 && !showLiveTail
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-		header := widgets.Quiet().Key("header").Style(widgets.HoverColors, s.Width(s.Fill), s.Height(s.Auto), s.MinHeight(app.activityRowHeight()), s.Padding(0, 0), s.Gap(6)).
-			Role(ui.RoleDisclosure).Expanded(isExpanded).Label(label)
-		header.Children(func() {
-			if summary.Running || subagent.AnyActive(agents) {
-				ui.Spinner().Style(s.FontSize(12), s.NoShrink(true))
-			}
-			widgets.MutedText(label).Style(s.MinWidth(0), s.Shrink(1), s.Wrap(true))
-			diffStatsView(summary.DiffStats, false)
-			app.Chevron(isExpanded)
-		})
-		header.OnClick(func() {
-			holdList(rows)
-			app.toggleOpen(-run.ID)
-		})
 
-		// Collapsed live tail: surfaces what is executing right now without
-		// auto-expanding the full completed history.
-		ui.Show(func() bool { return !isExpanded() && showLiveTail }, func() {
-			ui.Column().Key("live-tail").Style(
-				s.Width(s.Fill), s.MinWidth(0), s.Gap(2),
-				s.Padding(2, 0, 2, 12),
-				s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 0, 1),
-				widgets.SwapFade,
-			).Children(func() {
-				for _, m := range liveItems {
-					ui.Column().Key(msgfmt.MessageViewKey(m)).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-						app.liveTailRow(m, func() {
-							holdList(rows)
-							app.setOpen(-run.ID, true)
+	summary := msgfmt.SummarizeActivities(run.Messages)
+	single := len(run.Messages) == 1
+	running := summary.RunningCount > 0
+	first := run.Messages[0]
+	var detail model.MessagePresentation
+	expandable := true
+	title, label := summary.TitleLabel, summary.Label
+	if title == "" {
+		title = summary.CompactLabel
+	}
+	if single {
+		detail = msgfmt.Message(first)
+		title = activityStepTitle(detail, first.Agents)
+		expandable = strings.TrimSpace(detail.Content) != "" || len(detail.Plan) > 0 || len(detail.Changes) > 0 || len(first.Agents) > 0
+	} else if count := subagent.Counts(subagent.Latest(run.Messages)); count != "" {
+		label += " · " + count
+		title += " · " + count
+	}
+
+	// Keep the same disclosure as the first step grows into a group.
+	isExpanded := func() bool { return expandable && app.isOpen(-run.ID) }
+	live := streaming && !isExpanded()
+	showPreview := func() activityPreview { return activityPreview{title: title} }
+	if live {
+		showPreview = liveActivityPreview(run.Messages, summary)
+	}
+	filter := summary.Failed > 0 && len(run.Messages) >= failedFilterMinItems
+	height := app.activityRowHeight()
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(height), s.Align(s.Center), s.Gap(6)).Children(func() {
+			var header ui.Element
+			if expandable {
+				header = widgets.Quiet().Style(widgets.HoverColors).Role(ui.RoleDisclosure).Expanded(isExpanded)
+				header.OnClick(func() {
+					holdList(rows)
+					if single {
+						// Keep the open output visible if a second step arrives.
+						app.setOpen(first.ID, !isExpanded())
+					}
+					if filter && !isExpanded() {
+						app.setFailedOnly(run.ID, false)
+					}
+					app.toggleOpen(-run.ID)
+				})
+			} else {
+				header = ui.Row().Style(s.Align(s.Center))
+			}
+			header.Key("header").Style(s.Grow(1), s.MinWidth(0), s.Height(height), s.Padding(0, 0), s.Gap(6))
+			if single {
+				header.Label(func() string { return showPreview().title })
+			} else {
+				header.Label(label)
+			}
+			header.Children(func() {
+				color := widgets.Muted
+				switch {
+				case live || running:
+					ui.Spinner().Style(s.FontSize(12), s.NoShrink(true))
+					color = widgets.Ink
+				case single:
+					if summary.Failed > 0 {
+						color = widgets.Failed
+					}
+					widgets.Icon(detail.Icon, 14, color).Style(s.NoShrink(true))
+				case summary.Failed > 0:
+					widgets.Icon("alert-circle", 14, widgets.Failed).Style(s.NoShrink(true))
+				case !summary.Interrupted:
+					widgets.Icon("check", 14, widgets.Muted).Style(s.NoShrink(true))
+				}
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Dynamic(func() {
+						preview := showPreview()
+						// Fade when the action changes, not on every summary delta.
+						ui.Row().Key(preview.title).Style(s.MinWidth(0), s.Shrink(1), s.Align(s.Center), s.Gap(6), widgets.CrossFade).Children(func() {
+							heading := ui.Text(preview.title).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+								s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(color))
+							if preview.detail != "" {
+								heading.Style(s.NoShrink(true), s.MaxWidth(s.Percent(50)))
+								widgets.MutedText(preview.detail).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
+							}
 						})
 					})
+					if live && summary.RunningCount > 1 {
+						activityStat(fmt.Sprintf("+%d", summary.RunningCount-1), widgets.Muted)
+					}
+				})
+				if live {
+					activityStat(summary.CompactLabel, widgets.Muted)
+				} else if !single {
+					diffStatsView(summary.DiffStats, false)
+				}
+				if summary.Failed > 0 && !filter && (live || !single) {
+					activityStat(summary.FailureLabel, widgets.Failed)
+				}
+				if live || !single {
+					app.activityElapsed(summary, live || running)
+				}
+				if expandable {
+					app.Chevron(isExpanded)
 				}
 			})
-		})
-
-		// Collapsed failure cue: lets the user see and jump straight to failed
-		// activities instead of hunting through hundreds of collapsed items.
-		ui.Show(func() bool { return !isExpanded() && showFailedCue }, func() {
-			lastFailed := failedItems[len(failedItems)-1]
-			app.failedCueRow(lastFailed, len(failedItems), func() {
-				holdList(rows)
-				if len(run.Messages) >= failedFilterMinItems {
+			if filter {
+				// Keep failures reachable even as later steps are running.
+				btn := widgets.Quiet().Key("failures").Style(widgets.HoverColors, s.NoShrink(true), s.Height(height), s.Padding(0, 4), s.Gap(4)).Label(summary.FailureLabel)
+				btn.Children(func() {
+					widgets.Icon("alert-circle", 13, widgets.Failed)
+					activityStat(summary.FailureLabel, widgets.Failed)
+				})
+				btn.OnClick(func() {
+					holdList(rows)
 					app.setFailedOnly(run.ID, true)
-				}
-				app.setOpen(-run.ID, true)
-			})
-		})
-
-		// Collapsed activity details are not built until expanded.
-		ui.Show(isExpanded, func() {
-			app.expandedActivityDetails(run, streaming, len(failedItems), rows)
-		})
-	})
-}
-
-func (app *View) liveTailRow(m model.Message, onOpen func()) {
-	presented := msgfmt.Message(m)
-	title := msgfmt.NativeText(presented.Title)
-	if sub := subagent.Summary(m.Agents); sub != "" {
-		title += " · " + msgfmt.NativeText(sub)
-	}
-	preview := ""
-	if strings.EqualFold(m.Kind, "reasoning") {
-		preview = msgfmt.ReasoningPreview(presented.Content)
-	}
-	rowH := float32(24)
-	if app.Mobile {
-		rowH = 36
-	}
-	btn := widgets.Quiet().Key("tail-row").Style(
-		widgets.HoverColors, s.Width(s.Fill), s.MinWidth(0),
-		s.Height(s.Auto), s.MinHeight(rowH), s.Padding(2, 4), s.Gap(6),
-	).Label(title)
-	btn.Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
-				liveAccentDot()
-				widgets.Icon(presented.Icon, 13, widgets.Muted).Style(s.NoShrink(true))
-				ui.Text(title).Style(
-					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-					s.FontSize(12), s.TextColor(widgets.Ink),
-				)
-				if m.StartedAtMs > 0 {
-					ui.Dynamic(func() {
-						_ = app.sigLiveTick().Get()
-						elapsed := time.Now().UnixMilli() - m.StartedAtMs
-						if elapsed >= 1000 {
-							ui.Text(msgfmt.FormatElapsed(elapsed)).Style(
-								s.NoShrink(true), s.SingleLine(true),
-								s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted),
-							)
-						}
-					})
-				}
-			})
-			if preview != "" {
-				ui.Text(msgfmt.NativeText(preview)).Style(
-					s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-					s.Padding(0, 0, 0, 18), s.FontSize(11), s.TextColor(widgets.Muted),
-				)
+					app.setOpen(-run.ID, true)
+				})
 			}
 		})
+		ui.Show(isExpanded, func() {
+			if single {
+				ui.Column().Key("detail").Style(
+					s.Width(s.Fill), s.MinWidth(0), s.Margin(0, 0, 0, 6), s.Padding(2, 0, 2, 14),
+					s.BorderColor(widgets.Line), s.BorderWidth(0, 0, 0, 1), widgets.FoldReveal,
+				).Children(func() {
+					first.Content = detail.Content
+					app.activityDetail(first, detail)
+				})
+				return
+			}
+			app.expandedActivityDetails(run, streaming, summary.Failed, rows)
+		})
 	})
-	btn.OnClick(onOpen)
 }
 
-func (app *View) failedCueRow(last model.Message, count int, onOpen func()) {
-	title := msgfmt.NativeText(msgfmt.Message(last).Title)
-	if count > 1 {
-		title = fmt.Sprintf("%s (+%d)", title, count-1)
+func activityStepTitle(detail model.MessagePresentation, agents []model.SubAgent) string {
+	title := msgfmt.NativeText(detail.Title)
+	if sub := subagent.Summary(agents); sub != "" {
+		title += " · " + msgfmt.NativeText(sub)
 	}
-	rowH := float32(24)
-	if app.Mobile {
-		rowH = 36
+	return title
+}
+
+type activityPreview struct {
+	title, detail string
+}
+
+// Only use the user-facing summary and structured paths. Arbitrary tool
+// content may contain arguments, raw output or a whole diff.
+func stepPreview(m model.Message, p model.MessagePresentation) activityPreview {
+	preview := activityPreview{title: activityStepTitle(p, m.Agents)}
+	if strings.EqualFold(m.Kind, "reasoning") {
+		preview.detail = msgfmt.ReasoningPreview(p.Content)
+		return preview
 	}
-	ui.Column().Key("failed-cue").Style(
-		s.Width(s.Fill), s.MinWidth(0),
-		s.Padding(2, 0, 2, 12),
-		s.BorderColor(widgets.Failed.Alpha(0.45)), s.BorderWidth(0, 0, 0, 1),
-	).Children(func() {
-		btn := widgets.Quiet().Key("failed-btn").Style(
-			widgets.HoverColors, s.Width(s.Fill), s.MinWidth(0),
-			s.Height(s.Auto), s.MinHeight(rowH), s.Padding(2, 4), s.Gap(6),
-		).Label(title)
-		btn.Children(func() {
-			widgets.Icon("alert-circle", 13, widgets.Failed).Style(s.NoShrink(true))
-			ui.Text(title).Style(
-				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-				s.FontSize(12), s.TextColor(widgets.Failed),
-			)
-		})
-		btn.OnClick(onOpen)
+	var path string
+	if len(p.Changes) > 0 {
+		path = p.Changes[0].Path
+	} else if len(p.Paths) > 0 {
+		path = p.Paths[0]
+	}
+	if path != "" {
+		name := filepath.Base(path)
+		if !strings.Contains(preview.title, name) {
+			preview.detail = name
+		}
+	}
+	return preview
+}
+
+// A turn can stay busy for seconds after a tool finishes. Keep its result
+// in the row, using the finished title rather than a stale running label.
+func lastActivityPreview(messages []model.Message) activityPreview {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if strings.EqualFold(m.Kind, "diff") {
+			continue
+		}
+		preview := stepPreview(m, msgfmt.Message(m))
+		if preview.detail == "" && (preview.title == "" || preview.title == tr("Activity") || preview.title == tr("Working…")) {
+			continue
+		}
+		return preview
+	}
+	return activityPreview{title: tr("Working…")}
+}
+
+func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummary) func() activityPreview {
+	if summary.RunningCount == 0 {
+		latest := lastActivityPreview(messages)
+		return func() activityPreview { return latest }
+	}
+	i := summary.LatestRunningIndex
+	m := messages[i]
+	preview := stepPreview(m, msgfmt.Message(m))
+	if strings.EqualFold(m.Kind, "reasoning") {
+		if preview.detail == "" && i > 0 {
+			if last := lastActivityPreview(messages[:i]); last.title != tr("Working…") {
+				preview.detail = last.title
+			}
+		}
+	} else if m.StartedAtMs > 0 {
+		// Keep the previous preview through the short-command debounce.
+		// A newer activity or a finished run cancels the row-owned timer.
+		delay := 300*time.Millisecond - max(0, time.Since(time.UnixMilli(m.StartedAtMs)))
+		if delay > 0 {
+			shown := ui.NewSignal(lastActivityPreview(messages[:i]))
+			ui.OnCleanup(ui.Current().After(delay, func() { shown.Set(preview) }))
+			return shown.Get
+		}
+	}
+	return func() activityPreview { return preview }
+}
+
+func activityStat(text string, color s.Color) {
+	ui.Text(text).Style(s.NoShrink(true), s.SingleLine(true), s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(color))
+}
+
+func (app *View) activityElapsed(summary msgfmt.ActivitySummary, active bool) {
+	if summary.StartedAtMs <= 0 {
+		return
+	}
+	ui.Dynamic(func() {
+		end := summary.CompletedAtMs
+		if active {
+			_ = app.sigLiveTick().Get()
+			end = time.Now().UnixMilli()
+		}
+		if elapsed := end - summary.StartedAtMs; elapsed >= 1000 {
+			activityStat(msgfmt.FormatElapsed(elapsed), widgets.Muted)
+		}
 	})
 }
 

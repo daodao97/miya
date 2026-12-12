@@ -107,6 +107,7 @@ func (h *ListHandle) HoldPlace() {
 
 // View owns presentation state shared by desktop and phone.
 type View struct {
+	Pages               *AgentPages
 	C                   Host
 	Theme               *ui.Theme
 	Md                  markdown.Options
@@ -873,6 +874,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 							}
 						})
 					})
+					app.generatedRows(func() msgfmt.ActivityRun { return item.Get().run })
 				})
 			})
 		})

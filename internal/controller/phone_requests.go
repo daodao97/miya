@@ -58,6 +58,7 @@ type previewRequest struct {
 
 // phoneRequests answer a phone's requests by their Op; unknown ones are ignored.
 var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
+	"agent-ui":             (*phoneSession).onAgentUI,
 	"ping":                 (*phoneSession).onPing,
 	"desktop-preview":      (*phoneSession).onDesktopPreview,
 	"desktop-action":       (*phoneSession).onDesktopPreview,

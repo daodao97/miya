@@ -295,6 +295,7 @@ func (app *App) openSurface(p *panelState, k surfaceKind) {
 
 func (app *App) openSurfaceWithFocus(p *panelState, k surfaceKind, autoFocus bool) {
 	defer app.Bump()
+	app.DismissAgentPage()
 	p.Visible = true
 	if k.single() {
 		for i, s := range p.Surfaces {
@@ -377,12 +378,40 @@ func (p *panelState) Dirty(s *PanelSurface) bool {
 	return false
 }
 
-// rightPanel is the panel beside the conversation, with a divider that
-// resizes it.
+const (
+	minChatWidth  = 456
+	minPanelWidth = 320
+)
+
+// Workspace tabs and generated previews share a single divider and pane.
 func (app *App) rightPanel(p *panelState) {
 	if app.panelWidth <= 0 {
 		app.panelWidth = 460
 	}
+	size := ui.Current().Size()
+	width := func() float32 {
+		app.revSignal().Get()
+		if !app.AgentPanelVisible() {
+			return app.panelWidth
+		}
+		available := size.Get().Width - 1
+		if app.sidebarVisible() {
+			available -= app.sidebarWidth + 1
+		}
+		// Keep the message list and composer usable on narrow windows.
+		return min(app.panelWidth, max(available/3, available-minChatWidth))
+	}
+	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Margin(0, 0, 0, -4), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
+	widgets.ResizeDivider(divider, 4, func(dx float32) {
+		app.panelWidth = min(max(width()-dx, minPanelWidth), 960)
+		app.Bump()
+	})
+	ui.Column().Key("right-panel").Style(style.Width(width), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
+		ui.Show(app.AgentPanelVisible, app.AgentPanel, func() { app.workspacePanel(p) })
+	})
+}
+
+func (app *App) workspacePanel(p *panelState) {
 	// Any turn in the project may have changed its files.
 	type projectActivity struct {
 		project *panelProject
@@ -399,55 +428,46 @@ func (app *App) rightPanel(p *panelState) {
 		activity.project.lastBusy = activity.busy
 	})
 
-	// The panel fades in as it opens; its place and width follow the
-	// divider at once, so nothing of it lags a drag.
-	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Margin(0, 0, 0, -4), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
-	widgets.ResizeDivider(divider, 4, func(dx float32) {
-		app.panelWidth = min(max(app.panelWidth-dx, 320), 960)
-		app.Bump()
-	})
-	ui.Column().Key("right-panel").Style(style.Width(func() float32 { app.revSignal().Get(); return app.panelWidth }), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
-		app.panelHeader(p)
-		type surfaceView struct {
-			surface *PanelSurface
-			project *panelProject
+	app.panelHeader(p)
+	type surfaceView struct {
+		surface *PanelSurface
+		project *panelProject
+	}
+	ui.DynamicOn(func() surfaceView {
+		app.track()
+		panel := app.Panel()
+		s := panel.activeSurface()
+		view := surfaceView{surface: s}
+		if s != nil && (s.Kind == SurfaceFiles || s.Kind == surfaceDiff) {
+			view.project = panel.Project
 		}
-		ui.DynamicOn(func() surfaceView {
-			app.track()
-			panel := app.Panel()
-			s := panel.activeSurface()
-			view := surfaceView{surface: s}
-			if s != nil && (s.Kind == SurfaceFiles || s.Kind == surfaceDiff) {
-				view.project = panel.Project
-			}
-			return view
-		}, func(view surfaceView) {
-			s := view.surface
-			if s == nil {
-				ui.Column().Key("surface:chooser").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
-					app.panelChooser(p)
-				})
-				return
-			}
-			// A browser's system webview appears and disappears at once.
-			surface := ui.Column().Key(fmt.Sprint("surface:", s.Id)).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-			if s.Kind != surfaceBrowser {
-				surface.Style(widgets.CrossFade)
-			}
-			surface.Children(func() {
-				switch s.Kind {
-				case surfaceBrowser:
-					app.browserView(s)
-				case SurfaceTerminal:
-					app.terminalView(s)
-				case SurfaceFiles:
-					app.filesView(view.project)
-				case surfaceDiff:
-					app.gitSurface(view.project, s)
-				case SurfaceRuntime:
-					app.runtimeSurface(p, s)
-				}
+		return view
+	}, func(view surfaceView) {
+		s := view.surface
+		if s == nil {
+			ui.Column().Key("surface:chooser").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
+				app.panelChooser(p)
 			})
+			return
+		}
+		// A browser's system webview appears and disappears at once.
+		surface := ui.Column().Key(fmt.Sprint("surface:", s.Id)).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		if s.Kind != surfaceBrowser {
+			surface.Style(widgets.CrossFade)
+		}
+		surface.Children(func() {
+			switch s.Kind {
+			case surfaceBrowser:
+				app.browserView(s)
+			case SurfaceTerminal:
+				app.terminalView(s)
+			case SurfaceFiles:
+				app.filesView(view.project)
+			case surfaceDiff:
+				app.gitSurface(view.project, s)
+			case SurfaceRuntime:
+				app.runtimeSurface(p, s)
+			}
 		})
 	})
 }

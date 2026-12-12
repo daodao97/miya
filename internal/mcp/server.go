@@ -69,7 +69,7 @@ var allTools = []mcpproto.Tool{
 }
 
 type Server struct {
-	remoteWorkCall func(context.Context, any, any) error
+	cancelableCall func(context.Context, string, any, any) error
 	workspace      string
 	call           func(op string, args, out any) error
 	sleep          func(time.Duration)
@@ -406,8 +406,8 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 func (s *Server) CallService(op string, args, out any) error {
 	for i := 0; ; i++ {
 		var err error
-		if op == mcpproto.RemoteWorkOp && s.remoteWorkCall != nil {
-			err = s.remoteWorkCall(s.ctx, args, out)
+		if (op == mcpproto.RemoteWorkOp || op == mcpproto.UIOp) && s.cancelableCall != nil {
+			err = s.cancelableCall(s.ctx, op, args, out)
 		} else {
 			err = s.call(op, args, out)
 		}

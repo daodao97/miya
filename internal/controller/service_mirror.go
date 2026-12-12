@@ -311,6 +311,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	if c.SetBots != nil {
 		c.SetBots(s.Bots)
 	}
+	c.AgentUIs = s.AgentUIs
 	c.TranslationRevision = s.TranslationRevision
 	c.ProjectIconsShown = s.ProjectIconsShown
 	if s.Translation != nil {

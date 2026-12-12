@@ -2,6 +2,7 @@ package pi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"time"
@@ -13,6 +14,7 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
+	mcpconfig "miya/internal/mcp/config"
 )
 
 func (b Adapter) Send(req model.SendRequest) int {
@@ -161,6 +163,10 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 	c := b.host
 	snap := c.Snapshot()
 	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
+	if servers := mcpconfig.ACPServers(cwd); len(servers) > 0 {
+		launch, _ := json.Marshal(servers[0])
+		opts.Env = append(append([]string(nil), opts.Env...), "MIYA_PI_UI_SERVER="+string(launch))
+	}
 	if snap.Provider.Usable() {
 		ext, err := pinative.EnsureExtension()
 		if err != nil {

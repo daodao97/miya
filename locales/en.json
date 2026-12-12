@@ -2516,5 +2516,6 @@
   "activityFilterFailed": "Failed (%d)",
   "planHiddenEarlier": "… %d earlier",
   "planHiddenMore": "… %d more",
-  "remoteDesktopDockedToEdgeTapToExpand": "Remote desktop docked to edge. Tap to expand."
+  "remoteDesktopDockedToEdgeTapToExpand": "Remote desktop docked to edge. Tap to expand.",
+  "closePage": "Close page"
 }

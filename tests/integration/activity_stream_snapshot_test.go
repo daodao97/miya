@@ -53,7 +53,7 @@ func TestActivityStreamSnapshots(t *testing.T) {
 					{Step: "整理验证结果并回复", Status: "pending"},
 				},
 			}},
-		{ID: 3, Role: "activity", Kind: "tool", TurnID: "live", Status: "completed",
+		{ID: 3, Role: "activity", Kind: "tool", TurnID: "live", Status: "completed", StartedAtMs: now - 24_000,
 			Presentation: &model.MessagePresentation{Title: "Read internal/controller/automation_ops.go", Icon: "file-text", Action: "read", Paths: []string{"internal/controller/automation_ops.go"}}},
 		{ID: 4, Role: "activity", Kind: "tool", TurnID: "live", Status: "completed",
 			Presentation: &model.MessagePresentation{Title: "Read internal/controller/profiles_ops.go", Icon: "file-text", Action: "read", Paths: []string{"internal/controller/profiles_ops.go"}}},
@@ -61,14 +61,14 @@ func TestActivityStreamSnapshots(t *testing.T) {
 			Presentation: &model.MessagePresentation{Title: "Searched ProfileID", Icon: "search", Action: "search"}},
 		{ID: 6, Role: "activity", Kind: "tool", TurnID: "live", Status: "completed",
 			Presentation: &model.MessagePresentation{
-				Title: "Edit internal/controller/automation_ops.go", Icon: "file", Format: "files", Action: "edit",
+				Title: "已编辑 automation_ops.go", Icon: "file", Format: "files", Action: "edit",
 				Paths:   []string{"internal/controller/automation_ops.go"},
 				Changes: []model.PresentedFileChange{{Path: "internal/controller/automation_ops.go", Diff: "-old\n+new1\n+new2\n"}},
 			}},
 		{ID: 7, Role: "activity", Kind: "reasoning", TurnID: "live", Status: "inProgress", StartedAtMs: now - 8_000,
 			Presentation: &model.MessagePresentation{Icon: "bulb", Format: "markdown", Content: "检查回归测试中的 Profile 切换用例是否覆盖断开恢复路径"}},
 		{ID: 8, Role: "activity", Kind: "tool", TurnID: "live", Status: "inProgress", StartedAtMs: now - 24_000,
-			Presentation: &model.MessagePresentation{Title: "Running go test ./internal/controller/...", Icon: "terminal-2", Action: "execute"}},
+			Presentation: &model.MessagePresentation{Title: "正在运行 go test ./internal/controller/...", Icon: "terminal-2", Action: "execute"}},
 	}
 
 	doneMessages := []model.Message{
@@ -111,6 +111,12 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		StartedAtMs: now - 95_000, LastOutputAtMs: now, TurnOutputTokens: new(4120),
 		Messages: liveMessages,
 	}
+	// No tool is running between these two snapshots, then a reasoning
+	// summary arrives. Both previews share the one-line activity header.
+	between := liveThread
+	between.Messages = liveMessages[:6]
+	thinking := liveThread
+	thinking.Messages = liveMessages[:7]
 	doneThread := model.Thread{
 		ID: 2, Agent: catalog.Antigravity, ServerID: "s-done", Title: "多阶段回合完成态",
 		Busy: false, HistoryLoaded: true, Loaded: true,
@@ -124,6 +130,7 @@ func TestActivityStreamSnapshots(t *testing.T) {
 	}{{"light", false}, {"dark", true}} {
 		app, tt := testApp(t)
 		tt.SetScale(2)
+		tt.SetLocale("zh-Hans")
 		app.Sidebar = false
 		if theme.dark {
 			app.Appearance = "dark"
@@ -139,12 +146,19 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		tt.Advance(time.Second)
 		save("desktop-stream-live-"+theme.name+".png", tt)
 
+		c.Update(1, func(th *model.Thread) { th.Messages = between.Messages })
+		tt.Advance(time.Second)
+		save("desktop-stream-between-"+theme.name+".png", tt)
+		c.Update(1, func(th *model.Thread) { th.Messages = thinking.Messages })
+		tt.Advance(time.Second)
+		save("desktop-stream-thinking-"+theme.name+".png", tt)
+
 		c.SetActive(2)
 		tt.Frame()
 		tt.Advance(time.Second)
 		save("desktop-stream-done-"+theme.name+".png", tt)
 
-		if err := tt.Click("Edited 2 files"); err != nil {
+		if err := tt.Click("已编辑 2 个文件"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -161,10 +175,17 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		m.OpenThread(liveThread)
 		mtt := ui.NewTester(m.ViewRoot, 390, 844)
 		mtt.SetScale(2)
+		mtt.SetLocale("zh-Hans")
 		setSafeInsets(mtt, safeInsets{Top: 59, Bottom: 34})
 		mtt.SetDark(theme.dark)
 		mtt.Frame()
 		mtt.Advance(time.Second)
 		save("mobile-stream-live-"+theme.name+".png", mtt)
+		m.ShowThread(between)
+		mtt.Advance(time.Second)
+		save("mobile-stream-between-"+theme.name+".png", mtt)
+		m.ShowThread(thinking)
+		mtt.Advance(time.Second)
+		save("mobile-stream-thinking-"+theme.name+".png", mtt)
 	}
 }

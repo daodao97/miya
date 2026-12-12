@@ -23,6 +23,7 @@ import (
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
+	"miya/internal/agentui"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
@@ -48,6 +49,7 @@ import (
 )
 
 type Controller struct {
+	uiStore      *agentui.Store
 	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
 	appmodel.WindowState
 	// CheckAgentCLI and UpgradeAgentCLI read and update an agent CLI's
@@ -440,6 +442,7 @@ func (c *Controller) DeleteThread(t model.Thread) {
 	}
 	c.stopFollowUps(t)
 	c.stateCardThreadDeleted(t)
+	c.endAgentUI(t, true)
 	c.BackendOf(t).Delete(t)
 }
 
@@ -570,6 +573,9 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 	if old.ServerID != next.ServerID && old.ServerID != "" {
 		c.stopFollowUps(old)
 		c.rememberForkedReference(old, path)
+	}
+	if old.Busy && !next.Busy || !old.StopRequested && next.StopRequested || old.ServerID != next.ServerID {
+		c.endAgentUI(old, false)
 	}
 	c.stateCardThreadUpdated(old, *next)
 	if active {

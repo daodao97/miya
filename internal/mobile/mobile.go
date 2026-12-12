@@ -51,6 +51,7 @@ import (
 // into them and answers their approvals. The desktop's background service
 // runs the agents; the phone holds only what the desktop sent it.
 type App struct {
+	pageRequests            pageRequests
 	viewRevision            *ui.Signal[uint64]
 	composerEditor          ui.Element
 	restoreComposerFocus    bool
@@ -305,6 +306,7 @@ func NewMobileApp() *App {
 	m.Viewer = newMobileViewer()
 	m.View = conversation.NewConversationView(m.Viewer)
 	m.View.Mobile = true
+	m.View.Pages = m.agentPages()
 	m.FormErrors = map[string]string{}
 	m.View.Md = markdown.Options{
 		OnLink:    m.openMessageLink,
@@ -841,6 +843,8 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		case "translate":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveTranslation(data, message) })
+		case "agent-ui":
+			m.pageRequests.receive(f.Data)
 		case "translation-lookup":
 			data := f.Data
 			m.onMain(gen, func() { m.ReceiveTranslationLookup(data) })
@@ -2181,6 +2185,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 			})
 			m.composer(m.activeComposerAgent)
 		})
+		m.View.AgentOverlay()
 	})
 }
 

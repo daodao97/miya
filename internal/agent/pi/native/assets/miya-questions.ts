@@ -1,6 +1,16 @@
 // Pi exposes dialogs to extensions. Make them available to the model in
 // interactive Miya sessions, including those using Pi's own provider.
 export default function (pi: any) {
+  // Session-only registration. Older Pi releases still support questions.
+  const server = process.env.MIYA_PI_UI_SERVER;
+  if (server && typeof pi.registerMcpServer === "function") {
+    const { command, args } = JSON.parse(server);
+    pi.registerMcpServer("miya", {
+      command, args, timeout: 660, exposure: "hidden",
+      toolExposure: { show_ui: "direct", update_ui: "direct", close_ui: "direct" },
+    });
+  }
+
   pi.registerTool({
     name: "miya_ask_question",
     label: "Ask a question",

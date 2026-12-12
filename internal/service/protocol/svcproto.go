@@ -17,6 +17,7 @@ import (
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/agentui"
 	"miya/internal/appdir"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -57,6 +58,7 @@ type Answer struct {
 
 // State is everything a window shows but the messages.
 type State struct {
+	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`

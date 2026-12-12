@@ -80,7 +80,10 @@ func TestDesktopWorkspacesRejectCorruptRegistry(t *testing.T) {
 func desktopWorkspaceFixture(t *testing.T) (*desktopui.App, *desktopui.DesktopWorkspaces, *testDispatch) {
 	t.Helper()
 	t.Setenv("MIYA_DIR", t.TempDir())
-	app, _ := testApp(t)
+	app, initialView := testApp(t)
+	// Workspace tests mount their own view when needed. Keeping this unused
+	// one subscribed would render remote sessions outside the test queue.
+	initialView.Close()
 	dispatch := &testDispatch{}
 	app.C.(*controller.Controller).Run = dispatch.push
 	hub := app.EnsureDesktopWorkspaces()
@@ -105,6 +108,9 @@ func workspaceState(name string) svcproto.State {
 
 func TestDesktopWorkspaceSwitchPreservesDraftsAndPanels(t *testing.T) {
 	local, hub, dispatch := desktopWorkspaceFixture(t)
+	// Cancel the mirror before the test client closes its pipe. Otherwise
+	// its disconnect callback can update UI signals during the next test.
+	defer hub.Close()
 	local.C.(*controller.Controller).SetThreads([]model.Thread{{ID: 7, ServerID: "local-thread", Title: "local", Loaded: true}})
 	local.C.(*controller.Controller).SetActive(7)
 	local.C.(*controller.Controller).RememberDraft("local draft")

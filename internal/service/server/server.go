@@ -420,6 +420,12 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 			return nil, fmt.Errorf("Invalid panel tool action")
 		}
 		return s.preparePanel(p, panel)
+	case mcpproto.UIOp:
+		if p == nil || p.ctx == nil || req.ID == 0 || p.Wire != nil {
+			return nil, fmt.Errorf("Invalid transport for UI")
+		}
+		req.Context = p.ctx
+		return s.host.ServiceRequest(req)
 	case mcpproto.RemoteWorkOp, svcproto.RemoteWorkRunOp:
 		if p == nil || p.ctx == nil || req.ID == 0 || (req.Op == mcpproto.RemoteWorkOp) != (p.Wire == nil) {
 			return nil, fmt.Errorf("Invalid transport for remote work")

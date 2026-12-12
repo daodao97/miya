@@ -81,6 +81,11 @@ func (c *Controller) waitingThreads(versions map[string]int64) appmodel.Waiting 
 		}
 		waiting[appmodel.DesktopUnreadKey(t)] = what
 	}
+	for _, page := range c.uiStore.List() {
+		if page.Waiting {
+			add(model.Thread{Agent: page.Ref.Backend, ServerID: page.Ref.SessionID}, "")
+		}
+	}
 	if c.Approvals != nil {
 		for _, a := range c.Approvals() {
 			// A review does not hold up the run that asked for it.

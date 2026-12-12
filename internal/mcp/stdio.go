@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	mcpproto "miya/internal/mcp/protocol"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 )
@@ -47,9 +46,8 @@ func Run() error {
 		return err
 	}
 	s := NewServer(workspace, call, time.Sleep)
-	// This tool uses its own connection so cancellation can reach an active
-	// approval or remote command without dropping other MCP calls.
-	s.remoteWorkCall = func(ctx context.Context, args, out any) error {
+	// A dedicated connection propagates cancellation to the service without dropping other calls.
+	s.cancelableCall = func(ctx context.Context, op string, args, out any) error {
 		c, err := svcclient.Dial(sock)
 		if err != nil {
 			return errors.New("Miya background service is not running. Open Miya first.")
@@ -60,7 +58,7 @@ func Run() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return c.Call(mcpproto.RemoteWorkOp, args, out)
+		return c.Call(op, args, out)
 	}
 	return s.serve(os.Stdin, os.Stdout)
 }

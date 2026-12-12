@@ -109,6 +109,7 @@ func (app *App) agentPanelAction(p *panelState, s *PanelSurface, index int, req 
 	result := svcproto.PanelResult{Panel: &info}
 	switch req.Action {
 	case "select":
+		app.DismissAgentPage()
 		s.suppressFocus = true
 		p.Active, p.Visible = index, true
 		app.Bump()
