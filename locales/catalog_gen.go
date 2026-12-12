@@ -142,6 +142,222 @@ func (msgs Messages) ExtensionsShared() string {
 	return Catalog.Format(msgs.locale, "extensionsShared", nil)
 }
 
+// ExtensionsSearch says "Search extensions"
+// in the language the app shows.
+func ExtensionsSearch() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsSearch() })
+}
+
+// ExtensionsSearch says "Search extensions"
+// in the language of msgs.
+func (msgs Messages) ExtensionsSearch() string {
+	return Catalog.Format(msgs.locale, "extensionsSearch", nil)
+}
+
+// ExtensionsSearchHint says "Search by name, plugin, or agent"
+// in the language the app shows.
+func ExtensionsSearchHint() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsSearchHint() })
+}
+
+// ExtensionsSearchHint says "Search by name, plugin, or agent"
+// in the language of msgs.
+func (msgs Messages) ExtensionsSearchHint() string {
+	return Catalog.Format(msgs.locale, "extensionsSearchHint", nil)
+}
+
+// ExtensionsNoMatch says "No matching extensions."
+// in the language the app shows.
+func ExtensionsNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsNoMatch() })
+}
+
+// ExtensionsNoMatch says "No matching extensions."
+// in the language of msgs.
+func (msgs Messages) ExtensionsNoMatch() string {
+	return Catalog.Format(msgs.locale, "extensionsNoMatch", nil)
+}
+
+// ExtensionsBuiltin says "Built-in"
+// in the language the app shows.
+func ExtensionsBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsBuiltin() })
+}
+
+// ExtensionsBuiltin says "Built-in"
+// in the language of msgs.
+func (msgs Messages) ExtensionsBuiltin() string {
+	return Catalog.Format(msgs.locale, "extensionsBuiltin", nil)
+}
+
+// ExtensionsCached says "Cached"
+// in the language the app shows.
+func ExtensionsCached() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsCached() })
+}
+
+// ExtensionsCached says "Cached"
+// in the language of msgs.
+func (msgs Messages) ExtensionsCached() string {
+	return Catalog.Format(msgs.locale, "extensionsCached", nil)
+}
+
+// ExtensionsManaged says "Managed by the source. Select another agent to copy this extension."
+// in the language the app shows.
+func ExtensionsManaged() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsManaged() })
+}
+
+// ExtensionsManaged says "Managed by the source. Select another agent to copy this extension."
+// in the language of msgs.
+func (msgs Messages) ExtensionsManaged() string {
+	return Catalog.Format(msgs.locale, "extensionsManaged", nil)
+}
+
+// ExtensionsIncomplete says "Some extension sources could not be read."
+// in the language the app shows.
+func ExtensionsIncomplete() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsIncomplete() })
+}
+
+// ExtensionsIncomplete says "Some extension sources could not be read."
+// in the language of msgs.
+func (msgs Messages) ExtensionsIncomplete() string {
+	return Catalog.Format(msgs.locale, "extensionsIncomplete", nil)
+}
+
+// ExtensionsAmbiguousSkill says "Multiple sources provide this skill. Install it in the target agent and refresh."
+// in the language the app shows.
+func ExtensionsAmbiguousSkill() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsAmbiguousSkill() })
+}
+
+// ExtensionsAmbiguousSkill says "Multiple sources provide this skill. Install it in the target agent and refresh."
+// in the language of msgs.
+func (msgs Messages) ExtensionsAmbiguousSkill() string {
+	return Catalog.Format(msgs.locale, "extensionsAmbiguousSkill", nil)
+}
+
+// ExtensionsProjectCopy says "Copy this project extension to %s for all projects? Connection settings may include credentials."
+// in the language the app shows.
+func ExtensionsProjectCopy() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsProjectCopy() })
+}
+
+// ExtensionsProjectCopy says "Copy this project extension to %s for all projects? Connection settings may include credentials."
+// in the language of msgs.
+func (msgs Messages) ExtensionsProjectCopy() string {
+	return Catalog.Format(msgs.locale, "extensionsProjectCopy", nil)
+}
+
+// ExtensionsDeleteServer says "Delete MCP server “%s”?"
+// in the language the app shows.
+func ExtensionsDeleteServer() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDeleteServer() })
+}
+
+// ExtensionsDeleteServer says "Delete MCP server “%s”?"
+// in the language of msgs.
+func (msgs Messages) ExtensionsDeleteServer() string {
+	return Catalog.Format(msgs.locale, "extensionsDeleteServer", nil)
+}
+
+// ExtensionsDeleteSkill says "Delete skill “%s”?"
+// in the language the app shows.
+func ExtensionsDeleteSkill() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDeleteSkill() })
+}
+
+// ExtensionsDeleteSkill says "Delete skill “%s”?"
+// in the language of msgs.
+func (msgs Messages) ExtensionsDeleteSkill() string {
+	return Catalog.Format(msgs.locale, "extensionsDeleteSkill", nil)
+}
+
+// ExtensionsDeleteSettings says "Delete the selected connection settings, including saved credentials. The server program will stay installed."
+// in the language the app shows.
+func ExtensionsDeleteSettings() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDeleteSettings() })
+}
+
+// ExtensionsDeleteSettings says "Delete the selected connection settings, including saved credentials. The server program will stay installed."
+// in the language of msgs.
+func (msgs Messages) ExtensionsDeleteSettings() string {
+	return Catalog.Format(msgs.locale, "extensionsDeleteSettings", nil)
+}
+
+// ExtensionsDeleteFiles says "Selected skills will move to the Trash. Deleting a link keeps the original files."
+// in the language the app shows.
+func ExtensionsDeleteFiles() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDeleteFiles() })
+}
+
+// ExtensionsDeleteFiles says "Selected skills will move to the Trash. Deleting a link keeps the original files."
+// in the language of msgs.
+func (msgs Messages) ExtensionsDeleteFiles() string {
+	return Catalog.Format(msgs.locale, "extensionsDeleteFiles", nil)
+}
+
+// ExtensionsDeleteShared says "Deleting the shared skill affects every agent and app that uses this folder."
+// in the language the app shows.
+func ExtensionsDeleteShared() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsDeleteShared() })
+}
+
+// ExtensionsDeleteShared says "Deleting the shared skill affects every agent and app that uses this folder."
+// in the language of msgs.
+func (msgs Messages) ExtensionsDeleteShared() string {
+	return Catalog.Format(msgs.locale, "extensionsDeleteShared", nil)
+}
+
+// ExtensionsSharedFolder says "Shared folder"
+// in the language the app shows.
+func ExtensionsSharedFolder() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsSharedFolder() })
+}
+
+// ExtensionsSharedFolder says "Shared folder"
+// in the language of msgs.
+func (msgs Messages) ExtensionsSharedFolder() string {
+	return Catalog.Format(msgs.locale, "extensionsSharedFolder", nil)
+}
+
+// ExtensionsLink says "Link"
+// in the language the app shows.
+func ExtensionsLink() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsLink() })
+}
+
+// ExtensionsLink says "Link"
+// in the language of msgs.
+func (msgs Messages) ExtensionsLink() string {
+	return Catalog.Format(msgs.locale, "extensionsLink", nil)
+}
+
+// ExtensionsLinked says "Another agent links to this skill. Remove its link first or select both copies."
+// in the language the app shows.
+func ExtensionsLinked() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsLinked() })
+}
+
+// ExtensionsLinked says "Another agent links to this skill. Remove its link first or select both copies."
+// in the language of msgs.
+func (msgs Messages) ExtensionsLinked() string {
+	return Catalog.Format(msgs.locale, "extensionsLinked", nil)
+}
+
+// ExtensionsPartial says "Some skills could not be moved to the Trash. Check the refreshed list."
+// in the language the app shows.
+func ExtensionsPartial() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionsPartial() })
+}
+
+// ExtensionsPartial says "Some skills could not be moved to the Trash. Check the refreshed list."
+// in the language of msgs.
+func (msgs Messages) ExtensionsPartial() string {
+	return Catalog.Format(msgs.locale, "extensionsPartial", nil)
+}
+
 // ExtensionsEmpty says "No local skills found."
 // in the language the app shows.
 func ExtensionsEmpty() string {

@@ -37,6 +37,12 @@ func TestExtensionSettings(t *testing.T) {
 			t.Setenv("PATH", filepath.Join(home, ".local/bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 			write(".codex/config.toml", "[mcp_servers.cua-driver]\ncommand='cua-driver'\nargs=['mcp']\n")
 			write(".pi/agent/mcp.json", `{"mcpServers":{"docs":{"url":"https://example.org/mcp"}}}`)
+			write(".claude.json", `{"projects":{"/repo":{"mcpServers":{"team":{"command":"local-tool"}}}}}`)
+			write(".claude/settings.json", `{"enabledPlugins":{"design@studio":true}}`)
+			write(".claude/plugins/cache/studio/design/1.0.0/skills/audit/SKILL.md", "audit")
+			write(".claude/plugins/cache/studio/design/1.0.0/.mcp.json", `{"design-docs":{"url":"https://example.com"}}`)
+			write(".codex/plugins/cache/local/video/1.0.0/.codex-plugin/plugin.json", `{"skills":"./skills/"}`)
+			write(".codex/plugins/cache/local/video/1.0.0/skills/clip/SKILL.md", "clip")
 			write(".codex/skills/project-icon/SKILL.md", "test")
 			write(".claude/skills/project-icon/SKILL.md", "test")
 			write(".pi/agent/skills/pi-ultimate-setup/SKILL.md", "test")
@@ -51,7 +57,7 @@ func TestExtensionSettings(t *testing.T) {
 			app.SettingsTab = ExtensionsSettingsTab
 			tt := ui.NewTester(hub.settingsWindowView, 780, 700)
 			tt.Advance(time.Second)
-			for _, name := range []string{"MCP servers", "Cua Driver", "Skills", "project-icon", "Pi", "Claude Code", "Antigravity"} {
+			for _, name := range []string{"MCP servers", "Cua Driver", "Skills", "project-icon", "Claude Code · design", "Cached", "Pi", "Claude Code", "Antigravity"} {
 				if !tt.HasText(name) {
 					t.Fatalf("missing %s in %v", name, tt.Texts())
 				}
@@ -91,10 +97,65 @@ func TestExtensionSettings(t *testing.T) {
 			}
 			checkBox("MCP servers · Cua Driver · Pi", false)
 			checkBox("Skills · project-icon · Antigravity", false)
-			for _, label := range []string{"MCP servers · Cua Driver · Codex", "Skills · project-icon · Claude Code"} {
-				checkBox(label, true)
+			search := func(q string) {
+				t.Helper()
+				if err := tt.Focus("Search extensions"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Type(q)
+				tt.Advance(time.Second)
+				if app.extensions.query != q {
+					t.Fatalf("search = %q, want %q", app.extensions.query, q)
+				}
+			}
+			search("no-such-plugin")
+			if !tt.HasText("No matching extensions.") || tt.HasText("Skills") {
+				t.Fatal(tt.Texts())
+			}
+			if err := tt.Click("Clear search"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if !tt.HasText("Skills") || app.extensions.query != "" {
+				t.Fatal("clear did not restore the list")
+			}
+			search("team")
+			const team = "MCP servers · team · Codex"
+			if err := tt.Click(team); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if !tt.HasText("Confirm") || len(callbacks) != 0 {
+				t.Fatal("project server copied before confirmation")
+			}
+			if err := tt.Click("Cancel"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			checkBox(team, false)
+			for _, action := range []struct {
+				query, label string
+				on           bool
+			}{
+				{"team", team, true},
+				{"Cua", "MCP servers · Cua Driver · Codex", false},
+				{"project", "Skills · project-icon · Claude Code", false},
+				{"DESIGN", "Skills · audit · Codex", true},
+				{"design", "MCP servers · design-docs · Pi", true},
+				{"video", "Skills · clip · Claude Code", true},
+			} {
+				search(action.query)
+				label := action.label
+				checkBox(label, !action.on)
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
+				}
+				if label == team {
+					tt.Advance(time.Second)
+					if err := tt.Click("Confirm"); err != nil {
+						t.Fatal(err)
+					}
 				}
 				select {
 				case fn := <-callbacks:
@@ -106,8 +167,62 @@ func TestExtensionSettings(t *testing.T) {
 				if app.extensions.message != "" {
 					t.Fatal(app.extensions.message)
 				}
-				checkBox(label, false)
+				checkBox(label, action.on)
 			}
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatalf("%v; visible %v", err, tt.Texts())
+				}
+				tt.Advance(time.Second)
+			}
+			snapshotDelete := func(suffix string) {
+				t.Helper()
+				if dir := os.Getenv("MIYA_SNAPSHOT"); dir != "" {
+					f, err := os.Create(filepath.Join(dir, "extensions-"+appearance+"-"+suffix+".png"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer f.Close()
+					if err := png.Encode(f, tt.Image()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			search("project-icon")
+			click("Delete · Skills · project-icon")
+			checkBox("Codex", false)
+			checkBox("Claude Code · Disabled", false)
+			click("Claude Code · Disabled")
+			checkBox("Claude Code · Disabled", true)
+			snapshotDelete("delete-skill")
+			click("Cancel")
+			if app.extensions.deleting != nil || len(callbacks) != 0 {
+				t.Fatal("deletion was not cancelled")
+			}
+			checkBox("Skills · project-icon · Codex", true)
+			search("docs")
+			click("Delete · MCP servers · docs")
+			checkBox("Pi", true)
+			snapshotDelete("delete-server")
+			click("Confirm delete")
+			select {
+			case fn := <-callbacks:
+				fn()
+			case <-time.After(3 * time.Second):
+				t.Fatal("delete did not finish")
+			}
+			tt.Advance(time.Second)
+			if app.extensions.message != "" || tt.HasText("Delete · MCP servers · docs") || !tt.HasText("design-docs") {
+				t.Fatalf("failed to delete server: %s %v", app.extensions.message, tt.Texts())
+			}
+			search("shared")
+			click("Delete · Skills · shared-notes")
+			checkBox("Shared folder", true)
+			if !tt.HasText("Deleting the shared skill affects every agent and app that uses this folder.") {
+				t.Fatal("missing shared warning")
+			}
+			click("Cancel")
 			const shared = "Skills · shared-notes · Pi"
 			if err := tt.Click(shared); err != nil {
 				t.Fatal(err)

@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func (c client) sharedDir() string {
 	}
 	return filepath.Join(home, ".agents", "skills")
 }
-func (c client) skills(out entries) error {
+func (c client) skills(out entries, deletions targets) error {
 	for _, dir := range []string{c.skillDir(false), c.skillDir(true), c.sharedDir()} {
 		if dir == "" {
 			continue
@@ -56,12 +57,15 @@ func (c client) skills(out entries) error {
 		}
 		for _, f := range files {
 			if !strings.HasPrefix(f.Name(), ".") && validSkill(filepath.Join(dir, f.Name())) {
+				deletions.addSkill(c, dir, f.Name())
 				out.put(f.Name(), c.id, Cell{On: dir != c.skillDir(false), Shared: dir == c.sharedDir()})
 			}
 		}
 	}
 	return nil
 }
+
+var ErrAmbiguousSkill = errors.New("multiple skill definitions")
 
 func (c client) setSkill(name string, on bool) error {
 	if shared := c.sharedDir(); shared != "" && validSkill(filepath.Join(shared, name)) {
@@ -75,10 +79,10 @@ func (c client) setSkill(name string, on bool) error {
 	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
 		return ErrConflict
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
-		return err
-	}
 	if validSkill(src) {
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return err
+		}
 		return os.Rename(src, dst)
 	}
 	if !on {
@@ -87,11 +91,51 @@ func (c client) setSkill(name string, on bool) error {
 	if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) {
 		return ErrConflict
 	}
-	if name == Cua && validSkill(cuaSkill()) {
+	path, err := c.newSkill(name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	if path == cuaSkill() {
 		return os.Symlink(cuaSkill(), dst)
 	}
 	// A new agent gets an independent copy, so disabling the original
 	// later cannot break this agent's skill.
+	tmp, err := os.MkdirTemp(c.dir, ".miya-skill-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if err = os.CopyFS(tmp, os.DirFS(path)); err != nil {
+		return err
+	}
+	if _, err = os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+		return ErrConflict
+	}
+	return os.Rename(tmp, dst)
+}
+
+func (c client) newSkill(name string) (string, error) {
+	if name == Cua && validSkill(cuaSkill()) {
+		return cuaSkill(), nil
+	}
+	// Use the original installation even after another agent has
+	// received an independent copy. Never guess between two plugins.
+	defs := discover().skills[name]
+	for _, def := range defs {
+		if def.Agent == c.id {
+			return "", ErrUnsupported
+		}
+	}
+	if len(defs) > 1 {
+		return "", ErrAmbiguousSkill
+	}
+	var original string
+	if len(defs) == 1 {
+		original = defs[0].path
+	}
 	for _, id := range Agents {
 		other, err := local(id)
 		if err != nil {
@@ -105,21 +149,28 @@ func (c client) setSkill(name string, on bool) error {
 			if !validSkill(path) {
 				continue
 			}
-			tmp, err := os.MkdirTemp(c.dir, ".miya-skill-*")
+			if original == "" {
+				return path, nil
+			}
+			// A private skill can share a folder name with an unrelated
+			// plugin. Don't substitute that plugin for the user's skill.
+			a, err := os.ReadFile(filepath.Join(original, "SKILL.md"))
 			if err != nil {
-				return err
+				return "", err
 			}
-			defer os.RemoveAll(tmp)
-			if err = os.CopyFS(tmp, os.DirFS(path)); err != nil {
-				return err
+			b, err := os.ReadFile(filepath.Join(path, "SKILL.md"))
+			if err != nil {
+				return "", err
 			}
-			if _, err = os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
-				return ErrConflict
+			if !bytes.Equal(a, b) {
+				return "", ErrAmbiguousSkill
 			}
-			return os.Rename(tmp, dst)
 		}
 	}
-	return ErrConflict
+	if original != "" {
+		return original, nil
+	}
+	return "", ErrConflict
 }
 
 // DisableShared takes a skill out of shared discovery only after the user

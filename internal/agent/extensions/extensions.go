@@ -26,18 +26,22 @@ const (
 )
 
 type Cell struct {
-	On     bool
-	Locked bool
-	Shared bool
+	On      bool
+	Locked  bool
+	Shared  bool
+	Managed SourceState
 }
 type Row struct {
-	Name  string
-	Cells map[string]Cell
+	Name    string
+	Cells   map[string]Cell
+	Sources []Source
+	Targets []DeleteTarget
 }
 type List struct {
 	Servers, Skills []Row
 	Unreadable      []string
 	MissingDriver   bool
+	Incomplete      bool
 }
 
 type client struct {
@@ -86,23 +90,37 @@ func (e entries) put(name, id string, c Cell) {
 	}
 	e[name][id] = c
 }
-func (e entries) rows(failed map[string]bool) []Row {
+
+// Keep ordinary switches near the top even when plugin caches contain
+// dozens of skills. Copying a skill must not move the row under the pointer.
+func (r Row) order() int {
+	if r.Name == Cua {
+		return 0
+	}
+	if len(r.Sources) == 0 {
+		return 1
+	}
+	for _, src := range r.Sources {
+		if src.State != Cached && src.State != Builtin {
+			return 2
+		}
+	}
+	return 3
+}
+
+func (e entries) rows(failed map[string]bool, defs map[string][]definition, deletions targets) []Row {
+	origins := mergeSources(e, defs)
 	var rows []Row
 	for name, cells := range e {
 		for id := range failed {
 			cells[id] = Cell{Locked: true}
 		}
-		rows = append(rows, Row{name, cells})
+		available := slices.DeleteFunc(deletions[name], func(t DeleteTarget) bool { return failed[t.Agent] })
+		rows = append(rows, Row{Name: name, Cells: cells, Sources: origins[name], Targets: available})
 	}
 	slices.SortFunc(rows, func(a, b Row) int {
-		if a.Name == b.Name {
-			return 0
-		}
-		if a.Name == Cua {
-			return -1
-		}
-		if b.Name == Cua {
-			return 1
+		if diff := a.order() - b.order(); diff != 0 {
+			return diff
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
@@ -114,6 +132,7 @@ func Scan() List {
 	defer mu.Unlock()
 	var l List
 	servers, skills := entries{Cua: {}}, entries{}
+	d := discover()
 	failedMCP, failedSkills := map[string]bool{}, map[string]bool{}
 	driver := driverPath()
 	if validSkill(cuaSkill()) {
@@ -131,11 +150,15 @@ func Scan() List {
 				for name := range cfg.parked {
 					if name != "miya" {
 						servers.put(name, id, Cell{})
+						if cfg.servers[name] == nil {
+							d.serverTargets.addServer(c, cfg, name)
+						}
 					}
 				}
 				for name, s := range cfg.servers {
 					if name != "miya" {
 						servers.put(name, id, Cell{On: s.enabled(id)})
+						d.serverTargets.addServer(c, cfg, name)
 					}
 				}
 				if _, exists := servers[Cua][id]; driver == "" && !exists {
@@ -143,7 +166,7 @@ func Scan() List {
 					servers.put(Cua, id, Cell{Locked: true})
 				}
 			}
-			if err := c.skills(skills); err != nil {
+			if err := c.skills(skills, d.skillTargets); err != nil {
 				failedSkills[id] = true
 			}
 		}
@@ -151,8 +174,9 @@ func Scan() List {
 			l.Unreadable = append(l.Unreadable, id)
 		}
 	}
-	l.Servers = servers.rows(failedMCP)
-	l.Skills = skills.rows(failedSkills)
+	l.Incomplete = d.incomplete
+	l.Servers = servers.rows(failedMCP, d.servers, d.serverTargets)
+	l.Skills = skills.rows(failedSkills, d.skills, d.skillTargets)
 	return l
 }
 

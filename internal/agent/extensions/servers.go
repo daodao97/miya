@@ -170,15 +170,11 @@ func (c client) setServer(name string, on bool) error {
 			delete(cfg.servers, name)
 		}
 	}
-	cfg.root["mcpServers"], err = json.Marshal(cfg.servers)
+	data, err := cfg.jsonServers()
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cfg.root, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err = replace(c.config, cfg.raw, append(data, '\n')); err != nil {
+	if err = replace(c.config, cfg.raw, data); err != nil {
 		return err
 	}
 	if c.id == catalog.Claude && on && cfg.parked[name] != nil {
@@ -187,6 +183,16 @@ func (c client) setServer(name string, on bool) error {
 	}
 	return nil
 }
+func (cfg *config) jsonServers() ([]byte, error) {
+	servers, err := json.Marshal(cfg.servers)
+	if err != nil {
+		return nil, err
+	}
+	cfg.root["mcpServers"] = servers
+	data, err := json.MarshalIndent(cfg.root, "", "  ")
+	return append(data, '\n'), err
+}
+
 func (c client) saveParked(cfg *config) error {
 	data, err := json.Marshal(cfg.parked)
 	if err != nil {
@@ -213,6 +219,27 @@ func (c client) newServer(name string) (server, error) {
 		return s, nil
 	}
 	var candidate server
+	consider := func(src server) error {
+		next, err := portableServer(src, c.id)
+		if err != nil {
+			return err
+		}
+		// A name can refer to different endpoints or credentials. Never
+		// silently choose one when enabling it on a third client.
+		if candidate != nil && !reflect.DeepEqual(next, candidate) {
+			return ErrAmbiguous
+		}
+		candidate = next
+		return nil
+	}
+	for _, def := range discover().servers[name] {
+		if def.Agent == c.id {
+			return nil, ErrUnsupported
+		}
+		if err := consider(def.server); err != nil {
+			return nil, err
+		}
+	}
 	for _, id := range Agents {
 		if id == c.id {
 			continue
@@ -229,19 +256,11 @@ func (c client) newServer(name string) (server, error) {
 		if src == nil {
 			src = cfg.parked[name]
 		}
-		if src == nil {
-			continue
+		if src != nil {
+			if err := consider(src); err != nil {
+				return nil, err
+			}
 		}
-		next, err := portableServer(src, c.id)
-		if err != nil {
-			return nil, err
-		}
-		// A name can refer to different endpoints or credentials. Never
-		// silently choose one when enabling it on a third client.
-		if candidate != nil && !reflect.DeepEqual(next, candidate) {
-			return nil, ErrAmbiguous
-		}
-		candidate = next
 	}
 	if candidate == nil {
 		return nil, ErrConflict
@@ -250,8 +269,17 @@ func (c client) newServer(name string) (server, error) {
 }
 
 func portableServer(src server, id string) (server, error) {
+	// Unresolved plugin secrets and runtime variables cannot be
+	// transferred by copying their literal placeholders.
+	raw, err := json.Marshal(src)
+	if err != nil || bytes.Contains(raw, []byte("${user_config.")) || bytes.Contains(raw, []byte("${CLAUDE_PLUGIN_")) {
+		return nil, ErrUnsupported
+	}
 	dst := server{}
 	if src["command"] != nil {
+		if cmd, ok := src["command"].(string); !ok || cmd == "" {
+			return nil, ErrUnsupported
+		}
 		for _, k := range []string{"command", "args", "env", "cwd"} {
 			if src[k] != nil {
 				dst[k] = src[k]
@@ -269,7 +297,7 @@ func portableServer(src server, id string) (server, error) {
 	if url == nil {
 		url = src["serverUrl"]
 	}
-	if url == nil {
+	if value, ok := url.(string); !ok || value == "" {
 		return nil, ErrUnsupported
 	}
 	dst["url"] = url
