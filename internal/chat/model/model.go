@@ -64,6 +64,9 @@ type AgentConfig struct {
 }
 
 type Thread struct {
+	// LiveOperation is a non-sensitive summary for clients without messages.
+	LiveOperation string `json:"liveOperation,omitempty"`
+
 	AgentConfig          AgentConfig               `json:"agentConfig,omitzero"`
 	ExecutionID          string                    `json:"executionId,omitempty"`
 	LaunchModel          string                    `json:"launchModel,omitempty"`
@@ -105,6 +108,10 @@ type Thread struct {
 	// started or resumed the thread.
 	NativeSandbox json.RawMessage `json:"-"`
 	Messages      []Message
+	// RunKey is assigned before an adapter has a native turn ID.
+	RunKey        string `json:"runKey,omitempty"`
+	QueueSeparate bool   `json:"queueSeparate,omitempty"`
+	QueueHeld     bool   `json:"queueHeld,omitempty"`
 	// Queue waits for the running turn to end.
 	Queue []QueuedMessage `json:"queue,omitempty"`
 	// BackgroundTasks is live native work still running after a model reply.

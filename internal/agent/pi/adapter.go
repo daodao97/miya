@@ -182,9 +182,6 @@ func (b Adapter) RunCommand(_ int, command, _ string) (int, string) {
 	return 0, b.Name() + tr(" does not support this command.")
 }
 
-func (b Adapter) CanRewind(model.Thread, model.Message) bool { return false }
-func (b Adapter) Rewind(model.Thread, model.Message, string) {}
-
 // Steer adds a message to the running turn; pi delivers it before its next
 // model call.
 func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {

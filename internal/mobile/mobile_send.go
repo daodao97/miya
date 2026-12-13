@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"crypto/rand"
 	"fmt"
 	"os"
 	"strings"
@@ -34,6 +35,7 @@ type mobilePendingSend struct {
 	retainedImages       map[string]bool
 	acknowledged, echoed bool
 	waitingForConnection bool
+	checkingReceipt      bool
 	failure, stage       string
 }
 
@@ -110,6 +112,24 @@ func (m *App) resumePendingSend() {
 	if p == nil || !p.waitingForConnection || p.desktop != m.Link || m.Conn == nil {
 		return
 	}
+	if p.checkingReceipt {
+		p.waitingForConnection = false
+		if !m.State.SendReceipts {
+			m.failPendingSend(tr("Connection lost. The message may not have been sent."))
+			return
+		}
+		conn, gen, id := m.Conn, m.Generation, p.request.RequestID
+		go func() {
+			if err := conn.Send(remote.Request{Op: "send-receipt", RequestID: id}); err != nil {
+				m.onMain(gen, func() {
+					if m.sending == p && m.Conn == conn && p.checkingReceipt {
+						m.failPendingSend(tr("Connection lost. The message may not have been sent."))
+					}
+				})
+			}
+		}()
+		return
+	}
 	if m.unsupportedAgentTags(p.request.Text) {
 		m.failPendingSend(tr("Update the Miya background service to use Agent tags"))
 		return
@@ -121,6 +141,13 @@ func (m *App) resumePendingSend() {
 
 func (m *App) transmitSend(p *mobilePendingSend) {
 	conn, gen := m.Conn, m.Generation
+	p.checkingReceipt = false
+	if m.State.SendReceipts && p.request.RequestID == "" {
+		p.request.RequestID = rand.Text()
+	}
+	if !m.State.SendReceipts {
+		p.request.RequestID = ""
+	}
 	p.attempt++
 	attempt := p.attempt
 	paths := append([]string(nil), p.Message.Images...)
@@ -147,6 +174,12 @@ func (m *App) transmitSend(p *mobilePendingSend) {
 
 func (m *App) interruptPendingSend(keepWaiting bool) {
 	if p := m.sending; p != nil {
+		if keepWaiting && p.request.RequestID != "" {
+			p.attempt++ // Ignore a late write callback from the old connection.
+			p.checkingReceipt, p.waitingForConnection = true, true
+			p.stage = tr("Checking delivery…")
+			return
+		}
 		if !p.waitingForConnection {
 			m.failPendingSend(tr("Connection lost. The message may not have been sent."))
 		} else if !keepWaiting {
@@ -345,6 +378,22 @@ func (m *App) pendingSendStatus() {
 			})
 		})
 	}
+}
+
+func (m *App) receiveSendFrame(f remote.Frame) {
+	p := m.sending
+	if p == nil || f.RequestID != p.request.RequestID {
+		return
+	}
+	if f.Type == "send-receipt" {
+		if !p.checkingReceipt {
+			return
+		}
+		if f.Thread == 0 {
+			f.Error = tr("Connection lost. The message may not have been sent.")
+		}
+	}
+	m.Sent(f.Thread, f.Error)
 }
 
 // Sent applies acknowledgement to the submitted message, never to the current

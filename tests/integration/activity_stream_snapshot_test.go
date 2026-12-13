@@ -187,5 +187,9 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		m.ShowThread(thinking)
 		mtt.Advance(time.Second)
 		save("mobile-stream-thinking-"+theme.name+".png", mtt)
+		m.OpenThread(doneThread)
+		mtt.Advance(time.Second)
+		save("mobile-stream-done-"+theme.name+".png", mtt)
+		mtt.Close()
 	}
 }

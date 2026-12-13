@@ -51,6 +51,9 @@ func TestDocumentIsolation(t *testing.T) {
 		return string(body)
 	}
 	host := get(s.base, 200)
+	if s.FrameURL() != origin+s.frame+"index.html" || !strings.Contains(host, `src="`+strings.TrimPrefix(s.FrameURL(), origin)+`"`) {
+		t.Fatal("native navigation allowlist must match the sandbox iframe")
+	}
 	page := get(s.frame+"index.html", 200)
 	if !strings.Contains(host, `iframe sandbox="allow-scripts"`) || !strings.Contains(host, "new EventSource") || strings.Contains(host, "<h1>Demo") || strings.Contains(page, s.base) || strings.Contains(page, "<script>oops()") || !strings.Contains(page, "window.miya") || strings.Contains(page, "pointer-events:none") {
 		t.Fatal("document boundary failed")

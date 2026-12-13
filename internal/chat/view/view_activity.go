@@ -143,12 +143,10 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 					ui.Spinner().Style(s.FontSize(12), s.NoShrink(true))
 					color = widgets.Ink
 				case single:
-					if summary.Failed > 0 {
-						color = widgets.Failed
-					}
-					widgets.Icon(detail.Icon, 14, color).Style(s.NoShrink(true))
+					activityStepIcon(detail.Icon, first.Status)
 				case summary.Failed > 0:
-					widgets.Icon("alert-circle", 14, widgets.Failed).Style(s.NoShrink(true))
+					// The count already conveys failures; don't flag the whole run.
+					widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
 				case !summary.Interrupted:
 					widgets.Icon("check", 14, widgets.Muted).Style(s.NoShrink(true))
 				}
@@ -166,16 +164,16 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 						})
 					})
 					if live && summary.RunningCount > 1 {
-						activityStat(fmt.Sprintf("+%d", summary.RunningCount-1), widgets.Muted)
+						activityStat(fmt.Sprintf("+%d", summary.RunningCount-1))
 					}
 				})
 				if live {
-					activityStat(summary.CompactLabel, widgets.Muted)
+					activityStat(summary.CompactLabel)
 				} else if !single {
 					diffStatsView(summary.DiffStats, false)
 				}
 				if summary.Failed > 0 && !filter && (live || !single) {
-					activityStat(summary.FailureLabel, widgets.Failed)
+					activityStat(summary.FailureLabel)
 				}
 				if live || !single {
 					app.activityElapsed(summary, live || running)
@@ -186,10 +184,9 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 			})
 			if filter {
 				// Keep failures reachable even as later steps are running.
-				btn := widgets.Quiet().Key("failures").Style(widgets.HoverColors, s.NoShrink(true), s.Height(height), s.Padding(0, 4), s.Gap(4)).Label(summary.FailureLabel)
+				btn := widgets.Quiet().Key("failures").Style(widgets.HoverColors, s.NoShrink(true), s.Height(height), s.MinWidth(height), s.Justify(s.Center), s.Padding(0, 4)).Label(summary.FailureLabel)
 				btn.Children(func() {
-					widgets.Icon("alert-circle", 13, widgets.Failed)
-					activityStat(summary.FailureLabel, widgets.Failed)
+					activityStat(summary.FailureLabel)
 				})
 				btn.OnClick(func() {
 					holdList(rows)
@@ -293,8 +290,15 @@ func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummar
 	return func() activityPreview { return preview }
 }
 
-func activityStat(text string, color s.Color) {
-	ui.Text(text).Style(s.NoShrink(true), s.SingleLine(true), s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(color))
+func activityStepIcon(icon, status string) {
+	if status == "failed" {
+		icon = "x"
+	}
+	widgets.Icon(icon, 14, widgets.Muted).Style(s.NoShrink(true))
+}
+
+func activityStat(text string) {
+	ui.Text(text).Style(s.NoShrink(true), s.SingleLine(true), s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted))
 }
 
 func (app *View) activityElapsed(summary msgfmt.ActivitySummary, active bool) {
@@ -308,7 +312,7 @@ func (app *View) activityElapsed(summary msgfmt.ActivitySummary, active bool) {
 			end = time.Now().UnixMilli()
 		}
 		if elapsed := end - summary.StartedAtMs; elapsed >= 1000 {
-			activityStat(msgfmt.FormatElapsed(elapsed), widgets.Muted)
+			activityStat(msgfmt.FormatElapsed(elapsed))
 		}
 	})
 }
@@ -365,7 +369,7 @@ func (app *View) activityFilterBar(runID, totalCount, failedCount int, rows *Lis
 		failedOnly := app.isFailedOnly(runID)
 		btnH := float32(24)
 		if app.Mobile {
-			btnH = 32
+			btnH = 44
 		}
 		ui.Row().Key("filter-bar").Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(2, 0, 4, 0)).Children(func() {
 			allLabel := fmt.Sprintf(tr("All (%d)"), totalCount)
@@ -395,7 +399,11 @@ func (app *View) activityFilterBar(runID, totalCount, failedCount int, rows *Lis
 				failBtn.Style(s.Background(widgets.SelectedBg))
 			}
 			failBtn.Children(func() {
-				ui.Text(failLabel).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Failed))
+				color := widgets.Muted
+				if failedOnly {
+					color = widgets.Ink
+				}
+				ui.Text(failLabel).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(color))
 			})
 			failBtn.OnClick(func() {
 				holdList(rows)
@@ -506,8 +514,6 @@ func (app *View) planChecklistView(groupID int, plan msgfmt.TurnPlan, streaming 
 					switch strings.ToLower(step.Status) {
 					case "inprogress", "in_progress":
 						textColor, weight = widgets.Ink, 500
-					case "failed":
-						textColor = widgets.Failed
 					}
 					t := ui.Text(msgfmt.NativeText(step.Step)).Style(
 						s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(weight),
@@ -533,7 +539,7 @@ func planStepMarker(status string) {
 		case "inprogress", "in_progress":
 			liveAccentDot()
 		case "failed":
-			ui.Text("✕").Style(s.FontSize(12), s.TextColor(widgets.Failed))
+			ui.Text("✕").Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		case "skipped":
 			ui.Text("–").Style(s.FontSize(12), s.TextColor(widgets.Muted))
 		default:

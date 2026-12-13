@@ -154,6 +154,7 @@ type Host interface {
 	SelectedPermissionPolicy() string
 	SendDraft(steer bool) int
 	SetCurrentPermissionPolicy(policy string)
+	SetQueueSeparate(id, head int, separate bool)
 	SteerQueued(threadID int, queuedID int)
 	Stop()
 	TaskAction(threadID int, taskID string, action string) string

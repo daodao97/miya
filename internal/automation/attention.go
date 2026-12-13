@@ -172,3 +172,30 @@ func (rn *Runner) MarkHandled(id string, started time.Time) error {
 	rn.host.Changed()
 	return nil
 }
+
+// AcceptReport never changes the check verdict, attention or publication state.
+func (rn *Runner) AcceptReport(id string, started time.Time, accept bool) error {
+	if started.IsZero() {
+		return errors.New("Run not found")
+	}
+	for i := range rn.Store.Runs[id] {
+		r := &rn.Store.Runs[id][i]
+		if !r.Started.Equal(started) {
+			continue
+		}
+		if r.Finished.IsZero() || r.Result != Passed || r.Report == nil {
+			return errors.New("No completed report to accept")
+		}
+		if accept == !r.AcceptedAt.IsZero() {
+			return nil
+		}
+		r.AcceptedAt = time.Time{}
+		if accept {
+			r.AcceptedAt = rn.Now()
+		}
+		rn.Persist()
+		rn.host.Changed()
+		return nil
+	}
+	return errors.New("Run not found")
+}

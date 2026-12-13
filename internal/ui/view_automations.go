@@ -652,7 +652,7 @@ func (app *App) automationDetail() {
 			ui.Column().Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano())).Style(style.Width(style.Fill)).Style(widgets.RowMotion).Children(func() {
 				app.runRow(v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 				if rep := v.Runs[i].Report; rep != nil {
-					app.reportView(v.Runs[i], i == latestReportIndex(v.Runs))
+					app.reportView(v.ID, v.Runs[i], i == latestReportIndex(v.Runs))
 				}
 			})
 		}
@@ -1267,7 +1267,7 @@ func latestReportIndex(runs []automation.Run) int {
 
 // reportView shows a run's structured result under its row; older ones
 // open on a click.
-func (app *App) reportView(r automation.Run, latest bool) {
+func (app *App) reportView(id string, r automation.Run, latest bool) {
 
 	a := &app.Autos
 	if a.openReports == nil {
@@ -1281,7 +1281,7 @@ func (app *App) reportView(r automation.Run, latest bool) {
 		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(10, 14, 12, 14), style.Background(widgets.Subtle), style.Radius(10)).Children(func() {
 			head := widgets.Quiet().Key("head").Style(style.Width(style.Fill)).Style(style.Height(0)).Style(style.MinHeight(24)).Style(style.Padding(0)).Style(style.Gap(6)).Label(tr("Structured result"))
 			head.Children(func() {
-				label := tr("Structured result")
+				label := tr("Agent report")
 				if rep.Auto {
 					label = tr("Automatic summary · Agent did not report a result")
 				}
@@ -1303,6 +1303,12 @@ func (app *App) reportView(r automation.Run, latest bool) {
 			}
 			ui.Column().Key("result").Style(style.Width(style.Fill), style.Gap(8)).Style(widgets.Disclosure).Children(func() {
 				ui.Text(rep.Summary).Style(style.FontSize(13), style.LineHeight(1.6)).Selectable()
+				if rep.UserAction != "" {
+					ui.Text(rep.UserAction).Style(style.FontSize(13)).Selectable()
+				}
+				if rep.Coverage != nil {
+					ui.Text(tr("Reported coverage: ")+rep.Coverage.Text()).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
+				}
 				if len(rep.Metrics) > 0 {
 					ui.Row().Style(style.Gap(6)).Children(func() {
 						for i, m := range rep.Metrics {
@@ -1318,6 +1324,24 @@ func (app *App) reportView(r automation.Run, latest bool) {
 				}
 				if len(rep.Artifacts) > 0 {
 					ui.Text(tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
+				}
+				if r.Result == automation.Passed && !r.Finished.IsZero() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+						status, label, action := tr("Awaiting acceptance"), tr("Accept report"), "accept-report"
+						if !r.AcceptedAt.IsZero() {
+							status, label, action = tr("Accepted manually")+" · "+r.AcceptedAt.Local().Format("2006-01-02 15:04"), tr("Undo acceptance"), "undo-accept-report"
+						}
+						ui.Text(status).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+						ui.Spacer()
+						widgets.Quiet().Key("accept").Label(label).Children(func() { ui.Text(label).Style(style.FontSize(12)) }).OnClick(func() {
+							app.autoCall("automationReview", automation.Request{ID: id, Started: r.Started, Action: action}, func(_ json.RawMessage, err error) {
+								if err != nil {
+									app.Autos.err = err.Error()
+								}
+								app.loadAutomations()
+							})
+						})
+					})
 				}
 			})
 		})

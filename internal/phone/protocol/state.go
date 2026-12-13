@@ -20,6 +20,8 @@ import (
 )
 
 type State struct {
+	TurnControls   bool                       `json:"turnControls,omitempty"`
+	SendReceipts   bool                       `json:"sendReceipts,omitempty"`
 	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`

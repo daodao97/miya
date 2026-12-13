@@ -12,8 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/mod/semver"
 
 	"miya/internal/agent/cli"
 	"miya/internal/processenv"
@@ -80,13 +83,60 @@ func Binary() (string, error) {
 		return processenv.AgentBinary(p)
 	}
 	if p, err := processenv.AgentBinary("codex"); err == nil {
-		return p, nil
+		return preferNewerStandalone(p), nil
 	}
 	const appBinary = "/Applications/Codex.app/Contents/Resources/codex"
 	if info, err := os.Stat(appBinary); err == nil && !info.IsDir() {
 		return appBinary, nil
 	}
 	return "", errors.New("Codex executable not found; install Codex CLI or set CODEX_BINARY")
+}
+
+// A shell PATH can put an older global npm Codex ahead of the standalone
+// install found by a desktop launch. Their app-servers can advertise different
+// models. Compare package metadata without executing either CLI during lookup.
+// Keep PATH precedence for wrappers, unknown layouts and explicit commands.
+func preferNewerStandalone(found string) string {
+	if !filepath.IsAbs(found) {
+		return found
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return found
+	}
+	local := filepath.Join(home, ".local/bin/codex")
+	if found == local {
+		return found
+	}
+	npm, err := filepath.EvalSymlinks(found)
+	if err != nil || !strings.HasSuffix(filepath.ToSlash(npm), "/lib/node_modules/@openai/codex/bin/codex.js") {
+		return found
+	}
+	if _, err := exec.LookPath(local); err != nil {
+		return found
+	}
+	root := filepath.Join(home, ".codex/packages/standalone/current")
+	standalone, err := filepath.EvalSymlinks(local)
+	if err != nil {
+		return found
+	}
+	entry, err := filepath.EvalSymlinks(filepath.Join(root, "bin/codex"))
+	if err != nil || entry != standalone {
+		return found
+	}
+	var pkg struct{ Name, Version string }
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(npm)), "package.json"))
+	if err != nil || json.Unmarshal(data, &pkg) != nil || pkg.Name != "@openai/codex" || !semver.IsValid("v"+pkg.Version) {
+		return found
+	}
+	var release struct{ Variant, Entrypoint, Version string }
+	data, err = os.ReadFile(filepath.Join(root, "codex-package.json"))
+	if err != nil || json.Unmarshal(data, &release) != nil || release.Variant != "codex" ||
+		release.Entrypoint != "bin/codex" ||
+		semver.Compare("v"+release.Version, "v"+pkg.Version) <= 0 {
+		return found
+	}
+	return local
 }
 
 // Start runs the app-server for cwd; args follow app-server, such as -c

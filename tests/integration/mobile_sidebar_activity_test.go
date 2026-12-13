@@ -302,3 +302,47 @@ func TestMobileDrawerCollapsedProjectStatus(t *testing.T) {
 	}
 	check("")
 }
+
+func TestDeliveryActivitySnapshots(t *testing.T) {
+	const summary = "Added 4 tests for attachment uploads."
+	check := func(view *ui.Tester, name string, wantDetails bool) {
+		t.Helper()
+		view.Frame()
+		view.Advance(time.Second)
+		saveMobileNativeSnapshot(t, view, "delivery-"+name)
+		if view.HasText("Running a command") != wantDetails || view.HasText(summary) != wantDetails {
+			t.Errorf("%s want activity details=%v: %v", name, wantDetails, view.Texts())
+		}
+	}
+	// Render both desktop themes before the mobile fixture sets the shared palette.
+	for _, theme := range []string{"light", "dark"} {
+		app, _ := testApp(t)
+		app.Appearance = theme
+		app.ApplyAppearance()
+		c := app.C.(*controller.Controller)
+		rows := []model.Thread{
+			{ID: 4, ServerID: "busy", Title: "实现手机端对话列表", Busy: true, LiveOperation: "command"},
+			{ID: 5, ServerID: "done", Title: "补充接口测试", Agent: appmodel.AgentClaude, CompletionNoticeBody: summary},
+		}
+		c.DesktopUnread = map[string]int64{appmodel.DesktopUnreadKey(rows[1]): 200}
+		c.SetThreads(rows)
+		desktop := ui.NewTesterWith(app.SidebarView, 260, 750, ui.TesterOptions{Dark: theme == "dark"})
+		check(desktop, "desktop-"+theme, false)
+		for _, row := range rows {
+			if !desktop.HasText(row.Title) {
+				t.Errorf("missing sidebar title %q", row.Title)
+			}
+		}
+		desktop.Close()
+	}
+	for _, theme := range []string{"light", "dark"} {
+		m := mobileHomeFixture()
+		rows := m.State.Projects[1].Threads
+		rows[0].LiveOperation = "command"
+		rows[1].CompletionNoticeBody = summary
+		phone := ui.NewTester(m.ViewRoot, 390, 844)
+		phone.SetDark(theme == "dark")
+		setSafeInsets(phone, safeInsets{Top: 59, Bottom: 34})
+		check(phone, "phone-"+theme, true)
+	}
+}

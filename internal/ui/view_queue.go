@@ -28,7 +28,7 @@ func (app *App) queueView(threadID int) {
 	})
 	paused := ui.NewMemo(func() bool {
 		t := current()
-		return !t.Busy && t.StopRequested
+		return !t.Busy && (t.StopRequested || t.QueueHeld)
 	})
 	canSteer := ui.NewMemo(func() bool {
 		t := current()
@@ -43,8 +43,28 @@ func (app *App) queueView(threadID int) {
 					if paused.Get() {
 						return fmt.Sprintf(tr("%d queued · Sending paused"), count)
 					}
+					if current().QueueSeparate {
+						return fmt.Sprintf(tr("%d queued · One per turn"), count)
+					}
 					return fmt.Sprintf(tr("%d queued · Sent together when the current turn ends"), count)
 				}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(widgets.Muted))
+				ui.Show(func() bool {
+					st := app.C.State()
+					return len(queue.Get()) > 1 && (st.Remote == nil || st.TurnControls)
+				}, func() {
+					label := func() string {
+						if current().QueueSeparate {
+							return tr("Combine")
+						}
+						return tr("Split turns")
+					}
+					widgets.Quiet().Key("queue-mode").Label(label).Style(s.Height(24), widgets.HoverColors).Children(func() { ui.Text(label) }).OnClick(func() {
+						t := current()
+						if t.ID == threadID && len(t.Queue) > 1 {
+							app.C.SetQueueSeparate(threadID, t.Queue[0].ID, !t.QueueSeparate)
+						}
+					})
+				})
 				ui.Show(paused, func() {
 					widgets.Quiet().Key("resume-queue").Style(s.Height(24)).Children(func() { ui.Text(tr("Continue sending")) }).OnClick(func() { app.C.ResumeQueue(threadID) })
 				})

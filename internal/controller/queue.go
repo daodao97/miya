@@ -30,19 +30,49 @@ func (c *Controller) RemoveQueued(threadID, queuedID int) {
 	})
 }
 
+// SetQueueSeparate applies only to the current backlog. Anchor the change
+// to the head so a delayed toggle cannot affect a replacement queue.
+func (c *Controller) SetQueueSeparate(id, head int, separate bool) {
+	if c.Remote != nil {
+		op := "combineQueue"
+		if separate {
+			op = "splitQueue"
+		}
+		c.forward(op, svcproto.Queued{Thread: id, ID: head})
+		return
+	}
+	c.Update(id, func(t *model.Thread) {
+		if len(t.Queue) > 0 && t.Queue[0].ID == head {
+			t.QueueSeparate = separate
+		}
+	})
+}
+
 // resumeQueue sends a queue that a stopped turn paused.
 func (c *Controller) ResumeQueue(id int) {
 	if c.Remote != nil {
 		c.forward("drainQueue", id)
 		return
 	}
-	c.Update(id, func(t *model.Thread) { t.StopRequested = false })
+	c.Update(id, func(t *model.Thread) {
+		if !t.Busy {
+			t.StopRequested, t.QueueHeld = false, false
+		}
+	})
 	c.drainQueue(id)
 }
 
-// drainQueue sends every queued message once the conversation is idle, as
-// one message of the next turn: their texts in order, a blank line apart,
-// with all their attachments and the settings of the latest. A turn the
+// A later request must not change how earlier instructions execute.
+func sameQueueSettings(a, b model.SendRequest) bool {
+	return a.Agent == b.Agent && a.ProfileID == b.ProfileID && a.Project == b.Project &&
+		a.ExecutionID == b.ExecutionID && a.Origin == b.Origin && a.TurnNote == b.TurnNote &&
+		a.Model == b.Model && a.Effort == b.Effort && a.Policy == b.Policy &&
+		a.ExplicitSettings == b.ExplicitSettings && a.KeepSessionSettings == b.KeepSessionSettings
+}
+
+// drainQueue sends one batch once the conversation is idle. By default,
+// messages are combined: their texts in order, a blank line apart,
+// with all their attachments, up to the first settings change. A turn the
 // user stopped pauses the queue.
 func (c *Controller) drainQueue(id int) {
 	if c.Remote != nil {
@@ -52,10 +82,15 @@ func (c *Controller) drainQueue(id int) {
 	if c.Collaboration.Reservation(id) != "" {
 		return
 	}
-	if t.ID == 0 || len(t.Queue) == 0 || t.Busy || t.Loading || t.ReadOnly || t.StopRequested {
+	if t.ID == 0 || len(t.Queue) == 0 || t.Busy || t.Loading || t.ReadOnly || t.StopRequested || t.QueueHeld {
 		return
 	}
-	queue := append([]model.QueuedMessage(nil), t.Queue...)
+	separate := t.QueueSeparate
+	n := 1
+	for !separate && n < len(t.Queue) && sameQueueSettings(t.Queue[0].SendRequest, t.Queue[n].SendRequest) {
+		n++
+	}
+	queue := t.Queue[:n:n]
 	req := queue[len(queue)-1].SendRequest
 	req.ThreadID, req.Steer, req.Attachments = id, false, nil
 	req.MemoryControl = false
@@ -75,9 +110,12 @@ func (c *Controller) drainQueue(id int) {
 	req.Text = model.JoinReferenceMessages(texts)
 	own, _ := model.SplitReferenceContext(req.Text)
 	req.Parts = model.MessageParts(own)
-	c.Update(id, func(t *model.Thread) { t.Queue = nil })
+	c.Update(id, func(t *model.Thread) { t.Queue = t.Queue[n:] })
 	if c.Submit(req) == 0 {
-		c.Update(id, func(t *model.Thread) { t.Queue = append(queue, t.Queue...) })
+		c.Update(id, func(t *model.Thread) {
+			t.Queue = append(queue, t.Queue...)
+			t.QueueSeparate, t.QueueHeld = separate, true
+		})
 	}
 }
 

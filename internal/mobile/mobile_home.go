@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agentui"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -165,6 +166,28 @@ func (m *App) drawerProjectThreads(path string, project func() model.ProjectSnap
 		})
 		return threadGroups{threads, runs}
 	}, nil)
+	ui.ForStore(func() []agentui.Shortcut {
+		m.revision().Get()
+		if !m.Connected {
+			return nil
+		}
+		return agentui.Pinned(m.State.AgentUIs, m.State.ReferenceSource, path, project().Threads)
+	}, func(v agentui.Shortcut) string { return v.Page.ID }, func(row *ui.Store[agentui.Shortcut]) {
+		title := func() string { return textutil.FirstNonEmpty(row.Get().Page.Title, tr("Preview")) }
+		m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 10), s.Gap(10), widgets.HoverColors, s.Pressed(s.Background(m.Pal.surface))).Label(title).Children(func() {
+			widgets.Icon("code", 16, m.Pal.muted)
+			ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(m.Font(16)))
+		}).OnClick(func() {
+			pin := row.Peek()
+			for _, t := range project().Threads {
+				if t.ID == pin.ThreadID && len(agentui.Pinned([]agentui.Meta{pin.Page}, m.State.ReferenceSource, path, []model.Thread{t})) != 0 {
+					m.OpenThread(t)
+					m.View.OpenPinned(pin.Page.ID)
+					return
+				}
+			}
+		})
+	})
 	ui.Show(func() bool { return len(project().Threads) == 0 }, func() {
 		ui.Text(tr("No conversations yet")).Style(s.Padding(8, 10), s.FontSize(m.Font(14)), s.TextColor(m.Pal.muted))
 	})
@@ -290,12 +313,13 @@ func (m *App) homeActivityItems() []homeActivityItem {
 			if len(items) >= maxHomeItems {
 				return
 			}
+			detail := msgfmt.ActivityDetail(t, kind == "waiting", m.State.Waiting[appmodel.DesktopUnreadKey(t)])
 			items = append(items, homeActivityItem{
 				threadID: t.ID,
 				title:    msgfmt.NativeText(textutil.FirstNonEmpty(t.Title, tr("Untitled conversation"))),
 				agent:    model.ThreadAgent(t),
 				kind:     kind,
-				status:   status,
+				status:   textutil.FirstNonEmpty(detail, status),
 			})
 		}
 	}
@@ -321,7 +345,7 @@ func (m *App) homeActivityCards(items func() []homeActivityItem) {
 						widgets.AgentIcon(item.agent, 20)
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 							ui.Text(title).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(p.ink), s.SingleLine(true), s.Ellipsis("…"))
-							ui.Text(item.status).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
+							ui.Text(item.status).Style(s.FontFeatures("tnum"), s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 						})
 						ui.Row().Key("trailing").Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 							switch item.kind {

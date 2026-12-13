@@ -141,6 +141,8 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		switch r.Action {
 		case "approve", "deny":
 			return nil, c.Auto.DecideReview(r.Review, r.Action == "approve", r.Scope, r.Note)
+		case "accept-report", "undo-accept-report":
+			return nil, s.AcceptReport(r.ID, r.Started, r.Action == "accept-report")
 		case "handled":
 			return nil, c.Auto.MarkHandled(r.ID, r.Started)
 		case "revoke":

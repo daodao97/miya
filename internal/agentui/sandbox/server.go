@@ -55,6 +55,9 @@ func Start(doc agentui.Document, opts Options) (*Server, error) {
 	return s, nil
 }
 
+// FrameURL is the only subframe navigation the native host should allow.
+func (s *Server) FrameURL() string { return "http://" + s.host + s.frame + "index.html" }
+
 func (s *Server) Close() { _ = s.server.Close() }
 
 func (s *Server) Push(revision uint64, data json.RawMessage) {
@@ -98,7 +101,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == s.base:
 		nonce := textutil.NewID()
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; frame-src "+origin+s.frame+"index.html; connect-src 'self'")
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; frame-src "+s.FrameURL()+"; connect-src 'self'")
 		fmt.Fprintf(w, `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><iframe sandbox="allow-scripts" src="%sindex.html"></iframe><script nonce="%s">%s</script>`, s.frame, nonce, hostJS)
 	case p == s.base+"updates":
 		s.stream(w, r)

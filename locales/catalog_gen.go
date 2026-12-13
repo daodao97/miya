@@ -34,6 +34,210 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// RunAgentReport says "Agent report"
+// in the language the app shows.
+func RunAgentReport() string {
+	return i18n.Say(func(l string) string { return In(l).RunAgentReport() })
+}
+
+// RunAgentReport says "Agent report"
+// in the language of msgs.
+func (msgs Messages) RunAgentReport() string {
+	return Catalog.Format(msgs.locale, "runAgentReport", nil)
+}
+
+// RunCoverageInfo says "Reported coverage: "
+// in the language the app shows.
+func RunCoverageInfo() string {
+	return i18n.Say(func(l string) string { return In(l).RunCoverageInfo() })
+}
+
+// RunCoverageInfo says "Reported coverage: "
+// in the language of msgs.
+func (msgs Messages) RunCoverageInfo() string {
+	return Catalog.Format(msgs.locale, "runCoverageInfo", nil)
+}
+
+// RunAwaitAcceptance says "Awaiting acceptance"
+// in the language the app shows.
+func RunAwaitAcceptance() string {
+	return i18n.Say(func(l string) string { return In(l).RunAwaitAcceptance() })
+}
+
+// RunAwaitAcceptance says "Awaiting acceptance"
+// in the language of msgs.
+func (msgs Messages) RunAwaitAcceptance() string {
+	return Catalog.Format(msgs.locale, "runAwaitAcceptance", nil)
+}
+
+// RunAcceptReport says "Accept report"
+// in the language the app shows.
+func RunAcceptReport() string {
+	return i18n.Say(func(l string) string { return In(l).RunAcceptReport() })
+}
+
+// RunAcceptReport says "Accept report"
+// in the language of msgs.
+func (msgs Messages) RunAcceptReport() string {
+	return Catalog.Format(msgs.locale, "runAcceptReport", nil)
+}
+
+// RunAccepted says "Accepted manually"
+// in the language the app shows.
+func RunAccepted() string {
+	return i18n.Say(func(l string) string { return In(l).RunAccepted() })
+}
+
+// RunAccepted says "Accepted manually"
+// in the language of msgs.
+func (msgs Messages) RunAccepted() string {
+	return Catalog.Format(msgs.locale, "runAccepted", nil)
+}
+
+// RunUndoAcceptance says "Undo acceptance"
+// in the language the app shows.
+func RunUndoAcceptance() string {
+	return i18n.Say(func(l string) string { return In(l).RunUndoAcceptance() })
+}
+
+// RunUndoAcceptance says "Undo acceptance"
+// in the language of msgs.
+func (msgs Messages) RunUndoAcceptance() string {
+	return Catalog.Format(msgs.locale, "runUndoAcceptance", nil)
+}
+
+// PageUnpin says "Unpin from project"
+// in the language the app shows.
+func PageUnpin() string {
+	return i18n.Say(func(l string) string { return In(l).PageUnpin() })
+}
+
+// PageUnpin says "Unpin from project"
+// in the language of msgs.
+func (msgs Messages) PageUnpin() string {
+	return Catalog.Format(msgs.locale, "pageUnpin", nil)
+}
+
+// PagePin says "Pin to project"
+// in the language the app shows.
+func PagePin() string {
+	return i18n.Say(func(l string) string { return In(l).PagePin() })
+}
+
+// PagePin says "Pin to project"
+// in the language of msgs.
+func (msgs Messages) PagePin() string {
+	return Catalog.Format(msgs.locale, "pagePin", nil)
+}
+
+// QueuePerTurn says "%d queued · One per turn"
+// in the language the app shows.
+func QueuePerTurn() string {
+	return i18n.Say(func(l string) string { return In(l).QueuePerTurn() })
+}
+
+// QueuePerTurn says "%d queued · One per turn"
+// in the language of msgs.
+func (msgs Messages) QueuePerTurn() string {
+	return Catalog.Format(msgs.locale, "queuePerTurn", nil)
+}
+
+// QueueCombine says "Combine"
+// in the language the app shows.
+func QueueCombine() string {
+	return i18n.Say(func(l string) string { return In(l).QueueCombine() })
+}
+
+// QueueCombine says "Combine"
+// in the language of msgs.
+func (msgs Messages) QueueCombine() string {
+	return Catalog.Format(msgs.locale, "queueCombine", nil)
+}
+
+// QueueSplit says "Split turns"
+// in the language the app shows.
+func QueueSplit() string {
+	return i18n.Say(func(l string) string { return In(l).QueueSplit() })
+}
+
+// QueueSplit says "Split turns"
+// in the language of msgs.
+func (msgs Messages) QueueSplit() string {
+	return Catalog.Format(msgs.locale, "queueSplit", nil)
+}
+
+// ActivityStop says "Stopping…"
+// in the language the app shows.
+func ActivityStop() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityStop() })
+}
+
+// ActivityStop says "Stopping…"
+// in the language of msgs.
+func (msgs Messages) ActivityStop() string {
+	return Catalog.Format(msgs.locale, "activityStop", nil)
+}
+
+// ActivityTool says "Running a tool"
+// in the language the app shows.
+func ActivityTool() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityTool() })
+}
+
+// ActivityTool says "Running a tool"
+// in the language of msgs.
+func (msgs Messages) ActivityTool() string {
+	return Catalog.Format(msgs.locale, "activityTool", nil)
+}
+
+// ActivitySearch says "Searching the web"
+// in the language the app shows.
+func ActivitySearch() string {
+	return i18n.Say(func(l string) string { return In(l).ActivitySearch() })
+}
+
+// ActivitySearch says "Searching the web"
+// in the language of msgs.
+func (msgs Messages) ActivitySearch() string {
+	return Catalog.Format(msgs.locale, "activitySearch", nil)
+}
+
+// ActivityEdit says "Editing files"
+// in the language the app shows.
+func ActivityEdit() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityEdit() })
+}
+
+// ActivityEdit says "Editing files"
+// in the language of msgs.
+func (msgs Messages) ActivityEdit() string {
+	return Catalog.Format(msgs.locale, "activityEdit", nil)
+}
+
+// ActivityCommand says "Running a command"
+// in the language the app shows.
+func ActivityCommand() string {
+	return i18n.Say(func(l string) string { return In(l).ActivityCommand() })
+}
+
+// ActivityCommand says "Running a command"
+// in the language of msgs.
+func (msgs Messages) ActivityCommand() string {
+	return Catalog.Format(msgs.locale, "activityCommand", nil)
+}
+
+// MobileCheckingDelivery says "Checking delivery…"
+// in the language the app shows.
+func MobileCheckingDelivery() string {
+	return i18n.Say(func(l string) string { return In(l).MobileCheckingDelivery() })
+}
+
+// MobileCheckingDelivery says "Checking delivery…"
+// in the language of msgs.
+func (msgs Messages) MobileCheckingDelivery() string {
+	return Catalog.Format(msgs.locale, "mobileCheckingDelivery", nil)
+}
+
 // ExtensionsTitle says "Extensions"
 // in the language the app shows.
 func ExtensionsTitle() string {

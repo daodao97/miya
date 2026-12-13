@@ -49,12 +49,36 @@ func (m *App) queueView(busy *ui.Memo[bool]) {
 	ui.Show(func() bool { return len(queue.Get()) > 0 }, func() {
 		ui.Column().Key("queue").Style(s.Width(s.Fill), s.Background(p.surface), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(mobileRadiusCard), s.Padding(10, 12), s.Gap(6), widgets.Reveal).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf(tr("%d messages queued"), len(queue.Get())) }).Style(s.FontSize(m.Font(13)), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1)).ContentTransition(ui.ContentTransition{Numeric: true})
-				m.pill("resume", tr("Continue sending"), false).OnClick(func() {
-					defer m.Refresh()
-					if t := m.Viewer.Current(); !t.Busy && t.StopRequested {
-						m.queueAction("drain-queue", 0)
+				ui.Text(func() string {
+					if m.Viewer.Current().QueueSeparate {
+						return fmt.Sprintf(tr("%d queued · One per turn"), len(queue.Get()))
 					}
+					return fmt.Sprintf(tr("%d messages queued"), len(queue.Get()))
+				}).Style(s.FontSize(m.Font(13)), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0)).ContentTransition(ui.ContentTransition{Numeric: true})
+				ui.Show(func() bool {
+					t := m.Viewer.Current()
+					return !t.Busy && (t.StopRequested || t.QueueHeld)
+				}, func() {
+					m.pill("resume", tr("Continue sending"), false).OnClick(func() {
+						defer m.Refresh()
+						if t := m.Viewer.Current(); !t.Busy && (t.StopRequested || t.QueueHeld) {
+							m.queueAction("drain-queue", 0)
+						}
+					})
+				}, func() {
+					ui.Show(func() bool { m.revision().Get(); return len(queue.Get()) > 1 && m.State.TurnControls }, func() {
+						ui.DynamicOn(func() bool { return m.Viewer.Current().QueueSeparate }, func(separate bool) {
+							label, op := tr("Split turns"), "split-queue"
+							if separate {
+								label, op = tr("Combine"), "combine-queue"
+							}
+							m.pill("queue-mode", label, false).OnClick(func() {
+								if q := m.Viewer.Current().Queue; len(q) > 1 {
+									m.queueAction(op, q[0].ID)
+								}
+							})
+						})
+					})
 				})
 			})
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(150)).Children(func() {

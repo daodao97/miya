@@ -27,6 +27,7 @@ const ProtocolVersion = 5
 //	sent    answers a send: Thread took the message, or Error says why not
 //	ping    keeps an idle connection checked
 type Frame struct {
+	RequestID string `json:"requestId,omitempty"`
 	// AttachmentToken advertises binary attachments in hello. Older peers
 	// ignore it and keep sending inline images; the control version is unchanged.
 	AttachmentToken string `json:"attachmentToken,omitempty"`
@@ -74,6 +75,7 @@ type SendOptions struct {
 }
 
 type Request struct {
+	RunKey string `json:"runKey,omitempty"`
 	// Collaboration is an additive, capability-gated user API. Older peers do
 	// not advertise delegationV1 and must never receive this operation.
 	Collaboration json.RawMessage `json:"collaboration,omitempty"`

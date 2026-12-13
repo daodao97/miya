@@ -46,3 +46,4 @@ Miya 在同一窗口与后台服务中管理 Codex、Claude Code、Pi 与 Antigr
 - [Linux 服务器](docs/server.md)
 - [设计取舍](docs/domain-decisions.md)
 - [Agent Profile 设计](docs/agent-profile-design.md)
+- [Mira 功能调研与 Miya 设计建议](docs/mira-analysis.md)

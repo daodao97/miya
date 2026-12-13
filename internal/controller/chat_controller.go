@@ -49,6 +49,8 @@ import (
 )
 
 type Controller struct {
+	phoneReceipts phoneReceipts
+
 	uiStore      *agentui.Store
 	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
 	appmodel.WindowState
@@ -569,6 +571,17 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 			}
 		}
 	}
+	if !next.Busy {
+		next.RunKey = ""
+	} else if !old.Busy || old.RunKey == "" || (old.TurnID != "" && next.TurnID != "" && old.TurnID != next.TurnID) {
+		next.RunKey = textutil.NewID()
+	}
+	if len(next.Queue) == 0 {
+		next.QueueSeparate, next.QueueHeld = false, false
+	} else if old.Busy && !next.Busy && next.QueueSeparate && next.Status != "" {
+		next.QueueHeld = true
+	}
+	next.LiveOperation = msgfmt.LiveOperation(*next)
 	notification.UpdateCompletionBody(old, next)
 	if old.ServerID != next.ServerID && old.ServerID != "" {
 		c.stopFollowUps(old)
@@ -1009,8 +1022,19 @@ func (c *Controller) SendDraft(steer bool) int {
 
 func (c *Controller) Stop() { c.StopThread(c.Current().ID) }
 
+// Compare before touching follow-ups, delegation or the adapter.
+func (c *Controller) stopRun(id int, key string) {
+	if key != "" && c.ThreadWithID(id).RunKey == key {
+		c.StopThread(id)
+	}
+}
+
 func (c *Controller) StopThread(id int) {
 	if c.Remote != nil {
+		if c.TurnControls {
+			c.forward("stopRun", svcproto.ThreadValue{Thread: id, Value: c.ThreadWithID(id).RunKey})
+			return
+		}
 		c.forward("stop", id)
 		return
 	}

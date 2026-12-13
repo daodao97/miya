@@ -50,6 +50,8 @@ func (c *Controller) PhoneSnapshot() phoneproto.State {
 func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phoneproto.State {
 	translation := c.Translation
 	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, BotsRevision: c.BotsRevision, BotsSupported: true, Bots: c.BotViews(), TranslationRevision: c.TranslationRevision, Translation: &translation, Translating: translatingKeys(), Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), Quotas: c.PhoneQuotas()}
+	s.TurnControls = true
+	s.SendReceipts = true
 	s.AgentUIs = c.uiStore.List()
 	if len(s.Bots) > 0 {
 		s.BotThreads = make(map[string][]model.Thread, len(s.Bots))
@@ -358,6 +360,13 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	defer ticker.Stop()
 	gitJobs := make(chan remote.Request, 4)
 	ps := &phoneSession{c: c, ctx: ctx, send: send, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, lastRevision: -1}
+	defer func() {
+		if p := ps.pending; p != nil {
+			// Serialize abandonment after any queued submission, even if OnMain
+			// returned early because the transport went away.
+			c.Dispatch(func() { c.phoneReceipts.finish(p.Req.RequestID, 0) })
+		}
+	}()
 	gitDone := make(chan struct{})
 	go func() {
 		defer close(gitDone)
@@ -458,12 +467,20 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			}
 		}
 		if ps.pending != nil {
-			res, ok := async.OnMain(ctx, c.Dispatch, func() phoneSendResult { return ps.pending.Send(c) })
+			pending := ps.pending
+			res, ok := async.OnMain(ctx, c.Dispatch, func() phoneSendResult {
+				res := pending.Send(c)
+				if res.Thread != 0 || res.Err != "" {
+					c.phoneReceipts.finish(pending.Req.RequestID, res.Thread)
+				}
+				return res
+			})
 			if !ok {
 				return
 			}
-			reply := remote.Frame{Type: "sent", Thread: res.Thread, Error: res.Err}
+			reply := remote.Frame{Type: "sent", RequestID: pending.Req.RequestID, Thread: res.Thread, Error: res.Err}
 			if res.Thread == 0 && res.Err == "" && time.Now().After(ps.pending.until) {
+				c.phoneReceipts.finish(pending.Req.RequestID, 0)
 				reply.Error = "Desktop is not ready. Try again shortly."
 			}
 			if res.Thread != 0 || reply.Error != "" {

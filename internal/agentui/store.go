@@ -36,17 +36,18 @@ type Owner struct {
 }
 
 type Meta struct {
-	ID       string          `json:"id"`
-	Ref      model.ThreadRef `json:"ref"`
-	Item     string          `json:"item,omitempty"`
-	Message  int             `json:"message,omitempty"`
-	Title    string          `json:"title,omitempty"`
-	Display  string          `json:"display"`
-	Status   string          `json:"status"`
-	Version  uint64          `json:"version"`
-	Revision uint64          `json:"revision"`
-	Waiting  bool            `json:"waiting,omitempty"`
-	Created  int64           `json:"created"`
+	PinnedProject string          `json:"pinnedProject,omitempty"`
+	ID            string          `json:"id"`
+	Ref           model.ThreadRef `json:"ref"`
+	Item          string          `json:"item,omitempty"`
+	Message       int             `json:"message,omitempty"`
+	Title         string          `json:"title,omitempty"`
+	Display       string          `json:"display"`
+	Status        string          `json:"status"`
+	Version       uint64          `json:"version"`
+	Revision      uint64          `json:"revision"`
+	Waiting       bool            `json:"waiting,omitempty"`
+	Created       int64           `json:"created"`
 }
 
 type Event struct {
@@ -284,7 +285,7 @@ func (s *Store) Run(ctx context.Context, owner Owner, tool string, a Args) (Resu
 			return Result{}, err
 		}
 		if len(s.records) >= maxRecords {
-			i := slices.IndexFunc(s.records, func(other *record) bool { return other.Status != Open })
+			i := slices.IndexFunc(s.records, func(other *record) bool { return other.Status != Open && other.PinnedProject == "" })
 			if i < 0 {
 				return Result{}, errors.New("too many active UIs")
 			}
@@ -393,6 +394,24 @@ func (s *Store) Client(q Request) (Reply, error) {
 	if r == nil || r.Version != q.Version {
 		return Reply{}, errInactive
 	}
+	if q.Action == "pin" || q.Action == "unpin" {
+		next := *r
+		next.PinnedProject = ""
+		if q.Action == "pin" {
+			if r.Workspace == "" {
+				return Reply{}, errInactive
+			}
+			next.PinnedProject = r.Workspace
+		}
+		// History is normally unloaded. Saving just its metadata would
+		// overwrite the persisted HTML and data with an empty document.
+		doc, err := s.document(r)
+		if err != nil {
+			return Reply{}, err
+		}
+		next.Doc = doc
+		return Reply{}, s.commit(r, next)
+	}
 	if q.Action == "reopen" {
 		if r.Status == Open {
 			return Reply{}, nil
@@ -499,6 +518,32 @@ func ForThread(list []Meta, source string, t model.Thread) []Meta {
 	for _, m := range list {
 		if m.Ref == ref {
 			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Shortcut always resolves through the original conversation and profile.
+// A stale pin must not open another project's copy of a native session.
+type Shortcut struct {
+	Page     Meta
+	ThreadID int
+}
+
+func Pinned(list []Meta, source, project string, threads []model.Thread) []Shortcut {
+	if project == "" || len(list) == 0 {
+		return nil
+	}
+	var out []Shortcut
+	for _, m := range list {
+		if m.PinnedProject != project {
+			continue
+		}
+		for _, t := range threads {
+			if t.ServerID == m.Ref.SessionID && len(ForThread([]Meta{m}, source, t)) != 0 {
+				out = append(out, Shortcut{Page: m, ThreadID: t.ID})
+				break
+			}
 		}
 	}
 	return out

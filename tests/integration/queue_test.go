@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"os/exec"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	svcproto "miya/internal/service/protocol"
 )
 
 func queueController(t *testing.T) (*controller.Controller, *testDispatch) {
@@ -193,6 +195,80 @@ func TestQueuedMessagesKeepOneSendersSource(t *testing.T) {
 		}
 		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
 			t.Errorf("%s: from %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSeparateTurnsKeepRemainingRequestsOnFailure(t *testing.T) {
+	c, d := queueController(t)
+	for _, text := range []string{"first", "second", "third"} {
+		c.Submit(model.SendRequest{ThreadID: 1, Text: text})
+	}
+	head := c.ThreadWithID(1).Queue[0].ID
+	c.SetQueueSeparate(1, head, true)
+	c.Update(1, func(th *model.Thread) { th.Busy = false; th.Status = "" })
+	d.drain()
+	th := c.ThreadWithID(1)
+	if len(th.Queue) != 2 || !th.QueueSeparate || !slices.Equal(userTexts(th), []string{"first"}) {
+		t.Fatalf("first batch: %+v", th)
+	}
+	c.SetQueueSeparate(1, head, false)
+	c.Update(1, func(th *model.Thread) { th.Busy = false; th.Status = "failed" })
+	d.drain()
+	th = c.ThreadWithID(1)
+	if !th.QueueHeld || len(th.Queue) != 2 || th.Busy {
+		t.Fatalf("failure did not hold queue: %+v", th)
+	}
+	c.ResumeQueue(1)
+	th = c.ThreadWithID(1)
+	if len(th.Queue) != 1 || th.Queue[0].Text != "third" || !slices.Equal(userTexts(th), []string{"first", "second"}) {
+		t.Fatalf("resume: %+v", th)
+	}
+	c.RemoveQueued(1, th.Queue[0].ID)
+	if c.ThreadWithID(1).QueueSeparate {
+		t.Fatal("mode leaked to next backlog")
+	}
+}
+
+func TestStopOnlyTheObservedRun(t *testing.T) {
+	c, _ := queueController(t)
+	c.Update(1, func(th *model.Thread) { th.Busy = true })
+	a := c.ThreadWithID(1).RunKey
+	c.Update(1, func(th *model.Thread) { th.TurnID = "late-id" })
+	if a == "" || c.ThreadWithID(1).RunKey != a {
+		t.Fatal("late native ID invalidated current stop")
+	}
+	c.Update(1, func(th *model.Thread) { th.Busy = false; th.TurnID = "" })
+	c.Update(1, func(th *model.Thread) { th.Busy = true })
+	b := c.ThreadWithID(1).RunKey
+	stop := func(key string) {
+		args, _ := json.Marshal(svcproto.ThreadValue{Thread: 1, Value: key})
+		if _, err := c.ServiceRequest(svcproto.Request{Op: "stopRun", Args: args}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop(a)
+	stop("")
+	if b == "" || a == b || c.ThreadWithID(1).StopRequested {
+		t.Fatal("stale stop reached next turn")
+	}
+	stop(b)
+	if !c.ThreadWithID(1).StopRequested {
+		t.Fatal("current stop ignored")
+	}
+}
+
+func TestQueueSettingsBoundaries(t *testing.T) {
+	c, d := queueController(t)
+	for i, policy := range []string{"read-only", "read-only", "workspace-write", "read-only"} {
+		c.Submit(model.SendRequest{ThreadID: 1, Text: string(rune('a' + i)), Policy: policy})
+	}
+	for i, want := range []string{"a\n\nb", "c", "d"} {
+		c.Update(1, func(th *model.Thread) { th.Busy = false; th.Status = "" })
+		d.drain()
+		got := userTexts(c.ThreadWithID(1))
+		if len(got) != i+1 || got[i] != want {
+			t.Fatalf("batch %d: %q", i, got)
 		}
 	}
 }

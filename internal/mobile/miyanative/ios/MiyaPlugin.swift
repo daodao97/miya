@@ -23,6 +23,12 @@ private func miyaText(_ key: String) -> String {
 
 /// Miya's native code (miyanative): its file and web service viewer.
 final class MiyaPlugin: MyGoPlugin {
+    init() {
+        PluginHost.registerView("miya.agentPage") { id, args in
+            MiyaAgentPage(id: id, args: args)
+        }
+    }
+
     func call(_ method: String, _ args: [String: Any], _ reply: @escaping PluginReply) {
         let id = (args["id"] as? NSNumber)?.int64Value ?? 0
         switch method {

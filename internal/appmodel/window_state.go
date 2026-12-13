@@ -16,6 +16,7 @@ import (
 
 // WindowState is the observable state of one window. Mutations run on its executor.
 type WindowState struct {
+	TurnControls bool `json:"turnControls,omitempty"`
 	AgentUIs     []agentui.Meta
 	AccountReset account.ResetAction
 	AccountState account.Display

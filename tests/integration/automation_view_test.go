@@ -292,3 +292,40 @@ func TestAutomationsEditProfileSnapshots(t *testing.T) {
 	app.Appearance = "light"
 	widgets.ApplyDesktopPalette(false)
 }
+
+func TestAcceptAutomationReport(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			app, tt := testApp(t)
+			defer tt.Close()
+			app.Appearance = theme
+			app.ApplyAppearance()
+			tt.Resize(1100, 1350)
+			c := app.C.(*controller.Controller)
+			c.StartAutomations(filepath.Join(t.TempDir(), "automations.json"), false)
+			a, err := c.Auto.Save(automation.Automation{Name: "Release audit", Project: c.Cwd, Agent: appmodel.AgentClaude, Instructions: "Review the release", Schedule: "0 9 * * *"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			c.Auto.Store.AddRun(a.ID, automation.Run{Started: now.Add(-time.Minute), Finished: now, Result: automation.Passed, Verdict: automation.VerdictUnchecked, Report: &automation.Report{Summary: "Exported release notes", Artifacts: []string{"release.md"}, Coverage: &automation.Coverage{Expected: 3, Included: 2, Missing: []string{"iOS"}}}})
+			app.ShowAutomations()
+			tt.Frame()
+			tt.Frame()
+			app.Autos.Page, app.Autos.Detail = "detail", a.ID
+			app.Refresh()
+			tt.Advance(time.Second)
+			automationSnapshot(t, tt, "accept-"+theme)
+			for _, label := range []string{"Accept report", "Undo acceptance"} {
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err, tt.Texts())
+				}
+				tt.Advance(time.Second)
+				r, _ := c.Auto.Store.LastRun(a.ID)
+				if r.AcceptedAt.IsZero() != (label == "Undo acceptance") || r.Verdict != automation.VerdictUnchecked || !r.Handled.IsZero() {
+					t.Fatal(r)
+				}
+			}
+		})
+	}
+}

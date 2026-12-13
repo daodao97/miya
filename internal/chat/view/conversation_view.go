@@ -1113,19 +1113,11 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		header.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.Padding(0, 0)).Label(title)
 		active := m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents)
 		header.Children(func() {
-			iconTint := widgets.Muted
-			if m.Status == "failed" {
-				iconTint = widgets.Failed
-			}
-			widgets.Icon(presented.Icon, 14, iconTint)
-			color := widgets.Muted
-			if m.Status == "failed" {
-				color = widgets.Failed
-			}
+			activityStepIcon(presented.Icon, m.Status)
 			if active {
 				ui.Spinner().Style(mygostyle.FontSize(12))
 			}
-			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(color))
+			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted))
 			if active && m.StartedAtMs > 0 {
 				ui.Dynamic(func() {
 					_ = app.sigLiveTick().Get()
@@ -1192,7 +1184,7 @@ func (app *View) activityDetail(m model.Message, presentation model.MessagePrese
 				case "in_progress", "inprogress":
 					marker, color = "◉", widgets.Ink
 				case "failed":
-					marker, color = "✕", widgets.Failed
+					marker = "✕"
 				case "skipped":
 					marker, color = "–", widgets.Muted
 				}

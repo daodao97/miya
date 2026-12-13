@@ -422,6 +422,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		return nil, c.RetryResponse(r)
+	case "stopRun":
+		var a svcproto.ThreadValue
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		c.stopRun(a.Thread, a.Value)
 	case "stop":
 		_ = arg(&id)
 		c.StopThread(id)
@@ -556,6 +562,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		var a svcproto.Queued
 		_ = arg(&a)
 		c.RemoveQueued(a.Thread, a.ID)
+	case "splitQueue", "combineQueue":
+		var a svcproto.Queued
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		c.SetQueueSeparate(a.Thread, a.ID, req.Op == "splitQueue")
 	case "steerQueued":
 		var a svcproto.Queued
 		_ = arg(&a)
@@ -758,6 +770,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 	translation := c.Translation
 	waiting, waitingVersions := c.waitingSnapshot()
 	return svcproto.State{
+		TurnControls:        true,
 		AgentUIs:            c.uiStore.List(),
 		Collaboration:       c.CollaborationCapabilities(),
 		ReferenceSource:     c.ReferenceSource,
@@ -780,11 +793,11 @@ func (c *Controller) SnapshotState() svcproto.State {
 		ClaudeCommand: c.ClaudeCommand, ClaudeError: c.ClaudeError, ClaudeBinary: c.ClaudeBinary, ClaudeArgs: c.ClaudeArgs, ClaudeEnv: c.ClaudeEnv, ClaudeModel: c.ClaudeModel, ClaudeEffort: c.ClaudeEffort, ClaudeDefaultModel: c.claudeDefaultModel, ClaudeModels: snapshotClaudeModels(c.claudeModels),
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
 		AgentAccounts: maps.Clone(c.AgentAccounts),
-		Antigravity:     c.antigravityServiceState(),
-		Providers:       c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
-		Profiles:        c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), ProfileError: c.ProfileError,
+		Antigravity:   c.antigravityServiceState(),
+		Providers:     c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), ProfileError: c.ProfileError,
 		MemoryProfileID: c.MemoryProfileID(),
-		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
+		Account:         c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}
 }

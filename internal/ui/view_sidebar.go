@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agentui"
+	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	projectmodel "miya/internal/project/model"
@@ -119,7 +121,7 @@ func (app *App) sidebarActivity() {
 		widgets.SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
 			app.track()
 			return app.SidebarActivityThreads()
-		}, 11, 8, widgets.Faint, app.threadRow)
+		}, 11, 8, widgets.Faint, func(th func() model.Thread) { app.renderThreadRow(th, true) })
 	})
 }
 
@@ -240,6 +242,34 @@ func (app *App) projectThreads(p projectmodel.Project) {
 		})
 		return threadGroups{visible, runs, history}
 	}, nil)
+	ui.ForStore(func() []agentui.Shortcut {
+		app.track()
+		st := app.C.State()
+		threads := st.ProjectCache[p.Path]
+		if st.Cwd == p.Path {
+			threads = st.Threads()
+		}
+		return agentui.Pinned(st.AgentUIs, st.ReferenceSource, p.Path, threads)
+	}, func(v agentui.Shortcut) string { return v.Page.ID }, func(row *ui.Store[agentui.Shortcut]) {
+		title := func() string {
+			if name := row.Get().Page.Title; name != "" {
+				return name
+			}
+			return tr("Preview")
+		}
+		widgets.Quiet().Style(style.Width(style.Fill), style.Height(32), style.Gap(8), widgets.HoverColors).Label(title).Children(func() {
+			widgets.Icon("code", 14, widgets.Muted)
+			ui.Text(title).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(13))
+		}).OnClick(func() {
+			pin := row.Peek()
+			t := app.C.ThreadWithID(pin.ThreadID)
+			if len(agentui.Pinned([]agentui.Meta{pin.Page}, app.C.State().ReferenceSource, app.C.ThreadWorkspace(t.ID), []model.Thread{t})) == 0 {
+				return
+			}
+			app.SelectThread(t)
+			app.OpenPinned(pin.Page.ID)
+		})
+	})
 	ui.DynamicOn(func() string { return groups.Get().history }, func(history string) {
 		if history == "" {
 			return
@@ -402,7 +432,9 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 	})
 }
 
-func (app *App) threadRow(thread func() model.Thread) {
+func (app *App) threadRow(thread func() model.Thread) { app.renderThreadRow(thread, false) }
+
+func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 	id := ui.Untrack(thread).ID
 	title := func() string { return thread().Title }
 	selected := func() bool { return app.C.State().Active() == id }
@@ -426,12 +458,24 @@ func (app *App) threadRow(thread func() model.Thread) {
 		return ""
 	})
 
+	detail := ui.NewMemo(func() string {
+		if !activity {
+			return ""
+		}
+		app.track()
+		return app.C.WaitingThreads()[appmodel.DesktopUnreadKey(thread())]
+	})
 	wrap := ui.Box().Style(style.Width(style.Fill), widgets.RowMotion)
 	hovered := ui.NewSignal(false)
 	wrap.OnHover(hovered.Set)
 	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, thread()) })
 	wrap.Children(func() {
-		widgets.Quiet().Key("row").Style(style.Width(style.Fill), style.Height(32), style.FontSize(13), style.Overflow(style.Clip),
+		widgets.Quiet().Key("row").Style(style.Width(style.Fill), style.Height(func() float32 {
+			if detail.Get() != "" {
+				return 48
+			}
+			return 32
+		}), style.FontSize(13), style.Overflow(style.Clip),
 			style.Background(func() style.Color { return background(style.Transparent) })).Children(func() {
 			type iconKey struct {
 				agent     string
@@ -453,7 +497,14 @@ func (app *App) threadRow(thread func() model.Thread) {
 				}
 				return style.Margin(0)
 			})).Children(func() {
-				ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
+					if activity {
+						ui.Show(func() bool { return detail.Get() != "" }, func() {
+							ui.Text(detail.Get).Style(style.SingleLine(true), style.Ellipsis("…"), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(widgets.Muted))
+						})
+					}
+				})
 			})
 		}).OnClick(func() { app.SelectThread(thread()) })
 

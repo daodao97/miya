@@ -113,6 +113,8 @@ func (c *Controller) PhoneQueueAction(r remote.Request) error {
 	switch r.Op {
 	case "dequeue":
 		c.RemoveQueued(target.Thread.ID, r.QueuedID)
+	case "split-queue", "combine-queue":
+		c.SetQueueSeparate(target.Thread.ID, r.QueuedID, r.Op == "split-queue")
 	case "steer-queued":
 		c.SteerQueued(target.Thread.ID, r.QueuedID)
 	case "drain-queue":

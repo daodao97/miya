@@ -87,11 +87,15 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"dismiss-waiting":      (*phoneSession).onDismissWaiting,
 	"subscribe":            (*phoneSession).onSubscribe,
 	"send":                 (*phoneSession).onSend,
+	"send-receipt":         (*phoneSession).onSendReceipt,
 	"prefetch":             (*phoneSession).onPrefetch,
+	"stop-run":             (*phoneSession).onStop,
 	"stop":                 (*phoneSession).onStop,
 	"task":                 (*phoneSession).onTask,
 	"retry":                (*phoneSession).onRetry,
 	"dequeue":              (*phoneSession).onQueueAction,
+	"split-queue":          (*phoneSession).onQueueAction,
+	"combine-queue":        (*phoneSession).onQueueAction,
 	"steer-queued":         (*phoneSession).onQueueAction,
 	"drain-queue":          (*phoneSession).onQueueAction,
 	"respond":              (*phoneSession).onRespond,
@@ -450,21 +454,24 @@ func (ps *phoneSession) onSubscribe(r remote.Request) bool {
 
 // onSend answers a phone's "send" request; false ends the connection.
 func (ps *phoneSession) onSend(r remote.Request) bool {
+	if len(r.RequestID) > 128 {
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: "Invalid send ID"})
+	}
 	if ps.pending != nil {
-		if !ps.send(remote.Frame{Type: "sent", Error: "The previous message is still being sent"}) {
-			return false
-		}
-	} else {
-		paths, err := phoneserver.SaveImages(r.Images)
-		r.Images = nil
-		if err != nil {
-			if !ps.send(remote.Frame{Type: "sent", Error: err.Error()}) {
-				return false
-			}
-		} else {
-			ps.pending = &PhoneSendReq{Req: r, paths: paths, until: time.Now().Add(30 * time.Second)}
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: "The previous message is still being sent"})
+	}
+	if r.RequestID != "" {
+		if ok, reply := ps.c.phoneReceipts.reserve(r.RequestID, phoneSendDigest(r)); !ok {
+			return ps.send(reply)
 		}
 	}
+	paths, err := phoneserver.SaveImages(r.Images)
+	if err != nil {
+		ps.c.phoneReceipts.finish(r.RequestID, 0)
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: err.Error()})
+	}
+	r.Images = nil
+	ps.pending = &PhoneSendReq{Req: r, paths: paths, until: time.Now().Add(30 * time.Second)}
 	return true
 }
 
@@ -483,7 +490,11 @@ func (ps *phoneSession) onPrefetch(r remote.Request) bool {
 func (ps *phoneSession) onStop(r remote.Request) bool {
 	async.OnMain(ps.ctx, ps.c.Dispatch, func() bool {
 		if t := ps.c.PhoneThreadFor(r); t.Found {
-			ps.c.StopThread(t.Thread.ID)
+			if r.Op == "stop-run" {
+				ps.c.stopRun(t.Thread.ID, r.RunKey)
+			} else {
+				ps.c.StopThread(t.Thread.ID)
+			}
 		}
 		return true
 	})

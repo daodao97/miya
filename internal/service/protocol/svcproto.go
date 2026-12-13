@@ -58,6 +58,7 @@ type Answer struct {
 
 // State is everything a window shows but the messages.
 type State struct {
+	TurnControls   bool                       `json:"turnControls,omitempty"`
 	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`

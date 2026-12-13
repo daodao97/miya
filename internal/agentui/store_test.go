@@ -314,3 +314,42 @@ func TestFileScopeAndRefresh(t *testing.T) {
 		t.Fatal(reply, err)
 	}
 }
+
+func TestPinnedHistoryKeepsDocumentAndOwner(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, nil)
+	o := owner(t)
+	_, err := s.Run(context.Background(), o, "show_ui", Args{HTML: "<p>Report</p>", Title: "Report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := s.List()[0]
+	if _, err = s.Client(page.Request("close")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Client(page.Request("pin")); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop()
+	s = New(dir, nil)
+	defer s.Stop()
+	th := model.Thread{ID: 7, ServerID: o.Ref.SessionID, Agent: o.Ref.Backend, ProfileID: o.Ref.ProfileID}
+	pins := func(path string) []Shortcut { return Pinned(s.List(), o.Ref.Source, path, []model.Thread{th}) }
+	if got := pins(o.Workspace); len(got) != 1 || got[0].ThreadID != 7 || got[0].Page.Status != Closed {
+		t.Fatalf("pins: %+v", got)
+	}
+	th.ProfileID = "other"
+	if len(pins(o.Workspace)) != 0 {
+		t.Fatal("cross-profile pin")
+	}
+	th.ProfileID = o.Ref.ProfileID
+	if len(pins(o.Workspace+"/other")) != 0 {
+		t.Fatal("cross-project pin")
+	}
+	if _, err = s.Client(page.Request("unpin")); err != nil || len(pins(o.Workspace)) != 0 {
+		t.Fatal("unpin", err)
+	}
+	if v, err := s.Client(page.Request("read")); err != nil || v.Document.HTML != "<p>Report</p>" {
+		t.Fatal("document lost", err)
+	}
+}

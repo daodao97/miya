@@ -125,7 +125,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		run := existing
 		serverID := t.ServerID
 		if run == nil {
-			run, serverID, err = b.start(ctx, id, cwd, t, modelID, thinking)
+			run, serverID, err = b.start(ctx, id, cwd, t, modelID, thinking, false)
 			if err != nil {
 				mem.Finish(false)
 				reject(err)
@@ -159,7 +159,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 
 // start launches pi for a conversation and learns its session before the
 // first prompt, so the conversation can be addressed while the turn runs.
-func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, modelID, thinking string) (*pinative.Client, string, error) {
+func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, modelID, thinking string, requireResume bool) (*pinative.Client, string, error) {
 	c := b.host
 	snap := c.Snapshot()
 	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
@@ -203,6 +203,10 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 		return nil, "", err
 	}
 	state, err := run.State(ctx)
+	// Never bind a fresh session in place of a missing rewind target.
+	if err == nil && requireResume && state.SessionID != t.ServerID {
+		err = errors.New(tr("Original message for retry not found"))
+	}
 	if err != nil {
 		close(ready)
 		go run.Stop()

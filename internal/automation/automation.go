@@ -99,6 +99,8 @@ type Run struct {
 	WakeAfter   string `json:"wakeAfter,omitempty"`
 	// Report is the run\'s structured result.
 	Report *Report `json:"report,omitempty"`
+	// AcceptedAt records human acceptance of this report, not a check or release.
+	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
 	// Handled is when the person said they dealt with what the run
 	// asked of them; the run then no longer waits for them.
 	Handled time.Time `json:"handled,omitzero"`

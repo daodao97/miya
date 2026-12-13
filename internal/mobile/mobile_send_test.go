@@ -213,3 +213,40 @@ func TestDisconnectKeepsPendingMessageAndLateEchoConfirmsIt(t *testing.T) {
 		t.Fatal("late delivery was not reconciled after disconnect")
 	}
 }
+
+func TestReconnectQueriesDeliveryWithoutResending(t *testing.T) {
+	for _, accepted := range []bool{false, true} {
+		m := NewMobileApp()
+		m.Link = "miya://test"
+		m.State.SendReceipts = true
+		m.Open = 7
+		m.BeginSend(remote.Request{Op: "send", Thread: 7, RequestID: "request", Text: "do once"}, nil)
+		p := m.sending
+		m.Draft = "keep next draft"
+		m.interruptPendingSend(true)
+		a, b := net.Pipe()
+		client, server := remote.NewPipeConn(a), remote.NewPipeConn(b)
+		m.Conn = client
+		m.resumePendingSend()
+		m.resumePendingSend()
+		_ = server.SetReadDeadline(time.Now().Add(time.Second))
+		var req remote.Request
+		if err := server.Receive(&req); err != nil || req.Op != "send-receipt" || req.RequestID != "request" || req.Text != "" {
+			t.Fatalf("not a lookup: %v %+v", err, req)
+		}
+		m.receiveSendFrame(remote.Frame{Type: "sent", RequestID: "other", Thread: 77})
+		if m.sending != p {
+			t.Fatal("wrong ack consumed")
+		}
+		reply := remote.Frame{Type: "send-receipt", RequestID: "request"}
+		if accepted {
+			reply.Thread = 7
+		}
+		m.receiveSendFrame(reply)
+		if m.Sending || p.acknowledged != accepted || (!accepted && p.failure == "") || m.Draft != "keep next draft" {
+			t.Fatalf("accepted=%v pending=%+v", accepted, p)
+		}
+		client.Close()
+		server.Close()
+	}
+}

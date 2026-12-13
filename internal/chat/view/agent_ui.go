@@ -1,7 +1,6 @@
 package view
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/egoist/mygo"
@@ -107,6 +106,23 @@ func (p *AgentPages) selectPage(id, mode string) {
 		}
 	}
 	p.choice().Set(choice)
+}
+
+// OpenPinned runs only after navigation has selected the owner.
+func (app *View) OpenPinned(id string) {
+	if app == nil || app.Pages == nil {
+		return
+	}
+	for _, m := range app.Pages.List() {
+		if m.ID == id && m.PinnedProject != "" {
+			mode := "panel"
+			if app.Mobile {
+				mode = "fullscreen"
+			}
+			app.Pages.selectPage(id, mode)
+			return
+		}
+	}
 }
 
 func (p *AgentPages) current() pageChoice {
@@ -305,6 +321,28 @@ func (app *View) pageHeader(get func() agentui.Meta, mode string, toggle func())
 			}
 			return b
 		}
+		button("dots", tr("More")).PopoverMenuButton(func(menu *ui.Menu) {
+			m := get()
+			action := func(op string) func() {
+				return func() {
+					q, call := m.Request(op), p.Call()
+					notice.Set("")
+					go func() {
+						if _, err := call(q); err != nil {
+							ctx.Post(func() { notice.Set(err.Error()) })
+						}
+					}()
+				}
+			}
+			if m.PinnedProject == "" {
+				menu.Item(tr("Pin to project")).OnClick(action("pin"))
+			} else {
+				menu.Item(tr("Unpin from project")).OnClick(action("unpin"))
+			}
+			if mode == "inline" && m.Status == agentui.Open {
+				menu.Item(tr("Close page")).OnClick(action("close"))
+			}
+		})
 		ui.DynamicOn(func() string { return get().Status }, func(status string) {
 			if status == agentui.Submitted && mode == "inline" {
 				ui.Text(tr("Done")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
@@ -334,19 +372,7 @@ func (app *View) pageHeader(get func() agentui.Meta, mode string, toggle func())
 					p.selectPage(get().ID, dest)
 				})
 			})
-			if status == agentui.Open {
-				button("dots", tr("More")).PopoverMenuButton(func(menu *ui.Menu) {
-					menu.Item(tr("Close page")).OnClick(func() {
-						q := get().Request("close")
-						call := p.Call()
-						go func() {
-							if _, err := call(q); err != nil {
-								ctx.Post(func() { notice.Set(err.Error()) })
-							}
-						}()
-					})
-				})
-			}
+
 		})
 	})
 	ui.Show(func() bool { return notice.Get() != "" }, func() { ui.Text(notice.Get).Style(s.TextColor(widgets.Danger), s.FontSize(12)) })
@@ -367,7 +393,7 @@ type pageSession struct {
 	users    int
 	height   *ui.Signal[float32]
 	message  *ui.Signal[string]
-	web      *ui.Signal[*mygo.WebView]
+	web      *ui.Signal[*pageWebView]
 	server   *sandbox.Server
 	revision *uint64 // latest requested revision, including an in-flight initial read
 }
@@ -381,7 +407,7 @@ func (p *AgentPages) attach(key pageMount) *pageSession {
 		page = &pageSession{
 			height:  ui.NewSignal(float32(260)),
 			message: ui.NewSignal(""),
-			web:     ui.NewSignal[*mygo.WebView](nil),
+			web:     ui.NewSignal[*pageWebView](nil),
 		}
 		p.sessions[key] = page
 	}
@@ -475,7 +501,7 @@ func (app *View) pageBody(get func() agentui.Meta, inlineLimit func() float32) {
 					})
 					return
 				}
-				ui.DynamicOn(page.web.Get, func(web *mygo.WebView) {
+				ui.DynamicOn(page.web.Get, func(web *pageWebView) {
 					if web == nil {
 						ui.Text(tr("Loading…")).Style(s.TextColor(widgets.Muted), s.FontSize(13), s.AlignSelf(s.Center), s.Margin(16, 0))
 						return
@@ -558,19 +584,8 @@ func (page *pageSession) start(ctx *ui.Context, key pageMount, call PageCall, op
 	if err != nil {
 		return err
 	}
-	web, err := key.Window.NewWebView(mygo.WebViewOptions{BackgroundColor: opts.Background, Page: mygo.PageOptions{Untrusted: true, Session: mygo.NewEphemeralSession()}})
+	web, err := newPageWebView(key.Window, srv, opts.Background, fail)
 	if err != nil {
-		srv.Close()
-		return err
-	}
-	web.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if e.URL != srv.URL {
-			e.PreventDefault()
-		}
-	})
-	web.Page().OnDidFailLoad(func(e *mygo.LoadError) { fail(errors.New(e.Description)) })
-	if err := web.Page().LoadURL(srv.URL); err != nil {
-		web.Destroy()
 		srv.Close()
 		return err
 	}

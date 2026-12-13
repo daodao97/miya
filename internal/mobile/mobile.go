@@ -719,7 +719,7 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 				m.filesProxy.SetConn(nil)
 			}
 			m.interruptPendingSend(true)
-			if m.sending != nil && m.sending.waitingForConnection {
+			if m.sending != nil && m.sending.waitingForConnection && !m.sending.checkingReceipt {
 				m.sending.stage = tr("Will send when the desktop reconnects…")
 			}
 		})
@@ -937,9 +937,8 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.Commands[agent.CommandKey(pc.Agent, pc.Project)] = pc.Commands
 				})
 			}
-		case "sent":
-			id, msg := f.Thread, f.Error
-			m.onMain(gen, func() { m.Sent(id, msg) })
+		case "sent", "send-receipt":
+			m.onMain(gen, func() { m.receiveSendFrame(f) })
 		}
 	}
 }
@@ -1344,6 +1343,13 @@ func (m *App) sendDraft(steer bool) {
 func (m *App) stop() {
 	if conn, id := m.Conn, m.Open; conn != nil && id != 0 {
 		r := m.ThreadRequest("stop", id)
+		if m.State.TurnControls {
+			t := m.Viewer.Current()
+			if t.ID != id || t.RunKey == "" {
+				return
+			}
+			r.Op, r.RunKey = "stop-run", t.RunKey
+		}
 		go conn.Send(r)
 	}
 }
