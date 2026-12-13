@@ -252,12 +252,57 @@ func TestComposerChoosesModelAndEffortInPlace(t *testing.T) {
 }
 
 func TestEffortCodesAreDots(t *testing.T) {
-	for _, e := range []string{"minimal", "low", "medium", "high", "xhigh", "max", ""} {
+	for _, e := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", ""} {
 		for _, r := range effortCode(e) {
 			if _, ok := dotGlyphs[r]; !ok {
 				t.Errorf("effort %q reads %q, and %q has no dots", e, effortCode(e), r)
 			}
 		}
+	}
+}
+
+func TestEffortTrackWithSevenLevels(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			m := composerApp(t)
+			levels := []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+			m.State.Agents = []phoneproto.AgentOptions{{
+				Agent: catalog.Codex, Current: remote.SendOptions{Effort: "low"},
+				Models: []phoneproto.ModelOption{{Efforts: levels, DefaultEffort: "medium"}},
+			}}
+			m.StartConversation("/p", catalog.Codex)
+			const width = 390
+			tt := ui.NewTester(m.ViewRoot, width, 844)
+			defer tt.Close()
+			tt.SetLocale("zh-Hans")
+			tt.SetDark(theme == "dark")
+			tt.SetExtendIntoSafeArea(true)
+			tt.SetInsets(59, 0, 34, 0)
+			if err := tt.Click(tr("Reasoning effort")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			track, ok := tt.Find(tr("Reasoning effort"))
+			if !ok {
+				t.Fatal("no effort track")
+			}
+			saveVoiceSnapshot(t, tt, "effort-low-"+theme)
+			step := track.W / float32(len(levels))
+			if low := track.X + step/2; low > width/3 {
+				t.Errorf("first effort marker at %.1f, want it in the left third", low)
+			}
+			for i, effort := range levels {
+				tt.ClickAt(ui.Point{X: track.X + (float32(i)+0.5)*step, Y: track.Center().Y})
+				tt.Advance(32 * time.Millisecond)
+				if got := m.SendOptions(catalog.Codex).Effort; got != effort {
+					t.Fatalf("marker %d selected %q, want %q", i, got, effort)
+				}
+				if after, ok := tt.Find(tr("Reasoning effort")); !ok || after != track {
+					t.Fatalf("switching to %q moved the track from %v to %v", effort, track, after)
+				}
+			}
+			saveVoiceSnapshot(t, tt, "effort-persistent-"+theme)
+		})
 	}
 }
 

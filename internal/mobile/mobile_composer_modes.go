@@ -617,9 +617,12 @@ func (m *App) effortBar(agent string) {
 	s.level, s.started = at, true
 	level := ui.NewSignal(at)
 	value := ui.NewSignal(float64(max(0, at)))
-	labelW := float32(0)
+	// Reserve one stable column so changing the label never moves the track
+	// under a finger, including when the bar opens on AUTO.
+	pitch := m.Font(2.2)
+	labelW := dotWidth(effortCode(""), pitch)
 	for _, effort := range efforts {
-		labelW = max(labelW, dotWidth(effortCode(effort), m.Font(2.2)))
+		labelW = max(labelW, dotWidth(effortCode(effort), pitch))
 	}
 	shown := func() string {
 		if index := level.Get(); index >= 0 {
@@ -641,12 +644,12 @@ func (m *App) effortBar(agent string) {
 		s.closeAt = c.Now().Add(choiceSettle)
 		stop = c.After(choiceSettle, closeBar)
 	}
-	ui.Row().Key("effort-bar").Style(style.Width(style.Fill), style.MinHeight(44), style.Align(style.Center), style.Gap(18), style.Padding(0, 0, 0, 12), style.Margin(0, -6, 0, 0)).Children(func() {
-		label := m.phoneButton().Style(style.MinHeight(44), style.Padding(0), style.NoShrink(true), style.Width(labelW)).
+	ui.Row().Key("effort-bar").Style(style.Width(style.Fill), style.MinHeight(44), style.Align(style.Center), style.Gap(8), style.Margin(0, -6, 0, 0)).Children(func() {
+		label := m.phoneButton().Style(style.MinHeight(44), style.Padding(0), style.NoShrink(true), style.Width(labelW), style.Justify(style.Center)).
 			Label(func() string { return mobileEffortLabel(shown()) }).OnClick(closeBar)
 		label.Children(func() {
 			ui.Dynamic(func() {
-				dotLabel(effortCode(shown()), m.Font(2.2), p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown()))
+				dotLabel(effortCode(shown()), pitch, p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown()))
 			})
 		})
 		levels := len(efforts)

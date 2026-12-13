@@ -95,6 +95,8 @@ func effortCode(effort string) string {
 		return "MED"
 	case "xhigh":
 		return "XHIGH"
+	case "persistent":
+		return "PERS"
 	case "":
 		return "AUTO"
 	}
