@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
+	"miya/internal/mobile"
 )
 
 func TestMobileDrawerConversationListSwipeCloses(t *testing.T) {
@@ -38,12 +39,17 @@ func TestMobileDrawerConversationListSwipeCloses(t *testing.T) {
 	}
 }
 
-func TestMobileDrawerConversationListKeepsVerticalScrollAndTaps(t *testing.T) {
+func mobileScrollableDrawerFixture() *mobile.App {
 	m := testMobileApp()
 	m.ThreadListExpanded = map[string]bool{"/a": true}
 	for i := 3; i < 25; i++ {
 		m.State.Projects[0].Threads = append(m.State.Projects[0].Threads, model.Thread{ID: i, Title: fmt.Sprintf("conversation-%02d", i)})
 	}
+	return m
+}
+
+func TestMobileDrawerConversationListKeepsVerticalScrollAndTaps(t *testing.T) {
+	m := mobileScrollableDrawerFixture()
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
 	openMobileDrawer(t, tt)
@@ -68,5 +74,36 @@ func TestMobileDrawerConversationListKeepsVerticalScrollAndTaps(t *testing.T) {
 	}
 	if m.Open != 1 || m.Menu || m.Router().Path() != "/thread" {
 		t.Fatal("conversation tap did not open the conversation")
+	}
+}
+
+func TestMobileConversationDrawerKeepsDiagonalEdgeSwipe(t *testing.T) {
+	m := mobileScrollableDrawerFixture()
+	th := m.State.Projects[0].Threads[0]
+	th.HistoryLoaded = true
+	th.Messages = []model.Message{{ID: 1, Role: "assistant", Content: "已有的回复"}}
+	m.OpenThread(th)
+	m.ShowThread(th)
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	tt.Frame()
+	// Drift down just as the scrollable list passes under the touch origin.
+	start := ui.Point{X: 8, Y: 350}
+	path := []ui.Point{{X: 18, Y: 352}, {X: 34, Y: 361}, {X: 42, Y: 368}, {X: 110, Y: 378}, {X: 240, Y: 392}}
+	tt.FingerDown(start)
+	for _, point := range path {
+		tt.Advance(16 * time.Millisecond)
+		tt.FingerMove(point)
+		if !m.DrawerDragging || !m.DrawerVisible || m.DrawerOffset.X != point.X-start.X {
+			t.Fatalf("drawer stopped following at %v: dragging=%t offset=%v", point, m.DrawerDragging, m.DrawerOffset)
+		}
+	}
+	tt.FingerUp(path[len(path)-1])
+	tt.Advance(time.Second)
+	if !m.Menu || !m.DrawerVisible || m.Open != th.ID || m.Router().Path() != "/thread" {
+		t.Fatal("diagonal swipe did not open the drawer over the conversation")
+	}
+	if err := tt.Click("conversation-03"); err != nil || m.Open != 3 {
+		t.Fatalf("drawer did not resume handling taps: open=%d err=%v", m.Open, err)
 	}
 }

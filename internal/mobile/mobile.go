@@ -1868,7 +1868,9 @@ func (m *App) listPage(path string) {
 		})
 		ui.Watch(dragging.Get, func(active, _ bool) { m.DrawerDragging = active })
 		row.Children(func() {
-			ui.Column().Key("drawer").Style(mygostyle.Width(drawerWidth), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.Drawer), mygostyle.Dynamic(func() mygostyle.Attr {
+			// mygo rechecks the touch origin on every move. Keep the list
+			// sliding under that point from taking over a horizontal drag.
+			ui.Column().Key("drawer").IgnoreInput(dragging.Get).Style(mygostyle.Width(drawerWidth), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.Drawer), mygostyle.Dynamic(func() mygostyle.Attr {
 				a := safe.Get()
 				return mygostyle.Padding(a.Top+12, 14, a.Bottom+16, a.Left+14)
 			}), mygostyle.Gap(12)).Children(func() {
