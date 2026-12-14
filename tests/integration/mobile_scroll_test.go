@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,50 @@ import (
 
 	"miya/internal/chat/model"
 )
+
+func TestMobileLatestHidesOnSwipeToEnd(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			m := testMobileApp()
+			th := m.State.Projects[0].Threads[0]
+			th.HistoryLoaded = true
+			const last = "本次优化已正式生效，所有任务已恢复正常运行。"
+			th.Messages = []model.Message{
+				{ID: 1, Role: "user", Content: "查看今天的任务"},
+				{ID: 2, Role: "assistant", Kind: "agentMessage", Status: "completed",
+					StartedAtMs: 1000, CompletedAtMs: 412000,
+					Content: strings.Repeat("检查任务运行情况。\n\n", 18) + "**验证通过**\n\n- 服务正常\n- 队列已清空\n\n" + last},
+			}
+			m.OpenThread(th)
+			m.ShowThread(th)
+			tt := ui.NewTester(m.ViewRoot, 393, 852)
+			defer tt.Close()
+			tt.SetDark(dark)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.Advance(time.Second)
+			list := m.View.ListFor(th.ID)
+			const latest = "↓ Latest"
+			tt.Scroll(ui.Point{X: 160, Y: 300}, 0, -200)
+			tt.Advance(time.Second)
+			if _, shown := tt.AccessNamed(latest); !shown || list.AtEnd() {
+				t.Fatal("expected Latest while reading history")
+			}
+			tt.FingerDown(ui.Point{X: 160, Y: 520})
+			tt.FingerMove(ui.Point{X: 160, Y: 500})
+			tt.FingerMove(ui.Point{X: 160, Y: 300})
+			// Check the frame that reaches the end, before lifting the finger.
+			if _, shown := tt.AccessNamed(latest); shown || !list.AtEnd() {
+				t.Fatalf("at end = %v, Latest visible = %v", list.AtEnd(), shown)
+			}
+			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("latest-swipe-end-dark-%v", dark))
+			tt.FingerUp(ui.Point{X: 160, Y: 300})
+			tt.Advance(time.Second)
+			if _, shown := tt.AccessNamed(latest); shown || !list.AtEnd() || !tt.HasText(last) {
+				t.Fatal("expected the last paragraph without Latest after release")
+			}
+		})
+	}
+}
 
 func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 	for _, width := range []int{320, 390} {

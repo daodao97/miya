@@ -518,42 +518,38 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			// Latest jump button floats over the bottom of the list from a row of
 			// zero height, fading in when away from the end.
 			ui.Show(func() bool { return len(getGroups()) > 0 }, func() {
-				shown := ui.AnimateTo(func() float32 {
-					// The floating composer can leave a subpixel scroll gap
-					// when its height changes. Treat that as the end on phones.
-					if listEl.AtEnd() || app.Mobile && scrollSt.MaxY()-scrollSt.Y() <= 1 {
-						return 0
-					}
-					return 1
-				}, ui.Animation{Duration: widgets.FadeIn, NonMotion: true})
-				row := ui.Row().Style(
-					mygostyle.Height(0),
-					mygostyle.Justify(mygostyle.Center),
-					mygostyle.Invisible(func() bool { return shown.Get() <= 0 }),
-					ui.LiveOpacity(func() float32 {
-						v := shown.Get()
-						if v < 0 {
+				// On phones the button overlaps the last line. Remove it as
+				// soon as only the list's bottom padding is out of view.
+				visible := func() bool {
+					return !listEl.AtEnd() && scrollSt.MaxY()-scrollSt.Y() > pad
+				}
+				fade := widgets.PaneFadeIn
+				if !app.Mobile {
+					shown := ui.AnimateTo(func() float32 {
+						if listEl.AtEnd() {
 							return 0
 						}
-						return v
-					}),
-				)
-				row.Children(func() {
-					ui.Row().Style(ui.Transforms([]mygostyle.Transform{{YPercent: -100}, {Y: -8}})).Children(func() {
-						jump := widgets.Quiet().Key("latest").Style(
-							widgets.HoverColors,
-							mygostyle.Background(widgets.Canvas),
-							mygostyle.BorderWidth(0.5),
-							mygostyle.BorderColor(widgets.Line),
-							mygostyle.Radius(18),
-							mygostyle.Shadow(mygostyle.BoxShadow{Y: 2, Blur: 10, Color: widgets.Shadow}),
-						)
-						if app.Mobile {
-							jump.Style(mygostyle.Height(40), mygostyle.Padding(0, 14), mygostyle.Radius(20))
-						}
-						jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
-						jump.OnClick(func() {
-							state.ScrollToEnd()
+						return 1
+					}, ui.Animation{Duration: widgets.FadeIn, NonMotion: true})
+					visible = func() bool { return shown.Get() > 0 }
+					fade = ui.LiveOpacity(shown.Get)
+				}
+				ui.Show(visible, func() {
+					ui.Row().Style(mygostyle.Height(0), mygostyle.Justify(mygostyle.Center), fade).Children(func() {
+						ui.Row().Style(ui.Transforms([]mygostyle.Transform{{YPercent: -100}, {Y: -8}})).Children(func() {
+							jump := widgets.Quiet().Key("latest").Style(
+								widgets.HoverColors,
+								mygostyle.Background(widgets.Canvas),
+								mygostyle.BorderWidth(0.5),
+								mygostyle.BorderColor(widgets.Line),
+								mygostyle.Radius(18),
+								mygostyle.Shadow(mygostyle.BoxShadow{Y: 2, Blur: 10, Color: widgets.Shadow}),
+							)
+							if app.Mobile {
+								jump.Style(mygostyle.Height(44), mygostyle.Padding(0, 14), mygostyle.Radius(22))
+							}
+							jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
+							jump.OnClick(state.ScrollToEnd)
 						})
 					})
 				})

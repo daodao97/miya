@@ -231,6 +231,14 @@ func TestPhoneLatestButtonHidesAtBottom(t *testing.T) {
 		t.Errorf("the Latest button shows at the bottom: offset=%v max=%v", state.scroll.Y(), state.scroll.MaxY())
 	}
 
+	// A small drag into the list's bottom padding leaves the entire
+	// last message above the composer. There is nothing to jump to.
+	tt.Scroll(ui.Point{X: 4, Y: 180}, 0, -10)
+	tt.Advance(time.Second)
+	if buttonShown() {
+		t.Errorf("Latest stayed visible with only bottom padding offscreen: gap=%v", state.scroll.MaxY()-state.scroll.Y())
+	}
+
 	state.ScrollTo(0, style.Start)
 	tt.Advance(time.Second)
 	if !buttonShown() {
