@@ -192,7 +192,7 @@ func (m *App) desktopApplicationList(p *MobileDesktopPage) {
 	ui.Row().Key("desktop-app-search-bar").Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusControl)).Children(func() {
 		widgets.Icon("search", 18, pal.muted)
 		search := ui.TextInput(widgets.ValueSignal(&p.AppSearch)).Placeholder(tr("Search apps")).ReturnKey(ui.ReturnSearch)
-		search.Key("desktop-app-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(8, 0), s.FontSize(m.Font(16)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface)).Disabled(p.Busy)
+		search.Key("desktop-app-search").Label(tr("Search apps")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(8, 0), s.FontSize(m.Font(16)), s.Background(pal.surface), s.BorderWidth(0), s.BorderColor(pal.surface))
 		search.OnSubmit(func() {
 			c.Blur()
 		})
@@ -206,10 +206,6 @@ func (m *App) desktopApplicationList(p *MobileDesktopPage) {
 	if p.appStatus != "" {
 		ui.Text(p.appStatus).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted), s.LineHeight(1.5))
 	}
-	if p.Busy {
-		ui.Spinner().Style(s.Margin(12))
-		return
-	}
 	var apps []desktop.Application
 	query := strings.ToLower(strings.TrimSpace(p.AppSearch))
 	for _, app := range p.Apps {
@@ -217,7 +213,7 @@ func (m *App) desktopApplicationList(p *MobileDesktopPage) {
 			apps = append(apps, app)
 		}
 	}
-	if len(apps) == 0 && p.appStatus == "" {
+	if len(apps) == 0 && p.appStatus == "" && !p.Busy {
 		ui.Text(tr("No apps found.")).Style(s.FontSize(m.Font(15)), s.TextColor(pal.muted))
 	}
 	for i := 0; i < len(apps); i += 3 {

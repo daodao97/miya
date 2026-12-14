@@ -194,6 +194,7 @@ type App struct {
 	SwitchProfileID string
 	Draft           string
 	InlineInput     conversation.InlineThreadInput
+	mentionOnly     bool
 	voice           *mobileVoice
 	voiceStart      func(context.Context) (mobileVoiceSession, error)
 	voicePermission string
@@ -985,9 +986,9 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 	m.State.Notifications = notifications
 	m.ApplyNotifications(s.Notifications)
 	if m.Open != 0 && cur.ServerID != "" {
-		for _, p := range s.Projects {
+		for _, p := range m.allPhoneProjects() {
 			for _, t := range p.Threads {
-				if t.ServerID == cur.ServerID && model.ThreadAgent(t) == model.ThreadAgent(cur) && t.ID != m.Open {
+				if samePhoneSession(t, cur) && t.ID != m.Open {
 					m.Open, cur.ID = t.ID, t.ID
 					m.ShowThread(cur)
 					m.Subscribe(t.ID)
@@ -1194,24 +1195,36 @@ func (m *App) ApprovalsFor(serverID string) []interaction.Request {
 func (m *App) resetComposer() {
 	m.cancelVoice()
 	m.composerEpoch++
+	m.mentionOnly = false
 	m.clearImages()
 	m.Draft, m.SendErr = "", ""
 	m.compose = composeText
+}
+
+func samePhoneSession(a, b model.Thread) bool {
+	return a.ServerID == b.ServerID && model.ThreadAgent(a) == model.ThreadAgent(b) && model.ThreadProfileID(a) == model.ThreadProfileID(b)
+}
+
+// A snapshot can reuse an old numeric ID before the active session is
+// listed again. Its title, IM sender and composer must agree on the owner.
+func (m *App) listedSession(t model.Thread) (model.Thread, model.ProjectSnapshot) {
+	listed, project := m.find(t.ID)
+	if t.ServerID != "" && !samePhoneSession(listed, t) {
+		listed, project, _ = m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), ProfileID: t.ProfileID, SessionID: t.ServerID})
+	}
+	return listed, project
 }
 
 func (m *App) OpenThread(t model.Thread) {
 	defer m.Refresh()
 	m.Collaborations.ClosePopovers()
 	m.DrawerSearch, m.DrawerQuery = false, ""
-	_, project := m.find(t.ID)
-	if t.ServerID != "" {
-		_, project, _ = m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID})
-	}
+	_, project := m.listedSession(t)
 	if project.Path != "" {
 		m.Selected, m.ExpandedProject, m.projectsExpanded = project.Path, project.Path, true
 	}
 	cur := m.Viewer.Current()
-	if m.Open == t.ID && cur.ServerID == t.ServerID && model.ThreadAgent(cur) == model.ThreadAgent(t) && m.Router().Path() == "/thread" {
+	if m.Open == t.ID && samePhoneSession(cur, t) && m.Router().Path() == "/thread" {
 		m.Menu = false
 		return
 	}
@@ -1447,6 +1460,14 @@ func (m *App) ViewRoot() {
 		}
 	})
 	m.watchReconnectCountdown(ctx)
+	// All incoming bubbles share one lookup as the active chat changes.
+	m.View.IMName = ui.NewMemo(func() string {
+		m.revision().Get()
+		if len(m.State.Bots) == 0 {
+			return ""
+		}
+		return m.chatBot(m.ComposerProject()).Name
+	}).Get
 	type viewKey struct {
 		loaded, dark bool
 		link         string
@@ -1899,13 +1920,9 @@ func (m *App) listPage(path string) {
 				case "/thread":
 					m.threadView(drawerVisible)
 				case "/bots":
-					ui.Dynamic(func() {
-						m.revision().Get()
-						if m.Router().Path() != "/bots" && !m.Router().Transitioning() {
-							return
-						}
-						m.botsPage()
-					})
+					ui.Show(func() bool {
+						return m.Router().Path() == "/bots" || m.Router().Transitioning()
+					}, m.botsPage)
 				case "/memory":
 					m.memoryPage()
 				case "/automations":
@@ -2085,13 +2102,19 @@ func (m *App) threadView(drawerVisible func() bool) {
 			title, agent, project = tr("New conversation"), m.composerAgent(), m.project(m.NewProject)
 		} else {
 			cur := m.Viewer.Current()
-			listed, proj := m.find(m.Open)
-			if cur.ID == m.Open && cur.ServerID != "" && (listed.ServerID != cur.ServerID || model.ThreadAgent(listed) != model.ThreadAgent(cur)) {
-				listed, proj, _ = m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(cur), SessionID: cur.ServerID})
+			if cur.ID != m.Open {
+				cur = model.Thread{ID: m.Open}
 			}
+			listed, proj := m.listedSession(cur)
 			title = textutil.FirstNonEmpty(listed.Title, m.Title, tr("Conversations"))
 			agent = textutil.FirstNonEmpty(cur.Agent, model.ThreadAgent(listed))
 			project = proj
+			if project.Path == "" && m.NewProject != "" {
+				project = m.project(m.NewProject)
+			}
+		}
+		if b := m.chatBot(project.Path); b.ID != "" {
+			return threadHeading{msgfmt.NativeText(b.Name), m.HeaderConnectionLine(), agent, project.Path}
 		}
 		subtitle := project.Name
 		if agent != "" {
@@ -2124,8 +2147,13 @@ func (m *App) threadView(drawerVisible func() bool) {
 		return m.PendingSendThread(m.Viewer.Current())
 	}
 	floating := ui.NewMemo(func() bool {
-		_, pending := pendingThread()
-		return !pending && m.Open != 0
+		t, pending := pendingThread()
+		if pending || m.Open == 0 {
+			return false
+		}
+		// A bot can already have a session before the first message.
+		empty := t.HistoryLoaded && !t.Busy && !t.Loading && t.Status == "" && len(t.Messages) == 0
+		return !empty || m.View.IMName() == ""
 	})
 	// Only the opaque part of the floating bar obscures the last message.
 	composerHeight := ui.NewSignal[float32](0)
@@ -2151,7 +2179,9 @@ func (m *App) threadView(drawerVisible func() bool) {
 						m.pendingSendStatus()
 					})
 				}, func() {
-					m.newConversationView(m.project(m.NewProject), drawerVisible)
+					ui.DynamicOn(func() string { return heading.Get().project }, func(path string) {
+						m.newConversationView(m.project(path), drawerVisible)
+					})
 				})
 			})
 		})
@@ -2198,6 +2228,13 @@ func (m *App) threadView(drawerVisible func() bool) {
 }
 
 func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func() bool) {
+	if b := m.chatBot(proj.Path); b.ID != "" {
+		ui.Dynamic(func() {
+			m.revision().Get()
+			widgets.BotWelcome(m.chatBot(proj.Path), m.State.Bots, m.Font(16))
+		})
+		return
+	}
 	c := ui.Current()
 	p := m.Pal
 	items := ui.NewMemoFunc(func() []homeActivityItem {
@@ -2267,6 +2304,7 @@ const composerFade = 18
 func (m *App) composer(agent func() string) {
 	type composerKey struct {
 		agent, profile, approval string
+		bot                      botComposer
 		mode                     composerMode
 		moreApprovals            int
 		locked                   bool
@@ -2278,6 +2316,9 @@ func (m *App) composer(agent func() string) {
 			agent: ag,
 			mode:  m.compose,
 		}
+		if len(m.State.Bots) > 0 {
+			key.bot = m.botComposer()
+		}
 		if m.compose == composeModels || m.compose == composePermissions {
 			key.profile = m.composerProfileID(ag)
 			key.locked = m.threadSwitchLocked()
@@ -2288,10 +2329,10 @@ func (m *App) composer(agent func() string) {
 			}
 		}
 		return key
-	}, func(key composerKey) { m.renderComposer(key.agent) })
+	}, func(key composerKey) { m.renderComposer(key.agent, key.bot) })
 }
 
-func (m *App) renderComposer(agent string) {
+func (m *App) renderComposer(agent string, chat botComposer) {
 	if m.Open == 0 && agent == "" {
 		ui.Text(tr("Sign in to an agent")).Style(mygostyle.Padding(12), mygostyle.TextAlign(mygostyle.Center), mygostyle.TextColor(m.Pal.muted))
 		return
@@ -2335,7 +2376,7 @@ func (m *App) renderComposer(agent string) {
 		})
 		// Keep the queue mounted across stream updates so its entrance
 		// animation only runs when the queue appears.
-		m.queueView(busy)
+		m.queueView(busy, chat.group)
 		ui.DynamicOn(m.revision().Get, func(_ uint64) {
 			m.taskStatus()
 			m.collaborationTasks()
@@ -2374,12 +2415,15 @@ func (m *App) renderComposer(agent string) {
 				m.revision().Get()
 				return strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
 			})
-			steerAvailable := func() bool { return busy.Get() && hasDraft.Get() && !asking }
+			steerAvailable := func() bool { return !chat.group && busy.Get() && hasDraft.Get() && !asking }
 			showEffort := func() bool {
-				return len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()
+				return chat.id == "" && len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()
 			}
 			right := func() float32 {
 				width := float32(52)
+				if chat.mention {
+					width += 52
+				}
 				if steerAvailable() {
 					width += 72
 				}
@@ -2429,6 +2473,9 @@ func (m *App) renderComposer(agent string) {
 			}))
 			area.Children(func() {
 				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
+				if chat.id != "" {
+					placeholder = tr("Message")
+				}
 				if asking {
 					placeholder = tr("Or tell it what to do instead…")
 				}
@@ -2481,7 +2528,13 @@ func (m *App) renderComposer(agent string) {
 				// The agent opens the panel in place, where it stays as the
 				// rest changes; adding images is there too.
 				agentButton := m.phoneButton().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Radius(22), mygostyle.Justify(mygostyle.Center)).Label(tr("Model settings"))
-				agentButton.Children(func() { widgets.AgentIcon(agent, 24) })
+				agentButton.Children(func() {
+					if chat.id != "" {
+						widgets.Icon("plus", 23, p.ink)
+					} else {
+						widgets.AgentIcon(agent, 24)
+					}
+				})
 				agentButton.OnClick(func() {
 					defer m.Refresh()
 					m.compose, m.wheel.kind = composeModels, ""
@@ -2489,6 +2542,9 @@ func (m *App) renderComposer(agent string) {
 			})
 			ui.Row().Key("right-tools").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(6), mygostyle.Bottom(6),
 				mygostyle.Width(func() float32 { return right() - 8 }), mygostyle.MinHeight(44), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), m.crossFade()).Children(func() {
+				if chat.mention {
+					m.mentionButton(editor)
+				}
 				ui.Show(steerAvailable, func() {
 					b := m.phoneButton().KeepFocus().Style(mygostyle.Width(64), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Justify(mygostyle.Center)).Label(tr("Steer now")).Disabled(func() bool {
 						m.revision().Get()
@@ -2651,7 +2707,11 @@ func (m *App) clearImages() {
 // composerProject is the project of the conversation being written in.
 func (m *App) ComposerProject() string {
 	if m.Open != 0 {
-		if _, p := m.find(m.Open); p.Path != "" {
+		cur := m.Viewer.Current()
+		if cur.ID != m.Open {
+			cur = model.Thread{ID: m.Open}
+		}
+		if _, p := m.listedSession(cur); p.Path != "" {
 			return p.Path
 		}
 	}
@@ -2809,12 +2869,12 @@ func (m *App) ThreadRequest(op string, id int) remote.Request {
 	// The currently displayed page is authoritative when a new state has
 	// already reused its numeric ID for a different conversation.
 	if cur := m.Viewer.Current(); cur.ID == id && cur.ServerID != "" {
-		if cur.ServerID != t.ServerID || model.ThreadAgent(cur) != model.ThreadAgent(t) {
+		if !samePhoneSession(cur, t) {
 			p = model.ProjectSnapshot{}
 		}
 		t = cur
 	}
-	if _, project, ok := m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID}); ok {
+	if _, project, ok := m.referencedThread(model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), ProfileID: t.ProfileID, SessionID: t.ServerID}); ok {
 		p = project
 	}
 	r.ServerID, r.Agent, r.Project = t.ServerID, model.ThreadAgent(t), p.Path

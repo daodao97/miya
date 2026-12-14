@@ -113,6 +113,7 @@ func hostDirtyHint(c Host) (int, int) {
 type GroupCache struct {
 	Thread, Revision, Count int
 	Busy                    bool
+	im                      bool
 	turn                    string
 	CompletedAt             int64
 	StartedAt               int64
@@ -138,6 +139,13 @@ func (g *GroupCache) snapshotOf(t model.Thread, revision, hintRev, dirtyFrom int
 	return groupsSnapshot{version: g.version, groups: groups}
 }
 
+func (g *GroupCache) group(messages []model.Message) ([]msgfmt.MessageGroup, []int) {
+	if g.im {
+		return msgfmt.GroupIMMessagesWithStarts(messages)
+	}
+	return msgfmt.GroupMessagesWithStarts(messages)
+}
+
 func (g *GroupCache) ofThread(t model.Thread, revision, hintRev, dirtyFrom int) []msgfmt.MessageGroup {
 	if g.Groups != nil && g.Thread == t.ID && g.Revision == revision && g.Count == len(t.Messages) && g.Busy == t.Busy && g.turn == t.TurnID && g.CompletedAt == t.CompletedAtMs && g.StartedAt == t.StartedAtMs {
 		return g.Groups
@@ -158,7 +166,7 @@ func (g *GroupCache) ofThread(t model.Thread, revision, hintRev, dirtyFrom int) 
 		if k > 0 {
 			baseIdx := g.starts[k]
 			if baseIdx <= len(t.Messages) {
-				tail, tailStarts := msgfmt.GroupMessagesWithStarts(t.Messages[baseIdx:])
+				tail, tailStarts := g.group(t.Messages[baseIdx:])
 				if len(tail) > 0 {
 					if tail[0].Timestamp != 0 {
 						prevTs := g.Groups[k-1].Timestamp
@@ -203,6 +211,7 @@ func (g *GroupCache) ofThread(t model.Thread, revision, hintRev, dirtyFrom int) 
 	nextVersion := g.version + 1
 	msgs := append(g.msgs[:0], t.Messages...)
 	*g = GroupCache{
+		im:          g.im,
 		Thread:      t.ID,
 		Revision:    revision,
 		Count:       len(t.Messages),
@@ -213,7 +222,7 @@ func (g *GroupCache) ofThread(t model.Thread, revision, hintRev, dirtyFrom int) 
 		msgs:        msgs,
 		version:     nextVersion,
 	}
-	groups, starts := msgfmt.GroupMessagesWithStarts(t.Messages)
+	groups, starts := g.group(t.Messages)
 	g.Groups = msgfmt.ThreadMessageGroups(t, groups)
 	g.starts = starts
 	if g.Groups == nil {
@@ -222,9 +231,15 @@ func (g *GroupCache) ofThread(t model.Thread, revision, hintRev, dirtyFrom int) 
 	return g.Groups
 }
 
-// Keep the current turn above the composer in both states. Older responses
-// retain their historical timing; the latest completed response uses this row.
-func currentTurnStatus(t model.Thread, groups []msgfmt.MessageGroup) (string, int) {
+// A project keeps the latest response actions above the composer. A chat
+// keeps them with the bubble and shows only live status above the input.
+func turnFooterStatus(t model.Thread, groups []msgfmt.MessageGroup, im bool) (string, int) {
+	if im {
+		if !t.Busy {
+			return "", -1
+		}
+		t.TurnOutputTokens = nil // Omit tokens/s in chat.
+	}
 	if t.Busy {
 		return msgfmt.ThreadWorkingLabel(t), -1
 	}

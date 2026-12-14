@@ -5,10 +5,91 @@ import (
 	"testing"
 	"time"
 
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
 	svcproto "miya/internal/service/protocol"
 )
+
+func TestBotComposerModelCommandAndMentions(t *testing.T) {
+	app, view := motionApp(t)
+	defer view.Close()
+	cc := app.C.(*controller.Controller)
+	cc.ApplyState(svcproto.State{
+		Cwd: "/team", Ready: true,
+		Bots: []bot.View{
+			{ID: "team", Name: "Studio", HomePath: "/team", Members: []string{"lucy"}},
+			{ID: "lucy", Name: "Lucy", HomePath: "/lucy", Agent: model.AgentCodex},
+			{ID: "other", Name: "Other", HomePath: "/other", Agent: model.AgentCodex},
+		},
+		Collaboration: &model.CollaborationStatus{Version: 1, BotGroups: true},
+		AgentAccounts: map[string]bool{model.AgentCodex: true},
+		Models:        []svcproto.LegacyModel{{Model: "one"}, {Model: "two"}},
+		Model:         "one",
+	})
+	app.Refresh()
+	view.Advance(time.Second)
+	cc.RememberDraft("/model")
+	app.SendDraft(false)
+	view.Advance(time.Second)
+	if !app.modelOpen || !view.HasText("two") {
+		t.Fatalf("model picker not available via /model: %q", view.Texts())
+	}
+	if err := view.Click("two"); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	if app.modelOpen || cc.Model() != "two" {
+		t.Fatalf("model picker did not apply and dismiss: %q", view.Texts())
+	}
+	cc.RememberDraft("请帮忙检查")
+	view.Advance(time.Second)
+	app.Complete.Input.Doc.SetSelection(1, 1)
+	if err := view.Click(tr("Mention assistant")); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	if choices := app.Complete.Choices; len(choices) != 1 || choices[0].BotID != "lucy" {
+		t.Fatalf("expected only the group member, got %+v", choices)
+	}
+	if err := view.Click("@Lucy"); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	if cc.Draft() != "请 @Lucy 帮忙检查" {
+		t.Fatalf("mention did not preserve text around caret: %q", cc.Draft())
+	}
+}
+
+func TestGroupQueueAndDelegatedTranscript(t *testing.T) {
+	app, view := motionApp(t)
+	defer view.Close()
+	cc := app.C.(*controller.Controller)
+	cc.ApplyState(svcproto.State{
+		Cwd: "/team", Ready: true, TurnControls: true,
+		Bots:          []bot.View{{ID: "team", Name: "Studio", HomePath: "/team", Members: []string{"lucy"}}},
+		AgentAccounts: map[string]bool{model.AgentCodex: true},
+		Threads: []model.Thread{
+			{ID: 1, Agent: model.AgentCodex, Busy: true, Queue: []model.QueuedMessage{
+				{ID: 1, SendRequest: model.SendRequest{Text: "@Lucy First"}},
+				{ID: 2, SendRequest: model.SendRequest{Text: "Second"}},
+			}},
+			{ID: 2, Agent: model.AgentCodex, ExecutionID: "task-review", Title: "Review draft"},
+		},
+	})
+	cc.SetActive(1)
+	app.Refresh()
+	view.Advance(time.Second)
+	if !view.HasText("2 queued · One per turn") || view.HasText("Steer now") || view.HasText("Combine") || view.HasText("Split turns") {
+		t.Fatalf("group replies must stay separate: %q", view.Texts())
+	}
+	cc.SetActive(2)
+	app.Refresh()
+	view.Advance(time.Second)
+	if app.IMName() != "" || view.HasText("Model settings") || !view.HasText("Review draft") {
+		t.Fatalf("delegated run presented as a group chat: %q", view.Texts())
+	}
+}
 
 func TestAgentPickerShowsAvailableAgentsOnClick(t *testing.T) {
 	app, view := motionApp(t)

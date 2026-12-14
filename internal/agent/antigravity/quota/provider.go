@@ -5,11 +5,14 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"miya/internal/agent/catalog"
 	"miya/internal/agent/cli"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/quota"
 	"miya/internal/processenv"
 )
@@ -27,6 +30,29 @@ func (p Provider) Read(ctx context.Context) (quota.Reading, error) {
 
 func (p Provider) ReadWithAccount(ctx context.Context) (quota.Reading, error) {
 	return p.read(ctx, true)
+}
+
+func (p Provider) ReadProfile(ctx context.Context, target quota.Target, includeAccount bool) (quota.Reading, error) {
+	sub := Provider{
+		Binary: strings.TrimSpace(target.Binary),
+		Env:    target.Env,
+	}
+	if sub.Binary == "" {
+		sub.Binary = p.Binary
+	}
+	if len(sub.Env) == 0 {
+		sub.Env = p.Env
+	}
+	if home := strings.TrimSpace(target.Home); home != "" && envLookup(sub.Env, "ANTIGRAVITY_GEMINI_DIR") == "" {
+		sub.Env = profile.AntigravityIsolatedEnv(sub.Env, home, target.Legacy)
+	}
+	r, err := sub.read(ctx, includeAccount)
+	r.ProfileID = target.ProfileID
+	r.ProfileName = target.ProfileName
+	if strings.TrimSpace(target.Home) != "" {
+		r.Home = target.Home
+	}
+	return r, err
 }
 
 func (p Provider) read(ctx context.Context, includeAccount bool) (quota.Reading, error) {
@@ -67,16 +93,48 @@ func usageResponseWithEnv(ctx context.Context, binary string, env []string) ([]b
 		}
 		return nil, errUsageUnavailable
 	}
-	// The usage subcommand returns an error when signed out instead of starting login.
-	args := []string{"usage", "--json"}
 	childEnv := append([]string(nil), env...)
-	if dir := strings.TrimSpace(explicitEnvValue(env, "ANTIGRAVITY_GEMINI_DIR")); dir != "" {
-		args = append(args, "--gemini-dir", dir)
-	} else if isLeakedMiyaProfileDir(os.Getenv("ANTIGRAVITY_GEMINI_DIR")) {
-		if dir := profileDirFromEnv(env); dir != "" {
-			args = append(args, "--gemini-dir", dir)
-			childEnv = append(childEnv, "ANTIGRAVITY_GEMINI_DIR="+dir, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=")
+	dir := strings.TrimSpace(envLookup(env, "ANTIGRAVITY_GEMINI_DIR"))
+	if isLeakedMiyaProfileDir(os.Getenv("ANTIGRAVITY_GEMINI_DIR")) {
+		childEnv = append(childEnv, "ANTIGRAVITY_GEMINI_DIR="+dir,
+			"AGY_CLI_FORCE_FILE_TOKEN_STORAGE="+explicitEnvValue(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"))
+	}
+	// Unlike acp, agy 1.5.30 usage rejects --gemini-dir and looks in
+	// ~/.gemini even with ANTIGRAVITY_GEMINI_DIR set. Point only this child
+	// at the selected profile without copying credentials or changing them.
+	args := []string{"usage", "--json"}
+	if target, wsl := processenv.WSL(binary); wsl && dir != "" {
+		// HOME and symlinks must be set up inside the distribution.
+		const script = `set -e
+home=$(mktemp -d)
+trap 'rm -f "$home/.gemini"; rmdir "$home"' EXIT
+ln -s -- "$1" "$home/.gemini"
+shift
+HOME="$home" "$@"`
+		binary = processenv.WSLBinary(target.Distribution, "sh")
+		args = append([]string{"-c", script, "miya-agy-usage", dir, target.Binary}, args...)
+	} else if dir != "" {
+		dir, err := filepath.Abs(dir)
+		if err != nil {
+			return nil, err
 		}
+		home, _ := os.UserHomeDir()
+		if dir != filepath.Join(home, ".gemini") {
+			tmp, err := os.MkdirTemp("", "miya-agy-usage-")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(tmp)
+			if err := os.Symlink(dir, filepath.Join(tmp, ".gemini")); err != nil {
+				return nil, err
+			}
+			home = tmp
+		}
+		key := "HOME"
+		if runtime.GOOS == "windows" {
+			key = "USERPROFILE"
+		}
+		childEnv = append(childEnv, key+"="+home)
 	}
 	cmd := processenv.CommandContext(ctx, binary, args...)
 	cmd.Env, cmd.Dir, cmd.Stderr = processenv.Environ(binary, childEnv...), os.TempDir(), io.Discard

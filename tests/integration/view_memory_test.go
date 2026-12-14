@@ -211,6 +211,30 @@ func TestMobileMemoryReadOnlyPageAndDesktopIsolation(t *testing.T) {
 	}
 }
 
+func TestMobileMemoryKeepsScrollOnRefresh(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			m := testMobileApp()
+			m.State.Memory = true
+			m.Memories = mobile.MobileMemory{Project: "/a", Scope: "project", RequestedAt: time.Now()}
+			for i := range 12 {
+				m.Memories.List.Entries = append(m.Memories.List.Entries, memory.Entry{
+					ID: fmt.Sprint(i), Kind: "fact", State: "active", Content: fmt.Sprintf("Project note %d", i),
+				})
+			}
+			m.OpenDrawerPage("/memory")
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			tt.SetDark(dark)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			checkMobileScrollOnRefresh(t, tt, "Project note 3", "Revised note", func() {
+				m.Memories.List.Entries[3].Content = "Revised note"
+				m.Refresh()
+			})
+			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("memory-scrolled-dark-%v", dark))
+		})
+	}
+}
+
 func TestMemoryRefreshReplacesOmittedSettingsAndOldEntries(t *testing.T) {
 	app, _ := testApp(t)
 	c := app.C.(*controller.Controller)

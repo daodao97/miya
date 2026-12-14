@@ -328,6 +328,7 @@ func (f *ChannelForm) ChannelSaveInput(botID string) ChannelSaveInput {
 
 // Bot is the persisted record for one personal agent on this host.
 type Bot struct {
+	Members      []string         `json:"members,omitempty"`
 	ID           string           `json:"id"`
 	Version      uint64           `json:"version"`
 	Name         string           `json:"name"`
@@ -350,27 +351,28 @@ type Bot struct {
 
 // View is the lightweight bot summary pushed to desktop windows and phones.
 type View struct {
-	ID           string    `json:"id"`
-	Version      uint64    `json:"version"`
-	Name         string    `json:"name"`
-	Folder       string    `json:"folder"`
-	HomePath     string    `json:"homePath"`
-	Purpose      string    `json:"purpose,omitempty"`
-	Agent        string    `json:"agent,omitempty"`
-	ProfileID    string    `json:"profileId,omitempty"`
-	Model        string    `json:"model,omitempty"`
-	Effort       string    `json:"effort,omitempty"`
-	Policy       string    `json:"policy,omitempty"`
-	Paused       bool      `json:"paused,omitempty"`
-	FirstRun     bool      `json:"firstRun,omitempty"`
-	HomeServerID     string    `json:"homeServerId,omitempty"`
-	HomeAgent        string    `json:"homeAgent,omitempty"`
-	CanUndoMem       bool      `json:"canUndoMemory,omitempty"`
-	LookAroundOn     bool      `json:"lookAroundOn,omitempty"`
-	MemoryTidyOn     bool      `json:"memoryTidyOn,omitempty"`
-	EnabledChannels  int       `json:"enabledChannels,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	Members         []string  `json:"members,omitempty"`
+	ID              string    `json:"id"`
+	Version         uint64    `json:"version"`
+	Name            string    `json:"name"`
+	Folder          string    `json:"folder"`
+	HomePath        string    `json:"homePath"`
+	Purpose         string    `json:"purpose,omitempty"`
+	Agent           string    `json:"agent,omitempty"`
+	ProfileID       string    `json:"profileId,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	Effort          string    `json:"effort,omitempty"`
+	Policy          string    `json:"policy,omitempty"`
+	Paused          bool      `json:"paused,omitempty"`
+	FirstRun        bool      `json:"firstRun,omitempty"`
+	HomeServerID    string    `json:"homeServerId,omitempty"`
+	HomeAgent       string    `json:"homeAgent,omitempty"`
+	CanUndoMem      bool      `json:"canUndoMemory,omitempty"`
+	LookAroundOn    bool      `json:"lookAroundOn,omitempty"`
+	MemoryTidyOn    bool      `json:"memoryTidyOn,omitempty"`
+	EnabledChannels int       `json:"enabledChannels,omitempty"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 // Detail includes a bot's Markdown files, workbench state, routines, and channels.
@@ -390,26 +392,29 @@ type Detail struct {
 }
 
 type CreateInput struct {
-	Name      string `json:"name"`
-	Purpose   string `json:"purpose,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	ProfileID string `json:"profileId,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Policy    string `json:"policy,omitempty"`
+	Members   []string  `json:"members,omitempty"`
+	Starters  []Starter `json:"starters,omitempty"`
+	Name      string    `json:"name"`
+	Purpose   string    `json:"purpose,omitempty"`
+	Agent     string    `json:"agent,omitempty"`
+	ProfileID string    `json:"profileId,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	Effort    string    `json:"effort,omitempty"`
+	Policy    string    `json:"policy,omitempty"`
 }
 
 type UpdateInput struct {
-	ID         string  `json:"id"`
-	Version    uint64  `json:"version,omitempty"`
-	Name       *string `json:"name,omitempty"`
-	Agent      *string `json:"agent,omitempty"`
-	ProfileID  *string `json:"profileId,omitempty"`
-	Model      *string `json:"model,omitempty"`
-	Effort     *string `json:"effort,omitempty"`
-	Policy     *string `json:"policy,omitempty"`
-	Paused     *bool   `json:"paused,omitempty"`
-	MemoryTidy *bool   `json:"memoryTidy,omitempty"`
+	Members    *[]string `json:"members,omitempty"`
+	ID         string    `json:"id"`
+	Version    uint64    `json:"version,omitempty"`
+	Name       *string   `json:"name,omitempty"`
+	Agent      *string   `json:"agent,omitempty"`
+	ProfileID  *string   `json:"profileId,omitempty"`
+	Model      *string   `json:"model,omitempty"`
+	Effort     *string   `json:"effort,omitempty"`
+	Policy     *string   `json:"policy,omitempty"`
+	Paused     *bool     `json:"paused,omitempty"`
+	MemoryTidy *bool     `json:"memoryTidy,omitempty"`
 }
 
 type FilesUpdate struct {

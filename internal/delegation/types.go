@@ -44,6 +44,8 @@ type Config struct {
 }
 
 type StartInput struct {
+	RoleID         string `json:"role_id,omitempty"`
+	RoleName       string `json:"role_name,omitempty"`
 	From           string `json:"from"`
 	RequestID      string `json:"request_id"`
 	Target         string `json:"target,omitempty"`
@@ -71,6 +73,8 @@ type Result struct {
 }
 
 type Task struct {
+	RoleID           string          `json:"role_id,omitempty"`
+	RoleName         string          `json:"role_name,omitempty"`
 	ID               string          `json:"task_id"`
 	RequestID        string          `json:"request_id"`
 	RequestHash      string          `json:"request_hash"`
@@ -106,6 +110,7 @@ type Task struct {
 	LastSequence uint64    `json:"last_sequence,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	StartedAt    time.Time `json:"started_at,omitempty"`
+	AcceptedAt   time.Time `json:"accepted_at,omitzero"`
 	FinishedAt   time.Time `json:"finished_at,omitempty"`
 }
 

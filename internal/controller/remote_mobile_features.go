@@ -126,6 +126,9 @@ func (c *Controller) PhoneQueueAction(r remote.Request) error {
 }
 
 func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
+	if len(c.Profiles.Profiles) > 0 {
+		return c.phoneProfileQuotas()
+	}
 	var quotas []phoneproto.AgentQuota
 	for _, d := range agentmeta.Usage() {
 		if d.ID == appmodel.AgentCodex {
@@ -137,31 +140,98 @@ func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
 		if !c.AgentEnabled(d.ID) {
 			continue
 		}
-		q := phoneproto.AgentQuota{Agent: d.ID}
-		for _, w := range c.phoneQuota.windows[d.UsageID] {
-			if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
-				continue
-			}
-			q.Windows = append(q.Windows, phoneproto.QuotaWindow{
-				Label: quota.WindowLabel(w.Name), UsedPercent: quota.Percent(w.Used), ResetsAt: max(0, w.ResetsAt),
-			})
-		}
-		if len(q.Windows) != 0 {
-			quotas = append(quotas, q)
+		if windows := phoneQuotaWindows(c.phoneQuota.windows[d.UsageID]); len(windows) != 0 {
+			quotas = append(quotas, phoneproto.AgentQuota{Agent: d.ID, Windows: windows})
 		}
 	}
 	return quotas
 }
 
-func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
-	q := c.QuotaLimits.RateLimits
-	if v, ok := c.QuotaLimits.ByID[appmodel.CodexAccountLimitID]; ok {
+func (c *Controller) phoneProfileQuotas() []phoneproto.AgentQuota {
+	var quotas []phoneproto.AgentQuota
+	for _, d := range agentmeta.Usage() {
+		if !c.AgentEnabled(d.ID) {
+			continue
+		}
+		profiles := c.sortedNativeUsageProfiles(d.ID)
+		var active []phoneproto.AgentProfileQuota
+		for _, p := range profiles {
+			var windows []phoneproto.QuotaWindow
+			var plan string
+			if d.ID == appmodel.AgentCodex {
+				if rt, ok := c.codexRuntimes().Get(p.ID); ok {
+					windows = phoneCodexWindowsFromLimits(rt.QuotaLimits)
+				}
+				if len(windows) == 0 && c.isPrimaryCodexProfile(p.ID) {
+					windows = phoneCodexWindowsFromLimits(c.QuotaLimits)
+				}
+				if len(windows) > 0 {
+					plan = c.phoneQuota.profilePlans[p.ID]
+					if plan == "" && c.isPrimaryCodexProfile(p.ID) && c.AccountState.Identity != nil {
+						plan = strings.TrimSpace(c.AccountState.Identity.PlanType)
+					}
+				}
+			}
+			if len(windows) == 0 {
+				windows = phoneQuotaWindows(c.phoneQuota.profileWindows[p.ID])
+				plan = c.phoneQuota.profilePlans[p.ID]
+			}
+			if len(windows) == 0 && p.Legacy {
+				windows = phoneQuotaWindows(c.phoneQuota.windows[d.UsageID])
+			}
+			if len(windows) == 0 {
+				continue
+			}
+			name := strings.TrimSpace(p.Name)
+			if name == "" {
+				name = p.ID
+			}
+			active = append(active, phoneproto.AgentProfileQuota{
+				ProfileID:   p.ID,
+				ProfileName: name,
+				Plan:        plan,
+				Windows:     windows,
+			})
+		}
+		if len(active) == 0 {
+			if d.ID == appmodel.AgentCodex {
+				if q := c.phoneCodexQuota(); len(q.Windows) != 0 {
+					quotas = append(quotas, q)
+				}
+			}
+			continue
+		}
+		q := phoneproto.AgentQuota{Agent: d.ID, Windows: active[0].Windows}
+		if len(active) > 1 {
+			q.Profiles = active
+		}
+		quotas = append(quotas, q)
+	}
+	return quotas
+}
+
+func phoneQuotaWindows(src []quota.Window) []phoneproto.QuotaWindow {
+	var out []phoneproto.QuotaWindow
+	for _, w := range src {
+		if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
+			continue
+		}
+		out = append(out, phoneproto.QuotaWindow{
+			Label: quota.WindowLabel(w.Name), UsedPercent: quota.Percent(w.Used), ResetsAt: max(0, w.ResetsAt),
+		})
+	}
+	return out
+}
+
+func phoneCodexWindowsFromLimits(limits account.Limits) []phoneproto.QuotaWindow {
+	q := limits.RateLimits
+	if v, ok := limits.ByID[appmodel.CodexAccountLimitID]; ok {
 		q = &v
 	}
 	if q == nil {
-		return phoneproto.AgentQuota{}
+		return nil
 	}
-	windows := appmodel.ComposerQuotaWindows(c.QuotaLimits)
+	windows := appmodel.ComposerQuotaWindows(limits)
 	// Preserve additional account windows without using model-specific buckets.
 	for _, w := range []*account.QuotaWindow{q.Primary, q.Secondary} {
 		if w == nil {
@@ -177,7 +247,7 @@ func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
 			windows = append(windows, w)
 		}
 	}
-	result := phoneproto.AgentQuota{Agent: appmodel.AgentCodex}
+	var out []phoneproto.QuotaWindow
 	for _, w := range windows {
 		if math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) {
 			continue
@@ -196,7 +266,15 @@ func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
 		if w.ResetsAt != nil && *w.ResetsAt > 0 {
 			v.ResetsAt = *w.ResetsAt
 		}
-		result.Windows = append(result.Windows, v)
+		out = append(out, v)
 	}
-	return result
+	return out
+}
+
+func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
+	windows := phoneCodexWindowsFromLimits(c.QuotaLimits)
+	if len(windows) == 0 {
+		return phoneproto.AgentQuota{}
+	}
+	return phoneproto.AgentQuota{Agent: appmodel.AgentCodex, Windows: windows}
 }

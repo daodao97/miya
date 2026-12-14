@@ -374,3 +374,74 @@ func TestMobileAutomationsLongContentAndTextScaling(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileAutomationKeepsScrollOnRefresh(t *testing.T) {
+	for _, page := range []string{"detail", "list", "form"} {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dark=%v", page, dark), func(t *testing.T) {
+				m := testMobileApp()
+				m.State.Automations, m.State.AutomationCreate, m.State.AutomationRun = true, true, true
+				v := mobileAutomationFixture()
+				m.Autos.Loaded = true
+				label, updated := "", ""
+				var refresh func()
+				receive := func() {
+					data, err := json.Marshal(m.Autos.List)
+					if err != nil {
+						t.Fatal(err)
+					}
+					m.ReceiveAutomations(data, "")
+				}
+				switch page {
+				case "detail":
+					for i := 1; i <= 6; i++ {
+						run := v.Runs[0]
+						run.Started = run.Started.AddDate(0, 0, i)
+						run.Summary = fmt.Sprintf("仓库日报 %d", i)
+						v.Runs = append(v.Runs, run)
+					}
+					m.Autos.Detail, m.Autos.List = v.ID, []automation.View{v}
+					m.Router().Push("/automation")
+					label, updated = v.Runs[6].Summary, "已同步最新日报"
+					refresh = func() {
+						m.Autos.List[0].Runs[6].Summary = updated
+						receive()
+					}
+				case "list":
+					for i := range 8 {
+						item := v
+						item.ID, item.Name = fmt.Sprint(i), fmt.Sprintf("项目日报 %d", i)
+						m.Autos.List = append(m.Autos.List, item)
+					}
+					m.Router().Push("/automations")
+					label, updated = m.Autos.List[3].Name, "新项目日报"
+					refresh = func() {
+						m.Autos.List[3].Name = updated
+						receive()
+					}
+				case "form":
+					m.OpenAutomationCreate()
+					m.Autos.Form.Request, m.Autos.Form.Draft = v.Instructions, &v
+					label, updated = "Generated settings", "Generated settings"
+					refresh = m.Refresh
+				}
+				tt := ui.NewTester(m.ViewRoot, 390, 844)
+				tt.SetDark(dark)
+				setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+				defer tt.Close()
+				checkMobileScrollOnRefresh(t, tt, label, updated, refresh)
+				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("automation-%s-scrolled-dark-%v", page, dark))
+				if page == "detail" {
+					before, _ := tt.Find(updated)
+					if err := tt.Click("View result"); err != nil {
+						t.Fatal(err)
+					}
+					tt.Advance(1100 * time.Millisecond)
+					if after, ok := tt.Find(updated); !ok || after.Y != before.Y || !tt.HasText("测试全部通过") {
+						t.Fatalf("expanding a run moved or closed it: %v -> %v", before, after)
+					}
+				}
+			})
+		}
+	}
+}

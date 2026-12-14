@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -58,6 +59,12 @@ func (p Provider) Start(ctx context.Context, method string) (login.Flow, login.C
 	ctx, cancel := context.WithCancel(ctx)
 	args := []string{"acp", "--login", "--disable-telemetry"}
 	if dir := envValue(p.Env, "ANTIGRAVITY_GEMINI_DIR"); dir != "" {
+		if filepath.IsAbs(dir) {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				cancel()
+				return nil, login.Challenge{}, errStart
+			}
+		}
 		args = append(args, "--gemini-dir", dir)
 	}
 	cmd := processenv.CommandContext(ctx, path, args...)

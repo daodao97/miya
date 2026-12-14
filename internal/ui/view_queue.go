@@ -14,7 +14,7 @@ import (
 )
 
 // queueView keeps queued controls mounted while the current reply streams.
-func (app *App) queueView(threadID int) {
+func (app *App) queueView(threadID int, group bool) {
 	current := func() model.Thread {
 		app.track()
 		return app.C.Current()
@@ -32,7 +32,7 @@ func (app *App) queueView(threadID int) {
 	})
 	canSteer := ui.NewMemo(func() bool {
 		t := current()
-		return t.Busy && !t.Loading
+		return !group && t.Busy && !t.Loading
 	})
 	ui.Show(func() bool { return len(queue.Get()) > 0 }, func() {
 		ui.Column().Key("queue").Style(s.Gap(4), s.Padding(8, 10), s.Background(widgets.Subtle), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12), widgets.Reveal).Children(func() {
@@ -43,14 +43,14 @@ func (app *App) queueView(threadID int) {
 					if paused.Get() {
 						return fmt.Sprintf(tr("%d queued · Sending paused"), count)
 					}
-					if current().QueueSeparate {
+					if group || current().QueueSeparate {
 						return fmt.Sprintf(tr("%d queued · One per turn"), count)
 					}
 					return fmt.Sprintf(tr("%d queued · Sent together when the current turn ends"), count)
 				}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(widgets.Muted))
 				ui.Show(func() bool {
 					st := app.C.State()
-					return len(queue.Get()) > 1 && (st.Remote == nil || st.TurnControls)
+					return !group && len(queue.Get()) > 1 && (st.Remote == nil || st.TurnControls)
 				}, func() {
 					label := func() string {
 						if current().QueueSeparate {

@@ -26,6 +26,8 @@ func (c *Controller) RefreshAccount() {
 		return
 	}
 	c.refreshAgentAccounts()
+	c.phoneQuota.resetRefresh()
+	c.refreshPhoneQuotas(time.Now())
 	c.accountVersion++
 	request := c.accountVersion
 	if c.accountCancel != nil {

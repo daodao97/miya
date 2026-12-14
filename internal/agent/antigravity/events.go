@@ -75,6 +75,33 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		m := p.item(messages, "tool:"+u.ID, "tool", now, nextID)
 		view := *m.Presentation
 		input := toolInput(u.ToolCall)
+		if m.Kind == "plan" || isUpdateStepsTool(view.Title, u.ToolCall.Title, u.ToolCall.Name) {
+			if steps, ok := parseUpdateSteps(input); ok {
+				view.Plan = steps
+			}
+			if u.Status != "failed" || len(view.Plan) > 0 {
+				m.Kind = "plan"
+				view = model.MessagePresentation{
+					Title:  tr("Plan"),
+					Icon:   "stack-2",
+					Format: "text",
+					Plan:   view.Plan,
+				}
+				m.Presentation = &view
+				m.Content = ""
+				switch u.Status {
+				case "completed", "failed":
+					m.Status, m.CompletedAtMs = u.Status, now
+				case "pending", "in_progress":
+					m.Status, m.CompletedAtMs = "inProgress", 0
+				}
+				return
+			}
+			m.Kind = "tool"
+			if isDefaultTitle := view.Title == tr("Plan"); isDefaultTitle && u.ToolCall.Title == "" {
+				view.Title = "Run update_steps"
+			}
+		}
 		if u.ToolCall.Title != "" {
 			view.Title = u.ToolCall.Title
 		} else if view.Title == "" {
@@ -183,12 +210,86 @@ func normalizePlanStatus(status string) string {
 		return "inProgress"
 	case "done", "completed":
 		return "completed"
-	case "skipped":
+	case "skipped", "cancelled", "canceled":
 		return "skipped"
 	case "failed":
 		return "failed"
 	default:
 		return "pending"
+	}
+}
+
+func isUpdateStepsTool(candidates ...string) bool {
+	for _, s := range candidates {
+		s = strings.TrimSpace(s)
+		if rest, ok := strings.CutPrefix(s, "Run "); ok {
+			s = strings.TrimSpace(rest)
+		}
+		s = strings.TrimPrefix(s, "default_api:")
+		if s == "update_steps" {
+			return true
+		}
+	}
+	return false
+}
+
+func parseUpdateSteps(raw []byte) ([]model.PresentedPlanStep, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, false
+	}
+	var payload struct {
+		Steps *[]struct {
+			Title   string `json:"title"`
+			Step    string `json:"step"`
+			Content string `json:"content"`
+			Status  string `json:"status"`
+		} `json:"steps"`
+	}
+	if json.Unmarshal(raw, &payload) != nil || payload.Steps == nil {
+		return nil, false
+	}
+	steps := make([]model.PresentedPlanStep, 0, len(*payload.Steps))
+	for _, item := range *payload.Steps {
+		title := strings.TrimSpace(item.Title)
+		if title == "" {
+			title = strings.TrimSpace(item.Step)
+		}
+		if title == "" {
+			title = strings.TrimSpace(item.Content)
+		}
+		if title == "" {
+			continue
+		}
+		steps = append(steps, model.PresentedPlanStep{
+			Step:   title,
+			Status: normalizePlanStatus(item.Status),
+		})
+	}
+	return steps, true
+}
+
+func upgradeLegacySavedPlans(messages []model.Message) {
+	for i := range messages {
+		p := messages[i].Presentation
+		if p == nil || len(p.Plan) > 0 || !isUpdateStepsTool(p.Title) {
+			continue
+		}
+		src := p.Content
+		if src == "" {
+			src = messages[i].Content
+		}
+		steps, ok := parseUpdateSteps([]byte(src))
+		if !ok || len(steps) == 0 {
+			continue
+		}
+		messages[i].Kind = "plan"
+		messages[i].Content = ""
+		messages[i].Presentation = &model.MessagePresentation{
+			Title:  tr("Plan"),
+			Icon:   "stack-2",
+			Format: "text",
+			Plan:   steps,
+		}
 	}
 }
 

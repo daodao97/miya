@@ -173,6 +173,9 @@ func StartWithEnv(ctx context.Context, binary, cwd string, env []string, args ..
 	cmd.Dir = cwd
 	// Authentication and provider configuration remain owned by Codex.
 	cmd.Env = processenv.WithPath(env, binary)
+	if err := ensureCodexHome(cmd.Env); err != nil {
+		return nil, err
+	}
 	stderr := newStderrTail()
 	cmd.Stderr = stderr
 	// A background command Codex started can hold stderr open after Codex exits.
@@ -228,6 +231,22 @@ func StartWithEnv(ctx context.Context, binary, cwd string, env []string, args ..
 		return nil, err
 	}
 	return c, nil
+}
+
+// Codex CLI refuses to start app-server when CODEX_HOME points to a directory
+// that does not exist yet (for example, a newly created native profile).
+func ensureCodexHome(env []string) error {
+	var home string
+	for _, entry := range env {
+		key, val, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(key, "CODEX_HOME") {
+			home = strings.TrimSpace(val)
+		}
+	}
+	if home == "" || !filepath.IsAbs(home) {
+		return nil
+	}
+	return os.MkdirAll(home, 0o700)
 }
 func newClient(input io.WriteCloser) *Client {
 	return &Client{input: input, pending: make(map[string]chan response), done: make(chan struct{}), events: make(chan Frame, 256)}

@@ -11,6 +11,7 @@ import (
 
 	"miya/internal/agent/account"
 	"miya/internal/agent/catalog"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/quota"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/locales"
@@ -174,5 +175,84 @@ func TestPhoneQuotaRefreshSharedUntilLastDisconnect(t *testing.T) {
 	c.refreshPhoneQuotas(time.Now().Add(phoneQuotaInterval))
 	if c.phoneQuota.cancel != nil || claude.calls.Load() != 2 {
 		t.Fatal("quota reads resumed with no phone connected")
+	}
+}
+
+type phoneProfileQuotaProvider struct {
+	id          string
+	readProfile func(context.Context, quota.Target, bool) (quota.Reading, error)
+}
+
+func (p *phoneProfileQuotaProvider) ID() string { return p.id }
+func (p *phoneProfileQuotaProvider) Read(context.Context) (quota.Reading, error) {
+	return quota.Reading{Agent: p.id}, nil
+}
+func (p *phoneProfileQuotaProvider) ReadProfile(ctx context.Context, target quota.Target, includeAccount bool) (quota.Reading, error) {
+	return p.readProfile(ctx, target, includeAccount)
+}
+
+func TestPhoneQuotasGroupsMultipleCodexProfilesUnderOneAgent(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	previous := locales.Current()
+	t.Cleanup(func() { locales.SetCurrent(previous) })
+	locales.SetCurrent("en")
+
+	var polled []string
+	codexProv := &phoneProfileQuotaProvider{
+		id: catalog.For(catalog.Codex).UsageID,
+		readProfile: func(_ context.Context, target quota.Target, _ bool) (quota.Reading, error) {
+			polled = append(polled, target.ProfileID)
+			return quota.Reading{
+				Agent:       "codex",
+				ProfileID:   target.ProfileID,
+				ProfileName: target.ProfileName,
+				Account:     "secret-dev1@example.com",
+				AccountKey:  "id:secret-acct",
+				Plan:        "pro",
+				Windows:     []quota.Window{{Name: "5 hours", Used: 42, ResetsAt: 200}},
+			}, nil
+		},
+	}
+
+	short := 300
+	dispatch := make(chan func(), 8)
+	c := &Controller{
+		Run: func(f func()) { dispatch <- f },
+		Profiles: profile.Config{
+			Version:  profile.CurrentVersion,
+			Defaults: map[string]string{catalog.Codex: "codex-default"},
+			Profiles: []profile.Profile{
+				{ID: "codex-default", Name: "Codex", Agent: catalog.Codex, Enabled: true, Legacy: true, AuthMode: profile.AuthNative},
+				{ID: "codex-dev1", Name: "dev1", Agent: catalog.Codex, Enabled: true, AuthMode: profile.AuthNative},
+			},
+		},
+		QuotaLimits: account.Limits{
+			RateLimits: &account.QuotaSnapshot{
+				Primary: &account.QuotaWindow{WindowDurationMins: &short, UsedPercent: 17},
+			},
+		},
+	}
+	c.phoneQuota.service = quota.NewService(codexProv)
+
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	c.watchPhoneQuotas(ctx)
+	runPhoneQuotaDispatch(t, dispatch)
+
+	if !slices.Equal(polled, []string{"codex-dev1"}) {
+		t.Fatalf("expected only non-live secondary Codex profile to be polled, got %v", polled)
+	}
+	quotas := c.PhoneQuotas()
+	if len(quotas) != 1 || quotas[0].Agent != catalog.Codex {
+		t.Fatalf("expected one grouped Codex AgentQuota entry, got %+v", quotas)
+	}
+	if len(quotas[0].Profiles) != 2 {
+		t.Fatalf("expected 2 grouped Codex profiles, got %+v", quotas[0].Profiles)
+	}
+	if quotas[0].Profiles[0].ProfileID != "codex-default" || quotas[0].Profiles[0].Windows[0].UsedPercent != 17 {
+		t.Fatalf("primary Codex profile mismatch: %+v", quotas[0].Profiles[0])
+	}
+	if quotas[0].Profiles[1].ProfileID != "codex-dev1" || quotas[0].Profiles[1].ProfileName != "dev1" || quotas[0].Profiles[1].Plan != "pro" || quotas[0].Profiles[1].Windows[0].UsedPercent != 42 {
+		t.Fatalf("secondary Codex profile mismatch: %+v", quotas[0].Profiles[1])
 	}
 }

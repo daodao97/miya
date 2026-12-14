@@ -451,6 +451,57 @@ func browserLoginCopy(provider agentmeta.Descriptor) (help, placeholder string) 
 		tr("Paste authorization code#state")
 }
 
+const codexDeviceAuthSettingsURL = "https://chatgpt.com/settings/security#security-device-code-sign-in"
+
+func codexDeviceAuthTip(ctx *ui.Context, open func(string)) {
+	if open == nil {
+		open = func(link string) { go mygo.Shell.OpenExternal(link) }
+	}
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(4)).Children(func() {
+		ui.Text(tr("Enable device code sign-in for Codex, Excel, PowerPoint, and Word in ChatGPT security settings.")).
+			Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.4))
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
+			ui.ButtonBase().Key("open-security-settings").
+				Label(codexDeviceAuthSettingsURL).
+				Tooltip(codexDeviceAuthSettingsURL).
+				Style(
+					style.Direction(style.Horizontal),
+					style.Align(style.Center),
+					style.Gap(3),
+					style.MinWidth(0),
+					style.Padding(0),
+					style.Background(style.Transparent),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Opacity(0.8)),
+					style.Pressed(style.Opacity(0.65)),
+				).
+				OnClick(func() { open(codexDeviceAuthSettingsURL) }).
+				Children(func() {
+					ui.Text(codexDeviceAuthSettingsURL).Style(
+						style.MinWidth(0),
+						style.FontSize(11),
+						style.TextColor(widgets.Accent),
+						style.SingleLine(true),
+						style.Ellipsis("…"),
+					)
+					widgets.Icon("arrow-up-right", 12, widgets.Accent)
+				})
+			widgets.Quiet().Key("copy-security-settings").
+				Label(tr("Copy ChatGPT security settings link")).
+				Tooltip(tr("Copy link")).
+				Style(style.Width(22), style.Height(22), style.Padding(0), style.Radius(5), style.Justify(style.Center), style.NoShrink(true)).
+				OnClick(func() {
+					if ctx != nil {
+						ctx.WriteClipboard(codexDeviceAuthSettingsURL)
+					}
+				}).
+				Children(func() {
+					widgets.Icon("copy", 13, widgets.Muted)
+				})
+		})
+	})
+}
+
 // NativeLoginCard displays the sign-in state of one official CLI account.
 func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 	ctx := ui.Current()
@@ -538,6 +589,9 @@ func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 					})
 				}
 			})
+			if provider.ID == agentmeta.Codex {
+				codexDeviceAuthTip(ctx, nil)
+			}
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Text(func() string {
 					switch read().Phase {
@@ -557,6 +611,14 @@ func NativeLoginCard(agent string, state *AccountLoginUI, action func(string)) {
 				label = tr("Generate device code")
 			}
 			ui.Button(label).Key("start").Label(fmt.Sprintf(tr("Sign in to %s"), name)).Disabled(busy).OnClick(func() { action("start") })
+			if provider.ID == agentmeta.Codex {
+				ui.Show(func() bool {
+					id := read().Identity
+					return id == nil || !id.LoggedIn
+				}, func() {
+					codexDeviceAuthTip(ctx, nil)
+				})
+			}
 		})
 		ui.Show(func() bool { return read().Phase == "succeeded" }, func() {
 			ui.Text(tr("Sign-in completed and verified.")).Style(style.FontSize(12), style.TextColor(widgets.Success))

@@ -6,7 +6,31 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"miya/internal/agent/catalog"
+	"miya/internal/agent/quota"
 )
+
+func TestUsageWithExplicitDefaultDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".gemini")
+	if err := os.MkdirAll(filepath.Join(dir, "antigravity-cli"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-cli", "antigravity-oauth-token"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binary := fakeAgy(t, usageReply(geminiGroup))
+	target := quota.Target{
+		Agent: catalog.Antigravity, Legacy: true, Home: dir,
+		Env: []string{"ANTIGRAVITY_GEMINI_DIR=" + dir},
+	}
+	r, err := (Provider{Binary: binary}).ReadProfile(t.Context(), target, false)
+	if err != nil || !r.SignedIn || len(r.Windows) != 2 {
+		t.Fatalf("default profile reading = %+v, err = %v", r, err)
+	}
+}
 
 func TestSignedInWithEnvIsolatesDirectoriesAndBlocksKeychainFallback(t *testing.T) {
 	dirA := t.TempDir()
@@ -71,6 +95,9 @@ func TestProviderReadWithEnvIsolatesUsageAndAccountEmail(t *testing.T) {
 	fakeBin := filepath.Join(t.TempDir(), "fake-agy")
 	script := `#!/bin/sh
 if [ "$1" = "usage" ]; then
+  [ "$#" = 2 ] && [ "$2" = "--json" ] || exit 2
+  # agy 1.5.30 usage looks in ~/.gemini regardless of ANTIGRAVITY_GEMINI_DIR.
+  [ "$HOME/.gemini" -ef "$ANTIGRAVITY_GEMINI_DIR" ] || exit 3
   if [ "$ANTIGRAVITY_GEMINI_DIR" = "` + dirA + `" ]; then
     cat <<'EOF_A'
 ` + replyA + `

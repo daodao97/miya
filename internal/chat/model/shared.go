@@ -5,6 +5,7 @@ package model
 // Only capability and revision metadata travels with chat state. Task bodies,
 // context snapshots and results are fetched explicitly, never broadcast.
 type CollaborationStatus struct {
+	BotGroups    bool     `json:"bot_groups,omitempty"`
 	Version      int      `json:"version"`
 	Revision     uint64   `json:"revision"`
 	Operations   []string `json:"operations"`
@@ -16,6 +17,7 @@ type CollaborationStatus struct {
 // ComposerChoice is a completion the composer offers: a command, a
 // conversation, an agent or a file.
 type ComposerChoice struct {
+	BotID        string `json:"botId,omitempty"`
 	Name, Detail string
 	ArgumentHint string     `json:"argumentHint,omitempty"`
 	Ref          *ThreadRef `json:"ref,omitempty"`

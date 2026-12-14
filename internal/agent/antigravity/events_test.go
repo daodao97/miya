@@ -363,3 +363,69 @@ func TestPermissionModes(t *testing.T) {
 		t.Errorf("external lazy MCP tool under on-request = (%q, %v), want (\"\", false)", option, auto)
 	}
 }
+
+func TestProjectionMapsUpdateStepsToolCallsAndUpgradesSavedHistory(t *testing.T) {
+	const wire = `
+{"sessionUpdate":"tool_call","toolCallId":"steps_1","name":"update_steps","title":"Run update_steps","kind":"other","status":"in_progress","rawInput":{"steps":[{"title":"Inspect ACP schema","status":"in_progress"},{"title":"Wire checklist hoisting","status":"pending"},{"title":"Verify snapshot tests","status":"pending"}]}}
+{"sessionUpdate":"tool_call_update","toolCallId":"steps_1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"OK"}}]}
+{"sessionUpdate":"tool_call","toolCallId":"read_1","title":"Read events.go","kind":"read","status":"completed","locations":[{"path":"internal/agent/antigravity/events.go"}]}
+{"sessionUpdate":"tool_call","toolCallId":"steps_2","title":"Run update_steps","kind":"other","status":"in_progress","rawInput":{"steps":[{"title":"Inspect ACP schema","status":"done"},{"title":"Wire checklist hoisting","status":"failed"},{"title":"Verify snapshot tests","status":"skipped"}]}}
+{"sessionUpdate":"tool_call_update","toolCallId":"steps_2","status":"completed","rawOutput":"\"OK\""}
+{"sessionUpdate":"agent_message_chunk","messageId":"ans","content":{"type":"text","text":"All done."}}
+`
+	var messages []model.Message
+	p := projection{prefix: "turn"}
+	next := 0
+	for _, line := range strings.Split(strings.TrimSpace(wire), "\n") {
+		var u native.Update
+		if err := json.Unmarshal([]byte(line), &u); err != nil {
+			t.Fatal(err)
+		}
+		p.apply(&messages, u, 10, func() int { next++; return next })
+	}
+
+	if len(messages) != 4 {
+		t.Fatalf("messages len = %d, want 4: %+v", len(messages), messages)
+	}
+	for _, idx := range []int{0, 2} {
+		m := messages[idx]
+		if m.Kind != "plan" || m.Status != "completed" || m.Content != "" || m.Presentation.Content != "" {
+			t.Fatalf("messages[%d] = %+v, pres = %+v", idx, m, m.Presentation)
+		}
+	}
+	plan, body := presentation.ExtractTurnPlan(messages)
+	if len(plan.Steps) != 3 ||
+		plan.Steps[0] != (model.PresentedPlanStep{Step: "Inspect ACP schema", Status: "completed"}) ||
+		plan.Steps[1] != (model.PresentedPlanStep{Step: "Wire checklist hoisting", Status: "failed"}) ||
+		plan.Steps[2] != (model.PresentedPlanStep{Step: "Verify snapshot tests", Status: "skipped"}) {
+		t.Fatalf("extracted plan = %+v", plan)
+	}
+	if got := presentation.PlanSummaryLabel(plan.Steps); got != "Plan · 1 / 3 completed · 1 failed · 1 skipped" {
+		t.Fatalf("summary label = %q", got)
+	}
+	if len(body) != 2 || body[0].Presentation.Title != "Read events.go" || body[1].Role != "assistant" {
+		t.Fatalf("filtered body = %+v", body)
+	}
+
+	// Saved pre-migration Antigravity history with Kind=="tool" and raw JSON steps
+	// should upgrade cleanly on readHistory.
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	rawSteps := `{"steps":[{"status":"done","title":"Step A"},{"status":"in_progress","title":"Step B"}]}`
+	legacy := []model.Message{
+		{
+			ID: 1, Role: "activity", Kind: "tool", Status: "completed", Content: rawSteps,
+			Presentation: &model.MessagePresentation{Title: "Run update_steps", Content: rawSteps, Format: "text"},
+		},
+	}
+	if err := saveHistory("legacy-steps", legacy); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := readHistory("legacy-steps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 1 || loaded[0].Kind != "plan" || loaded[0].Content != "" || len(loaded[0].Presentation.Plan) != 2 ||
+		loaded[0].Presentation.Plan[0].Status != "completed" || loaded[0].Presentation.Plan[1].Status != "inProgress" {
+		t.Fatalf("upgraded legacy history = %+v, pres = %+v", loaded, loaded[0].Presentation)
+	}
+}

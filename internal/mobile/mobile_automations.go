@@ -127,18 +127,34 @@ func (m *App) ReceiveAutomations(data json.RawMessage, message string) {
 }
 
 func (m *App) automationsPage(detail bool) {
-	widgets.TimedView(func() {
-		m.revision().Get()
-		_ = m.Router().Path()
-	}, func(after func(time.Duration)) {
-
-		path, title, trailingCount := "/automations", tr("Automations"), 2
-		if detail {
-			path, title, trailingCount = "/automation", tr("Automation details"), 1
-		}
-		active := m.Router().Path() == path
-		p, a := m.Pal, &m.Autos
-		if active {
+	path, title, trailingCount := "/automations", tr("Automations"), 2
+	if detail {
+		path, title, trailingCount = "/automation", tr("Automation details"), 1
+	}
+	p, a := m.Pal, &m.Autos
+	refreshDisabled := ui.NewSignal(true)
+	m.navBar(navBarOptions{
+		Path:          path,
+		Title:         title,
+		TrailingCount: trailingCount,
+		Trailing: func() {
+			m.navAction("refresh", tr("Refresh automations"), "refresh").Disabled(refreshDisabled.Get).OnClick(func() {
+				defer m.Refresh()
+				m.loadPhoneAutomations()
+			})
+			if !detail {
+				m.navAction("create", tr("New automation"), "plus").Disabled(func() bool {
+					m.revision().Get()
+					return !m.Connected || !m.State.AutomationCreate
+				}).OnClick(func() {
+					defer m.Refresh()
+					m.OpenAutomationCreate()
+				})
+			}
+		},
+	})
+	m.timedPageBody("automations-content", 16, func(after func(time.Duration)) {
+		if m.Router().Path() == path {
 			if a.RunRequest != "" && time.Since(a.RunRequestedAt) > 30*time.Second {
 				a.RunRequest, a.runErr = "", tr("Request timed out. Refresh to check run status.")
 				a.RequestedAt = time.Time{}
@@ -157,78 +173,58 @@ func (m *App) automationsPage(detail bool) {
 				after(time.Second)
 			}
 		}
-		m.navBar(navBarOptions{
-			Path:          path,
-			Title:         title,
-			TrailingCount: trailingCount,
-			Trailing: func() {
-				m.navAction("refresh", tr("Refresh automations"), "refresh").Disabled(!m.Connected || !m.State.Automations || a.Loading).OnClick(func() {
-					defer m.Refresh()
-					m.loadPhoneAutomations()
+		refreshDisabled.Set(!m.Connected || !m.State.Automations || a.Loading)
+		switch {
+		case !m.Connected:
+			message := tr("Connect to your desktop to view automations.")
+			if a.Loaded {
+				message = tr("Disconnected. Showing the last synced content.")
+			}
+			ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
+		case !m.State.Automations:
+			m.automationPhoneEmpty(tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
+			return
+		}
+		if a.Err != "" {
+			ui.Text(a.Err).Style(s.FontSize(m.Font(14)), s.TextColor(widgets.Danger))
+		}
+		if !detail && m.Connected && !m.State.AutomationCreate {
+			ui.Text(tr("Update the desktop app to create automations on your phone")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
+		}
+		if !a.Loaded {
+			if a.Loading {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spinner()
+					ui.Text(tr("Loading…")).Style(s.TextColor(p.muted))
 				})
-				m.navAction("create", tr("New automation"), "plus").Disabled(!m.Connected || !m.State.AutomationCreate).OnClick(func() {
-					defer m.Refresh()
-					if !detail {
-						m.OpenAutomationCreate()
-					}
-				})
-			},
+			}
+			return
+		}
+		if detail {
+			for _, v := range a.List {
+				if v.ID == a.Detail {
+					m.automationPhoneDetail(v)
+					return
+				}
+			}
+			ui.Text(tr("This automation was deleted")).Style(s.TextColor(p.muted))
+			return
+		}
+		if len(a.List) == 0 {
+			message := tr("Tap the top-right button to create a task and schedule.")
+			if !m.State.AutomationCreate {
+				message = tr("Create one on your desktop or in a conversation.")
+			}
+			m.automationPhoneEmpty(tr("No automations yet"), message)
+			return
+		}
+		m.automationPhoneAttention(a.List)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			for _, v := range a.List {
+				m.automationPhoneRow(v)
+			}
 		})
-		ui.ScrollView().Key("automations-content").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(16)).Children(func() {
-				switch {
-				case !m.Connected:
-					message := tr("Connect to your desktop to view automations.")
-					if a.Loaded {
-						message = tr("Disconnected. Showing the last synced content.")
-					}
-					ui.Text(message).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
-				case !m.State.Automations:
-					m.automationPhoneEmpty(tr("Desktop update required"), tr("Update to view automations. If already updated, try again shortly."))
-					return
-				}
-				if a.Err != "" {
-					ui.Text(a.Err).Style(s.FontSize(m.Font(14)), s.TextColor(widgets.Danger))
-				}
-				if !detail && m.Connected && !m.State.AutomationCreate {
-					ui.Text(tr("Update the desktop app to create automations on your phone")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
-				}
-				if !a.Loaded {
-					if a.Loading {
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Spinner()
-							ui.Text(tr("Loading…")).Style(s.TextColor(p.muted))
-						})
-					}
-					return
-				}
-				if detail {
-					for _, v := range a.List {
-						if v.ID == a.Detail {
-							m.automationPhoneDetail(v)
-							return
-						}
-					}
-					ui.Text(tr("This automation was deleted")).Style(s.TextColor(p.muted))
-					return
-				}
-				if len(a.List) == 0 {
-					message := tr("Tap the top-right button to create a task and schedule.")
-					if !m.State.AutomationCreate {
-						message = tr("Create one on your desktop or in a conversation.")
-					}
-					m.automationPhoneEmpty(tr("No automations yet"), message)
-					return
-				}
-				m.automationPhoneAttention(a.List)
-				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-					for _, v := range a.List {
-						m.automationPhoneRow(v)
-					}
-				})
-				m.automationPhoneBriefing()
-			})
-		})
+		m.automationPhoneBriefing()
 	})
 }
 

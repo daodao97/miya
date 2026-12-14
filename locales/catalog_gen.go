@@ -34,6 +34,342 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// ImNoActiveMembers says "No active group members"
+// in the language the app shows.
+func ImNoActiveMembers() string {
+	return i18n.Say(func(l string) string { return In(l).ImNoActiveMembers() })
+}
+
+// ImNoActiveMembers says "No active group members"
+// in the language of msgs.
+func (msgs Messages) ImNoActiveMembers() string {
+	return Catalog.Format(msgs.locale, "imNoActiveMembers", nil)
+}
+
+// ImMentionBot says "Mention assistant"
+// in the language the app shows.
+func ImMentionBot() string {
+	return i18n.Say(func(l string) string { return In(l).ImMentionBot() })
+}
+
+// ImMentionBot says "Mention assistant"
+// in the language of msgs.
+func (msgs Messages) ImMentionBot() string {
+	return Catalog.Format(msgs.locale, "imMentionBot", nil)
+}
+
+// BotGroupBot says "Bot"
+// in the language the app shows.
+func BotGroupBot() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupBot() })
+}
+
+// BotGroupBot says "Bot"
+// in the language of msgs.
+func (msgs Messages) BotGroupBot() string {
+	return Catalog.Format(msgs.locale, "botGroupBot", nil)
+}
+
+// BotGroupCreate says "Create group"
+// in the language the app shows.
+func BotGroupCreate() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupCreate() })
+}
+
+// BotGroupCreate says "Create group"
+// in the language of msgs.
+func (msgs Messages) BotGroupCreate() string {
+	return Catalog.Format(msgs.locale, "botGroupCreate", nil)
+}
+
+// BotGroupEngineer says "Engineer"
+// in the language the app shows.
+func BotGroupEngineer() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupEngineer() })
+}
+
+// BotGroupEngineer says "Engineer"
+// in the language of msgs.
+func (msgs Messages) BotGroupEngineer() string {
+	return Catalog.Format(msgs.locale, "botGroupEngineer", nil)
+}
+
+// BotGroupBuild says "Implement changes and verify them with targeted tests."
+// in the language the app shows.
+func BotGroupBuild() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupBuild() })
+}
+
+// BotGroupBuild says "Implement changes and verify them with targeted tests."
+// in the language of msgs.
+func (msgs Messages) BotGroupBuild() string {
+	return Catalog.Format(msgs.locale, "botGroupBuild", nil)
+}
+
+// BotGroupReviewer says "Reviewer"
+// in the language the app shows.
+func BotGroupReviewer() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupReviewer() })
+}
+
+// BotGroupReviewer says "Reviewer"
+// in the language of msgs.
+func (msgs Messages) BotGroupReviewer() string {
+	return Catalog.Format(msgs.locale, "botGroupReviewer", nil)
+}
+
+// BotGroupReview says "Review changes for regressions, edge cases and missing tests."
+// in the language the app shows.
+func BotGroupReview() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupReview() })
+}
+
+// BotGroupReview says "Review changes for regressions, edge cases and missing tests."
+// in the language of msgs.
+func (msgs Messages) BotGroupReview() string {
+	return Catalog.Format(msgs.locale, "botGroupReview", nil)
+}
+
+// BotGroupWriter says "Writer"
+// in the language the app shows.
+func BotGroupWriter() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupWriter() })
+}
+
+// BotGroupWriter says "Writer"
+// in the language of msgs.
+func (msgs Messages) BotGroupWriter() string {
+	return Catalog.Format(msgs.locale, "botGroupWriter", nil)
+}
+
+// BotGroupDraft says "Draft clear content for the intended audience."
+// in the language the app shows.
+func BotGroupDraft() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupDraft() })
+}
+
+// BotGroupDraft says "Draft clear content for the intended audience."
+// in the language of msgs.
+func (msgs Messages) BotGroupDraft() string {
+	return Catalog.Format(msgs.locale, "botGroupDraft", nil)
+}
+
+// BotGroupEditor says "Editor"
+// in the language the app shows.
+func BotGroupEditor() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupEditor() })
+}
+
+// BotGroupEditor says "Editor"
+// in the language of msgs.
+func (msgs Messages) BotGroupEditor() string {
+	return Catalog.Format(msgs.locale, "botGroupEditor", nil)
+}
+
+// BotGroupEdit says "Check facts, structure and tone before publication."
+// in the language the app shows.
+func BotGroupEdit() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupEdit() })
+}
+
+// BotGroupEdit says "Check facts, structure and tone before publication."
+// in the language of msgs.
+func (msgs Messages) BotGroupEdit() string {
+	return Catalog.Format(msgs.locale, "botGroupEdit", nil)
+}
+
+// BotGroupPersonal says "Personal assistant"
+// in the language the app shows.
+func BotGroupPersonal() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupPersonal() })
+}
+
+// BotGroupPersonal says "Personal assistant"
+// in the language of msgs.
+func (msgs Messages) BotGroupPersonal() string {
+	return Catalog.Format(msgs.locale, "botGroupPersonal", nil)
+}
+
+// BotGroupChat says "Group chat"
+// in the language the app shows.
+func BotGroupChat() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupChat() })
+}
+
+// BotGroupChat says "Group chat"
+// in the language of msgs.
+func (msgs Messages) BotGroupChat() string {
+	return Catalog.Format(msgs.locale, "botGroupChat", nil)
+}
+
+// BotGroupDev says "Development team"
+// in the language the app shows.
+func BotGroupDev() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupDev() })
+}
+
+// BotGroupDev says "Development team"
+// in the language of msgs.
+func (msgs Messages) BotGroupDev() string {
+	return Catalog.Format(msgs.locale, "botGroupDev", nil)
+}
+
+// BotGroupWriting says "Writing team"
+// in the language the app shows.
+func BotGroupWriting() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupWriting() })
+}
+
+// BotGroupWriting says "Writing team"
+// in the language of msgs.
+func (msgs Messages) BotGroupWriting() string {
+	return Catalog.Format(msgs.locale, "botGroupWriting", nil)
+}
+
+// BotGroupRoute says "The group coordinator routes @mentions. Each member replies in a separate session."
+// in the language the app shows.
+func BotGroupRoute() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupRoute() })
+}
+
+// BotGroupRoute says "The group coordinator routes @mentions. Each member replies in a separate session."
+// in the language of msgs.
+func (msgs Messages) BotGroupRoute() string {
+	return Catalog.Format(msgs.locale, "botGroupRoute", nil)
+}
+
+// BotGroupAlso says "Also creates two assistants:"
+// in the language the app shows.
+func BotGroupAlso() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupAlso() })
+}
+
+// BotGroupAlso says "Also creates two assistants:"
+// in the language of msgs.
+func (msgs Messages) BotGroupAlso() string {
+	return Catalog.Format(msgs.locale, "botGroupAlso", nil)
+}
+
+// BotGroupMembers says "Group members"
+// in the language the app shows.
+func BotGroupMembers() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupMembers() })
+}
+
+// BotGroupMembers says "Group members"
+// in the language of msgs.
+func (msgs Messages) BotGroupMembers() string {
+	return Catalog.Format(msgs.locale, "botGroupMembers", nil)
+}
+
+// BotGroupEmpty says "Create an assistant first or choose a team template."
+// in the language the app shows.
+func BotGroupEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupEmpty() })
+}
+
+// BotGroupEmpty says "Create an assistant first or choose a team template."
+// in the language of msgs.
+func (msgs Messages) BotGroupEmpty() string {
+	return Catalog.Format(msgs.locale, "botGroupEmpty", nil)
+}
+
+// BotGroupKeep says "Keep at least one group member."
+// in the language the app shows.
+func BotGroupKeep() string {
+	return i18n.Say(func(l string) string { return In(l).BotGroupKeep() })
+}
+
+// BotGroupKeep says "Keep at least one group member."
+// in the language of msgs.
+func (msgs Messages) BotGroupKeep() string {
+	return Catalog.Format(msgs.locale, "botGroupKeep", nil)
+}
+
+// InboxMessages says "Messages"
+// in the language the app shows.
+func InboxMessages() string {
+	return i18n.Say(func(l string) string { return In(l).InboxMessages() })
+}
+
+// InboxMessages says "Messages"
+// in the language of msgs.
+func (msgs Messages) InboxMessages() string {
+	return Catalog.Format(msgs.locale, "inboxMessages", nil)
+}
+
+// InboxWork says "Work items"
+// in the language the app shows.
+func InboxWork() string {
+	return i18n.Say(func(l string) string { return In(l).InboxWork() })
+}
+
+// InboxWork says "Work items"
+// in the language of msgs.
+func (msgs Messages) InboxWork() string {
+	return Catalog.Format(msgs.locale, "inboxWork", nil)
+}
+
+// InboxExec says "Open execution"
+// in the language the app shows.
+func InboxExec() string {
+	return i18n.Say(func(l string) string { return In(l).InboxExec() })
+}
+
+// InboxExec says "Open execution"
+// in the language of msgs.
+func (msgs Messages) InboxExec() string {
+	return Catalog.Format(msgs.locale, "inboxExec", nil)
+}
+
+// InboxOrigin says "Original chat"
+// in the language the app shows.
+func InboxOrigin() string {
+	return i18n.Say(func(l string) string { return In(l).InboxOrigin() })
+}
+
+// InboxOrigin says "Original chat"
+// in the language of msgs.
+func (msgs Messages) InboxOrigin() string {
+	return Catalog.Format(msgs.locale, "inboxOrigin", nil)
+}
+
+// InboxAccept says "Accept result"
+// in the language the app shows.
+func InboxAccept() string {
+	return i18n.Say(func(l string) string { return In(l).InboxAccept() })
+}
+
+// InboxAccept says "Accept result"
+// in the language of msgs.
+func (msgs Messages) InboxAccept() string {
+	return Catalog.Format(msgs.locale, "inboxAccept", nil)
+}
+
+// InboxFailed says "Failed or stopped"
+// in the language the app shows.
+func InboxFailed() string {
+	return i18n.Say(func(l string) string { return In(l).InboxFailed() })
+}
+
+// InboxFailed says "Failed or stopped"
+// in the language of msgs.
+func (msgs Messages) InboxFailed() string {
+	return Catalog.Format(msgs.locale, "inboxFailed", nil)
+}
+
+// InboxLimit says "Showing live tasks first, then recent results (up to 100)"
+// in the language the app shows.
+func InboxLimit() string {
+	return i18n.Say(func(l string) string { return In(l).InboxLimit() })
+}
+
+// InboxLimit says "Showing live tasks first, then recent results (up to 100)"
+// in the language of msgs.
+func (msgs Messages) InboxLimit() string {
+	return Catalog.Format(msgs.locale, "inboxLimit", nil)
+}
+
 // RunAgentReport says "Agent report"
 // in the language the app shows.
 func RunAgentReport() string {
@@ -27554,6 +27890,30 @@ func (msgs Messages) UnableToSendAside() string {
 	return Catalog.Format(msgs.locale, "unableToSendAside", nil)
 }
 
+// ModelPickerSearch says "Search models"
+// in the language the app shows.
+func ModelPickerSearch() string {
+	return i18n.Say(func(l string) string { return In(l).ModelPickerSearch() })
+}
+
+// ModelPickerSearch says "Search models"
+// in the language of msgs.
+func (msgs Messages) ModelPickerSearch() string {
+	return Catalog.Format(msgs.locale, "modelPickerSearch", nil)
+}
+
+// ModelPickerNoMatches says "No matching models"
+// in the language the app shows.
+func ModelPickerNoMatches() string {
+	return i18n.Say(func(l string) string { return In(l).ModelPickerNoMatches() })
+}
+
+// ModelPickerNoMatches says "No matching models"
+// in the language of msgs.
+func (msgs Messages) ModelPickerNoMatches() string {
+	return Catalog.Format(msgs.locale, "modelPickerNoMatches", nil)
+}
+
 // ProjectPickerSearch says "Search projects"
 // in the language the app shows.
 func ProjectPickerSearch() string {
@@ -30456,4 +30816,28 @@ func ClosePage() string {
 // in the language of msgs.
 func (msgs Messages) ClosePage() string {
 	return Catalog.Format(msgs.locale, "closePage", nil)
+}
+
+// CodexDeviceAuthSettingsTip says "Enable device code sign-in for Codex, Excel, PowerPoint, and Word in ChatGPT security settings."
+// in the language the app shows.
+func CodexDeviceAuthSettingsTip() string {
+	return i18n.Say(func(l string) string { return In(l).CodexDeviceAuthSettingsTip() })
+}
+
+// CodexDeviceAuthSettingsTip says "Enable device code sign-in for Codex, Excel, PowerPoint, and Word in ChatGPT security settings."
+// in the language of msgs.
+func (msgs Messages) CodexDeviceAuthSettingsTip() string {
+	return Catalog.Format(msgs.locale, "codexDeviceAuthSettingsTip", nil)
+}
+
+// CopyChatGPTSecuritySettingsLink says "Copy ChatGPT security settings link"
+// in the language the app shows.
+func CopyChatGPTSecuritySettingsLink() string {
+	return i18n.Say(func(l string) string { return In(l).CopyChatGPTSecuritySettingsLink() })
+}
+
+// CopyChatGPTSecuritySettingsLink says "Copy ChatGPT security settings link"
+// in the language of msgs.
+func (msgs Messages) CopyChatGPTSecuritySettingsLink() string {
+	return Catalog.Format(msgs.locale, "copyChatGPTSecuritySettingsLink", nil)
 }

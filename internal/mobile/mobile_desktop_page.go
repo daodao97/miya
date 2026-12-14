@@ -1319,6 +1319,9 @@ func (m *App) desktopPageView(p *MobileDesktopPage) {
 				TrailingCount: trailingCount,
 				Divider:       true,
 				Trailing: func() {
+					if p.Phase == "picker" && p.Busy {
+						ui.Spinner().Style(style.Margin(12))
+					}
 					if showRefresh {
 						m.navAction("desktop-refresh-windows", tr("Refresh list"), "refresh").OnClick(func() {
 							defer m.Refresh()
@@ -1365,7 +1368,7 @@ func (m *App) desktopPageView(p *MobileDesktopPage) {
 				case "live":
 					m.desktopLiveView(p)
 				case "picker":
-					ui.DynamicOn(m.revision().Get, func(_ uint64) { m.desktopPickerView(p) })
+					m.desktopPickerView(p)
 				default:
 					ui.DynamicOn(m.revision().Get, func(_ uint64) { m.desktopStateView(p) })
 				}
@@ -1401,7 +1404,17 @@ func (m *App) desktopStateView(p *MobileDesktopPage) {
 }
 
 func (m *App) desktopPickerView(p *MobileDesktopPage) {
-	ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+	// Thumbnail arrivals and list refreshes must not interrupt a swipe.
+	list := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	ui.Watch(func() int {
+		m.revision().Get()
+		return p.PickerTab
+	}, func(_, _ int) { list.ScrollTo(0, 0) })
+	list.Children(func() { m.desktopPickerContent(p) })
+}
+
+func (m *App) desktopPickerContent(p *MobileDesktopPage) {
+	ui.DynamicOn(m.revision().Get, func(_ uint64) {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
 			if p.Pickable && (p.AppsAvailable || p.DisplaysAvailable) {
 				var tabLabels []string
@@ -1434,8 +1447,8 @@ func (m *App) desktopPickerView(p *MobileDesktopPage) {
 					}
 				}, tabLabels...)
 			}
-			// Desktops, windows and apps cross over as the tabs change.
-			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Style(style.Width(style.Fill), style.Gap(10)).Style(widgets.CrossFade).Children(func() {
+			// Retain disabled cards during refresh to preserve the scroll range.
+			ui.Column().Key(fmt.Sprint("picker-tab-", p.PickerTab)).Disabled(p.Busy).Style(style.Width(style.Fill), style.Gap(10)).Style(widgets.CrossFade).Children(func() {
 				m.desktopPickerTab(p)
 			})
 		})
@@ -1457,11 +1470,7 @@ func (m *App) desktopPickerTab(p *MobileDesktopPage) {
 		ui.Text(p.appStatus).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
 	}
 	ui.Text(tr("Only the selected window is shared. Complete Touch ID or local confirmation on your Mac when required.")).Style(style.FontSize(m.Font(14)), style.TextColor(pal.muted), style.LineHeight(1.5))
-	if p.Busy {
-		ui.Spinner().Style(style.Margin(12))
-		return
-	}
-	if len(p.Windows) == 0 {
+	if len(p.Windows) == 0 && !p.Busy {
 		ui.Text(tr("No shareable windows.")).Style(style.FontSize(m.Font(15)), style.TextColor(pal.muted))
 	}
 	m.desktopWindowGrid(p)

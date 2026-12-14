@@ -8,6 +8,7 @@ import (
 	"io"
 	"miya/internal/processenv"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,6 +47,11 @@ func readCodex(ctx context.Context, binary, home string) (quota.Reading, error) 
 }
 
 func withCodex(ctx context.Context, binary, home string, run func(*codexRPC) error) error {
+	if dir := strings.TrimSpace(home); dir != "" && filepath.IsAbs(dir) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := processenv.CommandContext(ctx, binary, "app-server", "--listen", "stdio://")

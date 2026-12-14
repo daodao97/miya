@@ -3,6 +3,7 @@ package mobile
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
@@ -40,8 +41,23 @@ func (m *App) settingsHeader(path, title string) {
 }
 
 func (m *App) settingsBody(body func()) {
-	ui.ScrollView().Key("settings-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(24)).Children(body)
+	mobilePageBody("settings-scroll", 24, body)
+}
+
+func mobilePageBody(key string, gap float32, body func()) {
+	ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(gap)).Children(body)
+	})
+}
+
+// The route owns the scroll container. A timer tick or desktop update
+// replaces only its contents, so it cannot interrupt a swipe or reset Y.
+func (m *App) timedPageBody(key string, gap float32, body func(after func(time.Duration))) {
+	mobilePageBody(key, gap, func() {
+		widgets.TimedView(func() {
+			m.revision().Get()
+			_ = m.Router().Path()
+		}, body)
 	})
 }
 

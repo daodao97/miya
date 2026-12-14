@@ -43,9 +43,19 @@ func (app *View) delegationCall(id int, task model.DelegationCard, rows *ListHan
 				delegationBadge()
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 					ui.Text(title).Style(s.Width(s.Fill), s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.MaxLines(2), s.Ellipsis("…"))
-					delegationMeta(task.State, label, "")
+					review := ""
+					if task.Waiting {
+						review = tr("Waiting for you")
+					} else if task.Accepted {
+						review = tr("Accepted manually")
+					}
+					delegationMeta(task.State, label, review)
 					// Collapsed, the card still says how the task is going.
 					ui.Show(func() bool { return !isExpanded() }, func() {
+						// A completed member reply follows in its own bubble.
+						if task.RoleReply && task.State == string(dg.Completed) && ui.Untrack(app.imName) != "" {
+							return
+						}
 						if summary := delegationSummary(task); summary != "" {
 							ui.Text(summary).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(12), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 						}
@@ -80,6 +90,33 @@ func (app *View) delegationCall(id int, task model.DelegationCard, rows *ListHan
 // delegationReceipt quotes the calls whose tasks finished, one row each.
 // Each row points back to its call card, which holds the full result.
 func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.DelegationCard, rows *ListHandle) {
+	// A role's own words belong in the chat, not behind the task disclosure.
+	if ui.Untrack(app.imName) != "" {
+		var ordinary []model.DelegationCard
+		for i, task := range tasks {
+			if !task.RoleReply || task.Agent == "" {
+				ordinary = append(ordinary, task)
+				continue
+			}
+			ui.Column().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0)).Children(func() {
+				app.incoming(task.Agent, task.Thread, func() {
+					if task.Quote != "" && !task.Expired {
+						app.markdown(model.Message{Content: msgfmt.NativeText(task.Quote)}, false)
+					}
+					if task.Detail != "" || task.Blocked != "" || task.Expired || task.Quote == "" || delegationNeedsLook(task) {
+						delegationMeta(task.State, task.Title)
+						detail := task
+						detail.Quote = ""
+						app.delegationResult(detail, 0)
+					}
+				})
+			})
+		}
+		tasks = ordinary
+		if len(tasks) == 0 {
+			return
+		}
+	}
 	folded := func(i int) bool { return i >= receiptShown && !delegationNeedsLook(tasks[i]) }
 	foldable := 0
 	for i := range tasks {
@@ -240,6 +277,9 @@ func (app *View) revealDelegation(state *ListHandle, groups []msgfmt.MessageGrou
 	for i, g := range groups {
 		for _, m := range g.Messages {
 			if len(m.Delegations) > 0 && m.Delegations[0].TaskID == id && msgfmt.IsDelegationCall(m) {
+				if app.imName() != "" {
+					app.setIMActivityOpen(g.ID, true)
+				}
 				app.setOpen(m.ID, true)
 				state.ScrollTo(i, s.Start)
 				return
@@ -409,6 +449,12 @@ func (app *View) delegationThreadLink(raw string) {
 	}
 	label := tr("Open target conversation")
 	link := widgets.ToolButton("arrow-right", label).Key("thread").Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	app.bindDelegationLink(link, ref)
+}
+
+func (app *View) bindDelegationLink(link ui.Element, ref model.ThreadRef) {
+	label := tr("Open target conversation")
+	link.Label(label).Tooltip(label)
 	if app.Md.LinkMenu != nil {
 		link.ContextMenu(func(m *ui.Menu) { app.Md.LinkMenu(m, ref.URL()) })
 	}

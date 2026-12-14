@@ -22,7 +22,7 @@ import (
 )
 
 // Run holds the active turn on the workspace executor. The worker owns the
-// subprocess; cancellation and the prompt-written signal cross goroutines.
+// subprocess; only cancellation and prompt signals cross goroutines.
 type Run struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -34,9 +34,33 @@ type Run struct {
 	stopping      bool
 	stopTimer     *time.Timer
 	promptWritten chan struct{}
+	lastWrite     chan struct{}
+	binary        string
+	inlineImages  bool
+	pending       int
+	result        promptResult
+	done          chan struct{}
 	approvals     map[string]pendingApproval
 	projection    projection
 	firstMessage  int
+}
+
+type promptResult struct {
+	reason string
+	err    error
+}
+
+// agy can return end_turn for the previous prompt as soon as it receives
+// a steer. Only the last outstanding reply releases the ACP session.
+func (run *Run) promptDone(reason string, err error) {
+	if run.result.err == nil && (run.result.reason == "" || run.result.reason == "end_turn") {
+		run.result = promptResult{reason, err}
+	}
+	run.pending--
+	if run.pending == 0 {
+		run.streaming = false
+		close(run.done)
+	}
 }
 
 func (run *Run) promptSent() bool {
@@ -46,6 +70,15 @@ func (run *Run) promptSent() bool {
 	default:
 		return false
 	}
+}
+
+func (b *Adapter) userMessage(t model.Thread, req model.SendRequest, epoch string, now int64) model.Message {
+	id := b.host.NextID()
+	memoryID := b.host.Memories().BeginTurn(t, req, id)
+	shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
+	return model.Message{ID: id, Role: "user", Content: shown, Images: images,
+		Attachments: append([]string(nil), req.Attachments...), From: req.From, Parts: req.Parts, SentAtMs: now,
+		MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: epoch}
 }
 
 func (b *Adapter) Send(req model.SendRequest) int {
@@ -90,9 +123,7 @@ func (b *Adapter) Send(req model.SendRequest) int {
 	executionEpoch := c.ReserveExecutionEpoch(req.ExecutionID, epoch)
 	t.MemoryEpoch++
 	now := time.Now().UnixMilli()
-	messageID := c.NextID()
-	memoryID := c.Memories().BeginTurn(t, req, messageID)
-	shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
+	message := b.userMessage(t, req, epoch, now)
 	c.Update(t.ID, func(t *model.Thread) {
 		msgfmt.ResetTurnOutput(t)
 		t.ExecutionID, t.TurnID = req.ExecutionID, epoch
@@ -101,9 +132,7 @@ func (b *Adapter) Send(req model.SendRequest) int {
 		t.Busy, t.StopRequested = true, false
 		t.LastActivityAt, t.LastOutputAtMs = now, now
 		t.Status = tr("Starting…")
-		t.Messages = append(t.Messages, model.Message{ID: messageID, Role: "user", Content: shown, Images: images,
-			Attachments: append([]string(nil), req.Attachments...), From: req.From, Parts: req.Parts, SentAtMs: now,
-			MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: epoch})
+		t.Messages = append(t.Messages, message)
 	})
 	go b.execute(run, t, cwd, snap.Binary, append([]string(nil), snap.Env...), executionEpoch, req)
 	return t.ID
@@ -188,7 +217,9 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 				return false
 			}
 		}
-		run.streaming = true
+		run.binary, run.inlineImages = binary, caps.Prompt.Image
+		run.lastWrite, run.done = run.promptWritten, make(chan struct{})
+		run.streaming, run.pending = true, 1
 		c.Update(t.ID, func(t *model.Thread) {
 			t.LaunchModel = textutil.FirstNonEmpty(s.Config("model").CurrentValue, req.Model, s.Models.Current)
 			t.LaunchEffort = effort
@@ -204,7 +235,13 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 	cancel()
 	reason, err := client.Prompt(run.ctx, s.ID, input, func() { close(run.promptWritten) })
 	mem.Finish(run.promptSent())
-	return reason, err
+	c.Dispatch(func() { run.promptDone(reason, err) })
+	select {
+	case <-run.done:
+		return run.result.reason, run.result.err
+	case <-run.ctx.Done():
+		return "", run.ctx.Err()
+	}
 }
 
 func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {

@@ -288,3 +288,57 @@ func TestUsageStatusDoesNotTreatFailureAsUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestUsagePanelGroupsMultipleProfilesUnderOneAgentTab(t *testing.T) {
+	now := time.Now()
+	app := &desktopui.App{Usage: &desktopui.DesktopUsage{
+		Prefs:      desktopui.UsagePreferences{Agent: "codex"},
+		PanelAgent: "codex",
+		Readings: []agentusage.Reading{
+			{
+				Agent: "codex", ProfileID: "codex-default", ProfileName: "Codex",
+				Account: "primary@example.com", Plan: "plus", At: now,
+				Windows: []agentusage.Window{
+					{Name: "5 hours", Used: 17, Reset: "11-01 19:00"},
+					{Name: "7 days", Used: 62, Reset: "11-07 09:00"},
+				},
+			},
+			{
+				Agent: "codex", ProfileID: "codex-dev1", ProfileName: "dev1",
+				Account: "dev1@example.com", Plan: "pro", At: now,
+				Windows: []agentusage.Window{
+					{Name: "5 hours", Used: 42, Reset: "11-01 21:00"},
+					{Name: "7 days", Used: 85, Reset: "11-08 10:00"},
+				},
+			},
+			{
+				Agent: "claude", ProfileID: "claude-code-default", ProfileName: "Claude Code",
+				At: now, SignedIn: true,
+				Windows: []agentusage.Window{{Name: "5 hours", Used: 25}},
+			},
+		},
+	}}
+	for _, tc := range []struct {
+		name       string
+		appearance string
+		dark       bool
+	}{
+		{name: "usage-multi-codex-light", appearance: "light", dark: false},
+		{name: "usage-multi-codex-dark", appearance: "dark", dark: true},
+	} {
+		app.Appearance = tc.appearance
+		h := app.Usage.Height()
+		tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, float32(h))
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		for _, want := range []string{"Codex", "dev1", "primary@example.com", "dev1@example.com", "17%", "42%", "plus", "pro"} {
+			if !tt.HasText(want) {
+				t.Fatalf("%s: missing %q in %q", tc.name, want, tt.Texts())
+			}
+		}
+		if _, ok := tt.Find("View Codex usage"); !ok {
+			t.Fatalf("%s: missing single Codex tab", tc.name)
+		}
+		saveUsageImage(t, tt, tc.name)
+	}
+}

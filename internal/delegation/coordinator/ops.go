@@ -28,6 +28,7 @@ var commands []Command
 func Commands() []Command { return commands }
 
 type Args struct {
+	RoleID         string `json:"role_id,omitempty"`
 	RequestID      string `json:"request_id,omitempty"`
 	TaskID         string `json:"task_id,omitempty"`
 	Thread         string `json:"thread_id,omitempty"`
@@ -76,6 +77,7 @@ func init() {
 				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit", "full"}, "description": "What the new conversation may do without waiting for approval: read (read only, no network), edit (change files in the workspace and run local commands, no network), or full (full access including network/SSH; only allowed when this conversation itself has full access). Under read/edit, actions outside the workspace or requiring network/SSH are refused and listed in the result for you to handle here. Omit to inherit a Bot's permission policy (or the window's permission choice)."}
 				props["agent"] = str("Agent ID from list_agents; defaults to this conversation's agent.")
 				props["profile_id"] = str("Optional profile ID from list_agents profiles list; defaults to the agent's default profile.")
+				props["role_id"] = str("Bot conversations only: use another active bot's ID from list_bots for a project worker with that role, profile and model. Requires project except for read-only group discussions. Omit agent, profile_id, model and effort. Does not share private bot memories or start a direct message.")
 				props["project"] = str("Optional registered project path from list_projects. Only a Bot conversation may start tasks in another registered project.")
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")

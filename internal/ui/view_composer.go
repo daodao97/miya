@@ -24,7 +24,7 @@ import (
 	"miya/internal/widgets"
 )
 
-func (app *App) composerArea() {
+func (app *App) composerArea(mode composerMode) {
 
 	cc := app.C
 	cur := cc.Current()
@@ -41,8 +41,7 @@ func (app *App) composerArea() {
 			// What shows above the composer comes and goes in place: the
 			// ideas, the requests, the queue. Each is keyed, so that one
 			// leaving does not make another look new.
-			_, inBotWorkspace := cc.BotForPath(cc.State().Cwd)
-			if cur.ID == 0 && !inBotWorkspace {
+			if cur.ID == 0 && !mode.im {
 				st := app.currentRepoStatus(app.repoRootFor(cur), false)
 				ui.Column().Key("suggestions").Style(s.Width(s.Fill), s.Gap(8)).Style(widgets.Reveal).Children(func() {
 					ui.Text(tr("A few ideas to get started")).Style(s.AlignSelf(s.Start), s.FontSize(11), s.TextColor(widgets.Faint), s.Padding(0, 2, 0, 2))
@@ -83,7 +82,7 @@ func (app *App) composerArea() {
 					ui.Dynamic(func() { app.track(); app.approvalView(a) })
 				})
 			})
-			app.queueView(cur.ID)
+			app.queueView(cur.ID, mode.group)
 			ui.Dynamic(func() {
 				app.track()
 				cur := cc.Current()
@@ -103,7 +102,7 @@ func (app *App) composerArea() {
 						cc.Resume(cur, nil)
 					})
 				})
-			}, app.composerBox)
+			}, func() { app.composerBox(mode) })
 		})
 	})
 }
@@ -124,11 +123,14 @@ func (app *App) suggestion(symbol, text, prompt string) {
 	})
 }
 
-func (app *App) composerBox() {
+func (app *App) composerBox(mode composerMode) {
 
 	cc := app.C
 	box := ui.Column().Style(s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(16), s.Padding(12, 14, 10, 14), s.Gap(8), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.04)})).Style(widgets.HoverColors)
 
+	if mode.im {
+		box.Style(s.Padding(8, 10))
+	}
 	over := ui.NewSignal(false)
 	shadow := s.RGBA(0, 0, 0, 0.07)
 	if app.Dark {
@@ -163,22 +165,38 @@ func (app *App) composerBox() {
 				ui.For(attachments, func(path string) string { return path }, app.attachmentPreview)
 			})
 		})
-		app.composerInput()
+		var settings *ui.Signal[bool]
+		if mode.im {
+			settings = ui.NewSignal(false)
+			// /model opens the same picker even when the toolbar is collapsed.
+			ui.Show(func() bool {
+				app.revSignal().Get()
+				return settings.Get() || app.modelOpen
+			}, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Gap(2), widgets.Reveal).Children(app.composerSettings)
+			})
+		} else {
+			app.composerInput(false)
+		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 			widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
 				defer app.Bump()
 				app.attachFiles()
 			})
-			app.agentPicker()
-			app.profilePicker()
-			ui.Spacer()
-			app.permissionsPicker()
-			caps := cc.CurrentAgentControls().Caps()
-			if caps.Models {
-				app.modelPicker()
-			}
-			if caps.Effort {
-				app.effortPicker()
+			if mode.im {
+				if mode.mentions {
+					mention := widgets.Quiet().Key("mention-bot").Label(tr("Mention assistant")).Tooltip(tr("Mention assistant")).Style(s.Height(30), s.Width(30), s.Justify(s.Center))
+					mention.Disabled(func() bool { return cc.Current().Loading })
+					mention.Children(func() { ui.Text("@").Style(s.FontSize(17), s.TextColor(widgets.Muted)) })
+					mention.OnClick(app.mentionAssistant)
+				}
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.PaddingX(6)).Children(func() { app.composerInput(true) })
+				widgets.ToolButton("dots", tr("Model settings")).Key("bot-model-settings").Expanded(settings.Get).OnClick(func() {
+					settings.Set(!settings.Peek())
+					app.closeMenus()
+				})
+			} else {
+				app.composerSettings()
 			}
 			ui.Dynamic(func() {
 				app.track()
@@ -193,7 +211,7 @@ func (app *App) composerBox() {
 					label = tr("Add to queue")
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
-				if cur.Busy && hasDraft {
+				if cur.Busy && hasDraft && !mode.group {
 					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)
@@ -236,6 +254,37 @@ func (app *App) composerBox() {
 	})
 }
 
+func (app *App) composerSettings() {
+	app.agentPicker()
+	app.profilePicker()
+	ui.Spacer()
+	app.permissionsPicker()
+	caps := app.C.CurrentAgentControls().Caps()
+	if caps.Models {
+		app.modelPicker()
+	}
+	if caps.Effort {
+		app.effortPicker()
+	}
+}
+
+func (app *App) mentionAssistant() {
+	// Insert at the caret so adding a recipient keeps the rest of the draft.
+	m := &app.Complete
+	if m.Input.Doc == nil {
+		return
+	}
+	a, z := m.Input.Doc.Selection()
+	prefix := conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, min(a, z)))
+	insert := "@"
+	if prefix != "" && !strings.HasSuffix(prefix, " ") && !strings.HasSuffix(prefix, "\n") {
+		insert = " @"
+	}
+	value := m.Input.InsertText(insert)
+	app.focusComposer = true
+	m.editToken(app, value, len(prefix)+len(insert), true)
+}
+
 func (app *App) attachmentPreview(path string) {
 	remove := func() { app.C.RemoveAttachment(path) }
 	name := filepath.Base(path)
@@ -268,6 +317,7 @@ func (app *App) attachmentPreview(path string) {
 type completion struct {
 	Input      conversation.InlineThreadInput
 	Open       bool
+	botsOnly   bool
 	Choices    []model.ComposerChoice
 	selected   int
 	state      string
@@ -279,6 +329,7 @@ type completion struct {
 
 func (m *completion) Close() {
 	m.Open = false
+	m.botsOnly = false
 	m.generation++
 	if m.cancel != nil {
 		m.cancel()
@@ -298,6 +349,10 @@ func (m *completion) edit(app *App, value string) {
 }
 
 func (m *completion) editAt(app *App, value string, end int) {
+	m.editToken(app, value, end, m.botsOnly)
+}
+
+func (m *completion) editToken(app *App, value string, end int, botsOnly bool) {
 	defer app.Bump()
 	c := app.C
 	c.RememberDraft(value)
@@ -334,7 +389,18 @@ func (m *completion) editAt(app *App, value string, end int) {
 	// files follow as found.
 	var refs []model.ComposerChoice
 	if capability := c.CollaborationCapabilities(); capability != nil && capability.Version >= 1 {
-		refs = composer.AgentChoices(m.Token.Query, c.AvailableAgents())
+		if _, ok := app.chatBot(); ok && capability.BotGroups {
+			refs = composer.BotChoices(c.State().Bots(), c.State().Cwd, m.Token.Query)
+			// The IM button explicitly targets assistants. A typed @ still
+			// offers conversation references and files.
+			if botsOnly {
+				m.botsOnly = true
+				m.Choices = refs
+				m.state = fmt.Sprintf(tr("%d results"), 0)
+				return
+			}
+		}
+		refs = append(refs, composer.AgentChoices(m.Token.Query, c.AvailableAgents())...)
 	}
 	refs = append(refs, app.ThreadChoices(m.Token.Query)...)
 	m.Choices = refs
@@ -389,6 +455,10 @@ func (m *completion) choose(app *App, index int) {
 		return
 	}
 	if token.Kind == '@' {
+		if choice.BotID != "" {
+			c.RememberDraft(composer.InsertBotMention(value, token, choice.Name))
+			return
+		}
 		if choice.Agent != "" {
 			c.RememberDraft(composer.InsertAgentReference(value, token, choice.Agent, choice.Name))
 			return
@@ -414,7 +484,7 @@ func (m *completion) choose(app *App, index int) {
 	app.send()
 }
 
-func (app *App) composerInput() {
+func (app *App) composerInput(inBot bool) {
 	c := ui.Current()
 	cc := app.C
 	cur := cc.Current()
@@ -441,18 +511,30 @@ func (app *App) composerInput() {
 		return false
 	}
 	placeholder := tr("Message… / Commands · @ Files")
-	if cur.Busy {
+	minLines := 2
+	if inBot {
+		minLines = 1
+		placeholder = tr("Message")
+	} else if cur.Busy {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
 		width := min(float32(744), max(200, c.Size().Get().Width-340))
-		in := app.ThreadInput(&m.Input, cc.State().Draft(), fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent()), label, placeholder, 13, width, 2, 10, func(text string) {
+		owner := fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent())
+		if owner != m.Input.Owner {
+			m.Close()
+		}
+		in := app.ThreadInput(&m.Input, cc.State().Draft(), owner, label, placeholder, 13, width, minLines, 10, func(text string) {
 			_, caret := m.Input.Doc.Selection()
 			end := len(conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, caret)))
 			m.editAt(app, text, end)
 		}).
 			Disabled(func() bool { thread := cc.Current(); return thread.ReadOnly || thread.Loading }).AutoFocus()
+		if inBot {
+			// Use ThreadInput's measured line height, including a single line.
+			in.Style(s.MinHeight(0))
+		}
 		ui.Watch(cc.State().Draft, func(draft, _ string) {
 			m.Input.Commands = app.knownCommandChoices("")
 			m.Input.Sync(draft, nil)
@@ -570,6 +652,9 @@ func (app *App) composerInput() {
 						}
 					}
 				}
+				if m.botsOnly {
+					title = tr("Mention assistant")
+				}
 				ui.Text(title).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(4, 8, 2, 8))
 				if len(m.Choices) == 0 {
 					ui.Text(tr(m.state)).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Padding(8))
@@ -589,18 +674,19 @@ func (app *App) composerInput() {
 							}
 							if m.Token.Kind == '@' {
 								text, detail = item.Name, ""
-								if item.Agent != "" {
+								if item.BotID != "" || item.Agent != "" {
 									text = "@" + item.Name
 								}
-								if item.Ref != nil || item.Agent != "" {
+								if item.Ref != nil || item.BotID != "" || item.Agent != "" {
 									detail = item.Detail
 								}
 							}
 							key := item.Name
-							if item.Agent != "" {
+							if item.BotID != "" {
+								key = "bot:" + item.BotID
+							} else if item.Agent != "" {
 								key = item.Agent
-							}
-							if item.Ref != nil {
+							} else if item.Ref != nil {
 								key = item.Ref.URL()
 							}
 							selected := i == m.selected
@@ -610,6 +696,8 @@ func (app *App) composerInput() {
 							}
 							row.Children(func() {
 								switch {
+								case item.BotID != "":
+									widgets.BotAvatar(item.Name, false, 24)
 								case item.Agent != "":
 									widgets.AgentIcon(item.Agent, 16)
 								case item.Ref != nil:
@@ -629,6 +717,7 @@ func (app *App) composerInput() {
 							row.OnClick(func() {
 								defer app.Bump()
 								m.choose(app, i)
+								app.focusComposer = true
 							})
 						}
 					})
@@ -637,7 +726,9 @@ func (app *App) composerInput() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(3, 8, 2, 8)).Children(func() {
 					ui.Text(tr("↑ ↓ select · Enter / Tab confirm · Esc close")).Style(s.FontSize(10), s.TextColor(widgets.Faint))
 					ui.Spacer()
-					ui.Textf(tr("%d results"), len(m.Choices)).Style(s.FontSize(10), s.TextColor(widgets.Faint), s.FontFeatures("tnum"))
+					if !m.botsOnly || len(m.Choices) > 1 {
+						ui.Textf(tr("%d results"), len(m.Choices)).Style(s.FontSize(10), s.TextColor(widgets.Faint), s.FontFeatures("tnum"))
+					}
 				})
 			})
 		}, ui.Placement{Side: ui.SideTop, Offset: 20, Align: s.Start})
@@ -686,14 +777,7 @@ func (app *App) modelPicker() {
 			return b.ModelLabel(b.Model())
 		}).Style(s.FontSize(12), s.FontWeight(500))
 		widgets.Icon("chevron-down", 12, widgets.Faint)
-	}, func() {
-		ui.Text(tr("Model")).Style(s.FontWeight(600))
-		ui.Dynamic(func() {
-			app.track()
-			b := cc.CurrentAgentControls()
-			app.choiceList(b.ModelChoices(), b.Model(), b.ModelLabel, func(v string) { b.SetModel(v); app.modelOpen = false })
-		})
-	})
+	}, app.modelMenu)
 }
 
 func (app *App) effortPicker() {

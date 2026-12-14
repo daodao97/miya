@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/profile"
 	agentusage "miya/internal/agent/quota"
 	"miya/internal/prefs"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/textutil"
 )
 
 type UsagePreferences struct {
@@ -45,6 +48,7 @@ type DesktopUsage struct {
 	panel                            *mygo.Window
 	PanelAgent                       string
 	panelHeight                      int
+	targetsKey                       string
 	ResetOpen, Resetting, resetRetry bool
 	ResetAttempt                     *agentusage.ResetAttempt
 	resetMessage                     string
@@ -105,11 +109,14 @@ func (app *App) refreshUsage() {
 	d.cancel = cancel
 	var cl *svcclient.Client
 	var enabledAgents []string
-	if app.C.RemoteHost() {
+	var targets []agentusage.Target
+	if app.C != nil && app.C.RemoteHost() {
 		cl = app.C.State().Remote
-	} else {
+	} else if app.C != nil {
 		enabledAgents = app.C.EnabledAgents()
+		targets = usageTargetsFromProfiles(app.C.ProfileViews())
 	}
+	d.targetsKey = usageTargetsKey(targets)
 	go func() {
 		defer cancel()
 		var readings []agentusage.Reading
@@ -121,7 +128,7 @@ func (app *App) refreshUsage() {
 				}
 			}
 		} else {
-			readings = quotaService().ReadSubscriptions(ctx, enabledAgents)
+			readings = quotaService().ReadTargets(ctx, targets, true, enabledAgents)
 		}
 		// The tray also runs while the main window is hidden or closed.
 		mygo.RunOnMain(func() {
@@ -136,11 +143,55 @@ func (app *App) refreshUsage() {
 	}()
 }
 
+func usageTargetsFromProfiles(views []profile.View) []agentusage.Target {
+	if len(views) == 0 {
+		return nil
+	}
+	ordered := slices.Clone(views)
+	sortProfileViews(ordered)
+	var targets []agentusage.Target
+	for _, v := range ordered {
+		if v.Archived || !v.Enabled || v.AuthMode != profile.AuthNative {
+			continue
+		}
+		if agentmeta.For(v.Agent).UsageID == "" {
+			continue
+		}
+		home := strings.TrimSpace(v.EffectiveConfigDir)
+		t := agentusage.Target{
+			Agent:       v.Agent,
+			ProfileID:   v.ID,
+			ProfileName: textutil.FirstNonEmpty(v.Name, v.ID),
+			Home:        home,
+			Legacy:      v.Legacy,
+		}
+		targets = append(targets, t)
+	}
+	return targets
+}
+
+func usageTargetsKey(targets []agentusage.Target) string {
+	var b strings.Builder
+	for _, t := range targets {
+		b.WriteString(t.Agent)
+		b.WriteByte('\x00')
+		b.WriteString(t.ProfileID)
+		b.WriteByte('\x00')
+		b.WriteString(t.Home)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 func usageTrayTip(r *agentusage.Reading) string {
 	if r == nil {
 		return tr("Miya · No usage data\nClick to view")
 	}
-	lines := []string{"Miya · " + agentusage.AgentName(r.Agent)}
+	header := "Miya · " + agentusage.AgentName(r.Agent)
+	if name := strings.TrimSpace(r.ProfileName); name != "" && !strings.EqualFold(name, agentusage.AgentName(r.Agent)) {
+		header += " · " + name
+	}
+	lines := []string{header}
 	for _, w := range r.Windows {
 		text := fmt.Sprintf(tr("%s · %d%% remaining"), agentusage.WindowLabel(w.Name), agentusage.RemainingUsage(w.Used))
 		if w.Reset != "" {

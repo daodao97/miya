@@ -71,12 +71,14 @@ type SendRequest struct {
 	// TurnNote is a transient, host-generated context note (such as a concurrent
 	// edit overlap alert) sent to the agent without appearing in the user bubble.
 	TurnNote string `json:"-"`
+	// GroupRecipients are host-resolved for the accepted moderator turn only.
+	GroupRecipients []string `json:"-"`
 	// ThreadID is the conversation, 0 to start one of Agent.
 	ThreadID  int
 	Agent     string
 	ProfileID string `json:"profileId,omitempty"`
-	Text     string
-	Parts    []MessagePart `json:"parts,omitempty"`
+	Text      string
+	Parts     []MessagePart `json:"parts,omitempty"`
 	// Project is a new conversation's project, "" the open one.
 	Project     string
 	Attachments []string

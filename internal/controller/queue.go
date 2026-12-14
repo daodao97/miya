@@ -87,7 +87,13 @@ func (c *Controller) drainQueue(id int) {
 	}
 	separate := t.QueueSeparate
 	n := 1
-	for !separate && n < len(t.Queue) && sameQueueSettings(t.Queue[0].SendRequest, t.Queue[n].SendRequest) {
+	// Separate group messages must not share a recipient list or a prompt.
+	group := false
+	if !separate && len(t.Queue) > 1 {
+		owner, _ := c.BotForPath(c.ThreadWorkspace(id))
+		group = len(owner.Members) > 0
+	}
+	for !group && !separate && n < len(t.Queue) && sameQueueSettings(t.Queue[0].SendRequest, t.Queue[n].SendRequest) {
 		n++
 	}
 	queue := t.Queue[:n:n]
@@ -127,6 +133,9 @@ func (c *Controller) SteerQueued(threadID, queuedID int) {
 	}
 	t := c.ThreadWithID(threadID)
 	if !t.Busy || t.Loading {
+		return
+	}
+	if owner, _ := c.BotForPath(c.ThreadWorkspace(threadID)); len(owner.Members) > 0 {
 		return
 	}
 	for _, q := range t.Queue {

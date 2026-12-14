@@ -21,6 +21,7 @@ type GitChangesState struct {
 	Path       string
 	SideNote   string
 	View       *editor.DiffState
+	ListScroll *ui.ScrollState
 	sourceName *ui.Signal[string]
 	rev        *ui.Signal[uint64]
 }
@@ -174,11 +175,14 @@ func GitChanges(p *GitChangesState, touch bool, refresh func(), openFile func(in
 				source.Style(style.MinHeight(44), style.MinWidth(0), style.MaxWidth(style.Percent(48)))
 			}
 			source.OnChange(func() {
-				chosen := sourceSig.Peek()
+				previous, chosen := p.Source, sourceSig.Peek()
 				for i, name := range names {
 					if name == chosen {
 						p.Source = projectgit.DiffSource(i)
 					}
+				}
+				if p.Source != previous && p.ListScroll != nil {
+					p.ListScroll.ScrollTo(0, 0)
 				}
 				p.Snapshot, p.View, p.Path, p.Error = nil, nil, "", ""
 				p.Bump()
@@ -219,7 +223,7 @@ func GitChanges(p *GitChangesState, touch bool, refresh func(), openFile func(in
 				gitMessage(locales.T("No changes"), projectgit.DiffSourceNames()[p.Snapshot.Source]+locales.T(" is empty"))
 				return
 			}
-			ui.ScrollView().Key("changed-files").Style(style.MaxHeight(180), style.NoShrink(true)).Children(func() {
+			ui.ScrollView().Key("changed-files").TrackScroll(p.ListScroll).Style(style.MaxHeight(180), style.NoShrink(true)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(4, 8), style.Gap(1)).Children(func() {
 					for i, f := range p.Snapshot.Files {
 						gitChangedFile(f, f.Path == p.Path, touch, func() {

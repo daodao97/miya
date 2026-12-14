@@ -54,13 +54,25 @@ func FormatResetTime(unix int64) string {
 	return time.Unix(unix, 0).Local().Format("01-02 15:04")
 }
 
+type Target struct {
+	Agent       string
+	ProfileID   string
+	ProfileName string
+	Binary      string
+	Home        string
+	Env         []string
+	Legacy      bool
+}
+
 type Reading struct {
-	Agent   string
-	Plan    string
-	Windows []Window
-	At      time.Time
-	Error   string
-	Resets  *account.ResetCreditsSummary
+	Agent       string
+	ProfileID   string `json:"profileId,omitempty"`
+	ProfileName string `json:"profileName,omitempty"`
+	Plan        string
+	Windows     []Window
+	At          time.Time
+	Error       string
+	Resets      *account.ResetCreditsSummary
 	// SignedIn records a verified account even when the provider returns no quota.
 	SignedIn bool `json:",omitempty"`
 	// Identity and config location are held in memory to bind a confirmed reset

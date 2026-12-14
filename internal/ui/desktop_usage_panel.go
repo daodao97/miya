@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -13,19 +14,45 @@ import (
 
 	agentmeta "miya/internal/agent/catalog"
 	agentusage "miya/internal/agent/quota"
+	"miya/internal/textutil"
 	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
 const UsagePanelWidth, UsagePanelHeader, UsagePanelFooter = 320, 54, 44
 
-func (d *DesktopUsage) reading(agent string) agentusage.Reading {
+func (d *DesktopUsage) readingsForAgent(agent string) []agentusage.Reading {
+	var out []agentusage.Reading
 	for _, r := range d.Readings {
 		if r.Agent == agent {
-			return r
+			out = append(out, r)
 		}
 	}
-	return agentusage.Reading{Agent: agent}
+	if len(out) == 0 {
+		return []agentusage.Reading{{Agent: agent}}
+	}
+	return out
+}
+
+func (d *DesktopUsage) reading(agent string) agentusage.Reading {
+	return d.readingsForAgent(agent)[0]
+}
+
+func usageReadingLabel(r agentusage.Reading) string {
+	return textutil.FirstNonEmpty(strings.TrimSpace(r.ProfileName), strings.TrimSpace(r.Account), strings.TrimSpace(r.ProfileID), agentusage.AgentName(r.Agent))
+}
+
+func latestUsageReading(readings []agentusage.Reading) agentusage.Reading {
+	if len(readings) == 0 {
+		return agentusage.Reading{}
+	}
+	best := readings[0]
+	for _, r := range readings[1:] {
+		if r.At.After(best.At) || (r.At.Equal(best.At) && len(r.Windows) > 0 && r.Error == "" && (len(best.Windows) == 0 || best.Error != "")) {
+			best = r
+		}
+	}
+	return best
 }
 
 func (app *App) usagePanelAgents() []string {
@@ -66,22 +93,38 @@ func (d *DesktopUsage) Height() int {
 	if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
 		return 304
 	}
-	r := d.reading(agent)
+	readings := d.readingsForAgent(agent)
 	height := UsagePanelHeader + UsagePanelFooter + 32
-	if len(r.Windows) == 0 {
-		height += 72
-	}
-	for i, w := range r.Windows[:min(3, len(r.Windows))] {
-		if i > 0 {
-			height += 22
+	multi := len(readings) > 1
+	for idx, r := range readings {
+		if idx > 0 {
+			height += 18
 		}
-		height += 42
-		if w.Reset != "" || w.DurationMins > 0 && w.ResetsAt > 0 {
-			height += 22
+		if multi {
+			height += 26
+		}
+		if len(r.Windows) == 0 {
+			height += 72
+		}
+		limit := min(3, len(r.Windows))
+		if multi {
+			limit = min(2, len(r.Windows))
+		}
+		for i, w := range r.Windows[:limit] {
+			if i > 0 {
+				height += 18
+			}
+			height += 42
+			if w.Reset != "" || w.DurationMins > 0 && w.ResetsAt > 0 {
+				height += 22
+			}
+		}
+		if agentmeta.UsageFor(agent).UsageReset && (r.Resets != nil || d.resetMessageFor(r) != "") {
+			height += 96
 		}
 	}
-	if agentmeta.UsageFor(agent).UsageReset && (r.Resets != nil || d.resetMessage != "") {
-		height += 96
+	if multi {
+		return min(540, height)
 	}
 	return min(480, height)
 }
@@ -105,6 +148,11 @@ func (app *App) toggleUsagePanel() {
 		d.PanelAgent = d.rotationAgent
 	}
 	app.syncUsagePanelAgent()
+	if app.C != nil && !app.C.RemoteHost() && !d.Busy {
+		if key := usageTargetsKey(usageTargetsFromProfiles(app.C.ProfileViews())); key != d.targetsKey {
+			app.refreshUsage()
+		}
+	}
 	d.panelHeight = d.Height()
 	panel := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: d.tray, Placement: mygo.PlacementBottom, Gap: 6,
@@ -231,35 +279,73 @@ func (app *App) UsagePanelView() {
 		})
 		ui.DynamicOn(app.revSignal().Get, func(_ uint64) {
 			agent := d.selectedPanelAgent(visibleAgents.Get())
-			r := d.reading(agent)
+			readings := d.readingsForAgent(agent)
+			r := readings[0]
+			multi := len(readings) > 1
 			// Another agent's usage crosses over the one shown.
-			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(22)).Style(widgets.CrossFade).Children(func() {
+			gap := float32(22)
+			if multi {
+				gap = 16
+			}
+			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(gap)).Style(widgets.CrossFade).Children(func() {
 				if agent == "" && !d.Busy {
 					ui.Text(tr("Sign in to an agent")).Style(s.FontSize(13), s.TextColor(t.TextMuted))
 					return
 				}
 				if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
-					app.usageResetConfirmation(r)
+					app.usageResetConfirmation(d.resetReading)
 					return
 				}
-				if len(r.Windows) == 0 && r.Resets == nil {
-					usagePanelEmpty(r, d.Busy)
+				if !multi {
+					if len(r.Windows) == 0 && r.Resets == nil {
+						usagePanelEmpty(r, d.Busy)
+					}
+					for _, w := range r.Windows {
+						usagePanelWindow(w, p)
+					}
+					if agentmeta.UsageFor(agent).UsageReset {
+						app.usageResetSection(r, true)
+					}
+					return
 				}
-				for _, w := range r.Windows {
-					usagePanelWindow(w, p)
-				}
-				if agentmeta.UsageFor(agent).UsageReset {
-					app.usageResetSection(r, true)
+				for i, item := range readings {
+					if i > 0 {
+						ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
+					}
+					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						label := usageReadingLabel(item)
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.MaxWidth(140), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
+							if acct := strings.TrimSpace(item.Account); acct != "" && !strings.EqualFold(acct, label) {
+								ui.Text(acct).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(acct)
+							} else {
+								ui.Box().Style(s.Grow(1))
+							}
+							if item.Plan != "" {
+								ui.Text(item.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(72), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
+							}
+						})
+						if len(item.Windows) == 0 && item.Resets == nil {
+							usagePanelEmpty(item, d.Busy)
+						}
+						for _, w := range item.Windows {
+							usagePanelWindow(w, p)
+						}
+						if agentmeta.UsageFor(agent).UsageReset {
+							app.usageResetSection(item, true)
+						}
+					})
 				}
 			})
 			ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
+			statusReading := latestUsageReading(readings)
 			ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelFooter), s.Padding(0, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				if r.Plan != "" {
+				if !multi && r.Plan != "" {
 					ui.Text(r.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(3, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(84), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Plan)
 				}
 				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					widgets.TimedView(nil, func(after func(time.Duration)) {
-						ui.Text(UsagePanelStatus(r, d.Busy, c.Now())).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(UsagePanelStatus(statusReading, d.Busy, c.Now())).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 						after(time.Minute)
 					})
 				})
@@ -296,7 +382,7 @@ func usageWindowContent(w agentusage.Window, p widgets.DesktopPalette, elapsed f
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(name).Style(s.FontSize(12), s.TextColor(p.Muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(name)
-			ui.Textf("%.0f%%", used).Label(fmt.Sprintf(tr("%.0f%% used"), used)).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(color), s.NoShrink(true))
+			ui.Textf("%.0f%%", used).Label(fmt.Sprintf(tr("%.0f%% used"), used)).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(color), s.NoShrink(true), s.FontFeatures("tnum"))
 			ui.Text(tr("Used")).Style(s.FontSize(11), s.TextColor(p.Muted), s.NoShrink(true))
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Overflow(s.Clip), s.Background(p.Line)).Label(tr("Quota progress ") + name).Children(func() {
@@ -315,7 +401,7 @@ func usageWindowContent(w agentusage.Window, p widgets.DesktopPalette, elapsed f
 						Tooltip(tr("Reference usage at a steady pace over the billing cycle, not the actual request rate."))
 				}
 				if w.Reset != "" {
-					ui.Text(w.Reset+tr(" reset")).Style(s.FontSize(10), s.TextColor(p.Muted), s.NoShrink(true), s.SingleLine(true)).Tooltip(w.Reset + tr(" reset"))
+					ui.Text(w.Reset+tr(" reset")).Style(s.FontSize(10), s.TextColor(p.Muted), s.NoShrink(true), s.SingleLine(true), s.FontFeatures("tnum")).Tooltip(w.Reset + tr(" reset"))
 				}
 			})
 		}

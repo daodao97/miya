@@ -19,11 +19,11 @@ import (
 
 type mobileAutomationForm struct {
 	Request, Project, Agent, ProfileID string
-	Draft                   *automation.View
-	Enabled                 bool
-	Pending, Op             string
-	requestedAt             time.Time
-	err                     string
+	Draft                              *automation.View
+	Enabled                            bool
+	Pending, Op                        string
+	requestedAt                        time.Time
+	err                                string
 	// Keep both the key and payload after an uncertain send, so retrying
 	// creates exactly the same automation, including across reconnects.
 	CreateKey     string
@@ -136,160 +136,136 @@ func (m *App) InterruptAutomationForm() {
 }
 
 func (m *App) automationCreatePage() {
-	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
-
-		f, p := &m.Autos.Form, m.Pal
-		if f.Pending != "" {
-			limit := 150 * time.Second
-			if f.Op == "automation-create" {
-				limit = 30 * time.Second
-			}
-			if time.Since(f.requestedAt) > limit {
-				f.Pending, f.err = "", tr("Request timed out. Try again.")
-			}
-			after(time.Second)
-		}
-		locked := f.Pending != "" || f.CreateKey != ""
-		m.navBar(navBarOptions{
-			Path:  "/automation/new",
-			Title: tr("New automation"),
-		})
-		ui.ScrollView().Key("automation-form").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 28, 16), s.Gap(20)).Children(func() {
-				name := f.Project
-				for _, project := range m.State.Projects {
-					if project.Path == f.Project {
-						name = project.Name
-					}
+	f, p := &m.Autos.Form, m.Pal
+	m.navBar(navBarOptions{
+		Path:  "/automation/new",
+		Title: tr("New automation"),
+	})
+	mobilePageBody("automation-form", 20, func() {
+		widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
+			if f.Pending != "" {
+				limit := 150 * time.Second
+				if f.Op == "automation-create" {
+					limit = 30 * time.Second
 				}
-				m.settingsGroup("", "", func() {
-					pick := m.settingsButton(tr("Automation project")).Style(s.Gap(12)).Disabled(locked)
-					pick.Children(func() {
-						ui.Text(tr("Projects")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-						ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-						widgets.Icon("chevron-down", 14, p.muted)
-					})
-					pick.PopoverMenuButton(func(menu *ui.Menu) {
-						for _, project := range m.State.Projects {
-							menu.Item(project.Name).Radio(project.Path == f.Project).OnClick(func() {
-								defer m.Refresh()
-								f.Project, f.Draft, f.err = project.Path, nil, ""
-							})
-						}
-					})
-					m.settingsSeparator()
-					agentPick := m.settingsButton(tr("Agent")).Style(s.Gap(12)).Disabled(locked)
-					agentPick.Children(func() {
-						ui.Text(tr("Agent")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-						ui.Text(func() string {
-							if f.Agent == "" {
-								return tr("Sign in to an agent")
-							}
-							return appmodel.AgentName(f.Agent)
-						}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-						widgets.Icon("chevron-down", 14, p.muted)
-					})
-					agentPick.PopoverMenuButton(func(menu *ui.Menu) {
-						for _, agent := range m.availableAgentIDs() {
-							menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
-								defer m.Refresh()
-								if f.Agent != agent {
-									pid := ""
-									if len(m.State.Profiles) > 0 {
-										pid = m.defaultProfileID(agent)
-									}
-									f.Agent, f.ProfileID, f.err = agent, pid, ""
-									if f.Draft != nil {
-										f.Draft.Agent, f.Draft.ProfileID = agent, pid
-									}
-								}
-							})
-						}
-					})
-					if usable := m.usableProfiles(f.Agent); len(usable) > 1 || (f.ProfileID != "" && f.ProfileID != profile.LegacyID(f.Agent)) {
-						effective := strings.TrimSpace(f.ProfileID)
-						if effective == "" {
-							effective = m.defaultProfileID(f.Agent)
-						}
-						m.settingsSeparator()
-						profPick := m.settingsButton(tr("Profile")).Style(s.Gap(12)).Disabled(locked)
-						profPick.Children(func() {
-							ui.Text(tr("Profile")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-							ui.Text(textutil.FirstNonEmpty(m.profileLabel(effective), tr("Default"))).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-							widgets.Icon("chevron-down", 14, p.muted)
+				if wait := time.Until(f.requestedAt.Add(limit)); wait > 0 {
+					after(wait)
+				} else {
+					f.Pending, f.err = "", tr("Request timed out. Try again.")
+					m.Refresh()
+				}
+			}
+			locked := f.Pending != "" || f.CreateKey != ""
+			name := f.Project
+			for _, project := range m.State.Projects {
+				if project.Path == f.Project {
+					name = project.Name
+				}
+			}
+			m.settingsGroup("", "", func() {
+				pick := m.settingsButton(tr("Automation project")).Style(s.Gap(12)).Disabled(locked)
+				pick.Children(func() {
+					ui.Text(tr("Projects")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+					widgets.Icon("chevron-down", 14, p.muted)
+				})
+				pick.PopoverMenuButton(func(menu *ui.Menu) {
+					for _, project := range m.State.Projects {
+						menu.Item(project.Name).Radio(project.Path == f.Project).OnClick(func() {
+							defer m.Refresh()
+							f.Project, f.Draft, f.err = project.Path, nil, ""
 						})
-						profPick.PopoverMenuButton(func(menu *ui.Menu) {
-							for _, v := range usable {
-								menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
-									defer m.Refresh()
-									f.ProfileID, f.err = v.ID, ""
-									if f.Draft != nil {
-										f.Draft.ProfileID = v.ID
-									}
-								})
+					}
+				})
+				m.settingsSeparator()
+				agentPick := m.settingsButton(tr("Agent")).Style(s.Gap(12)).Disabled(locked)
+				agentPick.Children(func() {
+					ui.Text(tr("Agent")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+					ui.Text(func() string {
+						if f.Agent == "" {
+							return tr("Sign in to an agent")
+						}
+						return appmodel.AgentName(f.Agent)
+					}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+					widgets.Icon("chevron-down", 14, p.muted)
+				})
+				agentPick.PopoverMenuButton(func(menu *ui.Menu) {
+					for _, agent := range m.availableAgentIDs() {
+						menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
+							defer m.Refresh()
+							if f.Agent != agent {
+								pid := ""
+								if len(m.State.Profiles) > 0 {
+									pid = m.defaultProfileID(agent)
+								}
+								f.Agent, f.ProfileID, f.err = agent, pid, ""
+								if f.Draft != nil {
+									f.Draft.Agent, f.Draft.ProfileID = agent, pid
+								}
 							}
 						})
 					}
 				})
-				m.settingsGroup("", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
-					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
-						input := m.mobileTextArea("request", &f.Request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).Style(s.MinHeight(100)).Disabled(locked)
-						input.OnChange(func() {
-							f.Draft, f.err = nil, ""
-						})
-						label := tr("Generate settings")
-						if f.Pending != "" && f.Op == "automation-draft" {
-							label = tr("Generating…")
-						}
-						m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || f.Agent == "" || strings.TrimSpace(f.Request) == "").OnClick(func() {
-							defer m.Refresh()
-							m.sendAutomationForm("automation-draft")
-						})
+				if usable := m.usableProfiles(f.Agent); len(usable) > 1 || (f.ProfileID != "" && f.ProfileID != profile.LegacyID(f.Agent)) {
+					effective := strings.TrimSpace(f.ProfileID)
+					if effective == "" {
+						effective = m.defaultProfileID(f.Agent)
+					}
+					m.settingsSeparator()
+					profPick := m.settingsButton(tr("Profile")).Style(s.Gap(12)).Disabled(locked)
+					profPick.Children(func() {
+						ui.Text(tr("Profile")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
+						ui.Text(textutil.FirstNonEmpty(m.profileLabel(effective), tr("Default"))).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
+						widgets.Icon("chevron-down", 14, p.muted)
 					})
-				})
-				if f.Draft != nil {
-					// The settings rise in once generated, and fade as the
-					// request changes.
-					ui.Column().Key("generated").Style(s.Width(s.Fill), s.Gap(20)).Style(widgets.Reveal).Children(func() {
-						scheduleHelp := tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")
-						if f.Draft.Schedule != "" {
-							scheduleHelp = automation.DescribeCron(f.Draft.Schedule) + tr(" · Desktop local time") + "\n" + scheduleHelp
+					profPick.PopoverMenuButton(func(menu *ui.Menu) {
+						for _, v := range usable {
+							menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
+								defer m.Refresh()
+								f.ProfileID, f.err = v.ID, ""
+								if f.Draft != nil {
+									f.Draft.ProfileID = v.ID
+								}
+							})
 						}
-						m.settingsGroup(tr("Generated settings"), scheduleHelp, func() {
-							ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(14)).Children(func() {
-								if f.Draft.TimeMissing {
-									ui.Text(tr("No time specified. Using 9:00 AM daily; you can change it below.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn), s.LineHeight(1.4))
-								}
-								m.automationCreateField("name", tr("Name"), &f.Draft.Name, false, locked)
-								m.automationCreateField("schedule", tr("Schedule"), &f.Draft.Schedule, false, locked)
-								if len(f.Draft.Triggers) > 0 || f.Draft.Policy.Gate != nil {
-									ui.Text(tr("Wakes: ")+automation.WakeText(f.Draft.Automation, nil)+" · "+automation.PolicyText(f.Draft.Policy)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5))
-								}
-								m.automationCreateField("instructions", tr("Task instructions"), &f.Draft.Instructions, true, locked)
-								m.automationCreateField("check", tr("Check command (optional)"), &f.Draft.Check, false, locked)
-								ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-									ui.Text(tr("Maximum turns")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
-									selectedTurn := max(0, min(4, f.Draft.Rounds-1))
-									m.mobileSegmented("rounds", tr("Maximum turns"), selectedTurn, locked || f.Draft.Check == "", func(idx int) {
-										f.Draft.Rounds = idx + 1
-									}, "1", "2", "3", "4", "5")
-								})
-							})
-						})
-						m.settingsGroup("", "", func() {
-							m.settingsSwitchRow("enabled", tr("Enable after saving"), &f.Enabled, tr("Enable after saving"), locked)
-							m.settingsSeparator()
-							carry := !f.Draft.NoCarryOver
-							m.settingsSwitchRow("carry", tr("Include previous result"), &carry, tr("Include previous result"), locked, func() {
-								f.Draft.NoCarryOver = !carry
-							})
-							m.settingsSeparator()
-							m.settingsSwitchRow("worktree", tr("Run in a separate worktree"), &f.Draft.Worktree, tr("Run in a separate worktree"), locked)
-						})
 					})
 				}
 			})
+			m.settingsGroup("", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
+					input := m.mobileTextArea("request", &f.Request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).Style(s.MinHeight(100)).Disabled(locked)
+					input.OnChange(func() {
+						f.Draft, f.err = nil, ""
+					})
+					label := tr("Generate settings")
+					if f.Pending != "" && f.Op == "automation-draft" {
+						label = tr("Generating…")
+					}
+					m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || f.Agent == "" || strings.TrimSpace(f.Request) == "").OnClick(func() {
+						defer m.Refresh()
+						m.sendAutomationForm("automation-draft")
+					})
+				})
+			})
 		})
+
+		// Only a new draft should replay the entrance animation. Refreshing
+		// the controls inside it must not move the fields under the finger.
+		ui.DynamicOn(func() *automation.View {
+			m.revision().Get()
+			return f.Draft
+		}, func(draft *automation.View) {
+			if draft == nil {
+				return
+			}
+			ui.Column().Key("generated").Style(s.Width(s.Fill), s.Gap(20)).Style(widgets.Reveal).Children(func() {
+				ui.DynamicOn(m.revision().Get, func(uint64) {
+					m.automationDraftSettings(draft)
+				})
+			})
+		})
+	})
+	ui.DynamicOn(m.revision().Get, func(uint64) {
 		m.bottomActionBar(m.settingsBackground(), func() {
 			if !m.Connected {
 				ui.Text(tr("Connect to your desktop to continue creating")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
@@ -311,6 +287,46 @@ func (m *App) automationCreatePage() {
 				m.sendAutomationForm("automation-create")
 			})
 		})
+	})
+}
+
+func (m *App) automationDraftSettings(draft *automation.View) {
+	f, p := &m.Autos.Form, m.Pal
+	locked := f.Pending != "" || f.CreateKey != ""
+	scheduleHelp := tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")
+	if draft.Schedule != "" {
+		scheduleHelp = automation.DescribeCron(draft.Schedule) + tr(" · Desktop local time") + "\n" + scheduleHelp
+	}
+	m.settingsGroup(tr("Generated settings"), scheduleHelp, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(14)).Children(func() {
+			if draft.TimeMissing {
+				ui.Text(tr("No time specified. Using 9:00 AM daily; you can change it below.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn), s.LineHeight(1.4))
+			}
+			m.automationCreateField("name", tr("Name"), &draft.Name, false, locked)
+			m.automationCreateField("schedule", tr("Schedule"), &draft.Schedule, false, locked)
+			if len(draft.Triggers) > 0 || draft.Policy.Gate != nil {
+				ui.Text(tr("Wakes: ")+automation.WakeText(draft.Automation, nil)+" · "+automation.PolicyText(draft.Policy)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5))
+			}
+			m.automationCreateField("instructions", tr("Task instructions"), &draft.Instructions, true, locked)
+			m.automationCreateField("check", tr("Check command (optional)"), &draft.Check, false, locked)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				ui.Text(tr("Maximum turns")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
+				selectedTurn := max(0, min(4, draft.Rounds-1))
+				m.mobileSegmented("rounds", tr("Maximum turns"), selectedTurn, locked || draft.Check == "", func(idx int) {
+					draft.Rounds = idx + 1
+				}, "1", "2", "3", "4", "5")
+			})
+		})
+	})
+	m.settingsGroup("", "", func() {
+		m.settingsSwitchRow("enabled", tr("Enable after saving"), &f.Enabled, tr("Enable after saving"), locked)
+		m.settingsSeparator()
+		carry := !draft.NoCarryOver
+		m.settingsSwitchRow("carry", tr("Include previous result"), &carry, tr("Include previous result"), locked, func() {
+			draft.NoCarryOver = !carry
+		})
+		m.settingsSeparator()
+		m.settingsSwitchRow("worktree", tr("Run in a separate worktree"), &draft.Worktree, tr("Run in a separate worktree"), locked)
 	})
 }
 

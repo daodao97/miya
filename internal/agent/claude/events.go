@@ -196,6 +196,9 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 					m := model.Message{Role: "tool", Kind: "claudeTool", ItemID: b.ID, Content: b.Name + "\n" + string(b.Input), Status: "inProgress", Agents: transcript.SubAgents(b.ID, b.Name, b.Input, "inProgress")}
 					subagent.Keep(t, &m)
 					c.Upsert(t, m)
+					if msgfmt.IsClaudeTaskPlanTool(b.Name) {
+						msgfmt.SyncClaudeTaskPlans(t.Messages)
+					}
 				}
 			}
 		case "user":
@@ -212,6 +215,9 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 								t.Messages[i].Content += "\n" + textutil.Bounded(shown)
 							}
 							transcript.FinishSubAgents(&t.Messages[i], output, f.ToolUseResult)
+							if msgfmt.IsClaudeTaskPlanMessage(t.Messages[i]) {
+								msgfmt.SyncClaudeTaskPlans(t.Messages)
+							}
 							break
 						}
 					}

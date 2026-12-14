@@ -37,7 +37,7 @@ func (m *App) sendPhoneAction(r remote.Request) {
 	}()
 }
 
-func (m *App) queueView(busy *ui.Memo[bool]) {
+func (m *App) queueView(busy *ui.Memo[bool], group bool) {
 	p := m.Pal
 	queue := ui.NewMemoFunc(func() []model.QueuedMessage {
 		return m.Viewer.Current().Queue
@@ -50,7 +50,7 @@ func (m *App) queueView(busy *ui.Memo[bool]) {
 		ui.Column().Key("queue").Style(s.Width(s.Fill), s.Background(p.surface), s.BorderWidth(0.5), s.BorderColor(p.sep), s.Radius(mobileRadiusCard), s.Padding(10, 12), s.Gap(6), widgets.Reveal).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(func() string {
-					if m.Viewer.Current().QueueSeparate {
+					if group || m.Viewer.Current().QueueSeparate {
 						return fmt.Sprintf(tr("%d queued · One per turn"), len(queue.Get()))
 					}
 					return fmt.Sprintf(tr("%d messages queued"), len(queue.Get()))
@@ -66,7 +66,7 @@ func (m *App) queueView(busy *ui.Memo[bool]) {
 						}
 					})
 				}, func() {
-					ui.Show(func() bool { m.revision().Get(); return len(queue.Get()) > 1 && m.State.TurnControls }, func() {
+					ui.Show(func() bool { m.revision().Get(); return !group && len(queue.Get()) > 1 && m.State.TurnControls }, func() {
 						ui.DynamicOn(func() bool { return m.Viewer.Current().QueueSeparate }, func(separate bool) {
 							label, op := tr("Split turns"), "split-queue"
 							if separate {
@@ -84,7 +84,7 @@ func (m *App) queueView(busy *ui.Memo[bool]) {
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(150)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					ui.For(queue, func(q model.QueuedMessage) int { return q.ID }, func(q model.QueuedMessage) {
-						m.queueRow(q, busy)
+						m.queueRow(q, busy, group)
 					})
 				})
 			})
@@ -92,7 +92,7 @@ func (m *App) queueView(busy *ui.Memo[bool]) {
 	})
 }
 
-func (m *App) queueRow(q model.QueuedMessage, busy *ui.Memo[bool]) {
+func (m *App) queueRow(q model.QueuedMessage, busy *ui.Memo[bool], group bool) {
 	p := m.Pal
 	ui.Row().Key(q.ID).Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Style(widgets.RowMotion).Children(func() {
 		text := strings.Join(strings.Fields(appmodel.ThreadContextDisplay(q.Text)), " ")
@@ -100,7 +100,7 @@ func (m *App) queueRow(q model.QueuedMessage, busy *ui.Memo[bool]) {
 			text += fmt.Sprintf(tr(" · %d attachments"), len(q.Attachments))
 		}
 		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(m.Font(14)))
-		ui.Show(busy, func() {
+		ui.Show(func() bool { return !group && busy.Get() }, func() {
 			b := m.phoneButton().Style(s.Width(44), s.Height(44), s.Padding(0), s.Radius(22), s.Justify(s.Center)).Label(tr("Steer queued message now"))
 			b.Children(func() { widgets.Icon("arrow-up", 17, p.link) })
 			b.OnClick(func() {

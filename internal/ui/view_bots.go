@@ -38,6 +38,7 @@ func botPanes() []botPaneSpec {
 }
 
 type botsUI struct {
+	Feed          widgets.WorkFeed
 	Mode          string // "", "create", "detail"
 	Tab           int    // BotTabGeneral..BotTabChannels
 	SelectedID    string
@@ -49,6 +50,7 @@ type botsUI struct {
 	RemoveFiles   bool
 
 	// Create form fields
+	Group        widgets.GroupDraft
 	NewName      string
 	NewPurpose   string
 	NewAgent     string
@@ -77,6 +79,7 @@ func (app *App) ShowNewBot() {
 	b.Mode = "create"
 	b.Err = ""
 	b.StatusNote = ""
+	b.Group = widgets.GroupDraft{}
 	b.NewName = ""
 	b.NewPurpose = ""
 	agents := app.C.AvailableAgents()
@@ -156,6 +159,27 @@ func (app *App) applyBotDetail(detail bot.Detail) {
 	b.RevisionSeen = app.C.State().BotsRevision
 }
 
+// A group can host read-only delegated sessions. Those are execution
+// transcripts, so they keep their own title and development controls.
+func (app *App) chatBot() (bot.View, bool) {
+	if app.C.Current().IsDelegatedRun() {
+		return bot.View{}, false
+	}
+	return app.workspaceBot()
+}
+
+func (app *App) workspaceBot() (bot.View, bool) {
+	state := app.C.State()
+	if state.Bots != nil {
+		for _, v := range state.Bots() {
+			if v.HomePath != "" && v.HomePath == state.Cwd {
+				return v, true
+			}
+		}
+	}
+	return bot.View{}, false
+}
+
 func (app *App) openBotChat(id string, fresh bool) {
 	if err := app.C.OpenBot(id, fresh); err != nil {
 		app.Notice = err.Error()
@@ -164,6 +188,12 @@ func (app *App) openBotChat(id string, fresh bool) {
 	app.Workspace = app.C.State().Cwd
 	app.ExpandedProject = ""
 	app.Section = ""
+	t := app.C.Current()
+	if app.C.DesktopThreadUnread(t) && !t.Busy {
+		app.RevealLatestReply(t.ID)
+	}
+	app.RequestDesktopRead(t)
+	app.focusComposer = true
 	app.closeMenus()
 }
 
@@ -191,79 +221,130 @@ func botStatusPill(label string, fg, bg style.Color) {
 // button in Projects below.
 func (app *App) sidebarBots() {
 
-	bots := app.C.BotViews()
-	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(20, 0, 4, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
+	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(20, 0, 4, 0), style.Padding(0, 12, 0, 20), style.Gap(2)).Style(widgets.Follow).Children(func() {
 		ui.Text(tr("Bots")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
+		ui.DynamicOn(func() string {
+			app.revSignal().Get()
+			if app.Section == "Bots" {
+				return app.Bots.Mode
+			}
+			return ""
+		}, func(activeMode string) {
+			for _, entry := range []struct{ mode, label string }{{"messages", tr("Messages")}, {"items", tr("Work items")}} {
+				active := activeMode == entry.mode
+				btn := widgets.Quiet().Key("inbox-"+entry.mode).Style(style.PaddingX(6), style.Height(24), style.Radius(6), widgets.HoverColors).Label(entry.label)
+				if active {
+					btn.Style(style.Background(widgets.Chosen))
+				}
+				btn.Children(func() {
+					fg, weight := widgets.Muted, style.Weight(400)
+					if active {
+						fg, weight = widgets.Ink, 500
+					}
+					ui.Text(entry.label).Style(style.FontSize(12), style.FontWeight(weight), style.TextColor(fg))
+				}).OnClick(func() {
+					app.Bots.Mode = entry.mode
+					app.Bots.Feed.Reset()
+					app.Section = "Bots"
+					app.closeMenus()
+					app.Bump()
+				})
+			}
+		})
 		widgets.ToolButton("plus", tr("New bot")).Key("add-bot").OnClick(func() {
 			defer app.Bump()
 			app.ShowNewBot()
 		})
 	})
-	if len(bots) == 0 {
-		return
+	// The sidebar outlives workspace changes and even the initial bot sync.
+	// Only rebuild rows when a visible property or their menu version changes.
+	type row struct {
+		v                             bot.View
+		active, busy, waiting, unread bool
 	}
-	ui.Column().Key("bots-list").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Style(widgets.Follow).Children(func() {
-		cwd := app.C.State().Cwd
-		for _, v := range bots {
-			active := app.Section == "" && cwd == v.HomePath || (app.Section == "Bots" && app.Bots.Mode == "detail" && app.Bots.SelectedID == v.ID)
-			busy := app.C.ProjectBusy(v.HomePath)
-			waiting, unread := app.projectAttention(v.HomePath)
-			hasStatus := waiting || busy || unread
-
-			wrap := ui.Box().Key("bot:" + v.ID).Style(style.Width(style.Fill)).Style(widgets.RowMotion)
-			wrap.ContextMenu(func(m *ui.Menu) { app.botMenu(m, v) })
-			wrap.Children(func() {
-				row := widgets.Quiet().Key("open").Style(style.Width(style.Fill)).Style(style.Height(34)).Style(style.Gap(8)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip)).Style(widgets.HoverColors)
-				if active {
-					row.Style(style.Background(widgets.Chosen))
-				}
-				iconName := "user-circle"
-				iconColor := widgets.Muted
-				if v.Paused {
-					iconName = "player-pause"
-				} else if active {
-					iconColor = widgets.Ink
-				}
-				rightClearance := float32(26)
-				if hasStatus {
-					rightClearance = 46
-				}
-				row.Children(func() {
-					widgets.Icon(iconName, 16, iconColor)
-					ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
-						nameEl := ui.Text(v.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
-						if v.Paused {
-							nameEl.Style(style.TextColor(widgets.Muted))
-						} else if active {
-							nameEl.Style(style.TextColor(widgets.Ink)).Style(style.FontWeight(500))
-						} else {
-							nameEl.Style(style.TextColor(widgets.Ink))
-						}
-					})
-				})
-				row.OnClick(func() {
-					defer app.Bump()
-					app.openBotChat(v.ID, false)
-				})
-				if hasStatus {
-					ui.Row().Key("status").Style(style.Position(style.Absolute), style.Right(34), style.Top(1), style.Width(16), style.Height(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-						switch {
-						case waiting:
-							widgets.SidebarWaitingDot(app.Dark, v.Name)
-						case busy:
-							ui.Spinner().Key("busy").Style(style.Width(14), style.Height(14), style.FontSize(12)).Label(tr("Working…"))
-						case unread:
-							widgets.SidebarUnreadDot(app.Dark, v.Name)
-						}
-					})
-				}
-				cfg := widgets.ToolButton("settings", tr("Bot settings")).Key("cfg").Style(style.Position(style.Absolute)).Style(style.Right(0)).Style(style.Top(1))
-				cfg.OnClick(func() {
-					defer app.Bump()
-					app.ShowBotDetail(v.ID)
-				})
-			})
+	rows := ui.NewMemoFunc(func() []row {
+		app.track()
+		state := app.C.State()
+		if state.Bots == nil {
+			return nil
 		}
+		bots := state.Bots()
+		out := make([]row, 0, len(bots))
+		for _, v := range bots {
+			active := app.Section == "" && state.Cwd == v.HomePath && !app.C.Current().IsDelegatedRun() ||
+				(app.Section == "Bots" && app.Bots.Mode == "detail" && app.Bots.SelectedID == v.ID)
+			waiting, unread := app.projectAttention(v.HomePath)
+			out = append(out, row{v, active, app.C.ProjectBusy(v.HomePath), waiting, unread})
+		}
+		return out
+	}, func(a, b []row) bool {
+		return slices.EqualFunc(a, b, func(a, b row) bool {
+			return a.v.ID == b.v.ID && a.v.Version == b.v.Version && a.active == b.active &&
+				a.busy == b.busy && a.waiting == b.waiting && a.unread == b.unread
+		})
+	})
+	ui.Dynamic(func() {
+		bots := rows.Get()
+		if len(bots) == 0 {
+			return
+		}
+		ui.Column().Key("bots-list").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Style(widgets.Follow).Children(func() {
+			for _, item := range bots {
+				v, active, busy, waiting, unread := item.v, item.active, item.busy, item.waiting, item.unread
+				hasStatus := waiting || busy || unread
+
+				wrap := ui.Box().Key("bot:" + v.ID).Style(style.Width(style.Fill)).Style(widgets.RowMotion)
+				wrap.ContextMenu(func(m *ui.Menu) { app.botMenu(m, v) })
+				wrap.Children(func() {
+					row := widgets.Quiet().Key("open").Label(v.Name).Style(style.Width(style.Fill)).Style(style.Height(34)).Style(style.Gap(8)).Style(style.FontSize(13)).Style(style.Overflow(style.Clip)).Style(widgets.HoverColors)
+					if active {
+						row.Style(style.Background(widgets.Chosen))
+					}
+					rightClearance := float32(26)
+					if hasStatus {
+						rightClearance = 46
+					}
+					row.Children(func() {
+						if v.Paused {
+							widgets.Icon("player-pause", 16, widgets.Muted)
+						} else {
+							widgets.BotAvatar(v.Name, len(v.Members) > 0, 24)
+						}
+						ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
+							nameEl := ui.Text(v.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
+							if v.Paused {
+								nameEl.Style(style.TextColor(widgets.Muted))
+							} else if active {
+								nameEl.Style(style.TextColor(widgets.Ink)).Style(style.FontWeight(500))
+							} else {
+								nameEl.Style(style.TextColor(widgets.Ink))
+							}
+						})
+					})
+					row.OnClick(func() {
+						defer app.Bump()
+						app.openBotChat(v.ID, false)
+					})
+					if hasStatus {
+						ui.Row().Key("status").Style(style.Position(style.Absolute), style.Right(34), style.Top(1), style.Width(16), style.Height(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+							switch {
+							case waiting:
+								widgets.SidebarWaitingDot(app.Dark, v.Name)
+							case busy:
+								ui.Spinner().Key("busy").Style(style.Width(14), style.Height(14), style.FontSize(12)).Label(tr("Working…"))
+							case unread:
+								widgets.SidebarUnreadDot(app.Dark, v.Name)
+							}
+						})
+					}
+					cfg := widgets.ToolButton("settings", tr("Bot settings")).Key("cfg").Style(style.Position(style.Absolute)).Style(style.Right(0)).Style(style.Top(1))
+					cfg.OnClick(func() {
+						defer app.Bump()
+						app.ShowBotDetail(v.ID)
+					})
+				})
+			}
+		})
 	})
 }
 
@@ -306,6 +387,8 @@ func (app *App) botsView() {
 		app.loadBotDetail(b.SelectedID)
 	}
 	switch b.Mode {
+	case "messages", "items":
+		app.botInbox()
 	case "create":
 		app.botCreateView()
 	case "detail":
@@ -405,6 +488,9 @@ func (app *App) botCreateView() {
 		if b.Err != "" {
 			ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.Padding(0, 2, 0, 2))
 		}
+		if cap := app.C.CollaborationCapabilities(); cap != nil && cap.BotGroups {
+			b.Group.Draw(app.C.BotViews(), &b.NewName, b.Saving, 13, app.Bump)
+		}
 		widgets.SettingsGroup(tr("Identity"), "",
 			func() {
 				widgets.SettingRow(tr("Name"), tr("Shown in the sidebar and used for its Markdown home folder."), func() {
@@ -435,14 +521,15 @@ func (app *App) botCreateView() {
 				defer app.Bump()
 				b.Mode = ""
 			})
-			create := ui.PrimaryButton(tr("Create bot")).Key("create-bot-submit").Disabled(b.Saving || !slices.Contains(app.C.AvailableAgents(), b.NewAgent) || strings.TrimSpace(b.NewName) == "")
+			create := ui.PrimaryButton(b.Group.SubmitLabel()).Key("create-bot-submit").Disabled(b.Saving || !slices.Contains(app.C.AvailableAgents(), b.NewAgent) || b.Group.MissingMembers() || strings.TrimSpace(b.NewName) == "")
 			create.OnClick(func() {
 				defer app.Bump()
 				b.Saving = true
 				b.Err = ""
 				in := bot.CreateInput{
-					Name:      b.NewName,
-					Purpose:   b.NewPurpose,
+					Name:    b.NewName,
+					Purpose: b.NewPurpose,
+					Members: b.Group.Members, Starters: b.Group.Starters(b.NewName),
 					Agent:     b.NewAgent,
 					ProfileID: b.NewProfileID,
 					Policy:    b.NewPolicy,
@@ -676,6 +763,16 @@ func (app *App) botGeneralPane(d *bot.Detail) {
 
 	b := &app.Bots
 
+	if len(d.Bot.Members) > 0 {
+		widgets.GroupMembers(app.C.BotViews(), d.Bot.Members, b.Saving, 13, func(next []string) {
+			if len(next) == 0 {
+				b.Err = tr("Keep at least one group member.")
+				app.Bump()
+				return
+			}
+			app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Members: &next}, tr("Saved"))
+		})
+	}
 	// Attention banner when waiting items exist
 	if len(d.Attention) > 0 {
 		app.botAttentionGroup(d)
@@ -980,4 +1077,136 @@ func (app *App) saveBotMarkdown(id string, soul, mem *string) {
 			app.applyBotDetail(next)
 		})
 	}()
+}
+
+func (app *App) botInbox() {
+	b := &app.Bots
+	ui.Column().Key("bot-inbox").Style(style.Width(style.Fill), style.MaxWidth(720), style.AlignSelf(style.Center), style.Gap(20)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+			ui.Row().Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
+				backLabel := tr("Back to chat")
+				widgets.Quiet().Key("inbox-back").Label(backLabel).
+					Style(style.Height(30), style.Padding(0, 10, 0, 6), style.Gap(4), style.Radius(8), widgets.HoverColors).
+					Children(func() {
+						widgets.Icon("chevron-left", 15, widgets.Muted)
+						ui.Text(backLabel).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
+					}).OnClick(func() {
+					app.Section = ""
+					app.Bump()
+				})
+			})
+			ui.Row().Role(ui.RoleTabList).Style(
+				style.Padding(3),
+				style.Gap(2),
+				style.Radius(10),
+				style.Background(widgets.SegmentedTrack),
+				style.BorderWidth(1),
+				style.BorderColor(widgets.Line),
+				style.Align(style.Center),
+				style.NoShrink(true),
+			).Children(func() {
+				for _, tab := range []struct{ mode, label string }{{"messages", tr("Messages")}, {"items", tr("Work items")}} {
+					active := b.Mode == tab.mode
+					button := ui.ButtonBase().Key("tab-"+tab.mode).Role(ui.RoleTab).Checked(active).Label(tab.label).Style(
+						style.Direction(style.Horizontal),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.MinWidth(104),
+						style.Height(28),
+						style.Padding(0, 14, 0, 14),
+						style.Radius(7),
+						style.Cursor(style.CursorPointer),
+						widgets.HoverColors,
+					)
+					fg, weight := widgets.Muted, style.Weight(500)
+					if active {
+						fg, weight = widgets.Ink, 600
+						button.Style(
+							style.Background(widgets.SegmentedThumb),
+							style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: style.RGBA(0, 0, 0, 0.08)}),
+						)
+					} else {
+						button.Style(
+							style.Hover(style.Background(widgets.Hover)),
+							style.Pressed(style.Background(widgets.Pressed)),
+						)
+					}
+					button.Children(func() {
+						ui.Text(tab.label).Style(style.FontSize(13), style.FontWeight(weight), style.TextColor(fg), style.SingleLine(true))
+					}).OnClick(func() {
+						if !active {
+							b.Mode = tab.mode
+							app.Bump()
+						}
+					})
+				}
+			})
+			ui.Row().Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.End), style.Gap(6)).Children(func() {
+				if b.Mode == "items" {
+					widgets.ToolButton("refresh", tr("Refresh")).Key("refresh-work").Disabled(b.Feed.Loading()).OnClick(func() {
+						b.Feed.Reload()
+						app.Bump()
+					})
+				}
+				newBot := widgets.Quiet().Key("inbox-new-bot").Label(tr("New bot")).Style(
+					style.Height(28),
+					style.Padding(0, 10, 0, 9),
+					style.Gap(4),
+					style.Radius(7),
+					style.BorderWidth(1),
+					style.BorderColor(widgets.Border),
+					style.Background(widgets.Panel),
+					style.Hover(style.Background(widgets.Hover)),
+					widgets.HoverColors,
+				)
+				newBot.Children(func() {
+					widgets.Icon("plus", 14, widgets.Muted)
+					ui.Text(tr("New bot")).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true))
+				}).OnClick(func() {
+					app.ShowNewBot()
+					app.Bump()
+				})
+			})
+		})
+		st := app.C.State()
+		pal := widgets.DesktopInboxPalette()
+		ui.Column().Key("pane:"+b.Mode).Style(style.Width(style.Fill), style.MinWidth(0), widgets.CrossFade).Children(func() {
+			if b.Mode == "messages" {
+				widgets.InboxView{
+					Bots: app.C.BotViews(),
+					Threads: func(path string) []model.Thread {
+						if path == st.Cwd {
+							return st.Threads()
+						}
+						return st.ProjectCache[path]
+					},
+					Waiting: app.C.WaitingThreads().Has,
+					Unread:  app.C.DesktopThreadUnread,
+					Open:    app.SelectThread,
+					Start:   func(v bot.View) { app.openBotChat(v.ID, false); app.Bump() },
+					Palette: pal,
+					Dark:    app.Dark,
+					Font:    13.5,
+				}.Messages()
+				return
+			}
+			waiting, _, _ := app.SidebarActivityThreads()
+			b.Feed.Draw(widgets.WorkView{
+				Source:     st.ReferenceSource,
+				Capability: app.C.CollaborationCapabilities(),
+				Call:       app.CollaborationCall,
+				Refresh:    app.Bump,
+				OpenRef:    app.openCollaborationThread,
+				Open:       app.SelectThread,
+				Waiting:    waiting,
+				Palette:    pal,
+				Font:       13.5,
+				OpenAutomation: func(id string) {
+					app.ShowAutomations()
+					app.Autos.Page, app.Autos.Detail, app.Autos.confirmDelete, app.Autos.err = "detail", id, "", ""
+					app.Bump()
+				},
+			})
+		})
+	})
 }

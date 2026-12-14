@@ -1,6 +1,10 @@
 package mobile
 
 import (
+	"fmt"
+	"unicode"
+	"unicode/utf8"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -12,6 +16,30 @@ import (
 	"miya/internal/widgets"
 )
 
+func (m *App) mentionButton(editor ui.Element) {
+	b := m.phoneButton().Key("mention-bot").KeepFocus().Label(tr("Mention assistant")).Style(s.Width(44), s.Height(44), s.Padding(0), s.Justify(s.Center))
+	b.Children(func() { ui.Text("@").Style(s.FontSize(21), s.TextColor(m.Pal.ink)) })
+	b.OnClick(func() {
+		defer m.Refresh()
+		editor.Focus()
+		m.mentionOnly = true
+		// Insert at the caret, preserving inline references and any text
+		// after the selection. The regular @ menu owns the completion.
+		input := &m.InlineInput
+		input.Sync(m.Draft, nil)
+		start, end := input.Doc.Selection()
+		prefix := conversation.InlineThreadRaw(input.Doc.Text().Slice(0, min(start, end)))
+		if start == end && composer.ComposerTokenAt(prefix, len(prefix)).Kind == '@' {
+			return
+		}
+		insert := "@"
+		if r, _ := utf8.DecodeLastRuneInString(prefix); prefix != "" && !unicode.IsSpace(r) {
+			insert = " @"
+		}
+		m.Draft = input.InsertText(insert)
+	})
+}
+
 // threadMenu offers conversations and files from the composer's project.
 func (m *App) threadMenu(project string) {
 	end := len(m.Draft)
@@ -20,6 +48,9 @@ func (m *App) threadMenu(project string) {
 		end = len(conversation.InlineThreadRaw(m.InlineInput.Doc.Text().Slice(0, caret)))
 	}
 	token := composer.ComposerTokenAt(m.Draft, end)
+	if token.Kind != '@' || project == "" {
+		m.mentionOnly = false
+	}
 	if token.Kind == '#' {
 		m.clearFileReferences()
 		if m.State.Collaboration == nil || m.State.Collaboration.Version < 1 {
@@ -48,13 +79,25 @@ func (m *App) threadMenu(project string) {
 	}
 	var agents []model.ComposerChoice
 	if m.State.Collaboration != nil && m.State.Collaboration.Version >= 1 {
-		agents = composer.AgentChoices(token.Query, m.delegationAgents())
+		if m.State.Collaboration.BotGroups && m.chatBot(project).ID != "" {
+			agents = composer.BotChoices(m.State.Bots, project, token.Query)
+		}
+		if !m.mentionOnly {
+			agents = append(agents, composer.AgentChoices(token.Query, m.delegationAgents())...)
+		}
 	}
 	var shown []appmodel.ThreadReference
-	if m.State.ReferenceSource != "" {
-		shown = appmodel.MatchingThreadRefs(m.allPhoneProjects(), m.Open, token.Query)
+	var files *MobileFileReferences
+	if m.mentionOnly {
+		// The @ button targets assistants. Only a typed @ searches files
+		// and conversations as well.
+		m.clearFileReferences()
+	} else {
+		if m.State.ReferenceSource != "" {
+			shown = appmodel.MatchingThreadRefs(m.allPhoneProjects(), m.Open, token.Query)
+		}
+		files = m.SearchFileReferences(project, token.Query)
 	}
-	files := m.SearchFileReferences(project, token.Query)
 	p := m.Pal
 	ui.Column().Key("thread-refs").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(18), s.Padding(6)).Style(widgets.Reveal).Children(func() {
 		ui.ScrollView().Key("thread-ref-list").Style(s.Width(s.Fill), s.MaxHeight(260)).Children(func() {
@@ -63,9 +106,13 @@ func (m *App) threadMenu(project string) {
 					ui.Text(tr("Agents")).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.Padding(8))
 				}
 				for _, choice := range agents {
-					item := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(0, 10), s.Radius(12)).Label("@" + choice.Name)
+					item := m.phoneButton().KeepFocus().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(0, 10), s.Radius(12)).Label("@" + choice.Name)
 					item.Children(func() {
-						widgets.AgentIcon(choice.Agent, 20)
+						if choice.BotID != "" {
+							widgets.BotAvatar(choice.Name, false, 30)
+						} else {
+							widgets.AgentIcon(choice.Agent, 20)
+						}
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 							ui.Text("@"+choice.Name).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(choice.Detail).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
@@ -73,8 +120,19 @@ func (m *App) threadMenu(project string) {
 					})
 					item.OnClick(func() {
 						defer m.Refresh()
+						if choice.BotID != "" {
+							m.mentionOnly = false
+							m.Draft = composer.InsertBotMention(m.Draft, token, choice.Name)
+							return
+						}
 						m.Draft = composer.InsertAgentReference(m.Draft, token, choice.Agent, choice.Name)
 					})
+				}
+				if files == nil {
+					if len(agents) == 0 {
+						ui.Text(fmt.Sprintf(tr("%d results"), 0)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Padding(10))
+					}
+					return
 				}
 				if len(shown) > 0 {
 					ui.Text(tr("Referenced conversation")).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.Padding(8))
@@ -95,12 +153,15 @@ func (m *App) threadMenu(project string) {
 					})
 					item.OnClick(func() {
 						defer m.Refresh()
-						ref := model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID}
+						ref := model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), ProfileID: t.ProfileID, SessionID: t.ServerID}
 						m.Draft = composer.InsertThreadReference(m.Draft, token, ref, title)
 						if m.Conn != nil {
 							m.sendPhoneAction(remote.Request{Op: "prefetch", Reference: ref.URL()})
 						}
 					})
+				}
+				if !m.State.FileReferences && len(agents) > 0 && agents[0].BotID != "" {
+					return
 				}
 				ui.Text(tr("Reference file")).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.Padding(8))
 				switch {

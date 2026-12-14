@@ -39,6 +39,7 @@
 
 - **统一动效词汇表**：弹出、展开、行增删、切换、按压统一复用 [motion.go](../internal/widgets/motion.go)（`SpringQuick`、`SpringSmooth`、`SpringSheet`、`PopoverMotion`、`DialogMotion`、`RowMotion`、`Disclosure`、`Reveal`、`PressScale`）与 [mobile_composer_look.go](../internal/mobile/mobile_composer_look.go)（`morphSpring`、`composerMorph`、`fadeX`），禁止在业务页随意引入生硬线性跳变或浮夸弹跳。
 - **交互状态完整**：核心控件需完整覆盖默认态、悬停/按压态（移动端配 `mygo.Haptics` 与按压反馈）、选中态、禁用态与空状态。
+- **刷新时保留滚动位置**：移动端把 `ScrollView` 放在定时器和数据刷新重建的子树外，轮询页面优先复用 [`timedPageBody`](../internal/mobile/mobile_settings.go)。必须重建容器时，按页面和数据源隔离 `ScrollState`。回归测试应先滚动，再验证定时刷新和数据更新后同一行的位置。
 - **微交互回归保护**：输入框思考强度滑动、远程桌面缩放/拖拽阻尼、输入框形态变形、抽屉手势等已打磨手感的交互，重构或改版时必须保留行为与动效单测，禁止静默退化为普通点击或瞬切。
 - **常驻态禁循环高帧重绘**：把高帧率物理动效留给用户正在交互的瞬间；常驻运行态（如 `widgets.WorkingLabel` / `widgets.RunningLabel`）严禁无休止的连续帧动画，避免空耗 CPU 与电量。
 

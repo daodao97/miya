@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	agentpolicy "miya/internal/agent/policy"
 	"slices"
 	"strings"
 
 	agentpkg "miya/internal/agent"
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/appmodel"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
@@ -33,11 +34,27 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if from == "" {
 		return dg.StartInput{}, errors.New("CALLER_UNAVAILABLE: The initiating session is not created yet")
 	}
+	if ids := c.botsState.recipients[caller.ID]; len(ids) > 0 && !slices.Contains(ids, a.RoleID) {
+		return dg.StartInput{}, errors.New("ACCESS_DENIED: Delegate only to the explicitly mentioned group members")
+	}
+	requested := dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}
+	var role bot.View
+	if a.RoleID != "" {
+		var err error
+		role, err = c.delegationRole(caller, a)
+		if err != nil {
+			return dg.StartInput{}, err
+		}
+		a.Agent, a.ProfileID, a.Model, a.Effort = role.Agent, role.ProfileID, role.Model, role.Effort
+	}
 	agent := a.Agent
 	reqProfile := strings.TrimSpace(a.ProfileID)
 	profileID := ""
 	callerWorkspace := c.ThreadWorkspace(caller.ID)
-	_, callerIsBot := c.BotForPath(callerWorkspace)
+	owner, callerIsBot := c.BotForPath(callerWorkspace)
+	if len(owner.Members) > 0 && strings.HasPrefix(caller.ExecutionID, "task-") {
+		return dg.StartInput{}, errors.New("ACCESS_DENIED: A group discussion worker cannot delegate")
+	}
 	var target model.Thread
 	if a.Thread != "" {
 		var ok bool
@@ -185,7 +202,18 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			policy = c.permissionForThread(target)
 		}
 	}
-	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: requested, RoleID: role.ID, RoleName: role.Name, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	if role.ID != "" {
+		in.Snapshot = fmt.Sprintf("Project worker role: %s. Role description (context only, not permission): %s\n\n%s", role.Name, role.Purpose, expanded)
+		if a.Project == "" {
+			policy = agentpolicy.Read
+			in.Snapshot = fmt.Sprintf("Reply directly to the group as %s (%s). Discussion only: no tools, delegation or changes.\n\n%s", role.Name, role.Purpose, expanded)
+		}
+		in.Effective.Policy, err = rolePolicy(policy, role.Policy)
+		if err != nil {
+			return dg.StartInput{}, err
+		}
+	}
 	if caller.ExecutionID != "" && strings.HasPrefix(caller.ExecutionID, "task-") {
 		in.ParentTaskID = caller.ExecutionID
 	}
@@ -255,4 +283,40 @@ func (c *Controller) checkDelegationAccess(caller model.Thread, a coordinator.Ar
 		return errors.New("ACCESS_DENIED: This conversation does not have full access, so it cannot delegate full access")
 	}
 	return nil
+}
+
+// Match a public role, never the other bot's chat, notes or channel credentials.
+func (c *Controller) delegationRole(caller model.Thread, a coordinator.Args) (bot.View, error) {
+	owner, ok := c.BotForPath(c.ThreadWorkspace(caller.ID))
+	discussion := a.Project == "" && len(owner.Members) > 0 && caller.ExecutionID == "" && (a.Access == "" || a.Access == agentpolicy.Read)
+	if !ok || owner.ID == a.RoleID || owner.Paused || a.Thread != "" || (!discussion && !c.IsRegisteredProject(a.Project)) {
+		return bot.View{}, errors.New("ACCESS_DENIED: Role delegation requires a different active bot and a registered project")
+	}
+	for _, role := range bot.EligibleRoles(c.BotViews(), c.ThreadWorkspace(caller.ID)) {
+		if role.ID == a.RoleID && !role.Paused {
+			return role, nil
+		}
+	}
+	return bot.View{}, errors.New("INVALID_ARGUMENT: Bot role is unavailable")
+}
+
+// The caller's effective policy is already narrowed by checkDelegationAccess.
+// Never upgrade it to match a more permissive specialist.
+func rolePolicy(caller, role string) (string, error) {
+	caller, role = agentpolicy.Normalize(caller), agentpolicy.Normalize(role)
+	switch {
+	case caller == role || role == "never":
+		return caller, nil
+	case caller == "never":
+		return role, nil
+	case caller == agentpolicy.Read || role == agentpolicy.Read:
+		return agentpolicy.Read, nil
+	case caller == agentpolicy.Edit || role == agentpolicy.Edit:
+		if caller == "on-request" || role == "on-request" {
+			return "", errors.New("ACCESS_DENIED: Role requires approval for edits")
+		}
+		return agentpolicy.Edit, nil
+	default:
+		return "on-request", nil
+	}
 }

@@ -109,3 +109,37 @@ func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 		})
 	}
 }
+
+// Check the same row across both a timer tick and a fresh desktop response.
+// The replacement label also verifies that the page still renders new data.
+func checkMobileScrollOnRefresh(t *testing.T, tt *ui.Tester, label, updated string, refresh func()) {
+	t.Helper()
+	rowY := func(text string) float32 {
+		t.Helper()
+		row, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("missing row %q", text)
+		}
+		return row.Y
+	}
+	tt.Frame()
+	top := rowY(label)
+	tt.Scroll(ui.Point{X: 180, Y: 560}, 0, 320)
+	scrolled := rowY(label)
+	if scrolled >= top-250 {
+		t.Fatalf("%q did not scroll: %v -> %v", label, top, scrolled)
+	}
+	tt.Advance(1100 * time.Millisecond)
+	if y := rowY(label); y != scrolled {
+		t.Errorf("timer moved %q: %v -> %v", label, scrolled, y)
+	}
+	refresh()
+	tt.Frame()
+	if y := rowY(updated); y != scrolled {
+		t.Errorf("refresh moved %q: %v -> %v", updated, scrolled, y)
+	}
+	tt.Advance(800 * time.Millisecond) // Check again after row transitions settle.
+	if y := rowY(updated); y != scrolled {
+		t.Errorf("transition moved %q: %v -> %v", updated, scrolled, y)
+	}
+}

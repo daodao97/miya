@@ -35,6 +35,15 @@ func Message(m model.Message) model.MessagePresentation {
 				out.Title = reasoningTitle(m)
 			}
 		}
+		if len(out.Plan) == 0 && isLegacyUpdateStepsTitle(out.Title) {
+			if steps := updateStepsPlan(textutil.FirstNonEmpty(out.Content, m.Content)); len(steps) > 0 {
+				out.Plan = steps
+				out.Title = PlanSummaryLabel(steps)
+				out.Icon = "stack-2"
+				out.Action = ""
+				out.Content = ""
+			}
+		}
 		if len(out.Plan) > 0 && isDefaultPlanTitle(out.Title) {
 			out.Title = PlanSummaryLabel(out.Plan)
 		}
@@ -44,6 +53,7 @@ func Message(m model.Message) model.MessagePresentation {
 	if m.Role == "user" {
 		out.Content = chattext.CommandText(memory.StripContext(m.Content))
 	}
+	var claudeToolName string
 	switch strings.ToLower(m.Kind) {
 	case "reasoning":
 		out.Content = ReasoningContent(out.Content)
@@ -60,7 +70,9 @@ func Message(m model.Message) model.MessagePresentation {
 			}
 		}
 	case "claudetool":
-		if name, input := chattext.ToolCall(m); name == "TodoWrite" {
+		name, input := chattext.ToolCall(m)
+		claudeToolName = name
+		if name == "TodoWrite" {
 			if steps := claudeTodoPlan(input); len(steps) > 0 {
 				out.Plan = steps
 				out.Title = PlanSummaryLabel(steps)
@@ -68,7 +80,10 @@ func Message(m model.Message) model.MessagePresentation {
 		}
 	}
 	for _, step := range m.Plan {
-		out.Plan = append(out.Plan, model.PresentedPlanStep{Step: step.Step, Status: step.Status})
+		out.Plan = append(out.Plan, model.PresentedPlanStep{Step: step.Step, Status: normalizePlanStepStatus(step.Status)})
+	}
+	if IsClaudeTaskPlanTool(claudeToolName) && len(out.Plan) > 0 {
+		out.Title = PlanSummaryLabel(out.Plan)
 	}
 	return out
 }
@@ -170,20 +185,7 @@ func claudeTodoPlan(input map[string]any) []model.PresentedPlanStep {
 		if step == "" {
 			continue
 		}
-		status := strings.ToLower(strings.TrimSpace(stringField(entry, "status")))
-		switch status {
-		case "in_progress", "inprogress":
-			status = "inProgress"
-		case "completed", "done":
-			status = "completed"
-		case "failed":
-			status = "failed"
-		case "skipped", "cancelled", "canceled":
-			status = "skipped"
-		default:
-			status = "pending"
-		}
-		steps = append(steps, model.PresentedPlanStep{Step: step, Status: status})
+		steps = append(steps, model.PresentedPlanStep{Step: step, Status: normalizePlanStepStatus(stringField(entry, "status"))})
 	}
 	return steps
 }

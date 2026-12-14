@@ -28,6 +28,18 @@ func (m *App) SendOptions(agent string) remote.SendOptions {
 		return o
 	}
 	o := m.agentOptions(agent).Current
+	if m.Open == 0 && m.NewProject != "" {
+		for _, v := range m.State.Bots {
+			if v.HomePath == m.NewProject {
+				o.Policy = textutil.FirstNonEmpty(v.Policy, "on-request")
+				if agent == v.Agent {
+					o.Model = textutil.FirstNonEmpty(v.Model, o.Model)
+					o.Effort = textutil.FirstNonEmpty(v.Effort, o.Effort)
+				}
+				break
+			}
+		}
+	}
 	if m.Open != 0 {
 		t := m.Viewer.Current()
 		if model.ThreadAgent(t) == agent && t.PermissionPolicy != "" {
@@ -119,5 +131,13 @@ func mobilePermissionChoices() []mobilePermissionChoice {
 }
 
 func (m *App) optionsKey(agent string) string {
+	if len(m.State.Bots) > 0 {
+		path := m.ComposerProject()
+		for _, v := range m.State.Bots {
+			if v.HomePath == path && path != "" {
+				return "bot:" + v.ID + ":" + agent
+			}
+		}
+	}
 	return agent
 }

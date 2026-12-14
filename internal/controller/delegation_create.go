@@ -17,12 +17,18 @@ import (
 func (c *Controller) startCollaboration(caller model.Thread, name string, a coordinator.Args) (any, error) {
 	s := c.Collaboration
 	from := c.ThreadRef(caller).URL()
+	if a.RoleID != "" && (name != "start_task" || a.Agent != "" || a.ProfileID != "" || a.Model != "" || a.Effort != "") {
+		return nil, errors.New("INVALID_ARGUMENT: role_id supplies its own execution settings")
+	}
 	if err := s.Manager.CheckCreateRequest(from, a.RequestID); err != nil {
 		return nil, err
 	}
 	// Retry lookup precedes mutable admission checks: the original target may
 	// now be busy, gone, or use a different global default configuration.
 	if previous, ok := s.Manager.FindRequest(from, a.RequestID); ok {
+		if (a.Project != "" && previous.Workspace != a.Project) || (a.RoleID != "" && a.Project == "" && previous.Workspace != c.ThreadWorkspace(caller.ID)) {
+			return nil, errors.New("REQUEST_CONFLICT: Project changed")
+		}
 		profileID := strings.TrimSpace(a.ProfileID)
 		if profileID == "" {
 			profileID = previous.ProfileID
@@ -35,10 +41,10 @@ func (c *Controller) startCollaboration(caller model.Thread, name string, a coor
 				agent = model.ThreadAgent(caller)
 			}
 		}
-		if name == "send_thread" {
+		if name == "send_thread" || a.RoleID != "" {
 			agent = previous.Agent
 		}
-		in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, ParentTaskID: previous.ParentTaskID, PreviousTaskID: a.PreviousTaskID, Agent: model.NormalizeAgentID(agent), ProfileID: profileID, Workspace: previous.Workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: previous.Snapshot, Requested: dg.Config{Model: a.Model, Effort: a.Effort}, Effective: previous.Config, Notify: a.Notify == "on_finish"}
+		in := dg.StartInput{RoleID: a.RoleID, RoleName: previous.RoleName, From: from, RequestID: a.RequestID, Target: a.Thread, ParentTaskID: previous.ParentTaskID, PreviousTaskID: a.PreviousTaskID, Agent: model.NormalizeAgentID(agent), ProfileID: profileID, Workspace: previous.Workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: previous.Snapshot, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: previous.Config, Notify: a.Notify == "on_finish"}
 		// An omitted default belongs to the first acceptance, including tasks
 		// accepted before automatic completion became the default.
 		if a.Notify == "" {

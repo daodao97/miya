@@ -152,3 +152,66 @@ func TestReasoningPreviewAndDurationTitle(t *testing.T) {
 		t.Fatalf("preview = %q", got)
 	}
 }
+
+func TestExtractTurnPlanSupportsLegacyUpdateStepsAndClaudeTasks(t *testing.T) {
+	// 1. Cached legacy Antigravity Run update_steps message without prior migration.
+	rawAgy := `{"steps":[{"title":"Check ACP events","status":"done"},{"title":"Render checklist","status":"in_progress"}]}`
+	agyMsgs := []model.Message{
+		{
+			ID: 10, Role: "activity", Kind: "tool", Status: "completed", Content: rawAgy,
+			Presentation: &model.MessagePresentation{Title: "Run update_steps", Content: rawAgy, Format: "text"},
+		},
+		{ID: 11, Role: "assistant", Content: "Done."},
+	}
+	agyPlan, agyBody := ExtractTurnPlan(agyMsgs)
+	if agyPlan.MessageID != 10 || len(agyPlan.Steps) != 2 ||
+		agyPlan.Steps[0].Status != "completed" || agyPlan.Steps[1].Status != "inProgress" {
+		t.Fatalf("legacy agy plan = %+v", agyPlan)
+	}
+	if len(agyBody) != 1 || agyBody[0].ID != 11 {
+		t.Fatalf("legacy agy filtered = %+v", agyBody)
+	}
+
+	// 2. Multi-turn Claude Code 2.1+ TaskCreate / TaskUpdate aggregation, including
+	// partial deletion, failed update retention, and cross-turn task updates.
+	threadMsgs := []model.Message{
+		{ID: 1, Role: "user", Content: "Build feature"},
+		{ID: 2, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskCreate\n{\"subject\":\"Inspect models\"}\nTask #1 created successfully: Inspect models"},
+		{ID: 3, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskCreate\n{\"subject\":\"Obsolete step\"}\nTask #2 created successfully: Obsolete step"},
+		{ID: 4, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskCreate\n{\"subject\":\"Write tests\"}\nTask #3 created successfully: Write tests"},
+		{ID: 5, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskUpdate\n{\"taskId\":\"1\",\"status\":\"completed\"}\nUpdated task #1"},
+		{ID: 6, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskUpdate\n{\"taskId\":\"2\",\"status\":\"deleted\"}\nUpdated task #2"},
+		{ID: 7, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "Read\n{\"file_path\":\"model.go\"}"},
+		{ID: 8, Role: "assistant", Content: "Turn 1 progress."},
+		{ID: 9, Role: "user", Content: "Finish tests"},
+		{ID: 10, Role: "tool", Kind: "claudeTool", Status: "failed", Content: "TaskUpdate\n{\"taskId\":\"999\",\"status\":\"completed\"}\nTask #999 not found"},
+		{ID: 11, Role: "tool", Kind: "claudeTool", Status: "completed", Content: "TaskUpdate\n{\"taskId\":\"3\",\"subject\":\"Write unit and integration tests\",\"status\":\"in_progress\"}\nUpdated task #3"},
+		{ID: 12, Role: "assistant", Content: "Running tests now."},
+	}
+	SyncClaudeTaskPlans(threadMsgs)
+	groups := GroupMessages(threadMsgs)
+	if len(groups) != 4 {
+		t.Fatalf("groups len = %d, want 4", len(groups))
+	}
+
+	turn1Plan, turn1Body := ExtractTurnPlan(groups[1].Messages)
+	if len(turn1Plan.Steps) != 2 ||
+		turn1Plan.Steps[0] != (model.PresentedPlanStep{Step: "Inspect models", Status: "completed"}) ||
+		turn1Plan.Steps[1] != (model.PresentedPlanStep{Step: "Write tests", Status: "pending"}) {
+		t.Fatalf("turn 1 plan = %+v", turn1Plan)
+	}
+	if len(turn1Body) != 2 || turn1Body[0].ID != 7 || turn1Body[1].ID != 8 {
+		t.Fatalf("turn 1 body = %+v", turn1Body)
+	}
+
+	turn2Plan, turn2Body := ExtractTurnPlan(groups[3].Messages)
+	if len(turn2Plan.Steps) != 2 ||
+		turn2Plan.Steps[0] != (model.PresentedPlanStep{Step: "Inspect models", Status: "completed"}) ||
+		turn2Plan.Steps[1] != (model.PresentedPlanStep{Step: "Write unit and integration tests", Status: "inProgress"}) {
+		t.Fatalf("turn 2 plan = %+v", turn2Plan)
+	}
+	// Failed TaskUpdate (ID 10) must remain visible in turn 2's inline stream.
+	if len(turn2Body) != 2 || turn2Body[0].ID != 10 || turn2Body[1].ID != 12 {
+		t.Fatalf("turn 2 body = %+v", turn2Body)
+	}
+}

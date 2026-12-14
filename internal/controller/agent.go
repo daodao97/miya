@@ -502,8 +502,13 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 		return c.enqueue(t.ID, req)
 	}
 	if t.Busy || t.Loading {
-		if req.Steer && t.Busy && !t.Loading && c.BackendOf(t).Steer(t, req) {
-			return t.ID
+		// A new group message has its own recipient set; don't steer it into
+		// a turn whose recipients have already been fixed.
+		if req.Steer && t.Busy && !t.Loading {
+			owner, _ := c.BotForPath(c.ThreadWorkspace(t.ID))
+			if len(owner.Members) == 0 && c.BackendOf(t).Steer(t, req) {
+				return t.ID
+			}
 		}
 		return c.enqueue(t.ID, req)
 	}
@@ -581,6 +586,16 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	tempCheckpointKey := c.checkpointBeforeSend(t, &req, cwd)
 	id := b.Send(req)
 	c.checkpointAfterSend(tempCheckpointKey, id)
+	if id != 0 && botID != "" {
+		if len(req.GroupRecipients) > 0 {
+			if c.botsState.recipients == nil {
+				c.botsState.recipients = make(map[int][]string)
+			}
+			c.botsState.recipients[id] = req.GroupRecipients
+		} else {
+			delete(c.botsState.recipients, id)
+		}
+	}
 	c.finishBotTurnSend(botID, tempBotTurnKey, id)
 	return id
 }

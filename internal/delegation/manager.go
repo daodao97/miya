@@ -187,6 +187,7 @@ func taskEqual(a, b Task) bool {
 	return a.ID == b.ID &&
 		a.RequestID == b.RequestID &&
 		a.RequestHash == b.RequestHash &&
+		a.RoleID == b.RoleID && a.RoleName == b.RoleName &&
 		a.From == b.From &&
 		a.Target == b.Target &&
 		a.NewSession == b.NewSession &&
@@ -201,6 +202,7 @@ func taskEqual(a, b Task) bool {
 		a.Config == b.Config &&
 		a.Requested == b.Requested &&
 		a.State == b.State &&
+		a.AcceptedAt == b.AcceptedAt &&
 		a.WaitCause == b.WaitCause &&
 		a.CancelRequested == b.CancelRequested &&
 		a.Resolution == b.Resolution &&
@@ -645,6 +647,7 @@ func occupied(s Snapshot) int {
 }
 func requestHash(in StartInput) string {
 	in.Effective = Config{}
+	in.RoleName = ""
 	in.Snapshot = ""
 	in.ParentTaskID = ""
 	data, _ := json.Marshal(in)
@@ -761,7 +764,7 @@ func (m *Manager) Create(in StartInput) (Task, error) {
 		if len(runes) > 120 {
 			title = string(runes[:120])
 		}
-		t := Task{ID: id, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, ProfileID: in.ProfileID, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
+		t := Task{ID: id, RoleID: in.RoleID, RoleName: in.RoleName, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, ProfileID: in.ProfileID, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
 		s.Tasks[id] = t
 		if in.Notify {
 			s.Watches[watchKey(id, in.From)] = Watch{id, in.From, NotifyWatching}

@@ -35,6 +35,16 @@ func (c *Controller) loadProfiles() {
 	if err := profile.Save(migrated); err != nil {
 		c.ProfileError = err.Error()
 	}
+	if c.Remote == nil {
+		for _, p := range migrated.Profiles {
+			if p.Archived {
+				continue
+			}
+			if dir, err := profile.ResolveHomeDir(p); err == nil && dir != "" {
+				_ = os.MkdirAll(dir, 0o700)
+			}
+		}
+	}
 	c.Profiles = migrated
 	c.ProfileViewsCache = migrated.Views(c.Providers.cfg)
 }

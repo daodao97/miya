@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -13,6 +14,92 @@ import (
 	"miya/internal/project/worktree"
 	"miya/internal/remote"
 )
+
+func TestMobileGitKeepsListScrollOnRefresh(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			m := NewMobileApp()
+			m.Loaded, m.Connected, m.Link = true, true, "desktop"
+			m.State.ProjectGitReview = true
+			m.Router().Transition = ui.PageNone
+			m.openProjectGit("/workspace/alpha")
+			diff := &projectgit.DiffSnapshot{}
+			var rows []worktree.Integration
+			for i := range 20 {
+				diff.Files = append(diff.Files, projectgit.ChangedFile{Path: fmt.Sprintf("icons/icon-%02d.png", i), Binary: true})
+				rows = append(rows, worktree.Integration{
+					Directory: fmt.Sprintf("/workspace/feature-%02d", i), Branch: fmt.Sprintf("feature-%02d", i),
+					Head: "123456789", Target: "main", State: worktree.NeedsMerge,
+				})
+			}
+			status := projectgit.RepoStatus{IsRepo: true, Branch: "main"}
+			changes := phoneproto.ProjectGitReply{Status: status, Diff: diff}
+			worktrees := phoneproto.ProjectGitReply{Status: status, Worktrees: rows}
+			m.finishGit(phoneproto.GitChanges, changes, "")
+			m.Git.worktreesRead = true
+			m.finishGit(phoneproto.GitWorktrees, worktrees, "")
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			tt.SetDark(theme == "dark")
+			tt.SetExtendIntoSafeArea(true)
+			tt.SetInsets(59, 0, 34, 0)
+			rowY := func(label string) float32 {
+				t.Helper()
+				row, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing row %q", label)
+				}
+				return row.Y
+			}
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := diff.Files[7].Path
+			top := rowY(file)
+			tt.Scroll(ui.Point{X: 180, Y: rowY(diff.Files[1].Path) + 20}, 0, 270)
+			scrolled := rowY(file)
+			if scrolled >= top-240 {
+				t.Fatalf("files did not scroll: %v -> %v", top, scrolled)
+			}
+			click(file)
+			if m.Git.changes.Path != file || rowY(file) != scrolled {
+				t.Errorf("file selection %q moved row from %v to %v", m.Git.changes.Path, scrolled, rowY(file))
+			}
+			m.finishGit(phoneproto.GitChanges, changes, "")
+			tt.Frame()
+			if y := rowY(file); y != scrolled {
+				t.Errorf("refresh moved file from %v to %v", scrolled, y)
+			}
+			saveVoiceSnapshot(t, tt, "git-files-scrolled-"+theme)
+			click(tr("Review source"))
+			click(tr("Staged changes"))
+			diff.Source = projectgit.SourceStaged
+			m.finishGit(phoneproto.GitChanges, changes, "")
+			tt.Frame()
+			if m.Git.changes.Source != diff.Source || rowY(file) != top {
+				t.Errorf("switching review source kept the previous scroll position: %v, want %v", rowY(file), top)
+			}
+
+			click(tr("Worktrees"))
+			dir := rows[4].Directory
+			top = rowY(dir)
+			tt.Scroll(ui.Point{X: 180, Y: 490}, 0, 320)
+			scrolled = rowY(dir)
+			if scrolled >= top-250 {
+				t.Fatalf("worktrees did not scroll: %v -> %v", top, scrolled)
+			}
+			m.finishGit(phoneproto.GitWorktrees, worktrees, "")
+			tt.Frame()
+			if y := rowY(dir); y != scrolled {
+				t.Errorf("refresh moved worktree from %v to %v", scrolled, y)
+			}
+			saveVoiceSnapshot(t, tt, "git-worktrees-scrolled-"+theme)
+		})
+	}
+}
 
 func TestMobileGitPanelUsesSharedRepositoryReview(t *testing.T) {
 	phone, desktop := net.Pipe()

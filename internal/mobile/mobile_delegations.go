@@ -95,7 +95,7 @@ func (m *App) CollaborationPane() (*widgets.CollaborationPanel, widgets.Collabor
 		return nil, widgets.CollaborationPanelView{}, false
 	}
 	t := m.Viewer.Current()
-	from := model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), SessionID: t.ServerID}.URL()
+	from := model.ThreadRef{Source: m.State.ReferenceSource, Backend: model.ThreadAgent(t), ProfileID: t.ProfileID, SessionID: t.ServerID}.URL()
 	p := m.Pal
 	// Running and completed turns share the same status row and task toggle.
 	v := widgets.CollaborationPanelView{Palette: widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, Capability: capability, From: from, ReadOnly: t.ReadOnly, Connected: m.Connected, Call: m.collaborationCall, OpenThread: m.openCollaborationThread, Trailing: true, ToggleElsewhere: m.View.TurnStatusVisible(t)}
@@ -141,7 +141,7 @@ func (m *App) referencedThread(ref model.ThreadRef) (model.Thread, model.Project
 	}
 	for _, project := range m.allPhoneProjects() {
 		for _, thread := range project.Threads {
-			if model.ThreadAgent(thread) == ref.Backend && thread.ServerID == ref.SessionID {
+			if model.ThreadAgent(thread) == ref.Backend && thread.ServerID == ref.SessionID && model.ThreadProfileID(thread) == ref.EffectiveProfileID() {
 				return thread, project, true
 			}
 		}

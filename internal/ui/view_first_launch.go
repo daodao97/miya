@@ -378,6 +378,9 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 					ui.Spinner().Style(style.FontSize(11))
 					ui.Text(tr("Open the official authorization page and enter this device code. Sign-in completes automatically here.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Grow(1), style.MinWidth(0))
 				})
+				if provider.ID == agentmeta.Codex {
+					codexDeviceAuthTip(c, fl.openExternal)
+				}
 			} else {
 				help, placeholder := browserLoginCopy(provider)
 				ui.Text(help).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.4))
@@ -408,6 +411,9 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 		default:
 			if msg := textutil.FirstNonEmpty(st.Error, s.Error); msg != "" {
 				ui.Text(tr(msg)).Style(style.FontSize(11), style.TextColor(widgets.Danger), style.LineHeight(1.4))
+			}
+			if provider.ID == agentmeta.Codex {
+				codexDeviceAuthTip(c, fl.openExternal)
 			}
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				widgets.SmallButton(tr("Try again"), s.Busy).Key("retry-signin").OnClick(func() {

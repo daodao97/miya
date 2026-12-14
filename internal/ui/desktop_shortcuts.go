@@ -27,7 +27,7 @@ type desktopShortcut struct {
 // (copy, paste, undo, save, selection) stay with the focused input/editor.
 func (app *App) desktopShortcuts() []desktopShortcut {
 	return []desktopShortcut{
-		{ui.Cmd, ui.KeyN, "N", "New thread", app.newThread},
+		{ui.Cmd, ui.KeyN, "N", "New thread", app.newProjectThread},
 		{ui.Cmd, ui.KeyK, "K", "Search / Switch conversations", app.openConversationSwitcher},
 		{ui.Cmd | ui.Shift, ui.KeyP, "P", "Command palette", app.openCommandPalette},
 		{ui.Cmd, ui.KeyL, "L", "Focus message input", func() {

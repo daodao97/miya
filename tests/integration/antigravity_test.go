@@ -14,6 +14,7 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/catalog"
 	"miya/internal/chat/model"
+	"miya/internal/controller"
 	dg "miya/internal/delegation"
 	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
@@ -22,7 +23,8 @@ import (
 	serviceserver "miya/internal/service/server"
 )
 
-func TestAntigravityACPThroughController(t *testing.T) {
+func antigravityController(t *testing.T) (*controller.Controller, *testDispatch) {
+	t.Helper()
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	t.Setenv("MIYA_TEST_AGY_NEON", "0")
 	mcpEnabled := mcpconfig.Enabled
@@ -39,6 +41,11 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	d := &testDispatch{}
 	c.Run = d.push
 	c.SetAgentEnabled(catalog.Antigravity, true)
+	return c, d
+}
+
+func TestAntigravityACPThroughController(t *testing.T) {
+	c, d := antigravityController(t)
 	backend := c.BackendFor(catalog.Antigravity)
 	waitCodexResume(t, c, d, func() bool { return backend.Commands(c.Cwd, false).Known })
 	if got := backend.ModelOptions(); len(got) != 2 || got[1].Value != "fixture-model" || got[1].DefaultEffort != "high" {
@@ -171,6 +178,72 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	}
 }
 
+func TestAntigravitySteer(t *testing.T) {
+	c, d := antigravityController(t)
+	id := c.Submit(model.SendRequest{Agent: catalog.Antigravity, Text: "start steering"})
+	thread := func() model.Thread { return c.ThreadWithID(id) }
+	waitCodexResume(t, c, d, func() bool { return len(thread().Messages) == 2 })
+	turn := thread().TurnID
+	files := []string{filepath.Join(c.Cwd, "note.txt")}
+	c.Submit(model.SendRequest{ThreadID: id, Text: "queued", Attachments: files})
+	c.SetActive(id)
+	c.SetDraft("direct")
+	if c.SendDraft(true) != id || c.Draft() != "" {
+		t.Fatal("steering did not send the draft")
+	}
+	th := thread()
+	if len(th.Queue) != 1 || th.Queue[0].Text != "queued" || !slices.Equal(userTexts(th), []string{"start steering", "direct"}) {
+		t.Fatalf("direct steer: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+	// The first prompt returns end_turn before the second one's output.
+	waitCodexResume(t, c, d, func() bool { return len(thread().Messages) >= 4 })
+	if th = thread(); !th.Busy || th.TurnID != turn || th.Messages[3].Content != "after direct" {
+		t.Fatalf("turn ended early or merged chunks across steer: %+v", th.Messages)
+	}
+	c.SteerQueued(id, th.Queue[0].ID)
+	if th = thread(); len(th.Queue) != 0 || len(th.Messages) != 5 || !slices.Equal(th.Messages[4].Attachments, files) {
+		t.Fatalf("queued steer: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+	waitCodexResume(t, c, d, func() bool { return !thread().Busy })
+	th = thread()
+	if len(th.Messages) != 6 || th.Messages[5].Content != "done" || th.Messages[5].Status != "completed" {
+		t.Fatalf("steered turn: %+v", th.Messages)
+	}
+	for _, m := range th.Messages {
+		if m.TurnID != turn {
+			t.Fatalf("steer started another turn: %+v", m)
+		}
+	}
+
+	c.Submit(model.SendRequest{ThreadID: id, Text: "start steering"})
+	waitCodexResume(t, c, d, func() bool { return len(thread().Messages) == 8 })
+	c.Submit(model.SendRequest{ThreadID: id, Text: "reject", Steer: true, Attachments: files})
+	waitCodexResume(t, c, d, func() bool { return len(thread().Queue) == 1 })
+	if th = thread(); !th.Busy || len(th.Messages) != 9 || th.Messages[8].Content != "still" ||
+		th.Queue[0].Steer || th.Queue[0].Text != "reject" || !slices.Equal(th.Queue[0].Attachments, files) {
+		t.Fatalf("rejected steer: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+	c.StopThread(id)
+	c.Submit(model.SendRequest{ThreadID: id, Text: "after stop", Steer: true})
+	waitCodexResume(t, c, d, func() bool { return !thread().Busy })
+	if th = thread(); !th.StoppedByUser() || len(th.Queue) != 2 || th.Queue[1].Text != "after stop" ||
+		len(th.Messages) != 9 || th.Messages[8].Content != "still running" {
+		t.Fatalf("stopped turn: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+}
+
+func TestAntigravitySteerLostReplyIsNotRetried(t *testing.T) {
+	c, d := antigravityController(t)
+	id := c.Submit(model.SendRequest{Agent: catalog.Antigravity, Text: "start steering"})
+	waitCodexResume(t, c, d, func() bool { return len(c.ThreadWithID(id).Messages) == 2 })
+	c.Submit(model.SendRequest{ThreadID: id, Text: "lose reply", Steer: true})
+	waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
+	th := c.ThreadWithID(id)
+	if len(th.Queue) != 0 || len(th.Messages) != 4 || th.Messages[2].Content != "lose reply" || th.Messages[3].Role != "error" {
+		t.Fatalf("unconfirmed steer: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+}
+
 func TestAntigravityDelegationDrainsQueuedMessageAfterCompletion(t *testing.T) {
 	mcpEnabled := mcpconfig.Enabled
 	mcpconfig.Enabled = true
@@ -297,6 +370,38 @@ while IFS= read -r line; do
             ;;
           *) exit 3 ;;
         esac
+        ;;
+      *'"method":"session/prompt"'*'"text":"start steering"'*)
+        active=$id
+        chunk() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$1"; }
+        chunk before
+        ;;
+      *'"method":"session/prompt"'*'"text":"direct"'*'"sessionId":"fixture-chat"'*)
+        next=$id
+        id=$active
+        reply '{"stopReason":"end_turn"}'
+        active=$next
+        chunk "after direct"
+        ;;
+      *'"method":"session/prompt"'*'"text":"queued"'*'Attached file: '*note.txt*'"sessionId":"fixture-chat"'*)
+        chunk done
+        reply '{"stopReason":"end_turn"}'
+        id=$active
+        reply '{"stopReason":"end_turn"}'
+        ;;
+      *'"method":"session/prompt"'*'"text":"lose reply"'*)
+        id=$active
+        reply '{"stopReason":"end_turn"}'
+        exit 0
+        ;;
+      *'"method":"session/prompt"'*'"text":"reject"'*)
+        chunk still
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"invalid params"}}\n' "$id"
+        ;;
+      *'"method":"session/cancel"'*)
+        chunk " running"
+        id=$active
+        reply '{"stopReason":"cancelled"}'
         ;;
       *'"method":"session/prompt"'*)
         printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"echo"}}}}'

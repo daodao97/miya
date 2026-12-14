@@ -134,8 +134,18 @@ type AgentOptions struct {
 // Only subscription usage is shared, never account identity or credentials.
 // Agents without real quota data are omitted entirely.
 type AgentQuota struct {
-	Agent   string        `json:"agent"`
-	Windows []QuotaWindow `json:"windows"`
+	Agent    string              `json:"agent"`
+	Windows  []QuotaWindow       `json:"windows"`
+	Profiles []AgentProfileQuota `json:"profiles,omitempty"`
+}
+
+// AgentProfileQuota carries per-profile subscription usage under an agent's
+// shared quota entry without exposing emails, account IDs, or credentials.
+type AgentProfileQuota struct {
+	ProfileID   string        `json:"profileId,omitempty"`
+	ProfileName string        `json:"profileName,omitempty"`
+	Plan        string        `json:"plan,omitempty"`
+	Windows     []QuotaWindow `json:"windows"`
 }
 
 type QuotaWindow struct {

@@ -185,6 +185,53 @@ func TestMobileDrawerQuotaInspection(t *testing.T) {
 	}
 }
 
+func TestMobileDrawerQuotaAfterNavigation(t *testing.T) {
+	m := testMobileApp()
+	m.State.Quotas = []phoneproto.AgentQuota{
+		{Agent: catalog.Codex, Windows: []phoneproto.QuotaWindow{{Label: "5 hours", UsedPercent: 45}}},
+		{Agent: catalog.Claude, Windows: []phoneproto.QuotaWindow{{Label: "7 days", UsedPercent: 26}}},
+	}
+	m.Router().Transition = ui.PageStack
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	// Keep an older instance of the same conversation route in the stack.
+	for _, destination := range []string{"thread-one", "Settings", "thread-one"} {
+		openMobileDrawer(t, tt)
+		if err := tt.Click(destination); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	openMobileDrawer(t, tt)
+	tap := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q", label)
+		}
+		tt.FingerDown(r.Center())
+		tt.FingerUp(r.Center())
+		// A hidden anchor is dismissed asynchronously after layout.
+		tt.Frame()
+		tt.Advance(time.Second)
+	}
+	for range 2 {
+		tap("Codex quota")
+		if !tt.HasText("45% used") || tt.HasText("26% used") {
+			t.Fatalf("Codex quota did not stay open after navigation: %q", tt.Texts())
+		}
+		tap("Claude Code quota")
+		if !tt.HasText("26% used") || tt.HasText("45% used") {
+			t.Fatalf("quota did not switch to Claude Code: %q", tt.Texts())
+		}
+		tap("Claude Code quota")
+		if m.QuotaOpen || tt.HasText("26% used") {
+			t.Fatal("tapping the selected quota did not dismiss it")
+		}
+	}
+}
+
 func TestMobileProjectTapsLeaveQuotaRingSteady(t *testing.T) {
 	m := testMobileApp()
 	m.State.Quotas = []phoneproto.AgentQuota{
@@ -318,5 +365,78 @@ func TestMobileDrawerRowsStayMountedDuringReplies(t *testing.T) {
 		if got := sidebarElementID(t, tt, "thread-one"); got != threadID {
 			t.Fatalf("reply update replaced the conversation row: %d → %d", threadID, got)
 		}
+	}
+}
+
+func TestMobileDrawerGroupsMultipleProfilesUnderOneAgentRing(t *testing.T) {
+	previous := locales.Current()
+	t.Cleanup(func() { locales.SetCurrent(previous) })
+	locales.SetCurrent("zh-Hans")
+
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{name: "mobile-quota-multi-light", dark: false},
+		{name: "mobile-quota-multi-dark", dark: true},
+	} {
+		m := testMobileApp()
+		m.State.Agent = catalog.Codex
+		m.State.Quotas = []phoneproto.AgentQuota{
+			{
+				Agent: catalog.Codex,
+				Windows: []phoneproto.QuotaWindow{
+					{Label: "5 hours", UsedPercent: 17},
+					{Label: "7 days", UsedPercent: 62},
+				},
+				Profiles: []phoneproto.AgentProfileQuota{
+					{
+						ProfileID:   "codex-default",
+						ProfileName: "Codex",
+						Plan:        "plus",
+						Windows: []phoneproto.QuotaWindow{
+							{Label: "5 hours", UsedPercent: 17},
+							{Label: "7 days", UsedPercent: 62},
+						},
+					},
+					{
+						ProfileID:   "codex-dev1",
+						ProfileName: "dev1",
+						Plan:        "pro",
+						Windows: []phoneproto.QuotaWindow{
+							{Label: "5 hours", UsedPercent: 42},
+							{Label: "7 days", UsedPercent: 85},
+						},
+					},
+				},
+			},
+			{
+				Agent:   catalog.Claude,
+				Windows: []phoneproto.QuotaWindow{{Label: "5 hours", UsedPercent: 25}},
+			},
+		}
+		tt := ui.NewTester(m.ViewRoot, 390, 844)
+		tt.SetDark(tc.dark)
+		tt.SetLocale("en")
+		tt.Frame()
+		openMobileDrawer(t, tt)
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		r, ok := tt.Find("Codex 额度")
+		if !ok || r.W < 44 || r.W > 48 {
+			t.Fatalf("%s: Codex quota ring missing or malformed: %v (texts=%q)", tc.name, r, tt.Texts())
+		}
+		if err := tt.Click("Codex 额度"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 30; i++ {
+			tt.Advance(16 * time.Millisecond)
+		}
+		for _, want := range []string{"Codex", "dev1", "plus", "pro", "已用 17%", "已用 42%"} {
+			if !tt.HasText(want) {
+				t.Fatalf("%s: popover missing %q in %q", tc.name, want, tt.Texts())
+			}
+		}
+		saveUsageImage(t, tt, tc.name)
 	}
 }

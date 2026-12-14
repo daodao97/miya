@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"miya/internal/agent/integrations"
+	"miya/internal/agent/quota"
 	"miya/internal/async"
 	"miya/internal/fsutil"
 	phoneserver "miya/internal/phone/server"
@@ -33,8 +34,10 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		}
 	}
 	var enabledAgents []string
-	if r.Action == "usage" {
+	var quotaTargets []quota.Target
+	if r.Action == "usage" || r.Action == "usage-reset" {
 		enabledAgents = c.EnabledAgents()
+		quotaTargets = c.quotaTargets()
 	}
 	return func() (any, error) {
 		ctx, cancel := context.WithTimeout(c.Ctx, 20*time.Second)
@@ -68,13 +71,15 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		case "copy-image":
 			return thumbnail.Original(r.Path)
 		case "usage":
-			if r.IncludeUsageAccount {
-				return integrations.Quotas().ReadSubscriptions(ctx, enabledAgents), nil
-			}
-			return integrations.Quotas().ReadAll(ctx, enabledAgents), nil
+			return integrations.Quotas().ReadTargets(ctx, quotaTargets, r.IncludeUsageAccount, enabledAgents), nil
 		case "usage-reset":
 			if r.Reset == nil {
 				return nil, errors.New("Confirmed reset operation missing")
+			}
+			for _, t := range quotaTargets {
+				if (r.Reset.ProfileID != "" && t.ProfileID == r.Reset.ProfileID) || (r.Reset.Home != "" && t.Home == r.Reset.Home) {
+					return integrations.Quotas().ResetProfile(ctx, t, *r.Reset)
+				}
 			}
 			return integrations.Quotas().Reset(ctx, *r.Reset)
 		}

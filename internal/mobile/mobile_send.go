@@ -417,8 +417,13 @@ func (m *App) Sent(id int, msg string) {
 		p.thread = id
 	}
 	if wasNew && id != 0 && m.composingNewThread(p) {
-		m.Open, m.NewProject = id, ""
-		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, Loading: true})
+		m.Open = id
+		// A receipt can precede the sidebar snapshot. Keep the original bot
+		// home bound until it can be resolved by thread ID.
+		if m.chatBot(m.NewProject).ID == "" {
+			m.NewProject = ""
+		}
+		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, ProfileID: p.request.ProfileID, Loading: true})
 		m.Subscribe(id)
 	}
 	m.receivePendingSends(m.Viewer.Current())

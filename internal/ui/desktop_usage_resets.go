@@ -42,9 +42,33 @@ func usageResetExpiryText(r *account.ResetCreditsSummary) (string, string) {
 	return text, strings.Join(details, "\n")
 }
 
+func sameUsageReading(a, b agentusage.Reading) bool {
+	if a.Agent != b.Agent {
+		return false
+	}
+	if a.ProfileID != "" || b.ProfileID != "" {
+		return a.ProfileID == b.ProfileID
+	}
+	if a.Home != "" || b.Home != "" {
+		return a.Home == b.Home
+	}
+	return true
+}
+
+func (d *DesktopUsage) resetMessageFor(r agentusage.Reading) string {
+	if d == nil || d.resetMessage == "" {
+		return ""
+	}
+	if d.resetReading.Agent != "" && !sameUsageReading(d.resetReading, r) {
+		return ""
+	}
+	return d.resetMessage
+}
+
 func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 	d := a.Usage
-	if d == nil || r.Resets == nil && d.resetMessage == "" {
+	msg := d.resetMessageFor(r)
+	if d == nil || r.Resets == nil && msg == "" {
 		return
 	}
 
@@ -73,8 +97,8 @@ func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 			text, details := usageResetExpiryText(r.Resets)
 			ui.Text(text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted)).Tooltip(details)
 		}
-		if d.resetMessage != "" {
-			ui.Text(d.resetMessage).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
+		if msg != "" {
+			ui.Text(msg).Style(s.Width(s.Fill), s.FontSize(11), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
@@ -165,15 +189,27 @@ func (a *App) consumeUsageReset() {
 	d.cancel = cancel
 	a.invalidateUsageViews()
 	var cl *svcclient.Client
-	if a.C.RemoteHost() {
+	var target agentusage.Target
+	if a.C != nil && a.C.RemoteHost() {
 		cl = a.C.State().Remote
+	} else if a.C != nil {
+		for _, t := range usageTargetsFromProfiles(a.C.ProfileViews()) {
+			if (attempt.ProfileID != "" && t.ProfileID == attempt.ProfileID) || (attempt.Home != "" && t.Home == attempt.Home) {
+				target = t
+				break
+			}
+		}
 	}
 	go func() {
 		defer cancel()
 		var result agentusage.ResetResult
 		var err error
 		if cl == nil {
-			result, err = quotaService().Reset(ctx, attempt)
+			if target.ProfileID != "" || target.Home != "" {
+				result, err = quotaService().ResetProfile(ctx, target, attempt)
+			} else {
+				result, err = quotaService().Reset(ctx, attempt)
+			}
 		} else {
 			err = cl.Call("host", svcproto.HostRequest{Action: "usage-reset", Reset: &attempt}, &result)
 		}
@@ -192,7 +228,7 @@ func (a *App) consumeUsageReset() {
 				}
 				found := false
 				for i := range d.Readings {
-					if d.Readings[i].Agent == result.Reading.Agent {
+					if sameUsageReading(d.Readings[i], result.Reading) {
 						d.Readings[i], found = result.Reading, true
 					}
 				}

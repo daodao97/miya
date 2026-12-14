@@ -17,6 +17,7 @@ import (
 
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/chat/subagent"
 	chattext "miya/internal/chat/text"
 	"miya/internal/memory"
@@ -445,5 +446,6 @@ func Parse(path string) ([]model.Message, error) {
 			}
 		}
 	}
+	msgfmt.SyncClaudeTaskPlans(out)
 	return out, nil
 }

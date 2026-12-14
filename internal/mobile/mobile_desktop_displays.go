@@ -115,11 +115,7 @@ func (m *App) desktopDisplayList(p *MobileDesktopPage) {
 	if p.appStatus != "" {
 		ui.Text(p.appStatus).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted), s.LineHeight(1.5))
 	}
-	if p.Busy {
-		ui.Spinner().Style(s.Margin(12))
-		return
-	}
-	if len(p.Displays) == 0 {
+	if len(p.Displays) == 0 && !p.Busy {
 		ui.Text(tr("No displays available. Wake your Mac and refresh the list.")).Style(s.FontSize(m.Font(14)), s.TextColor(pal.muted))
 		return
 	}

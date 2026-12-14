@@ -107,7 +107,10 @@ func ToolTitle(m model.Message) string {
 		prefix, detail = verb(tr("Searched "), tr("Searching ")), InputString(input, "query")
 	case "Task", "Agent":
 		prefix, detail = verb(tr("Subtask · "), tr("Running subtask · ")), InputString(input, "description", "prompt")
-	case "TodoWrite":
+	case "TodoWrite", "TaskCreate", "TaskUpdate":
+		if detail := InputString(input, "subject"); detail != "" {
+			return verb(tr("Updated tasks")+" · ", tr("Updating tasks")+" · ") + textutil.FirstLine(detail)
+		}
 		return verb(tr("Updated tasks"), tr("Updating tasks"))
 	}
 	if detail != "" {

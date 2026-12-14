@@ -18,22 +18,55 @@ type TurnPlan struct {
 // collapsed tool runs.
 func ExtractTurnPlan(messages []model.Message) (TurnPlan, []model.Message) {
 	var plan TurnPlan
+	var acc claudeTaskAccumulator
+	var hoisted []bool
+	markHoisted := func(idx int) {
+		if hoisted == nil {
+			hoisted = make([]bool, len(messages))
+		}
+		hoisted[idx] = true
+	}
 	hasHoisted := false
-	for _, m := range messages {
+	for i, m := range messages {
+		if strings.EqualFold(m.Kind, "claudeTool") && m.Status != "failed" && hasClaudeTaskToolPrefix(m.Content) {
+			name, input := chattext.ToolCall(m)
+			if IsClaudeTaskPlanTool(name) {
+				accSteps, accOK, clearedAll := acc.apply(m)
+				if len(m.Plan) > 0 {
+					plan = TurnPlan{MessageID: m.ID, Steps: planStepsToPresented(m.Plan)}
+					markHoisted(i)
+					hasHoisted = true
+					continue
+				}
+				if name == "TaskUpdate" && strings.EqualFold(strings.TrimSpace(stringField(input, "status")), "deleted") && (clearedAll || hasHoisted) {
+					markHoisted(i)
+					plan = TurnPlan{}
+					hasHoisted = false
+					continue
+				}
+				if accOK && len(accSteps) > 0 {
+					plan = TurnPlan{MessageID: m.ID, Steps: planStepsToPresented(accSteps)}
+					markHoisted(i)
+					hasHoisted = true
+				}
+				continue
+			}
+		}
 		if !isHoistablePlan(m) {
 			continue
 		}
 		if steps := Message(m).Plan; len(steps) > 0 {
 			plan = TurnPlan{MessageID: m.ID, Steps: steps}
+			markHoisted(i)
 			hasHoisted = true
 		}
 	}
-	if !hasHoisted {
+	if !hasHoisted || len(plan.Steps) == 0 {
 		return TurnPlan{}, messages
 	}
 	filtered := make([]model.Message, 0, len(messages))
-	for _, m := range messages {
-		if isHoistablePlan(m) && len(Message(m).Plan) > 0 {
+	for i, m := range messages {
+		if hoisted[i] {
 			continue
 		}
 		filtered = append(filtered, m)
@@ -43,6 +76,9 @@ func ExtractTurnPlan(messages []model.Message) (TurnPlan, []model.Message) {
 
 func isHoistablePlan(m model.Message) bool {
 	if strings.EqualFold(m.Kind, "plan") {
+		return true
+	}
+	if m.Presentation != nil && isLegacyUpdateStepsTitle(m.Presentation.Title) {
 		return true
 	}
 	if strings.EqualFold(m.Kind, "claudeTool") {
@@ -123,7 +159,7 @@ func IsReadOnlyExploration(m model.Message) bool {
 	case "claudetool":
 		name, _ := chattext.ToolCall(m)
 		switch name {
-		case "Read", "NotebookRead", "Grep", "Glob", "LS", "WebSearch", "WebFetch":
+		case "Read", "NotebookRead", "Grep", "Glob", "LS", "WebSearch", "WebFetch", "TaskList", "TaskGet":
 			return true
 		}
 		return false

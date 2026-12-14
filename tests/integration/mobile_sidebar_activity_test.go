@@ -323,11 +323,15 @@ func TestDeliveryActivitySnapshots(t *testing.T) {
 		rows := []model.Thread{
 			{ID: 4, ServerID: "busy", Title: "实现手机端对话列表", Busy: true, LiveOperation: "command"},
 			{ID: 5, ServerID: "done", Title: "补充接口测试", Agent: appmodel.AgentClaude, CompletionNoticeBody: summary},
+			{ID: 6, ServerID: "tool", Title: "查询数据表", Agent: "pi", Busy: true, LiveOperation: "tool"},
 		}
 		c.DesktopUnread = map[string]int64{appmodel.DesktopUnreadKey(rows[1]): 200}
 		c.SetThreads(rows)
 		desktop := ui.NewTesterWith(app.SidebarView, 260, 750, ui.TesterOptions{Dark: theme == "dark"})
 		check(desktop, "desktop-"+theme, false)
+		if desktop.HasText("Running a tool") {
+			t.Errorf("%s desktop sidebar shows a tool subtitle", theme)
+		}
 		for _, row := range rows {
 			if !desktop.HasText(row.Title) {
 				t.Errorf("missing sidebar title %q", row.Title)

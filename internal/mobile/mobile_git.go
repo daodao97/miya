@@ -21,15 +21,16 @@ import (
 )
 
 type mobileGitState struct {
-	project, link string
-	tab           int
-	status        projectgit.RepoStatus
-	changes       widgets.GitChangesState
-	rows          []worktree.Integration
-	worktreesErr  string
-	worktreesRead bool
-	action        widgets.GitWorktreeActionState
-	pending       map[phoneproto.GitOperation]mobileGitRequest
+	project, link  string
+	tab            int
+	status         projectgit.RepoStatus
+	changes        widgets.GitChangesState
+	rows           []worktree.Integration
+	worktreeScroll *ui.ScrollState
+	worktreesErr   string
+	worktreesRead  bool
+	action         widgets.GitWorktreeActionState
+	pending        map[phoneproto.GitOperation]mobileGitRequest
 }
 
 type mobileGitRequest struct {
@@ -39,7 +40,13 @@ type mobileGitRequest struct {
 }
 
 func (m *App) openProjectGit(project string) {
-	m.Git = &mobileGitState{project: project, link: m.Link, pending: make(map[phoneproto.GitOperation]mobileGitRequest)}
+	m.Git = &mobileGitState{
+		project:        project,
+		link:           m.Link,
+		pending:        make(map[phoneproto.GitOperation]mobileGitRequest),
+		changes:        widgets.GitChangesState{ListScroll: ui.NewScrollState()},
+		worktreeScroll: ui.NewScrollState(),
+	}
 	m.Router().Push("/git")
 	m.refreshGitChanges()
 	if !m.State.ProjectGitReview && m.State.ProjectGit {
@@ -274,7 +281,7 @@ func (m *App) projectGitPage() {
 				}
 			})
 		}
-		actions := widgets.GitWorktreeActions{Touch: true, Recent: m.recentGitConversation}
+		actions := widgets.GitWorktreeActions{Touch: true, Recent: m.recentGitConversation, ListScroll: g.worktreeScroll}
 		if m.Connected && m.State.ProjectGitReview {
 			actions.Review, actions.Apply = m.reviewGitWorktree, m.confirmGitWorktree
 		}

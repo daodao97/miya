@@ -83,3 +83,14 @@ func TestAbsentWindow(t *testing.T) {
 		t.Fatal("missing percent became zero")
 	}
 }
+
+func TestCodexCreatesMissingHomeDir(t *testing.T) {
+	missingHome := filepath.Join(t.TempDir(), "profiles", "codex-dev1", "home")
+	r, err := readCodex(context.Background(), testcli.Helper(t, "codex"), missingHome)
+	if err != nil || r.Plan != "pro" {
+		t.Fatalf("readCodex with missing home failed: %+v %v", r, err)
+	}
+	if info, err := os.Stat(missingHome); err != nil || !info.IsDir() {
+		t.Fatalf("expected missing home directory to be created: %v", err)
+	}
+}

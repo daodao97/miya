@@ -191,7 +191,6 @@ func modelOptions(s native.Session) []agent.ModelOption {
 
 func (*Adapter) CanRewind(model.Thread, model.Message) bool { return false }
 func (*Adapter) Rewind(model.Thread, model.Message, string) {}
-func (*Adapter) Steer(model.Thread, model.SendRequest) bool { return false }
 func (b *Adapter) RunCommand(_ int, _, _ string) (int, string) {
 	return 0, b.Name() + tr(" does not support this command.")
 }
@@ -220,13 +219,13 @@ func (b *Adapter) Stop(t model.Thread) {
 		run.cancel()
 		return
 	}
-	client, sessionID := run.client, run.sessionID
+	client, sessionID, written := run.client, run.sessionID, run.lastWrite
 	// ACP cancellation is a notification. Escalate to stopping this process
 	// group if the peer never finishes the turn.
 	run.stopTimer = time.AfterFunc(5*time.Second, run.cancel)
 	go func() {
 		select {
-		case <-run.promptWritten:
+		case <-written:
 		case <-run.ctx.Done():
 			return
 		}

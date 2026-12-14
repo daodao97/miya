@@ -27,6 +27,7 @@ const (
 )
 
 type MobileBots struct {
+	Feed          widgets.WorkFeed
 	Mode          string // "", "create", "detail"
 	Tab           int    // mobileBotTabGeneral..mobileBotTabChannels
 	SelectedID    string
@@ -38,6 +39,7 @@ type MobileBots struct {
 	StatusNote    string
 	ConfirmDelete string
 
+	Group        widgets.GroupDraft
 	NewName      string
 	NewPurpose   string
 	NewAgent     string
@@ -157,13 +159,46 @@ func (m *App) ReceiveBots(raw json.RawMessage, message string) {
 	}
 }
 
+func (m *App) chatBot(path string) bot.View {
+	// A delegated run may execute inside the group directory. It keeps
+	// the normal project UI and must never speak as the group itself.
+	if m.Open != 0 && m.Viewer.Current().IsDelegatedRun() {
+		return bot.View{}
+	}
+	if path != "" {
+		for _, b := range m.State.Bots {
+			if b.HomePath == path {
+				return b
+			}
+		}
+	}
+	return bot.View{}
+}
+
+// The /thread page stays mounted when switching between a project and
+// a bot using the same model. Keep this distinction in the editor's key.
+type botComposer struct {
+	id             string
+	group, mention bool
+}
+
+func (m *App) botComposer() botComposer {
+	b := m.chatBot(m.ComposerProject())
+	cap := m.State.Collaboration
+	return botComposer{
+		id:      b.ID,
+		group:   len(b.Members) > 0,
+		mention: b.ID != "" && !b.Paused && cap != nil && cap.Version >= 1 && cap.BotGroups,
+	}
+}
+
 func (m *App) openBotChat(v bot.View, fresh bool) {
 	m.Menu = false
 	if fresh {
 		m.sendBotRequest(phoneproto.BotRequest{Action: "new-chat", ID: v.ID})
 	} else if v.HomeServerID != "" {
 		for _, t := range m.State.BotThreads[v.HomePath] {
-			if t.ServerID == v.HomeServerID && (v.HomeAgent == "" || model.ThreadAgent(t) == v.HomeAgent) {
+			if t.ServerID == v.HomeServerID && (v.HomeAgent == "" || model.ThreadAgent(t) == v.HomeAgent) && (v.ProfileID == "" || model.ThreadProfileID(t) == v.ProfileID) {
 				m.OpenThread(t)
 				return
 			}
@@ -173,13 +208,17 @@ func (m *App) openBotChat(v bot.View, fresh bool) {
 	if ag == "" {
 		ag = m.composerAgent()
 	}
+	// Bot homes are intentionally absent from the project picker. Pin
+	// the new thread to its bot rather than falling back to the active repo.
 	m.StartConversation(v.HomePath, ag)
-	m.Title = v.Name
+	m.Title, m.NewProject, m.NewProfileID = v.Name, v.HomePath, v.ProfileID
+	m.OpenDrawerPage("/thread")
 }
 
 func (m *App) openNewBotMobile() {
 	b := &m.Bots
 	b.Mode = "create"
+	b.Group = widgets.GroupDraft{}
 	b.NewName = ""
 	b.NewPurpose = ""
 	b.NewAgent = m.composerAgent()
@@ -202,6 +241,16 @@ func (m *App) drawerBots() {
 	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Style(widgets.Follow).Children(func() {
 		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 4, 0)).Children(func() {
 			ui.Text(tr("Bots")).Style(style.FontSize(m.Font(13)), style.FontWeight(500), style.TextColor(p.muted), style.Grow(1))
+			for _, entry := range []struct{ mode, label string }{{"messages", tr("Messages")}, {"items", tr("Work items")}} {
+				m.phoneButtonBase().Key("inbox-"+entry.mode).Label(entry.label).Style(style.MinWidth(44), style.Height(44), style.PaddingX(8)).Children(func() {
+					ui.Text(entry.label).Style(style.TextColor(p.ink), style.FontSize(m.Font(14)))
+				}).OnClick(func() {
+					m.Bots.Mode = entry.mode
+					m.Bots.Err, m.Bots.StatusNote = "", ""
+					m.Bots.Feed.Reset()
+					m.OpenDrawerPage("/bots")
+				})
+			}
 			addBtn := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(mobileRadiusControl), style.Align(style.Center), style.Justify(style.Center)).Label(tr("New bot")).Style(widgets.HoverColors)
 			addBtn.Style(style.Pressed(style.Background(p.surface)))
 			addBtn.Children(func() {
@@ -220,14 +269,12 @@ func (m *App) drawerBots() {
 				if active {
 					row.Style(style.Background(p.surface))
 				}
-				iconName := "user-circle"
-				iconColor := p.ink
-				if v.Paused {
-					iconName = "player-pause"
-					iconColor = p.muted
-				}
 				row.Children(func() {
-					widgets.Icon(iconName, 19, iconColor)
+					if v.Paused {
+						widgets.Icon("player-pause", 19, p.muted)
+					} else {
+						widgets.BotAvatar(v.Name, len(v.Members) > 0, 28)
+					}
 					nameEl := ui.Text(v.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if v.Paused {
 						nameEl.Style(style.TextColor(p.muted))
@@ -299,6 +346,31 @@ func (m *App) mobileBotBanner(key, icon, text string, fg, bg style.Color) {
 }
 
 func (m *App) botsPage() {
+	b := &m.Bots
+	ui.Dynamic(func() {
+		m.revision().Get()
+		m.botsHeader()
+	})
+	// A different bot, tab or screen starts at the top. Updates within
+	// that screen replace just the rows inside its scroll container.
+	type screen struct {
+		mode, id string
+		tab      int
+	}
+	ui.DynamicOn(func() screen {
+		m.revision().Get()
+		return screen{b.Mode, b.SelectedID, b.Tab}
+	}, func(screen) {
+		m.settingsBody(func() {
+			ui.Dynamic(func() {
+				m.revision().Get()
+				m.botsContent()
+			})
+		})
+	})
+}
+
+func (m *App) botsHeader() {
 	if m.Router().Path() == "/bots" && m.Open != 0 && !m.Router().Transitioning() {
 		m.leave()
 	}
@@ -308,7 +380,6 @@ func (m *App) botsPage() {
 		b.Saving = false
 		b.Err = tr("Request timed out. Try again.")
 	}
-	p := m.Pal
 	title := tr("Bots")
 	subtitle := ""
 	if b.Mode == "create" {
@@ -326,11 +397,15 @@ func (m *App) botsPage() {
 			}
 		}
 	}
+	trailingCount := 1
+	if b.Mode == "items" {
+		trailingCount = 2
+	}
 	m.navBar(navBarOptions{
 		Path:          "/bots",
 		Title:         title,
 		Subtitle:      subtitle,
-		TrailingCount: 1,
+		TrailingCount: trailingCount,
 		Trailing: func() {
 			if b.Mode == "detail" && b.Detail != nil {
 				m.navAction("bot-open-chat", tr("Open chat"), "message-circle").OnClick(func() {
@@ -346,6 +421,12 @@ func (m *App) botsPage() {
 					m.Home()
 				})
 			} else {
+				if b.Mode == "items" {
+					m.navAction("refresh-work", tr("Refresh"), "refresh").Disabled(!m.Connected || b.Feed.Loading()).OnClick(func() {
+						defer m.Refresh()
+						b.Feed.Reload()
+					})
+				}
 				m.navAction("new-bot", tr("New bot"), "plus").Disabled(!m.Connected || !m.State.BotsSupported).OnClick(func() {
 					defer m.Refresh()
 					m.openNewBotMobile()
@@ -353,34 +434,38 @@ func (m *App) botsPage() {
 			}
 		},
 	})
-	m.settingsBody(func() {
-		if !m.Connected {
-			m.settingsGroup("", "", func() {
-				ui.Text(tr("Connect to your desktop to manage bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
-			})
-			return
-		}
-		if !m.State.BotsSupported {
-			m.settingsGroup("", "", func() {
-				ui.Text(tr("Update the desktop app to use bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
-			})
-			return
-		}
-		if b.Err != "" {
-			m.mobileBotBanner("mbot-err", "alert-circle", b.Err, p.danger, p.danger.Alpha(0.12))
-		}
-		if b.StatusNote != "" {
-			m.mobileBotBanner("mbot-note", "check", b.StatusNote, p.ok, p.ok.Alpha(0.12))
-		}
-		switch b.Mode {
-		case "create":
-			m.mobileBotCreateView()
-		case "detail":
-			m.mobileBotDetailView()
-		default:
-			m.mobileBotsListView()
-		}
-	})
+}
+
+func (m *App) botsContent() {
+	b, p := &m.Bots, m.Pal
+	if !m.Connected {
+		m.settingsGroup("", "", func() {
+			ui.Text(tr("Connect to your desktop to manage bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
+		})
+		return
+	}
+	if !m.State.BotsSupported {
+		m.settingsGroup("", "", func() {
+			ui.Text(tr("Update the desktop app to use bots.")).Style(style.Padding(16), style.FontSize(m.Font(15)), style.TextColor(p.muted))
+		})
+		return
+	}
+	if b.Err != "" {
+		m.mobileBotBanner("mbot-err", "alert-circle", b.Err, p.danger, p.danger.Alpha(0.12))
+	}
+	if b.StatusNote != "" {
+		m.mobileBotBanner("mbot-note", "check", b.StatusNote, p.ok, p.ok.Alpha(0.12))
+	}
+	switch b.Mode {
+	case "messages", "items":
+		m.botInbox()
+	case "create":
+		m.mobileBotCreateView()
+	case "detail":
+		m.mobileBotDetailView()
+	default:
+		m.mobileBotsListView()
+	}
 }
 
 func (m *App) mobileBotsListView() {
@@ -425,6 +510,9 @@ func (m *App) mobileBotsListView() {
 
 func (m *App) mobileBotCreateView() {
 	b := &m.Bots
+	if m.State.Collaboration != nil && m.State.Collaboration.BotGroups {
+		b.Group.Draw(m.State.Bots, &b.NewName, b.Saving, m.Font(15), m.Refresh)
+	}
 	m.settingsGroup(tr("Identity"), tr("Written to SOUL.md as the bot's starting mission."), func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			ui.Text(tr("Name")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
@@ -450,14 +538,15 @@ func (m *App) mobileBotCreateView() {
 	})
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-		m.primaryActionButton("mbot-create", tr("Create bot"), b.Saving || b.NewAgent == "" || strings.TrimSpace(b.NewName) == "").OnClick(func() {
+		m.primaryActionButton("mbot-create", b.Group.SubmitLabel(), b.Saving || b.NewAgent == "" || b.Group.MissingMembers() || strings.TrimSpace(b.NewName) == "").OnClick(func() {
 			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
 				Action: "create",
 				Create: &bot.CreateInput{
-					Name:      b.NewName,
-					Purpose:   b.NewPurpose,
+					Name:    b.NewName,
+					Purpose: b.NewPurpose,
+					Members: b.Group.Members, Starters: b.Group.Starters(b.NewName),
 					Agent:     b.NewAgent,
 					ProfileID: b.NewProfileID,
 					Policy:    agentpolicy.Normalize(b.NewPolicy),
@@ -619,6 +708,18 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 	b := &m.Bots
 	p := m.Pal
 
+	if len(d.Bot.Members) > 0 {
+		widgets.GroupMembers(m.State.Bots, d.Bot.Members, b.Saving, m.Font(15), func(next []string) {
+			if len(next) == 0 {
+				b.Err = tr("Keep at least one group member.")
+				m.Refresh()
+				return
+			}
+			b.Saving = true
+			m.sendBotRequest(phoneproto.BotRequest{Action: "update", Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Members: &next}})
+			m.Refresh()
+		})
+	}
 	// Primary quick action — single IM chat entry
 	m.primaryActionButton("mopen-chat", tr("Open chat"), false).OnClick(func() {
 		defer m.Refresh()
@@ -1189,4 +1290,85 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 			})
 		})
 	}
+}
+
+func (m *App) inboxPalette() widgets.InboxPalette {
+	p := m.Pal
+	return widgets.InboxPalette{
+		Surface:     m.groupedSurface(),
+		Subtle:      m.groupedFieldBackground(true),
+		Border:      p.line,
+		ControlLine: p.line,
+		Sep:         p.sep,
+		Hover:       style.Transparent,
+		Pressed:     p.line,
+		Ink:         p.ink,
+		Muted:       p.muted,
+		Faint:       p.muted,
+		Accent:      p.link,
+		AccentInk:   style.RGB(255, 255, 255),
+		OK:          p.ok,
+		Warn:        p.warn,
+		Danger:      p.danger,
+	}
+}
+
+func (m *App) botInbox() {
+	b := &m.Bots
+	tab := 0
+	if b.Mode == "items" {
+		tab = 1
+	}
+	pal := m.inboxPalette()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(18)).Children(func() {
+		m.mobileSegmented("bot-inbox", tr("Bots"), tab, false, func(i int) {
+			b.Mode = []string{"messages", "items"}[i]
+			m.Refresh()
+		}, tr("Messages"), tr("Work items"))
+		ui.Column().Key("mbot-inbox:"+b.Mode).Style(style.Width(style.Fill), style.MinWidth(0), widgets.CrossFade).Children(func() {
+			if b.Mode == "messages" {
+				widgets.InboxView{
+					Bots:    m.State.Bots,
+					Threads: func(path string) []model.Thread { return m.State.BotThreads[path] },
+					Waiting: m.waitingForReply,
+					Unread:  m.completionUnread,
+					Open:    m.OpenThread,
+					Start:   func(v bot.View) { m.openBotChat(v, false); m.Refresh() },
+					Palette: pal,
+					Mobile:  true,
+					Dark:    m.Dark,
+					Font:    m.Font(16),
+				}.Messages()
+				return
+			}
+			waiting, _, _ := m.SidebarActivityThreads()
+			b.Feed.Draw(widgets.WorkView{
+				Source:     m.State.ReferenceSource,
+				Capability: m.State.Collaboration,
+				Call:       m.collaborationCall,
+				Refresh:    m.Refresh,
+				OpenRef: func(raw string) {
+					if ref, ok := model.ParseThreadURL(raw); ok {
+						if th, _, ok := m.referencedThread(ref); ok {
+							m.OpenThread(th)
+							return
+						}
+					}
+					b.Err = tr("Conversation unavailable")
+					m.Refresh()
+				},
+				Open:    m.OpenThread,
+				Waiting: waiting,
+				Palette: pal,
+				Mobile:  true,
+				Font:    m.Font(16),
+				OpenAutomation: func(id string) {
+					m.Autos.Detail, m.Autos.InstructionsOpen = id, false
+					m.loadPhoneAutomations()
+					m.Router().Push("/automation")
+					m.Refresh()
+				},
+			})
+		})
+	})
 }

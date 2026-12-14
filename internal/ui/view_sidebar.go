@@ -59,27 +59,22 @@ func (app *App) SidebarView() {
 		// Only the navigation and project list scroll; the footer is a sibling.
 		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
 		list.Children(func() {
-			_, inBotWorkspace := app.C.BotForPath(app.C.State().Cwd)
 			ui.Column().Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
-				app.nav("edit", tr("New thread"), app.Section == "" && app.C.Current().ID == 0 && !inBotWorkspace).OnClick(func() {
-					defer app.Bump()
-					if inBotWorkspace {
-						target := app.ProjectPath
-						_, targetIsBot := app.C.BotForPath(target)
-						if target == "" || targetIsBot {
-							if projects := app.C.State().Projects(); len(projects) > 0 {
-								target = projects[0].Path
-							}
-						}
-						if target != "" {
-							_ = app.switchWorkspace(target)
-						}
-					}
-					app.newThread()
+				ui.DynamicOn(func() bool {
+					app.track()
+					_, inBot := app.chatBot()
+					return app.Section == "" && app.C.Current().ID == 0 && !inBot
+				}, func(active bool) {
+					app.nav("edit", tr("New thread"), active).OnClick(app.newProjectThread)
 				})
-				app.nav("clock", tr("Automations"), app.Section == "Automations").OnClick(func() {
-					defer app.Bump()
-					app.ShowAutomations()
+				ui.DynamicOn(func() bool {
+					app.revSignal().Get()
+					return app.Section == "Automations"
+				}, func(active bool) {
+					app.nav("clock", tr("Automations"), active).OnClick(func() {
+						defer app.Bump()
+						app.ShowAutomations()
+					})
 				})
 			})
 			app.sidebarBots()
@@ -570,10 +565,11 @@ func (app *App) header() {
 			})
 		}
 		title := strings.Join(strings.Fields(app.C.Current().Title), " ")
-		activeBot, inBot := app.C.BotForPath(app.C.State().Cwd)
+		activeBot, inBot := app.chatBot()
 		if app.Section != "" {
 			title = tr(app.Section)
-		} else if inBot && (title == "" || app.C.Current().ID == 0) {
+		} else if inBot {
+			widgets.BotAvatar(activeBot.Name, len(activeBot.Members) > 0, 26)
 			title = activeBot.Name
 		}
 		ui.Text(title).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))

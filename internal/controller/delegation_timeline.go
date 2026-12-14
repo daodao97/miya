@@ -78,7 +78,11 @@ func delegationTimeline(t model.Thread, from string, manager *dg.Manager) model.
 
 func taskCard(card model.DelegationCard, task dg.Task, quoteLimit, quoteLines int) model.DelegationCard {
 	card.TaskID, card.Title = task.ID, task.Title
-	if card.Agent == "" && task.Agent != "" {
+	if task.RoleName != "" {
+		card.Agent = task.RoleName
+		card.RoleReply = true
+		quoteLimit, quoteLines = 1200, 14
+	} else if card.Agent == "" && task.Agent != "" {
 		card.Agent = model.AgentName(task.Agent)
 	}
 	card.State, card.Thread = string(task.State), task.Target
@@ -86,9 +90,11 @@ func taskCard(card model.DelegationCard, task dg.Task, quoteLimit, quoteLines in
 	detail := task.Result.Error
 	if !dg.Terminal(task.State) {
 		detail = task.Progress
+		card.Waiting = task.WaitCause == "approval_or_input"
 	}
 	card.Detail = delegationExcerpt(detail, 320, 4)
 	card.Blocked = delegationExcerpt(strings.Join(task.Refused, "\n"), 320, 4)
+	card.Accepted = !task.AcceptedAt.IsZero()
 	card.Expired = task.Result.Availability == dg.ResultExpired
 	return card
 }

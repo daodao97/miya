@@ -15,6 +15,7 @@ import (
 	"miya/internal/agent/antigravity"
 	agentmeta "miya/internal/agent/catalog"
 	codex "miya/internal/agent/codex/native"
+	"miya/internal/agent/login"
 	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/async"
@@ -888,4 +889,75 @@ done
 	if _, err := os.Stat(filepath.Join(logDir, "turns-default.log")); err == nil {
 		t.Fatalf("default Codex profile must not receive secondary profile's automation run")
 	}
+}
+
+func TestNewNativeCodexProfileCreatesHomeAndAllowsDeviceLogin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("python3 shebang fixture requires unix")
+	}
+	t.Setenv("MIYA_ISOLATED_DIR", realTempDir(t))
+	t.Setenv("MIYA_SERVICE", "0")
+
+	fixtureCLI, err := filepath.Abs("../../testdata/account-login-cli.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewLocalWindowController()
+	t.Cleanup(c.Cancel)
+
+	saved, err := c.SaveProfile(profile.Edit{
+		Name:     "dev1",
+		Agent:    agentmeta.Codex,
+		AuthMode: profile.AuthNative,
+		Command:  &fixtureCLI,
+	})
+	if err != nil {
+		t.Fatalf("SaveProfile(dev1): %v", err)
+	}
+	if info, err := os.Stat(saved.EffectiveConfigDir); err != nil || !info.IsDir() {
+		t.Fatalf("expected SaveProfile to materialize native profile home %q: %v", saved.EffectiveConfigDir, err)
+	}
+
+	// Simulate an already-saved profile whose home directory was not created yet.
+	if err := os.RemoveAll(saved.EffectiveConfigDir); err != nil {
+		t.Fatal(err)
+	}
+
+	target := c.AccountLoginTarget()
+	checked, err := target(login.Request{
+		Action:    "check",
+		Agent:     "codex",
+		ProfileID: saved.ID,
+		Method:    "device",
+	})
+	if err != nil {
+		t.Fatalf("native login check failed on missing home dir: %v", err)
+	}
+	if checked.Identity == nil || checked.Identity.LoggedIn {
+		t.Fatalf("expected signed-out identity, got %+v", checked)
+	}
+
+	started, err := target(login.Request{
+		Action:    "start",
+		Agent:     "codex",
+		ProfileID: saved.ID,
+		Method:    "device",
+	})
+	if err != nil {
+		t.Fatalf("native login start failed: %v", err)
+	}
+	defer func() {
+		_, _ = target(login.Request{Action: "cancel", Agent: "codex", ProfileID: saved.ID, SessionID: started.SessionID})
+	}()
+
+	waitUntil(t, 10*time.Second, func() bool {
+		st, err := target(login.Request{
+			Action:    "status",
+			Agent:     "codex",
+			ProfileID: saved.ID,
+			SessionID: started.SessionID,
+		})
+		return err == nil && st.Phase == "waiting" && st.UserCode == "ABCD-1234"
+	}, "native Codex profile device code generated")
 }

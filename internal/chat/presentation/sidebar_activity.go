@@ -51,7 +51,7 @@ func LiveOperation(t model.Thread) string {
 			continue
 		}
 		switch m.Kind {
-		case "reasoning":
+		case "reasoning", "plan":
 			continue
 		case "commandExecution":
 			return "command"

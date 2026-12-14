@@ -170,6 +170,24 @@ func (m *App) composerPanel(agent string) {
 			}
 		}
 		m.profileStrip(agent)
+		if m.chatBot(m.ComposerProject()).ID != "" && m.compose == composeModels {
+			if levels, at := m.effortLevels(agent); len(levels) > 0 {
+				effort := ""
+				if at >= 0 {
+					effort = levels[at]
+				}
+				b := m.phoneButton().Style(style.Width(style.Fill), style.Padding(0, 6)).Label(tr("Reasoning effort"))
+				b.Children(func() {
+					ui.Text(tr("Reasoning effort")).Style(style.FontSize(m.Font(15)), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Text(mobileEffortLabel(effort)).Style(style.FontSize(m.Font(15)), style.TextColor(p.muted))
+					widgets.Icon("chevron-right", 16, p.muted)
+				})
+				b.OnClick(func() {
+					m.compose, m.effort = composeEffort, effortState{}
+					m.Refresh()
+				})
+			}
+		}
 		m.panelTools(agent)
 	})
 }

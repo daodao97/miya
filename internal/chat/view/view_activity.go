@@ -33,18 +33,14 @@ func (app *View) isPlanOpen(groupID int, streaming bool) bool {
 	if open, set := app.planOpen[groupID]; set {
 		return open
 	}
-	return streaming
+	return streaming && ui.Untrack(app.imName) == ""
 }
 
 func (app *View) togglePlanOpen(groupID int, streaming bool) {
 	if app.planOpen == nil {
 		app.planOpen = map[int]bool{}
 	}
-	cur := streaming
-	if open, set := app.planOpen[groupID]; set {
-		cur = open
-	}
-	app.planOpen[groupID] = !cur
+	app.planOpen[groupID] = !app.isPlanOpen(groupID, streaming)
 	app.bumpOpen()
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"miya/internal/appmodel"
+	"miya/internal/async"
 	"miya/internal/delegation/coordinator"
 )
 
@@ -16,6 +17,21 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 	}
 	if s.LoadError != nil {
 		return nil, fmt.Errorf("STORAGE_UNAVAILABLE: %w", s.LoadError)
+	}
+	// These operations belong only to the authenticated person, never to MCP.
+	switch r.Operation {
+	case "work_inbox":
+		return c.workInbox(), nil
+	case "review_result":
+		var review appmodel.ResultReview
+		if json.Unmarshal(r.Arguments, &review) != nil || review.Source != c.ReferenceSource || review.Source == "" || review.ID == "" || review.Revision == 0 {
+			return nil, errors.New("Invalid result review")
+		}
+		return async.Reply(func() (any, error) {
+			return s.Call(func() (any, error) {
+				return nil, s.Manager.ReviewResult(review.ID, review.Revision, review.Accept)
+			})
+		}), nil
 	}
 	caller, found := c.ThreadByReference(r.From)
 	if r.Operation == "resolve_delivery" {

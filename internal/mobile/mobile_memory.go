@@ -68,13 +68,21 @@ func (m *App) ReceiveMemory(raw json.RawMessage, message string) {
 }
 
 func (m *App) memoryPage() {
-	widgets.TimedView(func() {
-		m.revision().Get()
-		_ = m.Router().Path()
-	}, func(after func(time.Duration)) {
-
+	state := &m.Memories
+	refreshDisabled := ui.NewSignal(true)
+	m.navBar(navBarOptions{
+		Path:          "/memory",
+		Title:         tr("Shared memory"),
+		TrailingCount: 1,
+		Trailing: func() {
+			m.navAction("refresh", tr("Refresh memory"), "refresh").Disabled(refreshDisabled.Get).OnClick(func() {
+				defer m.Refresh()
+				m.loadPhoneMemory()
+			})
+		},
+	})
+	m.timedPageBody("settings-scroll", 24, func(after func(time.Duration)) {
 		active := m.Router().Path() == "/memory"
-		state := &m.Memories
 		project := m.selectedProject().Path
 		if state.Project != project {
 			*state = MobileMemory{Project: project, Scope: "project"}
@@ -94,57 +102,45 @@ func (m *App) memoryPage() {
 			after(time.Second)
 		}
 		p := m.Pal
-		m.navBar(navBarOptions{
-			Path:          "/memory",
-			Title:         tr("Shared memory"),
-			TrailingCount: 1,
-			Trailing: func() {
-				m.navAction("refresh", tr("Refresh memory"), "refresh").Disabled(!m.Connected || !m.State.Memory || state.loading).OnClick(func() {
-					defer m.Refresh()
-					m.loadPhoneMemory()
-				})
-			},
-		})
-		m.settingsBody(func() {
-			ui.Text(tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5), s.Padding(0, 4, 0, 4))
-			scopes := []string{"project", "user"}
-			selectedScope := 0
-			if state.Scope == "user" {
-				selectedScope = 1
-			}
-			m.mobileSegmented("memory-scope", tr("Shared memory"), selectedScope, false, func(next int) {
-				state.Scope = scopes[next]
-				state.List = manager.List{}
-				state.loading = false
-				state.RequestedAt = time.Time{}
-			}, tr("Current project"), tr("User preferences"))
-			if !m.Connected {
-				ui.Text(tr("Connect to your desktop to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
-				return
-			}
-			if !m.State.Memory {
-				ui.Text(tr("Update the desktop app to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
-				return
-			}
-			if state.err != "" {
-				ui.Text(state.err).Style(s.FontSize(m.Font(14)), s.TextColor(p.danger), s.Padding(0, 4, 0, 4))
-				return
-			}
-			if state.loading && len(state.List.Entries) == 0 {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(8, 4), s.Align(s.Center)).Children(func() {
-					ui.Spinner()
-					ui.Text(tr("Loading…")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
-				})
-				return
-			}
-			if len(state.List.Entries) == 0 {
-				ui.Text(tr("No memories yet.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
-			}
-			// The project's and the user's memories cross over as the scope
-			// changes; within one, memories come and go as table rows.
-			ui.Column().Key("memories:"+state.Scope).Style(s.Width(s.Fill), s.Gap(12)).Style(widgets.CrossFade).Children(func() {
-				m.memoryEntries(state)
+		refreshDisabled.Set(!m.Connected || !m.State.Memory || state.loading)
+		ui.Text(tr("Read-only on mobile. Edit or forget memories on your desktop. Forgetting does not delete agent history or backups.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5), s.Padding(0, 4, 0, 4))
+		scopes := []string{"project", "user"}
+		selectedScope := 0
+		if state.Scope == "user" {
+			selectedScope = 1
+		}
+		m.mobileSegmented("memory-scope", tr("Shared memory"), selectedScope, false, func(next int) {
+			state.Scope = scopes[next]
+			state.List = manager.List{}
+			state.loading = false
+			state.RequestedAt = time.Time{}
+		}, tr("Current project"), tr("User preferences"))
+		if !m.Connected {
+			ui.Text(tr("Connect to your desktop to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
+			return
+		}
+		if !m.State.Memory {
+			ui.Text(tr("Update the desktop app to view memory.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
+			return
+		}
+		if state.err != "" {
+			ui.Text(state.err).Style(s.FontSize(m.Font(14)), s.TextColor(p.danger), s.Padding(0, 4, 0, 4))
+			return
+		}
+		if state.loading && len(state.List.Entries) == 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(8, 4), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text(tr("Loading…")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted))
 			})
+			return
+		}
+		if len(state.List.Entries) == 0 {
+			ui.Text(tr("No memories yet.")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.Padding(0, 4, 0, 4))
+		}
+		// The project's and the user's memories cross over as the scope
+		// changes; within one, memories come and go as table rows.
+		ui.Column().Key("memories:"+state.Scope).Style(s.Width(s.Fill), s.Gap(12)).Style(widgets.CrossFade).Children(func() {
+			m.memoryEntries(state)
 		})
 	})
 }

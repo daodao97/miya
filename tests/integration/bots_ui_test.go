@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -266,4 +267,23 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 		t.Fatal("mobile bot Channels tab missing External channels")
 	}
 	saveBotSnapshot(t, mt, "mobile-bot-detail-channels")
+}
+
+func TestMobileBotsKeepScrollOnRefresh(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		m := testMobileApp()
+		m.State.BotsSupported = true
+		for i := range 24 {
+			m.State.Bots = append(m.State.Bots, bot.View{ID: fmt.Sprint(i), Name: fmt.Sprintf("Assistant %02d", i)})
+		}
+		m.OpenDrawerPage("/bots")
+		tt := ui.NewTester(m.ViewRoot, 390, 844)
+		tt.SetDark(dark)
+		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+		checkMobileScrollOnRefresh(t, tt, "Assistant 10", "Renamed assistant", func() {
+			m.State.Bots[10].Name = "Renamed assistant"
+			m.Refresh()
+		})
+		saveMobileNativeSnapshot(t, tt, fmt.Sprintf("bots-scrolled-dark-%v", dark))
+	}
 }

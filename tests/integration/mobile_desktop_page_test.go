@@ -1,7 +1,7 @@
 package integration
 
 import (
-	"miya/internal/widgets"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,6 +11,7 @@ import (
 	"miya/internal/desktop/control"
 	"miya/internal/desktop/control/controltest"
 	"miya/internal/mobile"
+	"miya/internal/widgets"
 )
 
 // liveTestDesktopPage is a live page whose queue is held, so tests can read
@@ -317,6 +318,83 @@ func TestDesktopPagePickerCardsShowPreviews(t *testing.T) {
 	mail, _ := tt.Find("Mail")
 	if ideas.Y != mail.Y || mail.X <= ideas.X || ideas.Y <= draft.Y {
 		t.Fatal("windows are not two to a row", draft, ideas, mail)
+	}
+}
+
+func TestDesktopPagePickerKeepsScrollWithinTab(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			m := testMobileApp()
+			p := liveTestDesktopPage(t, m)
+			p.Active, p.Image, p.Pickable, p.AppsAvailable = false, nil, true, true
+			p.Phase = "picker"
+			for i := 1; i <= 30; i++ {
+				p.Windows = append(p.Windows, desktop.Window{ID: uint32(i), PID: 9, App: "Notes", Title: fmt.Sprintf("Draft %d", i)})
+				p.Apps = append(p.Apps, desktop.Application{Name: fmt.Sprintf("Editor %d", i)})
+			}
+			m.Router().Push("/desktop")
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.SetDark(theme == "dark")
+			tt.Advance(time.Second)
+			y := func(label string) float32 {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing %q", label)
+				}
+				return r.Y
+			}
+			scroll := func(label string) float32 {
+				t.Helper()
+				start := y(label)
+				tt.Scroll(ui.Point{X: 180, Y: 550}, 0, 260)
+				moved := y(label)
+				if moved > start-200 {
+					t.Fatalf("%q did not scroll: %v -> %v", label, start, moved)
+				}
+				return moved
+			}
+			top := y("Windows")
+			scrolled := scroll("Draft 5")
+			p.Thumbs = map[string]ui.ImageSource{"5-9": nil}
+			p.Windows[4].Title = "Revised draft"
+			m.Refresh()
+			tt.Frame()
+			if got := y("Revised draft"); got != scrolled {
+				t.Fatalf("window update reset scroll: %v -> %v", scrolled, got)
+			}
+			for _, busy := range []bool{true, false} {
+				p.Busy = busy
+				m.Refresh()
+				tt.Frame()
+				if got := y("Revised draft"); got != scrolled {
+					t.Fatalf("refresh (busy=%v) reset scroll: %v -> %v", busy, scrolled, got)
+				}
+			}
+			saveMobileNativeSnapshot(t, tt, "desktop-picker-scrolled-"+theme)
+			p.PickerTab = 1
+			m.Refresh()
+			tt.Advance(time.Second)
+			if got := y("Windows"); got != top {
+				t.Fatalf("new tab inherited scroll: %v, want %v", got, top)
+			}
+			scrolled = scroll("Editor 10")
+			p.Busy = true
+			m.Refresh()
+			tt.Frame()
+			if app, ok := tt.AccessNamed("Open Editor 10"); !ok || !app.Disabled || y("Editor 10") != scrolled {
+				t.Fatal("refresh must retain and disable existing apps")
+			}
+			saveMobileNativeSnapshot(t, tt, "desktop-picker-refreshing-"+theme)
+			m.DesktopStage(p, "connecting", "Opening app", "", true)
+			tt.Advance(time.Second)
+			m.DesktopStage(p, "picker", "Apps", "", false)
+			tt.Advance(time.Second)
+			if got := y("Windows"); got != top {
+				t.Fatalf("reopened picker inherited scroll: %v, want %v", got, top)
+			}
+		})
 	}
 }
 

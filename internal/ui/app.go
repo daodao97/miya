@@ -219,6 +219,11 @@ func NewChatAppWithController(c Host) *App {
 	app.OnHandoff = app.HandoffToNewThread
 	app.DesktopAccessory = app.collaborationToggle
 	app.UserGroup = app.userGroupView
+	app.View.IMName = func() string {
+		app.track()
+		b, _ := app.chatBot()
+		return b.Name
+	}
 	app.MemoryNotice = app.memoryNoticeView
 	app.PasteAttachments = app.pasteAttachmentsData
 	app.SetNotice = app.setNotice
@@ -401,6 +406,26 @@ func (app *App) newThread() {
 	app.closeMenus()
 	app.focusComposer = true
 	app.Bump()
+}
+
+// The sidebar action and its shortcut always start a project conversation.
+// /new can still start a fresh conversation with the current assistant.
+func (app *App) newProjectThread() {
+	if _, inBot := app.C.BotForPath(app.C.State().Cwd); inBot {
+		target := app.ProjectPath
+		if _, isBot := app.C.BotForPath(target); target == "" || isBot {
+			projects := app.C.State().Projects()
+			if len(projects) == 0 {
+				app.OpenProjectDialog()
+				return
+			}
+			target = projects[0].Path
+		}
+		if !app.switchWorkspace(target) {
+			return
+		}
+	}
+	app.newThread()
 }
 
 func (app *App) switchWorkspace(path string) bool {

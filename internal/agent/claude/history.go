@@ -7,6 +7,7 @@ import (
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/claude/native/transcript"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 )
 
 func (b Adapter) LoadHistory(t model.Thread) {
@@ -39,6 +40,9 @@ func (b Adapter) LoadHistory(t model.Thread) {
 			data, err = os.ReadFile(claude.HistoryPathFor(profileID, t.ServerID))
 			if err == nil {
 				err = json.Unmarshal(data, &stored)
+				if err == nil {
+					msgfmt.SyncClaudeTaskPlans(stored.Messages)
+				}
 			}
 		}
 		c.Dispatch(func() {

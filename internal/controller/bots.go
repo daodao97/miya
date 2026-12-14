@@ -20,12 +20,13 @@ import (
 )
 
 type botControllerState struct {
-	store    *bot.Store
-	secrets  *bot.SecretStore
-	turns    *bot.TurnContext
-	channels *botchannel.Manager
-	tidyStop func()
-	turnSeq  atomic.Uint64
+	store      *bot.Store
+	secrets    *bot.SecretStore
+	turns      *bot.TurnContext
+	channels   *botchannel.Manager
+	tidyStop   func()
+	turnSeq    atomic.Uint64
+	recipients map[int][]string // explicit group addressees for the active turn
 }
 
 func (c *Controller) initBotSignals() {
@@ -124,7 +125,7 @@ func (c *Controller) BotForPath(path string) (bot.Bot, bool) {
 	for _, v := range c.BotViews() {
 		if filepath.Clean(v.HomePath) == clean {
 			return bot.Bot{
-				ID: v.ID, Version: v.Version, Name: v.Name, Folder: v.Folder,
+				ID: v.ID, Version: v.Version, Name: v.Name, Folder: v.Folder, Members: v.Members,
 				Agent: v.Agent, ProfileID: v.ProfileID, Model: v.Model, Effort: v.Effort, Policy: v.Policy,
 				Paused: v.Paused, FirstRun: v.FirstRun, HomeServerID: v.HomeServerID,
 				HomeAgent: v.HomeAgent, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
@@ -497,6 +498,10 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 	if b.Paused {
 		return "", "", errors.New("This bot is paused. Resume it before sending messages.")
 	}
+	if len(b.Members) > 0 && req.Origin == "delegation" {
+		// A discussion reply uses the assigned role, not the moderator's preamble.
+		return "", "", nil
+	}
 	if t.ID == 0 {
 		if req.ProfileID == "" {
 			if b.ProfileID != "" {
@@ -533,6 +538,12 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 	}
 	files := bot.ReadHomeFiles(c.botsState.store.HomePath(b))
 	note := c.botsState.turns.Prepare(sessionKey, b, files, b.FirstRun)
+	if len(b.Members) > 0 {
+		views := c.BotViews()
+		visible, _ := model.SplitReferenceContext(req.Text)
+		req.GroupRecipients = bot.Mentioned(views, visible)
+		note += "\n\n" + bot.GroupNote(views, cwd, req.GroupRecipients)
+	}
 	if note != "" {
 		if req.TurnNote == "" {
 			req.TurnNote = note
@@ -570,6 +581,12 @@ func (c *Controller) botOnThreadUpdate(old, next model.Thread, cwd string) {
 	}
 	b, ok := c.botsState.store.ByHomePath(cwd)
 	if !ok {
+		return
+	}
+	if !next.Busy {
+		delete(c.botsState.recipients, next.ID)
+	}
+	if len(b.Members) > 0 && next.IsDelegatedRun() {
 		return
 	}
 	if old.ServerID == "" && next.ServerID != "" {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	rt "miya/internal/runtime"
+	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
 )
 
@@ -182,5 +184,32 @@ func TestMobileWebServicesEmptyLoadingRefreshAndCancel(t *testing.T) {
 	m.DisconnectDesktop(false)
 	if ctx.Err() == nil || m.WebServices == state || m.WebServices != nil && m.WebServices.Loading {
 		t.Fatal("disconnect retained project discovery")
+	}
+}
+
+func TestMobileBackgroundTasksKeepsScrollOnRefresh(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			m := testMobileApp()
+			m.State.Runtime = true
+			m.OpenThread(m.State.Projects[0].Threads[0])
+			m.OpenWebServices("/a")
+			m.WebDetails = true
+			state := m.ProjectWebServices()
+			view := rt.View{TasksKnown: true}
+			for i := 0; i < 30; i++ {
+				view.Processes = append(view.Processes, rt.Process{Name: "node", Identity: rt.Identity{PID: 1000 + i}, Status: "running"})
+			}
+			state.Runtime = &tracker.ConversationRuntime{View: view}
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			tt.SetDark(dark)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			checkMobileScrollOnRefresh(t, tt, "node · PID 1007", "worker · PID 1007", func() {
+				view.Processes[7].Name = "worker"
+				state.Runtime = &tracker.ConversationRuntime{View: view}
+				m.Refresh()
+			})
+			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("background-tasks-scrolled-dark-%v", dark))
+		})
 	}
 }

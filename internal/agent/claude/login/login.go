@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,11 @@ func (p Provider) command(ctx context.Context, args ...string) (*exec.Cmd, error
 	}
 	if err != nil {
 		return nil, err
+	}
+	if dir := strings.TrimSpace(home); dir != "" && filepath.IsAbs(dir) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
 	}
 	cmd := processenv.CommandContext(ctx, binary, args...)
 	cmd.Env, cmd.Dir, cmd.Stderr = append(cli.CommandEnv("claude", home, binary), p.Env...), os.TempDir(), io.Discard

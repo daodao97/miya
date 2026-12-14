@@ -1,0 +1,19 @@
+--- a/ui/touch.go
++++ b/ui/touch.go
+@@ -501,10 +501,13 @@
+ 		f.textDown()
+ 		f.catchBounces()
+ 		if f.fl.on {
+-			// A finger stops content flinging, and taps nothing.
++			// A tap on moving content just stops it. A fixed control
++			// outside that scroller should still receive the same tap.
+ 			f.fl.on = false
+-			t.swallow, t.caught = true, true
+-			return true
++			if f.fl.target == 0 || e.within(e.deepHit(Point{x, y}), f.fl.target) {
++				t.swallow, t.caught = true, true
++				return true
++			}
+ 		}
+ 		if t.holds = f.longPressTarget(x, y); t.holds != 0 {
+ 			f.holdTimer = e.schedule(f.longPressDelay(), f.longPress)

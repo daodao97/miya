@@ -3,8 +3,10 @@ package controller
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"miya/internal/agent/catalog"
 	"miya/internal/agent/profile"
@@ -583,7 +585,19 @@ func (c *Controller) SetProfileProvider(profileID, providerID string, on bool) e
 }
 
 func (c *Controller) syncProfileHomeOnChange(prev profile.Profile, hadPrev bool, next profile.Profile) error {
-	if c.Remote != nil || !slices.Contains(provider.Agents, next.Agent) {
+	if c.Remote != nil {
+		return nil
+	}
+	if !next.Archived {
+		if dir, err := profile.ResolveHomeDir(next); err != nil {
+			return err
+		} else if dir != "" {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
+		}
+	}
+	if !slices.Contains(provider.Agents, next.Agent) {
 		return nil
 	}
 	wasProvider := hadPrev && prev.AuthMode == profile.AuthProvider
@@ -659,6 +673,8 @@ func (c *Controller) commitProfiles(cfg profile.Config) error {
 		c.Memories().Engine.Configure(c.claudeCLIForProfile(c.MemoryProfileID()))
 	}
 	c.refreshAgentAccounts()
+	c.phoneQuota.resetRefresh()
+	c.refreshPhoneQuotas(time.Now())
 	c.stateChanged()
 	uiruntime.Invalidate()
 	return nil

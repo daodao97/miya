@@ -20,6 +20,7 @@ type GitWorktreeActionState struct {
 
 type GitWorktreeActions struct {
 	Touch      bool
+	ListScroll *ui.ScrollState
 	OpenFolder func(worktree.Integration)
 	Recent     func(string) func()
 	Review     func(worktree.Integration)
@@ -34,7 +35,7 @@ func GitWorktreeConfirmation(row worktree.Integration, push bool) (title, messag
 }
 
 func GitWorktrees(rows []worktree.Integration, busy bool, problem string, action GitWorktreeActionState, actions GitWorktreeActions) {
-	ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().TrackScroll(actions.ListScroll).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
 			if busy {
 				MutedText(locales.T("Scanning worktrees…"))

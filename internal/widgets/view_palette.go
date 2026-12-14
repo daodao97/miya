@@ -49,6 +49,10 @@ var FocusShadow = s.LightDark(DesktopLight.focusShadow, DesktopDark.focusShadow)
 // Accent is the system blue.
 var Accent = s.LightDark(DesktopLight.accent, DesktopDark.accent)
 
+var SegmentedTrack = s.LightDark(DesktopLight.segmentedTrack, DesktopDark.segmentedTrack)
+
+var SegmentedThumb = s.LightDark(DesktopLight.segmentedThumb, DesktopDark.segmentedThumb)
+
 // DesktopPalette holds the desktop's colors for one appearance.
 type DesktopPalette struct {
 	Canvas, side, panel, Ink, Muted, Line, Hover, pressed, chosen, bubble s.Color
@@ -56,6 +60,7 @@ type DesktopPalette struct {
 	success, sendHover, Danger, failed, shadow, link, accent              s.Color
 	codeBg, codeInk, codeBorder                                           s.Color
 	added, addedBg, failedBg, hunk, hunkBg, focusShadow                   s.Color
+	segmentedTrack, segmentedThumb                                        s.Color
 }
 
 var DesktopLight = DesktopPalette{
@@ -67,7 +72,8 @@ var DesktopLight = DesktopPalette{
 	link: s.Hex("#007aff"), accent: s.Hex("#007aff"),
 	codeBg: s.Hex("#f6f7f9"), codeInk: s.Hex("#24292f"), codeBorder: s.Hex("#e5e7eb"),
 	added: s.Hex("#1a7f37"), addedBg: s.Hex("#eaf7ee"), failedBg: s.Hex("#ffebe9"), hunk: s.Hex("#0969da"), hunkBg: s.Hex("#edf5ff"),
-	focusShadow: s.RGBA(0, 122, 255, 0.14),
+	focusShadow:    s.RGBA(0, 122, 255, 0.14),
+	segmentedTrack: s.Hex("#eff0f3"), segmentedThumb: s.Hex("#ffffff"),
 }
 
 var DesktopDark = DesktopPalette{
@@ -79,7 +85,8 @@ var DesktopDark = DesktopPalette{
 	link: s.Hex("#0a84ff"), accent: s.Hex("#0a84ff"),
 	codeBg: s.Hex("#141518"), codeInk: s.Hex("#d4d8e1"), codeBorder: s.Hex("#2a2c33"),
 	added: s.Hex("#56d364"), addedBg: s.Hex("#152b1d"), failedBg: s.Hex("#31191a"), hunk: s.Hex("#79c0ff"), hunkBg: s.Hex("#152438"),
-	focusShadow: s.RGBA(10, 132, 255, 0.24),
+	focusShadow:    s.RGBA(10, 132, 255, 0.24),
+	segmentedTrack: s.Hex("#131316"), segmentedThumb: s.Hex("#2e2f36"),
 }
 
 // ApplyDesktopPalette returns the theme for an appearance, which the Markdown,

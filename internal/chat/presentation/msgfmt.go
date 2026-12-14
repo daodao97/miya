@@ -284,6 +284,16 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 // GroupMessagesWithStarts groups messages and also returns the starting index
 // in messages for each group, enabling O(1) tail-only incremental regrouping.
 func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
+	return groupMessagesWithStarts(messages, false)
+}
+
+// GroupIMMessagesWithStarts groups by speaker. A resumed turn and an
+// ordinary delegation receipt both continue the same assistant's reply.
+func GroupIMMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
+	return groupMessagesWithStarts(messages, true)
+}
+
+func groupMessagesWithStarts(messages []model.Message, im bool) ([]MessageGroup, []int) {
 	var groups []MessageGroup
 	var starts []int
 	for idx, m := range messages {
@@ -302,6 +312,20 @@ func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
 			continue
 		}
 		user := m.Role == "user"
+		if im && user {
+			if tasks := DelegationResults(m); len(tasks) > 0 {
+				// A named member speaks in their own bubble, including in a
+				// mixed batch. Keep that receipt as a speaker boundary.
+				m.Delegations = tasks
+				user = false
+				for _, task := range tasks {
+					if task.RoleReply && task.Agent != "" {
+						user = true
+						break
+					}
+				}
+			}
+		}
 		newGroup := len(groups) == 0 || user
 		if !newGroup {
 			last := groups[len(groups)-1]
@@ -313,7 +337,7 @@ func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
 			if len(last.Messages) > 0 {
 				lastRole = last.Messages[len(last.Messages)-1].Role
 			}
-			newGroup = last.User || (m.Role == "assistant" && lastRole == "assistant" && m.TurnID != "" && last.TurnID != "" && m.TurnID != last.TurnID)
+			newGroup = last.User || (!im && m.Role == "assistant" && lastRole == "assistant" && m.TurnID != "" && last.TurnID != "" && m.TurnID != last.TurnID)
 		}
 		if newGroup {
 			groups = append(groups, MessageGroup{ID: m.ID, User: user, TurnID: m.TurnID})
@@ -609,7 +633,7 @@ func ActivityIcon(m model.Message) string {
 		return "folder"
 	case "WebFetch", "WebSearch":
 		return "globe"
-	case "Task", "Agent":
+	case "Task", "Agent", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
 		return "stack-2"
 	}
 	return MessageIcon(m.Kind)

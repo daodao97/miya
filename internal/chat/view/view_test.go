@@ -17,12 +17,12 @@ import (
 )
 
 func TestStreamingReplyRetainsMarkdownSelection(t *testing.T) {
-	for _, mobile := range []bool{false, true} {
-		name, width := "desktop", float32(744)
-		if mobile {
-			name, width = "phone", 390
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width float32
+		im    bool
+	}{{"desktop", 744, false}, {"phone", 390, false}, {"desktop-im", 744, true}, {"phone-im", 390, true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			const first = "Opening paragraph."
 			thread := model.Thread{ID: 1, TurnID: "turn", Busy: true, HistoryLoaded: true, Messages: []model.Message{
 				{ID: 1, Role: "user", Content: "Explain the result"},
@@ -30,12 +30,19 @@ func TestStreamingReplyRetainsMarkdownSelection(t *testing.T) {
 			}}
 			host := newSnapshotHost(thread)
 			v := NewConversationView(host)
-			v.Mobile = mobile
+			v.Mobile = tc.width == 390
+			if tc.im {
+				v.IMName = func() string { return "Scout" }
+			}
 			v.Md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce}
 			tt := ui.NewTester(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { v.MessageList(host.ViewThread) })
-			}, width, 600)
+			}, tc.width, 600)
+			defer tt.Close()
 			tt.Frame()
+			if tt.HasText("Scout") != tc.im {
+				t.Fatal("wrong sender", tt.Texts())
+			}
 			opening, ok := tt.Find(first)
 			if !ok {
 				t.Fatal("missing the opening paragraph")

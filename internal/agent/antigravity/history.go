@@ -75,6 +75,7 @@ func readHistoryFor(profileID, id string) ([]model.Message, error) {
 		return nil, err
 	}
 	upgradeLegacySavedDiffs(messages)
+	upgradeLegacySavedPlans(messages)
 	return messages, nil
 }
 

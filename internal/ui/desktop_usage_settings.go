@@ -27,8 +27,9 @@ func (s *accountView) subscriptionSettings() {
 		})
 		for _, provider := range agentmeta.Usage() {
 			agent := provider.UsageID
+			readings := d.readingsForAgent(agent)
 			if provider.UsageReset {
-				r := d.reading(agent)
+				r := readings[0]
 				// Keep the richer connected-account view (including extra credits).
 				// The standalone reading remains available without a chat connection.
 				if data.Identity != nil || len(r.Windows) == 0 && r.Resets == nil {
@@ -37,10 +38,15 @@ func (s *accountView) subscriptionSettings() {
 					if data.Identity != nil && data.Identity.Type == "chatgpt" {
 						ResetCreditCard(data, action, cc.State().Ready(), cc.AskAccountReset, cc.CancelAccountReset, cc.ConfirmAccountReset)
 					}
+					for _, extra := range readings[1:] {
+						app.subscriptionUsageCardForReading(extra)
+					}
 					continue
 				}
 			}
-			app.subscriptionUsageCard(agent)
+			for _, item := range readings {
+				app.subscriptionUsageCardForReading(item)
+			}
 		}
 	})
 }
@@ -96,14 +102,22 @@ func (app *App) usageMenuBarSettings() {
 }
 
 func (app *App) subscriptionUsageCard(agent string) {
+	app.subscriptionUsageCardForReading(app.EnsureUsage().reading(agent))
+}
+
+func (app *App) subscriptionUsageCardForReading(r agentusage.Reading) {
 	c := ui.Current()
 	d := app.EnsureUsage()
-	r := d.reading(agent)
+	agent := r.Agent
 	_, palette := app.usageTheme()
+	title := agentusage.AgentName(agent)
+	if r.ProfileName != "" && r.ProfileName != title {
+		title += " · " + r.ProfileName
+	}
 	widgets.SettingsCard().Style(style.Gap(14)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 18)
-			ui.Text(agentusage.AgentName(agent)).Style(style.Grow(1), style.FontSize(14), style.FontWeight(600))
+			ui.Text(title).Style(style.Grow(1), style.FontSize(14), style.FontWeight(600))
 			if r.Plan != "" {
 				badge(r.Plan)
 			}
@@ -111,7 +125,7 @@ func (app *App) subscriptionUsageCard(agent string) {
 		if r.Account != "" {
 			ui.Text(r.Account).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(r.Account).Selectable()
 		}
-		if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
+		if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen && sameUsageReading(d.resetReading, r) {
 			app.usageResetConfirmation(r)
 			return
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,13 +81,37 @@ func quotaResetLabel(unix int64) string {
 	return days[t.Weekday()] + t.Format(" 15:04")
 }
 
+func equalAgentQuota(a, b phoneproto.AgentQuota) bool {
+	if a.Agent != b.Agent || !slices.Equal(a.Windows, b.Windows) {
+		return false
+	}
+	return slices.EqualFunc(a.Profiles, b.Profiles, func(pa, pb phoneproto.AgentProfileQuota) bool {
+		return pa.ProfileID == pb.ProfileID &&
+			pa.ProfileName == pb.ProfileName &&
+			pa.Plan == pb.Plan &&
+			slices.Equal(pa.Windows, pb.Windows)
+	})
+}
+
+func primaryQuotaWindow(q phoneproto.AgentQuota) (phoneproto.QuotaWindow, bool) {
+	if len(q.Windows) > 0 {
+		return q.Windows[0], true
+	}
+	for _, p := range q.Profiles {
+		if len(p.Windows) > 0 {
+			return p.Windows[0], true
+		}
+	}
+	return phoneproto.QuotaWindow{}, false
+}
+
 func (m *App) drawerQuotas(settledOpen func() bool) {
 	c := ui.Current()
 	readQuotas := func() []phoneproto.AgentQuota {
 		m.revision().Get()
 		var visible []phoneproto.AgentQuota
 		for _, q := range m.State.Quotas {
-			if len(q.Windows) > 0 {
+			if _, ok := primaryQuotaWindow(q); ok {
 				visible = append(visible, q)
 			}
 		}
@@ -100,17 +125,25 @@ func (m *App) drawerQuotas(settledOpen func() bool) {
 		}
 		return shown.Peek()
 	}, func(quotas, _ []phoneproto.AgentQuota) { shown.Set(quotas) }, func(a, b []phoneproto.AgentQuota) bool {
-		return slices.EqualFunc(a, b, func(a, b phoneproto.AgentQuota) bool {
-			return a.Agent == b.Agent && slices.Equal(a.Windows, b.Windows)
-		})
+		return slices.EqualFunc(a, b, equalAgentQuota)
 	})
+	// The router keeps hidden pages alive. Only this drawer should open a
+	// popover on tap. A hidden copy would immediately dismiss it because
+	// its anchor is off screen. Keep the app fields for view rebuilds only.
+	selected := ui.NewSignal("")
+	if m.QuotaOpen {
+		selected.Set(m.quotaAgent)
+	}
+	selectQuota := func(agent string) {
+		m.quotaAgent, m.QuotaOpen = agent, agent != ""
+		selected.Set(agent)
+	}
 	ui.Watch(func() bool {
-		m.revision().Get()
-		return m.QuotaOpen && !slices.ContainsFunc(shown.Get(), func(q phoneproto.AgentQuota) bool { return q.Agent == m.quotaAgent })
+		agent := selected.Get()
+		return agent != "" && !slices.ContainsFunc(shown.Get(), func(q phoneproto.AgentQuota) bool { return q.Agent == agent })
 	}, func(gone, _ bool) {
 		if gone {
-			m.QuotaOpen = false
-			m.Refresh()
+			selectQuota("")
 		}
 	})
 	p := m.Pal
@@ -130,7 +163,12 @@ func (m *App) drawerQuotas(settledOpen func() bool) {
 			ui.ForStore(shown, func(q phoneproto.AgentQuota) string { return q.Agent }, func(reading *ui.Store[phoneproto.AgentQuota]) {
 				agent := reading.Peek().Agent
 				name := m.agentDescriptor(agent).Name
-				remaining := func() float64 { return 100 - quota.Percent(reading.Get().Windows[0].UsedPercent) }
+				remaining := func() float64 {
+					if w, ok := primaryQuotaWindow(reading.Get()); ok {
+						return 100 - quota.Percent(w.UsedPercent)
+					}
+					return 0
+				}
 				button := m.phoneButton().Key(agent).Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center), style.Align(style.Center)).
 					Label(name + tr(" quota")).Value(func() string { return fmt.Sprintf("%.0f%%", remaining()) })
 				button.Children(func() {
@@ -149,22 +187,20 @@ func (m *App) drawerQuotas(settledOpen func() bool) {
 						widgets.AgentIcon(agent, iconSize)
 					})
 				})
-				isOpen := func() bool {
-					m.revision().Get()
-					return m.QuotaOpen && m.quotaAgent == agent
-				}
+				isOpen := func() bool { return selected.Get() == agent }
 				open := ui.NewSignal(isOpen())
 				ui.Watch(isOpen, func(value, _ bool) { open.Set(value) })
 				ui.Watch(open.Get, func(value, _ bool) {
-					if !value && m.QuotaOpen && m.quotaAgent == agent {
-						m.QuotaOpen = false
-						m.Refresh()
+					if !value && selected.Peek() == agent {
+						selectQuota("")
 					}
 				})
 				button.OnClick(func() {
-					m.QuotaOpen = !m.QuotaOpen || m.quotaAgent != agent
-					m.quotaAgent = agent
-					m.Refresh()
+					if open.Peek() {
+						selectQuota("")
+					} else {
+						selectQuota(agent)
+					}
 				})
 				ui.PopoverBase(button, open, func(tip ui.Element) {
 					tip.Style(style.Width(func() float32 { return min(280, max(200, c.Size().Get().Width-32)) }), style.Padding(14, 16), style.Gap(12), style.Radius(mobileRadiusCard), style.Background(m.groupedSurface()), style.BorderWidth(0.5), style.BorderColor(p.sep), style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.22)}), style.TextColor(p.ink), widgets.PopoverMotion)
@@ -173,9 +209,38 @@ func (m *App) drawerQuotas(settledOpen func() bool) {
 						ui.Text(name).Style(style.FontSize(m.Font(14)), style.FontWeight(600), style.TextColor(p.ink))
 					})
 					ui.Dynamic(func() {
-						for _, window := range reading.Get().Windows {
-							m.drawerQuotaWindow(window)
+						q := reading.Get()
+						if len(q.Profiles) <= 1 {
+							for _, window := range q.Windows {
+								m.drawerQuotaWindow(window)
+							}
+							return
 						}
+						ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+							for i, prof := range q.Profiles {
+								if i > 0 {
+									ui.Box().Style(style.Width(style.Fill), style.Height(0.5), style.Background(p.sep))
+								}
+								label := strings.TrimSpace(prof.ProfileName)
+								if label == "" {
+									label = strings.TrimSpace(prof.ProfileID)
+								}
+								if label == "" {
+									label = name
+								}
+								ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+									ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+										ui.Text(label).Style(style.Grow(1), style.MinWidth(0), style.FontSize(m.Font(13)), style.FontWeight(600), style.TextColor(p.ink), style.SingleLine(true), style.Ellipsis("…"))
+										if plan := strings.TrimSpace(prof.Plan); plan != "" {
+											ui.Text(plan).Style(style.FontSize(m.Font(11)), style.FontWeight(500), style.TextColor(p.muted), style.NoShrink(true))
+										}
+									})
+									for _, window := range prof.Windows {
+										m.drawerQuotaWindow(window)
+									}
+								})
+							}
+						})
 					})
 				}, ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 8})
 			})

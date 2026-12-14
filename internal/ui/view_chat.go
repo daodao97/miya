@@ -7,15 +7,28 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/bot"
 	"miya/internal/widgets"
 )
 
+type composerMode struct {
+	im, group, mentions bool
+}
+
 func (app *App) chatView() {
 	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {
-		ui.DynamicOn(func() string {
+		type homeKey struct {
+			cwd, agent, botID string
+			botsRevision      uint64
+		}
+		ui.DynamicOn(func() homeKey {
 			app.track()
-			return app.C.State().Cwd + "\x00" + app.C.CurrentAgent()
-		}, func(string) { app.home() })
+			key := homeKey{cwd: app.C.State().Cwd, agent: app.C.CurrentAgent()}
+			if b, ok := app.chatBot(); ok {
+				key.botID, key.botsRevision = b.ID, app.C.State().BotsRevision
+			}
+			return key
+		}, func(homeKey) { app.home() })
 	}, func() {
 		app.MessageList(app.C.Current)
 	})
@@ -25,17 +38,26 @@ func (app *App) chatView() {
 		agent      string
 		profile    string
 		profileSig string
+		mode       composerMode
 	}
 	ui.DynamicOn(func() composerKey {
 		app.track()
-		return composerKey{
+		b, inBot := app.workspaceBot()
+		inBot = inBot && !app.C.Current().IsDelegatedRun()
+		key := composerKey{
 			thread:     app.C.Current().ID,
 			project:    app.C.State().Cwd,
 			agent:      app.C.CurrentAgent(),
 			profile:    app.C.CurrentProfileID(),
 			profileSig: app.composerProfileSignature(),
+			mode:       composerMode{im: inBot, group: len(b.Members) > 0},
 		}
-	}, func(composerKey) { app.composerArea() })
+		if inBot {
+			cap := app.C.CollaborationCapabilities()
+			key.mode.mentions = cap != nil && cap.BotGroups && len(bot.EligibleRoles(app.C.State().Bots(), b.HomePath)) > 0
+		}
+		return key
+	}, func(key composerKey) { app.composerArea(key.mode) })
 }
 
 func (app *App) composerProfileSignature() string {
@@ -57,31 +79,14 @@ func (app *App) composerProfileSignature() string {
 
 func (app *App) home() {
 
-	if b, ok := app.C.BotForPath(app.C.State().Cwd); ok {
-		var purpose string
-		for _, v := range app.C.BotViews() {
-			if v.ID == b.ID {
-				purpose = v.Purpose
-				break
-			}
-		}
-		ui.Column().Style(s.Grow(1), s.MinHeight(100), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(0, 24, 36, 24)).Children(func() {
-			widgets.Icon("user-circle", 46, widgets.Muted)
-			ui.Text(b.Name).Style(s.FontSize(26), s.FontWeight(600))
-			if purpose != "" {
-				ui.Text(purpose).Style(s.FontSize(13), s.TextColor(widgets.Muted), s.MaxWidth(480))
-			}
-			if b.Paused {
-				ui.Text(tr("Paused")).Style(s.FontSize(12), s.TextColor(autoWarn))
-			}
-			widgets.Quiet().Key("open-bot-detail").Style(s.Height(32)).Style(s.PaddingX(12)).Style(s.Gap(6)).Children(func() {
+	if b, ok := app.chatBot(); ok {
+		widgets.BotWelcome(b, app.C.State().Bots(), 14)
+		if len(b.Members) == 0 {
+			widgets.Quiet().Key("open-bot-detail").Style(s.AlignSelf(s.Center), s.Height(32), s.Margin(0, 0, 12, 0), s.PaddingX(12), s.Gap(6)).Children(func() {
 				widgets.Icon("file-text", 14, widgets.Muted)
 				ui.Text(tr("SOUL.md & MEMORY.md")).Style(s.FontSize(12), s.TextColor(widgets.Muted))
-			}).OnClick(func() {
-				defer app.Bump()
-				app.ShowBotDetail(b.ID)
-			})
-		})
+			}).OnClick(func() { defer app.Bump(); app.ShowBotDetail(b.ID) })
+		}
 		return
 	}
 	ui.Column().Style(s.Grow(1), s.MinHeight(100), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(0, 0, 36, 0)).Children(func() {

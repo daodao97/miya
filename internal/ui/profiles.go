@@ -705,4 +705,5 @@ func (app *App) saveProfile() {
 		return
 	}
 	app.profileEdit = profileEditor{}
+	app.refreshUsage()
 }

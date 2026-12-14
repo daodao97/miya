@@ -112,3 +112,28 @@ func TestDeviceLoginUsesConnectedAppServerWithoutClosingIt(t *testing.T) {
 	default:
 	}
 }
+
+func TestDeviceLoginCreatesMissingHomeDir(t *testing.T) {
+	ctx, p := fixture(t)
+	p.Home = filepath.Join(t.TempDir(), "profiles", "codex-dev1", "home")
+	identity, err := p.Check(ctx)
+	if err != nil || identity.LoggedIn {
+		t.Fatalf("check with missing home failed: %+v %v", identity, err)
+	}
+	info, err := os.Stat(p.Home)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("expected CODEX_HOME directory to be created: %v", err)
+	}
+	// Remove again to verify Start also materializes CODEX_HOME directly.
+	if err := os.RemoveAll(p.Home); err != nil {
+		t.Fatal(err)
+	}
+	f, challenge, err := p.Start(ctx, "device")
+	if err != nil {
+		t.Fatalf("start with missing home failed: %v", err)
+	}
+	defer f.Close()
+	if challenge.UserCode != "ABCD-1234" {
+		t.Fatalf("unexpected challenge: %+v", challenge)
+	}
+}

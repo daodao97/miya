@@ -94,6 +94,7 @@ func (s *Store) viewLocked(b Bot) View {
 	}
 	return View{
 		ID:              b.ID,
+		Members:         append([]string(nil), b.Members...),
 		Version:         b.Version,
 		Name:            b.Name,
 		Folder:          b.Folder,
@@ -243,30 +244,86 @@ func (s *Store) Create(in CreateInput) (View, error) {
 			return View{}, ErrNameExists
 		}
 	}
-	folder := s.reserveFolderLocked(Slugify(name))
-	now := s.now().UTC()
-	b := Bot{
-		ID:        newID(),
-		Version:   1,
-		Name:      name,
-		Folder:    folder,
-		Agent:     strings.TrimSpace(in.Agent),
-		ProfileID: strings.TrimSpace(in.ProfileID),
-		Model:     strings.TrimSpace(in.Model),
-		Effort:    strings.TrimSpace(in.Effort),
-		Policy:    strings.TrimSpace(in.Policy),
-		FirstRun:  true,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	if err := EnsureHome(s.HomePath(b), b, in.Purpose); err != nil {
+	if err := s.validateMembers(in.Members, ""); err != nil {
 		return View{}, err
 	}
-	s.bots = append(s.bots, b)
+	if len(in.Starters) > 4 {
+		return View{}, fmt.Errorf("Too many starter roles")
+	}
+	for _, starter := range in.Starters {
+		if _, err := ValidateName(starter.Name); err != nil {
+			return View{}, err
+		}
+	}
+	// Publish a template's roles and group together in one registry write.
+	base := len(s.bots)
+	var homes []string
+	committed := false
+	defer func() {
+		if !committed {
+			s.bots = s.bots[:base]
+			for _, home := range homes {
+				_ = os.RemoveAll(home)
+			}
+		}
+	}()
+	create := func(name, purpose string, members []string) (Bot, error) {
+		folder := s.reserveFolderLocked(Slugify(name))
+		now := s.now().UTC()
+		b := Bot{
+			ID:        newID(),
+			Members:   members,
+			Version:   1,
+			Name:      name,
+			Folder:    folder,
+			Agent:     strings.TrimSpace(in.Agent),
+			ProfileID: strings.TrimSpace(in.ProfileID),
+			Model:     strings.TrimSpace(in.Model),
+			Effort:    strings.TrimSpace(in.Effort),
+			Policy:    strings.TrimSpace(in.Policy),
+			FirstRun:  true,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		home := s.HomePath(b)
+		if err := os.MkdirAll(s.root, 0700); err != nil {
+			return Bot{}, err
+		}
+		if err := os.Mkdir(home, 0700); err != nil {
+			return Bot{}, err
+		}
+		homes = append(homes, home)
+		if err := EnsureHome(home, b, purpose); err != nil {
+			return Bot{}, err
+		}
+		s.bots = append(s.bots, b)
+		return b, nil
+	}
+	members := append([]string(nil), in.Members...)
+	for _, starter := range in.Starters {
+		roleName := strings.TrimSpace(starter.Name)
+		if strings.EqualFold(roleName, name) {
+			return View{}, ErrNameExists
+		}
+		for _, existing := range s.bots {
+			if strings.EqualFold(existing.Name, roleName) {
+				return View{}, ErrNameExists
+			}
+		}
+		role, err := create(roleName, starter.Purpose, nil)
+		if err != nil {
+			return View{}, err
+		}
+		members = append(members, role.ID)
+	}
+	b, err := create(name, in.Purpose, members)
+	if err != nil {
+		return View{}, err
+	}
 	if err := s.saveLocked(); err != nil {
-		s.bots = s.bots[:len(s.bots)-1]
 		return View{}, err
 	}
+	committed = true
 	return s.viewLocked(b), nil
 }
 
@@ -300,6 +357,15 @@ func (s *Store) Update(in UpdateInput) (View, error) {
 	b := s.bots[idx]
 	if in.Version != 0 && in.Version != b.Version {
 		return View{}, ErrVersion
+	}
+	if in.Members != nil {
+		if len(b.Members) == 0 || len(*in.Members) == 0 {
+			return View{}, fmt.Errorf("A group must keep at least one member")
+		}
+		if err := s.validateMembers(*in.Members, b.ID); err != nil {
+			return View{}, err
+		}
+		b.Members = append([]string(nil), (*in.Members)...)
 	}
 	if in.Name != nil {
 		name, err := ValidateName(*in.Name)
@@ -339,8 +405,10 @@ func (s *Store) Update(in UpdateInput) (View, error) {
 	if err := EnsureHome(s.HomePath(b), b, ""); err != nil {
 		return View{}, err
 	}
+	prev := s.bots[idx]
 	s.bots[idx] = b
 	if err := s.saveLocked(); err != nil {
+		s.bots[idx] = prev
 		return View{}, err
 	}
 	return s.viewLocked(b), nil
