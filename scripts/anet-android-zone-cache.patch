@@ -1,0 +1,8 @@
+--- a/interface_android.go
++++ b/interface_android.go
+@@ -164,5 +164,2 @@
+-//go:linkname zoneCache net.zoneCache
+ var zoneCache ipv6ZoneCache
+-
+-//go:linkname zoneCacheX golang.org/x/net/internal/socket.zoneCache
+ var zoneCacheX ipv6ZoneCache

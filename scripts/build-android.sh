@@ -23,6 +23,14 @@ mkdir -p "$ROOT/.mygo"
 STAGE=$(mktemp -d "$ROOT/.mygo/android-config-XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 bash "$ROOT/scripts/stage-mobile-mygo.sh" "$STAGE"
+# Pion pulls in anet, whose Android code links private IPv6 zone caches
+# rejected by Go 1.23+. Miya binds ICE to IPv4 only, so keep the caches local.
+GOWORK=off go mod download github.com/wlynxg/anet
+anet_dir=$(GOWORK=off go list -m -f '{{.Dir}}' github.com/wlynxg/anet)
+cp -R "$anet_dir" "$STAGE/anet"
+chmod -R u+w "$STAGE/anet"
+patch -s -f -F 0 -p1 -d "$STAGE/anet" < "$ROOT/scripts/anet-android-zone-cache.patch"
+go work edit -replace "github.com/wlynxg/anet=$STAGE/anet" "$STAGE/go.work"
 python3 - "$ROOT" "$STAGE" "$APP_ID" <<'PY'
 import json, os, re, sys
 from pathlib import Path
