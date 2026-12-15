@@ -2377,8 +2377,10 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 		// Keep the queue mounted across stream updates so its entrance
 		// animation only runs when the queue appears.
 		m.queueView(busy, chat.group)
+		// Switching threads reuses this composer, but each task list
+		// needs its own scroll position and action targets.
+		ui.DynamicOn(m.Viewer.Active, m.taskStatus)
 		ui.DynamicOn(m.revision().Get, func(_ uint64) {
-			m.taskStatus()
 			m.collaborationTasks()
 			if hint := m.InlineInput.CommandHint(); hint != "" {
 				ui.Text(hint).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.muted), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10))

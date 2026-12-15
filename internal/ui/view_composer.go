@@ -83,11 +83,10 @@ func (app *App) composerArea(mode composerMode) {
 				})
 			})
 			app.queueView(cur.ID, mode.group)
+			app.taskStatus(cur.ID)
 			ui.Dynamic(func() {
 				app.track()
-				cur := cc.Current()
-				app.taskStatus(cur)
-				app.collaborationTasks(cur)
+				app.collaborationTasks(cc.Current())
 			})
 			ui.Show(func() bool { return cc.Current().ReadOnly }, func() {
 				cur := cc.Current()

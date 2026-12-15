@@ -16,6 +16,7 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/controller"
 	phoneserver "miya/internal/phone/server"
+	"miya/internal/widgets"
 )
 
 func TestGoalEventsAndClaudeSchedulesStayOnTheirThread(t *testing.T) {
@@ -85,6 +86,105 @@ func TestTaskBarDesktopAndMobile(t *testing.T) {
 		t.Fatalf("mobile action clipped: %+v", row)
 	}
 	writeTaskSnapshot(t, "mobile-loop", mt)
+}
+
+func TestRunningGoalStaysSteadyDuringStreaming(t *testing.T) {
+	const title = "按上面的计划开始吧"
+	thread := model.Thread{ID: 1, ServerID: "s1", Agent: appmodel.AgentCodex, Title: "Tasks", Busy: true, HistoryLoaded: true,
+		StartedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Messages:    []model.Message{{ID: 1, Role: "assistant", Content: "正在检查"}},
+		Tasks:       []model.ThreadTask{{ID: "goal", Kind: "goal", Title: title, Status: "active", TokensUsed: 3597}}}
+	check := func(t *testing.T, tt *ui.Tester, update func(model.Thread), name string) {
+		t.Helper()
+		tt.Frame()
+		tt.Advance(time.Second)
+		row, ok := tt.Find(title)
+		if !ok || !tt.HasText("Goal · Running") {
+			t.Fatalf("running goal missing: %v", tt.Texts())
+		}
+		saveMobileNativeSnapshot(t, tt, name)
+		if err := tt.Focus("Pause goal"); err != nil {
+			t.Fatal(err)
+		}
+		before := tt.Image()
+		th := thread
+		for i, chunk := range []string{"构建", "结果", "。"} {
+			th.Messages = []model.Message{{ID: 1, Role: "assistant", Content: th.Messages[0].Content + chunk}}
+			if i == 1 {
+				goal := th.Tasks[0]
+				goal.TokensUsed++
+				th.Tasks = []model.ThreadTask{goal}
+			}
+			update(th)
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+			if !tt.Focused("Pause goal") {
+				t.Fatalf("goal action lost focus on update %d", i)
+			}
+			if got, ok := tt.Find(title); !ok || got != row {
+				t.Fatalf("goal moved on update %d: %v -> %v", i, row, got)
+			}
+			// A replayed entrance changes opacity even when layout stays put.
+			after := tt.Image()
+			for y := int(row.Y); y < int(row.Y+row.H); y++ {
+				for x := int(row.X); x < int(row.X+row.W); x++ {
+					if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+						t.Fatalf("goal flashed on update %d at (%d,%d)", i, x, y)
+					}
+				}
+			}
+		}
+		if !tt.HasText("3598 tokens") {
+			t.Fatal("goal usage did not refresh")
+		}
+		goal := th.Tasks[0]
+		goal.Status = "paused"
+		th.Tasks = []model.ThreadTask{goal}
+		update(th)
+		tt.Frame()
+		if _, ok := tt.Find("Resume goal"); !ok || !tt.HasText("Goal · Paused") {
+			t.Fatal("paused goal retained stale status or controls")
+		}
+		th.Tasks = nil
+		update(th)
+		tt.Advance(time.Second)
+		if tt.HasText(title) {
+			t.Fatal("cleared goal stayed above composer")
+		}
+	}
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("desktop-"+theme, func(t *testing.T) {
+			app, tt := testApp(t)
+			defer tt.Close()
+			app.Appearance = theme
+			tt.SetDark(theme == "dark")
+			app.Bump()
+			c := app.C.(*controller.Controller)
+			c.SetReady(true)
+			c.SetStatus("")
+			update := func(th model.Thread) { c.SetThreads([]model.Thread{th}) }
+			update(thread)
+			c.SetActive(thread.ID)
+			check(t, tt, update, "goal-desktop-"+theme)
+		})
+		t.Run("mobile-"+theme, func(t *testing.T) {
+			// The mobile palette sets shared colors during rendering.
+			canvas, side, panel, ink, muted, line := widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line
+			hover, chosen, bubble, danger := widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger
+			defer func() {
+				widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = canvas, side, panel, ink, muted, line
+				widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = hover, chosen, bubble, danger
+			}()
+			m := testMobileApp()
+			m.OpenThread(thread)
+			m.ShowThread(thread)
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			tt.SetDark(theme == "dark")
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			check(t, tt, m.ShowThread, "goal-mobile-"+theme)
+		})
+	}
 }
 
 func writeTaskSnapshot(t *testing.T, name string, tt *ui.Tester) {

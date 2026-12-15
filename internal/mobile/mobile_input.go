@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/chat/model"
 	"miya/internal/widgets"
 )
 
@@ -41,15 +42,19 @@ func (f *mobileTextField) paste(input *ui.TextInputElement, value *string, multi
 
 }
 
-func (m *App) taskStatus() {
-	t := m.Viewer.Current()
+func (m *App) taskStatus(threadID int) {
+	current := func() (model.Thread, bool) {
+		m.revision().Get()
+		t := m.Viewer.Current()
+		return t, len(m.ApprovalsFor(t.ServerID)) > 0
+	}
 	p := m.Pal
-	widgets.TaskStatusBar(t, len(m.ApprovalsFor(t.ServerID)) > 0, widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, func(id, action string) {
+	widgets.TaskStatusBar(current, widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, func(id, action string) {
 		if m.Conn == nil || !m.Connected {
 			m.SendErr = tr("Not connected to desktop")
 			return
 		}
-		r := m.ThreadRequest("task", t.ID)
+		r := m.ThreadRequest("task", threadID)
 		r.Text = id + " " + action
 		go m.Conn.Send(r)
 	})

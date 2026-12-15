@@ -262,12 +262,16 @@ func WorkingLabel(symbol, s string) ui.Element {
 func RunningLabel(s string) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
-		ui.Row().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Radius(7.5), style.Background(Accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(Accent))
-		})
+		runningIndicator()
 		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Ink), style.FontFeatures("tnum"))
 	})
 	return row
+}
+
+func runningIndicator() {
+	ui.Row().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Radius(7.5), style.Background(Accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(Accent))
+	})
 }
 
 func AgentSpec(id string) agentmeta.Icon { return agentmeta.For(id).Icon }
