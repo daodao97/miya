@@ -2410,6 +2410,9 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 			// AUTO while the agent thinks as it does by default, as Claude
 			// Code and pi do until a level is chosen.
 			effort = effortCode(effort)
+			effortPitch := m.Font(1.9)
+			// Leave the editor room for the model name even at larger text sizes.
+			effortWidth := min(dotWidth(effort, effortPitch), c.Size().Get().Width/5)
 			levels, _ := m.effortLevels(agent)
 			hasDraft := ui.NewMemo(func() bool {
 				m.revision().Get()
@@ -2428,7 +2431,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 					width += 72
 				}
 				if showEffort() {
-					width += max(44, dotWidth(effort, m.Font(1.9))) + 8
+					width += max(44, effortWidth) + 8
 				}
 				return width
 			}
@@ -2557,7 +2560,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				})
 				ui.Show(showEffort, func() {
 					b := m.phoneButton().Style(mygostyle.MinHeight(44), mygostyle.NoShrink(true), mygostyle.Padding(0)).Label(tr("Reasoning effort"))
-					b.Children(func() { dotLabel(effort, m.Font(1.9), p.ink.Alpha(0.72)).Label(effortName) })
+					b.Children(func() { dotLabel(effort, effortPitch, effortWidth, p.ink.Alpha(0.72)).Label(effortName) })
 					b.OnClick(func() {
 						m.compose, m.effort = composeEffort, effortState{}
 						m.Refresh()

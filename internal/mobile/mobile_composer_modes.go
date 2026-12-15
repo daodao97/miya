@@ -636,12 +636,14 @@ func (m *App) effortBar(agent string) {
 	level := ui.NewSignal(at)
 	value := ui.NewSignal(float64(max(0, at)))
 	// Reserve one stable column so changing the label never moves the track
-	// under a finger, including when the bar opens on AUTO.
+	// under a finger, including when the bar opens on AUTO. Keep as much
+	// track as XHIGH leaves even for longer names like PERSISTENT.
 	pitch := m.Font(2.2)
 	labelW := dotWidth(effortCode(""), pitch)
 	for _, effort := range efforts {
 		labelW = max(labelW, dotWidth(effortCode(effort), pitch))
 	}
+	labelW = min(labelW, dotWidth("XHIGH", pitch), c.Size().Get().Width/5)
 	shown := func() string {
 		if index := level.Get(); index >= 0 {
 			return efforts[index]
@@ -667,7 +669,7 @@ func (m *App) effortBar(agent string) {
 			Label(func() string { return mobileEffortLabel(shown()) }).OnClick(closeBar)
 		label.Children(func() {
 			ui.Dynamic(func() {
-				dotLabel(effortCode(shown()), pitch, p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown()))
+				dotLabel(effortCode(shown()), pitch, labelW, p.ink.Alpha(0.85)).Label(mobileEffortLabel(shown()))
 			})
 		})
 		levels := len(efforts)

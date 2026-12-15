@@ -252,6 +252,9 @@ func TestComposerChoosesModelAndEffortInPlace(t *testing.T) {
 }
 
 func TestEffortCodesAreDots(t *testing.T) {
+	if got := effortCode("persistent"); got != "PERSISTENT" {
+		t.Errorf("persistent is abbreviated to %q", got)
+	}
 	for _, e := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", ""} {
 		for _, r := range effortCode(e) {
 			if _, ok := dotGlyphs[r]; !ok {
@@ -262,22 +265,31 @@ func TestEffortCodesAreDots(t *testing.T) {
 }
 
 func TestEffortTrackWithSevenLevels(t *testing.T) {
-	for _, theme := range []string{"light", "dark"} {
-		t.Run(theme, func(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		width, scale float32
+		dark         bool
+	}{
+		{"light", 390, 1, false},
+		{"dark", 390, 1, true},
+		{"narrow", 360, 1.3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			m := composerApp(t)
 			levels := []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 			m.State.Agents = []phoneproto.AgentOptions{{
-				Agent: catalog.Codex, Current: remote.SendOptions{Effort: "low"},
-				Models: []phoneproto.ModelOption{{Efforts: levels, DefaultEffort: "medium"}},
+				Agent: catalog.Codex, Current: remote.SendOptions{Model: "gpt-6.3-astra", Effort: "low"},
+				Models: []phoneproto.ModelOption{{Value: "gpt-6.3-astra", Efforts: levels, DefaultEffort: "medium"}},
 			}}
 			m.StartConversation("/p", catalog.Codex)
-			const width = 390
-			tt := ui.NewTester(m.ViewRoot, width, 844)
+			tt := ui.NewTester(m.ViewRoot, tc.width, 844)
 			defer tt.Close()
 			tt.SetLocale("zh-Hans")
-			tt.SetDark(theme == "dark")
+			tt.SetDark(tc.dark)
+			tt.SetPreferences(ui.Preferences{TextScale: tc.scale})
 			tt.SetExtendIntoSafeArea(true)
 			tt.SetInsets(59, 0, 34, 0)
+			tt.SetScale(3)
 			if err := tt.Click(tr("Reasoning effort")); err != nil {
 				t.Fatal(err)
 			}
@@ -286,9 +298,9 @@ func TestEffortTrackWithSevenLevels(t *testing.T) {
 			if !ok {
 				t.Fatal("no effort track")
 			}
-			saveVoiceSnapshot(t, tt, "effort-low-"+theme)
+			saveVoiceSnapshot(t, tt, "effort-low-"+tc.name)
 			step := track.W / float32(len(levels))
-			if low := track.X + step/2; low > width/3 {
+			if low := track.X + step/2; low > tc.width/3 {
 				t.Errorf("first effort marker at %.1f, want it in the left third", low)
 			}
 			for i, effort := range levels {
@@ -301,7 +313,19 @@ func TestEffortTrackWithSevenLevels(t *testing.T) {
 					t.Fatalf("switching to %q moved the track from %v to %v", effort, track, after)
 				}
 			}
-			saveVoiceSnapshot(t, tt, "effort-persistent-"+theme)
+			saveVoiceSnapshot(t, tt, "effort-persistent-"+tc.name)
+			tt.Advance(time.Second)
+			saveVoiceSnapshot(t, tt, "composer-persistent-"+tc.name)
+			label, ok := tt.Find(mobileEffortLabel("persistent"))
+			button, found := tt.Find(tr("Reasoning effort"))
+			send, _ := tt.Find(tr("Send"))
+			editor, _ := tt.Find(tr("Message"))
+			if !ok || !found || label.X < button.X || label.X+label.W > button.X+button.W {
+				t.Errorf("persistent label %v does not fit its button %v", label, button)
+			}
+			if editor.W < m.Font(100) || editor.X+editor.W > button.X || button.X+button.W > send.X || send.X+send.W > tc.width {
+				t.Errorf("persistent crowds the composer: editor %v, effort %v, send %v", editor, button, send)
+			}
 		})
 	}
 }

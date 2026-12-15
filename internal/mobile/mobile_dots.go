@@ -59,30 +59,34 @@ func dotWidth(text string, pitch float32) float32 {
 	return float32(n*6-1) * pitch
 }
 
-// drawDots paints text in dot-matrix from x, y (its top left), each dot
-// size wide, pitch from the next. Letters it has no dots for are blank.
-func drawDots(p *ui.Painter, text string, x, y, pitch, size float32, color s.Color) {
+// drawDots paints a 5×7 matrix at (x, y) with independent column and row spacing.
+func drawDots(p *ui.Painter, text string, x, y, dx, dy float32, color s.Color) {
+	w, h := dx*0.72, dy*0.72
 	for i, r := range []rune(strings.ToUpper(text)) {
 		glyph, ok := dotGlyphs[r]
 		if !ok {
 			continue
 		}
-		left := x + float32(i*6)*pitch
+		left := x + float32(i*6)*dx
 		for row, line := range glyph {
 			for col, on := range line {
 				if on == '#' {
-					p.Fill(ui.Rect{X: left + float32(col)*pitch, Y: y + float32(row)*pitch, W: size, H: size}, color, size/2)
+					p.Fill(ui.Rect{X: left + float32(col)*dx, Y: y + float32(row)*dy, W: w, H: h}, color, w/2)
 				}
 			}
 		}
 	}
 }
 
-// dotLabel is text set in dot-matrix, sized to it, pitch apart.
-func dotLabel(text string, pitch float32, color s.Color) ui.Element {
-	size := pitch * 0.72
-	return ui.Box().Style(s.Width(dotWidth(text, pitch)), s.Height(7*pitch), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		drawDots(p, text, r.X, r.Y, pitch, size, color)
+// Condense long labels horizontally first. Limit the aspect ratio so the
+// dots still read as letters in the narrower slider column.
+func dotLabel(text string, pitch, maxWidth float32, color s.Color) ui.Element {
+	columns := dotWidth(text, 1)
+	width := min(columns*pitch, maxWidth)
+	dx := width / max(1, columns)
+	dy := min(pitch, 1.7*dx)
+	return ui.Box().Style(s.Width(width), s.Height(7*dy), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		drawDots(p, text, r.X, r.Y, dx, dy, color)
 	})
 }
 
@@ -95,8 +99,6 @@ func effortCode(effort string) string {
 		return "MED"
 	case "xhigh":
 		return "XHIGH"
-	case "persistent":
-		return "PERS"
 	case "":
 		return "AUTO"
 	}
