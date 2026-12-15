@@ -59,8 +59,19 @@ func TestDesktopRTCNegotiatedMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Revoke(token)
-	if _, _, err := stream.Receive(ctx); err == nil {
-		t.Fatal("RTC outlived revoked lease")
+	// Revocation can race the input or capture loop. Either may report
+	// "Remote control ended" before the WebSocket closes.
+	for {
+		data, notice, err := stream.Receive(ctx)
+		if ctx.Err() != nil {
+			t.Fatalf("RTC did not close after revocation: %v", ctx.Err())
+		}
+		if err != nil {
+			break
+		}
+		if len(data) != 0 || notice == nil || notice.Status != http.StatusGone {
+			t.Fatalf("unexpected message after revocation: %d bytes, notice %+v", len(data), notice)
+		}
 	}
 }
 
