@@ -11,6 +11,7 @@
 .env
 .env.*
 !.env.example
+/antigravity_tokens.json
 
 # Local workspace that points github.com/egoist/mygo at ../mygo
 /go.work
