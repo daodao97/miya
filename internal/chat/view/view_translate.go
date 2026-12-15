@@ -249,7 +249,7 @@ func (app *View) autoTranslate(s *translation) {
 // device translates into ends with a button, on its last line, that
 // switches it to that language and back. The original stays mounted while
 // the reply grows and when the translation button appears on completion.
-func (app *View) assistantText(source func() string, done func() bool, rows *ListHandle) {
+func (app *View) assistantText(key any, source func() string, done func() bool, rows *ListHandle) {
 	c := ui.Current()
 	content := ui.NewMemo(func() string { return stripImagePlaceholders(source()) })
 	state := ui.NewMemo(func() *translation {
@@ -326,7 +326,7 @@ func (app *View) assistantText(source func() string, done func() bool, rows *Lis
 							return withTranslateButton(st.text, st, tr("Show original"))
 						}
 						return ""
-					}, &app.Md)
+					}, app.findMarkdown(key, &app.Md))
 				})
 			}, func() {
 				originalBody := ui.Column().Key("original").Style(style.Width(style.Fill), style.MinWidth(0))
@@ -334,7 +334,7 @@ func (app *View) assistantText(source func() string, done func() bool, rows *Lis
 					originalBody.Style(translationFade)
 				}
 				originalBody.Children(func() {
-					reply := markdown.Stream(original, done, &app.Md)
+					reply := markdown.Stream(original, done, app.findMarkdown(key, &app.Md))
 					if rows != nil {
 						ui.Effect(func() {
 							if reply.Selecting() {

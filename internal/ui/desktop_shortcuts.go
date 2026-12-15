@@ -29,6 +29,7 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 	return []desktopShortcut{
 		{ui.Cmd, ui.KeyN, "N", "New thread", app.newProjectThread},
 		{ui.Cmd, ui.KeyK, "K", "Search / Switch conversations", app.openConversationSwitcher},
+		{ui.Cmd, ui.KeyF, "F", "Find in conversation", app.openFind},
 		{ui.Cmd | ui.Shift, ui.KeyP, "P", "Command palette", app.openCommandPalette},
 		{ui.Cmd, ui.KeyL, "L", "Focus message input", func() {
 			app.Section = ""
@@ -64,6 +65,16 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 		}},
 		{0, ui.KeyF1, "F1", "Show shortcuts", func() { app.closeMenus(); app.ShortcutsOpen = true; app.Bump() }},
 	}
+}
+
+func (app *App) openFind() {
+	if !app.inConversation() || app.C.Current().ID == 0 {
+		return
+	}
+	app.closeMenus()
+	app.Complete.Close()
+	app.focusComposer = false
+	app.FindInConversation()
 }
 
 func (app *App) registerDesktopShortcuts() {

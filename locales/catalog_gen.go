@@ -6034,6 +6034,42 @@ func (msgs Messages) CloseSearch0906f9() string {
 	return Catalog.Format(msgs.locale, "closeSearch_0906f9", nil)
 }
 
+// FindInConversation says "Find in conversation"
+// in the language the app shows.
+func FindInConversation() string {
+	return i18n.Say(func(l string) string { return In(l).FindInConversation() })
+}
+
+// FindInConversation says "Find in conversation"
+// in the language of msgs.
+func (msgs Messages) FindInConversation() string {
+	return Catalog.Format(msgs.locale, "findInConversation", nil)
+}
+
+// PreviousMatch says "Previous match"
+// in the language the app shows.
+func PreviousMatch() string {
+	return i18n.Say(func(l string) string { return In(l).PreviousMatch() })
+}
+
+// PreviousMatch says "Previous match"
+// in the language of msgs.
+func (msgs Messages) PreviousMatch() string {
+	return Catalog.Format(msgs.locale, "previousMatch", nil)
+}
+
+// NextMatch says "Next match"
+// in the language the app shows.
+func NextMatch() string {
+	return i18n.Say(func(l string) string { return In(l).NextMatch() })
+}
+
+// NextMatch says "Next match"
+// in the language of msgs.
+func (msgs Messages) NextMatch() string {
+	return Catalog.Format(msgs.locale, "nextMatch", nil)
+}
+
 // CloseSidebar1a0823 says "Close sidebar"
 // in the language the app shows.
 func CloseSidebar1a0823() string {

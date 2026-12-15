@@ -34,8 +34,8 @@ type desktopCommandPalette struct {
 }
 
 type paletteSource struct {
-	locale, workspace          string
-	stop, attach, addWorkspace bool
+	locale, workspace                string
+	stop, attach, find, addWorkspace bool
 }
 
 // Compare only the conversation metadata that changes the results. A reply
@@ -118,6 +118,7 @@ func (app *App) refreshCommandPalette() {
 		locale: i18n.Locale(), workspace: hub.shownID(app),
 		stop:         inConversation && current.Busy && !current.StopRequested,
 		attach:       inConversation && !current.ReadOnly && !current.Loading,
+		find:         inConversation && current.ID != 0,
 		addWorkspace: hub.loadErr == nil,
 	}
 	projects := app.C.State().Projects()
@@ -185,6 +186,9 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 		if binding.key == ui.KeyO && !p.source.attach {
 			continue
 		}
+		if binding.key == ui.KeyF && !p.source.find {
+			continue
+		}
 		add(desktopPaletteItem{
 			id:    fmt.Sprintf("shortcut:%d:%d", binding.mods, binding.key),
 			title: binding.title, detail: "Command", icon: "chevron-right",
@@ -237,7 +241,7 @@ func (app *App) commandPaletteView() {
 	open := app.boundBool(func() bool { return p.Open }, func(v bool) { p.Open = v })
 	closePalette := func() { open.Set(false) }
 	ui.Watch(open.Get, func(on, wasOpen bool) {
-		if !on && wasOpen && app.inConversation() && !app.ProjectDialog && !app.WorkspaceHub.Open {
+		if !on && wasOpen && app.inConversation() && !app.Finding() && !app.ProjectDialog && !app.WorkspaceHub.Open {
 			app.focusComposer = true
 			app.Bump()
 		}

@@ -219,6 +219,10 @@ func NewChatAppWithController(c Host) *App {
 	app.OnHandoff = app.HandoffToNewThread
 	app.DesktopAccessory = app.collaborationToggle
 	app.UserGroup = app.userGroupView
+	app.OnCloseFind = func() {
+		app.focusComposer = true
+		app.Bump()
+	}
 	app.View.IMName = func() string {
 		app.track()
 		b, _ := app.chatBot()

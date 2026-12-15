@@ -127,6 +127,8 @@ type View struct {
 	UserGroup           func(msgfmt.MessageGroup)
 	MemoryNotice        func(*model.MemoryNotice)
 	OnConversationPaint func(*ui.Context, model.Thread, *ListHandle)
+	OnCloseFind         func()
+	find                *conversationFind
 	PasteAttachments    func(transfer.Data) bool
 	SetNotice           func(string)
 	// Translate asks for a reply of t in the language lang and calls done
@@ -387,6 +389,9 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		})
 		getGroups := func() []msgfmt.MessageGroup { return groupsSnap.Get().groups }
 		peekGroups := func() []msgfmt.MessageGroup { return groupsSnap.Peek().groups }
+		if app.OnCloseFind != nil {
+			app.conversationFindBar(state, getGroups)
+		}
 
 		pad := app.listPadding()
 		padding := mygostyle.Dynamic(func() mygostyle.Attr {
@@ -893,7 +898,7 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 				cur := item.Get()
 				return cur.plan == nil && len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "assistant"
 			}, func() {
-				app.assistantText(func() string {
+				app.assistantText(item.Peek().key, func() string {
 					cur := item.Get()
 					if len(cur.run.Messages) == 0 {
 						return ""
@@ -1144,7 +1149,7 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		})
 		return
 	case "assistant":
-		app.assistantText(func() string { return m.Content }, func() bool { return !streaming || m.Status == "completed" }, rows)
+		app.assistantText(msgfmt.MessageViewKey(m), func() string { return m.Content }, func() bool { return !streaming || m.Status == "completed" }, rows)
 		return
 	}
 	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0
@@ -1218,7 +1223,7 @@ func (app *View) markdown(m model.Message, streaming bool) {
 		if streaming {
 			markdown.Stream(content, false, &app.Md)
 		} else {
-			markdown.View(content, &app.Md)
+			markdown.View(content, app.findMarkdown(msgfmt.MessageViewKey(m), &app.Md))
 		}
 	})
 }
@@ -1589,5 +1594,7 @@ func (app *View) threadMessage(message model.Message) {
 		})
 		return true
 	}
-	ui.Column().Style(mygostyle.MinWidth(0)).Children(func() { markdown.View(strings.TrimRight(content, "\n"), options) })
+	ui.Column().Style(mygostyle.MinWidth(0)).Children(func() {
+		markdown.View(strings.TrimRight(content, "\n"), app.findMarkdown(msgfmt.MessageViewKey(message), options))
+	})
 }
