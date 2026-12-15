@@ -58,6 +58,7 @@ func TestControllerCheckpointsOverlapAlertDiffAndSafeRestore(t *testing.T) {
 
 	req1 := model.SendRequest{ThreadID: 1, Text: "refactor main.go"}
 	c.checkpointBeforeSend(t1, &req1, repo)
+	c.checkpoints.mgr.SetActiveMessageID(t1.ServerID, 10)
 	if req1.TurnNote != "" {
 		t.Fatalf("unexpected TurnNote when no peer is active: %q", req1.TurnNote)
 	}
@@ -143,6 +144,19 @@ func TestControllerCheckpointsOverlapAlertDiffAndSafeRestore(t *testing.T) {
 	}
 	if len(preview.Files) != 1 || preview.BlockedReason == "" {
 		t.Fatalf("unexpected preview while peer busy: %+v", preview)
+	}
+	// The worker must use the snapshot taken when the editor opened, even
+	// if the UI switches conversations before Git starts.
+	fetch := c.RestorePreviewFetch(1, 10)
+	if fetch == nil {
+		t.Fatal("missing restore preview for the edited message")
+	}
+	threads := c.Threads()
+	c.SetThreads(nil)
+	gotPreview := fetch()
+	c.SetThreads(threads)
+	if !gotPreview.Available || len(gotPreview.Files) != 1 || gotPreview.Files[0] != "main.go" || gotPreview.BlockedReason == "" {
+		t.Fatalf("preview lost the original thread or busy peer: %+v", gotPreview)
 	}
 	c.Dispatch(func() {
 		_, err = c.RestoreCheckpoint(context.Background(), 1, turnID, nil)

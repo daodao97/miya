@@ -235,8 +235,10 @@ type editPreviewHost struct {
 	sent svcproto.Rewind
 }
 
-func (editPreviewHost) PreviewRestoreForMessage(_, _ int) svcproto.RestorePreview {
-	return svcproto.RestorePreview{Available: true, Files: []string{"notes.txt"}}
+func (editPreviewHost) RestorePreviewFetch(_, _ int) func() svcproto.RestorePreview {
+	return func() svcproto.RestorePreview {
+		return svcproto.RestorePreview{Available: true, Files: []string{"notes.txt"}}
+	}
 }
 
 func (h *editPreviewHost) RewindWithRestore(threadID, messageID int, text string, restore bool) {

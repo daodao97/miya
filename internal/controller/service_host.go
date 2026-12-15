@@ -489,7 +489,10 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "checkpointPreview":
 		var a svcproto.RestorePreviewRequest
 		_ = arg(&a)
-		return c.PreviewRestoreForMessage(a.Thread, a.Message), nil
+		if fetch := c.RestorePreviewFetch(a.Thread, a.Message); fetch != nil {
+			return fetch(), nil
+		}
+		return svcproto.RestorePreview{}, nil
 	case "fork":
 		var a svcproto.ForkRequest
 		_ = arg(&a)

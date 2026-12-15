@@ -103,9 +103,14 @@ func (app *App) StartEdit(m model.Message) {
 	if edit.threadID == 0 || edit.messageID == 0 {
 		return
 	}
+	host := app.C
+	fetch := host.RestorePreviewFetch(edit.threadID, edit.messageID)
+	if fetch == nil {
+		return
+	}
 	uiruntime.GoAsync(func() {
-		preview := app.C.PreviewRestoreForMessage(edit.threadID, edit.messageID)
-		app.C.Dispatch(func() {
+		preview := fetch()
+		host.Dispatch(func() {
 			if editing.Peek() == edit {
 				edit.restore.Set(preview)
 			}

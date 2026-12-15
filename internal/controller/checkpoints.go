@@ -260,41 +260,49 @@ func (c *Controller) PreviewRestoreCheckpoint(ctx context.Context, threadID int,
 		return checkpoints.RestorePreview{}, checkpoints.ErrNotFound
 	}
 	cwd := c.ThreadWorkspace(threadID)
-	busy := c.repoHasBusyPeer(ctx, cwd, threadID)
-	return c.checkpointsManager().RestorePreview(ctx, cwd, checkpointConvKey(t), turnID, previewPath, busy)
+	mgr := c.checkpointsManager()
+	busy := repoHasBusyPeer(ctx, mgr, cwd, c.busyPeerPaths(threadID))
+	return mgr.RestorePreview(ctx, cwd, checkpointConvKey(t), turnID, previewPath, busy)
 }
 
-// PreviewRestoreForMessage returns the files that restoring to before messageID
-// would revert, suitable for both local and mirrored desktop UI windows.
-func (c *Controller) PreviewRestoreForMessage(threadID, messageID int) svcproto.RestorePreview {
-	if c.Remote != nil {
-		var out svcproto.RestorePreview
-		_ = c.Remote.Call("checkpointPreview", svcproto.RestorePreviewRequest{Thread: threadID, Message: messageID}, &out)
-		return out
+// RestorePreviewFetch reads the thread and its peers on the controller's
+// thread. Only the returned Git or RPC work may run in the background.
+func (c *Controller) RestorePreviewFetch(threadID, messageID int) func() svcproto.RestorePreview {
+	if remote := c.Remote; remote != nil {
+		return func() svcproto.RestorePreview {
+			var out svcproto.RestorePreview
+			_ = remote.Call("checkpointPreview", svcproto.RestorePreviewRequest{Thread: threadID, Message: messageID}, &out)
+			return out
+		}
 	}
-	t := c.ThreadWithID(threadID)
-	key := checkpointConvKey(t)
-	if t.ID == 0 || key == "" || c.checkpoints.mgr == nil {
-		return svcproto.RestorePreview{}
+	mgr := c.checkpoints.mgr
+	if mgr == nil {
+		return nil
 	}
-	turnID, ok := c.checkpoints.mgr.TurnIDForMessage(key, messageID)
+	key := checkpointConvKey(c.ThreadWithID(threadID))
+	turnID, ok := mgr.TurnIDForMessage(key, messageID)
 	if !ok {
-		return svcproto.RestorePreview{}
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(c.parentContext(), checkpointBeginTimeout)
-	defer cancel()
-	preview, err := c.PreviewRestoreCheckpoint(ctx, threadID, turnID, "")
-	if err != nil {
-		return svcproto.RestorePreview{}
-	}
-	files := make([]string, 0, len(preview.Files))
-	for _, f := range preview.Files {
-		files = append(files, f.Path)
-	}
-	return svcproto.RestorePreview{
-		Available:     len(files) > 0,
-		Files:         files,
-		BlockedReason: preview.BlockedReason,
+	parent, cwd := c.parentContext(), c.ThreadWorkspace(threadID)
+	peers := c.busyPeerPaths(threadID)
+	return func() svcproto.RestorePreview {
+		ctx, cancel := context.WithTimeout(parent, checkpointBeginTimeout)
+		defer cancel()
+		busy := repoHasBusyPeer(ctx, mgr, cwd, peers)
+		preview, err := mgr.RestorePreview(ctx, cwd, key, turnID, "", busy)
+		if err != nil {
+			return svcproto.RestorePreview{}
+		}
+		files := make([]string, 0, len(preview.Files))
+		for _, f := range preview.Files {
+			files = append(files, f.Path)
+		}
+		return svcproto.RestorePreview{
+			Available:     len(files) > 0,
+			Files:         files,
+			BlockedReason: preview.BlockedReason,
+		}
 	}
 }
 
@@ -324,8 +332,9 @@ func (c *Controller) RestoreCheckpoint(ctx context.Context, threadID int, turnID
 		return checkpoints.RestoreResult{}, checkpoints.ErrNotFound
 	}
 	cwd := c.ThreadWorkspace(threadID)
-	busy := c.repoHasBusyPeer(ctx, cwd, threadID)
-	return c.checkpointsManager().Restore(ctx, cwd, checkpointConvKey(t), turnID, allowedPaths, busy)
+	mgr := c.checkpointsManager()
+	busy := repoHasBusyPeer(ctx, mgr, cwd, c.busyPeerPaths(threadID))
+	return mgr.Restore(ctx, cwd, checkpointConvKey(t), turnID, allowedPaths, busy)
 }
 
 func (c *Controller) collectCheckpointPeers(selfThreadID int, selfConvKey string) []checkpoints.ConcurrentPeer {
@@ -383,34 +392,37 @@ func (c *Controller) collectCheckpointPeers(selfThreadID int, selfConvKey string
 	return peers
 }
 
-func (c *Controller) repoHasBusyPeer(ctx context.Context, cwd string, excludeThreadID int) bool {
-	mgr := c.checkpointsManager()
-	top, ok := mgr.RepoTop(ctx, cwd)
-	if !ok {
-		return false
-	}
-	checkList := func(path string, list []model.Thread) bool {
+func (c *Controller) busyPeerPaths(excludeThreadID int) []string {
+	var paths []string
+	collect := func(path string, list []model.Thread) {
 		for _, other := range list {
 			if other.ID == 0 || other.ID == excludeThreadID {
 				continue
 			}
-			if !other.Busy && !other.TaskPending && !c.hasPendingApproval(other.ServerID) {
-				continue
-			}
-			if otherTop, ok := mgr.RepoTop(ctx, path); ok && otherTop == top {
-				return true
+			if other.Busy || other.TaskPending || c.hasPendingApproval(other.ServerID) {
+				paths = append(paths, path)
+				return
 			}
 		}
-		return false
 	}
-	if c.Threads != nil && checkList(c.Cwd, c.Threads()) {
-		return true
+	if c.Threads != nil {
+		collect(c.Cwd, c.Threads())
 	}
 	for path, list := range c.ProjectCache {
-		if path == c.Cwd {
-			continue
+		if path != c.Cwd {
+			collect(path, list)
 		}
-		if checkList(path, list) {
+	}
+	return paths
+}
+
+func repoHasBusyPeer(ctx context.Context, mgr *checkpoints.Manager, cwd string, paths []string) bool {
+	top, ok := mgr.RepoTop(ctx, cwd)
+	if !ok {
+		return false
+	}
+	for _, path := range paths {
+		if otherTop, ok := mgr.RepoTop(ctx, path); ok && otherTop == top {
 			return true
 		}
 	}
