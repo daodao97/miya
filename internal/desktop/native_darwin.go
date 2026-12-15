@@ -103,7 +103,7 @@ func CaptureFrame(ctx context.Context, display *Display, window *Window, options
 		}
 		w = nativeWindow(*window)
 	case display != nil:
-		d = dc.Display{ID: display.ID, UUID: display.UUID}
+		d = dc.Display{ID: display.ID, UUID: display.UUID, VirtualHiDPI: display.Virtual}
 	default:
 		var err error
 		d, err = displayInfo(Display{})
@@ -113,7 +113,7 @@ func CaptureFrame(ctx context.Context, display *Display, window *Window, options
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	opts := dc.CaptureOptions{MaxDimension: options.MaxEdge, Quality: float64(options.Quality) / 100, NativePixels: true}
+	opts := dc.CaptureOptions{MaxDimension: options.MaxEdge, Quality: float64(options.Quality) / 100, NativePixels: true, HideCursor: options.HideCursor}
 	data, err := captureJPEG(ctx, d, w, opts)
 	if err != nil || len(data) <= 2<<20 {
 		return data, err
@@ -121,7 +121,7 @@ func CaptureFrame(ctx context.Context, display *Display, window *Window, options
 	// Detailed content can exceed the wire limit even on a fast link; step down
 	// gently first so zoomed Retina views retain legible text under 2 MiB.
 	if opts.MaxDimension > 2560 || opts.Quality > .78 {
-		retry := dc.CaptureOptions{MaxDimension: min(opts.MaxDimension, 2880), Quality: min(opts.Quality, .78), NativePixels: true}
+		retry := dc.CaptureOptions{MaxDimension: min(opts.MaxDimension, 2880), Quality: min(opts.Quality, .78), NativePixels: true, HideCursor: options.HideCursor}
 		if data, err = captureJPEG(ctx, d, w, retry); err != nil || len(data) <= 2<<20 {
 			return data, err
 		}

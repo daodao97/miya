@@ -28154,6 +28154,66 @@ func (msgs Messages) DesktopResetZoom() string {
 	return Catalog.Format(msgs.locale, "desktopResetZoom", nil)
 }
 
+// DesktopPictureQuality says "Picture quality"
+// in the language the app shows.
+func DesktopPictureQuality() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopPictureQuality() })
+}
+
+// DesktopPictureQuality says "Picture quality"
+// in the language of msgs.
+func (msgs Messages) DesktopPictureQuality() string {
+	return Catalog.Format(msgs.locale, "desktopPictureQuality", nil)
+}
+
+// DesktopDataSaver says "Data Saver"
+// in the language the app shows.
+func DesktopDataSaver() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopDataSaver() })
+}
+
+// DesktopDataSaver says "Data Saver"
+// in the language of msgs.
+func (msgs Messages) DesktopDataSaver() string {
+	return Catalog.Format(msgs.locale, "desktopDataSaver", nil)
+}
+
+// DesktopCreatePhoneDisplay says "Create a display for this phone"
+// in the language the app shows.
+func DesktopCreatePhoneDisplay() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopCreatePhoneDisplay() })
+}
+
+// DesktopCreatePhoneDisplay says "Create a display for this phone"
+// in the language of msgs.
+func (msgs Messages) DesktopCreatePhoneDisplay() string {
+	return Catalog.Format(msgs.locale, "desktopCreatePhoneDisplay", nil)
+}
+
+// DesktopPhoneDisplayLifetime says "Experimental · Removed at session end"
+// in the language the app shows.
+func DesktopPhoneDisplayLifetime() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopPhoneDisplayLifetime() })
+}
+
+// DesktopPhoneDisplayLifetime says "Experimental · Removed at session end"
+// in the language of msgs.
+func (msgs Messages) DesktopPhoneDisplayLifetime() string {
+	return Catalog.Format(msgs.locale, "desktopPhoneDisplayLifetime", nil)
+}
+
+// DesktopPhoneDisplayError says "Unable to create a phone display."
+// in the language the app shows.
+func DesktopPhoneDisplayError() string {
+	return i18n.Say(func(l string) string { return In(l).DesktopPhoneDisplayError() })
+}
+
+// DesktopPhoneDisplayError says "Unable to create a phone display."
+// in the language of msgs.
+func (msgs Messages) DesktopPhoneDisplayError() string {
+	return Catalog.Format(msgs.locale, "desktopPhoneDisplayError", nil)
+}
+
 // DesktopShowControls says "Show controls"
 // in the language the app shows.
 func DesktopShowControls() string {

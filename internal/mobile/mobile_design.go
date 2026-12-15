@@ -224,6 +224,10 @@ func (m *App) settingsSwitchRow(key, title string, on *bool, accessibleLabel str
 // mobileSegmented draws an iOS UISegmentedControl: rounded translucent track
 // with an elevated selected pill, subtle shadow, and selection haptics.
 func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled bool, choose func(int), items ...string) {
+	m.mobileSegmentedHeight(key, groupLabel, selected, disabled, 38, choose, items...)
+}
+
+func (m *App) mobileSegmentedHeight(key, groupLabel string, selected int, disabled bool, minHeight float32, choose func(int), items ...string) {
 	if len(items) == 0 {
 		return
 	}
@@ -236,7 +240,7 @@ func (m *App) mobileSegmented(key, groupLabel string, selected int, disabled boo
 	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(3), style.Gap(2), style.Radius(10), style.Background(trackBg), style.Align(style.Stretch)).Role(ui.RoleRadioGroup).Label(groupLabel).Children(func() {
 		for i, label := range items {
 			active := i == selected
-			b := ui.ButtonBase().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(38), style.Padding(6, 8), style.Radius(8), style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center)).
+			b := ui.ButtonBase().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(minHeight), style.Padding(6, 8), style.Radius(8), style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center)).
 				Role(ui.RoleRadio).Checked(active).Label(label).Disabled(disabled)
 			if active {
 				b.Style(style.Background(thumbBg)).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.14)}))

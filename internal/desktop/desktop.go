@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"math"
 	"strings"
@@ -14,19 +15,41 @@ var ErrDisplayUnavailable = errors.New("The selected display is unavailable. Sel
 
 // FrameOptions controls the output of a live remote capture.
 type FrameOptions struct {
-	MaxEdge int
-	Quality int // JPEG quality as a percentage
+	MaxEdge    int
+	Quality    int // JPEG quality as a percentage
+	HideCursor bool
+	DataSaver  bool
+	Codec      string // empty for independent JPEG frames
+}
+
+func (o FrameOptions) FPS() int {
+	if o.DataSaver {
+		return 20
+	}
+	if o.Codec != "" {
+		return 60
+	}
+	return 30
+}
+
+// FrameSource belongs to one target on one stream. A nil frame without error
+// denotes an unchanged, still valid target. Changes is nil for polling sources.
+type FrameSource interface {
+	Next(context.Context, FrameOptions) ([]byte, error)
+	Changes() <-chan struct{}
+	Close()
 }
 
 // UUID keeps a reconnected/replaced screen from inheriting another display's
 // control session when CoreGraphics reuses a numeric display ID.
 type Display struct {
-	ID     uint32 `json:"id"`
-	UUID   string `json:"uuid"`
-	Name   string `json:"name"`
-	Main   bool   `json:"main"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID      uint32 `json:"id"`
+	UUID    string `json:"uuid"`
+	Name    string `json:"name"`
+	Main    bool   `json:"main"`
+	Virtual bool   `json:"virtual,omitempty"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
 }
 
 // A window identity includes its owner: window numbers may be reused after an

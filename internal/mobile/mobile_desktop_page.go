@@ -110,6 +110,7 @@ type MobileDesktopPage struct {
 	lastStreamOpts   desktop.FrameOptions
 	lastStreamOptsAt time.Time
 	streamRetryAt    time.Time
+	streamState      desktopStreamState
 	streamCtx        context.Context
 	streamCancel     context.CancelFunc
 	stream           *control.FrameStream
@@ -119,6 +120,8 @@ type MobileDesktopPage struct {
 	Zoom, PanX, panY   float32
 	View               ui.Rect
 	Trackpad           bool
+	DataSaver          bool
+	cursorShape        string
 	TouchMode          int
 	Cursor             DesktopPoint
 	pointer            desktopPointer
@@ -149,17 +152,18 @@ type MobileDesktopPage struct {
 	// secret hides typed text; authorization windows start with it on.
 	Secret bool
 	// pickable leases came from the menu and may choose any window.
-	Pickable             bool
-	AppsAvailable        bool
-	PickerTab            int // 0 windows, 1 applications
-	Apps                 []desktop.Application
-	appIcons             map[string]ui.ImageSource
-	AppSearch, appStatus string
-	pendingLaunchApp     *desktop.Application
-	DisplaysAvailable    bool
-	Displays             []desktop.Display
-	Display              desktop.Display
-	targetRevision       int
+	Pickable                bool
+	AppsAvailable           bool
+	PickerTab               int // 0 windows, 1 applications
+	Apps                    []desktop.Application
+	appIcons                map[string]ui.ImageSource
+	AppSearch, appStatus    string
+	pendingLaunchApp        *desktop.Application
+	DisplaysAvailable       bool
+	VirtualDisplayAvailable bool
+	Displays                []desktop.Display
+	Display                 desktop.Display
+	targetRevision          int
 	// thumbs holds picker previews by window; nil marks one that failed.
 	Thumbs    map[string]ui.ImageSource
 	ThumbBusy bool
@@ -203,6 +207,7 @@ func (m *App) newDesktopPage(conn *remote.Conn, token string) *MobileDesktopPage
 		Zoom: 1, Cursor: DesktopPoint{.5, .5},
 		Trackpad:  prefs.PointerMode != "touch",
 		TouchMode: touchModeFromPref(prefs.TouchMode),
+		DataSaver: prefs.DataSaver,
 	}
 	p.Unlock.Key = DesktopUnlockKey(m.CurrentDesktopID())
 	p.owner, p.desktopLink = m.desktopOpening, m.Link
@@ -304,6 +309,14 @@ func (m *App) DesktopFinish(p *MobileDesktopPage, message string) {
 	uiruntime.Invalidate()
 }
 
+func (m *App) applyDesktopSession(p *MobileDesktopPage, s control.Session, displays []desktop.Display) {
+	p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
+	p.Pickable, p.AppsAvailable = s.Pick, s.Apps
+	p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
+	p.VirtualDisplayAvailable = p.DisplaysAvailable && s.VirtualDisplay
+	m.DesktopInitPrivacy(p, s)
+}
+
 func (m *App) DesktopInitialize(p *MobileDesktopPage) {
 	m.DesktopStage(p, "connecting", tr("Connecting to Mac"), tr("If your Mac is asleep, its screen will wake first."), true)
 	m.desktopDo(p, func(ctx context.Context) func() {
@@ -327,19 +340,15 @@ func (m *App) DesktopInitialize(p *MobileDesktopPage) {
 		}
 		if s.Pick && s.WindowOnly && s.Window != nil && s.Window.ID == 0 {
 			return func() {
-				p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
-				p.Pickable, p.WindowOnly, p.AppsAvailable = true, true, s.Apps
-				m.DesktopInitPrivacy(p, s)
-				p.DisplaysAvailable, p.Displays = s.Displays, displays
+				p.WindowOnly = true
+				m.applyDesktopSession(p, s, displays)
 				m.desktopChoose(p)
 			}
 		}
 		if !s.WindowOnly || s.Window == nil {
 			return func() {
-				p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
-				p.WindowOnly, p.Pickable, p.AppsAvailable = false, s.Pick, s.Apps
-				m.DesktopInitPrivacy(p, s)
-				p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
+				p.WindowOnly = false
+				m.applyDesktopSession(p, s, displays)
 				if p.DisplaysAvailable {
 					if s.Display != nil {
 						for _, display := range displays {
@@ -361,11 +370,8 @@ func (m *App) DesktopInitialize(p *MobileDesktopPage) {
 		want := *s.Window
 		windows, err := p.Client.Windows(ctx)
 		return func() {
-			p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
-			p.WindowOnly, p.Secret, p.Pickable = true, true, s.Pick
-			p.AppsAvailable = s.Apps
-			m.DesktopInitPrivacy(p, s)
-			p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
+			p.WindowOnly, p.Secret = true, true
+			m.applyDesktopSession(p, s, displays)
 			p.keyboard = true // authorization windows usually need a password
 			if err != nil {
 				m.desktopFail(p, tr("Connection incomplete"), err)
@@ -475,7 +481,7 @@ func (m *App) DesktopPoll(p *MobileDesktopPage) {
 		return
 	}
 	p.nextPoll++
-	if p.frameStream && !p.Floating && (p.streamRetryAt.IsZero() || !time.Now().Before(p.streamRetryAt)) {
+	if p.frameStream && !p.Floating && p.canStartDesktopStream() && (p.streamRetryAt.IsZero() || !time.Now().Before(p.streamRetryAt)) {
 		if p.streamCtx == nil {
 			p.streamRetryAt = time.Time{}
 			m.startDesktopStream(p)
@@ -1406,6 +1412,13 @@ func (m *App) desktopStateView(p *MobileDesktopPage) {
 func (m *App) desktopPickerView(p *MobileDesktopPage) {
 	// Thumbnail arrivals and list refreshes must not interrupt a swipe.
 	list := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	// The picker occupies the same safe area below the navigation bar as
+	// the live viewport. Keep its size current even when rotating here.
+	ui.Watch(list.Size().Get, func(size, _ ui.Size) {
+		if size.Width > 0 && size.Height > 0 {
+			p.View = ui.Rect{W: size.Width, H: size.Height}
+		}
+	})
 	ui.Watch(func() int {
 		m.revision().Get()
 		return p.PickerTab
@@ -1507,6 +1520,18 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 	// and touches on panels never leak to the Mac.
 	stage.Children(func() {
 		vp := ui.Column().Key("desktop-viewport").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(pal.Bg)).Label(tr("Live Mac screen. Tap, swipe, or pinch to zoom."))
+		// A cursor change can arrive without a new image. DrawOver isn't a
+		// reactive binding, so explicitly invalidate just the local overlay.
+		ui.Watch(func() string {
+			m.revision().Get()
+			if !p.Trackpad {
+				return ""
+			}
+			if p.cursorShape == "" {
+				return "default"
+			}
+			return p.cursorShape
+		}, func(_, _ string) { vp.Repaint() })
 		vp.OnGesture(func(ev ui.GestureEvent) {
 			if m.desktopGestures(p, []ui.GestureEvent{ev}) {
 				m.Refresh()
@@ -1567,17 +1592,7 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 					painter.FillPath(new(ui.Path).Circle(x, y, 14), m.Pal.link.Alpha(0.22))
 					painter.StrokePath(new(ui.Path).Circle(x, y, 14), 2, m.Pal.link.Alpha(0.92))
 				}
-				arrow := new(ui.Path).
-					MoveTo(x, y).
-					LineTo(x, y+17).
-					LineTo(x+4.2, y+13.2).
-					LineTo(x+7.4, y+19.4).
-					LineTo(x+9.8, y+18.2).
-					LineTo(x+6.6, y+12.2).
-					LineTo(x+12.2, y+12.2).
-					Close()
-				painter.FillPath(arrow, style.RGB(20, 20, 22))
-				painter.StrokePath(arrow, 1.8, style.RGB(255, 255, 255))
+				drawDesktopCursor(painter, p.cursorShape, x, y)
 			}
 		})
 		vp.Children(func() {
@@ -1722,18 +1737,11 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		})
 		return
 	}
-	hasMore := !p.Trackpad || (p.canUnlock() && p.Unlock.Saved) || (p.Pickable && p.Privacy.Available)
-	if !hasMore {
-		p.More = false
-	}
 	hasApps := p.Pickable && p.AppsAvailable
 	if !hasApps {
 		p.appSwitcher = false
 	}
-	n := float32(3) // keyboard, pointer mode, collapse
-	if hasMore {
-		n++
-	}
+	n := float32(4) // keyboard, pointer mode, options, collapse
 	if hasApps {
 		n++
 	}
@@ -1776,16 +1784,15 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 			defer m.Refresh()
 			m.desktopEndLiveDrag(p, p.pointer.dragAt)
 			p.Trackpad, p.pointer = !p.Trackpad, desktopPointer{}
+			m.syncDesktopStreamOptions(p, true)
 			prefs := map[bool]string{true: "trackpad", false: "touch"}[p.Trackpad]
 			path := m.desktopPrefsFile()
 			go func() { _ = control.WritePrefs(path, prefs) }()
 		})
-		if hasMore {
-			m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
-				defer m.Refresh()
-				p.More, p.appSwitcher = !p.More, false
-			})
-		}
+		m.desktopControl("desktop-more-options", "dots", tr("More options"), p.More).OnClick(func() {
+			defer m.Refresh()
+			p.More, p.appSwitcher = !p.More, false
+		})
 		m.desktopControl("desktop-controls-collapse", "chevron-down", tr("Hide controls"), false).OnClick(func() {
 			defer m.Refresh()
 			p.controlsCollapsed, p.More, p.appSwitcher = true, false, false
@@ -1805,8 +1812,7 @@ func (m *App) desktopControl(key, glyph, label string, on bool) ui.Element {
 	return b
 }
 
-// desktopMorePanel holds the occasional settings: how touches act in touch
-// mode and the saved login password.
+// Keep picture and input preferences out of the live screen's controls.
 func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32) {
 	pal := m.Pal
 	panel := ui.Column().Key("desktop-more-panel").Style(style.Position(style.Absolute), style.Left(left), style.Bottom(bottom), style.Width(width), style.Padding(14), style.Gap(12), style.Radius(mobileRadiusCard), style.Background(m.groupedSurface().Alpha(0.95)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: style.RGBA(0, 0, 0, 0.26)}))
@@ -1816,6 +1822,20 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 	panel.Children(func() {
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(max(44, p.View.H-bottom-36))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+				ui.DynamicOn(func() bool {
+					m.revision().Get()
+					return p.DataSaver
+				}, func(enabled bool) {
+					selected := 0
+					if enabled {
+						selected = 1
+					}
+					m.mobileSegmentedHeight("desktop-quality", tr("Picture quality"), selected, false, 44, func(next int) {
+						p.DataSaver = next == 1
+						m.syncDesktopStreamOptions(p, true)
+						_ = control.WriteDataSaver(m.desktopPrefsFile(), p.DataSaver)
+					}, tr("Auto"), tr("Data Saver"))
+				})
 				ui.DynamicOn(func() mobileDesktopPrivacy {
 					m.revision().Get()
 					return p.Privacy

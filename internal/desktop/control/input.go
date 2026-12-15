@@ -48,6 +48,19 @@ func (d *Server) performInput(ctx context.Context, l *desktopLease, display *des
 	if l.unlocking || l.launching {
 		return &HTTPError{Status: http.StatusConflict, Message: "The desktop is busy. Try again later."}
 	}
+	// A static display can sleep between heartbeats. Do not dispatch a
+	// queued gesture or text to the lock screen during that interval.
+	if d.unlockAllowed(window, l.pick) {
+		locked, err := d.Locked()
+		if err != nil || locked {
+			l.capturedAt = time.Time{}
+			d.releaseDragLocked(l)
+			if err != nil {
+				return &HTTPError{Status: http.StatusServiceUnavailable, Message: "Unable to read Mac lock status"}
+			}
+			return &HTTPError{Status: http.StatusLocked, Message: "Mac is locked. Unlock it first."}
+		}
+	}
 	l.lastInput = time.Now()
 	// Revoke and dispatch are serialized: no event can begin after revocation.
 	var err error

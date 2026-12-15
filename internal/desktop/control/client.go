@@ -104,6 +104,7 @@ func (c *Client) doHeader(ctx context.Context, method, path string, body any) ([
 }
 
 type Session struct {
+	VirtualDisplay    bool             `json:"virtualDisplay,omitempty"`
 	WindowOnly        bool             `json:"windowOnly"`
 	Window            *desktop.Window  `json:"window"`
 	Pick              bool             `json:"pick"`
@@ -246,6 +247,9 @@ func (c *Client) InteractiveFrame(ctx context.Context, options desktop.FrameOpti
 
 func (c *Client) frameWithOptions(ctx context.Context, options desktop.FrameOptions, interactive bool) ([]byte, bool, error) {
 	path := fmt.Sprintf("/frame?maxEdge=%d&quality=%d", options.MaxEdge, options.Quality)
+	if options.HideCursor {
+		path += "&hideCursor=1"
+	}
 	if interactive {
 		path += "&interactive=1"
 	}

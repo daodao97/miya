@@ -17,6 +17,9 @@ func CaptureFrame(context.Context, *Display, *Window, FrameOptions) ([]byte, err
 }
 func SendDisplayInput(Display, Input) error { return Authorize() }
 
+func NewFrameSource(*Display, *Window) FrameSource { return nil }
+func CursorShape() string                          { return "" }
+
 func Available() bool                        { return false }
 func WakeDisplay() error                     { return Authorize() }
 func ScreenLocked() (bool, error)            { return false, Authorize() }

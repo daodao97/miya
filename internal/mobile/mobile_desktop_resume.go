@@ -68,6 +68,7 @@ func (m *App) reopenDesktopPage(conn *remote.Conn, token string) {
 	p.PickerTab, p.resumePicker = old.PickerTab, old.resumePicker
 	p.Zoom, p.PanX, p.panY = old.Zoom, old.PanX, old.panY
 	p.Cursor, p.Trackpad, p.TouchMode = old.Cursor, old.Trackpad, old.TouchMode
+	p.DataSaver = old.DataSaver
 	p.Secret, p.Floating, p.float = old.Secret, old.Floating, old.float
 	p.restoring = true
 	m.DesktopPage = p
@@ -80,11 +81,8 @@ func (m *App) initializeResumedDesktop(p *MobileDesktopPage, s control.Session, 
 		m.desktopFail(p, tr("Connection incomplete"), err)
 		return
 	}
-	p.Pickable, p.AppsAvailable = s.Pick, s.Apps
-	p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
-	p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
+	m.applyDesktopSession(p, s, displays)
 	p.Windows = windows
-	m.DesktopInitPrivacy(p, s)
 	switch {
 	case p.resumePicker:
 		switch p.PickerTab {

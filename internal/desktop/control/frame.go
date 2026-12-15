@@ -30,11 +30,11 @@ func frameOptions(query url.Values) (desktop.FrameOptions, bool) {
 	if edgeErr != nil || qualityErr != nil || edge < MinFrameEdge || edge > MaxFrameEdge || quality < 50 || quality > 90 {
 		return desktop.FrameOptions{}, false
 	}
-	return desktop.FrameOptions{MaxEdge: edge, Quality: quality}, true
+	return desktop.FrameOptions{MaxEdge: edge, Quality: quality, HideCursor: query.Get("hideCursor") == "1", DataSaver: query.Get("saver") == "1"}, true
 }
 
 // captureFrame is called while the transport holds the capture lock.
-func (d *Server) captureFrame(ctx context.Context, l *desktopLease, display *desktop.Display, window *desktop.Window, options desktop.FrameOptions, pick bool) ([]byte, bool, *HTTPError) {
+func (d *Server) captureFrame(ctx context.Context, l *desktopLease, display *desktop.Display, window *desktop.Window, options desktop.FrameOptions, pick bool, source desktop.FrameSource) ([]byte, bool, *HTTPError) {
 	d.keepAwake(l, false)
 	if d.unlockAllowed(window, pick) && d.screenLocked() {
 		d.mu.Lock()
@@ -44,6 +44,8 @@ func (d *Server) captureFrame(ctx context.Context, l *desktopLease, display *des
 	}
 	capture := func() ([]byte, error) {
 		switch {
+		case source != nil:
+			return source.Next(ctx, options)
 		case options.MaxEdge != 0 && d.CaptureFrame != nil:
 			return d.CaptureFrame(ctx, display, window, options)
 		case window != nil:
@@ -81,11 +83,16 @@ func (d *Server) captureFrame(ctx context.Context, l *desktopLease, display *des
 		}
 		return nil, false, &HTTPError{Status: http.StatusServiceUnavailable, Message: err.Error()}
 	}
-	if len(data) == 0 || len(data) > 2<<20 {
+	unchanged := source != nil && data == nil
+	if (!unchanged && len(data) == 0) || len(data) > 2<<20 {
 		return nil, false, &HTTPError{Status: 503, Message: "Invalid or oversized frame"}
 	}
 	d.mu.Lock()
 	valid := d.valid(l.token) == l && ctx.Err() == nil
+	if valid && unchanged && l.capturedAt.IsZero() {
+		d.mu.Unlock()
+		return nil, false, &HTTPError{Status: 503, Message: "Waiting for the first desktop frame"}
+	}
 	if valid {
 		l.capturedAt = time.Now()
 	}

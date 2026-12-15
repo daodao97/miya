@@ -36,7 +36,14 @@ func (d *Server) resolveDisplay(want *desktop.Display) (desktop.Display, error) 
 		return desktop.Display{}, err
 	}
 	for _, display := range displays {
-		if want != nil && display.ID == want.ID && display.UUID == want.UUID || want == nil && display.Main {
+		if want != nil && sameDesktopDisplay(want, &display) {
+			if want.Virtual {
+				display.Virtual = true
+				display.Width, display.Height = want.Width, want.Height
+			}
+			return display, nil
+		}
+		if want == nil && display.Main {
 			return display, nil
 		}
 	}
@@ -92,6 +99,16 @@ func (d *Server) serveDisplays(w http.ResponseWriter, r *http.Request, token str
 	if d.valid(token) != l || r.Context().Err() != nil {
 		http.Error(w, "Remote control ended", 410)
 		return
+	}
+	if l.virtual.ID != 0 {
+		for i := range displays {
+			if sameDesktopDisplay(&displays[i], &l.virtual) {
+				displays = append([]desktop.Display(nil), displays...)
+				displays[i].Virtual = true
+				displays[i].Width, displays[i].Height = l.virtual.Width, l.virtual.Height
+				break
+			}
+		}
 	}
 	if !selectDisplay {
 		w.Header().Set("Content-Type", "application/json")

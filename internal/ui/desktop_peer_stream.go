@@ -1,13 +1,12 @@
 package desktopui
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"image/jpeg"
 	"net/http"
 	"time"
 
+	"miya/internal/desktop"
+	"miya/internal/desktopvideo"
 	"miya/internal/uiruntime"
 )
 
@@ -20,6 +19,7 @@ func (p *peerDesktop) stopStreaming() {
 
 func (p *peerDesktop) startStreaming() {
 	leaseCtx, client := p.ctx, p.client
+	display := p.display.ID != 0
 	ctx, cancel := context.WithCancel(leaseCtx)
 	p.streamCtx, p.streamCancel = ctx, cancel
 	p.image = nil
@@ -38,15 +38,23 @@ func (p *peerDesktop) startStreaming() {
 			p.session.FrameStream = false
 		})
 		dialCtx, stop := context.WithTimeout(ctx, 8*time.Second)
-		stream, err := client.OpenFrameStream(dialCtx)
+		var opts desktop.FrameOptions
+		if display {
+			if desktopvideo.CanDecode(desktopvideo.HEVC) {
+				opts.Codec = desktopvideo.HEVC
+			} else if desktopvideo.CanDecode(desktopvideo.H264) {
+				opts.Codec = desktopvideo.H264
+			}
+		}
+		stream, err := client.OpenFrameStreamWithOptions(dialCtx, opts)
 		stop()
 		if err != nil {
 			return
 		}
 		defer stream.Close()
 		apply(func() { p.stream = stream })
-		var previousHash [32]byte
-		var haveFrame bool
+		var pictures desktopvideo.PictureDecoder
+		defer pictures.Close()
 		for {
 			readCtx, done := context.WithTimeout(ctx, 10*time.Second)
 			data, notice, err := stream.Receive(readCtx)
@@ -55,8 +63,11 @@ func (p *peerDesktop) startStreaming() {
 				return
 			}
 			if notice != nil {
+				if notice.Heartbeat || notice.Cursor != "" {
+					continue
+				}
 				if !notice.Input {
-					haveFrame = false
+					pictures.Close()
 				}
 				apply(func() {
 					if notice.Input {
@@ -69,15 +80,13 @@ func (p *peerDesktop) startStreaming() {
 				})
 				continue
 			}
-			hash := sha256.Sum256(data)
-			if haveFrame && hash == previousHash {
-				continue
-			}
-			frame, err := jpeg.Decode(bytes.NewReader(data))
+			frame, hash, err := pictures.Decode(data, opts.Codec != "")
 			if err != nil {
 				return
 			}
-			previousHash, haveFrame = hash, true
+			if frame == nil {
+				continue
+			}
 			applied := make(chan struct{})
 			apply(func() {
 				defer close(applied)

@@ -46,6 +46,7 @@ type Display struct {
 	Bounds Rect
 	// PixelWidth and PixelHeight are the display mode's size in pixels.
 	PixelWidth, PixelHeight int
+	VirtualHiDPI            bool // require a 2x backing scale for the lease-owned display
 }
 
 // Displays lists the active displays, the main one first, then from left

@@ -40,3 +40,22 @@ func TestDesktopPrefsRememberPointerModeOnPhone(t *testing.T) {
 		t.Fatal("invalid touch sub-mode overwrote the preference", err)
 	}
 }
+
+func TestDesktopDataSaverPreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop-control.json")
+	if err := WritePrefs(path, "touch"); err != nil || ReadPrefs(path).DataSaver {
+		t.Fatal("data saver should be off by default", err)
+	}
+	if err := WriteDataSaver(path, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteTouchMode(path, "drag"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadPrefs(path); got.PointerMode != "touch" || got.TouchMode != "drag" || !got.DataSaver {
+		t.Fatalf("picture and pointer preferences should be independent: %+v", got)
+	}
+	if err := WriteDataSaver(path, false); err != nil || ReadPrefs(path).DataSaver {
+		t.Fatal("automatic quality did not persist", err)
+	}
+}

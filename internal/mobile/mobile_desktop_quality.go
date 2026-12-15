@@ -23,6 +23,18 @@ var desktopFrameLevels = [...]struct {
 	{.5, 55},
 }
 
+// Apply the caps on the phone too, including for hosts that understand only
+// JPEG dimensions and quality. The floating preview has no local cursor.
+func (p *MobileDesktopPage) requestFrameOptions(edge, quality int) desktop.FrameOptions {
+	if p.DataSaver {
+		edge, quality = min(edge, 1280), min(quality, 72)
+	}
+	return desktop.FrameOptions{
+		MaxEdge: edge, Quality: quality, DataSaver: p.DataSaver,
+		HideCursor: p.Trackpad && !p.Floating,
+	}
+}
+
 func (p *MobileDesktopPage) frameOptions() desktop.FrameOptions {
 	view, zoom := p.View, max(1, p.Zoom)
 	if p.Floating {
@@ -30,12 +42,15 @@ func (p *MobileDesktopPage) frameOptions() desktop.FrameOptions {
 	}
 	width, height := desktopFitSize(p.Image, view)
 	if width <= 0 || height <= 0 || p.frameScale <= 0 {
+		if p.DataSaver || p.Trackpad && !p.Floating {
+			return p.requestFrameOptions(control.DefaultStreamMaxEdge, control.DefaultStreamQuality)
+		}
 		return desktop.FrameOptions{}
 	}
 	level := desktopFrameLevels[p.frameQuality.reduction]
 	pixels := float64(max(width, height)*zoom*p.frameScale) * level.scale
 	edge := max(control.MinFrameEdge, min(control.MaxFrameEdge, int(math.Ceil(pixels))))
-	return desktop.FrameOptions{MaxEdge: edge, Quality: level.quality}
+	return p.requestFrameOptions(edge, level.quality)
 }
 
 func (p *MobileDesktopPage) streamFrameOptions() desktop.FrameOptions {
@@ -49,7 +64,7 @@ func (p *MobileDesktopPage) streamFrameOptions() desktop.FrameOptions {
 		width, height = view.W, view.H
 	}
 	if width <= 0 || height <= 0 {
-		return desktop.FrameOptions{MaxEdge: control.DefaultStreamMaxEdge, Quality: 90}
+		return p.requestFrameOptions(control.DefaultStreamMaxEdge, 90)
 	}
 	pixels := int(math.Ceil(float64(max(width, height) * zoom * scale)))
 	// Keep at least 1920px headroom at 1x so 3x Retina displays avoid >2x
@@ -57,7 +72,7 @@ func (p *MobileDesktopPage) streamFrameOptions() desktop.FrameOptions {
 	edge := max(1920, pixels)
 	edge = ((edge + 127) / 128) * 128
 	edge = max(control.MinFrameEdge, min(control.MaxFrameEdge, edge))
-	return desktop.FrameOptions{MaxEdge: edge, Quality: 90}
+	return p.requestFrameOptions(edge, 90)
 }
 
 func (q *desktopFrameQuality) observe(elapsed time.Duration, err error) {

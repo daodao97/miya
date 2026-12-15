@@ -7,12 +7,13 @@ import (
 	"sync"
 )
 
-// The pointer mode is a phone-local preference; it is never sent to the Mac.
+// All viewers on this phone share these preferences.
 var desktopPrefsMu sync.Mutex
 
 type desktopPrefs struct {
 	PointerMode string `json:"pointerMode"`
 	TouchMode   string `json:"touchMode,omitempty"`
+	DataSaver   bool   `json:"dataSaver,omitempty"`
 }
 
 func validPointerMode(mode string) bool { return mode == "trackpad" || mode == "touch" }
@@ -20,15 +21,20 @@ func validPointerMode(mode string) bool { return mode == "trackpad" || mode == "
 func validTouchMode(mode string) bool { return mode == "move" || mode == "scroll" || mode == "drag" }
 
 func ReadPrefs(path string) desktopPrefs {
+	desktopPrefsMu.Lock()
+	defer desktopPrefsMu.Unlock()
+	return readDesktopPrefs(path)
+}
+
+func readDesktopPrefs(path string) desktopPrefs {
 	prefs := desktopPrefs{PointerMode: "trackpad", TouchMode: "move"}
 	if path == "" {
 		return prefs
 	}
-	desktopPrefsMu.Lock()
 	data, err := os.ReadFile(path)
-	desktopPrefsMu.Unlock()
 	var saved desktopPrefs
 	if err == nil && json.Unmarshal(data, &saved) == nil {
+		prefs.DataSaver = saved.DataSaver
 		if validPointerMode(saved.PointerMode) {
 			prefs.PointerMode = saved.PointerMode
 		}
@@ -43,24 +49,31 @@ func WritePrefs(path, mode string) error {
 	if path == "" || !validPointerMode(mode) {
 		return nil
 	}
-	prefs := ReadPrefs(path)
-	prefs.PointerMode = mode
-	return writeDesktopPrefs(path, prefs)
+	return updateDesktopPrefs(path, func(p *desktopPrefs) { p.PointerMode = mode })
 }
 
 func WriteTouchMode(path, touchMode string) error {
 	if path == "" || !validTouchMode(touchMode) {
 		return nil
 	}
-	prefs := ReadPrefs(path)
-	prefs.TouchMode = touchMode
-	return writeDesktopPrefs(path, prefs)
+	return updateDesktopPrefs(path, func(p *desktopPrefs) { p.TouchMode = touchMode })
 }
 
-func writeDesktopPrefs(path string, prefs desktopPrefs) error {
-	data, _ := json.Marshal(prefs)
+func WriteDataSaver(path string, enabled bool) error {
+	if path == "" {
+		return nil
+	}
+	return updateDesktopPrefs(path, func(p *desktopPrefs) { p.DataSaver = enabled })
+}
+
+// Touch and picture settings may be saved concurrently. Keep each read,
+// change and write together so changing one never reverts another.
+func updateDesktopPrefs(path string, update func(*desktopPrefs)) error {
 	desktopPrefsMu.Lock()
 	defer desktopPrefsMu.Unlock()
+	prefs := readDesktopPrefs(path)
+	update(&prefs)
+	data, _ := json.Marshal(prefs)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
