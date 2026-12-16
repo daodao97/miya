@@ -38,7 +38,18 @@ func (d *DesktopUsage) reading(agent string) agentusage.Reading {
 	return d.readingsForAgent(agent)[0]
 }
 
+func usageProfileHeaders(readings []agentusage.Reading) bool {
+	if len(readings) == 1 && readings[0].Agent == agentmeta.Antigravity {
+		r := readings[0]
+		return r.ProfileName != "" || r.Account != "" || r.Plan != ""
+	}
+	return len(readings) > 1
+}
+
 func usageReadingLabel(r agentusage.Reading) string {
+	if r.Agent == agentmeta.Antigravity && r.ProfileName == "" && r.ProfileID == "" {
+		return agentusage.AgentName(r.Agent)
+	}
 	return textutil.FirstNonEmpty(strings.TrimSpace(r.ProfileName), strings.TrimSpace(r.Account), strings.TrimSpace(r.ProfileID), agentusage.AgentName(r.Agent))
 }
 
@@ -96,23 +107,27 @@ func (d *DesktopUsage) Height() int {
 	readings := d.readingsForAgent(agent)
 	height := UsagePanelHeader + UsagePanelFooter + 32
 	multi := len(readings) > 1
+	headers := usageProfileHeaders(readings)
 	for idx, r := range readings {
 		if idx > 0 {
 			height += 18
 		}
-		if multi {
-			height += 26
+		if headers {
+			height += 30
 		}
 		if len(r.Windows) == 0 {
 			height += 72
 		}
-		limit := min(3, len(r.Windows))
+		limit, gap := min(3, len(r.Windows)), 18
+		if headers {
+			limit, gap = len(r.Windows), 12
+		}
 		if multi {
 			limit = min(2, len(r.Windows))
 		}
 		for i, w := range r.Windows[:limit] {
 			if i > 0 {
-				height += 18
+				height += gap
 			}
 			height += 42
 			if w.Reset != "" || w.DurationMins > 0 && w.ResetsAt > 0 {
@@ -281,10 +296,10 @@ func (app *App) UsagePanelView() {
 			agent := d.selectedPanelAgent(visibleAgents.Get())
 			readings := d.readingsForAgent(agent)
 			r := readings[0]
-			multi := len(readings) > 1
+			headers := usageProfileHeaders(readings)
 			// Another agent's usage crosses over the one shown.
 			gap := float32(22)
-			if multi {
+			if headers {
 				gap = 16
 			}
 			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(gap)).Style(widgets.CrossFade).Children(func() {
@@ -296,7 +311,7 @@ func (app *App) UsagePanelView() {
 					app.usageResetConfirmation(d.resetReading)
 					return
 				}
-				if !multi {
+				if !headers {
 					if len(r.Windows) == 0 && r.Resets == nil {
 						usagePanelEmpty(r, d.Busy)
 					}
@@ -314,7 +329,7 @@ func (app *App) UsagePanelView() {
 					}
 					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						label := usageReadingLabel(item)
-						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 							ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.MaxWidth(140), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
 							if acct := strings.TrimSpace(item.Account); acct != "" && !strings.EqualFold(acct, label) {
 								ui.Text(acct).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(acct)
@@ -322,7 +337,7 @@ func (app *App) UsagePanelView() {
 								ui.Box().Style(s.Grow(1))
 							}
 							if item.Plan != "" {
-								ui.Text(item.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(72), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
+								ui.Text(item.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(90), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
 							}
 						})
 						if len(item.Windows) == 0 && item.Resets == nil {
@@ -340,7 +355,7 @@ func (app *App) UsagePanelView() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
 			statusReading := latestUsageReading(readings)
 			ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelFooter), s.Padding(0, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-				if !multi && r.Plan != "" {
+				if !headers && r.Plan != "" {
 					ui.Text(r.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(3, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(84), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Plan)
 				}
 				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -449,12 +464,16 @@ func UsagePanelStatus(r agentusage.Reading, busy bool, now time.Time) string {
 	if r.At.IsZero() {
 		return tr("Not updated yet")
 	}
-	action := tr("Updated")
-	if r.Error != "" || len(r.Windows) == 0 {
-		action = tr("Checked")
-	}
+	checked := r.Error != "" || len(r.Windows) == 0
 	if now.Sub(r.At) < time.Minute {
-		return action + " just now"
+		if checked {
+			return tr("Checked just now")
+		}
+		return tr("Updated just now")
+	}
+	action := tr("Updated")
+	if checked {
+		action = tr("Checked")
 	}
 	format := "15:04"
 	if y, m, d := r.At.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {

@@ -84,9 +84,6 @@ func TestProviderReadWithEnvIsolatesUsageAndAccountEmail(t *testing.T) {
 		if err := os.WriteFile(tok, []byte("tok-"+tc.email), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(tc.dir, "google_accounts.json"), []byte(`{"active":"`+tc.email+`"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 
 	replyA := usageReply(`{"name":"Gemini Models","buckets":[{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.8,"reset_time":"2026-12-09T07:35:23Z"}]}`)
@@ -94,6 +91,13 @@ func TestProviderReadWithEnvIsolatesUsageAndAccountEmail(t *testing.T) {
 
 	fakeBin := filepath.Join(t.TempDir(), "fake-agy")
 	script := `#!/bin/sh
+if [ "$*" = "login --status" ]; then
+  [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1 ] || exit 2
+  [ "$HOME/.gemini" -ef "$ANTIGRAVITY_GEMINI_DIR" ] || exit 3
+  token=$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")
+  printf 'Signed in as %s (Google OAuth).\n' "${token#tok-}"
+  exit 0
+fi
 if [ "$1" = "usage" ]; then
   [ "$#" = 2 ] && [ "$2" = "--json" ] || exit 2
   # agy 1.5.30 usage looks in ~/.gemini regardless of ANTIGRAVITY_GEMINI_DIR.

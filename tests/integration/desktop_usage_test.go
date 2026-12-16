@@ -342,3 +342,68 @@ func TestUsagePanelGroupsMultipleProfilesUnderOneAgentTab(t *testing.T) {
 		saveUsageImage(t, tt, tc.name)
 	}
 }
+
+func TestUsagePanelSingleAntigravityProfile(t *testing.T) {
+	r := agentusage.Reading{
+		Agent: catalog.Antigravity, ProfileID: "antigravity-default", ProfileName: "Antigravity",
+		Account: "demo231@example.com", Plan: "Google AI Pro", SignedIn: true,
+		Windows: []agentusage.Window{
+			{Name: "Gemini Models · 7 days", Used: 24, DurationMins: 10080, Reset: "12-19 09:00"},
+			{Name: "Gemini Models · 5 hours", Used: 8, DurationMins: 300, Reset: "12-16 13:00"},
+			{Name: "Claude and GPT models · 7 days", Used: 12, DurationMins: 10080, Reset: "12-19 09:00"},
+			{Name: "Claude and GPT models · 5 hours", Used: 0, DurationMins: 300, Reset: "12-16 13:00"},
+		},
+	}
+	app := &desktopui.App{Usage: &desktopui.DesktopUsage{PanelAgent: r.Agent, Readings: []agentusage.Reading{r}}}
+	for _, theme := range []string{"light", "dark"} {
+		app.Appearance = theme
+		h := app.Usage.Height()
+		tt := ui.NewTester(func() {
+			now := ui.Current().Now()
+			app.Usage.Readings[0].At = now
+			for i, w := range r.Windows {
+				r.Windows[i].ResetsAt = now.Add(time.Duration(w.DurationMins) * time.Minute / 2).Unix()
+			}
+			app.UsagePanelView()
+		}, desktopui.UsagePanelWidth, float32(h))
+		tt.SetDark(theme == "dark")
+		tt.Frame()
+		assertUsageControls(t, tt, h)
+		var names, plans int
+		for _, text := range tt.Texts() {
+			switch text {
+			case r.ProfileName:
+				names++
+			case r.Plan:
+				plans++
+			}
+		}
+		if names != 2 || plans != 1 { // The agent tab and profile header share the same name.
+			t.Fatalf("%s: expected one profile header and no duplicate plan in %q", theme, tt.Texts())
+		}
+		first, ok := tt.Find(r.Windows[0].Name)
+		if !ok {
+			t.Fatalf("%s: missing first quota window in %q", theme, tt.Texts())
+		}
+		for _, label := range []string{r.Account, r.Plan} {
+			rect, ok := tt.Find(label)
+			if !ok || rect.W <= 0 || rect.Y < desktopui.UsagePanelHeader || rect.Y+rect.H > first.Y {
+				t.Fatalf("%s: %q must be visible above the first quota window: %v", theme, label, rect)
+			}
+		}
+		for _, w := range r.Windows {
+			bar, ok := tt.Find("Quota progress " + w.Name)
+			if !ok || bar.Y+bar.H > float32(h-desktopui.UsagePanelFooter) {
+				t.Fatalf("%s: quota bar %q is missing or clipped: %v", theme, w.Name, bar)
+			}
+		}
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		if !tt.HasText("刚刚更新") {
+			t.Fatalf("untranslated update status in %q", tt.Texts())
+		}
+		saveUsageImage(t, tt, "usage-single-antigravity-"+theme)
+		tt.SetLocale("en")
+		tt.Frame()
+	}
+}

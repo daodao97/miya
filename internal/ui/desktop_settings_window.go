@@ -22,6 +22,7 @@ var settingsWindow *mygo.Window
 func (app *App) openSettings(tab int) bool {
 	defer app.Bump()
 	app.closeMenus()
+	app.account.invalidateAntigravityLogins()
 	if tab >= 0 {
 		app.SettingsTab = tab
 	}
@@ -76,7 +77,11 @@ func (app *App) showSettingsWindow() {
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
 		w.Update(func() {
-			if source := hub.settingsWorkspace(); source.SettingsTab == remoteControlSettingsTab {
+			source := hub.settingsWorkspace()
+			source.account.invalidateAntigravityLogins()
+			if source.SettingsTab == AgentsSettingsTab || source.SettingsTab == AccountSettingsTab {
+				source.Bump()
+			} else if source.SettingsTab == remoteControlSettingsTab {
 				source.refreshRemotePermissions()
 			} else if source.SettingsTab == ExtensionsSettingsTab {
 				source.extensions.invalidate()

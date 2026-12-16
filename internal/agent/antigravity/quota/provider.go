@@ -3,7 +3,6 @@ package quota
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -93,16 +92,26 @@ func usageResponseWithEnv(ctx context.Context, binary string, env []string) ([]b
 		}
 		return nil, errUsageUnavailable
 	}
+	out, err := profileOutput(ctx, binary, env, "usage", "--json")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errUsageUnavailable
+	}
+	return out, nil
+}
+
+// Both usage and login --status need the selected profile at ~/.gemini:
+// unlike acp, these subcommands don't accept --gemini-dir, and agy 1.5.30
+// usage ignores ANTIGRAVITY_GEMINI_DIR. Only redirect the child's home.
+func profileOutput(ctx context.Context, binary string, env []string, args ...string) ([]byte, error) {
 	childEnv := append([]string(nil), env...)
 	dir := strings.TrimSpace(envLookup(env, "ANTIGRAVITY_GEMINI_DIR"))
 	if isLeakedMiyaProfileDir(os.Getenv("ANTIGRAVITY_GEMINI_DIR")) {
 		childEnv = append(childEnv, "ANTIGRAVITY_GEMINI_DIR="+dir,
 			"AGY_CLI_FORCE_FILE_TOKEN_STORAGE="+explicitEnvValue(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"))
 	}
-	// Unlike acp, agy 1.5.30 usage rejects --gemini-dir and looks in
-	// ~/.gemini even with ANTIGRAVITY_GEMINI_DIR set. Point only this child
-	// at the selected profile without copying credentials or changing them.
-	args := []string{"usage", "--json"}
 	if target, wsl := processenv.WSL(binary); wsl && dir != "" {
 		// HOME and symlinks must be set up inside the distribution.
 		const script = `set -e
@@ -112,7 +121,7 @@ ln -s -- "$1" "$home/.gemini"
 shift
 HOME="$home" "$@"`
 		binary = processenv.WSLBinary(target.Distribution, "sh")
-		args = append([]string{"-c", script, "miya-agy-usage", dir, target.Binary}, args...)
+		args = append([]string{"-c", script, "miya-agy-profile", dir, target.Binary}, args...)
 	} else if dir != "" {
 		dir, err := filepath.Abs(dir)
 		if err != nil {
@@ -120,7 +129,7 @@ HOME="$home" "$@"`
 		}
 		home, _ := os.UserHomeDir()
 		if dir != filepath.Join(home, ".gemini") {
-			tmp, err := os.MkdirTemp("", "miya-agy-usage-")
+			tmp, err := os.MkdirTemp("", "miya-agy-profile-")
 			if err != nil {
 				return nil, err
 			}
@@ -137,16 +146,9 @@ HOME="$home" "$@"`
 		childEnv = append(childEnv, key+"="+home)
 	}
 	cmd := processenv.CommandContext(ctx, binary, args...)
-	cmd.Env, cmd.Dir, cmd.Stderr = processenv.Environ(binary, childEnv...), os.TempDir(), io.Discard
+	cmd.Env, cmd.Dir = processenv.Environ(binary, childEnv...), os.TempDir()
 	cmd.WaitDelay = time.Second
 	cli.IsolateReader(cmd)
 	processenv.Prepare(cmd)
-	out, err := cmd.Output()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errUsageUnavailable
-	}
-	return out, nil
+	return cmd.Output()
 }

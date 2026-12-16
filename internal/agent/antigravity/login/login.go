@@ -39,11 +39,7 @@ func (p Provider) Check(ctx context.Context) (login.Identity, error) {
 	if err != nil {
 		return login.Identity{}, err
 	}
-	signedIn := quota.SignedInWithEnv(ctx, path, p.Env)
-	var email string
-	if signedIn {
-		email = quota.ActiveEmailWithEnv(ctx, path, p.Env)
-	}
+	signedIn, email := quota.LoginStatusWithEnv(ctx, path, p.Env)
 	return login.Identity{LoggedIn: signedIn, Email: email}, ctx.Err()
 }
 

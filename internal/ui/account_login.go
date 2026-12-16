@@ -110,6 +110,16 @@ func (s *accountView) ensureProfileLoginChecked(agentID, profileID string) {
 	s.profileLoginAction(agentID, pid, "check")
 }
 
+// agy can switch accounts outside Miya. Recheck when the user returns to
+// settings, without polling on each render or interrupting an OAuth flow.
+func (s *accountView) invalidateAntigravityLogins() {
+	for pid, st := range s.profileLogins {
+		if s.profileLoginAgent[pid] == agentmeta.Antigravity && !st.Busy && !st.State.Active() {
+			delete(s.profileChecked, pid)
+		}
+	}
+}
+
 func (s *accountView) refreshAllNativeProfiles() {
 	if s.app == nil || s.app.C == nil {
 		return
@@ -142,6 +152,11 @@ func (s *accountView) profileEmail(v profile.View) string {
 			}
 		}
 	}
+	// A cached usage reading can predate an agy account switch or sign-out,
+	// or belong to a different profile of the same agent.
+	if v.Agent == agentmeta.Antigravity {
+		return ""
+	}
 	if v.Legacy && s.app != nil && s.app.C != nil {
 		if v.Agent == agentmeta.Codex {
 			if id := s.app.C.State().AccountState.Identity; id != nil && strings.TrimSpace(id.Email) != "" {
@@ -173,6 +188,9 @@ func (s *accountView) profileLoginAction(agentID, profileID, action string) {
 	state := s.profileLoginState(pid)
 	if state == nil || state.Busy {
 		return
+	}
+	if action == "check" && agentID == agentmeta.Antigravity {
+		state.State.Identity = nil
 	}
 	if state.timer != nil {
 		state.timer.Stop()
@@ -336,7 +354,7 @@ func (s *accountView) nativeAccountRow(v profile.View) {
 			}
 			ui.Text(detail).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).Selectable()
 		})
-		widgets.SmallButton(tr("Manage in Profiles"), false).Key("manage:"+v.ID).OnClick(func() {
+		widgets.SmallButton(tr("Manage in Profiles"), false).Key("manage:" + v.ID).OnClick(func() {
 			defer app.Bump()
 			app.openSettings(AgentsSettingsTab)
 			app.profileActionErr = ""

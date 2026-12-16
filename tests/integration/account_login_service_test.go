@@ -100,12 +100,21 @@ func TestAntigravityLoginThroughService(t *testing.T) {
 	t.Setenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
 	const link = "https://accounts.google.com/o/oauth2/auth?code_challenge=fixture&state=fixture-state&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
 	script := `#!/bin/sh
-test "$*" = "acp --login --disable-telemetry" && test -n "$SSH_CONNECTION" || exit 1
 touch "$ANTIGRAVITY_GEMINI_DIR/started"
+if [ "$*" = "login --status" ]; then
+  if [ -s "$ANTIGRAVITY_GEMINI_DIR/cli-account" ]; then
+    printf 'Signed in as %s (Google OAuth).\n' "$(cat "$ANTIGRAVITY_GEMINI_DIR/cli-account")"
+    exit 0
+  fi
+  echo "Error: not signed in; run 'agy login' to sign in" >&2
+  exit 1
+fi
+test "$*" = "acp --login --disable-telemetry" && test -n "$SSH_CONNECTION" || exit 1
 printf '  %s\n' '` + link + `' >&2
 IFS= read -r code && test "$code" = 'fixture/code' || exit 1
 mkdir -p "$ANTIGRAVITY_GEMINI_DIR/antigravity-cli"
 printf 'fixture' > "$ANTIGRAVITY_GEMINI_DIR/antigravity-cli/antigravity-oauth-token"
+printf 'alice@example.com' > "$ANTIGRAVITY_GEMINI_DIR/cli-account"
 `
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -157,8 +166,30 @@ printf 'fixture' > "$ANTIGRAVITY_GEMINI_DIR/antigravity-cli/antigravity-oauth-to
 	waitFor(start.SessionID, func(s login.State) bool { return s.Phase == "waiting" && s.Error != "" })
 	call("submit", start.SessionID, callback+"fixture-state")
 	success := waitFor(start.SessionID, func(s login.State) bool { return s.Phase == "succeeded" })
-	if success.Identity == nil || !success.Identity.LoggedIn || success.URL != "" {
+	if success.Identity == nil || !success.Identity.LoggedIn || success.Identity.Email != "alice@example.com" || success.URL != "" {
 		t.Fatalf("completion did not verify native credentials and clear the link: %+v", success)
+	}
+
+	// Switching accounts in agy can leave the previous Gemini account on disk.
+	if err := os.WriteFile(filepath.Join(dir, "google_accounts.json"), []byte(`{"active":"alice@example.com"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	account := filepath.Join(dir, "cli-account")
+	if err := os.WriteFile(account, []byte("bob@example.com"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check = call("check", start.SessionID, "")
+	if check.Identity == nil || !check.Identity.LoggedIn || check.Identity.Email != "bob@example.com" {
+		t.Fatalf("check did not follow the CLI account switch: %+v", check)
+	}
+
+	// The token marker and google_accounts.json both survive this sign-out.
+	if err := os.Remove(account); err != nil {
+		t.Fatal(err)
+	}
+	check = call("check", start.SessionID, "")
+	if check.Identity == nil || check.Identity.LoggedIn || check.Identity.Email != "" {
+		t.Fatalf("check ignored explicit CLI sign-out: %+v", check)
 	}
 }
 

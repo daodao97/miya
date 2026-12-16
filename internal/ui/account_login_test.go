@@ -8,6 +8,8 @@ import (
 
 	"miya/internal/agent/catalog"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
+	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
 	svcclient "miya/internal/service/client"
 )
@@ -39,8 +41,9 @@ func TestAntigravityLoginCardShowsGoogleCodeInstructions(t *testing.T) {
 
 type loginTestHost struct {
 	Host
-	state   appmodel.WindowState
-	targets map[*svcclient.Client]func(login.Request) (login.State, error)
+	state    appmodel.WindowState
+	targets  map[*svcclient.Client]func(login.Request) (login.State, error)
+	dispatch chan func()
 }
 
 func (h *loginTestHost) State() *appmodel.WindowState { return &h.state }
@@ -48,8 +51,58 @@ func (h *loginTestHost) RemoteHost() bool             { return true }
 func (h *loginTestHost) AccountLoginTarget() func(login.Request) (login.State, error) {
 	return h.targets[h.state.Remote]
 }
-func (h *loginTestHost) Dispatch(func()) {
-	panic("abandoned response must be cancelled before dispatch")
+func (h *loginTestHost) Dispatch(fn func()) {
+	if h.dispatch == nil {
+		panic("abandoned response must be cancelled before dispatch")
+	}
+	h.dispatch <- fn
+}
+
+func TestAntigravityProfileEmailRefreshesOnReopen(t *testing.T) {
+	v := profile.View{ID: "antigravity-default", Agent: catalog.Antigravity, AuthMode: profile.AuthNative, Legacy: true, Enabled: true, Default: true, Name: "Antigravity"}
+	h := &loginTestHost{dispatch: make(chan func(), 1)}
+	var current login.Identity
+	h.targets = map[*svcclient.Client]func(login.Request) (login.State, error){
+		nil: func(req login.Request) (login.State, error) {
+			if req.Action != "check" || req.ProfileID != v.ID {
+				t.Errorf("unexpected request: %+v", req)
+			}
+			id := current
+			return login.State{Agent: v.Agent, ProfileID: v.ID, Identity: &id}, nil
+		},
+	}
+	app := &App{C: h, Usage: &DesktopUsage{Readings: []quota.Reading{
+		{Agent: v.Agent, ProfileID: "other", Account: "other@example.com"},
+		{Agent: v.Agent, ProfileID: v.ID, Account: "old@example.com"},
+	}}}
+	app.account.init(app)
+	for _, id := range []login.Identity{
+		{LoggedIn: true, Email: "first@example.com"},
+		{LoggedIn: true, Email: "second@example.com"},
+		{LoggedIn: true},
+		{},
+	} {
+		current = id
+		app.openSettings(AgentsSettingsTab)
+		app.account.ensureProfileLoginChecked(v.Agent, v.ID)
+		if email := app.account.profileEmail(v); email != "" {
+			t.Fatalf("showing stale email during check: %q", email)
+		}
+		select {
+		case apply := <-h.dispatch:
+			apply()
+		case <-time.After(2 * time.Second):
+			t.Fatal("reopening settings did not recheck the profile")
+		}
+		if email := app.account.profileEmail(v); email != id.Email {
+			t.Fatalf("got %q, want %q", email, id.Email)
+		}
+	}
+	app.account.profileLogins[v.ID].State.Phase = "waiting"
+	app.account.invalidateAntigravityLogins()
+	if !app.account.profileChecked[v.ID] {
+		t.Fatal("returning to settings interrupted an active login")
+	}
 }
 
 func TestAccountLoginCancelsLateStartAtOriginalTargetAndClearsDraft(t *testing.T) {

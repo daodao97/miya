@@ -35,6 +35,15 @@ func fakeAgy(t *testing.T, output string) string {
 	t.Setenv("MIYA_TEST_AGY_LAUNCH", filepath.Join(dir, "launched"))
 	script := `#!/bin/sh
 printf "%s\n" "$*" >> "$MIYA_TEST_AGY_LAUNCH"
+if [ "$*" = "login --status" ]; then
+  [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 2
+  if [ -n "$MIYA_TEST_AGY_STATUS_EXIT" ]; then
+    printf '%s\n' "$MIYA_TEST_AGY_STATUS" >&2
+    exit "$MIYA_TEST_AGY_STATUS_EXIT"
+  fi
+  printf '%s\n' "$MIYA_TEST_AGY_STATUS"
+  exit 0
+fi
 if [ "$1" = "acp" ] && [ -n "$MIYA_TEST_AGY_ACP" ]; then
   exec sh "$MIYA_TEST_AGY_ACP"
 fi
@@ -176,13 +185,39 @@ func TestProviderDoesNotRetryUsageAfterCLIRejectsLogin(t *testing.T) {
 	}
 }
 
+func TestLoginStatusNeverGuessesEmailFromGemini(t *testing.T) {
+	setUpToken(t)
+	binary := fakeAgy(t, "")
+	if err := os.WriteFile(filepath.Join(os.Getenv("ANTIGRAVITY_GEMINI_DIR"), "google_accounts.json"), []byte(`{"active":"stale@example.invalid"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, status, exit string
+		signedIn           bool
+		want               string
+	}{
+		{"signed in", "Signed in as active+dev@example.invalid (Google OAuth).", "", true, "active+dev@example.invalid"},
+		{"missing email", "Signed in (Google OAuth).", "", true, ""},
+		{"invalid email", "Signed in as not-an-email (Google OAuth).", "", true, ""},
+		{"diagnostic", "Warning: stale@example.invalid", "", true, ""},
+		{"unsupported flag", "Error: unknown flag: --status", "1", true, ""},
+		{"signed out", "", "1", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("MIYA_TEST_AGY_STATUS", tc.status)
+			t.Setenv("MIYA_TEST_AGY_STATUS_EXIT", tc.exit)
+			if ok, email := LoginStatusWithEnv(t.Context(), binary, nil); ok != tc.signedIn || email != tc.want {
+				t.Fatalf("signed in = %v, email = %q, want %v, %q", ok, email, tc.signedIn, tc.want)
+			}
+		})
+	}
+}
+
 func TestAntigravitySubscriptionsReadActiveEmailAndActualTier(t *testing.T) {
 	setUpToken(t)
 	fakeAgy(t, usageReply(geminiGroup))
 	dir := os.Getenv("ANTIGRAVITY_GEMINI_DIR")
-	if err := os.WriteFile(filepath.Join(dir, "google_accounts.json"), []byte(`{"active":"active@example.invalid","old":["previous@example.invalid"]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("MIYA_TEST_AGY_STATUS", "Signed in as active@example.invalid (Google OAuth).")
 	const acp = `test "$AGY_CLI_DISABLE_AUTO_UPDATE" = true || exit 1
 IFS= read -r req && case "$req" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"close":{}},"_meta":{"antigravity":{"tier":true}}}}}'

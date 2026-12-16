@@ -1,13 +1,10 @@
 package quota
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
 	"net/mail"
 	"os"
-	"path/filepath"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -27,61 +24,48 @@ func subscriptionAccountWithEnv(ctx context.Context, binary string, env []string
 	if ctx.Err() != nil {
 		return "", ""
 	}
-	email = activeEmailWithEnv(ctx, binary, env)
+	signedIn, email := readLoginStatus(ctx, binary, env)
+	if !signedIn || ctx.Err() != nil {
+		return "", ""
+	}
 	return email, subscriptionTierWithEnv(ctx, binary, env)
 }
 
-// ActiveEmailWithEnv returns the active Antigravity account email from
-// google_accounts.json under the profile's gemini directory.
-func ActiveEmailWithEnv(ctx context.Context, binary string, env []string) string {
-	return activeEmailWithEnv(ctx, binary, env)
+// LoginStatusWithEnv keeps the no-CLI fast path for profiles without credentials.
+func LoginStatusWithEnv(ctx context.Context, binary string, env []string) (signedIn bool, email string) {
+	if !SignedInWithEnv(ctx, binary, env) {
+		return false, ""
+	}
+	return readLoginStatus(ctx, binary, env)
 }
 
-func activeEmailWithEnv(ctx context.Context, binary string, env []string) string {
-	const limit = 128 << 10
-	var source io.Reader
-	if target, ok := processenv.WSL(binary); ok {
-		// The Windows host can have a different Google account.
-		const read = `head -c 131072 -- "${ANTIGRAVITY_GEMINI_DIR:-$HOME/.gemini}/google_accounts.json"`
-		wslBin := processenv.WSLBinary(target.Distribution, "sh")
-		cmd := processenv.CommandContext(ctx, wslBin, "-c", read)
-		if len(env) > 0 {
-			cmd.Env = processenv.Environ(wslBin, env...)
-		}
-		processenv.Prepare(cmd)
-		b, err := cmd.Output()
-		if err != nil {
-			return ""
-		}
-		source = bytes.NewReader(b)
-	} else {
-		dir := profileDirFromEnv(env)
-		if dir == "" {
-			return ""
-		}
-		f, err := os.Open(filepath.Join(dir, "google_accounts.json"))
-		if err != nil {
-			return ""
-		}
-		defer f.Close()
-		source = f
-	}
-	b, err := io.ReadAll(io.LimitReader(source, limit))
+// Call only after finding credentials or reading usage. Gemini CLI's
+// google_accounts.json can belong to a different account than agy's OAuth token.
+func readLoginStatus(ctx context.Context, binary string, env []string) (signedIn bool, email string) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	env = append([]string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}, env...)
+	out, err := profileOutput(ctx, binary, env, "login", "--status")
 	if err != nil {
-		return ""
+		// agy login --status specifies exit 1 for signed out. Older builds
+		// may reject the flag itself with the same exit code.
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 &&
+			!strings.Contains(string(exit.Stderr), "unknown flag: --status") {
+			return false, ""
+		}
+		// A timeout or an older CLI without --status cannot confirm an
+		// address. Keep the local sign-in indication without guessing one.
+		return true, ""
 	}
-	var accounts struct {
-		Active string `json:"active"`
+	for line := range strings.Lines(string(out)) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Signed in as "); ok {
+			email, _, _ := strings.Cut(rest, " ")
+			if addr, err := mail.ParseAddress(email); err == nil && addr.Address == email {
+				return true, email
+			}
+		}
 	}
-	if json.Unmarshal(b, &accounts) != nil {
-		return ""
-	}
-	email := strings.TrimSpace(accounts.Active)
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email {
-		return ""
-	}
-	return email
+	return true, ""
 }
 
 // agy usage reports buckets only. ACP exposes the subscription tier on the
