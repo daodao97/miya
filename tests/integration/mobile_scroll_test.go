@@ -56,6 +56,77 @@ func TestMobileLatestHidesOnSwipeToEnd(t *testing.T) {
 	}
 }
 
+func TestMobileLatestTapInLongReply(t *testing.T) {
+	for _, mode := range []string{"light", "dark", "keyboard"} {
+		t.Run(mode, func(t *testing.T) {
+			m := testMobileApp()
+			th := m.State.Projects[0].Threads[0]
+			th.HistoryLoaded = true
+			const latest = "↓ Latest"
+			const last = "以上为本次任务的全部结果。"
+			th.Messages = []model.Message{
+				{ID: 1, Role: "user", Content: "查看最近的任务记录"},
+				{ID: 2, Role: "assistant", Kind: "agentMessage", Status: "completed",
+					StartedAtMs: 1000, CompletedAtMs: 102000,
+					Content: strings.Repeat("**服务健康状态**\n\n- 检查任务运行情况。\n- 所有服务均已恢复正常。\n\n", 14) + last},
+			}
+			m.OpenThread(th)
+			m.ShowThread(th)
+			tt := ui.NewTester(m.ViewRoot, 393, 852)
+			defer tt.Close()
+			tt.SetDark(mode == "dark")
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.Advance(time.Second)
+			list := m.View.ListFor(th.ID)
+			if mode == "keyboard" {
+				if err := pressMobileComposer(tt); err != nil {
+					t.Fatal(err)
+				}
+				setSafeInsets(tt, safeInsets{Top: 59, Bottom: 296})
+				tt.Advance(time.Second)
+			}
+			tt.Scroll(ui.Point{X: 160, Y: 300}, 0, -900)
+			tt.Advance(time.Second)
+			button, ok := tt.Find(latest)
+			if !ok || list.AtEnd() {
+				t.Fatal("expected Latest while reading the long reply")
+			}
+			saveMobileNativeSnapshot(t, tt, "latest-long-reply-"+mode)
+			at := button.Center()
+			outside := ui.Point{X: at.X, Y: at.Y - 60}
+			tt.FingerDown(at)
+			tt.FingerMove(outside)
+			tt.FingerUp(outside)
+			if list.AtEnd() {
+				t.Fatal("releasing outside Latest should cancel the jump")
+			}
+
+			tt.FingerDown(at)
+			tt.Advance(60 * time.Millisecond)
+			if mode == "keyboard" {
+				if !tt.Focused("Message") {
+					t.Fatal("pressing Latest dismissed the keyboard before release")
+				}
+			} else {
+				// Drift past the pan threshold but stay within the button.
+				at.Y += 10
+				tt.FingerMove(at)
+			}
+			tt.FingerUp(at)
+			tt.Advance(time.Second)
+			if _, shown := tt.AccessNamed(latest); shown || !list.AtEnd() {
+				t.Fatalf("at end=%v, Latest visible=%v", list.AtEnd(), shown)
+			}
+			end, found := tt.Find(last)
+			footer, hasFooter := tt.Find("Copy response")
+			if !found || !hasFooter || end.Y < 0 || end.Y+end.H > footer.Y {
+				t.Fatalf("last line should be visible above the footer: line=%v, footer=%v", end, footer)
+			}
+			saveMobileNativeSnapshot(t, tt, "latest-long-reply-end-"+mode)
+		})
+	}
+}
+
 func TestMobileUserMessageBlankSpaceKeepsVerticalScroll(t *testing.T) {
 	for _, width := range []int{320, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

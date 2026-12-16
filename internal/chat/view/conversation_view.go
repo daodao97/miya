@@ -507,11 +507,12 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			return [2]float32{scrollSt.Y(), scrollSt.MaxY()}
 		}, func(pos, _ [2]float32) {
 			y, maxY := pos[0], pos[1]
-			towardEnd := maxY > 0 && maxY == lastMaxY && y > lastY
-			lastY, lastMaxY = y, maxY
 			remaining := maxY - y
+			prevRemaining := lastMaxY - lastY
+			towardEnd := maxY > 0 && lastMaxY > 0 && y > lastY && remaining < prevRemaining
+			lastY, lastMaxY = y, maxY
 			if state.followEnd && towardEnd && remaining > 0 && remaining <= followEndDistance {
-				state.ScrollToEnd()
+				listEl.ScrollToEnd()
 			}
 		})
 
@@ -562,10 +563,18 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 								mygostyle.Shadow(mygostyle.BoxShadow{Y: 2, Blur: 10, Color: widgets.Shadow}),
 							)
 							if app.Mobile {
-								jump.Style(mygostyle.Height(44), mygostyle.Padding(0, 14), mygostyle.Radius(22))
+								// Keep the keyboard and button in place until release.
+								// A small finger drift inside the button still counts as a tap.
+								jump.KeepFocus().TouchPointer().Style(mygostyle.Height(44), mygostyle.Padding(0, 14), mygostyle.Radius(22))
 							}
 							jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
-							jump.OnClick(state.ScrollToEnd)
+							jump.OnClick(func() {
+								if listEl.Valid() {
+									listEl.ScrollToEnd()
+									return
+								}
+								state.ScrollToEnd()
+							})
 						})
 					})
 				})
@@ -692,6 +701,10 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		}
 
 		ui.OnCleanup(func() {
+			if state.el == listEl {
+				state.el = nil
+				state.scroll = nil
+			}
 			if app.previewThread == tid && app.previewImage != nil {
 				app.setPreviewImage(nil)
 			}

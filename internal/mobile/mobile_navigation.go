@@ -22,7 +22,24 @@ func mobilePageHasDrawer(path string) bool {
 func (m *App) OpenDrawerPage(path string) {
 	m.Menu = false
 	m.DrawerSearch, m.DrawerQuery = false, ""
-	m.Router().Push(path)
+	nav := m.Router()
+	switch cur := nav.Path(); {
+	case cur == path:
+	case cur == "/":
+		nav.Push(path)
+	case mobilePageHasDrawer(cur):
+		// Switching between top-level drawer destinations replaces the active
+		// drawer page so hidden /thread pages never linger and compete for
+		// m.View.footer or m.View.Lists.
+		nav.Replace(path)
+	default:
+		// Leaving a child page (such as /desktop or /settings/language) for a
+		// drawer destination drops any earlier drawer page from history.
+		nav.Reset("/")
+		if path != "/" {
+			nav.Push(path)
+		}
+	}
 	m.Refresh()
 }
 

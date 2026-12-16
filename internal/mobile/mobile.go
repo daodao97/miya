@@ -1229,15 +1229,18 @@ func (m *App) OpenThread(t model.Thread) {
 		return
 	}
 	m.DesktopRequest = ""
-	m.Open, m.Title, m.NewProject, m.Menu = t.ID, t.Title, "", false
 	m.resetComposer()
+	m.Open, m.Title, m.NewProject, m.Menu = t.ID, t.Title, "", false
 	// Show what the phone holds at once; the desktop sends what changed.
 	if cached := m.CachedMessages(t.ServerID); len(cached) > 0 {
 		t.Messages, t.HistoryLoaded = cached, true
 	} else {
 		t.Loading = true
 	}
-	m.ShowThread(t)
+	// Update the selected thread before navigating, and switch to /thread
+	// before triggering a full refresh so outgoing drawer pages (e.g. /bots)
+	// do not call leave() while still seeing their own path.
+	m.updateThreadView(t, true)
 	m.Subscribe(t.ID)
 	m.OpenDrawerPage("/thread")
 	m.markOpenRead()
@@ -1313,7 +1316,7 @@ func (m *App) sendDraft(steer bool) {
 			return
 		}
 		m.NewProject, m.NewAgent = project.Path, m.composerAgent()
-		m.Router().Push("/thread")
+		m.OpenDrawerPage("/thread")
 	}
 	r := m.ThreadRequest("send", m.Open)
 	if offline && r.Thread != 0 && r.ServerID == "" {
