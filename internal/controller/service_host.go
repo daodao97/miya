@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -499,10 +500,19 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return fetch(), nil
 		}
 		return svcproto.RestorePreview{}, nil
-	case "fork":
+	case "fork", "forkDraft":
 		var a svcproto.ForkRequest
-		_ = arg(&a)
-		return c.ForkThread(a.Thread, a.Message)
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		if req.Op == "forkDraft" && a.Message == 0 {
+			return nil, errors.New(tr("This message can no longer be edited."))
+		}
+		draft, err := c.createFork(a.Thread, a.Message)
+		if req.Op == "forkDraft" {
+			return draft, err
+		}
+		return draft.Thread, err
 	case "aside":
 		var a svcproto.AsideRequest
 		_ = arg(&a)

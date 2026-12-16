@@ -113,19 +113,39 @@ func TestEditInBranchEditor(t *testing.T) {
 }
 
 func TestEditInBranchAntigravityHistory(t *testing.T) {
+	for _, action := range []string{"edit", "fork"} {
+		t.Run(action, func(t *testing.T) { checkAntigravityBranch(t, action) })
+	}
+}
+
+func checkAntigravityBranch(t *testing.T, action string) {
 	c, d := antigravityController(t)
 	c.Serial = 20
 	src := editBranchThread(catalog.Antigravity)
 	src.Messages[2].Attachments = []string{filepath.Join(c.Cwd, "notes.txt")}
 	src.Messages[2].Content += "\n📎 notes.txt"
 	c.SetThreads([]model.Thread{src})
-	id, err := c.EditInBranch(src.ID, 12, "Install desktop")
-	if err != nil {
-		t.Fatal(err)
+	var id int
+	if action == "fork" {
+		var err error
+		id, err = c.ForkThread(src.ID, 12)
+		if err != nil || c.Draft() != "Install both" || c.Current().Busy {
+			t.Fatalf("expected an unsent fork draft: %q, %v", c.Draft(), err)
+		}
+		c.RememberDraft("Install desktop")
+		if sent := c.SendDraft(false); sent != id {
+			t.Fatalf("draft sent to %d instead of %d: %s", sent, id, c.LastSubmitError)
+		}
+	} else {
+		var err error
+		id, err = c.EditInBranch(src.ID, 12, "Install desktop")
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
 	branch := c.ThreadWithID(id)
-	if !reflect.DeepEqual(c.ThreadWithID(src.ID), src) || branch.ServerID != "fixture-chat" || len(branch.Messages) != 3 || branch.Messages[2].Content != "Install desktop\n📎 notes.txt" {
+	if !reflect.DeepEqual(c.ThreadWithID(src.ID), src) || branch.ServerID != "fixture-chat" || branch.PendingBranch != nil || len(branch.Messages) != 3 || branch.Messages[2].Content != "Install desktop\n📎 notes.txt" {
 		t.Fatalf("incorrect branch: %+v", branch)
 	}
 	sent, err := os.ReadFile(filepath.Join(c.Cwd, "sent"))
@@ -164,8 +184,50 @@ func TestEditInBranchRejectsStaleEdits(t *testing.T) {
 	}
 }
 
+func TestForkDraftBeforeServiceSnapshot(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	f := newServiceFixture(t)
+	src := editBranchThread(catalog.Pi)
+	path := filepath.Join(f.C.Cwd, "notes.txt")
+	src.Messages[0].Content += "\n📎 notes.txt"
+	src.Messages[0].Attachments = []string{path}
+	f.serv.Do(func() {
+		f.C.Serial = 20
+		f.C.SetThreads([]model.Thread{src})
+	})
+	w := f.window()
+	defer w.Cancel()
+	defer w.Remote.Close()
+	var id int
+	f.win.Do(func() {
+		w.SelectThread(src)
+		var err error
+		id, err = w.ForkThread(src.ID, src.Messages[0].ID)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		// The service can only publish the new thread into this window
+		// after this callback returns. Switch away in the meantime.
+		if w.Active() != id || w.Draft() != "Prepare the build" || w.Current().ID != 0 || w.SendDraft(false) != 0 {
+			t.Error("draft did not wait for the branch metadata")
+		}
+		w.SelectThread(src)
+	})
+	if t.Failed() {
+		return
+	}
+	f.waitWindow("branch metadata", func() bool { return w.ThreadWithID(id).ID != 0 })
+	f.win.Do(func() {
+		w.SelectThread(model.Thread{ID: id})
+		if len(w.Threads()) != 2 || len(w.Current().Messages) != 0 || w.Draft() != "Prepare the build" || !reflect.DeepEqual(w.Attachments(), []string{path}) {
+			t.Errorf("unexpected draft after switching back: %q, %v", w.Draft(), w.Attachments())
+		}
+	})
+}
+
 func TestEditInBranchService(t *testing.T) {
-	for _, mode := range []string{"native", "first", "missing-history"} {
+	for _, mode := range []string{"native", "first", "missing-history", "fork-draft"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 			f := newServiceFixture(t)
@@ -202,15 +264,35 @@ func TestEditInBranchService(t *testing.T) {
 			if mode == "first" {
 				target, wantMessages = 10, 1
 			}
-			id, err := w.EditInBranch(src.ID, target, "Install desktop")
-			if err != nil {
-				t.Fatal(err)
+			var id int
+			if mode == "fork-draft" {
+				var err error
+				id, err = w.ForkThread(src.ID, target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.waitWindow("unsent fork in the requesting window", func() bool {
+					return w.Active() == id && len(w.Current().Messages) == 2 && w.Draft() == "Install both"
+				})
+				if _, err := os.Stat(filepath.Join(f.C.Cwd, "sent")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("fork sent a prompt before the user submitted the draft")
+				}
+				f.win.Do(func() { w.RememberDraft("Install desktop") })
+				if sent := w.SendDraft(false); sent != id {
+					t.Fatalf("sent to %d, want %d: %s", sent, id, w.LastSubmitError)
+				}
+			} else {
+				var err error
+				id, err = w.EditInBranch(src.ID, target, "Install desktop")
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.win.Do(func() { w.SelectThread(model.Thread{ID: id}) })
 			}
-			f.win.Do(func() { w.SelectThread(model.Thread{ID: id}) })
 			var branch, source model.Thread
 			f.waitWindow("edited branch", func() bool {
 				branch = w.Current()
-				return branch.ID == id && len(w.Threads()) == 2 && len(branch.Messages) > 0 && !branch.Busy
+				return branch.ID == id && len(w.Threads()) == 2 && len(branch.Messages) == wantMessages && branch.ServerID != "" && !branch.Busy
 			})
 			f.serv.Do(func() { source = f.C.ThreadWithID(src.ID) })
 			original, err := pinative.LoadRecord("source")
@@ -227,7 +309,7 @@ func TestEditInBranchService(t *testing.T) {
 			if err != nil || !strings.Contains(string(sent), "Install desktop") || strings.Contains(string(sent), "Install both") || strings.Contains(string(sent), "Installed both") {
 				t.Fatalf("sent %s, %v", sent, err)
 			}
-			if (branch.ServerID == "native-branch") != (mode == "native") || strings.Contains(string(sent), "Prepare the build") != (mode == "missing-history") {
+			if (branch.ServerID == "native-branch") != (mode == "native" || mode == "fork-draft") || strings.Contains(string(sent), "Prepare the build") != (mode == "missing-history") {
 				t.Fatalf("session %q, sent %s", branch.ServerID, sent)
 			}
 		})

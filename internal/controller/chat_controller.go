@@ -50,6 +50,8 @@ import (
 
 type Controller struct {
 	phoneReceipts phoneReceipts
+	// Unsent attachment paths are local to the window, like the composer.
+	draftAttachments map[int][]string
 
 	uiStore      *agentui.Store
 	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
@@ -383,6 +385,7 @@ func (c *Controller) RenameProject(path, name string) {
 // project cache. The Codex archive call is intentionally separate so the UI
 // can also remove locally-created threads that have no server ID yet.
 func (c *Controller) removeThreadLocal(id int, serverID string) {
+	delete(c.draftAttachments, id)
 	c.cancelIdleCompaction(id)
 	c.cancelAutoResume(id)
 	if serverID != "" {
@@ -564,6 +567,9 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 	items[idx].Tasks = append([]model.ThreadTask(nil), old.Tasks...)
 	fn(&items[idx])
 	next := &items[idx]
+	if next.ServerID != "" {
+		next.PendingBranch = nil
+	}
 	if next.ExecutionID != "" && len(next.Messages) >= len(old.Messages) {
 		for j := len(old.Messages); j < len(next.Messages); j++ {
 			if next.Messages[j].ExecutionID == "" {
@@ -831,6 +837,8 @@ func (c *Controller) ChangeWorkspace(path string) error {
 		return nil
 	}
 
+	c.saveDraftAttachments()
+	c.SetAttachments(nil)
 	if c.ProjectCache == nil {
 		c.ProjectCache = make(map[string][]model.Thread)
 	}
@@ -895,6 +903,7 @@ func (c *Controller) SelectModel(value string) {
 }
 
 func (c *Controller) NewThread() {
+	c.saveDraftAttachments()
 	if c.SetDraftPermission != nil {
 		c.SetDraftPermission("")
 	}
@@ -958,7 +967,31 @@ func (c *Controller) AttachmentInputs(paths []string) []map[string]any {
 	return inputs
 }
 
+// Keep attachments across conversation switches without copying paths to
+// the service or another window. A deleted thread has no draft to save.
+func (c *Controller) saveDraftAttachments() {
+	id := c.Active()
+	if id == 0 || len(c.Attachments()) == 0 {
+		return
+	}
+	if c.ThreadWithID(id).ID == 0 {
+		// The window can already own a fork's draft while the service
+		// still has its first thread snapshot in flight.
+		if c.Mirror == nil {
+			return
+		}
+		if _, pending := c.Mirror.Drafts[id]; !pending {
+			return
+		}
+	}
+	if c.draftAttachments == nil {
+		c.draftAttachments = make(map[int][]string)
+	}
+	c.draftAttachments[id] = c.Attachments()
+}
+
 func (c *Controller) SelectThread(t model.Thread) {
+	c.saveDraftAttachments()
 	// Viewing history does not count as conversation activity.
 	if latest := c.ThreadWithID(t.ID); latest.ID != 0 {
 		t = latest
@@ -971,7 +1004,8 @@ func (c *Controller) SelectThread(t model.Thread) {
 		}
 	}
 	c.SetDraft(draft)
-	c.SetAttachments(nil)
+	c.SetAttachments(c.draftAttachments[t.ID])
+	delete(c.draftAttachments, t.ID)
 	if c.Remote != nil {
 		c.forward("open", t.ID)
 		return
@@ -1007,6 +1041,11 @@ func (c *Controller) SendDraft(steer bool) int {
 		return 0
 	}
 	cur := c.Current()
+	// A just-created branch can be selected before the service publishes
+	// its metadata. Never submit that draft as a new, unrelated thread.
+	if cur.ID == 0 && c.Active() != 0 {
+		return 0
+	}
 	controls := c.CurrentAgentControls()
 	profileID := c.CurrentProfileID()
 	req := model.SendRequest{Steer: steer, ThreadID: cur.ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, ProfileID: profileID, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}

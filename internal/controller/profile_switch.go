@@ -69,6 +69,7 @@ func (c *Controller) switchThreadProfile(threadID int, targetAgent, targetProfil
 
 		th.Agent = targetAgent
 		th.ProfileID = targetProfileID
+		th.PendingBranch = nil // The handoff below already carries the retained messages.
 		th.ClaudeMessageID = ""
 		th.TurnID = ""
 		th.AgentConfig = model.AgentConfig{}

@@ -20,7 +20,13 @@ import (
 // prompt-th user prompt (from 0) as a new session beside it, with new IDs,
 // and returns the new session's ID.
 func ForkBefore(path string, prompt int) (string, error) {
-	return forkAt(path, prompt, false)
+	return ForkBeforeMessage(path, prompt, "")
+}
+
+// ForkBeforeMessage checks the native UUID when available. A stale ordinal
+// must not silently select a later prompt from another active branch.
+func ForkBeforeMessage(path string, prompt int, uuid string) (string, error) {
+	return forkAt(path, prompt, false, uuid)
 }
 
 // ForkThrough writes the active branch of a session keeping the first
@@ -28,10 +34,10 @@ func ForkBefore(path string, prompt int) (string, error) {
 // promptCount <= 0 or >= total user turns) as a new session beside it, leaving
 // the original session intact.
 func ForkThrough(path string, promptCount int) (string, error) {
-	return forkAt(path, promptCount, true)
+	return forkAt(path, promptCount, true, "")
 }
 
-func forkAt(path string, prompt int, allowWhole bool) (string, error) {
+func forkAt(path string, prompt int, allowWhole bool, uuid string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -91,12 +97,18 @@ func forkAt(path string, prompt int, allowWhole bool) (string, error) {
 			result := false
 			for _, b := range blocks {
 				result = result || b.Type == "tool_result"
+				if b.Type == "text" {
+					_, notification := claude.TaskNotification(b.Text)
+					result = result || notification
+				}
 			}
 			if result || VisibleText(blocks) == "" && !HasImage(blocks) {
 				continue
 			}
 			if n == prompt {
-				cut = i
+				if uuid == "" || l.e.UUID == uuid {
+					cut = i
+				}
 				break
 			}
 			n++

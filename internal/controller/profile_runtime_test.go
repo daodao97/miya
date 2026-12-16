@@ -327,7 +327,7 @@ done
 	}
 
 	// Fork work thread and verify fork stays under claude-work with transcript in workCfgDir (not relayCfgDir).
-	forkID, err := c.ForkThread(loadedWork.ID, loadedWork.Messages[0].ID)
+	forkID, err := c.ForkThread(loadedWork.ID, loadedWork.Messages[2].ID)
 	if err != nil {
 		t.Fatalf("ForkThread failed: %v", err)
 	}
@@ -335,8 +335,9 @@ done
 	if forkThread.ProfileID != "claude-work" || forkThread.ServerID == "" || forkThread.ServerID == sharedSID {
 		t.Fatalf("unexpected fork thread: %+v", forkThread)
 	}
-	if transcript.FindIn(workCfgDir, cwd, forkThread.ServerID) == "" {
-		t.Fatal("expected forked transcript inside workCfgDir")
+	forkHistory, err := transcript.Parse(transcript.FindIn(workCfgDir, cwd, forkThread.ServerID))
+	if err != nil || len(forkHistory) != 2 || forkHistory[1].Content != "Work answer 1" || forkThread.Draft != "Work prompt 2" {
+		t.Fatalf("unexpected native branch or draft: %+v, %q, %v", forkHistory, forkThread.Draft, err)
 	}
 	if transcript.FindIn(relayCfgDir, cwd, forkThread.ServerID) != "" {
 		t.Fatal("forked transcript leaked into relayCfgDir")

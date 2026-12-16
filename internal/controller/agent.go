@@ -583,6 +583,13 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	if req.Effort == "" && !req.ExplicitSettings {
 		req.Effort = b.Effort()
 	}
+	if t.PendingBranch != nil && req.EditBranch == nil && t.ServerID == "" {
+		req.EditBranch = t.PendingBranch
+		// Claude's native fork, when available, was already created on disk.
+		if model.ThreadAgent(t) == catalog.Claude {
+			req.UseBranchHistory()
+		}
+	}
 	tempCheckpointKey := c.checkpointBeforeSend(t, &req, cwd)
 	id := b.Send(req)
 	c.checkpointAfterSend(tempCheckpointKey, id)
@@ -611,15 +618,20 @@ func (c *Controller) ReturnDraft(id int, text string, attachments []string) {
 // it shows that conversation and holds nothing newer.
 func (c *Controller) RestoreDraft(id int, text string, attachments []string) {
 	if c.Active() == id && strings.TrimSpace(c.Draft()) == "" {
-		if c.RemoteHost() {
-			attachments = append([]string(nil), attachments...)
-			for i, path := range attachments {
-				attachments[i] = "miya-server:" + path
-			}
-		}
 		c.RememberDraft(text)
-		c.SetAttachments(attachments)
+		c.SetAttachments(c.windowAttachments(attachments))
 	}
+}
+
+func (c *Controller) windowAttachments(paths []string) []string {
+	if !c.RemoteHost() {
+		return paths
+	}
+	paths = append([]string(nil), paths...)
+	for i, path := range paths {
+		paths[i] = "miya-server:" + path
+	}
+	return paths
 }
 
 func registeredBackend(id string) bool { return model.RegisteredBackend(id) }

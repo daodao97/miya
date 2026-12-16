@@ -10,7 +10,6 @@ import (
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
-	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/claude/native/transcript"
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
@@ -22,105 +21,141 @@ import (
 
 const asideContextMaxRunes = 8000
 
-// ForkThread creates a new independent conversation branched from threadID.
-// When messageID > 0, the branch keeps history up through the turn that
-// messageID belongs to; when messageID == 0, it branches from the end of the
-// conversation. The original conversation and its session remain untouched.
+// ForkThread opens an independent branch in the requesting window. A message
+// fork stops before the selected prompt and puts it in the composer. /fork
+// (messageID == 0) keeps the whole conversation and starts with a blank draft.
 func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
-	if c.Remote != nil {
-		var id int
-		if err := c.Remote.Call("fork", svcproto.ForkRequest{Thread: threadID, Message: messageID}, &id); err != nil {
-			return 0, err
+	var draft svcproto.Draft
+	var err error
+	if c.Remote == nil {
+		draft, err = c.createFork(threadID, messageID)
+	} else {
+		req := svcproto.ForkRequest{Thread: threadID, Message: messageID}
+		if messageID == 0 {
+			err = c.Remote.Call("fork", req, &draft.Thread)
+		} else {
+			// Older services fork through the selected turn. Never ask one
+			// to create a draft with that incompatible history.
+			err = c.Remote.Call("forkDraft", req, &draft)
 		}
-		return id, nil
 	}
+	if err != nil {
+		return 0, err
+	}
+	if draft.Thread == 0 || draft.Thread == threadID {
+		return 0, errors.New(tr("Invalid session identity"))
+	}
+	// The RPC response can arrive before the new thread's state snapshot.
+	if c.Mirror != nil && c.Mirror.Drafts != nil && messageID != 0 {
+		c.Mirror.Drafts[draft.Thread] = draft.Text
+	}
+	c.SelectThread(model.Thread{ID: draft.Thread, Draft: draft.Text})
+	c.SetAttachments(c.windowAttachments(draft.Attachments))
+	return draft.Thread, nil
+}
+
+func (c *Controller) createFork(threadID, messageID int) (svcproto.Draft, error) {
 	src := c.ThreadWithID(threadID)
 	if src.ID == 0 {
-		return 0, errors.New(tr("Conversation not found."))
+		return svcproto.Draft{}, errors.New(tr("Conversation not found."))
 	}
 	if src.Loading {
-		return 0, errors.New(tr("Wait for the conversation to finish loading before forking."))
+		return svcproto.Draft{}, errors.New(tr("Wait for the conversation to finish loading before forking."))
 	}
 	cwd := c.ThreadWorkspace(src.ID)
-	if cwd == "" {
-		cwd = c.Cwd
+	kept := src.Messages
+	if messageID != 0 {
+		cut := slices.IndexFunc(src.Messages, func(m model.Message) bool { return m.ID == messageID })
+		if cut < 0 || src.Messages[cut].Role != "user" {
+			return svcproto.Draft{}, errors.New(tr("This message can no longer be edited."))
+		}
+		kept = src.Messages[:cut]
 	}
-	agentID := model.ThreadAgent(src)
-
-	kept, promptCount, nextTurnID := sliceForkMessages(src.Messages, messageID)
 	fork := c.newBranch(src, kept, cwd)
+	draft := svcproto.Draft{Thread: fork.ID}
+	if messageID != 0 {
+		m := src.Messages[len(kept)]
+		draft.Text = msgfmt.MessageDraft(m)
+		draft.Attachments = msgfmt.MessageAttachments(m)
+		fork.Draft = draft.Text
+		fork.PendingBranch = branchPoint(src, fork, m)
+	}
 
-	// For Claude Code, fork the native JSONL transcript synchronously (fast local
-	// file copy) so the branched thread resumes natively with full history.
-	if agentID == agentmeta.Claude && src.ServerID != "" {
+	// ForkThrough(0) means the whole transcript. A first-prompt draft
+	// must instead start in a fresh session, with no native history.
+	if fork.Agent == agentmeta.Claude && src.ServerID != "" {
 		configDir := c.claudeConfigDirForProfile(model.ThreadProfileID(src))
 		if path := transcript.FindIn(configDir, cwd, src.ServerID); path != "" {
-			if forkedID, err := transcript.ForkThrough(path, promptCount); err == nil && forkedID != "" {
-				fork.ServerID = forkedID
-				fork.Resumed = true
+			if messageID == 0 {
+				fork.ServerID, _ = transcript.ForkThrough(path, 0)
+			} else if fork.PendingBranch.PromptIndex > 0 {
+				point := fork.PendingBranch
+				fork.ServerID, _ = transcript.ForkBeforeMessage(path, point.PromptIndex, point.Message.ItemID)
 			}
-		}
-		if fork.ServerID == "" {
-			fork.ServerID = claude.NewSessionID()
+			if fork.ServerID != "" {
+				fork.Resumed = true
+				fork.PendingBranch = nil
+			}
 		}
 	}
 
 	c.AddThread(cwd, fork)
-	c.SelectThread(fork)
-
-	// Copy Git checkpoint refs for the kept turns so the fork has independent
-	// restore history.
-	if c.checkpoints.mgr != nil {
-		srcKey := checkpointConvKey(src)
-		dstKey := checkpointConvKey(fork)
-		if srcKey != "" && dstKey != "" {
-			parentCtx := c.parentContext()
-			go func() {
-				ctx, cancel := context.WithTimeout(parentCtx, checkpointEndTimeout)
-				defer cancel()
-				_ = c.checkpoints.mgr.ForkConversation(ctx, cwd, srcKey, dstKey, messageID)
-			}()
+	if mgr := c.checkpoints.mgr; mgr != nil && len(kept) > 0 {
+		ids := make(map[int]int)
+		for i, m := range kept {
+			if m.Role == "user" && m.ID != 0 {
+				ids[m.ID] = fork.Messages[i].ID
+			}
 		}
+		srcKey, dstKey := checkpointConvKey(src), checkpointConvKey(fork)
+		forkID, waitingForSession := fork.ID, fork.ServerID == ""
+		parentCtx := c.parentContext()
+		go func() {
+			ctx, cancel := context.WithTimeout(parentCtx, checkpointEndTimeout)
+			defer cancel()
+			_ = mgr.ForkConversation(ctx, cwd, srcKey, dstKey, ids)
+			if waitingForSession {
+				// The first send may have rebound the temporary key before
+				// the checkpoint copies were available to move.
+				c.Dispatch(func() {
+					if session := c.ThreadWithID(forkID).ServerID; session != "" {
+						mgr.RebindConversation(dstKey, session)
+					}
+				})
+			}
+		}()
 	}
 
-	// For Codex, ask app-server to fork the native thread in the background if
-	// available; if unsupported, the conversation still works via normal send.
-	if agentID == agentmeta.Codex && src.ServerID != "" {
+	// Only /fork can use an unbounded native clone. Message forks resolve
+	// their precise native boundary on the first send.
+	if messageID == 0 && fork.Agent == agentmeta.Codex && src.ServerID != "" {
 		pid := model.ThreadProfileID(src)
 		if client := c.codexClientForProfile(pid); client != nil {
-			forkID := fork.ID
-			srcServerID := src.ServerID
+			forkID, srcServerID := fork.ID, src.ServerID
 			parentCtx := c.parentContext()
 			go func() {
 				ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
 				defer cancel()
 				var res codex.ThreadResponse
-				if err := client.Call(ctx, "thread/fork", map[string]any{"threadId": srcServerID}, &res); err != nil || res.Thread.ID == "" {
+				if err := client.Call(ctx, "thread/fork", map[string]any{"threadId": srcServerID}, &res); err != nil || res.Thread.ID == "" || res.Thread.ID == srcServerID {
 					return
-				}
-				newServerID := res.Thread.ID
-				if nextTurnID != "" {
-					_ = client.Call(ctx, "thread/revert", map[string]any{"threadId": newServerID, "beforeTurnId": nextTurnID}, nil)
 				}
 				c.Dispatch(func() {
 					if c.codexClientForProfile(pid) != client {
 						return
 					}
 					c.Update(forkID, func(th *model.Thread) {
-						if th.ServerID == "" {
-							th.ServerID = newServerID
+						if th.ServerID == "" && !th.Busy {
+							th.ServerID = res.Thread.ID
 							th.Resumed = true
-							if len(res.Sandbox) > 0 {
-								th.NativeSandbox = res.Sandbox
-							}
+							th.NativeSandbox = res.Sandbox
 						}
 					})
 				})
 			}()
 		}
 	}
-
-	return fork.ID, nil
+	return draft, nil
 }
 
 // newBranch copies only conversation settings and the selected messages.
@@ -183,17 +218,6 @@ func (c *Controller) EditInBranch(threadID, messageID int, text string) (int, er
 	m := src.Messages[cut]
 	cwd := c.ThreadWorkspace(threadID)
 	branch := c.newBranch(src, src.Messages[:cut], cwd)
-	edit := &model.EditBranch{
-		SessionID:   src.ServerID,
-		Message:     m,
-		HistoryNote: buildHandoffContextNote(branch.Messages, handoffContextBudgetChars),
-	}
-	// A mixed-profile transcript does not map to one native session. Keep
-	// the source identity even when there is no usable native fork point.
-	if src.ServerID != "" && len(src.ProfileSessions) == 0 {
-		edit.PromptIndex = countCompletedUserTurns(branch)
-		edit.PromptCount = countCompletedUserTurns(src)
-	}
 	req := model.SendRequest{
 		ThreadID:      branch.ID,
 		Text:          text,
@@ -201,7 +225,7 @@ func (c *Controller) EditInBranch(threadID, messageID int, text string) (int, er
 		MemoryControl: m.MemoryControl,
 		Model:         src.LaunchModel,
 		Effort:        src.LaunchEffort,
-		EditBranch:    edit,
+		EditBranch:    branchPoint(src, branch, m),
 	}
 	c.AddThread(cwd, branch)
 	if id := c.Submit(req); id != 0 {
@@ -314,46 +338,21 @@ func (c *Controller) AskAside(threadID int, question string) (int, error) {
 	return sentID, nil
 }
 
-// sliceForkMessages returns the prefix of messages to keep when forking at
-// messageID (0 keeps all messages), the number of user turns kept, and the
-// TurnID of the next cut turn (for Codex thread/revert) if any.
-func sliceForkMessages(messages []model.Message, messageID int) (kept []model.Message, promptCount int, nextTurnID string) {
-	if len(messages) == 0 {
-		return nil, 0, ""
+// branchPoint captures the same boundary for an inline edit and a fork
+// whose first message may be sent much later.
+func branchPoint(src, branch model.Thread, m model.Message) *model.EditBranch {
+	edit := &model.EditBranch{
+		SessionID:   src.ServerID,
+		Message:     m,
+		HistoryNote: buildHandoffContextNote(branch.Messages, handoffContextBudgetChars),
 	}
-	if messageID == 0 {
-		for _, m := range messages {
-			if m.Role == "user" {
-				promptCount++
-			}
-		}
-		return append([]model.Message(nil), messages...), promptCount, ""
+	// A mixed-profile transcript does not map to one native session. Keep
+	// the source identity even when there is no usable native fork point.
+	if src.ServerID != "" && len(src.ProfileSessions) == 0 && !src.Busy {
+		edit.PromptIndex = countCompletedUserTurns(branch)
+		edit.PromptCount = countCompletedUserTurns(src)
 	}
-	targetIdx := -1
-	for i, m := range messages {
-		if m.ID == messageID {
-			targetIdx = i
-			break
-		}
-	}
-	if targetIdx < 0 {
-		return sliceForkMessages(messages, 0)
-	}
-	// Include everything in the target message's turn up to the next user prompt.
-	cut := len(messages)
-	for i := targetIdx + 1; i < len(messages); i++ {
-		if messages[i].Role == "user" {
-			cut = i
-			nextTurnID = messages[i].TurnID
-			break
-		}
-	}
-	for i := 0; i < cut; i++ {
-		if messages[i].Role == "user" {
-			promptCount++
-		}
-	}
-	return append([]model.Message(nil), messages[:cut]...), promptCount, nextTurnID
+	return edit
 }
 
 func countCompletedUserTurns(t model.Thread) int {

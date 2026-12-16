@@ -15,6 +15,7 @@ import (
 	"miya/internal/agent/profile"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	conversation "miya/internal/chat/view"
 	"miya/internal/interaction"
 	projectfiles "miya/internal/project/files"
@@ -609,7 +610,7 @@ func (app *App) composerInput(inBot bool) {
 			if event.Key == ui.KeyDown {
 				delta = -1
 			}
-			if text, ok := app.recall.step(thread.ID, draft, sentPrompts(thread, app.draftOf), delta); ok && text != draft {
+			if text, ok := app.recall.step(thread.ID, draft, sentPrompts(thread, msgfmt.MessageDraft), delta); ok && text != draft {
 				cc.RememberDraft(text)
 				m.Input.SetRaw(text)
 				return true

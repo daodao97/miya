@@ -91,16 +91,30 @@ func MessageAttachments(m model.Message) []string {
 	return paths
 }
 
+// MessageDraft is a user message's text as the person wrote it in the composer.
+func MessageDraft(m model.Message) string {
+	content := WithoutBotIntro(Message(m).Content)
+	body, _ := model.SplitReferenceContext(content)
+	return withoutAttachmentLabels(body, m.Attachments)
+}
+
 // Remove only attachment display suffixes we can resend as real attachments.
 // Keep the original reference tokens and their send-time context snapshots.
 func MessagePrompt(m model.Message) string {
 	if m.Presentation != nil {
 		m.Content = m.Presentation.Content
 	}
-	text := strings.TrimSpace(model.ImagePlaceholder.ReplaceAllString(chattext.CommandText(m.Content), ""))
-	paths := MessageAttachments(m)
+	return withoutAttachmentLabels(chattext.CommandText(m.Content), MessageAttachments(m))
+}
+
+func withoutAttachmentLabels(text string, paths []string) string {
+	text = strings.TrimSpace(model.ImagePlaceholder.ReplaceAllString(text, ""))
 	for i := len(paths) - 1; i >= 0; i-- {
-		text = strings.TrimSuffix(text, "\n📎 "+filepath.Base(paths[i]))
+		label := "📎 " + filepath.Base(paths[i])
+		if text == label {
+			return ""
+		}
+		text = strings.TrimSuffix(text, "\n"+label)
 	}
 	return strings.TrimSpace(text)
 }

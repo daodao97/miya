@@ -27,6 +27,9 @@ func (b Adapter) Send(req model.SendRequest) int {
 	}
 	text, attachments := req.Text, req.Attachments
 	t := c.ThreadWithID(req.ThreadID)
+	if req.EditBranch != nil && t.ServerID != "" {
+		return 0
+	}
 	if t.ServerID != "" && !t.Resumed {
 		b.Resume(t, &req)
 		return t.ID
@@ -84,7 +87,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			if modelID != "" {
 				params["model"] = modelID
 			}
-			err = client.Call(ctx, "thread/start", params, &r)
+			r, err = startThread(ctx, client, params, t.Messages, &req)
 			if err == nil {
 				err = codexpolicy.Verify(policy, r.Sandbox, r.ApprovalPolicy)
 			}

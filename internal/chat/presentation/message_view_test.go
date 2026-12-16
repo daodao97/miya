@@ -6,6 +6,15 @@ import (
 	"miya/internal/chat/model"
 )
 
+func TestMessageDraftKeepsUserTextAndRemovesAttachmentLabels(t *testing.T) {
+	const original = "First line\n📎 keep this line\nLast line"
+	m := model.Message{Role: "user", Attachments: []string{"notes.txt", "data.csv"}}
+	m.Content, m.Images = AttachmentDisplay(original, m.Attachments)
+	if got := MessageDraft(m); got != original {
+		t.Fatalf("got draft %q, want %q", got, original)
+	}
+}
+
 func TestReasoningStatusIsNotSummaryContent(t *testing.T) {
 	for _, content := range []string{"", " \n", "Thinking…", " Thinking...\n", "思考中…", "思考中..."} {
 		for _, explicit := range []bool{false, true} {

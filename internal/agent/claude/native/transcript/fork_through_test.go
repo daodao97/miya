@@ -20,6 +20,10 @@ func TestForkThroughClonesWholeAndPrefixWithoutMutatingOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if id, err := ForkBeforeMessage(orig, 1, "u1"); err == nil || id != "" {
+		t.Fatal("a stale prompt index must not fork past the selected message")
+	}
+
 	// Fork keeping only turn 1 (promptCount=1)
 	midID, err := ForkThrough(orig, 1)
 	if err != nil {

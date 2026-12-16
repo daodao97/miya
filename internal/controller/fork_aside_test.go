@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ func TestForkThreadSlicesMessagesAndPreservesOriginal(t *testing.T) {
 		Agent:            agentmeta.Claude,
 		ServerID:         "src-session",
 		Title:            "API Design",
+		Draft:            "unsent follow-up",
 		PermissionPolicy: "on-request",
 		HistoryLoaded:    true,
 		Loaded:           true,
@@ -34,8 +36,7 @@ func TestForkThreadSlicesMessagesAndPreservesOriginal(t *testing.T) {
 	c.SetThreads([]model.Thread{src})
 	c.ProjectCache[repo] = []model.Thread{src}
 
-	// Fork at message 10 (keeps turn 1 only: messages 10 and 11).
-	forkID, err := c.ForkThread(1, 10)
+	forkID, err := c.ForkThread(1, 12)
 	if err != nil {
 		t.Fatalf("ForkThread: %v", err)
 	}
@@ -46,13 +47,27 @@ func TestForkThreadSlicesMessagesAndPreservesOriginal(t *testing.T) {
 	if len(fork.Messages) != 2 || fork.Messages[0].Content != "Design step 1" || fork.Messages[1].Content != "Answer 1" {
 		t.Fatalf("unexpected forked messages: %+v", fork.Messages)
 	}
+	if c.Active() != forkID || c.Draft() != "Design step 2" || fork.Draft != c.Draft() || fork.Busy || len(fork.Queue) != 0 {
+		t.Fatal("the selected prompt should be an unsent draft in the new branch")
+	}
 	if !strings.Contains(fork.Title, "API Design") {
 		t.Fatalf("unexpected fork title: %q", fork.Title)
 	}
-	// Original thread must remain untouched with all 4 messages.
-	orig := c.ThreadWithID(1)
-	if len(orig.Messages) != 4 {
-		t.Fatalf("original thread messages mutated: got %d, want 4", len(orig.Messages))
+	first, err := c.ForkThread(1, 10)
+	if err != nil || c.Active() != first || len(c.Current().Messages) != 0 || c.Draft() != "Design step 1" || c.Current().Resumed {
+		t.Fatalf("forking the first prompt should open an empty conversation: %+v, %v", c.Current(), err)
+	}
+	for _, stale := range []int{11, 999} {
+		if id, err := c.ForkThread(1, stale); err == nil || id != 0 || c.Active() != first || len(c.Threads()) != 3 {
+			t.Fatalf("invalid target %d created a branch or changed selection", stale)
+		}
+	}
+	all, err := c.ForkThread(1, 0)
+	if err != nil || c.Active() != all || len(c.Current().Messages) != len(src.Messages) || c.Draft() != "" || c.Current().PendingBranch != nil {
+		t.Fatalf("/fork should copy the entire conversation: %+v, %v", c.Current(), err)
+	}
+	if !reflect.DeepEqual(c.ThreadWithID(src.ID), src) {
+		t.Fatal("forking changed the source thread")
 	}
 }
 

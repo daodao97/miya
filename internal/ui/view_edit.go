@@ -51,7 +51,7 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 			cur := app.C.Current()
 			inBranch := !app.Mobile && app.C.CanEditInBranch(cur, m)
 			editable := inBranch || (!app.Mobile && app.C.CanRewind(cur, m))
-			forkable := !app.Mobile && cur.ID != 0 && !cur.Loading
+			forkable := !app.Mobile && cur.ID != 0 && !cur.Loading && m.ID != 0
 			edit := editing.Get()
 			if !editable || edit == nil || edit.threadID != threadID || edit.messageID != m.ID || edit.inBranch != inBranch {
 				edit = nil
@@ -76,6 +76,8 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 							if id, err := app.C.ForkThread(threadID, m.ID); err != nil {
 								app.Notice = err.Error()
 							} else if id != 0 {
+								app.focusComposer = true
+								app.Notice = ""
 								app.ListFor(id).ScrollToEnd()
 							}
 						})
@@ -106,7 +108,7 @@ func (app *App) StartEdit(m model.Message) {
 		restore:      ui.NewSignalFunc(svcproto.RestorePreview{}, nil),
 		restoreFiles: ui.NewSignal(false),
 	}
-	app.EditText = app.draftOf(m)
+	app.EditText = msgfmt.MessageDraft(m)
 	editing := app.editing()
 	editing.Set(edit)
 	if edit.inBranch || edit.threadID == 0 || edit.messageID == 0 {
@@ -125,19 +127,6 @@ func (app *App) StartEdit(m model.Message) {
 			}
 		})
 	})
-}
-
-// draftOf is a user message's text as the person wrote it in the composer.
-func (app *App) draftOf(m model.Message) string {
-	content := msgfmt.WithoutBotIntro(msgfmt.Message(m).Content)
-	var keep []string
-	for _, l := range strings.Split(model.ImagePlaceholder.ReplaceAllString(content, ""), "\n") {
-		if !strings.HasPrefix(l, "📎 ") {
-			keep = append(keep, l)
-		}
-	}
-	body, _ := model.SplitReferenceContext(strings.TrimSpace(strings.Join(keep, "\n")))
-	return body
 }
 
 func (app *App) submitEdit(edit *messageEdit) {

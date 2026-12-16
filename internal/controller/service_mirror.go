@@ -284,6 +284,9 @@ func (c *Controller) ApplyState(s svcproto.State) {
 		projects[path] = threads
 	}
 	projects[s.Cwd] = s.Threads
+	if c.ReferenceSource != s.ReferenceSource {
+		c.draftAttachments = nil
+	}
 	c.Mirror.ResetForSource(c.ReferenceSource == s.ReferenceSource)
 	known := false
 	for _, p := range s.Projects {
@@ -451,6 +454,8 @@ func (c *Controller) remoteWorkspace(path string) error {
 	if res.Error != "" {
 		return errors.New(res.Error)
 	}
+	c.saveDraftAttachments()
+	c.SetAttachments(nil)
 	if res.Cwd != c.Cwd {
 		// The reply can precede its state push. Move both project lists
 		// together so cross-project activity never loses the incoming

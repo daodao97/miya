@@ -107,6 +107,9 @@ type Thread struct {
 	// NativeSandbox is the sandbox Codex resolved when this connection last
 	// started or resumed the thread.
 	NativeSandbox json.RawMessage `json:"-"`
+	// PendingBranch holds the first send's fork point on the host while
+	// the user edits the draft. It never travels with the sidebar or history.
+	PendingBranch *EditBranch `json:"-"`
 	Messages      []Message
 	// RunKey is assigned before an adapter has a native turn ID.
 	RunKey        string `json:"runKey,omitempty"`

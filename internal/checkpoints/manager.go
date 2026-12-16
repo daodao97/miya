@@ -414,12 +414,11 @@ func (m *Manager) Restore(ctx context.Context, cwd, convKey, turnID string, allo
 	return RestoreResult{Files: files, SavedRef: savedRef}, nil
 }
 
-// ForkConversation copies completed turn checkpoints from srcConvKey into
-// dstConvKey (and creates independent hidden refs under refs/miya/<dst>/) so
-// deleting either conversation preserves the other's restore history.
-// When throughMessageID > 0, only turns up through that message ID are copied.
-func (m *Manager) ForkConversation(ctx context.Context, cwd, srcConvKey, dstConvKey string, throughMessageID int) error {
-	if srcConvKey == "" || dstConvKey == "" || srcConvKey == dstConvKey {
+// ForkConversation copies completed checkpoints for retained user messages.
+// messageIDs maps their source IDs to the new branch's IDs. Independent hidden
+// refs keep the branch's restore history alive if the source is deleted.
+func (m *Manager) ForkConversation(ctx context.Context, cwd, srcConvKey, dstConvKey string, messageIDs map[int]int) error {
+	if srcConvKey == "" || dstConvKey == "" || srcConvKey == dstConvKey || len(messageIDs) == 0 {
 		return nil
 	}
 	srcTurns := m.Turns(srcConvKey)
@@ -428,7 +427,8 @@ func (m *Manager) ForkConversation(ctx context.Context, cwd, srcConvKey, dstConv
 	}
 	var copied []TurnRecord
 	for _, rec := range srcTurns {
-		if rec.After == "" {
+		newID := messageIDs[rec.MessageID]
+		if rec.After == "" || rec.MessageID == 0 || newID == 0 {
 			continue
 		}
 		top, err := m.resolveRepoTop(ctx, rec.RepoTop, cwd)
@@ -439,16 +439,15 @@ func (m *Manager) ForkConversation(ctx context.Context, cwd, srcConvKey, dstConv
 			_, _ = runGit(ctx, top, nil, "update-ref", RefName(dstConvKey, rec.TurnID, "before"), rec.Before)
 			_, _ = runGit(ctx, top, nil, "update-ref", RefName(dstConvKey, rec.TurnID, "after"), rec.After)
 		}
+		rec.MessageID = newID
 		copied = append(copied, rec)
-		if throughMessageID > 0 && rec.MessageID == throughMessageID {
-			break
-		}
 	}
 	if len(copied) == 0 {
 		return nil
 	}
 	m.mu.Lock()
-	m.turns[dstConvKey] = append(m.turns[dstConvKey], copied...)
+	// A new turn may have started in the branch while Git copied the refs.
+	m.turns[dstConvKey] = append(copied, m.turns[dstConvKey]...)
 	m.mu.Unlock()
 	return nil
 }

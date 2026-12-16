@@ -156,6 +156,61 @@ func TestSnapshotLeavesUserIndexAndGitignoreIntact(t *testing.T) {
 	}
 }
 
+func TestForkConversationRemapsOnlyRetainedCheckpoints(t *testing.T) {
+	ctx, repo, mgr := t.Context(), initTestRepo(t), NewManager()
+	for i, turn := range []string{"first", "second", "later"} {
+		if _, _, err := mgr.BeginTurn(ctx, repo, "src", turn, i+1, nil); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(repo, "staged.txt"), turn)
+		if _, err := mgr.EndTurn(ctx, repo, "src", turn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := mgr.BeginTurn(ctx, repo, "src", "unfinished", 4, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.ForkConversation(ctx, repo, "src", "empty", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(mgr.Turns("empty")) != 0 || gitOutput(t, repo, "for-each-ref", RefPrefix+"/empty/") != "" {
+		t.Fatal("fork with no retained messages copied checkpoints")
+	}
+
+	// The branch may start its own turn before the background copy finishes.
+	if _, _, err := mgr.BeginTurn(ctx, repo, "dst", "new", 30, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.ForkConversation(ctx, repo, "src", "dst", map[int]int{1: 20, 2: 10, 4: 40}); err != nil {
+		t.Fatal(err)
+	}
+	got := mgr.Turns("dst")
+	if len(got) != 3 || got[0].MessageID != 20 || got[1].MessageID != 10 || got[2].MessageID != 30 {
+		t.Fatalf("wrong checkpoint IDs or order: %+v", got)
+	}
+	if turn, ok := mgr.TurnIDForMessage("dst", 10); !ok || turn != "second" {
+		t.Fatalf("second message mapped to %q", turn)
+	}
+	if turn, ok := mgr.TurnIDForMessage("src", 2); !ok || turn != "second" {
+		t.Fatal("source checkpoint mapping changed")
+	}
+	if err := mgr.DeleteConversation(ctx, repo, "src"); err != nil {
+		t.Fatal(err)
+	}
+	refs := gitOutput(t, repo, "for-each-ref", "--format=%(refname)", RefPrefix+"/dst/")
+	if strings.Contains(refs, "/later/") || strings.Contains(refs, "/unfinished/") {
+		t.Fatalf("unretained refs leaked into the branch: %s", refs)
+	}
+	for _, rec := range got[:2] {
+		for side, sha := range map[string]string{"before": rec.Before, "after": rec.After} {
+			ref := RefName("dst", rec.TurnID, side)
+			if strings.TrimSpace(gitOutput(t, repo, "rev-parse", ref)) != sha {
+				t.Fatalf("wrong snapshot for %s", ref)
+			}
+		}
+	}
+}
+
 func TestOverlapNoteReportsRunningAndUncommittedPeers(t *testing.T) {
 	ctx := context.Background()
 	repo := initTestRepo(t)
