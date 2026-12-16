@@ -9,12 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	mcpconfig "miya/internal/mcp/config"
 )
 
 type Capabilities struct {
-	LoadSession bool `json:"loadSession"`
-	Prompt      struct {
+	AgentVersion string `json:"-"`
+	LoadSession  bool   `json:"loadSession"`
+	Prompt       struct {
 		Image bool `json:"image"`
 	} `json:"promptCapabilities"`
 	Session map[string]json.RawMessage `json:"sessionCapabilities"`
@@ -28,10 +31,19 @@ type Capabilities struct {
 	} `json:"_meta"`
 }
 
+// agy 1.5.23–1.5.27 advertised fork but ignored the message cut point
+// and copied the entire conversation, including the prompt being edited.
+func (c Capabilities) SupportsMessageFork() bool {
+	return c.Session["fork"] != nil && semver.Compare("v"+strings.TrimPrefix(c.AgentVersion, "v"), "v1.5.28") >= 0
+}
+
 func (c *Client) Initialize(ctx context.Context) (Capabilities, error) {
 	var result struct {
 		Version int          `json:"protocolVersion"`
 		Caps    Capabilities `json:"agentCapabilities"`
+		Agent   struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
 	}
 	err := c.Call(ctx, "initialize", map[string]any{
 		"protocolVersion": 1, "clientCapabilities": map[string]any{"elicitation": map[string]any{"form": struct{}{}}},
@@ -40,6 +52,7 @@ func (c *Client) Initialize(ctx context.Context) (Capabilities, error) {
 	if err == nil && result.Version != 1 {
 		err = fmt.Errorf("unsupported ACP protocol version %d", result.Version)
 	}
+	result.Caps.AgentVersion = result.Agent.Version
 	return result.Caps, err
 }
 

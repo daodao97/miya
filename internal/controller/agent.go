@@ -435,7 +435,7 @@ func (c *Controller) Submit(req model.SendRequest) int {
 		}
 		return id
 	}
-	if question, ok := parseAsideCommand(req.Text); ok {
+	if question, ok := parseAsideCommand(req.Text); ok && req.EditBranch == nil {
 		id, err := c.AskAside(req.ThreadID, question)
 		if err != nil {
 			c.LastSubmitError = err.Error()
@@ -446,7 +446,7 @@ func (c *Controller) Submit(req model.SendRequest) int {
 		}
 		return id
 	}
-	if strings.TrimSpace(req.Text) == "/fork" && req.ThreadID != 0 {
+	if strings.TrimSpace(req.Text) == "/fork" && req.ThreadID != 0 && req.EditBranch == nil {
 		id, err := c.ForkThread(req.ThreadID, 0)
 		if err != nil {
 			c.LastSubmitError = err.Error()

@@ -19,6 +19,7 @@ import (
 
 type messageEdit struct {
 	threadID, messageID int
+	inBranch            bool
 	input               conversation.InlineThreadInput
 	restore             *ui.Signal[svcproto.RestorePreview]
 	restoreFiles        *ui.Signal[bool]
@@ -40,6 +41,7 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 	type rowState struct {
 		edit               *messageEdit
 		editable, forkable bool
+		inBranch           bool
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).OnHover(hovered.Set).Children(func() {
 		if g.ShowTimestamp {
@@ -47,13 +49,14 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 		}
 		ui.DynamicOn(func() rowState {
 			cur := app.C.Current()
-			editable := !app.Mobile && app.C.CanRewind(cur, m)
+			inBranch := !app.Mobile && app.C.CanEditInBranch(cur, m)
+			editable := inBranch || (!app.Mobile && app.C.CanRewind(cur, m))
 			forkable := !app.Mobile && cur.ID != 0 && !cur.Loading
 			edit := editing.Get()
-			if !editable || edit == nil || edit.threadID != threadID || edit.messageID != m.ID {
+			if !editable || edit == nil || edit.threadID != threadID || edit.messageID != m.ID || edit.inBranch != inBranch {
 				edit = nil
 			}
-			return rowState{edit, editable, forkable}
+			return rowState{edit, editable, forkable, inBranch}
 		}, func(state rowState) {
 			if state.edit != nil {
 				app.editMessageView(state.edit)
@@ -78,7 +81,11 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 						})
 					}
 					if state.editable {
-						b := widgets.Quiet().Key("edit-message").Style(s.Width(24), s.Height(24), s.PaddingX(4), s.Justify(s.Center)).Label(tr("Edit message")).Tooltip(tr("Edit and resend"))
+						tip := tr("Edit and resend")
+						if state.inBranch {
+							tip = tr("Edit in a new branch")
+						}
+						b := widgets.Quiet().Key("edit-message").Style(s.Width(24), s.Height(24), s.PaddingX(4), s.Justify(s.Center)).Label(tr("Edit message")).Tooltip(tip)
 						b.Children(func() { widgets.Icon("edit", 14, widgets.Muted) })
 						b.OnClick(func() { app.StartEdit(m) })
 					}
@@ -91,16 +98,18 @@ func (app *App) userGroupView(g msgfmt.MessageGroup) {
 // StartEdit opens the editor immediately and loads the file restore option
 // independently of the draft.
 func (app *App) StartEdit(m model.Message) {
+	cur := app.C.Current()
 	edit := &messageEdit{
-		threadID:     app.C.Current().ID,
+		threadID:     cur.ID,
 		messageID:    m.ID,
+		inBranch:     app.C.CanEditInBranch(cur, m),
 		restore:      ui.NewSignalFunc(svcproto.RestorePreview{}, nil),
 		restoreFiles: ui.NewSignal(false),
 	}
 	app.EditText = app.draftOf(m)
 	editing := app.editing()
 	editing.Set(edit)
-	if edit.threadID == 0 || edit.messageID == 0 {
+	if edit.inBranch || edit.threadID == 0 || edit.messageID == 0 {
 		return
 	}
 	host := app.C
@@ -136,6 +145,18 @@ func (app *App) submitEdit(edit *messageEdit) {
 	if app.editing().Peek() != edit || app.C.Current().ID != edit.threadID || strings.TrimSpace(text) == "" {
 		return
 	}
+	if edit.inBranch {
+		id, err := app.C.EditInBranch(edit.threadID, edit.messageID, text)
+		if err != nil {
+			app.setNotice(err.Error())
+			return
+		}
+		app.editing().Set(nil)
+		app.C.SelectThread(model.Thread{ID: id})
+		app.ListFor(id).ScrollToEnd()
+		app.setNotice("")
+		return
+	}
 	preview := edit.restore.Peek()
 	restore := edit.restoreFiles.Peek() && preview.Available && preview.BlockedReason == ""
 	app.editing().Set(nil)
@@ -164,10 +185,16 @@ func (app *App) editMessageView(edit *messageEdit) {
 			app.EditText = text
 			canSend.Set(strings.TrimSpace(text) != "")
 		}).AutoFocus()
-		ui.Dynamic(func() { editRestoreView(edit) })
+		send := tr("Send")
+		if edit.inBranch {
+			ui.Text(tr("Start a new branch just before this message. The original conversation is preserved.")).Style(s.FontSize(11), s.TextColor(widgets.Muted))
+			send = tr("Send in new branch")
+		} else {
+			ui.Dynamic(func() { editRestoreView(edit) })
+		}
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(tr("Cancel")).Key("cancel").OnClick(cancel)
-			ui.PrimaryButton(tr("Send")).Key("send").Disabled(func() bool { return !canSend.Get() }).OnClick(func() { app.submitEdit(edit) })
+			ui.PrimaryButton(send).Key("send").Disabled(func() bool { return !canSend.Get() }).OnClick(func() { app.submitEdit(edit) })
 		})
 	})
 }

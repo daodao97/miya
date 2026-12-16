@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,34 +48,7 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 	agentID := model.ThreadAgent(src)
 
 	kept, promptCount, nextTurnID := sliceForkMessages(src.Messages, messageID)
-	cloned := make([]model.Message, len(kept))
-	for i, m := range kept {
-		m.ID = c.NextID()
-		cloned[i] = m
-	}
-
-	baseTitle := strings.TrimSpace(src.Title)
-	if baseTitle == "" {
-		baseTitle = tr("Conversation")
-	}
-	title := baseTitle + " · " + tr("Branch")
-
-	fork := model.Thread{
-		ID:               c.NextID(),
-		Agent:            agentID,
-		ProfileID:        src.ProfileID,
-		AgentConfig:      src.AgentConfig,
-		LaunchModel:      src.LaunchModel,
-		LaunchEffort:     src.LaunchEffort,
-		PermissionPolicy: src.PermissionPolicy,
-		Title:            title,
-		Project:          textutil.FirstNonEmpty(src.Project, filepath.Base(cwd)),
-		Age:              "now",
-		Loaded:           true,
-		HistoryLoaded:    true,
-		LastActivityAt:   time.Now().UnixMilli(),
-		Messages:         cloned,
-	}
+	fork := c.newBranch(src, kept, cwd)
 
 	// For Claude Code, fork the native JSONL transcript synchronously (fast local
 	// file copy) so the branched thread resumes natively with full history.
@@ -147,6 +121,94 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 	}
 
 	return fork.ID, nil
+}
+
+// newBranch copies only conversation settings and the selected messages.
+// The new conversation owns its IDs, session, draft and queue.
+func (c *Controller) newBranch(src model.Thread, kept []model.Message, cwd string) model.Thread {
+	cloned := make([]model.Message, len(kept))
+	for i, m := range kept {
+		m.ID = c.NextID()
+		cloned[i] = m
+	}
+
+	baseTitle := strings.TrimSpace(src.Title)
+	if baseTitle == "" {
+		baseTitle = tr("Conversation")
+	}
+	title := baseTitle + " · " + tr("Branch")
+
+	return model.Thread{
+		ID:               c.NextID(),
+		Agent:            model.ThreadAgent(src),
+		ProfileID:        src.ProfileID,
+		AgentConfig:      src.AgentConfig,
+		LaunchModel:      src.LaunchModel,
+		LaunchEffort:     src.LaunchEffort,
+		MemoryDisabled:   src.MemoryDisabled,
+		PermissionPolicy: src.PermissionPolicy,
+		Title:            title,
+		Project:          textutil.FirstNonEmpty(src.Project, filepath.Base(cwd)),
+		Age:              "now",
+		Loaded:           true,
+		HistoryLoaded:    true,
+		LastActivityAt:   time.Now().UnixMilli(),
+		Messages:         cloned,
+	}
+}
+
+// CanEditInBranch is separate from CanRewind: retrying a failed turn must
+// still obey the agent's rules for replacing messages in the same thread.
+func (c *Controller) CanEditInBranch(t model.Thread, m model.Message) bool {
+	id := model.ThreadAgent(t)
+	return (id == agentmeta.Pi || id == agentmeta.Antigravity) &&
+		t.ID != 0 && !t.Busy && !t.Loading && !t.ReadOnly && !t.TaskPending &&
+		m.ID != 0 && m.Role == "user" && msgfmt.MessageSourceOf(m) == nil &&
+		len(msgfmt.DelegationResults(m)) == 0
+}
+
+// EditInBranch cuts immediately before the selected prompt. The service
+// resolves the original message and attachments, never the window's draft.
+func (c *Controller) EditInBranch(threadID, messageID int, text string) (int, error) {
+	if c.Remote != nil {
+		var id int
+		err := c.Remote.Call("editInBranch", svcproto.Rewind{Thread: threadID, Message: messageID, Text: text}, &id)
+		return id, err
+	}
+	src := c.ThreadWithID(threadID)
+	cut := slices.IndexFunc(src.Messages, func(m model.Message) bool { return m.ID == messageID })
+	if cut < 0 || !c.CanEditInBranch(src, src.Messages[cut]) || strings.TrimSpace(text) == "" {
+		return 0, errors.New(tr("This message can no longer be edited."))
+	}
+	m := src.Messages[cut]
+	cwd := c.ThreadWorkspace(threadID)
+	branch := c.newBranch(src, src.Messages[:cut], cwd)
+	edit := &model.EditBranch{
+		SessionID:   src.ServerID,
+		Message:     m,
+		HistoryNote: buildHandoffContextNote(branch.Messages, handoffContextBudgetChars),
+	}
+	// A mixed-profile transcript does not map to one native session. Keep
+	// the source identity even when there is no usable native fork point.
+	if src.ServerID != "" && len(src.ProfileSessions) == 0 {
+		edit.PromptIndex = countCompletedUserTurns(branch)
+		edit.PromptCount = countCompletedUserTurns(src)
+	}
+	req := model.SendRequest{
+		ThreadID:      branch.ID,
+		Text:          text,
+		Attachments:   msgfmt.MessageAttachments(m),
+		MemoryControl: m.MemoryControl,
+		Model:         src.LaunchModel,
+		Effort:        src.LaunchEffort,
+		EditBranch:    edit,
+	}
+	c.AddThread(cwd, branch)
+	if id := c.Submit(req); id != 0 {
+		return id, nil
+	}
+	c.removeThreadLocal(branch.ID, "")
+	return 0, errors.New(textutil.FirstNonEmpty(c.LastSubmitError, tr("Unable to send the edit. Check that the agent is ready.")))
 }
 
 // AskAside asks a read-only side question beside threadID (like /btw) without

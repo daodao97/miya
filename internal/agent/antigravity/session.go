@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,7 +47,70 @@ func sessionParams(caps native.Capabilities, binary, cwd, id string, dirs []stri
 	return p, nil
 }
 
-func openSession(ctx context.Context, c *native.Client, caps native.Capabilities, p native.SessionParams, history bool) (native.Session, error) {
+type sessionCaller interface {
+	Call(context.Context, string, any, any) error
+}
+
+// The ACP fork includes the whole turn containing messageId. Only an
+// output from the immediately preceding turn is a safe cut. A steer and
+// the prompt it follows share a turn, so they need a fresh session.
+func branchPoint(messages []model.Message, branch *model.EditBranch) string {
+	if branch.SessionID == "" || branch.PromptIndex == 0 || branch.Message.TurnID == "" {
+		return ""
+	}
+	for i, m := range slices.Backward(messages) {
+		if m.Role != "user" {
+			continue
+		}
+		if m.TurnID == "" || m.TurnID == branch.Message.TurnID {
+			return ""
+		}
+		for _, out := range slices.Backward(messages[i+1:]) {
+			if out.TurnID == m.TurnID && out.Status == "completed" {
+				if id, ok := strings.CutPrefix(out.ItemID, chunkPrefix(branch.SessionID, m.TurnID, out.Role)); ok {
+					return strings.TrimSpace(id)
+				}
+			}
+		}
+		break
+	}
+	return ""
+}
+
+func openPromptSession(ctx context.Context, c sessionCaller, caps native.Capabilities, p native.SessionParams, messages []model.Message, req *model.SendRequest) (native.Session, error) {
+	branch := req.EditBranch
+	if branch == nil {
+		return openSession(ctx, c, caps, p, false)
+	}
+	if id := branchPoint(messages, branch); id != "" && caps.SupportsMessageFork() {
+		fork := p
+		fork.SessionID = branch.SessionID
+		fork.Meta = make(map[string]any)
+		maps.Copy(fork.Meta, p.Meta)
+		fork.Meta["jetbrains"] = map[string]any{"air": map[string]any{
+			"fork": map[string]any{"version": 1, "messageId": id},
+		}}
+		var s native.Session
+		err := c.Call(ctx, "session/fork", fork, &s)
+		if err == nil && s.ID != "" && s.ID != branch.SessionID {
+			return s, nil
+		}
+		// A peer can reject a stale step or a missing native session.
+		var rpc *native.RPCError
+		if err != nil && (!errors.As(err, &rpc) || (rpc.Code != -32602 && rpc.Code != -32002 && rpc.Code != -32601)) {
+			return native.Session{}, err
+		}
+	}
+	req.UseBranchHistory()
+	p.SessionID = ""
+	s, err := openSession(ctx, c, caps, p, false)
+	if err == nil && s.ID == branch.SessionID {
+		return native.Session{}, errors.New(tr("Antigravity cannot load this session."))
+	}
+	return s, err
+}
+
+func openSession(ctx context.Context, c sessionCaller, caps native.Capabilities, p native.SessionParams, history bool) (native.Session, error) {
 	method := "session/new"
 	if p.SessionID != "" {
 		switch {

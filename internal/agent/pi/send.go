@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -54,6 +55,10 @@ func (b Adapter) Send(req model.SendRequest) int {
 	}
 	id := t.ID
 	existing := c.Run(id)
+	if req.EditBranch != nil && (existing != nil || t.ServerID != "") {
+		// An edit is only the first send of an independent conversation.
+		return 0
+	}
 	steering := existing != nil && existing.Streaming()
 	if existing == nil {
 		t.MemoryEpoch++
@@ -113,10 +118,8 @@ func (b Adapter) Send(req model.SendRequest) int {
 	modelID := firstOf(servedModel(snap, req.Model), defaultModel(snap))
 	thinking := req.Effort
 	go func() {
-		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
-		text, images, err := pinative.Input(composer.CollaborationTaggedInput(mem.Text(req.Text), req.Parts), req.Attachments)
+		suffix, images, err := pinative.Input("", req.Attachments)
 		if err != nil {
-			mem.Finish(false)
 			reject(err)
 			return
 		}
@@ -125,9 +128,8 @@ func (b Adapter) Send(req model.SendRequest) int {
 		run := existing
 		serverID := t.ServerID
 		if run == nil {
-			run, serverID, err = b.start(ctx, id, cwd, t, modelID, thinking, false)
+			run, serverID, err = b.start(ctx, cwd, t, modelID, thinking, &req)
 			if err != nil {
-				mem.Finish(false)
 				reject(err)
 				return
 			}
@@ -146,9 +148,14 @@ func (b Adapter) Send(req model.SendRequest) int {
 			}
 			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ProfileID: t.ProfileID, ServerID: serverID}).URL(), executionEpoch)
 		}
-		if err == nil {
-			err = run.Prompt(ctx, text, images)
+		if err != nil {
+			reject(err)
+			return
 		}
+		// Only a fresh session needs the prior messages in its turn note.
+		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
+		text := composer.CollaborationTaggedInput(mem.Text(req.Text), req.Parts)
+		err = run.Prompt(ctx, text+suffix, images)
 		mem.Finish(err == nil)
 		if err != nil {
 			reject(err)
@@ -159,8 +166,10 @@ func (b Adapter) Send(req model.SendRequest) int {
 
 // start launches pi for a conversation and learns its session before the
 // first prompt, so the conversation can be addressed while the turn runs.
-func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, modelID, thinking string, requireResume bool) (*pinative.Client, string, error) {
+// A nil request resumes an existing session for a failed-turn retry.
+func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID, thinking string, req *model.SendRequest) (*pinative.Client, string, error) {
 	c := b.host
+	id := t.ID
 	snap := c.Snapshot()
 	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
 	if servers := mcpconfig.ACPServers(cwd); len(servers) > 0 {
@@ -177,18 +186,35 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 		opts.Model = modelID
 	}
 	profileID := firstOf(t.ProfileID, snap.ProfileID)
-	if t.ServerID != "" {
+	branching := req != nil && req.EditBranch != nil
+	if branching && req.EditBranch.PromptIndex > 0 {
+		rec, err := pinative.LoadRecordFor(profileID, req.EditBranch.SessionID)
+		if err == nil {
+			if stat, err := os.Stat(rec.SessionFile); err == nil && stat.Mode().IsRegular() {
+				opts.SessionFile = rec.SessionFile
+			}
+		}
+	} else if t.ServerID != "" {
 		if rec, err := pinative.LoadRecordFor(profileID, t.ServerID); err == nil {
 			opts.SessionFile = rec.SessionFile
 		}
 	}
 	var run *pinative.Client
+	started := make(chan struct{})
 	ready := make(chan struct{})
 	run, err := pinative.Start(c.Context(), opts, func(e pinative.Event) {
-		<-ready
+		// During a fork, source events and the RPC replies needed to
+		// register the branch share a reader. Don't block it on registration.
+		if branching {
+			<-started
+		} else {
+			<-ready
+		}
 		c.Dispatch(func() {
 			if c.Run(id) == run && c.ThreadWorkspace(id) == cwd {
 				b.Handle(id, e)
+			} else if branching && e.Dialog != nil {
+				go run.ReplyDialog(e.Dialog.ID, nil)
 			}
 		})
 	}, func(err error) {
@@ -199,13 +225,17 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 			}
 		})
 	})
+	close(started)
 	if err != nil {
 		return nil, "", err
 	}
 	state, err := run.State(ctx)
 	// Never bind a fresh session in place of a missing rewind target.
-	if err == nil && requireResume && state.SessionID != t.ServerID {
+	if err == nil && req == nil && state.SessionID != t.ServerID {
 		err = errors.New(tr("Original message for retry not found"))
+	}
+	if err == nil && branching {
+		state, err = startEditBranch(ctx, run, req, state, opts.SessionFile)
 	}
 	if err != nil {
 		close(ready)

@@ -129,7 +129,7 @@ func buildHandoffContextNote(unseen []model.Message, budgetChars int) string {
 
 	var b strings.Builder
 	b.WriteString("<conversation-history>\n")
-	b.WriteString("These are the earlier messages of this conversation that you have not seen yet (handled by another agent or profile). Treat them as what happened before this message.\n")
+	b.WriteString("These are earlier messages of this conversation. Treat them as what happened before this message.\n")
 	if omitted > 0 {
 		fmt.Fprintf(&b, "(%d older message(s) were omitted to fit the context budget.)\n", omitted)
 	}

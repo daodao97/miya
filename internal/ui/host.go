@@ -102,6 +102,7 @@ type Host interface {
 	SetProjectIconsShown(bool)
 	BackendReady() bool
 	CanRewind(t model.Thread, m model.Message) bool
+	CanEditInBranch(t model.Thread, m model.Message) bool
 	CancelAccountReset()
 	ChangeWorkspace(path string) error
 	CollaborationCapabilities() *model.CollaborationStatus
@@ -144,6 +145,7 @@ type Host interface {
 	RetryResponse(req appmodel.RetryRequest) error
 	Rewind(threadID int, messageID int, text string)
 	RewindWithRestore(threadID int, messageID int, text string, restoreFiles bool)
+	EditInBranch(threadID int, messageID int, text string) (int, error)
 	RestorePreviewFetch(threadID int, messageID int) func() svcproto.RestorePreview
 	ForkThread(threadID int, messageID int) (int, error)
 	AskAside(threadID int, question string) (int, error)

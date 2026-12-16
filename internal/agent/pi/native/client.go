@@ -131,11 +131,12 @@ type Event struct {
 
 // State is get_state's answer.
 type State struct {
-	SessionFile string `json:"sessionFile"`
-	SessionID   string `json:"sessionId"`
-	SessionName string `json:"sessionName"`
-	IsStreaming bool   `json:"isStreaming"`
-	Model       *struct {
+	SessionFile  string `json:"sessionFile"`
+	SessionID    string `json:"sessionId"`
+	SessionName  string `json:"sessionName"`
+	MessageCount int    `json:"messageCount"`
+	IsStreaming  bool   `json:"isStreaming"`
+	Model        *struct {
 		ID       string `json:"id"`
 		Provider string `json:"provider"`
 	} `json:"model"`

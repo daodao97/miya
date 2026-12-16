@@ -12,10 +12,17 @@ import (
 
 type projection struct {
 	prefix    string
+	sessionID string
 	serial    int
 	openKey   string
 	openIndex int
 	items     map[string]int
+}
+
+// Step IDs are local to the native session. Keep their origin in the key
+// so history copied from a different branch cannot anchor another fork.
+func chunkPrefix(sessionID, turn, role string) string {
+	return "acp:" + sessionID + ":" + turn + ":" + role + ":"
 }
 
 func (p *projection) apply(messages *[]model.Message, u native.Update, now int64, nextID func() int) {
@@ -65,7 +72,11 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			}
 			p.items[key] = p.openIndex
 		}
-		*messages = append(*messages, model.Message{ID: nextID(), ItemID: fmt.Sprintf("%s:chunk:%d", p.prefix, p.serial),
+		itemID := fmt.Sprintf("%s:chunk:%d", p.prefix, p.serial)
+		if p.sessionID != "" && u.MessageID != "" && role != "user" {
+			itemID = chunkPrefix(p.sessionID, p.prefix, role) + u.MessageID
+		}
+		*messages = append(*messages, model.Message{ID: nextID(), ItemID: itemID,
 			Role: role, Kind: kind, Content: text, Presentation: &view, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 	case "tool_call", "tool_call_update":
 		p.completeChunk(*messages, now)

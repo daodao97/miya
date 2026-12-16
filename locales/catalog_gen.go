@@ -27842,6 +27842,66 @@ func (msgs Messages) BranchSuffix() string {
 	return Catalog.Format(msgs.locale, "branchSuffix", nil)
 }
 
+// EditInBranch says "Edit in a new branch"
+// in the language the app shows.
+func EditInBranch() string {
+	return i18n.Say(func(l string) string { return In(l).EditInBranch() })
+}
+
+// EditInBranch says "Edit in a new branch"
+// in the language of msgs.
+func (msgs Messages) EditInBranch() string {
+	return Catalog.Format(msgs.locale, "editInBranch", nil)
+}
+
+// EditBranchHint says "Start a new branch just before this message. The original conversation is preserved."
+// in the language the app shows.
+func EditBranchHint() string {
+	return i18n.Say(func(l string) string { return In(l).EditBranchHint() })
+}
+
+// EditBranchHint says "Start a new branch just before this message. The original conversation is preserved."
+// in the language of msgs.
+func (msgs Messages) EditBranchHint() string {
+	return Catalog.Format(msgs.locale, "editBranchHint", nil)
+}
+
+// SendInBranch says "Send in new branch"
+// in the language the app shows.
+func SendInBranch() string {
+	return i18n.Say(func(l string) string { return In(l).SendInBranch() })
+}
+
+// SendInBranch says "Send in new branch"
+// in the language of msgs.
+func (msgs Messages) SendInBranch() string {
+	return Catalog.Format(msgs.locale, "sendInBranch", nil)
+}
+
+// EditMessageExpired says "This message can no longer be edited."
+// in the language the app shows.
+func EditMessageExpired() string {
+	return i18n.Say(func(l string) string { return In(l).EditMessageExpired() })
+}
+
+// EditMessageExpired says "This message can no longer be edited."
+// in the language of msgs.
+func (msgs Messages) EditMessageExpired() string {
+	return Catalog.Format(msgs.locale, "editMessageExpired", nil)
+}
+
+// EditBranchSendFailed says "Unable to send the edit. Check that the agent is ready."
+// in the language the app shows.
+func EditBranchSendFailed() string {
+	return i18n.Say(func(l string) string { return In(l).EditBranchSendFailed() })
+}
+
+// EditBranchSendFailed says "Unable to send the edit. Check that the agent is ready."
+// in the language of msgs.
+func (msgs Messages) EditBranchSendFailed() string {
+	return Catalog.Format(msgs.locale, "editBranchSendFailed", nil)
+}
+
 // AsideTitle says "Aside"
 // in the language the app shows.
 func AsideTitle() string {

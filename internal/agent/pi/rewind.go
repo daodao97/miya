@@ -40,7 +40,7 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		defer cancel()
 		var err error
 		if run == nil {
-			run, _, err = b.start(ctx, t.ID, cwd, t, t.LaunchModel, t.LaunchEffort, true)
+			run, _, err = b.start(ctx, cwd, t, t.LaunchModel, t.LaunchEffort, nil)
 		}
 		var state pinative.State
 		if err == nil {
@@ -67,32 +67,96 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 	}()
 }
 
-func forkBeforeFailedPrompt(ctx context.Context, run *pinative.Client, m model.Message, session string) (pinative.State, error) {
-	var zero pinative.State
-	missing := errors.New(tr("Original message for retry not found"))
+type forkClient interface {
+	Call(context.Context, map[string]any) (pinative.Event, error)
+	State(context.Context) (pinative.State, error)
+}
+
+func forkBeforeFailedPrompt(ctx context.Context, run forkClient, m model.Message, session string) (pinative.State, error) {
+	entry, err := forkEntry(ctx, run, m, nil)
+	if err != nil {
+		return pinative.State{}, err
+	}
+	if entry == "" {
+		return pinative.State{}, errors.New(tr("Original message for retry not found"))
+	}
+	return switchSession(ctx, run, session, entry)
+}
+
+// The original session is opened only in a separate, unregistered process.
+// If its history no longer matches, switch to a fresh session before sending.
+func startEditBranch(ctx context.Context, run forkClient, req *model.SendRequest, state pinative.State, sourceFile string) (pinative.State, error) {
+	edit := req.EditBranch
+	var entry string
+	var err error
+	// A custom --continue or --session can resume a conversation even
+	// when Miya passed no session file. Never add an edit to that history.
+	if sourceFile != "" || state.MessageCount != 0 || state.SessionID == edit.SessionID {
+		if sourceFile != "" && state.SessionID == edit.SessionID {
+			entry, err = forkEntry(ctx, run, edit.Message, edit)
+			if err != nil {
+				return pinative.State{}, err
+			}
+		}
+		state, err = switchSession(ctx, run, state.SessionID, entry)
+		if err != nil {
+			return pinative.State{}, err
+		}
+	}
+	if state.SessionID == "" || state.SessionID == edit.SessionID || state.SessionFile == "" || state.SessionFile == sourceFile ||
+		state.IsStreaming || (entry == "" && state.MessageCount != 0) {
+		return pinative.State{}, errors.New(tr("Invalid session identity"))
+	}
+	if entry == "" {
+		req.UseBranchHistory()
+	}
+	return state, nil
+}
+
+// Pi lists all branches, omitting image-only messages. Use the ordinal only
+// when counts agree and the prompt matches. A retry always targets the tail.
+func forkEntry(ctx context.Context, run forkClient, m model.Message, edit *model.EditBranch) (string, error) {
 	reply, err := run.Call(ctx, map[string]any{"type": "get_fork_messages"})
 	if err != nil {
-		return zero, err
+		return "", err
 	}
 	var list struct {
 		Messages []struct{ EntryID, Text string }
 	}
-	if json.Unmarshal(reply.Data, &list) != nil || len(list.Messages) == 0 {
-		return zero, missing
+	if err := json.Unmarshal(reply.Data, &list); err != nil {
+		return "", err
 	}
-	// Never search older entries for a matching string: prompts can repeat.
-	last := list.Messages[len(list.Messages)-1]
+	index := len(list.Messages) - 1
+	if edit != nil {
+		if edit.PromptCount != len(list.Messages) {
+			return "", nil
+		}
+		index = edit.PromptIndex
+	}
+	if index < 0 || index >= len(list.Messages) {
+		return "", nil
+	}
+	entry := list.Messages[index]
 	suffix, _, err := pinative.Input("", msgfmt.MessageAttachments(m))
 	if err != nil {
-		return zero, err
+		return "", err
 	}
 	// File references follow the memory/collaboration suffix in Pi input.
 	prompt := msgfmt.MessagePrompt(m)
-	raw, ok := strings.CutSuffix(last.Text, suffix)
-	if last.EntryID == "" || !ok || strings.TrimSpace(memory.StripLegacyContact(memory.StripContext(raw))) != prompt {
-		return zero, missing
+	raw, ok := strings.CutSuffix(entry.Text, suffix)
+	if !ok || strings.TrimSpace(memory.StripLegacyContact(memory.StripContext(raw))) != prompt {
+		return "", nil
 	}
-	reply, err = run.Call(ctx, map[string]any{"type": "fork", "entryId": last.EntryID})
+	return entry.EntryID, nil
+}
+
+func switchSession(ctx context.Context, run forkClient, session, entry string) (pinative.State, error) {
+	var zero pinative.State
+	cmd := map[string]any{"type": "new_session"}
+	if entry != "" {
+		cmd = map[string]any{"type": "fork", "entryId": entry}
+	}
+	reply, err := run.Call(ctx, cmd)
 	if err != nil {
 		return zero, err
 	}
@@ -105,7 +169,7 @@ func forkBeforeFailedPrompt(ctx context.Context, run *pinative.Client, m model.M
 	}
 	state, err := run.State(ctx)
 	if err == nil && (state.SessionID == "" || state.SessionID == session || state.SessionFile == "") {
-		err = missing
+		err = errors.New(tr("Invalid session identity"))
 	}
 	return state, err
 }

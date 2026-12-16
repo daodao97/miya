@@ -163,7 +163,7 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 	if err != nil {
 		return "", err
 	}
-	s, err := openSession(ctx, client, caps, params, false)
+	s, err := openPromptSession(ctx, client, caps, params, t.Messages, &req)
 	if err != nil {
 		return "", err
 	}
@@ -174,6 +174,9 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 			return ""
 		}
 		run.client, run.sessionID = client, s.ID
+		if caps.SupportsMessageFork() {
+			run.projection.sessionID = s.ID
+		}
 		c.Update(t.ID, func(t *model.Thread) { t.ServerID, t.Resumed = s.ID, true })
 		if len(models) > 0 {
 			c.MergeMetadata(cwd, agent.SessionMetadata{Models: models})

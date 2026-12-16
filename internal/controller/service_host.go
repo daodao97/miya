@@ -482,6 +482,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if a.Remember {
 			return nil, fmt.Errorf("Request already handled or expired")
 		}
+	case "editInBranch":
+		var a svcproto.Rewind
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		return c.EditInBranch(a.Thread, a.Message, a.Text)
 	case "rewind":
 		var a svcproto.Rewind
 		_ = arg(&a)

@@ -371,6 +371,10 @@ while IFS= read -r line; do
           *) exit 3 ;;
         esac
         ;;
+      *'"method":"session/prompt"'*'"text":"Install desktop'*'"sessionId":"fixture-chat"'*)
+        printf '%s\n' "$line" >sent
+        reply '{"stopReason":"end_turn"}'
+        ;;
       *'"method":"session/prompt"'*'"text":"start steering"'*)
         active=$id
         chunk() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$1"; }

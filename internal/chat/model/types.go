@@ -42,7 +42,6 @@ type QueuedMessage struct {
 	SendRequest
 }
 
-// SendRequest is one message to send, with what the window chose for it.
 // MessageSource is who sent a message the person did not write: another
 // conversation, an automation, or Miya continuing after an error.
 type MessageSource struct {
@@ -61,9 +60,23 @@ const (
 	SourceRetry      = "retry"
 )
 
+// EditBranch identifies the native fork point for the first send of an
+// independent branch. HistoryNote carries the preceding conversation when
+// the agent cannot reliably locate that point in its native session.
+type EditBranch struct {
+	SessionID string
+	Message   Message
+	// PromptIndex is zero-based. Both are zero for mixed histories
+	// that cannot be mapped to a single session.
+	PromptIndex, PromptCount int
+	HistoryNote              string
+}
+
+// SendRequest is one message to send, with what the window chose for it.
 type SendRequest struct {
-	ExecutionID string `json:"executionId,omitempty"`
-	Origin      string `json:"origin,omitempty"`
+	EditBranch  *EditBranch `json:"-"`
+	ExecutionID string      `json:"executionId,omitempty"`
+	Origin      string      `json:"origin,omitempty"`
 	// From is who sends the message when the person does not.
 	From *MessageSource `json:"from,omitempty"`
 	// Internal/MCP/automation messages do not become automatic memories.
@@ -91,4 +104,20 @@ type SendRequest struct {
 	// KeepSessionSettings is used by native task controls, which must work
 	// even after the user has changed the next message's launch settings.
 	KeepSessionSettings bool
+}
+
+// UseBranchHistory supplies prior turns to a fresh session when a native
+// branch cannot be made. Preserve any other notes prepared for this send.
+func (req *SendRequest) UseBranchHistory() {
+	if req.EditBranch == nil {
+		return
+	}
+	note := req.EditBranch.HistoryNote
+	req.EditBranch = nil
+	if note != "" {
+		if req.TurnNote != "" {
+			note += "\n\n" + req.TurnNote
+		}
+		req.TurnNote = note
+	}
 }
