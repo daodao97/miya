@@ -31,7 +31,7 @@ func (m *App) OpenDrawerPage(path string) {
 		// Switching between top-level drawer destinations replaces the active
 		// drawer page so hidden /thread pages never linger and compete for
 		// m.View.footer or m.View.Lists.
-		nav.Replace(path)
+		nav.ReplaceForward(path)
 	default:
 		// Leaving a child page (such as /desktop or /settings/language) for a
 		// drawer destination drops any earlier drawer page from history.

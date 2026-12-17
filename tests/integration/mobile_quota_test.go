@@ -191,7 +191,7 @@ func TestMobileDrawerQuotaAfterNavigation(t *testing.T) {
 		{Agent: catalog.Codex, Windows: []phoneproto.QuotaWindow{{Label: "5 hours", UsedPercent: 45}}},
 		{Agent: catalog.Claude, Windows: []phoneproto.QuotaWindow{{Label: "7 days", UsedPercent: 26}}},
 	}
-	m.Router().Transition = ui.PageStack
+	m.Router().Transition = ui.PageSlide
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	defer tt.Close()
 	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})

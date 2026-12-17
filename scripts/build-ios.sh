@@ -13,10 +13,9 @@ mkdir -p "$ROOT/.mygo"
 STAGE=$(mktemp -d "$ROOT/.mygo/ios-config-XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 bash "$ROOT/scripts/stage-mobile-mygo.sh" "$STAGE"
-# Apply iOS fixes until they are included in the pinned MyGo version.
+# Apply the keyboard paste fix until it ships in MyGo.
 surface="$STAGE/mygo/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift"
 patch -s -f -F 0 "$surface" < "$ROOT/scripts/mygo-ios-keyboard-paste.patch"
-patch -s -f -F 0 "$STAGE/mygo/ui/touch.go" < "$ROOT/scripts/mygo-ios-drawer-edge.patch"
 python3 - "$ROOT" "$STAGE" <<'PY'
 import json, sys
 from pathlib import Path

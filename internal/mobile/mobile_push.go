@@ -21,10 +21,9 @@ import (
 
 func (m *App) setupPush() {
 	push.OnToken(func(token string) {
-		log.Print("miya: APNs device registration succeeded")
-		m.pushToken = token
-		m.pushError = ""
-		m.syncPush()
+		if token != m.pushToken {
+			m.setPushToken(token)
+		}
 	})
 	push.SetPresentation(func(data []byte) bool { return m.ShouldPresentNotification(notificationData(data)) })
 	// A tapped push (APNs), also the one that launched the app.
@@ -128,7 +127,6 @@ func (m *App) requestPush() {
 	}
 	m.pushRequesting = true
 	go func() {
-
 		status, e := permissionflow.Check(permissionflow.Notifications)
 		// Returning from a denied system prompt activates the app again. Only
 		// the first request should prompt; later denials belong in Settings.
@@ -137,19 +135,20 @@ func (m *App) requestPush() {
 		}
 		log.Printf("miya: notification permission: %v, error: %v", status, e)
 		uiruntime.RunOnMain(func() {
-			m.pushRequesting = false
 			if e != nil || status == permissionflow.Denied {
+				m.pushRequesting = false
 				m.pushError = tr("Allow Miya notifications in Settings")
 				uiruntime.Invalidate()
 				return
 			}
 			if runtime.GOOS == "android" {
 				// The paired connection delivers notifications itself.
+				m.pushRequesting = false
 				m.pushLive, m.pushError = true, ""
+				m.syncPush()
 			} else {
-				go m.registerPush()
+				go m.registerPush(m.pushToken)
 			}
-			m.syncPush()
 		})
 	}()
 }
@@ -237,16 +236,32 @@ func (m *App) showLiveNotice(n notification.LiveMessage) {
 	m.liveShown[id] = shown
 }
 
-// registerPush asks APNs for the token pushes are sent to, which also
-// reaches push.OnToken. Off the main goroutine: it waits for the system.
-func (m *App) registerPush() {
+// OnToken only reports changes, even across launches. Register returns
+// the current token every time. It waits for the system off the main thread.
+func (m *App) registerPush(previous string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := push.Register(ctx); err != nil {
-		log.Printf("miya: APNs registration failed: %v", err)
-		uiruntime.RunOnMain(func() {
-			m.pushError = tr("Unable to register for notifications. Check system notification settings.")
-			uiruntime.Invalidate()
-		})
+	token, err := push.Register(ctx)
+	uiruntime.RunOnMain(func() { m.finishPushRegistration(previous, token, err) })
+}
+
+func (m *App) finishPushRegistration(previous, token string, err error) {
+	m.pushRequesting = false
+	if m.pushToken != previous {
+		return // OnToken already supplied this token or a newer one.
 	}
+	if err != nil {
+		log.Printf("miya: APNs registration failed: %v", err)
+		m.pushError = tr("Unable to register for notifications. Check system notification settings.")
+		uiruntime.Invalidate()
+		return
+	}
+	m.setPushToken(token)
+}
+
+func (m *App) setPushToken(token string) {
+	log.Print("miya: APNs device registration succeeded")
+	m.pushToken = token
+	m.pushError = ""
+	m.syncPush()
 }

@@ -139,9 +139,8 @@ type App struct {
 	Pal          mobilePalette
 	Dark         bool
 	// themed reports pal and the theme set for the current appearance.
-	themed          bool
-	textScale       float32
-	lastNavLocation string
+	themed    bool
+	textScale float32
 
 	Loaded             bool
 	Link, Host         string
@@ -1268,7 +1267,7 @@ func (m *App) Home() {
 func (m *App) Router() *ui.Router {
 	if m.Nav == nil {
 		m.Nav = ui.NewRouter("/")
-		m.Nav.Transition = ui.PageStack
+		m.Nav.Transition = ui.PageSlide
 		// Pages push and pop on a spring that does not bounce, as
 		// UINavigationController's: a slide that an edge swipe let go
 		// part of the way keeps going from there.
@@ -1592,16 +1591,10 @@ func (m *App) buildRoot() {
 					m.CloseDesktopPage(false)
 				}
 			})
-			path, location := nav.Path(), nav.Location()
+			path := nav.Path()
 			// Drawer destinations share the edge gesture; child pages pop.
 			// Remote gestures own the desktop page edges; leave with its back button.
 			nav.DisableBackGesture = mobilePageHasDrawer(path) || path == "/desktop"
-			transition := nav.Transition
-			if runtime.GOOS == "ios" && transition == ui.PageStack && !nav.DisableBackGesture && location == m.lastNavLocation {
-				// MyGo registers edge back in Auto mode. Stack still sets the slide direction when the route changes.
-				nav.Transition = ui.PageAuto
-			}
-			m.lastNavLocation = location
 			nav.View(func(page *ui.Route) {
 				page.Page().Style(mygostyle.Background(p.Bg))
 				if mobileGroupedPage(page.Path()) {
@@ -1638,7 +1631,6 @@ func (m *App) buildRoot() {
 				}
 				page.Page().Style(safeAreaPadding(safe))
 			})
-			nav.Transition = transition
 			// Leaving the remote desktop page ends its lease.
 			// Push and Back update the path at once, so this runs as the page is left.
 			// A floating session keeps its lease until closed or restored.

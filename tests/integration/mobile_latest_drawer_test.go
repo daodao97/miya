@@ -55,7 +55,7 @@ func TestMobileLatestWorksAfterDrawerRoundTrips(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			m := testMobileApp()
 			m.State.BotsSupported = true
-			m.Router().Transition = ui.PageStack
+			m.Router().Transition = ui.PageSlide
 			t1 := makeThread(1, "s1", "巡查任务一")
 			t2 := makeThread(2, "s2", "巡查任务二")
 			t3 := makeThread(3, "s3", "巡查任务三")
