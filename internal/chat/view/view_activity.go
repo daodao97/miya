@@ -445,14 +445,16 @@ func (app *View) activitySubGroupView(block msgfmt.ActivityBlock, streaming bool
 // planChecklistView renders a hoisted turn plan: open and windowed while the
 // turn runs so the user tracks live step progress, condensing to a compact
 // disclosure row once the turn finishes.
-func (app *View) planChecklistView(groupID int, plan msgfmt.TurnPlan, streaming bool, rows *ListHandle) {
-	if len(plan.Steps) == 0 {
-		return
+func (app *View) planChecklistView(groupID int, steps func() []model.PresentedPlanStep, streaming func() bool, rows *ListHandle) {
+	label := ui.NewMemo(func() string { return msgfmt.PlanSummaryLabel(steps()) })
+	isOpen := func() bool { return app.isPlanOpen(groupID, streaming()) }
+	toggle := func() {
+		holdList(rows)
+		app.togglePlanOpen(groupID, streaming())
 	}
-	label := msgfmt.PlanSummaryLabel(plan.Steps)
-	isOpen := func() bool { return app.isPlanOpen(groupID, streaming) }
-	ui.Dynamic(func() {
-		open := isOpen()
+	// Only opening the plan should play FoldReveal. A progress update or
+	// toggling another disclosure must leave the card at full opacity.
+	ui.DynamicOn(isOpen, func(open bool) {
 		if !open {
 			header := widgets.Quiet().Key("plan-collapsed").Style(
 				widgets.HoverColors, s.Width(s.Fill), s.Height(s.Auto),
@@ -460,18 +462,11 @@ func (app *View) planChecklistView(groupID int, plan msgfmt.TurnPlan, streaming 
 			).Role(ui.RoleDisclosure).Expanded(false).Label(label)
 			header.Children(func() {
 				widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
-				widgets.MutedText(label).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"), s.FontFeatures("tnum"))
+				ui.Text(label).Style(s.TextColor(widgets.Muted), s.FontSize(12), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"), s.FontFeatures("tnum"))
 				app.Chevron(false)
 			})
-			header.OnClick(func() {
-				holdList(rows)
-				app.togglePlanOpen(groupID, streaming)
-			})
+			header.OnClick(toggle)
 			return
-		}
-		visible, hiddenBefore, hiddenAfter := plan.Steps, 0, 0
-		if streaming {
-			visible, hiddenBefore, hiddenAfter = msgfmt.WindowPlanSteps(plan.Steps, planStreamingMaxSteps)
 		}
 		ui.Column().Key("plan-open").Style(
 			s.Width(s.Fill), s.MinWidth(0), s.Gap(6),
@@ -495,36 +490,41 @@ func (app *View) planChecklistView(groupID int, plan msgfmt.TurnPlan, streaming 
 				)
 				app.Chevron(true)
 			})
-			header.OnClick(func() {
-				holdList(rows)
-				app.togglePlanOpen(groupID, streaming)
-			})
-			if hiddenBefore > 0 {
-				ui.Text(fmt.Sprintf(tr("… %d earlier"), hiddenBefore)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted), s.Padding(0, 0, 0, 22))
-			}
-			for i, step := range visible {
-				ui.Row().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Start)).Children(func() {
-					planStepMarker(step.Status)
-					textColor := widgets.Muted
-					weight := s.Weight(400)
-					switch strings.ToLower(step.Status) {
-					case "inprogress", "in_progress":
-						textColor, weight = widgets.Ink, 500
-					}
-					t := ui.Text(msgfmt.NativeText(step.Step)).Style(
-						s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(weight),
-						s.LineHeight(1.45), s.TextColor(textColor),
-					)
-					if strings.EqualFold(step.Status, "skipped") {
-						t.Style(s.Strikethrough(true))
-					}
-				})
-			}
-			if hiddenAfter > 0 {
-				ui.Text(fmt.Sprintf(tr("… %d more"), hiddenAfter)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted), s.Padding(0, 0, 0, 22))
-			}
+			header.OnClick(toggle)
+			ui.Dynamic(func() { planChecklistSteps(steps(), streaming()) })
 		})
 	})
+}
+
+func planChecklistSteps(steps []model.PresentedPlanStep, streaming bool) {
+	visible, hiddenBefore, hiddenAfter := steps, 0, 0
+	if streaming {
+		visible, hiddenBefore, hiddenAfter = msgfmt.WindowPlanSteps(steps, planStreamingMaxSteps)
+	}
+	if hiddenBefore > 0 {
+		ui.Text(fmt.Sprintf(tr("… %d earlier"), hiddenBefore)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted), s.Padding(0, 0, 0, 22))
+	}
+	for i, step := range visible {
+		ui.Row().Key(i).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Start)).Children(func() {
+			planStepMarker(step.Status)
+			textColor := widgets.Muted
+			weight := s.Weight(400)
+			switch strings.ToLower(step.Status) {
+			case "inprogress", "in_progress":
+				textColor, weight = widgets.Ink, 500
+			}
+			t := ui.Text(msgfmt.NativeText(step.Step)).Style(
+				s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(weight),
+				s.LineHeight(1.45), s.TextColor(textColor),
+			)
+			if strings.EqualFold(step.Status, "skipped") {
+				t.Style(s.Strikethrough(true))
+			}
+		})
+	}
+	if hiddenAfter > 0 {
+		ui.Text(fmt.Sprintf(tr("… %d more"), hiddenAfter)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(widgets.Muted), s.Padding(0, 0, 0, 22))
+	}
 }
 
 func planStepMarker(status string) {

@@ -2,6 +2,8 @@ package view
 
 import (
 	"fmt"
+	"image/color"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
+	"miya/internal/widgets"
 )
 
 // TestToolFoldFadesIn checks that a tool call's details come in with the
@@ -38,6 +41,96 @@ func TestToolFoldFadesIn(t *testing.T) {
 	tt.Advance(time.Second)
 	if again := tt.Image().RGBAAt(x, y); again != settled {
 		t.Errorf("the details still change once settled: %v, then %v", settled, again)
+	}
+}
+
+// A live checklist can move within the reply, but the card should only
+// fade in when opened. Text is still in the tree during an unintended fade,
+// so sample the painted background in the gap beside the first step.
+func TestLivePlanStaysVisible(t *testing.T) {
+	t.Run("desktop", func(t *testing.T) { testLivePlanStaysVisible(t, false, 744) })
+	t.Run("phone", func(t *testing.T) { testLivePlanStaysVisible(t, true, 390) })
+}
+
+func testLivePlanStaysVisible(t *testing.T, mobile bool, width float32) {
+	t.Helper()
+	plan := model.Message{ID: 2, Role: "activity", Kind: "plan", TurnID: "live", Plan: []model.PlanStep{
+		{Step: "Inspect code", Status: "completed"},
+		{Step: "Fix test", Status: "inProgress"},
+		{Step: "Run checks", Status: "pending"},
+	}}
+	host := newSnapshotHost(model.Thread{ID: 1, Busy: true, TurnID: "live", HistoryLoaded: true, Messages: []model.Message{
+		{ID: 1, Role: "user", TurnID: "live", Content: "Fix the build"},
+		plan,
+		{ID: 3, Role: "tool", Kind: "commandExecution", TurnID: "live", Item: &model.Activity{Command: "ls"}, Status: "completed"},
+		{ID: 4, Role: "tool", Kind: "commandExecution", TurnID: "live", Item: &model.Activity{Command: "go test"}, Status: "inProgress"},
+	}})
+	v := NewConversationView(host)
+	v.Mobile = mobile
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas)).Children(func() { v.MessageList(host.ViewThread) })
+	}, width, 650)
+	tt.Advance(time.Second)
+	background := func() color.RGBA {
+		t.Helper()
+		r, ok := tt.Find("Inspect code")
+		if !ok {
+			t.Fatalf("plan missing: %v", tt.Texts())
+		}
+		return tt.Image().RGBAAt(int(r.X)-4, int(r.Y+r.H/2))
+	}
+	settled := background()
+	check := func(change string) {
+		t.Helper()
+		host.bump()
+		for range 5 {
+			tt.Frame()
+			if got := background(); got != settled {
+				t.Fatalf("card flashed on %s: got %v, want %v", change, got, settled)
+			}
+		}
+	}
+	host.thread.Messages[3].Content = "new output"
+	check("tool output")
+	plan.ID = 5
+	host.thread.Messages = append(host.thread.Messages, plan)
+	check("repeated plan")
+	plan.ID = 6
+	plan.Plan = slices.Clone(plan.Plan)
+	plan.Plan[1].Status, plan.Plan[2].Status = "completed", "inProgress"
+	host.thread.Messages = append(host.thread.Messages, plan)
+	check("progress")
+	if !tt.HasText("Plan · 2 / 3 completed") {
+		t.Fatalf("stale progress: %v", tt.Texts())
+	}
+	if err := tt.Click("2 activities"); err != nil {
+		t.Fatal(err)
+	}
+	check("expanding activities")
+	host.thread.Messages = append(host.thread.Messages, model.Message{ID: 7, Role: "assistant", TurnID: "live", Content: "Next step", Status: "inProgress"})
+	check("moving the plan after a reply")
+
+	if err := tt.Click("Plan · 2 / 3 completed"); err != nil || tt.HasText("Inspect code") {
+		t.Fatalf("plan did not collapse: %v, %v", err, tt.Texts())
+	}
+	plan.ID = 8
+	plan.Plan = slices.Clone(plan.Plan)
+	plan.Plan[2].Status = "completed"
+	host.thread.Messages = append(host.thread.Messages, plan)
+	host.bump()
+	tt.Frame()
+	if tt.HasText("Inspect code") || !tt.HasText("Plan · 3 / 3 completed") {
+		t.Fatalf("collapsed plan lost its state or progress: %v", tt.Texts())
+	}
+	if err := tt.Click("Plan · 3 / 3 completed"); err != nil {
+		t.Fatal(err)
+	}
+	if background() == settled {
+		t.Fatal("opening the plan skipped its fade")
+	}
+	tt.Advance(time.Second)
+	if background() != settled {
+		t.Fatal("opened plan did not settle")
 	}
 }
 

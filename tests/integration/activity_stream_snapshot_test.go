@@ -137,6 +137,7 @@ func TestActivityStreamSnapshots(t *testing.T) {
 		} else {
 			app.Appearance = "light"
 		}
+		app.Refresh()
 		c := app.C.(*controller.Controller)
 		c.SetReady(true)
 		c.SetThreads([]model.Thread{liveThread, doneThread})

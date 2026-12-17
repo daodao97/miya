@@ -835,7 +835,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, showGenerated bool) {
 	type replyItem struct {
 		key       any
-		plan      *msgfmt.TurnPlan
+		plan      []model.PresentedPlanStep
 		run       msgfmt.ActivityRun
 		groupID   int
 		gap       float32
@@ -858,10 +858,9 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 			return replyGap
 		}
 		appendPlan := func() {
-			p := plan
 			items = append(items, replyItem{
 				key:       fmt.Sprintf("plan:%d", g.ID),
-				plan:      &p,
+				plan:      plan.Steps,
 				groupID:   g.ID,
 				gap:       nextGap(true),
 				streaming: g.Streaming,
@@ -907,9 +906,17 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 	}, func(item *ui.Store[replyItem]) {
 		margin := mygostyle.Dynamic(func() mygostyle.Attr { return mygostyle.Margin(item.Get().gap, 0, 0, 0) })
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), margin).Children(func() {
+			// A plan has its own key for the whole reply. Keep the disclosure
+			// mounted as new plan messages arrive or the row moves.
+			if cur := item.Peek(); cur.plan != nil {
+				app.planChecklistView(cur.groupID, func() []model.PresentedPlanStep {
+					return item.Get().plan
+				}, func() bool { return item.Get().streaming }, rows)
+				return
+			}
 			ui.Show(func() bool {
 				cur := item.Get()
-				return cur.plan == nil && len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "assistant"
+				return len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "assistant"
 			}, func() {
 				app.assistantText(item.Peek().key, func() string {
 					cur := item.Get()
@@ -928,8 +935,6 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 				ui.Dynamic(func() {
 					cur := item.Get()
 					switch {
-					case cur.plan != nil:
-						app.planChecklistView(cur.groupID, *cur.plan, cur.streaming, rows)
 					case len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "user":
 						m := cur.run.Messages[0]
 						app.delegationReceipt(msgfmt.MessageGroup{ID: m.ID}, m.Delegations, rows)
