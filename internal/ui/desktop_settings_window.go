@@ -22,7 +22,7 @@ var settingsWindow *mygo.Window
 func (app *App) openSettings(tab int) bool {
 	defer app.Bump()
 	app.closeMenus()
-	app.account.invalidateAntigravityLogins()
+	app.account.invalidateLoginsOnReturn()
 	if tab >= 0 {
 		app.SettingsTab = tab
 	}
@@ -78,7 +78,7 @@ func (app *App) showSettingsWindow() {
 	w.OnFocus(func() {
 		w.Update(func() {
 			source := hub.settingsWorkspace()
-			source.account.invalidateAntigravityLogins()
+			source.account.invalidateLoginsOnReturn()
 			if source.SettingsTab == AgentsSettingsTab || source.SettingsTab == AccountSettingsTab {
 				source.Bump()
 			} else if source.SettingsTab == remoteControlSettingsTab {

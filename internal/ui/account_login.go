@@ -110,11 +110,11 @@ func (s *accountView) ensureProfileLoginChecked(agentID, profileID string) {
 	s.profileLoginAction(agentID, pid, "check")
 }
 
-// agy can switch accounts outside Miya. Recheck when the user returns to
-// settings, without polling on each render or interrupting an OAuth flow.
-func (s *accountView) invalidateAntigravityLogins() {
+// Recheck externally managed accounts on return to settings without polling
+// on each render or interrupting an OAuth flow.
+func (s *accountView) invalidateLoginsOnReturn() {
 	for pid, st := range s.profileLogins {
-		if s.profileLoginAgent[pid] == agentmeta.Antigravity && !st.Busy && !st.State.Active() {
+		if !st.Busy && !st.State.Active() && agentmeta.UsageFor(s.profileLoginAgent[pid]).LoginRequiresFreshIdentity {
 			delete(s.profileChecked, pid)
 		}
 	}
@@ -152,9 +152,8 @@ func (s *accountView) profileEmail(v profile.View) string {
 			}
 		}
 	}
-	// A cached usage reading can predate an agy account switch or sign-out,
-	// or belong to a different profile of the same agent.
-	if v.Agent == agentmeta.Antigravity {
+	// Cached usage can predate an account switch or sign-out.
+	if desc.LoginRequiresFreshIdentity {
 		return ""
 	}
 	if v.Legacy && s.app != nil && s.app.C != nil {
@@ -189,7 +188,7 @@ func (s *accountView) profileLoginAction(agentID, profileID, action string) {
 	if state == nil || state.Busy {
 		return
 	}
-	if action == "check" && agentID == agentmeta.Antigravity {
+	if action == "check" && desc.LoginRequiresFreshIdentity {
 		state.State.Identity = nil
 	}
 	if state.timer != nil {

@@ -39,7 +39,7 @@ func (d *DesktopUsage) reading(agent string) agentusage.Reading {
 }
 
 func usageProfileHeaders(readings []agentusage.Reading) bool {
-	if len(readings) == 1 && readings[0].Agent == agentmeta.Antigravity {
+	if len(readings) == 1 && agentmeta.UsageFor(readings[0].Agent).UsageAccountHeader {
 		r := readings[0]
 		return r.ProfileName != "" || r.Account != "" || r.Plan != ""
 	}
@@ -47,7 +47,7 @@ func usageProfileHeaders(readings []agentusage.Reading) bool {
 }
 
 func usageReadingLabel(r agentusage.Reading) string {
-	if r.Agent == agentmeta.Antigravity && r.ProfileName == "" && r.ProfileID == "" {
+	if r.ProfileName == "" && r.ProfileID == "" && agentmeta.UsageFor(r.Agent).UsageAccountHeader {
 		return agentusage.AgentName(r.Agent)
 	}
 	return textutil.FirstNonEmpty(strings.TrimSpace(r.ProfileName), strings.TrimSpace(r.Account), strings.TrimSpace(r.ProfileID), agentusage.AgentName(r.Agent))

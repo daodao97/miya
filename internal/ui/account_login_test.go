@@ -99,7 +99,7 @@ func TestAntigravityProfileEmailRefreshesOnReopen(t *testing.T) {
 		}
 	}
 	app.account.profileLogins[v.ID].State.Phase = "waiting"
-	app.account.invalidateAntigravityLogins()
+	app.account.invalidateLoginsOnReturn()
 	if !app.account.profileChecked[v.ID] {
 		t.Fatal("returning to settings interrupted an active login")
 	}
