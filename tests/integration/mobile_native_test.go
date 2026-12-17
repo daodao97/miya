@@ -178,7 +178,7 @@ func TestMobileConversationEdgeOpensDrawer(t *testing.T) {
 			m.Draft = "保留草稿"
 			m.Refresh()
 			history := len(m.Router().History())
-			if !m.Router().DisableBackGesture {
+			if !m.Router().DisableEdgeSwipe {
 				t.Fatal("conversation should disable the router's back gesture")
 			}
 			start := ui.Point{X: 8, Y: 350}

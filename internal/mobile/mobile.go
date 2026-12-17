@@ -1583,7 +1583,7 @@ func (m *App) buildRoot() {
 		default:
 			nav := m.Router()
 			ui.Watch(nav.Path, func(path, _ string) {
-				nav.DisableBackGesture = mobilePageHasDrawer(path) || path == "/desktop"
+				nav.DisableEdgeSwipe = mobilePageHasDrawer(path) || path == "/desktop"
 				if m.voice != nil && !m.voicePage() {
 					m.cancelVoice()
 				}
@@ -1594,7 +1594,7 @@ func (m *App) buildRoot() {
 			path := nav.Path()
 			// Drawer destinations share the edge gesture; child pages pop.
 			// Remote gestures own the desktop page edges; leave with its back button.
-			nav.DisableBackGesture = mobilePageHasDrawer(path) || path == "/desktop"
+			nav.DisableEdgeSwipe = mobilePageHasDrawer(path) || path == "/desktop"
 			nav.View(func(page *ui.Route) {
 				page.Page().Style(mygostyle.Background(p.Bg))
 				if mobileGroupedPage(page.Path()) {

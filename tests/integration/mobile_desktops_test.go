@@ -443,7 +443,7 @@ func TestMobileDesktopManagerSharesDrawerBackBehavior(t *testing.T) {
 		t.Fatal(err)
 	}
 	openMobileDrawer(t, tt)
-	if m.Router().Path() != "/desktops" || !m.Menu || !m.Router().DisableBackGesture {
+	if m.Router().Path() != "/desktops" || !m.Menu || !m.Router().DisableEdgeSwipe {
 		t.Fatal("desktop manager should return to the drawer")
 	}
 }

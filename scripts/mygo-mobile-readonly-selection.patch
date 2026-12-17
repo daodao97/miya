@@ -17,17 +17,15 @@
  }
 --- a/ui/richtext.go
 +++ b/ui/richtext.go
-@@ -548,6 +548,10 @@
- 			tn.focusLink(tn.press)
- 		}
- 		tn.scoped = nil
-+		if e.byFinger {
-+			// Fingers may tap links. Text selection starts with a hold.
-+			return
+@@ -567 +567,4 @@
+-		tn.startSelection(ev)
++		// Fingers may tap links. Text selection starts with a hold.
++		if !e.byFinger {
++			tn.startSelection(ev)
 +		}
- 		if tn.press < 0 && !tn.selectable && !tn.unselectable {
- 			// A press beside the links of a text in a Selectable
- 			// container selects in the container.
+@@ -569 +572 @@
+-		if p := tn.linkPress; tn.press >= 0 && p.Button == 0 && tn.selects() {
++		if p := tn.linkPress; tn.press >= 0 && p.Button == 0 && !e.byFinger && tn.selects() {
 --- a/ui/textselect.go
 +++ b/ui/textselect.go
 @@ -441,7 +441,7 @@
