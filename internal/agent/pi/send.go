@@ -198,6 +198,9 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 		if rec, err := pinative.LoadRecordFor(profileID, t.ServerID); err == nil {
 			opts.SessionFile = rec.SessionFile
 		}
+		if opts.SessionFile == "" {
+			opts.SessionFile = findSessionFileFor(profileID, snap.ConfigDir, cwd, t.ServerID)
+		}
 	}
 	var run *pinative.Client
 	started := make(chan struct{})

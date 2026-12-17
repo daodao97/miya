@@ -9,6 +9,7 @@ import (
 	"miya/internal/agent/catalog"
 	claudelogin "miya/internal/agent/claude/login"
 	codexlogin "miya/internal/agent/codex/login"
+	codex "miya/internal/agent/codex/native"
 	pinative "miya/internal/agent/pi/native"
 	"miya/internal/agent/profile"
 	"miya/internal/uiruntime"
@@ -69,15 +70,25 @@ func (c *Controller) refreshAgentAccounts() {
 
 func (c *Controller) agentAccountCheck(id string) func(context.Context) bool {
 	if len(c.Profiles.Profiles) > 0 {
-		var checks []func(context.Context) bool
+		var fastChecks, slowChecks []func(context.Context) bool
+		hasAgentProfile := false
 		for _, p := range c.Profiles.Profiles {
-			if p.Agent != id || !p.Enabled || p.Archived {
+			if p.Agent != id || p.Archived {
 				continue
 			}
-			if check := c.profileAccountCheck(p); check != nil {
-				checks = append(checks, check)
+			hasAgentProfile = true
+			if !p.Enabled {
+				continue
+			}
+			if check, slow := c.profileAccountCheck(p); check != nil {
+				if slow {
+					slowChecks = append(slowChecks, check)
+				} else {
+					fastChecks = append(fastChecks, check)
+				}
 			}
 		}
+		checks := append(fastChecks, slowChecks...)
 		if len(checks) > 0 {
 			return func(ctx context.Context) bool {
 				for _, check := range checks {
@@ -88,60 +99,86 @@ func (c *Controller) agentAccountCheck(id string) func(context.Context) bool {
 				return false
 			}
 		}
+		if hasAgentProfile {
+			return func(context.Context) bool { return false }
+		}
 	}
 	return c.legacyAgentAccountCheck(id)
 }
 
-func (c *Controller) profileAccountCheck(p profile.Profile) func(context.Context) bool {
+func checkCodexProvider(ctx context.Context, prov codexlogin.Provider) bool {
+	identity, err := prov.Check(ctx)
+	if err == nil {
+		return identity.LoggedIn
+	}
+	if prov.Client != nil && ctx.Err() == nil {
+		identity, err = prov.Check(ctx)
+		return err == nil && identity.LoggedIn
+	}
+	return false
+}
+
+func (c *Controller) profileAccountCheck(p profile.Profile) (func(context.Context) bool, bool) {
 	if p.AuthMode == profile.AuthProvider {
 		if _, ok := c.Providers.cfg.TargetFor(p.Agent, p.ProviderID); ok {
-			return func(context.Context) bool { return true }
+			return func(context.Context) bool { return true }, false
 		}
-		return nil
+		return nil, false
 	}
 	switch p.Agent {
 	case catalog.Codex:
 		cl := c.codexClientForProfile(p.ID)
-		if cl == nil || !c.codexReadyForProfile(p.ID) {
-			return nil
+		if cl != nil && c.codexReadyForProfile(p.ID) {
+			prov := codexlogin.Provider{Client: cl}
+			return func(ctx context.Context) bool { return checkCodexProvider(ctx, prov) }, false
 		}
-		prov := codexlogin.Provider{Client: cl}
-		return func(ctx context.Context) bool {
-			identity, err := prov.Check(ctx)
-			return err == nil && identity.LoggedIn
+		if rt, ok := c.codexRuntimes().Get(p.ID); ok && rt.Connecting {
+			return nil, false
 		}
+		binary, _, configDir, err := c.codexLaunchForProfile(p.ID)
+		if err != nil {
+			return nil, false
+		}
+		if binary == "" {
+			binary, err = codex.Binary()
+			if err != nil {
+				return nil, false
+			}
+		}
+		prov := codexlogin.Provider{Binary: binary, Home: configDir}
+		return func(ctx context.Context) bool { return checkCodexProvider(ctx, prov) }, true
 	case catalog.Claude:
 		st := c.claudeSnapshotForProfile(p.ID)
 		if st.Binary == "" || st.Error != "" {
-			return nil
+			return nil, false
 		}
 		if pinative.ProviderFromClaude(st.Args, st.Env).Token != "" {
-			return func(context.Context) bool { return true }
+			return func(context.Context) bool { return true }, false
 		}
 		prov := claudelogin.Provider{Binary: st.Binary, Home: st.ConfigDir, Env: st.Env}
 		return func(ctx context.Context) bool {
 			identity, err := prov.Check(ctx)
 			return err == nil && identity.LoggedIn
-		}
+		}, false
 	case catalog.Pi:
 		st := c.piSnapshotForProfile(p.ID)
 		if st.Binary == "" || st.Error != "" {
-			return nil
+			return nil, false
 		}
 		if st.Provider.Usable() {
-			return func(context.Context) bool { return true }
+			return func(context.Context) bool { return true }, false
 		}
 		binary, args, env := st.Binary, st.Args, st.Env
-		return func(ctx context.Context) bool { return pinative.HasAvailableModels(ctx, binary, args, env) }
+		return func(ctx context.Context) bool { return pinative.HasAvailableModels(ctx, binary, args, env) }, false
 	case catalog.Antigravity:
 		st := c.antigravityStateForProfile(p.ID)
 		if st.Binary == "" || st.Problem != "" {
-			return nil
+			return nil, false
 		}
 		binary, env := st.Binary, st.Env
-		return func(ctx context.Context) bool { return agyquota.SignedInWithEnv(ctx, binary, env) }
+		return func(ctx context.Context) bool { return agyquota.SignedInWithEnv(ctx, binary, env) }, false
 	}
-	return nil
+	return nil, false
 }
 
 func (c *Controller) legacyAgentAccountCheck(id string) func(context.Context) bool {
@@ -151,14 +188,19 @@ func (c *Controller) legacyAgentAccountCheck(id string) func(context.Context) bo
 		if _, ok := c.Providers.cfg.For(id); ok {
 			return func(context.Context) bool { return true }
 		}
-		if c.Client == nil || c.Ready == nil || !c.Ready() {
+		if c.Client != nil && c.Ready != nil && c.Ready() {
+			p := codexlogin.Provider{Client: c.Client}
+			return func(ctx context.Context) bool { return checkCodexProvider(ctx, p) }
+		}
+		if c.Connecting {
 			return unavailable
 		}
-		p := codexlogin.Provider{Client: c.Client}
-		return func(ctx context.Context) bool {
-			identity, err := p.Check(ctx)
-			return err == nil && identity.LoggedIn
+		binary, err := codex.Binary()
+		if err != nil || binary == "" {
+			return unavailable
 		}
+		p := codexlogin.Provider{Binary: binary}
+		return func(ctx context.Context) bool { return checkCodexProvider(ctx, p) }
 	case catalog.Claude:
 		if c.ClaudeBinary == "" {
 			return unavailable

@@ -52,6 +52,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, BotsRevision: c.BotsRevision, BotsSupported: true, Bots: c.BotViews(), TranslationRevision: c.TranslationRevision, Translation: &translation, Translating: translatingKeys(), Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), Quotas: c.PhoneQuotas()}
 	s.TurnControls = true
 	s.SendReceipts = true
+	s.ProfileRetry = true
 	s.AgentUIs = c.uiStore.List()
 	if len(s.Bots) > 0 {
 		s.BotThreads = make(map[string][]model.Thread, len(s.Bots))
@@ -128,6 +129,7 @@ type phoneThread struct {
 	agyBinary       string
 	agyEnv          []string
 	claudeConfigDir string
+	piConfigDir     string
 }
 
 func (c *Controller) phoneThread(id int) phoneThread {
@@ -535,6 +537,8 @@ func (c *Controller) phoneThreadSnapshot(t model.Thread, cwd string) phoneThread
 		p.agyEnv = append([]string(nil), st.Env...)
 	case catalog.Claude:
 		p.claudeConfigDir = c.claudeConfigDirForProfile(model.ThreadProfileID(t))
+	case catalog.Pi:
+		p.piConfigDir = c.piSnapshotForProfile(model.ThreadProfileID(t)).ConfigDir
 	}
 	return p
 }
@@ -567,7 +571,7 @@ func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, strin
 		messages, err = antigravity.HistoryWithEnv(cctx, t.agyBinary, t.cwd, model.ThreadProfileID(th), th.ServerID, t.agyEnv)
 	} else if th.Agent == "pi" {
 		// Pi conversations are kept by Miya and pi; Codex never saw them.
-		if messages, err = piagent.HistoryFor(model.ThreadProfileID(th), th.ServerID); err == nil {
+		if messages, err = piagent.HistoryIn(model.ThreadProfileID(th), t.piConfigDir, t.cwd, th.ServerID); err == nil {
 			for i := range messages {
 				if messages[i].Status == "inProgress" {
 					messages[i].Status = "interrupted"

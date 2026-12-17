@@ -143,6 +143,9 @@ func (c *Controller) SteerQueued(threadID, queuedID int) {
 			continue
 		}
 		req := q.SendRequest
+		if switchesProfile(t, req) {
+			return
+		}
 		req.ThreadID, req.Steer = threadID, true
 		if c.BackendOf(t).Steer(t, req) {
 			c.RemoveQueued(threadID, queuedID)

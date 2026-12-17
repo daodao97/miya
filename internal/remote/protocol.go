@@ -118,7 +118,10 @@ type Request struct {
 	Project   string `json:"project,omitempty"`
 	Agent     string `json:"agent,omitempty"`
 	ProfileID string `json:"profileId,omitempty"`
-	Text      string `json:"text,omitempty"`
+	// A retry identifies the failed session above, independently of its destination.
+	TargetAgent     string `json:"targetAgent,omitempty"`
+	TargetProfileID string `json:"targetProfileId,omitempty"`
+	Text            string `json:"text,omitempty"`
 	// Lang is the language a translate request asks for; older desktops
 	// ignore it and translate into Simplified Chinese. Model is the model of
 	// Agent that translates, its default when empty.

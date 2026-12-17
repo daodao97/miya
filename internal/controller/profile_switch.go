@@ -12,12 +12,17 @@ import (
 const handoffContextBudgetChars = 48_000
 const handoffMaxSingleMessageChars = 12_000
 
+func switchesProfile(t model.Thread, req model.SendRequest) bool {
+	return req.Agent != "" && req.Agent != model.ThreadAgent(t) ||
+		req.ProfileID != "" && req.ProfileID != model.ThreadProfileID(t)
+}
+
 // switchThreadProfile transitions an existing conversation to targetAgent /
 // targetProfileID. It records the outgoing profile's native session and seen
 // message cursor in Thread.ProfileSessions, restores any prior session for the
 // target profile (or starts a fresh one), and returns a <conversation-history>
 // TurnNote containing all messages the target profile has not seen yet.
-func (c *Controller) switchThreadProfile(threadID int, targetAgent, targetProfileID string) (string, bool) {
+func (c *Controller) switchThreadProfile(threadID int, targetAgent, targetProfileID string, replaceFrom int) (string, bool) {
 	t := c.ThreadWithID(threadID)
 	if t.ID == 0 {
 		return "", false
@@ -36,9 +41,20 @@ func (c *Controller) switchThreadProfile(threadID int, targetAgent, targetProfil
 		return "", false
 	}
 
+	// Pi keeps an RPC process keyed by thread ID between turns. Detach it
+	// before another profile can reuse it or receive its events.
+	if oldAgent == catalog.Pi && c.Pi.Runs[threadID] != nil {
+		c.BackendOf(t).Suspend(t)
+	}
+
 	var seenCount int
 	var snapshot []model.Message
 	c.Update(threadID, func(th *model.Thread) {
+		// The destination is ready. Replace the failed turn atomically with
+		// the switch, excluding its prompt from the handoff as well.
+		if replaceFrom >= 0 {
+			th.Messages = th.Messages[:replaceFrom]
+		}
 		if th.ProfileSessions == nil {
 			th.ProfileSessions = map[string]model.ProfileSession{}
 		}

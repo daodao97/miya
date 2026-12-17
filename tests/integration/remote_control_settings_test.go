@@ -12,10 +12,21 @@ import (
 	"miya/internal/desktop"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/widgets"
 )
 
 func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) { checkServicePermissions(t, theme) })
+	}
+}
+
+func checkServicePermissions(t *testing.T, theme string) {
 	app, tt := testApp(t)
+	defer tt.Close()
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	app.Appearance = theme
+	tt.SetDark(theme == "dark")
 	d := &testDispatch{}
 	c := app.C.(*controller.Controller)
 	c.Run = d.push
@@ -26,7 +37,11 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 	go func() {
 		defer peer.Close()
 		decode, encode := json.NewDecoder(peer), json.NewEncoder(peer)
-		permission := permissionflow.Denied
+		permissions := desktop.Permissions{
+			Supported:       true,
+			ScreenRecording: permissionflow.Denied,
+			Accessibility:   permissionflow.Granted,
+		}
 		for {
 			var req svcproto.Request
 			if decode.Decode(&req) != nil {
@@ -34,15 +49,13 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 			}
 			reply := map[string]any{"id": req.ID}
 			if req.Op == desktop.PermissionStatusOp {
-				reply["result"] = desktop.Permissions{
-					Supported:       true,
-					ScreenRecording: permission,
-					Accessibility:   permissionflow.Granted,
-				}
-				if permission == permissionflow.Denied {
-					permission = permissionflow.Granted
+				reply["result"] = permissions
+				if permissions.ScreenRecording == permissionflow.Denied {
+					permissions.ScreenRecording = permissionflow.Granted
+				} else if permissions.Accessibility == permissionflow.Granted {
+					permissions.Accessibility = permissionflow.Denied
 				} else {
-					permission = permissionflow.Denied
+					permissions.Accessibility = permissionflow.Granted
 				}
 			}
 			if encode.Encode(reply) != nil {
@@ -69,23 +82,37 @@ func TestRemoteControlSettingsChecksServicePermissions(t *testing.T) {
 		t.Fatalf("expected %q without %q, got %q", want, unwanted, tt.Texts())
 	}
 	waitForStatus("Not granted", "")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
 	for _, want := range []string{"Screen Recording", "Accessibility", "Granted"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %q", want, tt.Texts())
 		}
 	}
-	saveReconnectSnapshot(t, tt, "settings-remote-control")
+	if theme == "light" {
+		saveReconnectSnapshot(t, tt, "settings-remote-control")
+	}
 	if err := tt.Click("Check again"); err != nil {
 		t.Fatal(err)
 	}
 	waitForStatus("Granted", "Not granted")
+	granted := 0
+	for _, label := range tt.Texts() {
+		if label == "Granted" {
+			granted++
+		}
+	}
+	if granted != 2 || tt.HasText("Open System Settings") {
+		t.Fatalf("expected both service grants without a settings prompt: %q", tt.Texts())
+	}
+	saveReconnectSnapshot(t, tt, "settings-remote-granted-"+theme)
 	if err := tt.Click("General"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Phone"); err != nil {
 		t.Fatal(err)
 	}
-	waitForStatus("Not granted", "")
+	waitForStatus("Not granted", "Granted · restart required")
 	tt.Advance(3 * time.Second)
 	waitForStatus("Granted", "Not granted")
 	client.Close()

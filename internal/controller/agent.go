@@ -200,10 +200,10 @@ func (c *Controller) hasProfileBackend(pid string) bool {
 
 func (c *Controller) CurrentBackend() agent.Adapter {
 	if t := c.Current(); t.ID != 0 {
-		if _, pid := c.threadSwitchTarget(t.ID); pid != "" {
-			if b, err := c.BackendForProfile(pid); err == nil {
-				return b
-			}
+		if agent, pid := c.threadSwitchTarget(t.ID); pid != "" {
+			// A mirror may only have a view of a custom profile. Never expose
+			// the outgoing agent's model controls for the incoming profile.
+			return c.BackendOf(model.Thread{Agent: agent, ProfileID: pid})
 		}
 		return c.BackendOf(t)
 	}
@@ -242,7 +242,7 @@ func (c *Controller) discoverAll() {
 		b.Discover()
 	}
 	for _, p := range c.Profiles.Profiles {
-		if p.Archived || !p.Enabled || p.Agent == catalog.Codex || p.Agent == catalog.Claude || seen[p.ID] {
+		if p.Archived || !p.Enabled || p.Agent == catalog.Codex || p.Agent == catalog.Claude || p.Agent == catalog.Pi || seen[p.ID] {
 			continue
 		}
 		seen[p.ID] = true
@@ -471,8 +471,13 @@ func (c *Controller) Submit(req model.SendRequest) int {
 	return c.SubmitExpanded(req)
 }
 
-// submitExpanded starts or queues req, its references already expanded.
+// SubmitExpanded starts or queues req, its references already expanded.
 func (c *Controller) SubmitExpanded(req model.SendRequest) int {
+	return c.submitExpanded(req, -1)
+}
+
+// replaceFrom is the failed prompt's index for a cross-profile retry, or -1.
+func (c *Controller) submitExpanded(req model.SendRequest, replaceFrom int) int {
 	req.Text = strings.TrimSpace(req.Text)
 	if req.Text == "" && len(req.Attachments) == 0 {
 		return 0
@@ -504,13 +509,22 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 	if t.Busy || t.Loading {
 		// A new group message has its own recipient set; don't steer it into
 		// a turn whose recipients have already been fixed.
-		if req.Steer && t.Busy && !t.Loading {
+		if req.Steer && t.Busy && !t.Loading && !switchesProfile(t, req) {
 			owner, _ := c.BotForPath(c.ThreadWorkspace(t.ID))
 			if len(owner.Members) == 0 && c.BackendOf(t).Steer(t, req) {
 				return t.ID
 			}
 		}
 		return c.enqueue(t.ID, req)
+	}
+	// Claude can keep a process alive for background work after the reply.
+	// It still owns this thread's events and cannot serve another profile.
+	if t.ID != 0 && switchesProfile(t, req) && c.ClaudeRuns[t.ID] != nil {
+		c.LastSubmitError = tr("This conversation is running. Try again later.")
+		if c.SetStatus != nil {
+			c.SetStatus(c.LastSubmitError)
+		}
+		return 0
 	}
 	cwd := c.Cwd
 	if t.ID != 0 {
@@ -558,8 +572,8 @@ func (c *Controller) SubmitExpanded(req model.SendRequest) int {
 		}
 		return 0
 	}
-	if t.ID != 0 && (req.ProfileID != model.ThreadProfileID(t) || req.Agent != model.ThreadAgent(t)) {
-		if note, switched := c.switchThreadProfile(t.ID, req.Agent, req.ProfileID); switched {
+	if t.ID != 0 && switchesProfile(t, req) {
+		if note, switched := c.switchThreadProfile(t.ID, req.Agent, req.ProfileID, replaceFrom); switched {
 			t = c.ThreadWithID(t.ID)
 			if note != "" {
 				if req.TurnNote == "" {

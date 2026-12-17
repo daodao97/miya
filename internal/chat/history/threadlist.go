@@ -6,10 +6,10 @@ package history
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 )
 
 type Cache struct {
@@ -55,14 +55,7 @@ func Write(projects map[string][]model.Thread) {
 			})
 		}
 	}
-	data, err := json.Marshal(Cache{Projects: metadata})
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
-	_ = os.WriteFile(path, data, 0600)
+	_ = fsutil.WritePrivateJSON(path, Cache{Projects: metadata})
 }
 
 // persistThreadListCache writes the sidebar's cache; tests replace it.

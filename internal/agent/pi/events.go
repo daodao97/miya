@@ -237,10 +237,12 @@ func (b Adapter) LoadHistory(t model.Thread) {
 		return
 	}
 	cwd := c.ThreadWorkspace(t.ID)
-	profileID := firstOf(t.ProfileID, c.Snapshot().ProfileID)
+	snap := c.Snapshot()
+	profileID := firstOf(t.ProfileID, snap.ProfileID)
+	configDir := snap.ConfigDir
 	c.Update(t.ID, func(t *model.Thread) { t.Loading = true })
 	go func() {
-		messages, err := HistoryFor(profileID, t.ServerID)
+		messages, err := HistoryIn(profileID, configDir, cwd, t.ServerID)
 		c.Dispatch(func() {
 			if c.ThreadWorkspace(t.ID) != cwd || c.ThreadWithID(t.ID).ServerID != t.ServerID {
 				return

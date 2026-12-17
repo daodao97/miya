@@ -93,6 +93,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"stop":                 (*phoneSession).onStop,
 	"task":                 (*phoneSession).onTask,
 	"retry":                (*phoneSession).onRetry,
+	"retry-with-profile":   (*phoneSession).onRetry,
 	"dequeue":              (*phoneSession).onQueueAction,
 	"split-queue":          (*phoneSession).onQueueAction,
 	"combine-queue":        (*phoneSession).onQueueAction,
@@ -529,22 +530,42 @@ func (ps *phoneSession) onTask(r remote.Request) bool {
 	return true
 }
 
-// onRetry answers a phone's "retry" request; false ends the connection.
+// Resolve the source session before applying a target chosen on the phone.
 func (ps *phoneSession) onRetry(r remote.Request) bool {
-	message, _ := async.OnMain(ps.ctx, ps.c.Dispatch, func() string {
+	reply, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame {
+		f := remote.Frame{Type: "action", Thread: r.Thread, RequestID: r.RequestID}
 		t := ps.c.PhoneThreadFor(r)
 		if !t.Found {
-			return "Conversation is no longer on the desktop"
+			f.Error = "Conversation is no longer on the desktop"
+			return f
 		}
-		if err := ps.c.RetryResponse(appmodel.RetryRequest{ThreadID: t.Thread.ID, MessageID: r.MessageID}); err != nil {
-			return err.Error()
+		req := appmodel.RetryRequest{ThreadID: t.Thread.ID, MessageID: r.MessageID}
+		if r.Op == "retry-with-profile" {
+			if strings.TrimSpace(r.TargetAgent) == "" || strings.TrimSpace(r.TargetProfileID) == "" {
+				f.Error = "Missing retry target"
+				return f
+			}
+			send, err := ps.c.PhoneSendRequest(remote.Request{ProfileID: r.TargetProfileID, Options: r.Options}, nil, r.TargetAgent)
+			if err != nil {
+				f.Error = err.Error()
+				return f
+			}
+			req.Agent, req.ProfileID = send.Agent, r.TargetProfileID
+			req.Model, req.Effort, req.Policy, req.ExplicitSettings = send.Model, send.Effort, send.Policy, send.ExplicitSettings
 		}
-		return ""
+		if err := ps.c.retryResponse(req); err != nil {
+			f.Error = err.Error()
+		} else if r.Op == "retry-with-profile" {
+			f.Thread = t.Thread.ID
+			if ps.sub == f.Thread && (ps.subscription.ServerID == "" || ps.subscription.ServerID == r.ServerID) {
+				// The previous durable ID no longer addresses this conversation.
+				cur := ps.c.ThreadWithID(f.Thread)
+				ps.onSubscribe(remote.Request{Thread: cur.ID, ServerID: cur.ServerID, Agent: model.ThreadAgent(cur), ProfileID: model.ThreadProfileID(cur), Project: t.cwd})
+			}
+		}
+		return f
 	})
-	if !ps.send(remote.Frame{Type: "action", Thread: r.Thread, Error: message}) {
-		return false
-	}
-	return true
+	return ok && ps.send(reply)
 }
 
 // onQueueAction answers a phone's "dequeue", "steer-queued", "drain-queue" request; false ends the connection.

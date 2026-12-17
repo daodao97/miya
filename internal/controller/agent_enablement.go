@@ -70,7 +70,7 @@ func (c *Controller) AgentInstall(id string) (path, problem string) {
 
 func (c *Controller) agentBinary(id string) (path, problem string) {
 	if c.Remote != nil {
-		if info, ok := c.agentUpdates[id]; ok {
+		if info, ok := c.agentUpdates[id]; ok && info.Path != "" {
 			return info.Path, ""
 		}
 		if id == agentmeta.Codex {
@@ -78,6 +78,9 @@ func (c *Controller) agentBinary(id string) (path, problem string) {
 				return "codex", ""
 			}
 			return "", ""
+		}
+		if info, ok := c.agentUpdates[id]; ok {
+			return info.Path, ""
 		}
 	}
 	switch id {
@@ -121,6 +124,9 @@ func (c *Controller) RecheckAgents() {
 		c.applyPiCommand(c.Pi.Command)
 		c.applyClaudeCommand(c.ClaudeCommand)
 		c.CheckAgentUpdates()
+		if c.AgentEnabled(agentmeta.Codex) {
+			c.Connect()
+		}
 		c.antigravityAdapter().Reconnect()
 		c.refreshAgentAccounts()
 	} else {

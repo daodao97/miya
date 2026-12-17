@@ -12,14 +12,11 @@ import (
 
 func (c *Controller) CurrentAgentControls() agent.Controls {
 	b, t := c.CurrentBackend(), c.Current()
-	if !t.AgentConfig.Set {
+	// The outgoing conversation's overrides are cleared on a profile switch.
+	if _, pid := c.threadSwitchTarget(t.ID); !t.AgentConfig.Set || pid != "" {
 		return b
 	}
 	if pi, ok := b.(*piagent.Adapter); ok {
-		// Switching profiles clears the previous conversation override on send.
-		if _, pid := c.threadSwitchTarget(t.ID); pid != "" {
-			return b
-		}
 		t.AgentConfig.Model = pi.ServedModel(t.AgentConfig.Model)
 	}
 	return conversationControls{Controls: b, option: c.conversationModelOptions(t, b), config: t.AgentConfig, update: func(change mcpproto.AgentConfigChange) {

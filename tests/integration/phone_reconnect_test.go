@@ -231,3 +231,75 @@ func TestPhoneRetrySameSubscriptionReadsHistoryAgain(t *testing.T) {
 		t.Fatalf("retry reused the cached history-read failure: %+v", d)
 	}
 }
+
+func TestPhoneRetrySwitchesProfileAndFollowsNewSession(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	bin, err := filepath.Abs("testdata/codex-server.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_BINARY", bin)
+	c := serverController(t.TempDir(), "")
+	c.Ctx, c.Cancel = context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		c.Cancel()
+		if c.Client != nil {
+			c.Client.Close()
+		}
+	})
+	conn, ex := serveTestPhone(t, c)
+	ex.Do(c.Connect)
+	for ready := false; !ready; {
+		if conn.ctx.Err() != nil {
+			t.Fatal("Codex fixture did not connect")
+		}
+		time.Sleep(5 * time.Millisecond)
+		ex.Do(func() { ready = c.Ready() && c.HistoryStatus() == "" && len(c.Models()) > 0 })
+	}
+	th := failedPiThread()
+	ex.Do(func() {
+		c.Serial = 100
+		c.SetThreads([]model.Thread{th})
+	})
+	r := remote.Request{Op: "subscribe", Thread: th.ID, ServerID: th.ServerID, Agent: th.Agent, ProfileID: model.ThreadProfileID(th)}
+	conn.requests <- r
+	if d := conn.nextThread(t); d.Thread.ServerID != th.ServerID {
+		t.Fatalf("unexpected initial subscription: %+v", d)
+	}
+	retry := func(r remote.Request) remote.Frame {
+		t.Helper()
+		conn.requests <- r
+		for {
+			select {
+			case f := <-conn.frames:
+				if f.Type == "action" && f.RequestID == r.RequestID {
+					return f
+				}
+			case <-conn.ctx.Done():
+				t.Fatal("no phone retry acknowledgement")
+			}
+		}
+	}
+	r.Op, r.RequestID, r.MessageID = "retry-with-profile", "retry-1", 13
+	r.TargetAgent, r.TargetProfileID = appmodel.AgentCodex, model.LegacyProfileID(appmodel.AgentCodex)
+	r.Options = &remote.SendOptions{Model: "fixture", Effort: "high", Policy: "invalid"}
+	if f := retry(r); f.Error == "" {
+		t.Fatal("accepted an invalid permission policy")
+	}
+	r.RequestID, r.Options.Policy = "retry-2", "on-request"
+	if f := retry(r); f.Error != "" || f.Thread != th.ID {
+		t.Fatalf("phone retry failed: %+v", f)
+	}
+	d := conn.nextThread(t)
+	if !d.Reset || d.Thread.ID != th.ID || d.Thread.Agent != r.TargetAgent || d.Thread.ProfileID != r.TargetProfileID ||
+		d.Thread.LaunchModel != "fixture" || d.Thread.LaunchEffort != "high" {
+		t.Fatalf("phone did not follow the switched profile: %+v", d)
+	}
+	for d.Thread.Busy {
+		d = conn.nextThread(t)
+	}
+	if d.Thread.ServerID == "" || d.Thread.ServerID == th.ServerID || d.Thread.Agent != appmodel.AgentCodex {
+		t.Fatalf("phone did not receive the Codex session: %+v", d)
+	}
+}

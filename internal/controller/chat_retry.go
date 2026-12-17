@@ -1,54 +1,126 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	"miya/internal/textutil"
 )
 
-// retryResponse retries the latest failed response. A turn that failed before
-// producing anything restarts at the last user message, just like editing it
-// without changing its text. A turn that failed after it had already streamed
-// replies or run tools keeps that output and asks the agent to continue, since
-// rewinding would throw away work the user has already seen. Revalidate at the
-// service to reject stale clicks from another window or phone, and leave the
-// composer's unsent draft alone.
+// RetryResponse captures the switch in the requesting window. A separate RPC
+// prevents older services from ignoring the target and retrying on the old agent.
 func (c *Controller) RetryResponse(req appmodel.RetryRequest) error {
-	if c.Remote != nil {
-		return c.Remote.Call("retry", req, nil)
+	agent, pid := c.threadSwitchTarget(req.ThreadID)
+	if pid != "" {
+		req.Agent, req.ProfileID = agent, pid
+		b := c.BackendOf(model.Thread{Agent: agent, ProfileID: pid})
+		req.Model, req.Effort = b.Model(), b.Effort()
 	}
+	var err error
+	if c.Remote != nil {
+		op := "retry"
+		if req.Agent != "" || req.ProfileID != "" {
+			op = "retryWithProfile"
+		}
+		err = c.Remote.Call(op, req, nil)
+		if err != nil && strings.Contains(err.Error(), `unknown operation "retryWithProfile"`) {
+			return errors.New(tr("Update Miya on your desktop first. If the background service is busy, it will update when idle."))
+		}
+	} else {
+		err = c.retryResponse(req)
+	}
+	if err == nil && pid != "" {
+		c.ClearThreadSwitch()
+	}
+	return err
+}
+
+// Revalidate on the service without consulting any other window's selection.
+// Keep completed work and continue, or replay a turn that failed before output.
+func (c *Controller) retryResponse(req appmodel.RetryRequest) error {
 	t := c.ThreadWithID(req.ThreadID)
-	if t.Busy || t.Loading || t.TaskPending {
+	if t.Busy || t.Loading || t.TaskPending || c.Collaboration.Reservation(t.ID) != "" {
 		return fmt.Errorf("This conversation is running. Try again later.")
 	}
 	if len(t.Messages) == 0 || !msgfmt.RetryableError(t, t.Messages[len(t.Messages)-1]) || t.Messages[len(t.Messages)-1].ID != req.MessageID {
 		return fmt.Errorf("This error is no longer current. Check the latest response.")
 	}
+	send := model.SendRequest{ThreadID: t.ID, Agent: req.Agent, ProfileID: req.ProfileID,
+		Model: req.Model, Effort: req.Effort, Policy: req.Policy, ExplicitSettings: req.ExplicitSettings}
+	if err := c.resolveSendProfile(t, &send); err != nil {
+		return err
+	}
+	switching := switchesProfile(t, send)
 	for i := len(t.Messages) - 2; i >= 0; i-- {
 		m := t.Messages[i]
 		if m.Role != "user" {
 			continue
 		}
+		replaceFrom := -1
 		if msgfmt.FailedAfterOutput(t, i) {
-			if !c.BackendOf(t).Ready() {
-				return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
+			send.Text = msgfmt.RetryContinuePrompt
+			send.KeepSessionSettings = !switching
+			send.MemoryControl = true
+			send.From = &model.MessageSource{Kind: model.SourceRetry}
+			if switching {
+				send.Attachments = msgfmt.MessageAttachments(m)
+				send.TurnNote = retryToolProgress(t.Messages[i+1:])
 			}
-			if c.Submit(model.SendRequest{ThreadID: t.ID, Text: msgfmt.RetryContinuePrompt, KeepSessionSettings: true, MemoryControl: true, From: &model.MessageSource{Kind: model.SourceRetry}}) == 0 {
-				return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
+		} else {
+			send.Text, send.Attachments = msgfmt.MessagePrompt(m), msgfmt.MessageAttachments(m)
+			if send.Text == "" && len(send.Attachments) == 0 {
+				return fmt.Errorf("Original message for retry not found")
 			}
-			return nil
+			if !switching {
+				if !c.CanRewind(t, m) || !c.BackendOf(t).Ready() {
+					return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
+				}
+				c.Rewind(t.ID, m.ID, send.Text)
+				return nil
+			}
+			// The target has no failed turn to rewind. Replay the original input
+			// once, keeping its attachments and send-time reference snapshots.
+			own, _ := model.SplitReferenceContext(send.Text)
+			send.Parts, send.MemoryControl = model.MessageParts(own), m.MemoryControl
+			replaceFrom = i
 		}
-		if !c.CanRewind(t, m) || !c.BackendOf(t).Ready() {
+		c.LastSubmitError = ""
+		if c.submitExpanded(send, replaceFrom) == 0 {
+			if c.LastSubmitError != "" {
+				return errors.New(c.LastSubmitError)
+			}
 			return fmt.Errorf("Unable to retry. Check the connection or agent settings.")
 		}
-		text := msgfmt.MessagePrompt(m)
-		if text == "" && len(msgfmt.MessageAttachments(m)) == 0 {
-			return fmt.Errorf("Original message for retry not found")
-		}
-		c.Rewind(t.ID, m.ID, text)
 		return nil
 	}
 	return fmt.Errorf("Original message for retry not found")
+}
+
+// A different session cannot see the failed turn's native tool history.
+// Include progress without transferring raw tool arguments or output.
+func retryToolProgress(messages []model.Message) string {
+	var progress strings.Builder
+	for _, m := range messages {
+		if m.Role != "tool" {
+			continue
+		}
+		name := m.Kind
+		if m.Kind == "claudeTool" {
+			name = textutil.FirstLine(m.Content)
+		} else if m.Item != nil && m.Item.Tool != "" {
+			name = m.Item.Tool
+		}
+		fmt.Fprintf(&progress, "\n- %s (%s)", textutil.FirstNonEmpty(name, "tool"), m.Status)
+	}
+	if progress.Len() == 0 {
+		return ""
+	}
+	if files := msgfmt.ChangedFiles(messages); len(files) > 0 {
+		fmt.Fprintf(&progress, "\nChanged files: %s", strings.Join(files, ", "))
+	}
+	return "Tool activity before the interruption (summary only, verify the current state before repeating actions):" + textutil.Bounded(progress.String())
 }

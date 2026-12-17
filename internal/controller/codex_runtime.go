@@ -500,6 +500,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 						c.SetHistoryStatus("Unable to load conversations: " + err.Error() + ". Reconnect to retry.")
 					}
 				}
+				c.refreshAgentAccounts()
 				uiruntime.Invalidate()
 			})
 			return

@@ -32,7 +32,9 @@ func (m *App) sendPhoneAction(r remote.Request) {
 	}
 	go func() {
 		if err := conn.Send(r); err != nil {
-			m.onMain(gen, func() { m.SendErr = tr("Action failed: ") + err.Error() })
+			m.onMain(gen, func() {
+				m.receiveAction(remote.Frame{RequestID: r.RequestID, Error: tr("Action failed: ") + err.Error()})
+			})
 		}
 	}()
 }

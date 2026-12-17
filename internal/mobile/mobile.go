@@ -192,6 +192,7 @@ type App struct {
 	SwitchThreadID  int
 	SwitchAgent     string
 	SwitchProfileID string
+	pendingRetry    *remote.Request
 	Draft           string
 	InlineInput     conversation.InlineThreadInput
 	mentionOnly     bool
@@ -323,11 +324,7 @@ func NewMobileApp() *App {
 	widgets.SaveTranslationSettings = m.saveTranslationSettings
 	m.View.CanTranslate = func() bool { return m.Connected && m.State.Translate }
 	m.View.WorkingAccessory = m.collaborationToggle
-	m.View.OnRetry = func(req appmodel.RetryRequest) {
-		r := m.ThreadRequest("retry", req.ThreadID)
-		r.MessageID = req.MessageID
-		m.sendPhoneAction(r)
-	}
+	m.View.OnRetry = m.retryResponse
 	m.View.ReferenceThread = func(ref model.ThreadRef) (model.Thread, bool) {
 		t, _, ok := m.referencedThread(ref)
 		return t, ok
@@ -777,6 +774,7 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					}()
 				}
 				m.Conn = conn
+				m.pendingRetry = nil
 				m.CompletionRead = appmodel.DesktopRead{}
 				m.CompletionReceived = appmodel.DesktopRead{}
 				m.Autos.Loading, m.Autos.RequestedAt = false, time.Time{}
@@ -853,12 +851,7 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			op, data, message := f.Type, f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveAutomationForm(op, data, message) })
 		case "action":
-			message := f.Error
-			m.onMain(gen, func() {
-				if message != "" {
-					m.SendErr = message
-				}
-			})
+			m.onMain(gen, func() { m.receiveAction(f) })
 		case "responded":
 			var result phoneproto.ApprovalReply
 			if json.Unmarshal(f.Data, &result) == nil {
@@ -1287,6 +1280,77 @@ func (m *App) Router() *ui.Router {
 
 func (m *App) Send() { m.sendDraft(false) }
 
+func (m *App) retryTarget() (string, string) {
+	if m.SwitchThreadID != m.Open || m.SwitchAgent == "" {
+		return "", ""
+	}
+	// An explicitly selected profile may have become unavailable. Let the
+	// host reject it instead of silently substituting the agent's default.
+	return m.SwitchAgent, textutil.FirstNonEmpty(m.SwitchProfileID, m.defaultProfileID(m.SwitchAgent))
+}
+
+func (m *App) retryResponse(req appmodel.RetryRequest) {
+	cur := m.Viewer.Current()
+	if cur.ID != req.ThreadID || m.Open != cur.ID || m.pendingRetry != nil {
+		return
+	}
+	r := m.ThreadRequest("retry", req.ThreadID)
+	r.MessageID = req.MessageID
+	r.ProfileID = model.ThreadProfileID(cur)
+	if agent, pid := m.retryTarget(); agent != "" && (agent != r.Agent || pid != r.ProfileID) {
+		if !m.State.ProfileRetry {
+			m.SendErr = tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")
+			m.Refresh()
+			return
+		}
+		r.Op, r.RequestID = "retry-with-profile", rand.Text()
+		r.TargetAgent, r.TargetProfileID = agent, pid
+		r.Options = m.composerSendOptions(agent)
+		if m.Conn != nil {
+			m.pendingRetry = &r
+		}
+	}
+	m.sendPhoneAction(r)
+}
+
+func (m *App) receiveAction(f remote.Frame) {
+	r := m.pendingRetry
+	if r == nil || r.RequestID != f.RequestID {
+		if f.Error != "" {
+			m.SendErr = f.Error
+		}
+		return
+	}
+	m.pendingRetry = nil
+	cur := m.Viewer.Current()
+	if m.Open != r.Thread || cur.ID != r.Thread || cur.ServerID != r.ServerID ||
+		model.ThreadAgent(cur) != r.Agent || model.ThreadProfileID(cur) != r.ProfileID {
+		return
+	}
+	m.SendErr = f.Error
+	if f.Error != "" {
+		return
+	}
+	if agent, pid := m.retryTarget(); agent == r.TargetAgent && pid == r.TargetProfileID {
+		m.SwitchThreadID, m.SwitchAgent, m.SwitchProfileID = 0, "", ""
+	}
+	// The desktop has rebound this subscription. Accept its first snapshot
+	// under the new session ID while retaining the page and any unsent draft.
+	cur.ID, cur.Agent, cur.ProfileID, cur.ServerID = f.Thread, r.TargetAgent, r.TargetProfileID, ""
+	m.Open = f.Thread
+	m.updateThreadView(cur, false)
+}
+
+func (m *App) composerSendOptions(agent string) *remote.SendOptions {
+	for _, option := range m.State.Agents {
+		if option.Agent == agent {
+			o := m.SendOptions(agent)
+			return &o
+		}
+	}
+	return nil
+}
+
 func (m *App) sendDraft(steer bool) {
 	defer m.Refresh()
 	if m.Sending || m.voice != nil {
@@ -1326,13 +1390,7 @@ func (m *App) sendDraft(steer bool) {
 	r.Text = text
 	r.Steer = steer
 	agent := m.activeComposerAgent()
-	for _, option := range m.State.Agents {
-		if option.Agent == agent {
-			o := m.SendOptions(agent)
-			r.Options = &o
-			break
-		}
-	}
+	r.Options = m.composerSendOptions(agent)
 	if m.Open == 0 {
 		r.Project, r.Agent = m.NewProject, agent
 		if len(m.State.Profiles) > 0 {

@@ -42,7 +42,7 @@ func TestSwitchThreadProfileSavesSessionAndHandsOffUnseenContext(t *testing.T) {
 	}})
 
 	// 1. Switch to claude-work (same agent, different profile).
-	note, switched := c.switchThreadProfile(tid, catalog.Claude, "claude-work")
+	note, switched := c.switchThreadProfile(tid, catalog.Claude, "claude-work", -1)
 	if !switched {
 		t.Fatal("expected switched=true when moving from claude-default to claude-work")
 	}
@@ -72,7 +72,7 @@ func TestSwitchThreadProfileSavesSessionAndHandsOffUnseenContext(t *testing.T) {
 	})
 
 	// 2. Switch to Codex (different agent).
-	note2, switched2 := c.switchThreadProfile(tid, catalog.Codex, profile.LegacyID(catalog.Codex))
+	note2, switched2 := c.switchThreadProfile(tid, catalog.Codex, profile.LegacyID(catalog.Codex), -1)
 	if !switched2 {
 		t.Fatal("expected switched=true when moving to codex")
 	}
@@ -81,7 +81,7 @@ func TestSwitchThreadProfileSavesSessionAndHandsOffUnseenContext(t *testing.T) {
 	}
 
 	// 3. Switch back to claude-default: should restore claude-sess-1 and only hand off messages 3 & 4!
-	note3, switched3 := c.switchThreadProfile(tid, catalog.Claude, profile.LegacyID(catalog.Claude))
+	note3, switched3 := c.switchThreadProfile(tid, catalog.Claude, profile.LegacyID(catalog.Claude), -1)
 	if !switched3 {
 		t.Fatal("expected switched=true when returning to claude-default")
 	}

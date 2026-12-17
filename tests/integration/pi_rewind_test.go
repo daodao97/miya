@@ -4,8 +4,11 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -14,7 +17,9 @@ import (
 	pinative "miya/internal/agent/pi/native"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/controller"
+	"miya/internal/memory"
 )
 
 func failedPiThread() model.Thread {
@@ -61,6 +66,106 @@ func TestPiFailedMessageEditor(t *testing.T) {
 				th.Messages = append(th.Messages[:3:3], model.Message{ID: 14, Role: role, Content: "work"}, th.Messages[3])
 				if c.CanRewind(th, th.Messages[2]) {
 					t.Fatalf("would discard %s output", role)
+				}
+			}
+		})
+	}
+}
+
+func TestPiSwitchToCodexAfterFailure(t *testing.T) {
+	for _, mode := range []string{"send", "retry", "continue", "tool-only"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+			c, d, logPath := codexResumeFixture(t)
+			// Pi is unavailable. Switching must not require its RPC process,
+			// even when replaying a failed prompt that Pi would normally fork.
+			th := failedPiThread()
+			th.AgentConfig = model.AgentConfig{Set: true, Model: "pi-only", Effort: "low"}
+			want := "Install both"
+			wantUsers := []string{"Prepare the build", want}
+			var image string
+			switch mode {
+			case "retry", "tool-only":
+				image = filepath.Join(t.TempDir(), "install.png")
+				if err := os.WriteFile(image, testPNG(t), 0600); err != nil {
+					t.Fatal(err)
+				}
+				th.Messages[2].Attachments = []string{image}
+				if mode == "tool-only" {
+					th.Messages = slices.Insert(th.Messages, 3, model.Message{ID: 14, Role: "tool", Kind: "claudeTool",
+						Status: "completed", Content: "Write\n{\"file_path\":\"install.sh\"}\nprivate tool output"})
+					want = msgfmt.RetryContinuePrompt
+				}
+			case "continue":
+				th.Messages = slices.Insert(th.Messages, 3, model.Message{ID: 14, Role: "assistant", Content: "Installed desktop"})
+				want = msgfmt.RetryContinuePrompt
+			case "send":
+				want = "Try a different installation"
+			}
+			if mode != "retry" {
+				wantUsers = append(wantUsers, want)
+			}
+			c.Serial = 100
+			c.SetThreads([]model.Thread{th})
+			c.SetActive(th.ID)
+			c.SelectThreadAgent(catalog.Codex)
+			c.CurrentAgentControls().SetModel("fixture")
+			c.CurrentAgentControls().SetEffort("high")
+			if mode == "send" {
+				c.SetDraft(want)
+				if id := c.SendDraft(false); id != th.ID {
+					t.Fatalf("send returned %d: %s", id, c.LastSubmitError)
+				}
+			} else {
+				c.SetDraft("keep my draft")
+				c.SetAttachments([]string{"/tmp/unsent.txt"})
+				if err := c.RetryResponse(appmodel.RetryRequest{ThreadID: th.ID, MessageID: 13}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitCodexResume(t, c, d, func() bool { return !c.Current().Busy })
+			got := c.Current()
+			if got.ID != th.ID || got.Agent != catalog.Codex || !slices.Equal(userTexts(got), wantUsers) {
+				t.Fatalf("wrong conversation, agent or user messages: %d %s %q", got.ID, got.Agent, userTexts(got))
+			}
+			if mode != "send" && (c.Draft() != "keep my draft" || !slices.Equal(c.Attachments(), []string{"/tmp/unsent.txt"})) {
+				t.Fatal("retry changed the unsent draft or attachments")
+			}
+			if methods := codexTurnRequests(t, logPath); !slices.Equal(methods, []string{"thread/start", "turn/start"}) {
+				t.Fatalf("unexpected Codex requests: %v", methods)
+			}
+			data, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				var req struct {
+					Method string
+					Params struct {
+						Model, Effort string
+						Input         []struct{ Text, Path string }
+					}
+				}
+				if err := json.Unmarshal([]byte(line), &req); err != nil {
+					t.Fatal(err)
+				}
+				if req.Method != "turn/start" {
+					continue
+				}
+				input := req.Params.Input
+				if req.Params.Model != "fixture" || req.Params.Effort != "high" || len(input) == 0 {
+					t.Fatalf("unexpected Codex input: %s", line)
+				}
+				if image != "" && (len(input) != 2 || input[1].Path != image) || image == "" && len(input) != 1 {
+					t.Fatalf("wrong Codex attachments: %s", line)
+				}
+				text := input[0].Text
+				if mode == "tool-only" && (!strings.Contains(text, "install.sh") || strings.Contains(text, "private tool output")) {
+					t.Fatalf("expected completed work without raw tool output: %q", text)
+				}
+				if memory.StripContext(text) != want || !strings.Contains(text, "Prepare the build") || !strings.Contains(text, "Ready") ||
+					strings.Count(text, "Install both") != 1 || mode == "continue" && !strings.Contains(text, "Installed desktop") {
+					t.Fatalf("wrong Codex prompt or handoff: %q", text)
 				}
 			}
 		})
@@ -132,6 +237,12 @@ while IFS= read -r line; do
       fi ;;
     *'"type":"prompt"'*)
       echo "$line" >sent
+      if [ "$TEST_MODE" = billing-error ]; then
+        printf '{"id":"%s","type":"response","success":true,"data":{}}\n' "$id"
+        echo '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"402 billing_error"}}'
+        echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error"}]}'
+        continue
+      fi
       test "$session" = pi-new || exit 1
       echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}'
       data='{}' ;;

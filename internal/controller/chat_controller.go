@@ -349,8 +349,8 @@ func newChatController() *Controller {
 		}
 		c.Cancel()
 	})
-	c.startAgentAccountChecks()
 	c.discoverAll()
+	c.startAgentAccountChecks()
 	return c
 }
 

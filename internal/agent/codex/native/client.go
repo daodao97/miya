@@ -85,6 +85,14 @@ func Binary() (string, error) {
 	if p, err := processenv.AgentBinary("codex"); err == nil {
 		return preferNewerStandalone(p), nil
 	}
+	if processenv.AgentWSL() == "" {
+		if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+			candidate := filepath.Join(home, ".codex/packages/standalone/current/bin/codex")
+			if p, err := exec.LookPath(candidate); err == nil {
+				return p, nil
+			}
+		}
+	}
 	const appBinary = "/Applications/Codex.app/Contents/Resources/codex"
 	if info, err := os.Stat(appBinary); err == nil && !info.IsDir() {
 		return appBinary, nil

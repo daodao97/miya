@@ -51,6 +51,7 @@ type Host interface {
 	NoteRuntime(model.Thread)
 	ManagedStarted(int)
 	ManagedResult(int, dg.State, string)
+	Discover()
 	RemoveThread(int, string)
 	// Commands are pi's own slash commands in project, and whether they
 	// are known yet; load starts reading them when they are not fresh.
@@ -67,7 +68,7 @@ func (b Adapter) ID() string                   { return agentmeta.Pi }
 func (b Adapter) Name() string                 { return model.AgentName(agentmeta.Pi) }
 func (b Adapter) Icon() agentmeta.Icon         { return agentmeta.For(agentmeta.Pi).Icon }
 func (b Adapter) Caps() agentmeta.Capabilities { return agentmeta.For(agentmeta.Pi).Capabilities }
-func (b Adapter) Discover()                    {}
+func (b Adapter) Discover()                    { b.host.Discover() }
 func (b Adapter) Ready() bool                  { return b.host.Snapshot().Binary != "" }
 func (b Adapter) Problem() (string, bool)      { return b.host.Snapshot().Error, false }
 func (b Adapter) Reconnect()                   {}
@@ -94,8 +95,14 @@ func (b Adapter) stopProcess(t model.Thread) {
 }
 
 // Archive and delete forget Miya's entry; pi keeps its session file.
+// The session is hidden from discovery, which would otherwise list it again.
 func (b Adapter) Archive(t model.Thread) {
 	b.stopProcess(t)
+	pid := t.ProfileID
+	if pid == "" {
+		pid = b.host.Snapshot().ProfileID
+	}
+	pinative.HideSessionFor(pid, t.ServerID)
 	b.host.RemoveThread(t.ID, t.ServerID)
 }
 

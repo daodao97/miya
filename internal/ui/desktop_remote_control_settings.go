@@ -17,15 +17,15 @@ import (
 const remotePermissionCheckInterval = 3 * time.Second
 
 type remoteControlUI struct {
-	client             *svcclient.Client
-	connected          bool
-	localMac           bool
-	permissions        *desktop.Permissions
-	accessibilityGrant permissionflow.Status
-	nextCheck          time.Time
-	checking           bool
-	err                error
-	settingsErr        error
+	client               *svcclient.Client
+	connected            bool
+	localMac             bool
+	permissions          *desktop.Permissions
+	accessibilityRestart bool
+	nextCheck            time.Time
+	checking             bool
+	err                  error
+	settingsErr          error
 }
 
 func (app *App) refreshRemotePermissions() {
@@ -45,29 +45,23 @@ func (app *App) checkRemotePermissions(s *remoteControlUI, now time.Time) {
 		} else {
 			err = s.client.Call(desktop.PermissionStatusOp, nil, &permissions)
 		}
-		var grant permissionflow.Status
-		if s.localMac && permissions != nil && permissions.Supported {
-			grant = desktop.CheckAccessibilityGrant()
+		var restart bool
+		if err == nil && s.localMac && permissions != nil && permissions.Supported {
+			restart = needsAccessibilityRestart(permissions.Accessibility, desktop.CheckAccessibilityInNewProcess)
 		}
 		app.C.Dispatch(func() {
 			s.permissions, s.err = permissions, err
-			s.accessibilityGrant = grant
+			s.accessibilityRestart = restart
 			s.checking = false
 			app.Bump()
 		})
 	}()
 }
 
-func (s *remoteControlUI) accessibilityStatus() (status permissionflow.Status, restartRequired bool) {
-	active := s.permissions.Accessibility
-	switch s.accessibilityGrant {
-	case permissionflow.Granted:
-		return permissionflow.Granted, active == permissionflow.Denied || active == permissionflow.NotDetermined
-	case permissionflow.Denied:
-		return permissionflow.Denied, false
-	default:
-		return active, false
-	}
+// AX trust is process-specific. Only probe for a pending grant when the
+// process handling remote input cannot use Accessibility yet.
+func needsAccessibilityRestart(active permissionflow.Status, probe func() permissionflow.Status) bool {
+	return (active == permissionflow.Denied || active == permissionflow.NotDetermined) && probe() == permissionflow.Granted
 }
 
 func (app *App) remoteControlSettings() {
@@ -116,7 +110,7 @@ func (app *App) remoteControlSettings() {
 			})
 			return
 		}
-		accessibility, restartRequired := s.accessibilityStatus()
+		accessibility, restartRequired := s.permissions.Accessibility, s.accessibilityRestart
 		note := ""
 		if restartRequired {
 			if cl == nil {
@@ -160,7 +154,7 @@ func remotePermissionRow(s *remoteControlUI, p permissionflow.Permission, title,
 	}
 	widgets.SettingRow(title, help, func() {
 		ui.Text(label).Style(style.FontSize(12), style.TextColor(color))
-		if s.localMac && status != permissionflow.Granted {
+		if s.localMac && !restartRequired && status != permissionflow.Granted {
 			widgets.SmallButton(tr("Open System Settings"), false).Key("open-permission-settings").OnClick(func() {
 				s.settingsErr = permissionflow.OpenSettings(p)
 			})

@@ -2,6 +2,7 @@ package pi
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,15 +19,23 @@ type Record struct {
 	Thread      model.Thread `json:"thread"`
 }
 
-func HistoryPath(id string) string {
-	if id == "" || filepath.Base(id) != id {
-		return ""
-	}
+func RecordDirFor(profileID string) string {
 	dir := appdir.File("quickgui-pi")
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, id+".json")
+	pid := strings.TrimSpace(profileID)
+	if pid == "" || pid == "pi-default" {
+		return dir
+	}
+	if filepath.Base(pid) != pid || strings.Contains(pid, "..") || strings.ContainsAny(pid, `/\`) {
+		return ""
+	}
+	return filepath.Join(dir, "profiles", pid)
+}
+
+func HistoryPath(id string) string {
+	return HistoryPathFor("", id)
 }
 
 // HistoryPathFor returns the record path for a pi conversation under
@@ -34,21 +43,74 @@ func HistoryPath(id string) string {
 // profiles store under an isolated per-profile subdirectory so identical
 // session IDs across profiles never collide.
 func HistoryPathFor(profileID, id string) string {
-	pid := strings.TrimSpace(profileID)
-	if pid == "" || pid == "pi-default" {
-		return HistoryPath(id)
-	}
 	if id == "" || filepath.Base(id) != id {
 		return ""
 	}
-	if filepath.Base(pid) != pid || strings.Contains(pid, "..") || strings.ContainsAny(pid, `/\`) {
-		return ""
-	}
-	dir := appdir.File("quickgui-pi")
+	dir := RecordDirFor(profileID)
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "profiles", pid, id+".json")
+	return filepath.Join(dir, id+".json")
+}
+
+func hiddenPathFor(profileID, id string) string {
+	if id == "" || filepath.Base(id) != id {
+		return ""
+	}
+	dir := RecordDirFor(profileID)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, id+".hidden")
+}
+
+func VisibleFor(profileID, id string) bool {
+	p := hiddenPathFor(profileID, id)
+	if p == "" {
+		return true
+	}
+	_, err := os.Stat(p)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func HideSessionFor(profileID, id string) {
+	p := hiddenPathFor(profileID, id)
+	if p == "" {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(p), 0o700) == nil {
+		_ = os.WriteFile(p, nil, 0o600)
+	}
+}
+
+func ListRecordsFor(profileID string) []Record {
+	dir := RecordDirFor(profileID)
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []Record
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var r Record
+		if json.Unmarshal(data, &r) != nil || r.Thread.ServerID == "" {
+			continue
+		}
+		if !VisibleFor(profileID, r.Thread.ServerID) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 func LoadRecord(id string) (Record, error) {

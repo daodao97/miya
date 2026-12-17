@@ -60,6 +60,7 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 				b.stopProcess(cur)
 			}
 			c.FinishRewind(t.ID, m.ID, text, err, func(th *model.Thread) {
+				pinative.HideSessionFor(profile, t.ServerID)
 				th.ServerID, th.Resumed, th.HistoryLoaded = state.SessionID, true, true
 				pinative.SaveRecordFor(profile, *th, state.SessionFile)
 			})

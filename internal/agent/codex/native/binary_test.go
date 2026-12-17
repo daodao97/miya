@@ -68,3 +68,20 @@ func TestBinaryStandaloneAndGlobalNPM(t *testing.T) {
 	write(pkg+"/package.json", `{"name":"@openai/codex","version":"invalid"}`)
 	check(npm)
 }
+
+func TestBinaryFallsBackToStandaloneWithoutLocalSymlink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_BINARY", "")
+	t.Setenv("PATH", "/usr/bin:/bin")
+	standalone := filepath.Join(home, ".codex/packages/standalone/current/bin/codex")
+	if err := os.MkdirAll(filepath.Dir(standalone), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(standalone, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Binary(); err != nil || got != standalone {
+		t.Fatalf("Binary() = %q, %v; want %q", got, err, standalone)
+	}
+}

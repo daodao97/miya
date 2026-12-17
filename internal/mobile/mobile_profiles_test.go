@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"net"
 	"testing"
 	"time"
 
@@ -8,10 +9,67 @@ import (
 
 	"miya/internal/agent/catalog"
 	"miya/internal/agent/profile"
+	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 )
+
+func TestMobileRetrySwitchKeepsSourceAndWaitsForAcceptance(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	m := NewMobileApp()
+	client, server := net.Pipe()
+	m.Conn = remote.NewPipeConn(client)
+	peer := remote.NewPipeConn(server)
+	defer m.Conn.Close()
+	defer peer.Close()
+	server.SetReadDeadline(time.Now().Add(3 * time.Second))
+	cur := model.Thread{ID: 7, ServerID: "pi-session", Agent: catalog.Pi, ProfileID: "pi-work"}
+	m.Open, m.Draft = cur.ID, "unsent"
+	m.ShowThread(cur)
+	options := remote.SendOptions{Model: "fixture", Effort: "high", Policy: "on-request"}
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: catalog.Codex, Current: options}}
+	retry := func() remote.Request {
+		t.Helper()
+		m.View.OnRetry(appmodel.RetryRequest{ThreadID: cur.ID, MessageID: 13})
+		var r remote.Request
+		if err := peer.Receive(&r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Thread != cur.ID || r.Agent != cur.Agent || r.ProfileID != cur.ProfileID || r.ServerID != cur.ServerID || r.MessageID != 13 {
+			t.Fatalf("wrong source for retry: %+v", r)
+		}
+		return r
+	}
+	if r := retry(); r.Op != "retry" || r.TargetProfileID != "" {
+		t.Fatalf("unexpected target without a switch: %+v", r)
+	}
+	m.SwitchThreadID, m.SwitchAgent, m.SwitchProfileID = cur.ID, catalog.Codex, "codex-work"
+	m.View.OnRetry(appmodel.RetryRequest{ThreadID: cur.ID, MessageID: 13})
+	if m.SendErr == "" || m.pendingRetry != nil {
+		t.Fatal("unsupported desktop received a profile retry")
+	}
+	m.State.ProfileRetry = true
+	r := retry()
+	if r.Op != "retry-with-profile" || r.RequestID == "" || r.TargetAgent != catalog.Codex || r.TargetProfileID != "codex-work" || r.Options == nil || *r.Options != options {
+		t.Fatalf("wrong retry destination: %+v", r)
+	}
+	m.View.OnRetry(appmodel.RetryRequest{ThreadID: cur.ID, MessageID: 13})
+	if m.pendingRetry == nil || m.pendingRetry.RequestID != r.RequestID {
+		t.Fatal("a duplicate tap replaced the pending request")
+	}
+	m.receiveAction(remote.Frame{RequestID: r.RequestID, Thread: cur.ID, Error: "unavailable"})
+	if m.SendErr == "" || m.SwitchProfileID != "codex-work" || m.Viewer.Current().ServerID != cur.ServerID {
+		t.Fatal("failed retry cleared the selection or changed the session")
+	}
+	r = retry()
+	m.receiveAction(remote.Frame{RequestID: r.RequestID, Thread: cur.ID})
+	target := model.Thread{ID: cur.ID, ServerID: "codex-session", Agent: catalog.Codex, ProfileID: "codex-work", HistoryLoaded: true}
+	m.ReceiveThread(cur.ID, phoneproto.ThreadDelta{Thread: target, Reset: true})
+	if !samePhoneSession(m.Viewer.Current(), target) || m.SwitchThreadID != 0 || m.Draft != "unsent" || m.SendErr != "" {
+		t.Fatal("accepted retry did not follow the new session or altered the draft")
+	}
+}
 
 func TestMobileComposerProfileSelectionAndBoundThread(t *testing.T) {
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())

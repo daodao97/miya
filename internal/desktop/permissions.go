@@ -35,9 +35,9 @@ func CheckAccessibility() permissionflow.Status {
 	return checkPermission(permissionflow.Accessibility)
 }
 
-// CheckAccessibilityGrant reads the system grant in a fresh instance of Miya.
-// macOS can cache AXIsProcessTrusted in both the window and service processes.
-func CheckAccessibilityGrant() permissionflow.Status {
+// CheckAccessibilityInNewProcess checks only the new instance's AX trust.
+// It can reveal a pending grant, but cannot establish another process's denial.
+func CheckAccessibilityInNewProcess() permissionflow.Status {
 	exe, err := os.Executable()
 	if err != nil {
 		return permissionflow.Unknown

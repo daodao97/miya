@@ -69,6 +69,7 @@ func (h piAgentHost) ManagedStarted(id int) { h.managedClaudeStarted(id) }
 func (h piAgentHost) ManagedResult(id int, state dg.State, turn string) {
 	h.managedClaudeResult(id, state, turn)
 }
+func (h piAgentHost) Discover()                           { h.loadPiSessions() }
 func (h piAgentHost) RemoveThread(id int, session string) { h.removeThreadLocal(id, session) }
 
 // piProvider is the Claude Code provider pi reuses. The settings files are
@@ -111,6 +112,9 @@ func (c *Controller) SetPiCommand(line string) {
 	})
 	prefs.Save("piCommand", c.Pi.Command)
 	c.refreshAgentAccounts()
+	if c.Ctx != nil {
+		c.loadPiSessions()
+	}
 }
 
 func (c *Controller) setAgentChoice(key string, field *string, v string) {

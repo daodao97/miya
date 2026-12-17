@@ -83,6 +83,7 @@ func (app *App) showSettingsWindow() {
 				source.Bump()
 			} else if source.SettingsTab == remoteControlSettingsTab {
 				source.refreshRemotePermissions()
+				source.Bump()
 			} else if source.SettingsTab == ExtensionsSettingsTab {
 				source.extensions.invalidate()
 				source.Bump()

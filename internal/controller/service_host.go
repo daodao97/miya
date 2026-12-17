@@ -417,12 +417,15 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, fmt.Errorf("%s", c.LastSubmitError)
 		}
 		return id, nil
-	case "retry":
+	case "retry", "retryWithProfile":
 		var r appmodel.RetryRequest
 		if err := arg(&r); err != nil {
 			return nil, err
 		}
-		return nil, c.RetryResponse(r)
+		if req.Op == "retryWithProfile" && (r.Agent == "" || r.ProfileID == "") {
+			return nil, fmt.Errorf("Missing retry target")
+		}
+		return nil, c.retryResponse(r)
 	case "stopRun":
 		var a svcproto.ThreadValue
 		if err := arg(&a); err != nil {

@@ -30,6 +30,19 @@ func HistoryFor(profileID, id string) ([]model.Message, error) {
 	return SessionMessages(rec.SessionFile)
 }
 
+// HistoryIn reads a pi conversation scoped to profileID, falling back to pi's
+// native session file under configDir when no Miya record exists yet.
+func HistoryIn(profileID, configDir, cwd, id string) ([]model.Message, error) {
+	messages, err := HistoryFor(profileID, id)
+	if err == nil {
+		return messages, nil
+	}
+	if path := findSessionFileFor(profileID, configDir, cwd, id); path != "" {
+		return SessionMessages(path)
+	}
+	return nil, err
+}
+
 type sessionEntry struct {
 	Type     string           `json:"type"`
 	ID       string           `json:"id"`

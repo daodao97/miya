@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"miya/internal/agent/catalog"
+	claude "miya/internal/agent/claude/native"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -92,6 +94,24 @@ func TestRetryRejectsUnavailableOrStaleResponse(t *testing.T) {
 				t.Fatal("rejected retry changed the conversation")
 			}
 		})
+	}
+}
+
+func TestRetryCannotSwitchWhileClaudeOwnsBackgroundWork(t *testing.T) {
+	app, tt := testApp(t)
+	defer tt.Close()
+	c := app.C.(*controller.Controller)
+	th := failedResponse()
+	th.Agent = appmodel.AgentClaude
+	th.BackgroundTasks = []model.BackgroundTask{{ID: "shell"}}
+	c.ClaudeRuns = map[int]*claude.Client{th.ID: {}}
+	c.Pi.Binary = "/bin/true"
+	c.SetThreads([]model.Thread{th})
+	c.SetActive(th.ID)
+	c.SelectThreadAgent(catalog.Pi)
+	err := c.RetryResponse(appmodel.RetryRequest{ThreadID: th.ID, MessageID: 12})
+	if err == nil || c.Current().Agent != th.Agent || c.CurrentAgent() != catalog.Pi || len(c.Current().Messages) != 3 {
+		t.Fatal("retry took over a live background process or lost the pending switch")
 	}
 }
 
