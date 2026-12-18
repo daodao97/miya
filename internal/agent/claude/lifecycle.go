@@ -59,10 +59,14 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 		return
 	}
 	c.Update(id, func(t *model.Thread) {
+		wasBusy := t.Busy
 		t.BackgroundTasks = nil
 		t.Busy = false
 		t.TaskStopping = false
 		t.CompletedAtMs = time.Now().UnixMilli()
+		if wasBusy {
+			t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
+		}
 		// A result frame can report an API error even when the CLI exits
 		// successfully. Keep that turn's error after the process is reaped.
 		resultError := ""

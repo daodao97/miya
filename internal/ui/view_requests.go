@@ -3,19 +3,91 @@ package desktopui
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/appmodel"
+	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	mcpaccess "miya/internal/mcp/access"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
+
+type approvalSource struct {
+	Thread    model.Thread
+	HasThread bool
+	Project   string
+	Title     string
+	FromOther bool
+}
+
+func (src approvalSource) summary(a interaction.Request) string {
+	switch {
+	case src.Project != "" && src.Title != "" && src.Project != src.Title:
+		return src.Project + " · " + src.Title
+	case src.Title != "":
+		return src.Title
+	case src.Project != "":
+		return src.Project
+	default:
+		return strings.TrimSpace(a.ThreadID)
+	}
+}
+
+func (app *App) approvalSource(a interaction.Request) approvalSource {
+	t, ok := appmodel.MatchApprovalThread(app.C.AllThreads(), a)
+	var src approvalSource
+	workspace := strings.TrimSpace(a.Cwd)
+	if ok {
+		src.Thread = t
+		src.HasThread = true
+		if ws := strings.TrimSpace(app.C.ThreadWorkspace(t.ID)); ws != "" {
+			workspace = ws
+		} else if ws := strings.TrimSpace(t.Project); ws != "" {
+			workspace = ws
+		}
+		src.Title = strings.Join(strings.Fields(appmodel.ThreadRefTitle(t)), " ")
+	}
+	if workspace != "" {
+		src.Project = app.approvalProjectName(workspace)
+	}
+	cur := app.C.Current()
+	if ok {
+		src.FromOther = cur.ID == 0 || cur.ID != t.ID
+	} else if a.ThreadID != "" && (cur.ID == 0 || (cur.ServerID != "" && a.ThreadID != cur.ServerID)) {
+		src.FromOther = true
+	}
+	return src
+}
+
+func (app *App) approvalProjectName(workspace string) string {
+	clean := filepath.Clean(workspace)
+	if b, ok := app.C.BotForPath(workspace); ok && strings.TrimSpace(b.Name) != "" {
+		return strings.TrimSpace(b.Name)
+	}
+	if clean != workspace {
+		if b, ok := app.C.BotForPath(clean); ok && strings.TrimSpace(b.Name) != "" {
+			return strings.TrimSpace(b.Name)
+		}
+	}
+	for _, p := range app.C.State().Projects() {
+		if (p.Path == workspace || filepath.Clean(p.Path) == clean) && strings.TrimSpace(p.Name) != "" {
+			return strings.TrimSpace(p.Name)
+		}
+	}
+	base := filepath.Base(clean)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return ""
+	}
+	return base
+}
 
 // Pending requests sit above the composer as cards of one shape: a tinted
 // icon and a title saying what is asked, who asks, the details, then the
@@ -29,11 +101,12 @@ func (app *App) approvalView(a interaction.Request) {
 		return
 	}
 	v := app.C.DescribeApproval(a)
+	src := app.approvalSource(a)
 	subtitle := widgets.RequestAgent(a)
-	if v.Thread != "" {
+	if !src.FromOther && v.Thread != "" {
 		subtitle += " · " + v.Thread
 	}
-	requestCard(v.Icon, widgets.WarnInk, v.Title, subtitle, func() {
+	app.requestCard(a, v.Icon, widgets.WarnInk, v.Title, func() string { return subtitle }, func() approvalSource { return src }, func() {
 		approvalBody(v)
 	}, func() {
 		allow, deny := tr("Allow once"), tr("Deny")
@@ -76,23 +149,78 @@ func approvalBody(v appmodel.ApprovalView) {
 	}
 }
 
-func requestCard(icon string, tint s.Color, title, subtitle string, body, footer func()) {
+func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, title string, subtitle func() string, source func() approvalSource, body, footer func()) {
 	// Callers key each card by its request: one arriving rises in, and one
 	// answered fades where it stood.
-	ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(16), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.06)})).Style(widgets.Reveal).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(7), s.Background(tint.Mix(widgets.Panel, 0.86)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-				widgets.Icon(icon, 16, tint)
-			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
-				if subtitle != "" {
-					ui.Text(subtitle).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
-				}
+	card := ui.Column().Style(
+		s.Width(s.Fill),
+		s.Background(widgets.Panel),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color {
+			if source().FromOther {
+				return widgets.WarnLine
+			}
+			return widgets.Border
+		}),
+		s.Radius(16),
+		s.Overflow(s.Clip),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.06)}),
+	).Style(widgets.Reveal)
+	card.Children(func() {
+		ui.Dynamic(func() {
+			src := source()
+			if !src.FromOther {
+				return
+			}
+			target := src.summary(a)
+			ui.Column().Key("source-banner").Style(s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Background(widgets.WarnBg), s.Padding(7, 10, 7, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
+					widgets.Icon("alert-circle", 14, widgets.WarnInk)
+					ui.Text(tr("From another conversation")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.WarnInk), s.NoShrink(true))
+					if target != "" {
+						ui.Text("·").Style(s.FontSize(11), s.TextColor(widgets.WarnInk), s.NoShrink(true))
+						ui.Text(target).Tooltip(target).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(widgets.Ink), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					} else {
+						ui.Spacer()
+					}
+					if src.HasThread {
+						tip := tr("Open conversation")
+						if target != "" {
+							tip += " · " + target
+						}
+						jump := widgets.Quiet().Key("open-source-conversation").
+							Style(s.Height(24), s.Padding(0, 8), s.Gap(4), s.Radius(6), s.NoShrink(true)).
+							Style(s.Hover(s.Background(widgets.WarnLine.Mix(widgets.WarnBg, 0.45))), s.Pressed(s.Background(widgets.WarnLine)), widgets.HoverColors).
+							Label(tr("Open conversation")).Tooltip(tip)
+						jump.Children(func() {
+							ui.Text(tr("Open conversation")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.LinkInk))
+							widgets.Icon("arrow-up-right", 13, widgets.LinkInk)
+						})
+						jump.OnClick(func() {
+							app.SelectThread(src.Thread)
+						})
+					}
+				})
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(widgets.WarnLine))
 			})
 		})
-		body()
-		ui.Row().Key("actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(footer)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(12)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(7), s.Background(tint.Mix(widgets.Panel, 0.86)), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					widgets.Icon(icon, 16, tint)
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Dynamic(func() {
+						if sub := subtitle(); sub != "" {
+							ui.Text(sub).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
+						}
+					})
+				})
+			})
+			body()
+			ui.Row().Key("actions").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(footer)
+		})
 	})
 }
 
@@ -165,7 +293,17 @@ func (app *App) questionView(a interaction.Request) {
 	}
 	progress := ui.NewSignal(answers.Progress(a.Questions))
 	changed := func() { progress.Set(answers.Progress(a.Questions)) }
-	requestCard("message-circle", widgets.LinkInk, title, app.C.DescribeApproval(a).Thread, func() {
+	source := func() approvalSource {
+		app.track()
+		return app.approvalSource(a)
+	}
+	subtitle := func() string {
+		if source().FromOther {
+			return ""
+		}
+		return strings.Join(strings.Fields(app.C.DescribeApproval(a).Thread), " ")
+	}
+	app.requestCard(a, "message-circle", widgets.LinkInk, title, subtitle, source, func() {
 		ui.ScrollView().Key("questions").Style(s.Width(s.Fill), s.MaxHeight(340)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 				for _, q := range a.Questions {
@@ -270,8 +408,9 @@ func (app *App) elicitationView(a interaction.Request) {
 	if subtitle == "" {
 		subtitle = widgets.RequestAgent(a)
 	}
+	src := app.approvalSource(a)
 	// MCP forms are submitted as structured content; never infer consent from defaults.
-	requestCard(icon, widgets.LinkInk, title, subtitle, func() {
+	app.requestCard(a, icon, widgets.LinkInk, title, func() string { return subtitle }, func() approvalSource { return src }, func() {
 		if a.Message != "" {
 			ui.Text(a.Message).Style(s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.45)).Selectable()
 		}

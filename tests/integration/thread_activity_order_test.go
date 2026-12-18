@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	claudenative "miya/internal/agent/claude/native"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -90,4 +91,65 @@ func TestNewConversationTurnUpdatesActivityOrder(t *testing.T) {
 	if c.ThreadWithID(1).LastActivityAt <= 300 || msgfmt.DisplayedThreads(c.Threads(), true)[0].ID != 1 || c.Projects()[0].Path != c.Cwd {
 		t.Fatal("a real conversation turn did not update conversation and project order")
 	}
+}
+
+func TestStreamingDoesNotReorderRunningThreadsAndCompletionUpdatesActivity(t *testing.T) {
+	t.Run("codex", func(t *testing.T) {
+		app, _ := testApp(t)
+		c := app.C.(*controller.Controller)
+		c.SetThreads([]model.Thread{
+			{ID: 1, Agent: appmodel.AgentCodex, ServerID: "t1", TurnID: "turn-1", Title: "对话 1", Busy: true, LastActivityAt: 100, HistoryLoaded: true},
+			{ID: 2, Agent: appmodel.AgentCodex, ServerID: "t2", TurnID: "turn-2", Title: "对话 2", Busy: true, LastActivityAt: 200, HistoryLoaded: true},
+		})
+		c.Handle(event("item/agentMessage/delta", `{"threadId":"t1","turnId":"turn-1","itemId":"i1","delta":"streaming..."}`))
+		if got := c.ThreadWithID(1).LastActivityAt; got != 100 {
+			t.Fatalf("streaming delta changed LastActivityAt to %d, want 100", got)
+		}
+		_, running, _ := app.SidebarActivityThreads()
+		if len(running) != 2 || running[0].ID != 2 || running[1].ID != 1 {
+			t.Fatalf("streaming reordered running threads: %+v", running)
+		}
+
+		c.Handle(event("turn/completed", `{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}`))
+		done := c.ThreadWithID(1)
+		if done.Busy || done.CompletedAtMs <= 200 || done.LastActivityAt != done.CompletedAtMs {
+			t.Fatalf("turn completion did not update LastActivityAt: completed=%d activity=%d", done.CompletedAtMs, done.LastActivityAt)
+		}
+		if shown := msgfmt.DisplayedThreads(c.Threads(), true); shown[0].ID != 1 {
+			t.Fatalf("completed thread did not rise to top: %+v", shown)
+		}
+	})
+
+	t.Run("claude", func(t *testing.T) {
+		app, _ := testApp(t)
+		c := app.C.(*controller.Controller)
+		c.SetThreads([]model.Thread{
+			{ID: 1, Agent: appmodel.AgentClaude, ServerID: "c1", Title: "Claude 1", Busy: true, LastActivityAt: 100, HistoryLoaded: true},
+			{ID: 2, Agent: appmodel.AgentClaude, ServerID: "c2", Title: "Claude 2", Busy: true, LastActivityAt: 200, HistoryLoaded: true},
+		})
+		c.HandleClaude(1, claudenative.Frame{
+			Type:  "stream_event",
+			Event: json.RawMessage(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"working"}}`),
+		})
+		if got := c.ThreadWithID(1).LastActivityAt; got != 100 {
+			t.Fatalf("claude streaming changed LastActivityAt to %d, want 100", got)
+		}
+		_, running, _ := app.SidebarActivityThreads()
+		if len(running) != 2 || running[0].ID != 2 || running[1].ID != 1 {
+			t.Fatalf("claude streaming reordered running threads: %+v", running)
+		}
+
+		c.HandleClaude(1, claudenative.Frame{Type: "result", KeepingAlive: true, Result: "done"})
+		done := c.ThreadWithID(1)
+		if done.Busy || done.CompletedAtMs <= 200 || done.LastActivityAt != done.CompletedAtMs {
+			t.Fatalf("claude completion did not update LastActivityAt: completed=%d activity=%d", done.CompletedAtMs, done.LastActivityAt)
+		}
+		completedActivity := done.LastActivityAt
+		// A keepalive process exiting later while idle must not bump LastActivityAt again.
+		c.Update(1, func(th *model.Thread) { th.LastActivityAt = completedActivity - 5000 })
+		c.FinishClaude(1, c.Cwd, nil)
+		if got := c.ThreadWithID(1).LastActivityAt; got != completedActivity-5000 {
+			t.Fatalf("idle keepalive FinishClaude bumped LastActivityAt to %d, want %d", got, completedActivity-5000)
+		}
+	})
 }

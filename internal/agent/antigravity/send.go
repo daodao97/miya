@@ -308,7 +308,7 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 				if run.streaming {
 					now := time.Now().UnixMilli()
 					c.Update(threadID, func(t *model.Thread) {
-						t.LastOutputAtMs, t.LastActivityAt = now, now
+						t.LastOutputAtMs = now
 						before := len(t.Messages)
 						run.projection.apply(&t.Messages, e.Update, now, c.NextID)
 						for i := before; i < len(t.Messages); i++ {
@@ -357,6 +357,9 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		}
 		t.Busy, t.TaskStopping, t.Status = false, false, status
 		t.CompletedAtMs = time.Now().UnixMilli()
+		if sent || state == dg.Completed {
+			t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
+		}
 		finishMessages(t.Messages[start:], itemStatus, t.CompletedAtMs)
 		if state == dg.Failed {
 			t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "error", Content: status, TurnID: run.epoch})

@@ -176,6 +176,7 @@ func (b Adapter) endTurn(id int, messages []pinative.Message) {
 func settle(t *model.Thread, state dg.State) {
 	t.Busy, t.TaskStopping = false, false
 	t.CompletedAtMs = time.Now().UnixMilli()
+	t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 	item := "completed"
 	switch state {
 	case dg.Interrupted:

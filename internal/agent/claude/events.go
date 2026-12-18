@@ -243,6 +243,7 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 					t.Status = "Waiting for subagents to finish…"
 				} else {
 					t.CompletedAtMs = now
+					t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 					t.Status = ""
 				}
 			}

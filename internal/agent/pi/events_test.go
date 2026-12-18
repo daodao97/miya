@@ -9,6 +9,7 @@ import (
 
 	"miya/internal/chat/model"
 	chattext "miya/internal/chat/text"
+	dg "miya/internal/delegation"
 )
 
 func TestToolCallsShowAsClaudeTools(t *testing.T) {
@@ -69,5 +70,16 @@ func TestPiCommandsGoToPi(t *testing.T) {
 	cat := agent.CommandCatalog{Choices: choices, Native: true}
 	if !cat.TakesCommand("purge:1") || !cat.TakesCommand("anything else") || cat.TakesCommand("model") {
 		t.Fatal("pi takes every slash command but Miya's own")
+	}
+}
+
+func TestSettleUpdatesLastActivityToCompletionTime(t *testing.T) {
+	th := model.Thread{ID: 1, Busy: true, LastActivityAt: 100}
+	settle(&th, dg.Completed)
+	if th.Busy {
+		t.Fatal("thread still busy after settle")
+	}
+	if th.CompletedAtMs <= 100 || th.LastActivityAt != th.CompletedAtMs {
+		t.Fatalf("settle did not update LastActivityAt to CompletedAtMs: completed=%d activity=%d", th.CompletedAtMs, th.LastActivityAt)
 	}
 }

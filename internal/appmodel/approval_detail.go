@@ -19,14 +19,12 @@ func ApprovalDetail(threads []model.Thread, a interaction.Request) string {
 	if len(a.Permissions) > 0 {
 		text += "\n" + msgfmt.JsonText(a.Permissions)
 	}
-	for _, t := range threads {
-		if t.ServerID == a.ThreadID {
-			text = "Thread: " + t.Title + "\n" + text
-			if a.Method == "item/fileChange/requestApproval" {
-				for _, m := range t.Messages {
-					if m.ItemID == a.ItemID {
-						text += "\n" + m.Content
-					}
+	if t, ok := MatchApprovalThread(threads, a); ok {
+		text = "Thread: " + t.Title + "\n" + text
+		if a.Method == "item/fileChange/requestApproval" {
+			for _, m := range t.Messages {
+				if m.ItemID == a.ItemID {
+					text += "\n" + m.Content
 				}
 			}
 		}

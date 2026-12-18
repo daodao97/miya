@@ -9,6 +9,8 @@ import (
 	"miya/internal/agent/antigravity/native"
 	"miya/internal/chat/model"
 	"miya/internal/chat/presentation"
+	dg "miya/internal/delegation"
+	"miya/internal/memory/manager"
 )
 
 func TestProjectionMergesACPUpdates(t *testing.T) {
@@ -427,5 +429,65 @@ func TestProjectionMapsUpdateStepsToolCallsAndUpgradesSavedHistory(t *testing.T)
 	if len(loaded) != 1 || loaded[0].Kind != "plan" || loaded[0].Content != "" || len(loaded[0].Presentation.Plan) != 2 ||
 		loaded[0].Presentation.Plan[0].Status != "completed" || loaded[0].Presentation.Plan[1].Status != "inProgress" {
 		t.Fatalf("upgraded legacy history = %+v, pres = %+v", loaded, loaded[0].Presentation)
+	}
+}
+
+type activityTestHost struct {
+	Host
+	thread model.Thread
+	run    *Run
+	nextID int
+}
+
+func (h *activityTestHost) Dispatch(fn func())                      { fn() }
+func (h *activityTestHost) Run(int) *Run                            { return h.run }
+func (h *activityTestHost) SetRun(_ int, r *Run)                    { h.run = r }
+func (h *activityTestHost) ThreadWithID(int) model.Thread           { return h.thread }
+func (h *activityTestHost) NextID() int                             { h.nextID++; return h.nextID }
+func (h *activityTestHost) State() State                            { return State{} }
+func (h *activityTestHost) Cancelled(error) bool                    { return false }
+func (h *activityTestHost) Memories() *manager.Manager              { return &manager.Manager{} }
+func (h *activityTestHost) FinishPausedDelivery(string, error) bool { return false }
+func (h *activityTestHost) ManagedResult(int, dg.State, string)     {}
+func (h *activityTestHost) DrainQueue(int)                          {}
+func (h *activityTestHost) Update(_ int, fn func(*model.Thread))    { fn(&h.thread) }
+
+func TestStreamingDoesNotBumpLastActivityUntilFinish(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	host := &activityTestHost{
+		thread: model.Thread{ID: 1, ServerID: "sess-1", Busy: true, LastActivityAt: 100},
+	}
+	run := &Run{
+		epoch:         "turn-1",
+		sessionID:     "sess-1",
+		streaming:     true,
+		promptWritten: make(chan struct{}),
+		projection:    projection{prefix: "turn-1"},
+	}
+	close(run.promptWritten)
+	host.run = run
+
+	adapter := New(host)
+	handle := adapter.handler(run, 1, t.TempDir())
+	for _, raw := range []string{
+		`{"sessionId":"sess-1","update":{"sessionUpdate":"agent_thought_chunk","messageId":"m1","content":{"type":"text","text":"thinking..."}}}`,
+		`{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read file","kind":"read","status":"in_progress"}}`,
+		`{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m2","content":{"type":"text","text":"hello"}}}`,
+	} {
+		handle(nil, "session/update", nil, json.RawMessage(raw))
+	}
+	if host.thread.LastOutputAtMs == 0 {
+		t.Fatal("streaming did not update LastOutputAtMs")
+	}
+	if host.thread.LastActivityAt != 100 {
+		t.Fatalf("streaming bumped LastActivityAt to %d, want 100", host.thread.LastActivityAt)
+	}
+
+	adapter.finish(run, 1, model.SendRequest{}, "end_turn", nil)
+	if host.thread.Busy {
+		t.Fatal("thread still busy after finish")
+	}
+	if host.thread.CompletedAtMs <= 100 || host.thread.LastActivityAt != host.thread.CompletedAtMs {
+		t.Fatalf("completion did not update LastActivityAt to CompletedAtMs: completed=%d activity=%d", host.thread.CompletedAtMs, host.thread.LastActivityAt)
 	}
 }

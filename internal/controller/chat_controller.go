@@ -749,7 +749,9 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 						found = true
 						items[i].Title = msgfmt.ConversationTitle(remote.Name, remote.Preview, items[i].Title)
 						items[i].Age = time.Unix(remote.UpdatedAt, 0).Format("Jan 2")
-						items[i].LastActivityAt = max(items[i].LastActivityAt, remote.UpdatedAt*1000)
+						if !items[i].Busy {
+							items[i].LastActivityAt = max(items[i].LastActivityAt, remote.UpdatedAt*1000)
+						}
 						break
 					}
 				}

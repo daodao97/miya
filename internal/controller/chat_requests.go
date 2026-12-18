@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
+	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	svcclient "miya/internal/service/client"
@@ -108,39 +108,10 @@ func (c *Controller) waitUserContext(ctx context.Context, id json.RawMessage, ch
 	}
 }
 
-// approvalThread is the conversation an approval waits in, Codex's by its
-// thread id and Claude Code's by the conversation in its request id.
+// approvalThread is the conversation an approval waits in, resolved across all
+// workspaces by embedded thread ID (Claude, Pi, Miya) or backend session ID.
 func (c *Controller) approvalThread(a codex.Approval) (model.Thread, bool) {
-	if claudeApproval(a) {
-		var s string
-		_ = json.Unmarshal(a.ID, &s)
-		var id int
-		if _, err := fmt.Sscanf(s, "claude:%d:", &id); err != nil {
-			return model.Thread{}, false
-		}
-		t := c.ThreadWithID(id)
-		return t, t.ID != 0
-	}
-	if a.ThreadID == "" {
-		return model.Thread{}, false
-	}
-	aProfile := strings.TrimSpace(a.ProfileID)
-	for _, t := range c.Threads() {
-		if t.ServerID == a.ThreadID && (aProfile == "" || model.ThreadProfileID(t) == aProfile) {
-			return t, true
-		}
-	}
-	for path, threads := range c.ProjectCache {
-		if path == c.Cwd {
-			continue
-		}
-		for _, t := range threads {
-			if t.ServerID == a.ThreadID && (aProfile == "" || model.ThreadProfileID(t) == aProfile) {
-				return t, true
-			}
-		}
-	}
-	return model.Thread{}, false
+	return appmodel.MatchApprovalThread(c.AllThreads(), a)
 }
 
 // threadAwaitsUser reports whether a conversation waits for an approval or

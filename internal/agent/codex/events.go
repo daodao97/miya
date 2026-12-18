@@ -109,7 +109,9 @@ func (b Adapter) Handle(f codex.Frame) {
 				msgfmt.ResetTurnOutput(t)
 			}
 			now := time.Now().UnixMilli()
-			t.LastActivityAt = now
+			if !t.Busy || t.LastActivityAt == 0 {
+				t.LastActivityAt = now
+			}
 			t.TurnID = e.Turn.ID
 			t.Busy = true
 			t.Status = "Working…"
@@ -230,6 +232,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			if end > 0 {
 				t.CompletedAtMs = end
 			}
+			t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 			for i := range t.Messages {
 				m := &t.Messages[i]
 				if m.TurnID == e.Turn.ID && m.Status == "inProgress" {
