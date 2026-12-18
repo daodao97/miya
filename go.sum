@@ -66,8 +66,8 @@ github.com/creachadair/taskgroup v0.14.4 h1:ttR8StLWmYA1O6x96YlTpQLXjKyRpO4RBo+O
 github.com/creachadair/taskgroup v0.14.4/go.mod h1:uhCtIEsa7zpeMAFixddhCYjbJi7e4JMyU7OXUygkSsg=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
-github.com/daodao97/mygo v0.0.0-20261217114408-f4719420bb04 h1:d9IRCUBUGx2Q4Fq51O2Xey+StvyPU9U755tRsbIkJx4=
-github.com/daodao97/mygo v0.0.0-20261217114408-f4719420bb04/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
+github.com/daodao97/mygo v0.0.0-20261218032034-7c08d70dbb9c h1:QqcGGZp5n59ecEbItj4ebsb5eCBvVRWXVNtPGXqxkSw=
+github.com/daodao97/mygo v0.0.0-20261218032034-7c08d70dbb9c/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
 github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca h1:h1Awca4lQOspNR/2eeo04Ricn5NixDX9mb17WSAgLhQ=
 github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca/go.mod h1:2TGl1jRJrRpbzykmg7asHm3h08TqutUgQqY5v9k/g3c=
 github.com/dgryski/go-metro v0.0.0-20250106013310-edb8663e5e33 h1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=

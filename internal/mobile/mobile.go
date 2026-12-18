@@ -338,10 +338,16 @@ func NewMobileApp() *App {
 	return m
 }
 
+type mygoSecretStore struct{}
+
+func (mygoSecretStore) Get(key string) ([]byte, error)   { return mygo.Secrets.Get(key) }
+func (mygoSecretStore) Set(key string, val []byte) error { return mygo.Secrets.Set(key, val) }
+func (mygoSecretStore) Delete(key string) error          { return mygo.Secrets.Delete(key) }
+
 func mobileMain() {
 	widgets.ConfigureInterfaceLanguage()
 	m := NewMobileApp()
-	m.Store = mygo.Secrets
+	m.Store = mygoSecretStore{}
 	m.PushDisabled = prefs.Load("phone-notifications") == "off"
 	mygo.App.OnOpenURL(func(raw string) {
 		uiruntime.RunOnMain(func() {
