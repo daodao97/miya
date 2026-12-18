@@ -68,7 +68,7 @@ func (m *App) reopenDesktopPage(conn *remote.Conn, token string) {
 	p.PickerTab, p.resumePicker = old.PickerTab, old.resumePicker
 	p.Zoom, p.PanX, p.panY = old.Zoom, old.PanX, old.panY
 	p.Cursor, p.Trackpad, p.TouchMode = old.Cursor, old.Trackpad, old.TouchMode
-	p.DataSaver = old.DataSaver
+	p.DataSaver, p.PreferPhoneDisplay = old.DataSaver, old.PreferPhoneDisplay
 	p.Secret, p.Floating, p.float = old.Secret, old.Floating, old.float
 	p.restoring = true
 	m.DesktopPage = p

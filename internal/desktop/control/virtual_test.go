@@ -106,3 +106,54 @@ func TestVirtualDisplayCancelledDuringCreation(t *testing.T) {
 		t.Fatal("accepted display after revocation")
 	}
 }
+
+func TestVirtualDisplayRotationResizeInPlace(t *testing.T) {
+	d, token, displays, _ := displayTestDesktop(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	c := testDesktopClient(t, d, token)
+
+	current := desktop.Display{ID: 9, UUID: "phone-rot", Width: 1600, Height: 3464, Virtual: true}
+	d.CreateVirtualDisplay = func(_ context.Context, w, h int) (desktop.Display, func(), error) {
+		current.Width, current.Height = 2*w, 2*h
+		return current, func() {}, nil
+	}
+	var resizeCalls atomic.Int32
+	d.ResizeVirtualDisplay = func(_ context.Context, id uint32, w, h int) (desktop.Display, error) {
+		if id != current.ID {
+			t.Fatalf("unexpected resize display id %d", id)
+		}
+		resizeCalls.Add(1)
+		current.Width, current.Height = 2*w, 2*h
+		return current, nil
+	}
+	d.Displays = func() ([]desktop.Display, error) { return append(displays, current), nil }
+
+	created, err := c.CreateVirtualDisplay(ctx, 800, 1732)
+	if err != nil || created.Width != 1600 || created.Height != 3464 {
+		t.Fatalf("create portrait: %+v, %v", created, err)
+	}
+	if _, err := c.SelectDisplay(ctx, created); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same portrait size stays idempotent with zero resize calls.
+	if same, err := c.CreateVirtualDisplay(ctx, 800, 1732); err != nil || resizeCalls.Load() != 0 || same.Width != 1600 {
+		t.Fatalf("same-size call resized: calls=%d display=%+v err=%v", resizeCalls.Load(), same, err)
+	}
+
+	// Rotating phone to landscape resizes the virtual display in place, keeping ID & UUID!
+	rotated, err := c.CreateVirtualDisplay(ctx, 1732, 800)
+	if err != nil || resizeCalls.Load() != 1 || rotated.ID != created.ID || rotated.UUID != created.UUID || rotated.Width != 3464 || rotated.Height != 1600 {
+		t.Fatalf("landscape rotation resize failed: calls=%d display=%+v err=%v", resizeCalls.Load(), rotated, err)
+	}
+	d.mu.Lock()
+	active := d.valid(token).display
+	d.mu.Unlock()
+	if active == nil || active.Width != 3464 || active.Height != 1600 {
+		t.Fatalf("active lease display dimensions were not updated on rotation: %+v", active)
+	}
+}

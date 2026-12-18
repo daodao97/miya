@@ -16,13 +16,12 @@ type streamMetrics struct {
 	produce, write []time.Duration
 }
 
-func newStreamMetrics(rtc bool) *streamMetrics {
+func newStreamMetrics(route string) *streamMetrics {
 	if os.Getenv("MIYA_DESKTOP_STREAM_METRICS") != "1" {
 		return nil
 	}
-	route := "websocket"
-	if rtc {
-		route = "webrtc"
+	if route == "" {
+		route = "websocket"
 	}
 	return &streamMetrics{route: route, start: time.Now()}
 }

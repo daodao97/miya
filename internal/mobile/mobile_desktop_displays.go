@@ -23,7 +23,8 @@ func (p *MobileDesktopPage) InvalidateTarget() {
 	p.Active, p.Image, p.Queue, p.actionsFresh, p.More = false, nil, nil, false, false
 	p.appSwitcher, p.appSwitcherLoading, p.runningErr = false, false, ""
 	p.Polling, p.Sending, p.actionsBusy = false, false, false
-	p.streamState, p.streamRetryAt = desktopStreamState{}, time.Time{}
+	p.streamState, p.streamRetryAt, p.pollRecoverStreak = desktopStreamState{}, time.Time{}, 0
+	p.virtualResizeBusy, p.wantVirtualW, p.wantVirtualH = false, 0, 0
 	p.cursorShape = ""
 	p.frameQuality = desktopFrameQuality{}
 	p.pointer = desktopPointer{}
@@ -170,6 +171,93 @@ func (m *App) desktopCreateVirtualDisplay(p *MobileDesktopPage) {
 	})
 }
 
+func (m *App) desktopAutoOpenPhoneDisplay(p *MobileDesktopPage, displays []desktop.Display) {
+	for _, d := range displays {
+		if d.Virtual {
+			m.DesktopSelectDisplay(p, d)
+			return
+		}
+	}
+	width, height := phoneDisplaySize(p.View)
+	if width == 0 || height == 0 {
+		if len(displays) == 1 {
+			m.DesktopSelectDisplay(p, displays[0])
+		} else {
+			m.DesktopPresentDisplays(p, displays)
+		}
+		return
+	}
+	revision := p.targetRevision
+	m.DesktopStage(p, "connecting", tr("Opening desktop"), tr("Create a display for this phone"), true)
+	m.desktopDo(p, func(ctx context.Context) func() {
+		display, err := p.Client.CreateVirtualDisplay(ctx, width, height)
+		return func() {
+			if revision != p.targetRevision {
+				return
+			}
+			if control.Status(err) == 410 {
+				m.DesktopFinish(p, err.Error())
+				return
+			}
+			if err != nil || !display.Virtual || display.ID == 0 || display.UUID == "" {
+				if len(displays) == 1 {
+					m.DesktopSelectDisplay(p, displays[0])
+				} else {
+					m.DesktopPresentDisplays(p, displays)
+				}
+				return
+			}
+			p.Displays = append(p.Displays, display)
+			m.DesktopSelectDisplay(p, display)
+		}
+	})
+}
+
+func (m *App) syncVirtualDisplaySize(p *MobileDesktopPage) {
+	if p == nil || !p.Active || p.Floating || p.WindowOnly || !p.Display.Virtual || !p.VirtualDisplayAvailable {
+		return
+	}
+	width, height := phoneDisplaySize(p.View)
+	if width == 0 || height == 0 {
+		return
+	}
+	curLandscape := p.Display.Width > p.Display.Height
+	wantLandscape := width > height
+	sameSize := (p.Display.Width == 2*width && p.Display.Height == 2*height) ||
+		(p.Display.Width == width && p.Display.Height == height)
+	if sameSize || (curLandscape == wantLandscape && p.Display.Width > 0 && p.Display.Height > 0) {
+		return
+	}
+	p.wantVirtualW, p.wantVirtualH = width, height
+	if p.virtualResizeBusy {
+		return
+	}
+	p.virtualResizeBusy = true
+	revision := p.targetRevision
+	targetID, targetUUID := p.Display.ID, p.Display.UUID
+	m.desktopDo(p, func(ctx context.Context) func() {
+		resized, err := p.Client.CreateVirtualDisplay(ctx, width, height)
+		return func() {
+			p.virtualResizeBusy = false
+			if revision != p.targetRevision || p.Display.ID != targetID || p.Display.UUID != targetUUID {
+				return
+			}
+			if err == nil && resized.ID == targetID && resized.UUID == targetUUID {
+				p.Display.Width, p.Display.Height = resized.Width, resized.Height
+				for i := range p.Displays {
+					if p.Displays[i].ID == targetID && p.Displays[i].UUID == targetUUID {
+						p.Displays[i].Width, p.Displays[i].Height = resized.Width, resized.Height
+					}
+				}
+				m.syncDesktopStreamOptions(p, true)
+			}
+			if (p.wantVirtualW != width || p.wantVirtualH != height) && p.wantVirtualW > 0 {
+				m.syncVirtualDisplaySize(p)
+			}
+		}
+	})
+}
+
 func (m *App) desktopDisplayList(p *MobileDesktopPage) {
 	c := ui.Current()
 	pal := m.Pal
@@ -220,6 +308,20 @@ func (m *App) desktopDisplayList(p *MobileDesktopPage) {
 			defer m.Refresh()
 			c.Blur()
 			m.desktopCreateVirtualDisplay(p)
+		})
+	}
+	if p.VirtualDisplayAvailable {
+		ui.Row().Key("desktop-auto-phone-display").Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(12, 14), s.Gap(12), s.Align(s.Center), s.Background(pal.surface), s.Radius(mobileRadiusGroup)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(tr("Auto-open phone display")).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(pal.ink), s.LineHeight(1.3))
+				ui.Text(tr("Fit resolution to this screen and rotate automatically")).Style(s.FontSize(m.Font(12)), s.TextColor(pal.muted), s.LineHeight(1.35))
+			})
+			m.PhoneSwitch(&p.PreferPhoneDisplay, tr("Auto-open phone display")).Disabled(p.Busy).OnChange(func() {
+				path := m.desktopPrefsFile()
+				pref := p.PreferPhoneDisplay
+				go func() { _ = control.WritePreferPhoneDisplay(path, pref) }()
+				m.Refresh()
+			})
 		})
 	}
 }

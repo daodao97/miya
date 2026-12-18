@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -237,21 +238,35 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	host, _ := os.Hostname()
 	var lastSent atomic.Int64
 	lastSent.Store(time.Now().UnixNano())
-	send := func(f remote.Frame) bool {
+	sessionID := newPhoneSessionID()
+	var ps *phoneSession
+	sendRaw := func(f remote.Frame) bool {
 		if conn.Send(f) != nil {
 			return false
 		}
 		lastSent.Store(time.Now().UnixNano())
 		return true
 	}
-	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host, PingReply: true, EchoUDP: true}
+	send := func(f remote.Frame) bool {
+		if ps != nil {
+			ps.assignAndRecordSeq(&f)
+		}
+		return sendRaw(f)
+	}
+	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host, SessionID: sessionID, PingReply: true, EchoUDP: true}
 	if transport, ok := conn.(interface{ AttachmentToken() string }); ok {
 		hello.AttachmentToken = transport.AttachmentToken()
 	}
 	if transport, ok := conn.(interface{ LANAddrs() []string }); ok {
 		hello.LANAddrs = transport.LANAddrs()
 	}
-	if !send(hello) {
+	if transport, ok := conn.(interface{ HasDesktopUDP() bool }); ok {
+		hello.DesktopUDP = transport.HasDesktopUDP()
+	}
+	if transport, ok := conn.(interface{ UpdatedLink() string }); ok {
+		hello.UpdatedLink = transport.UpdatedLink()
+	}
+	if !sendRaw(hello) {
 		return
 	}
 	// Conversations are markdown and tool output, which compress well.
@@ -360,9 +375,11 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	}()
 	ticker := time.NewTicker(phonePollInterval)
 	defer ticker.Stop()
+	currentPoll := phonePollInterval
 	gitJobs := make(chan remote.Request, 4)
-	ps := &phoneSession{c: c, ctx: ctx, send: send, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, lastRevision: -1}
+	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, lastRevision: -1}
 	defer func() {
+		c.phoneSessions.park(ps, time.Now())
 		if p := ps.pending; p != nil {
 			// Serialize abandonment after any queued submission, even if OnMain
 			// returned early because the transport went away.
@@ -394,6 +411,35 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 		tasksRev uint64
 		loading  bool
 	}
+	handleRequest := func(r remote.Request) bool {
+		if r.StateDelta {
+			ps.stateDeltaEnabled = true
+		}
+		if r.AckSeq > 0 {
+			ps.ackReplaySeq(r.AckSeq)
+		}
+		if h := phoneRequests[r.Op]; h != nil && !h(ps, r) {
+			return false
+		}
+		return true
+	}
+	// When a warm session was recently parked (e.g. across a brief cellular drop),
+	// give the reconnecting phone a short grace window to send Op:"resume" before
+	// computing and pushing a full initial State snapshot.
+	if c.phoneSessions.hasParked(time.Now()) {
+		resumeTimer := time.NewTimer(phoneResumeGraceWait)
+		select {
+		case <-ctx.Done():
+			resumeTimer.Stop()
+			return
+		case r, ok := <-requests:
+			resumeTimer.Stop()
+			if !ok || !handleRequest(r) {
+				return
+			}
+		case <-resumeTimer.C:
+		}
+	}
 	for {
 		want := ps.sub
 		ref := ps.subscription
@@ -421,12 +467,31 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			return
 		}
 		if data, err := json.Marshal(s.state); err == nil && !bytes.Equal(data, ps.lastState) {
-			if !send(remote.Frame{Type: "state", Data: data}) {
+			wasFirstState := len(ps.lastState) == 0
+			sentOK := true
+			if ps.stateDeltaEnabled && ps.hasLastStateVal && !wasFirstState {
+				deltaJSON, changed, useFull := phoneproto.ComputeStateDelta(ps.lastStateVal, s.state, data)
+				if changed {
+					if useFull {
+						sentOK = send(remote.Frame{Type: "state", Data: data})
+					} else {
+						sentOK = send(remote.Frame{Type: "state-delta", Data: deltaJSON})
+					}
+				}
+			} else {
+				sentOK = send(remote.Frame{Type: "state", Data: data})
+			}
+			if !sentOK {
 				return
 			}
 			ps.lastState = data
+			ps.lastStateVal = s.state
+			ps.hasLastStateVal = true
 			// A startup list can arrive without a streamed-message revision.
-			ps.lastRevision = -1
+			if wasFirstState || (ps.wasLoading && !s.loading) {
+				ps.lastRevision = -1
+			}
+			ps.wasLoading = s.loading
 			if ps.read != nil && ps.read.Status != "" {
 				ps.read, ps.fetched = nil, false
 			}
@@ -507,18 +572,29 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			}
 		}
 		if time.Since(time.Unix(0, lastSent.Load())) > phonePingInterval {
-			if !send(remote.Frame{Type: "ping"}) {
+			if !sendRaw(remote.Frame{Type: "ping"}) {
 				return
 			}
+		}
+		// Adapt snapshot coalescing cadence when weak-network backpressure slows writes.
+		desiredPoll := phonePollInterval
+		if lw, ok := conn.(interface{ LastWriteLatency() time.Duration }); ok {
+			switch d := lw.LastWriteLatency(); {
+			case d >= 250*time.Millisecond:
+				desiredPoll = 1200 * time.Millisecond
+			case d >= 80*time.Millisecond:
+				desiredPoll = 750 * time.Millisecond
+			}
+		}
+		if desiredPoll != currentPoll {
+			currentPoll = desiredPoll
+			ticker.Reset(currentPoll)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case r, ok := <-requests:
-			if !ok {
-				return
-			}
-			if h := phoneRequests[r.Op]; h != nil && !h(ps, r) {
+			if !ok || !handleRequest(r) {
 				return
 			}
 		case <-ticker.C:
@@ -625,6 +701,8 @@ func NewPhoneHost(c *Controller, configure ...func(*phoneHost)) *phoneHost {
 type phoneHostOf struct{ c *Controller }
 
 func (h phoneHostOf) Serve(ctx context.Context, conn *remote.Conn) { h.c.ServePhone(ctx, conn) }
+
+func (h phoneHostOf) ServeUDP(conn net.Conn) { h.c.ServeDesktopUDP(conn) }
 
 func (h phoneHostOf) Files() http.Handler { return h.c.FileServer() }
 

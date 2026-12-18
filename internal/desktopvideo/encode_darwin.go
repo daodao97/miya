@@ -65,6 +65,7 @@ type Encoder struct {
 	session            uintptr
 	tag                uint32
 	width, height, fps int
+	bitrate            int
 	index              int64
 }
 
@@ -78,7 +79,7 @@ func NewEncoder(codec string, width, height, fps, bitrate int) (*Encoder, error)
 	if err := loadEncoder(); err != nil {
 		return nil, err
 	}
-	e := &Encoder{tag: tag, width: width, height: height, fps: fps}
+	e := &Encoder{tag: tag, width: width, height: height, fps: fps, bitrate: bitrate}
 	spec := dictionary(hardwareEncoder, cfTrue)
 	defer cfRelease(spec)
 	if status := vtEncoderCreate(0, int32(width), int32(height), tag, spec, 0, 0, 0, 0, &e.session); status != 0 {
@@ -104,6 +105,30 @@ func (e *Encoder) Close() {
 	}
 }
 
+// SetBitrate updates the live hardware compression target bitrate in place
+// without tearing down the VideoToolbox session or forcing an IDR reset.
+func (e *Encoder) SetBitrate(bitrate int) error {
+	if e == nil || e.session == 0 || bitrate < 1 || bitrate > 1<<30 {
+		return ErrUnsupported
+	}
+	if e.bitrate > 0 {
+		diff := bitrate - e.bitrate
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff*100 < e.bitrate*6 {
+			return nil
+		}
+	}
+	bps := number(bitrate)
+	defer cfRelease(bps)
+	if status := vtSet(e.session, averageBitRate, bps); status != 0 {
+		return nativeError("set encoder bitrate", status)
+	}
+	e.bitrate = bitrate
+	return nil
+}
+
 // Encode borrows a CVPixelBuffer until it returns. The encoder has one
 // in-flight frame and never queues stale pictures behind a slow viewer.
 func (e *Encoder) Encode(pixelBuffer uintptr, forceKeyFrame bool) ([]byte, error) {
@@ -111,7 +136,7 @@ func (e *Encoder) Encode(pixelBuffer uintptr, forceKeyFrame bool) ([]byte, error
 		return nil, errors.New("desktopvideo: invalid encoder or pixel buffer size")
 	}
 	var props uintptr
-	if forceKeyFrame || e.index%int64(2*e.fps) == 0 {
+	if forceKeyFrame || e.index%int64(10*e.fps) == 0 {
 		props = dictionary(forceKey, cfTrue)
 		defer cfRelease(props)
 	}

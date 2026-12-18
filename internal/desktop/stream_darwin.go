@@ -81,30 +81,50 @@ func (s *liveDisplay) Next(ctx context.Context, opts FrameOptions) ([]byte, erro
 		s.native = stream
 	}
 	// After motion, sharpen text exactly once without another screen capture.
-	refine := !opts.DataSaver && !s.lastEncoded.IsZero() && time.Since(s.lastEncoded) >= 150*time.Millisecond
-	force := refine || s.last.Quality != opts.Quality
+	refineDelay := 150 * time.Millisecond
+	if opts.Codec != "" && !s.jpegOnly {
+		refineDelay = 220 * time.Millisecond
+	}
+	refine := !opts.DataSaver && !s.lastEncoded.IsZero() && time.Since(s.lastEncoded) >= refineDelay
+	force := refine || opts.ForceKeyFrame || s.last.Quality != opts.Quality
 	s.last = opts
+	s.last.ForceKeyFrame = false
 	data, err := s.native.Read(ctx, force, func(buf uintptr, width, height int, fresh bool) ([]byte, error) {
-		if refine && !fresh {
-			s.lastEncoded = time.Time{}
-			return dc.JPEGBuffer(buf, float64(opts.Quality)/100)
-		}
 		if opts.Codec != "" && !s.jpegOnly {
+			bitrate := opts.TargetBitrate
+			if bitrate <= 0 {
+				bitrate = max(2_500_000, min(18_000_000, width*height*4))
+				if opts.DataSaver {
+					bitrate = 2_000_000
+				}
+			}
 			var err error
 			if s.encoder == nil {
-				bitrate := max(3_000_000, min(24_000_000, width*height*5))
-				if opts.DataSaver {
-					bitrate = 2_500_000
-				}
 				s.encoder, err = desktopvideo.NewEncoder(opts.Codec, width, height, fps, bitrate)
 				if err != nil && opts.Codec == desktopvideo.HEVC {
 					s.encoder, err = desktopvideo.NewEncoder(desktopvideo.H264, width, height, fps, bitrate)
 				}
+			} else {
+				encodeBps := bitrate
+				if refine && !fresh {
+					// Static text sharpening pass: encode a high-detail P-frame instead
+					// of injecting a 500 KB full-frame JPEG spike into a video stream.
+					encodeBps = min(24_000_000, bitrate*3/2)
+				}
+				_ = s.encoder.SetBitrate(encodeBps)
 			}
-			if err == nil {
-				packet, encodeErr := s.encoder.Encode(buf, time.Since(s.lastEncoded) > time.Second)
+			if err == nil && s.encoder != nil {
+				key := opts.ForceKeyFrame || (!refine && !s.lastEncoded.IsZero() && time.Since(s.lastEncoded) > 3*time.Second)
+				packet, encodeErr := s.encoder.Encode(buf, key)
+				if refine && !fresh && s.encoder != nil {
+					_ = s.encoder.SetBitrate(bitrate)
+				}
 				if encodeErr == nil && len(packet) > 0 && len(packet) <= 2<<20 {
-					s.lastEncoded = time.Now()
+					if refine && !fresh {
+						s.lastEncoded = time.Time{}
+					} else {
+						s.lastEncoded = time.Now()
+					}
 					return packet, nil
 				}
 				s.encoder.Close()
@@ -112,6 +132,9 @@ func (s *liveDisplay) Next(ctx context.Context, opts FrameOptions) ([]byte, erro
 			}
 			// Encoder failures are local. Keep the existing authenticated stream.
 			s.jpegOnly = true
+		}
+		if refine && !fresh {
+			s.lastEncoded = time.Time{}
 		}
 		return dc.JPEGBuffer(buf, float64(opts.Quality)/100)
 	})

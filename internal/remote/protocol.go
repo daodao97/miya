@@ -28,6 +28,13 @@ const ProtocolVersion = 5
 //	ping    keeps an idle connection checked
 type Frame struct {
 	RequestID string `json:"requestId,omitempty"`
+	// SessionID in hello identifies a warm phoneSession on the desktop that can
+	// be resumed across brief disconnects via Op:"resume" without resending
+	// full state or conversation history.
+	SessionID string `json:"sessionId,omitempty"`
+	// Seq numbers resumable outbound frames so a reconnecting phone can replay
+	// only missed frames since its last received Seq.
+	Seq uint64 `json:"seq,omitempty"`
 	// AttachmentToken advertises binary attachments in hello. Older peers
 	// ignore it and keep sending inline images; the control version is unchanged.
 	AttachmentToken string `json:"attachmentToken,omitempty"`
@@ -38,6 +45,14 @@ type Frame struct {
 	// EchoUDP in hello advertises that the desktop serves UDP echo probes on
 	// EchoPort for client-side direct-path packet loss detection.
 	EchoUDP bool `json:"echoUDP,omitempty"`
+	// DesktopUDP in hello advertises that the desktop serves low-latency
+	// encrypted UDP datagrams (over both Tailcat and LAN) for remote desktop
+	// media and input.
+	DesktopUDP bool `json:"desktopUDP,omitempty"`
+	// UpdatedLink in hello informs an already-paired phone when the desktop's
+	// DERP relay region changed (for example after configuring a custom DERP)
+	// while keeping the same cryptographic identity.
+	UpdatedLink string `json:"updatedLink,omitempty"`
 	// LANAddrs in hello advertises the desktop's private LAN host:port
 	// addresses for authenticated TLS 1.3 direct connections on the same Wi-Fi.
 	LANAddrs []string `json:"lanAddrs,omitempty"`
@@ -75,7 +90,11 @@ type SendOptions struct {
 }
 
 type Request struct {
-	RunKey string `json:"runKey,omitempty"`
+	RunKey     string `json:"runKey,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
+	ResumeSeq  uint64 `json:"resumeSeq,omitempty"`
+	AckSeq     uint64 `json:"ackSeq,omitempty"`
+	StateDelta bool   `json:"stateDelta,omitempty"`
 	// Collaboration is an additive, capability-gated user API. Older peers do
 	// not advertise delegationV1 and must never receive this operation.
 	Collaboration json.RawMessage `json:"collaboration,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -98,6 +99,9 @@ func (p *Pairing) Start() {
 		if p.Service != nil {
 			options.Service = p.Service
 			options.Terminal = p.Terminal
+		}
+		if udpHost, ok := host.(interface{ ServeUDP(net.Conn) }); ok {
+			options.DesktopUDP = udpHost.ServeUDP
 		}
 		b, err := remote.Start(ctx, options)
 		var link string

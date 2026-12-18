@@ -50,6 +50,7 @@ import (
 
 type Controller struct {
 	phoneReceipts phoneReceipts
+	phoneSessions phoneSessionStore
 	// Unsent attachment paths are local to the window, like the composer.
 	draftAttachments map[int][]string
 

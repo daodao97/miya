@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -31,13 +32,23 @@ type phoneSession struct {
 	c                 *Controller
 	ctx               context.Context
 	send              func(f remote.Frame) bool
+	sendRaw           func(f remote.Frame) bool
 	collaborationJobs chan remote.Request
 	drafts            chan remote.Request
 	translations      chan remote.Request
 	gitJobs           chan remote.Request
 	previews          chan previewRequest
+	seqMu             sync.Mutex
+	sessionID         string
+	seq               uint64
+	ring              []remote.Frame
+	ringBytes         int
+	stateDeltaEnabled bool
+	hasLastStateVal   bool
+	wasLoading        bool
 	deviceID          string
 	lastState         []byte
+	lastStateVal      phoneproto.State
 	sync              *phoneserver.ThreadSync
 	sub               int
 	subscription      remote.Request
@@ -58,6 +69,8 @@ type previewRequest struct {
 
 // phoneRequests answer a phone's requests by their Op; unknown ones are ignored.
 var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
+	"resume":               (*phoneSession).onResume,
+	"capabilities":         (*phoneSession).onCapabilities,
 	"agent-ui":             (*phoneSession).onAgentUI,
 	"ping":                 (*phoneSession).onPing,
 	"desktop-preview":      (*phoneSession).onDesktopPreview,
@@ -107,6 +120,69 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 // background or changing networks can verify a kept connection within seconds.
 func (ps *phoneSession) onPing(remote.Request) bool {
 	return ps.send(remote.Frame{Type: "ping"})
+}
+
+func (ps *phoneSession) onCapabilities(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	return true
+}
+
+func (ps *phoneSession) onResume(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	parked, ok := ps.c.phoneSessions.take(r.SessionID, time.Now())
+	if ok {
+		if missed, canReplay := parked.framesSince(r.ResumeSeq); canReplay {
+			ps.seqMu.Lock()
+			ps.sessionID = parked.sessionID
+			ps.seq = parked.seq
+			ps.ring = parked.ring
+			ps.ringBytes = parked.ringBytes
+			ps.seqMu.Unlock()
+
+			ps.stateDeltaEnabled = ps.stateDeltaEnabled || parked.stateDeltaEnabled
+			ps.hasLastStateVal = parked.hasLastStateVal
+			ps.lastState = parked.lastState
+			ps.lastStateVal = parked.lastStateVal
+			ps.sync = parked.sync
+			ps.sub = parked.sub
+			ps.subscription = parked.subscription
+			ps.lastRevision = parked.lastRevision
+			ps.lastTaskRevision = parked.lastTaskRevision
+			ps.read = parked.read
+			ps.fetched = parked.fetched
+			ps.deviceID = parked.deviceID
+			ps.ackReplaySeq(r.ResumeSeq)
+
+			sendRaw := ps.sendRaw
+			if sendRaw == nil {
+				sendRaw = ps.send
+			}
+			ps.seqMu.Lock()
+			curSeq := ps.seq
+			ps.seqMu.Unlock()
+			if !sendRaw(remote.Frame{Type: "resumed", SessionID: ps.sessionID, Seq: curSeq}) {
+				return false
+			}
+			for _, f := range missed {
+				if !sendRaw(f) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	ps.seqMu.Lock()
+	sid := ps.sessionID
+	ps.seqMu.Unlock()
+	sendRaw := ps.sendRaw
+	if sendRaw == nil {
+		sendRaw = ps.send
+	}
+	return sendRaw(remote.Frame{Type: "resumed", SessionID: sid, Error: "expired"})
 }
 
 // onDesktopPreview answers a phone's "desktop-preview", "desktop-action" request; false ends the connection.

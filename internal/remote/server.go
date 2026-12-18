@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"tailscale.com/tailcfg"
 )
 
 // Options configures the desktop side.
@@ -19,6 +20,13 @@ type Options struct {
 	// private Tailcat ports, protected by the same pairing capability.
 	Service  func(context.Context, *Conn)
 	Terminal func(context.Context, *Conn)
+	// DesktopUDP accepts authenticated, encrypted datagram flows (on
+	// DesktopUDPPort over Tailcat and AES-256-GCM UDP over LAN) for low-latency
+	// remote desktop media and input.
+	DesktopUDP func(net.Conn)
+	// CustomDERP overrides the saved or auto-picked DERP region while preserving
+	// the desktop's WireGuard identity. When nil, Start checks LoadCustomDERP.
+	CustomDERP *tailcfg.DERPRegion
 	// Files serves ordinary HTTP over the same private overlay on FilesPort.
 	Files http.Handler
 	// StateDir persists the identity and relay, keeping the QR code stable
@@ -35,18 +43,20 @@ type Options struct {
 // reachable on the same local network, over a mutually authenticated TLS 1.3
 // LAN listener bound to the same pairing capability.
 type Bridge struct {
-	attachments  attachmentHub
-	server       *tailcat.Server
-	listener     net.Listener
-	listeners    []net.Listener
-	lanListener  net.Listener
-	filesTailcat net.Listener
-	filesMux     *muxListener
-	files        *http.Server
-	lock         *os.File
-	ctx          context.Context
-	cancel       context.CancelFunc
-	options      Options
+	attachments   attachmentHub
+	server        *tailcat.Server
+	listener      net.Listener
+	listeners     []net.Listener
+	lanListener   net.Listener
+	lanUDP        *lanUDPHub
+	filesTailcat  net.Listener
+	filesMux      *muxListener
+	files         *http.Server
+	lock          *os.File
+	regionChanged bool
+	ctx           context.Context
+	cancel        context.CancelFunc
+	options       Options
 
 	mu     sync.Mutex
 	conns  map[*Conn]bool
@@ -55,17 +65,32 @@ type Bridge struct {
 
 func Start(ctx context.Context, options Options) (*Bridge, error) {
 	b := &Bridge{
-		server: &tailcat.Server{
-			Logf: quiet,
-			OnUDP: func(port uint16) func(tailcat.ConnPacketConn) {
-				if port == EchoPort {
-					return serveEchoUDP
-				}
-				return nil
-			},
-		},
 		conns:   map[*Conn]bool{},
 		options: options,
+	}
+	b.server = &tailcat.Server{
+		Logf: quiet,
+		OnUDP: func(port uint16) func(tailcat.ConnPacketConn) {
+			switch port {
+			case EchoPort:
+				return serveEchoUDP
+			case DesktopUDPPort:
+				if b.options.DesktopUDP != nil {
+					return func(pc tailcat.ConnPacketConn) {
+						b.options.DesktopUDP(pc)
+					}
+				}
+			}
+			return nil
+		},
+	}
+	customRegion := options.CustomDERP
+	if customRegion == nil {
+		var derr error
+		customRegion, derr = LoadCustomDERP(options.StateDir)
+		if derr != nil {
+			return nil, derr
+		}
 	}
 	if options.StateDir != "" {
 		identity, lock, err := loadIdentity(ctx, options.StateDir)
@@ -74,6 +99,18 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 		}
 		b.lock = lock
 		b.server.Key, b.server.PresharedKey, b.server.Region = identity.Key, identity.PresharedKey, identity.Region
+		if customRegion != nil {
+			if identity.Region != nil && !sameDERPRegion(identity.Region, customRegion) {
+				b.regionChanged = true
+			}
+			b.server.Region = customRegion
+		} else if identity.Region != nil && identity.Region.RegionID == customDERPRegionID {
+			// Custom DERP was cleared: let tailcat re-pick the closest public DERP.
+			b.server.Region = nil
+			b.regionChanged = true
+		}
+	} else if customRegion != nil {
+		b.server.Region = customRegion
 	}
 	ln, err := b.server.Listen(ctx, "tcp", fmt.Sprintf(":%d", Port))
 	if err != nil {
@@ -143,6 +180,10 @@ func serveEchoUDP(c tailcat.ConnPacketConn) {
 // Link is the miya:// link the QR code shows.
 func (b *Bridge) Link() string { return Link(b.server.TailcatAddr()) }
 
+// RegionChanged reports whether this startup switched the saved DERP relay
+// region while preserving the desktop's pairing keys.
+func (b *Bridge) RegionChanged() bool { return b != nil && b.regionChanged }
+
 // LANPort returns the local TCP port accepting authenticated LAN TLS
 // connections, or 0 when the LAN listener is unavailable.
 func (b *Bridge) LANPort() int {
@@ -177,6 +218,9 @@ func (b *Bridge) startLAN() {
 		return
 	}
 	b.lanListener = ln
+	if b.options.DesktopUDP != nil {
+		b.lanUDP = startLANUDPHub(b.LANPort(), b.options.DesktopUDP)
+	}
 	tlsCfg := &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		MaxVersion:   tls.VersionTLS13,
@@ -195,7 +239,7 @@ func (b *Bridge) acceptLANLoop(ln net.Listener, tlsCfg *tls.Config, serverPub, p
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 			}
-			nc, stream, err := acceptLAN(c, tlsCfg, serverPub, psk)
+			nc, stream, extraEKM, err := acceptLANWithEKM(c, tlsCfg, serverPub, psk, lanUDPAuthLabel, 64)
 			if err != nil {
 				return
 			}
@@ -218,6 +262,8 @@ func (b *Bridge) acceptLANLoop(ln net.Listener, tlsCfg *tls.Config, serverPub, p
 				} else {
 					nc.Close()
 				}
+			case lanStreamUDP:
+				serveLANUDPBootstrap(nc, extraEKM, b.lanUDP)
 			case lanStreamProbe:
 				nc.Close()
 			default:
@@ -241,6 +287,10 @@ func (b *Bridge) handleConn(nc net.Conn, serve func(context.Context, *Conn), att
 	conn := newConn(nc, nil)
 	conn.transport = transport
 	conn.lanAddrs = b.LANAddrs
+	conn.hasDesktopUDP = b.options.DesktopUDP != nil && (transport != "lan" || b.lanUDP != nil)
+	if b.regionChanged {
+		conn.updatedLink = b.Link()
+	}
 	if attachments {
 		session, err := b.attachments.newSession()
 		if err != nil {
@@ -300,6 +350,9 @@ func (b *Bridge) Close() {
 	}
 	if b.lanListener != nil {
 		b.lanListener.Close()
+	}
+	if b.lanUDP != nil {
+		b.lanUDP.close()
 	}
 	if b.filesTailcat != nil {
 		b.filesTailcat.Close()

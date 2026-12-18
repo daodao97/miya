@@ -2579,5 +2579,7 @@
   "remoteDesktopDockedToEdgeTapToExpand": "远程桌面已吸附到侧边。轻点展开。",
   "closePage": "关闭页面",
   "codexDeviceAuthSettingsTip": "请在 ChatGPT 安全设置中为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录。",
-  "copyChatGPTSecuritySettingsLink": "复制 ChatGPT 安全设置链接"
+  "copyChatGPTSecuritySettingsLink": "复制 ChatGPT 安全设置链接",
+  "desktopAutoPhoneDisplay": "自动打开手机专属桌面",
+  "desktopAutoPhoneDisplayDetail": "按当前屏幕比例自动建屏并随横竖屏旋转"
 }

@@ -15,11 +15,13 @@ var ErrDisplayUnavailable = errors.New("The selected display is unavailable. Sel
 
 // FrameOptions controls the output of a live remote capture.
 type FrameOptions struct {
-	MaxEdge    int
-	Quality    int // JPEG quality as a percentage
-	HideCursor bool
-	DataSaver  bool
-	Codec      string // empty for independent JPEG frames
+	MaxEdge       int
+	Quality       int // JPEG quality as a percentage
+	HideCursor    bool
+	DataSaver     bool
+	Codec         string // empty for independent JPEG frames
+	TargetBitrate int    // dynamic encoder target bps (0 = automatic)
+	ForceKeyFrame bool   // immediate IDR keyframe request (e.g. PLI)
 }
 
 func (o FrameOptions) FPS() int {

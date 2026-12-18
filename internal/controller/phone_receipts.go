@@ -28,6 +28,7 @@ type phoneReceipts struct {
 func phoneSendDigest(r remote.Request) [32]byte {
 	images := r.Images
 	r.Images = nil
+	r.AckSeq, r.ResumeSeq, r.SessionID, r.StateDelta = 0, 0, "", false
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	_ = enc.Encode(r)

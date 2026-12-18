@@ -506,6 +506,7 @@ func (m *App) stopICloudWatch() {
 }
 
 func (m *App) ResetDesktopState() {
+	m.resumeSessionID, m.resumeDesktop, m.lastRecvSeq, m.resumingSession, m.desktopUDP = "", "", 0, false, false
 	m.clearFileReferences()
 	m.clearWebServices()
 	m.WebProject, m.WebPort, m.WebManual = "", "", false

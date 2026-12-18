@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,7 @@ const (
 	lanStreamService  byte = 3
 	lanStreamTerminal byte = 4
 	lanStreamProbe    byte = 5
+	lanStreamUDP      byte = 6
 )
 
 func lanStreamForPort(port uint16) (byte, bool) {
@@ -110,55 +112,73 @@ func lanCredentials(addr tailcat.Addr) (serverPub []byte, psk []byte, err error)
 // acceptLAN completes the TLS 1.3 handshake and channel-bound PSK mutual
 // authentication for one inbound LAN connection.
 func acceptLAN(raw net.Conn, cfg *tls.Config, serverPub, psk []byte) (net.Conn, byte, error) {
+	conn, stream, _, err := acceptLANWithEKM(raw, cfg, serverPub, psk, "", 0)
+	return conn, stream, err
+}
+
+func acceptLANWithEKM(raw net.Conn, cfg *tls.Config, serverPub, psk []byte, extraLabel string, extraLen int) (net.Conn, byte, []byte, error) {
 	tc := tls.Server(raw, cfg)
 	if err := tc.SetDeadline(time.Now().Add(lanAuthTimeout)); err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if err := tc.Handshake(); err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	state := tc.ConnectionState()
 	ekm, err := state.ExportKeyingMaterial(lanAuthLabel, serverPub, 32)
 	if err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	var hdr [2 + sha256.Size]byte
 	if _, err := io.ReadFull(tc, hdr[:]); err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if hdr[0] != lanProtoVersion {
 		tc.Close()
-		return nil, 0, errors.New("remote: unsupported LAN protocol version")
+		return nil, 0, nil, errors.New("remote: unsupported LAN protocol version")
 	}
 	stream := hdr[1]
 	expected := lanHMAC(psk, "client", ekm, stream)
 	if !hmac.Equal(hdr[2:], expected) {
 		tc.Close()
-		return nil, 0, errors.New("remote: LAN authentication failed")
+		return nil, 0, nil, errors.New("remote: LAN authentication failed")
 	}
 	reply := lanHMAC(psk, "server", ekm, stream)
 	if _, err := tc.Write(reply); err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
+	}
+	var extraEKM []byte
+	if extraLabel != "" && extraLen > 0 {
+		extraEKM, err = state.ExportKeyingMaterial(extraLabel, serverPub, extraLen)
+		if err != nil {
+			tc.Close()
+			return nil, 0, nil, err
+		}
 	}
 	if err := tc.SetDeadline(time.Time{}); err != nil {
 		tc.Close()
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	return tc, stream, nil
+	return tc, stream, extraEKM, nil
 }
 
 // dialLANAddr dials one LAN host:port with TLS 1.3 and verifies the desktop's
 // channel-bound PSK identity before returning the encrypted connection.
 func dialLANAddr(ctx context.Context, hostPort string, serverPub, psk []byte, stream byte) (net.Conn, error) {
+	conn, _, err := dialLANAddrWithEKM(ctx, hostPort, serverPub, psk, stream, "", 0)
+	return conn, err
+}
+
+func dialLANAddrWithEKM(ctx context.Context, hostPort string, serverPub, psk []byte, stream byte, extraLabel string, extraLen int) (net.Conn, []byte, error) {
 	d := net.Dialer{Timeout: lanDialTimeout}
 	raw, err := d.DialContext(ctx, "tcp", hostPort)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if tc, ok := raw.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
@@ -176,17 +196,17 @@ func dialLANAddr(ctx context.Context, hostPort string, serverPub, psk []byte, st
 	}
 	if err := tc.SetDeadline(deadline); err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if err := tc.HandshakeContext(ctx); err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	state := tc.ConnectionState()
 	ekm, err := state.ExportKeyingMaterial(lanAuthLabel, serverPub, 32)
 	if err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	var hdr [2 + sha256.Size]byte
 	hdr[0] = lanProtoVersion
@@ -194,23 +214,31 @@ func dialLANAddr(ctx context.Context, hostPort string, serverPub, psk []byte, st
 	copy(hdr[2:], lanHMAC(psk, "client", ekm, stream))
 	if _, err := tc.Write(hdr[:]); err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	var reply [sha256.Size]byte
 	if _, err := io.ReadFull(tc, reply[:]); err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	expected := lanHMAC(psk, "server", ekm, stream)
 	if !hmac.Equal(reply[:], expected) {
 		tc.Close()
-		return nil, errors.New("remote: LAN peer identity mismatch")
+		return nil, nil, errors.New("remote: LAN peer identity mismatch")
+	}
+	var extraEKM []byte
+	if extraLabel != "" && extraLen > 0 {
+		extraEKM, err = state.ExportKeyingMaterial(extraLabel, serverPub, extraLen)
+		if err != nil {
+			tc.Close()
+			return nil, nil, err
+		}
 	}
 	if err := tc.SetDeadline(time.Time{}); err != nil {
 		tc.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return tc, nil
+	return tc, extraEKM, nil
 }
 
 // dialLAN tries every candidate LAN address in parallel and returns the first
@@ -296,7 +324,30 @@ func dialLANConn(ctx context.Context, addr tailcat.Addr, addrs []string, port ui
 		}
 		return dialLANAddr(dctx, winner, serverPub, psk, stream)
 	}
+	conn.dialUDP = func(dctx context.Context) (net.Conn, error) {
+		return dialLANUDP(dctx, winner, serverPub, psk)
+	}
 	return conn, nil
+}
+
+func serveLANUDPBootstrap(nc net.Conn, ekm []byte, hub *lanUDPHub) {
+	defer nc.Close()
+	if hub == nil || len(ekm) < 64 {
+		return
+	}
+	flowID, flow, err := hub.registerFlow(ekm)
+	if err != nil {
+		return
+	}
+	var boot [10]byte
+	binary.BigEndian.PutUint16(boot[0:2], hub.port)
+	binary.BigEndian.PutUint64(boot[2:10], flowID)
+	_ = nc.SetWriteDeadline(time.Now().Add(lanAuthTimeout))
+	if _, err := nc.Write(boot[:]); err != nil {
+		_ = flow.Close()
+		return
+	}
+	go hub.handler(flow)
 }
 
 // ProbeLAN checks whether the paired desktop is currently reachable on any of
@@ -331,11 +382,18 @@ func NormalizeLANAddrs(addrs []string) []string {
 		}
 		var normalizedHost string
 		if ip := net.ParseIP(host); ip != nil {
-			v4 := ip.To4()
-			if v4 == nil || (!v4.IsPrivate() && !v4.IsLoopback()) {
+			if v4 := ip.To4(); v4 != nil {
+				if !v4.IsPrivate() && !v4.IsLoopback() {
+					continue
+				}
+				normalizedHost = v4.String()
+			} else if ip.IsPrivate() || ip.IsLoopback() {
+				// Accept IPv6 ULA (fc00::/7) and ::1 loopback while rejecting
+				// public IPv6 and zone-bound fe80:: link-local literals.
+				normalizedHost = ip.String()
+			} else {
 				continue
 			}
-			normalizedHost = v4.String()
 		} else if mdns, ok := normalizeMDNSHost(host); ok {
 			normalizedHost = mdns
 		} else {
@@ -444,15 +502,22 @@ func localLANAddrs(port int) []string {
 				continue
 			}
 			v4 := ipNet.IP.To4()
-			if v4 == nil || !v4.IsPrivate() {
+			var ipStr string
+			rankOffset := 0
+			if v4 != nil && v4.IsPrivate() {
+				ipStr = v4.String()
+			} else if v4 == nil && ipNet.IP.IsPrivate() {
+				ipStr = ipNet.IP.String()
+				rankOffset = 1 // Prefer IPv4 after mDNS, then IPv6 ULA
+			} else {
 				continue
 			}
-			hp := net.JoinHostPort(v4.String(), strconv.Itoa(port))
+			hp := net.JoinHostPort(ipStr, strconv.Itoa(port))
 			if seen[hp] {
 				continue
 			}
 			seen[hp] = true
-			rank := lanInterfaceRank(iface.Name, v4)
+			rank := lanInterfaceRank(iface.Name, ipNet.IP)*2 + rankOffset
 			list = append(list, candidate{addr: hp, rank: rank})
 		}
 	}

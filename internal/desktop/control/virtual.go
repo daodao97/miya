@@ -63,9 +63,47 @@ func (d *Server) serveVirtualDisplay(w http.ResponseWriter, r *http.Request, l *
 	}
 	if l.virtual.ID != 0 {
 		existing := l.virtual
+		sameSize := (existing.Width == 2*size.Width && existing.Height == 2*size.Height) ||
+			(existing.Width == size.Width && existing.Height == size.Height)
+		if sameSize || d.ResizeVirtualDisplay == nil {
+			d.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(existing)
+			return
+		}
+		if l.unlocking || l.launching || l.actionPending || d.privacyState(l).Enabled {
+			d.mu.Unlock()
+			http.Error(w, "The desktop is busy. Try again later.", 409)
+			return
+		}
+		virtualID := existing.ID
+		d.mu.Unlock()
+		if d.Locked != nil {
+			locked, err := d.Locked()
+			if err != nil || locked {
+				http.Error(w, "Unlock your Mac first", 423)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		defer context.AfterFunc(l.ctx, cancel)()
+		resized, err := d.ResizeVirtualDisplay(ctx, virtualID, size.Width, size.Height)
+		d.mu.Lock()
+		if d.valid(l.token) != l || ctx.Err() != nil || err != nil || resized.ID != virtualID || resized.UUID == "" || d.privacyState(l).Enabled {
+			d.mu.Unlock()
+			http.Error(w, "Unable to resize virtual display", 503)
+			return
+		}
+		resized.Virtual = true
+		l.virtual = resized
+		if l.display != nil && sameDesktopDisplay(l.display, &resized) {
+			cp := resized
+			l.display = &cp
+		}
 		d.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(existing)
+		_ = json.NewEncoder(w).Encode(resized)
 		return
 	}
 	if l.unlocking || l.launching || l.actionPending || d.privacyState(l).Enabled {

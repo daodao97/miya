@@ -54,6 +54,9 @@ func (p *MobileDesktopPage) frameOptions() desktop.FrameOptions {
 }
 
 func (p *MobileDesktopPage) streamFrameOptions() desktop.FrameOptions {
+	if p.Floating {
+		return desktop.FrameOptions{MaxEdge: 640, Quality: 70, DataSaver: true, HideCursor: false}
+	}
 	view, zoom := p.View, max(1, p.Zoom)
 	scale := p.frameScale
 	if scale <= 0 {

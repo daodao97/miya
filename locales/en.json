@@ -2579,5 +2579,7 @@
   "remoteDesktopDockedToEdgeTapToExpand": "Remote desktop docked to edge. Tap to expand.",
   "closePage": "Close page",
   "codexDeviceAuthSettingsTip": "Enable device code sign-in for Codex, Excel, PowerPoint, and Word in ChatGPT security settings.",
-  "copyChatGPTSecuritySettingsLink": "Copy ChatGPT security settings link"
+  "copyChatGPTSecuritySettingsLink": "Copy ChatGPT security settings link",
+  "desktopAutoPhoneDisplay": "Auto-open phone display",
+  "desktopAutoPhoneDisplayDetail": "Fit resolution to this screen and rotate automatically"
 }

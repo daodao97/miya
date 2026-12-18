@@ -28,6 +28,9 @@ var (
 	displayMirrored                 func(uint32) uint32
 	copyDisplayMode                 func(uint32) uintptr
 	modePixelWidth, modePixelHeight func(uintptr) int
+
+	activeVirtualMu sync.Mutex
+	activeVirtual   = make(map[uint32]objc.ID)
 )
 
 // These four CoreGraphics classes are not part of the public SDK. Probe
@@ -143,12 +146,20 @@ func CreateVirtualDisplay(ctx context.Context, width, height int) (Display, func
 		if ctx.Err() != nil {
 			return
 		}
+		maxPixels := uint32(2 * max(width, height))
+		desc.Send(sel("setMaxPixelsWide:"), maxPixels)
+		desc.Send(sel("setMaxPixelsHigh:"), maxPixels)
 		screen = class("CGVirtualDisplay").Send(sel("alloc")).Send(sel("initWithDescriptor:"), desc)
 		if screen != 0 && objc.Send[bool](screen, sel("applySettings:"), settings) {
 			id = objc.Send[uint32](screen, sel("displayID"))
 		}
 	})
 	release := sync.OnceFunc(func() {
+		if id != 0 {
+			activeVirtualMu.Lock()
+			delete(activeVirtual, id)
+			activeVirtualMu.Unlock()
+		}
 		if screen != 0 {
 			withPool(func() { screen.Send(sel("release")) })
 		}
@@ -160,6 +171,9 @@ func CreateVirtualDisplay(ctx context.Context, width, height int) (Display, func
 		}
 		return Display{}, nil, ErrDisplayUnavailable
 	}
+	activeVirtualMu.Lock()
+	activeVirtual[id] = screen
+	activeVirtualMu.Unlock()
 	// WindowServer registers the screen asynchronously. Wait for its actual
 	// backing pixels and logical bounds instead of changing any display modes.
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -200,4 +214,61 @@ func virtualReady(id, main uint32, width, height int) (Display, bool) {
 	}
 	uuid := displayUUID(id)
 	return Display{ID: id, UUID: uuid, Name: virtualName, Bounds: Rect{b.X, b.Y, b.W, b.H}, PixelWidth: 2 * width, PixelHeight: 2 * height}, uuid != ""
+}
+
+// ResizeVirtualDisplay updates the HiDPI mode of an active virtual display in
+// place (keeping its displayID and UUID intact across phone portrait/landscape
+// rotations so open macOS windows stay on the phone's virtual desktop).
+func ResizeVirtualDisplay(ctx context.Context, id uint32, width, height int) (Display, error) {
+	if err := ctx.Err(); err != nil {
+		return Display{}, err
+	}
+	if id == 0 || min(width, height) < 480 || min(width, height) > 900 || max(width, height) > 1920 {
+		return Display{}, ErrDisplayUnavailable
+	}
+	if !VirtualDisplayAvailable() {
+		return Display{}, ErrUnsupported
+	}
+	activeVirtualMu.Lock()
+	screen := activeVirtual[id]
+	activeVirtualMu.Unlock()
+	if screen == 0 {
+		return Display{}, ErrDisplayUnavailable
+	}
+	main := cgMainDisplayID()
+	var applied bool
+	withPool(func() {
+		mode := newDisplayMode(class("CGVirtualDisplayMode").Send(sel("alloc")), sel("initWithWidth:height:refreshRate:"), uint32(width), uint32(height), 60)
+		if mode == 0 {
+			return
+		}
+		defer mode.Send(sel("release"))
+		settings := class("CGVirtualDisplaySettings").Send(sel("new"))
+		if settings == 0 {
+			return
+		}
+		defer settings.Send(sel("release"))
+		settings.Send(sel("setHiDPI:"), uint32(1))
+		settings.Send(sel("setModes:"), class("NSArray").Send(sel("arrayWithObject:"), mode))
+		applied = objc.Send[bool](screen, sel("applySettings:"), settings)
+	})
+	if !applied {
+		return Display{}, ErrDisplayUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(40 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return Display{}, ctx.Err()
+		}
+		if d, ok := virtualReady(id, main, width, height); ok && ctx.Err() == nil {
+			return d, nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
 }

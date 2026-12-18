@@ -157,8 +157,9 @@ func (m *App) probeConnection() {
 	if !m.pingReply {
 		return
 	}
+	ackSeq := m.lastRecvSeq
 	go func() {
-		if err := conn.Send(remote.Request{Op: "ping"}); err != nil {
+		if err := conn.Send(remote.Request{Op: "ping", AckSeq: ackSeq}); err != nil {
 			conn.Close()
 		}
 	}()

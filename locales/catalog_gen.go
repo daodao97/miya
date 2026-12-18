@@ -30993,3 +30993,27 @@ func CopyChatGPTSecuritySettingsLink() string {
 func (msgs Messages) CopyChatGPTSecuritySettingsLink() string {
 	return Catalog.Format(msgs.locale, "copyChatGPTSecuritySettingsLink", nil)
 }
+
+// DesktopAutoPhoneDisplay says "Auto-open phone display"
+// in the language the app shows.
+func DesktopAutoPhoneDisplay() string {
+	return Catalog.Say("desktopAutoPhoneDisplay", nil)
+}
+
+// DesktopAutoPhoneDisplay says "Auto-open phone display"
+// in the language of msgs.
+func (msgs Messages) DesktopAutoPhoneDisplay() string {
+	return Catalog.Format(msgs.locale, "desktopAutoPhoneDisplay", nil)
+}
+
+// DesktopAutoPhoneDisplayDetail says "Fit resolution to this screen and rotate automatically"
+// in the language the app shows.
+func DesktopAutoPhoneDisplayDetail() string {
+	return Catalog.Say("desktopAutoPhoneDisplayDetail", nil)
+}
+
+// DesktopAutoPhoneDisplayDetail says "Fit resolution to this screen and rotate automatically"
+// in the language of msgs.
+func (msgs Messages) DesktopAutoPhoneDisplayDetail() string {
+	return Catalog.Format(msgs.locale, "desktopAutoPhoneDisplayDetail", nil)
+}

@@ -15,12 +15,13 @@ import (
 const relayEnvVar = "TS_DEBUG_ALWAYS_USE_DERP"
 
 var relayState struct {
-	mu          sync.Mutex
-	userRelay   bool
-	autoRelayed bool
-	applied     bool
-	appliedVal  bool
-	applyFn     func(bool)
+	mu            sync.Mutex
+	userRelay     bool
+	autoRelayed   bool
+	autoRelayedAt time.Time
+	applied       bool
+	appliedVal    bool
+	applyFn       func(bool)
 }
 
 func applyRelayEnvLocked(on bool) {
@@ -87,7 +88,21 @@ func EffectiveRelayOnly() bool {
 func setAutoRelayed(on bool) bool {
 	return updateRelayState(func() {
 		relayState.autoRelayed = on
+		if on {
+			relayState.autoRelayedAt = time.Now()
+		} else {
+			relayState.autoRelayedAt = time.Time{}
+		}
 	})
+}
+
+func clearExpiredAutoRelay(now time.Time) {
+	relayState.mu.Lock()
+	expired := relayState.autoRelayed && !relayState.autoRelayedAt.IsZero() && now.Sub(relayState.autoRelayedAt) >= autoRelayTTL
+	relayState.mu.Unlock()
+	if expired {
+		setAutoRelayed(false)
+	}
 }
 
 func clearAutoRelayedOnNetworkChange() {
@@ -104,10 +119,18 @@ const (
 	pathProbePackets      = 40
 	pathProbeSpacing      = 10 * time.Millisecond
 	pathProbeWait         = 1500 * time.Millisecond
-	pathLossyPercent      = 8
-	pathCleanToTrust      = 3
-	pathOutageWindow      = 10 * time.Minute
-	pathBusyWindow        = 30 * time.Second
+	// Direct cellular P2P links (e.g. 5G subway/highway handovers) routinely
+	// experience 5-30% packet loss while keeping ~40ms RTT; switching them to
+	// overseas public DERP TCP relays kills the live session and adds 300ms+
+	// TCP-over-TCP head-of-line blocking. Reserve automatic DERP fallback for
+	// severely degraded/MTU-blackholed paths (>= 55% sustained full-packet loss
+	// across 3 consecutive bursts).
+	pathLossyPercent  = 55
+	pathConfirmBursts = 3
+	pathCleanToTrust  = 3
+	pathOutageWindow  = 10 * time.Minute
+	pathBusyWindow    = 30 * time.Second
+	autoRelayTTL      = 30 * time.Minute
 )
 
 type pathProbeConfig struct {
@@ -116,6 +139,7 @@ type pathProbeConfig struct {
 	measureAgain  time.Duration
 	probeTimeout  time.Duration
 	lossyPercent  int
+	confirmBursts int
 	cleanToTrust  int
 	outageWindow  time.Duration
 	busyWindow    time.Duration
@@ -146,6 +170,7 @@ func (c *Conn) StartPathHealthMonitor(echoUDP bool, onSwitchToRelay func()) {
 		measureAgain:  pathMeasureAgain,
 		probeTimeout:  pathProbeTimeout,
 		lossyPercent:  pathLossyPercent,
+		confirmBursts: pathConfirmBursts,
 		cleanToTrust:  pathCleanToTrust,
 		outageWindow:  pathOutageWindow,
 		busyWindow:    pathBusyWindow,
@@ -187,6 +212,9 @@ func runPathHealthMonitor(ctx context.Context, cfg pathProbeConfig) {
 	}
 	if cfg.lossyPercent <= 0 {
 		cfg.lossyPercent = pathLossyPercent
+	}
+	if cfg.confirmBursts <= 1 {
+		cfg.confirmBursts = 2
 	}
 	if cfg.cleanToTrust <= 0 {
 		cfg.cleanToTrust = pathCleanToTrust
@@ -266,12 +294,18 @@ func runPathHealthMonitor(ctx context.Context, cfg pathProbeConfig) {
 			return ctx.Err() == nil
 		}
 		if loss >= cfg.lossyPercent {
-			// Confirm with a second burst to avoid switching on a one-off Wi-Fi blip.
-			loss2, err2 := cfg.measureLoss(ctx)
-			if err2 != nil || ctx.Err() != nil {
-				return ctx.Err() == nil
+			confirmed := true
+			for attempt := 1; attempt < cfg.confirmBursts; attempt++ {
+				lossNext, errNext := cfg.measureLoss(ctx)
+				if errNext != nil || ctx.Err() != nil {
+					return ctx.Err() == nil
+				}
+				if lossNext < cfg.lossyPercent {
+					confirmed = false
+					break
+				}
 			}
-			if loss2 >= cfg.lossyPercent {
+			if confirmed {
 				triggerRelay()
 				return false
 			}

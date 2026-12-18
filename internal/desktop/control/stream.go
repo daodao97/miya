@@ -17,6 +17,7 @@ import (
 
 	"miya/internal/desktop"
 	"miya/internal/desktoprtc"
+	"miya/internal/desktopudp"
 	"miya/internal/desktopvideo"
 )
 
@@ -104,6 +105,8 @@ func (q *streamQuality) motionOptions(target desktop.FrameOptions) desktop.Frame
 type streamTarget struct {
 	mu       sync.Mutex
 	options  desktop.FrameOptions
+	bitrate  int
+	forceKey bool
 	changed  bool
 	decode   time.Duration
 	reported time.Time
@@ -121,12 +124,42 @@ func (t *streamTarget) set(opts desktop.FrameOptions) bool {
 	return true
 }
 
+func (t *streamTarget) peek() (desktop.FrameOptions, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	opts := t.options
+	opts.TargetBitrate = t.bitrate
+	opts.ForceKeyFrame = t.forceKey
+	return opts, t.changed
+}
+
 func (t *streamTarget) take() (desktop.FrameOptions, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	changed := t.changed
 	t.changed = false
-	return t.options, changed
+	opts := t.options
+	opts.TargetBitrate = t.bitrate
+	opts.ForceKeyFrame = t.forceKey
+	return opts, changed
+}
+
+func (t *streamTarget) setBitrate(bps int) {
+	t.mu.Lock()
+	t.bitrate = bps
+	t.mu.Unlock()
+}
+
+func (t *streamTarget) requestKeyFrame() {
+	t.mu.Lock()
+	t.forceKey = true
+	t.mu.Unlock()
+}
+
+func (t *streamTarget) clearKeyFrame() {
+	t.mu.Lock()
+	t.forceKey = false
+	t.mu.Unlock()
 }
 
 // Expire old decoder feedback so a slow device can recover after a pause.
@@ -171,9 +204,10 @@ func parseStreamOptions(raw []byte) (desktop.FrameOptions, bool) {
 
 type StreamNotice struct {
 	HTTPError
-	Input     bool   `json:"input,omitempty"`
-	Heartbeat bool   `json:"heartbeat,omitempty"`
-	Cursor    string `json:"cursor,omitempty"`
+	Input       bool   `json:"input,omitempty"`
+	Heartbeat   bool   `json:"heartbeat,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
+	UDPFallback bool   `json:"udpFallback,omitempty"`
 }
 
 // Called under Server.mu whenever a target changes.
@@ -215,7 +249,7 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 	target := &streamTarget{options: initialOpts}
 	wake := make(chan struct{}, 1)
 
-	protocols, sockets := hostProtocols(r, window == nil)
+	protocols, sockets := d.streamProtocols(r, window == nil)
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: protocols})
 	if err != nil {
 		return
@@ -232,6 +266,19 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 	modern := conn.Subprotocol() != ""
 	if codec := r.URL.Query().Get("codec"); modern && window == nil && (codec == desktopvideo.H264 || codec == desktopvideo.HEVC) {
 		target.options.Codec = codec
+	}
+	var udpHost *desktopudp.HostSession
+	var closeUDPHost func()
+	if conn.Subprotocol() == udpProtocol {
+		udpHost, closeUDPHost, err = d.connectUDPHost(ctx, conn, l, display, window, target, wake, cancel)
+		if err != nil {
+			return
+		}
+		defer func() {
+			if closeUDPHost != nil {
+				closeUDPHost()
+			}
+		}()
 	}
 	var source desktop.FrameSource
 	if window == nil && d.NewFrameSource != nil {
@@ -257,7 +304,13 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 	}()
 	defer func() { cancel(); <-readerDone }()
 
-	metrics := newStreamMetrics(peer != nil)
+	metricsRoute := "websocket"
+	if udpHost != nil {
+		metricsRoute = "udp-fec"
+	} else if peer != nil {
+		metricsRoute = "webrtc"
+	}
+	metrics := newStreamMetrics(metricsRoute)
 	var profile streamQuality
 	var lastData []byte
 	var lastHash [32]byte
@@ -285,6 +338,23 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 		if changed {
 			motion, changes = false, 0
 			cursor = ""
+			configureUDPHostBounds(udpHost, req.DataSaver)
+		}
+		if udpHost != nil && !udpHost.Healthy(udpHealthTimeout) {
+			if closeUDPHost != nil {
+				closeUDPHost()
+				closeUDPHost = nil
+			}
+			udpHost = nil
+			target.setBitrate(0)
+			target.requestKeyFrame()
+			req, _ = target.take()
+			for range windowSize {
+				returnStreamCredit(credits)
+			}
+			if !writeNotice(ctx, conn, StreamNotice{UDPFallback: true}) {
+				return
+			}
 		}
 		sharp := profile.sharpOptions(req)
 		opts := sharp
@@ -335,13 +405,43 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 		if len(data) > 0 && !video {
 			hash = sha256.Sum256(data)
 		}
-		fresh := len(data) > 0 && (video || lastData == nil || hash != lastHash)
+		fresh := len(data) > 0 && (opts.ForceKeyFrame || video || lastData == nil || hash != lastHash)
 		var ready <-chan struct{}
 		if fresh {
+			if opts.ForceKeyFrame {
+				target.clearKeyFrame()
+			}
 			writeStart := time.Now()
-			writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
-			err := writeFrame(writeCtx, conn, peer, data)
-			stop()
+			var err error
+			if udpHost != nil {
+				writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
+				err = udpHost.SendFrame(writeCtx, data, desktopvideo.IsKeyFrame(data), !video)
+				stop()
+				if err == nil {
+					returnStreamCredit(credits)
+				} else {
+					// Seamlessly fall back to WebSocket if UDP socket closed mid-stream.
+					if closeUDPHost != nil {
+						closeUDPHost()
+						closeUDPHost = nil
+					}
+					udpHost = nil
+					target.setBitrate(0)
+					for range windowSize {
+						returnStreamCredit(credits)
+					}
+					if !writeNotice(ctx, conn, StreamNotice{UDPFallback: true}) {
+						return
+					}
+					writeCtx2, stop2 := context.WithTimeout(ctx, streamTimeout)
+					err = writeFrame(writeCtx2, conn, peer, data)
+					stop2()
+				}
+			} else {
+				writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
+				err = writeFrame(writeCtx, conn, peer, data)
+				stop()
+			}
 			if err != nil {
 				return
 			}
@@ -362,6 +462,9 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 				if modern {
 					if !writeNotice(ctx, conn, StreamNotice{Heartbeat: true}) {
 						return
+					}
+					if udpHost != nil {
+						returnStreamCredit(credits)
 					}
 				} else {
 					writeCtx, stop := context.WithTimeout(ctx, streamTimeout)
@@ -399,8 +502,8 @@ func (d *Server) serveStream(w http.ResponseWriter, r *http.Request, l *desktopL
 		if source != nil && source.Changes() != nil && lastData != nil && desktopvideo.IsVideo(lastData) {
 			ready = source.Changes()
 			interval = lastSent.Add(streamRefreshInterval).Sub(started)
-			if !opts.DataSaver && time.Since(lastChange) < 155*time.Millisecond {
-				interval = min(interval, lastChange.Add(155*time.Millisecond).Sub(started))
+			if !opts.DataSaver && time.Since(lastChange) < 235*time.Millisecond {
+				interval = min(interval, lastChange.Add(235*time.Millisecond).Sub(started))
 			}
 		}
 		if modern && opts.HideCursor && window == nil && d.CursorShape != nil && (cursor == "" || time.Since(lastCursorRead) >= 40*time.Millisecond) {

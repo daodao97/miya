@@ -199,6 +199,87 @@ func TestUsagePanelResetRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestUsagePanelHidesEmptyResetCardSection(t *testing.T) {
+	base := usageFixture()
+	baseHeight := base.Usage.Height()
+
+	zero := usageFixture()
+	zero.Usage.Readings[0].Resets = &account.ResetCreditsSummary{AvailableCount: 0}
+	if got := zero.Usage.Height(); got != baseHeight {
+		t.Fatalf("empty reset card summary inflated panel height: got %d, want %d", got, baseHeight)
+	}
+	tt := ui.NewTester(zero.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(zero.Usage.Height()))
+	if tt.HasText("0 reset cards") || tt.HasText("No reset cards available") {
+		t.Fatalf("empty reset card section was shown: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Use Codex reset"); ok {
+		t.Fatalf("reset button was shown without reset cards: %q", tt.Texts())
+	}
+
+	now := time.Now()
+	multi := &desktopui.App{Usage: &desktopui.DesktopUsage{
+		Prefs:      desktopui.UsagePreferences{Agent: "codex"},
+		PanelAgent: "codex",
+		Readings: []agentusage.Reading{
+			{
+				Agent: "codex", ProfileID: "codex-default", ProfileName: "Codex",
+				Account: "primary@example.com", AccountKey: "id:1", Home: "/test/codex-1", Plan: "prolite", At: now,
+				Windows: []agentusage.Window{{Name: "7 days", Used: 52, DurationMins: 10080, Reset: "12-22 09:00", ResetsAt: now.Add(72 * time.Hour).Unix()}},
+				Resets:  &account.ResetCreditsSummary{AvailableCount: 0},
+			},
+			{
+				Agent: "codex", ProfileID: "codex-dev1", ProfileName: "dev1",
+				Account: "dev1@example.com", AccountKey: "id:2", Home: "/test/codex-2", Plan: "plus", At: now,
+				Windows: []agentusage.Window{
+					{Name: "5 hours", Used: 0, DurationMins: 300, Reset: "12-18 01:05", ResetsAt: now.Add(4 * time.Hour).Unix()},
+					{Name: "7 days", Used: 0, DurationMins: 10080, Reset: "12-23 12:15", ResetsAt: now.Add(120 * time.Hour).Unix()},
+				},
+				Resets: &account.ResetCreditsSummary{AvailableCount: 0},
+			},
+			{Agent: "claude", At: now, SignedIn: true, Windows: []agentusage.Window{{Name: "5 hours", Used: 10}}},
+			{Agent: "antigravity", At: now, SignedIn: true, Windows: []agentusage.Window{{Name: "7 days", Used: 20}}},
+		},
+	}}
+	for _, tc := range []struct {
+		name       string
+		appearance string
+		dark       bool
+	}{
+		{name: "usage-zero-reset-cards-light", appearance: "light", dark: false},
+		{name: "usage-zero-reset-cards-dark", appearance: "dark", dark: true},
+	} {
+		multi.Appearance = tc.appearance
+		h := multi.Usage.Height()
+		mtt := ui.NewTester(multi.UsagePanelView, desktopui.UsagePanelWidth, float32(h))
+		mtt.SetDark(tc.dark)
+		mtt.Frame()
+		assertUsageControls(t, mtt, h)
+		mtt.SetLocale("zh-Hans")
+		mtt.Frame()
+		for _, forbidden := range []string{"0 张重置卡", "暂无可用重置卡", "使用一张…"} {
+			if mtt.HasText(forbidden) {
+				t.Fatalf("%s: empty reset card text %q is still visible in %q", tc.name, forbidden, mtt.Texts())
+			}
+		}
+		if _, ok := mtt.Find("使用 Codex 重置卡"); ok {
+			t.Fatalf("%s: reset button is still visible without cards", tc.name)
+		}
+		saveUsageImage(t, mtt, tc.name)
+		mtt.SetLocale("en")
+		mtt.Frame()
+	}
+
+	expires := now.Add(24 * time.Hour).Unix()
+	multi.Usage.Readings[1].Resets = &account.ResetCreditsSummary{
+		AvailableCount: 2,
+		Credits:        []account.ResetCredit{{ID: "c1", ResetType: "codexRateLimits", Status: "available", ExpiresAt: &expires}},
+	}
+	mixedTT := ui.NewTester(multi.UsagePanelView, desktopui.UsagePanelWidth, float32(multi.Usage.Height()))
+	if !mixedTT.HasText("2 reset cards") || mixedTT.HasText("0 reset cards") {
+		t.Fatalf("mixed reset card visibility mismatch: %q", mixedTT.Texts())
+	}
+}
+
 func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	app, tt := testApp(t)
 	app.Usage = usageFixture().Usage

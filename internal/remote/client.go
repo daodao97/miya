@@ -174,6 +174,7 @@ func raceLANAndTailcat(ctx context.Context, raw string, addr tailcat.Addr, lanAd
 }
 
 func dialTailcatPort(ctx context.Context, raw string, addr tailcat.Addr, port uint16) (*Conn, error) {
+	clearExpiredAutoRelay(time.Now())
 	// iOS establishes the app's network access through Foundation before Go
 	// opens raw sockets; cached per network epoch to avoid repeating on every
 	// reconnect.
@@ -225,6 +226,9 @@ func dialTailcatPort(ctx context.Context, raw string, addr tailcat.Addr, port ui
 	conn.transport = "tailcat"
 	conn.tailcatClient = p.t.client
 	conn.dialPort = p.t.client.DialTCPPort
+	conn.dialUDP = func(dctx context.Context) (net.Conn, error) {
+		return p.t.client.DialUDPPort(dctx, DesktopUDPPort)
+	}
 	return conn, nil
 }
 

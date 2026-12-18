@@ -152,8 +152,9 @@ func (m *App) transmitSend(p *mobilePendingSend) {
 	attempt := p.attempt
 	paths := append([]string(nil), p.Message.Images...)
 	r := p.request
+	optimizeRemote := conn != nil && conn.Transport() != "lan"
 	go func() {
-		images, err := phonetransfer.ReadImages(paths)
+		images, err := phonetransfer.ReadImagesForLink(paths, optimizeRemote)
 		if err == nil {
 			r.Images = images
 			err = conn.Send(r)
@@ -163,7 +164,17 @@ func (m *App) transmitSend(p *mobilePendingSend) {
 				return
 			}
 			if err != nil {
-				m.failPendingSend(tr("Failed to send: ") + err.Error())
+				// If an attachment upload was interrupted before the control
+				// Request touched the socket, the desktop never saw this send;
+				// automatically wait for the background reconnect and resume.
+				if remote.IsBeforeControlWrite(err) && m.Cancel != nil && p.desktop == m.Link {
+					p.waitingForConnection = true
+					p.checkingReceipt = false
+					p.stage = tr("Will send when the desktop reconnects…")
+					m.retryNow()
+				} else {
+					m.failPendingSend(tr("Failed to send: ") + err.Error())
+				}
 			} else {
 				p.stage = tr("Waiting for desktop…")
 			}

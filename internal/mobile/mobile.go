@@ -41,6 +41,7 @@ import (
 	"miya/internal/prefs"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/service/workspaces"
 	"miya/internal/textutil"
 	"miya/internal/thumbnail"
 	"miya/internal/uiruntime"
@@ -236,6 +237,11 @@ type App struct {
 	// false during initial launch or a brief silent reconnect after a drop.
 	offline           bool
 	pingReply         bool
+	desktopUDP        bool
+	resumeSessionID   string
+	resumeDesktop     string
+	lastRecvSeq       uint64
+	resumingSession   bool
 	lanProbeCancel    context.CancelFunc
 	icloudSyncing     bool
 	icloudWatchCancel context.CancelFunc
@@ -561,6 +567,7 @@ func (m *App) Disconnect() {
 func (m *App) DisconnectDesktop(unregister bool) {
 	defer m.Refresh()
 	m.offline = true
+	m.resumeSessionID, m.resumeDesktop, m.lastRecvSeq, m.resumingSession = "", "", 0, false
 	link := m.Link
 	m.disconnectDesktop(unregister, false)
 	m.interruptPendingSend(false)
@@ -668,15 +675,17 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 			return
 		}
 		// A live connection that dropped (e.g. socket ended while suspended,
-		// network switched, or LAN upgrade) reconnects immediately and silently
-		// before falling back to visible exponential backoff.
-		if greeted && !errors.Is(err, ErrIncompatible) && rapidDrops == 0 {
+		// network switched, or LAN upgrade) reconnects quietly across brief
+		// cellular blips before falling back to visible exponential backoff.
+		const maxSilentRapidDrops = 3
+		if greeted && !errors.Is(err, ErrIncompatible) && rapidDrops < maxSilentRapidDrops {
+			dropIdx := rapidDrops
 			rapidDrops++
 			m.onMain(gen, func() {
 				m.cancelLANProbe()
 				m.suspendDesktopPage()
 				m.stopDesktopOpen()
-				m.Conn, m.Connected, m.pingReply = nil, false, false
+				m.Conn, m.Connected, m.pingReply, m.desktopUDP = nil, false, false, false
 				m.Status = tr("Reconnecting to desktop…")
 				m.RetryAt, m.RetryError = time.Time{}, ""
 				m.DesktopPreviews = nil
@@ -687,6 +696,18 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 				}
 				m.interruptPendingSend(true)
 			})
+			if dropIdx > 0 {
+				retryPace := time.Duration(dropIdx) * 200 * time.Millisecond
+				paceTimer := time.NewTimer(retryPace)
+				select {
+				case <-ctx.Done():
+					paceTimer.Stop()
+					return
+				case <-paceTimer.C:
+				case <-wake:
+					paceTimer.Stop()
+				}
+			}
 			continue
 		}
 		rapidDrops = 0
@@ -707,7 +728,7 @@ func (m *App) Run(ctx context.Context, gen int, link string, wake <-chan struct{
 			m.cancelLANProbe()
 			m.suspendDesktopPage()
 			m.stopDesktopOpen()
-			m.Conn, m.Connected, m.offline, m.pingReply, m.Status = nil, false, true, false, message
+			m.Conn, m.Connected, m.offline, m.pingReply, m.desktopUDP, m.Status = nil, false, true, false, false, message
 			m.DesktopPreviews = nil
 			m.interruptAutomationRequest()
 			m.interruptTranslations()
@@ -743,6 +764,14 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		if err := conn.Receive(&f); err != nil {
 			return greeted, err
 		}
+		if f.Seq > 0 {
+			seq := f.Seq
+			m.onMain(gen, func() {
+				if m.Conn == conn && seq > m.lastRecvSeq {
+					m.lastRecvSeq = seq
+				}
+			})
+		}
 		switch f.Type {
 		case "hello":
 			if f.Version != remote.ProtocolVersion {
@@ -757,13 +786,23 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			host := f.Host
 			pingReply := f.PingReply
 			echoUDP := f.EchoUDP
+			desktopUDP := f.DesktopUDP
+			serverSessionID := f.SessionID
+			updatedLink := f.UpdatedLink
 			lanAddrs := remote.NormalizeLANAddrs(f.LANAddrs)
 			m.route.recordConnected(conn.Transport(), lanAddrs)
 			conn.StartPathHealthMonitor(echoUDP, func() { go conn.Close() })
 			m.onMain(gen, func() {
-				m.Host, m.Connected, m.offline, m.pingReply, m.Status, m.err = host, true, false, pingReply, "", ""
+				m.Host, m.Connected, m.offline, m.pingReply, m.desktopUDP, m.Status, m.err = host, true, false, pingReply, desktopUDP, "", ""
 				m.RetryAt, m.RetryError = time.Time{}, ""
 				m.clearDisconnectedSendError()
+				if updatedLink != "" && updatedLink != m.Link {
+					if oldID, e1 := workspaces.IDFromLink(m.Link); e1 == nil {
+						if newID, e2 := workspaces.IDFromLink(updatedLink); e2 == nil && oldID == newID {
+							m.Link = updatedLink
+						}
+					}
+				}
 				_, _ = m.Desktops.Remember(m.Link, host)
 				lanChanged := len(lanAddrs) > 0 && m.Desktops.SetLANAddrs(m.Link, lanAddrs)
 				if lanChanged || len(lanAddrs) > 0 {
@@ -783,14 +822,61 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				}
 				m.PreviewPaths = nil // Retry previews requested while offline.
 				m.PreviewRetries = nil
+				canAttemptResume := serverSessionID != "" && m.resumeSessionID != "" && m.resumeDesktop == m.Link
+				if canAttemptResume {
+					m.resumingSession = true
+					resumeReq := remote.Request{
+						Op:         "resume",
+						SessionID:  m.resumeSessionID,
+						ResumeSeq:  m.lastRecvSeq,
+						StateDelta: true,
+					}
+					go conn.Send(resumeReq)
+				} else {
+					m.resumingSession = false
+					m.resumeSessionID = serverSessionID
+					m.resumeDesktop = m.Link
+					m.lastRecvSeq = 0
+					if serverSessionID != "" {
+						go conn.Send(remote.Request{Op: "capabilities", StateDelta: true})
+					}
+					if open := m.Open; open != 0 {
+						r := m.SubscribeRequest(open)
+						go conn.Send(r)
+					}
+					m.BadgeRevision = 0
+					m.syncPush()
+				}
+				m.SaveDesktops()
+				m.startLANUpgradeWatch(gen, conn)
+			})
+		case "resumed":
+			sid, seq, resumeErr := f.SessionID, f.Seq, f.Error
+			m.onMain(gen, func() {
+				if m.Conn != conn {
+					return
+				}
+				m.resumingSession = false
+				if resumeErr == "" && sid != "" {
+					m.resumeSessionID = sid
+					m.resumeDesktop = m.Link
+					if seq > m.lastRecvSeq {
+						m.lastRecvSeq = seq
+					}
+					m.resumeDesktopPage()
+					m.resumePendingSend()
+					return
+				}
+				// Warm session expired on the desktop; fall back to normal bootstrap.
+				m.resumeSessionID = sid
+				m.resumeDesktop = m.Link
+				m.lastRecvSeq = 0
 				if open := m.Open; open != 0 {
 					r := m.SubscribeRequest(open)
 					go conn.Send(r)
 				}
 				m.BadgeRevision = 0
 				m.syncPush()
-				m.SaveDesktops()
-				m.startLANUpgradeWatch(gen, conn)
 			})
 		case "desktop-open":
 			data, message := f.Data, f.Error
@@ -880,6 +966,13 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.ApplyPhoneState(s)
 				})
 			}
+		case "state-delta":
+			raw := append([]byte(nil), f.Data...)
+			m.onMain(gen, func() {
+				if next, derr := phoneproto.ApplyStateDelta(m.State, raw); derr == nil {
+					m.ApplyPhoneState(next)
+				}
+			})
 		case "thread":
 			var d phoneproto.ThreadDelta
 			if json.Unmarshal(f.Data, &d) == nil {
@@ -2909,6 +3002,10 @@ func (m *App) keep(serverID string, msgs []model.Message) {
 // holds of it so the desktop sends only the rest.
 func (m *App) SubscribeRequest(id int) remote.Request {
 	r := m.ThreadRequest("subscribe", id)
+	if m.resumeSessionID != "" {
+		r.StateDelta = true
+		r.AckSeq = m.lastRecvSeq
+	}
 	if id == 0 {
 		return r
 	}

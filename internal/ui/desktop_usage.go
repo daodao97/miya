@@ -199,7 +199,7 @@ func usageTrayTip(r *agentusage.Reading) string {
 		}
 		lines = append(lines, text)
 	}
-	if r.Resets != nil {
+	if r.Resets != nil && r.Resets.AvailableCount > 0 {
 		lines = append(lines, fmt.Sprintf(tr("%d reset cards"), r.Resets.AvailableCount))
 	}
 	if !r.At.IsZero() {

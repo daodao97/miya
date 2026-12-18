@@ -98,11 +98,17 @@ func connectMedia(ctx context.Context, c *websocket.Conn, a rtcAddresses, host b
 }
 
 // OpenLANFrameStream falls back on the same client and lease. A failed ICE
-// negotiation cannot disable WebSocket streaming or grant another desktop.
+// or UDP negotiation cannot disable WebSocket streaming or grant another desktop.
 func (c *Client) OpenLANFrameStream(ctx context.Context, opts desktop.FrameOptions) (*FrameStream, error) {
-	stream, err := c.openFrameStream(ctx, opts, true)
+	if c.dialUDP != nil {
+		stream, err := c.openFrameStream(ctx, opts, true, true)
+		if err == nil || ctx.Err() != nil || Status(err) != 0 {
+			return stream, err
+		}
+	}
+	stream, err := c.openFrameStream(ctx, opts, true, false)
 	if err != nil && ctx.Err() == nil && Status(err) == 0 {
-		return c.OpenFrameStreamWithOptions(ctx, opts)
+		return c.openFrameStream(ctx, opts, false, false)
 	}
 	return stream, err
 }

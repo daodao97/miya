@@ -11,9 +11,10 @@ import (
 var desktopPrefsMu sync.Mutex
 
 type desktopPrefs struct {
-	PointerMode string `json:"pointerMode"`
-	TouchMode   string `json:"touchMode,omitempty"`
-	DataSaver   bool   `json:"dataSaver,omitempty"`
+	PointerMode        string `json:"pointerMode"`
+	TouchMode          string `json:"touchMode,omitempty"`
+	DataSaver          bool   `json:"dataSaver,omitempty"`
+	PreferPhoneDisplay bool   `json:"preferPhoneDisplay,omitempty"`
 }
 
 func validPointerMode(mode string) bool { return mode == "trackpad" || mode == "touch" }
@@ -35,6 +36,7 @@ func readDesktopPrefs(path string) desktopPrefs {
 	var saved desktopPrefs
 	if err == nil && json.Unmarshal(data, &saved) == nil {
 		prefs.DataSaver = saved.DataSaver
+		prefs.PreferPhoneDisplay = saved.PreferPhoneDisplay
 		if validPointerMode(saved.PointerMode) {
 			prefs.PointerMode = saved.PointerMode
 		}
@@ -64,6 +66,13 @@ func WriteDataSaver(path string, enabled bool) error {
 		return nil
 	}
 	return updateDesktopPrefs(path, func(p *desktopPrefs) { p.DataSaver = enabled })
+}
+
+func WritePreferPhoneDisplay(path string, enabled bool) error {
+	if path == "" {
+		return nil
+	}
+	return updateDesktopPrefs(path, func(p *desktopPrefs) { p.PreferPhoneDisplay = enabled })
 }
 
 // Touch and picture settings may be saved concurrently. Keep each read,

@@ -65,21 +65,37 @@ func (d *DesktopUsage) resetMessageFor(r agentusage.Reading) string {
 	return d.resetMessage
 }
 
+func (d *DesktopUsage) hasResetRetry(r agentusage.Reading) bool {
+	return d != nil && d.resetRetry && d.ResetAttempt != nil && d.ResetAttempt.AccountKey == r.AccountKey && d.ResetAttempt.Home == r.Home
+}
+
+func (d *DesktopUsage) showResetControls(r agentusage.Reading) bool {
+	return r.Resets != nil && (r.Resets.AvailableCount > 0 || d.hasResetRetry(r))
+}
+
+func (d *DesktopUsage) showUsageResetSection(r agentusage.Reading) bool {
+	if d == nil {
+		return false
+	}
+	return d.showResetControls(r) || d.resetMessageFor(r) != ""
+}
+
 func (a *App) usageResetSection(r agentusage.Reading, compact bool) {
 	d := a.Usage
-	msg := d.resetMessageFor(r)
-	if d == nil || r.Resets == nil && msg == "" {
+	if !d.showUsageResetSection(r) {
 		return
 	}
+	msg := d.resetMessageFor(r)
+	showControls := d.showResetControls(r)
+	retry := d.hasResetRetry(r)
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(s.Palette.Border))
-		if r.Resets != nil {
+		if showControls {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				widgets.Icon("refresh", 13, s.Palette.TextMuted)
 				ui.Textf(tr("%d reset cards"), r.Resets.AvailableCount).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(s.Palette.Text), s.Grow(1))
 				label := tr("Use a card…")
-				retry := d.resetRetry && d.ResetAttempt != nil && d.ResetAttempt.AccountKey == r.AccountKey
 				if retry {
 					label = tr("Retry reset…")
 				}

@@ -109,9 +109,10 @@ type MobileDesktopPage struct {
 	streamOptions    bool
 	lastStreamOpts   desktop.FrameOptions
 	lastStreamOptsAt time.Time
-	streamRetryAt    time.Time
-	streamState      desktopStreamState
-	streamCtx        context.Context
+	streamRetryAt     time.Time
+	streamState       desktopStreamState
+	pollRecoverStreak int
+	streamCtx         context.Context
 	streamCancel     context.CancelFunc
 	stream           *control.FrameStream
 	streamOptsCh     chan desktop.FrameOptions
@@ -121,6 +122,7 @@ type MobileDesktopPage struct {
 	View               ui.Rect
 	Trackpad           bool
 	DataSaver          bool
+	PreferPhoneDisplay bool
 	cursorShape        string
 	TouchMode          int
 	Cursor             DesktopPoint
@@ -161,6 +163,9 @@ type MobileDesktopPage struct {
 	pendingLaunchApp        *desktop.Application
 	DisplaysAvailable       bool
 	VirtualDisplayAvailable bool
+	virtualResizeBusy       bool
+	wantVirtualW            int
+	wantVirtualH            int
 	Displays                []desktop.Display
 	Display                 desktop.Display
 	targetRevision          int
@@ -202,12 +207,16 @@ func (m *App) newDesktopPage(conn *remote.Conn, token string) *MobileDesktopPage
 	if m.desktopClient != nil {
 		client = m.desktopClient(conn, token)
 	}
+	if conn != nil && conn.HasDesktopUDP() {
+		client.SetUDPDialer(conn.DialDesktopUDP)
+	}
 	prefs := control.ReadPrefs(m.desktopPrefsFile())
 	p := &MobileDesktopPage{Client: client, Conn: conn, Ctx: ctx, Cancel: cancel, gen: m.Generation,
 		Zoom: 1, Cursor: DesktopPoint{.5, .5},
-		Trackpad:  prefs.PointerMode != "touch",
-		TouchMode: touchModeFromPref(prefs.TouchMode),
-		DataSaver: prefs.DataSaver,
+		Trackpad:           prefs.PointerMode != "touch",
+		TouchMode:          touchModeFromPref(prefs.TouchMode),
+		DataSaver:          prefs.DataSaver,
+		PreferPhoneDisplay: prefs.PreferPhoneDisplay,
 	}
 	p.Unlock.Key = DesktopUnlockKey(m.CurrentDesktopID())
 	p.owner, p.desktopLink = m.desktopOpening, m.Link
@@ -267,7 +276,7 @@ func (m *App) desktopDo(p *MobileDesktopPage, work func(ctx context.Context) fun
 func (m *App) desktopAfter(p *MobileDesktopPage, d time.Duration, f func()) {
 	ctx := p.Ctx
 	time.AfterFunc(d, func() {
-		if ctx.Err() != nil {
+		if ctx != nil && ctx.Err() != nil {
 			return
 		}
 		m.onMain(p.gen, func() {
@@ -357,6 +366,9 @@ func (m *App) DesktopInitialize(p *MobileDesktopPage) {
 								return
 							}
 						}
+					} else if p.VirtualDisplayAvailable && p.PreferPhoneDisplay {
+						m.desktopAutoOpenPhoneDisplay(p, displays)
+						return
 					} else if len(displays) == 1 {
 						m.DesktopSelectDisplay(p, displays[0])
 						return
@@ -481,7 +493,7 @@ func (m *App) DesktopPoll(p *MobileDesktopPage) {
 		return
 	}
 	p.nextPoll++
-	if p.frameStream && !p.Floating && p.canStartDesktopStream() && (p.streamRetryAt.IsZero() || !time.Now().Before(p.streamRetryAt)) {
+	if p.frameStream && (!p.Floating || p.streamOptions) && p.canStartDesktopStream() && (p.streamRetryAt.IsZero() || !time.Now().Before(p.streamRetryAt)) {
 		if p.streamCtx == nil {
 			p.streamRetryAt = time.Time{}
 			m.startDesktopStream(p)
@@ -536,6 +548,16 @@ func (m *App) ReceiveDesktopFrame(p *MobileDesktopPage, data []byte, image ui.Im
 func (m *App) finishDesktopPoll(p *MobileDesktopPage, hash [32]byte, image ui.ImageSource, locked bool, err error, elapsed time.Duration) {
 	p.Polling = false
 	delay := m.applyDesktopFrame(p, hash, image, locked, err)
+	if err == nil && !locked && p.frameStream && p.streamState.exhausted() {
+		p.pollRecoverStreak++
+		if p.pollRecoverStreak >= 6 {
+			p.pollRecoverStreak = 0
+			p.streamState.failures = desktopStreamRetries
+			p.streamRetryAt = time.Now().Add(4 * time.Second)
+		}
+	} else if err != nil {
+		p.pollRecoverStreak = 0
+	}
 	if !p.Active || p.streamCtx != nil {
 		return
 	}
@@ -684,14 +706,62 @@ func (m *App) desktopPump(p *MobileDesktopPage) {
 	if p.Sending || len(p.Queue) == 0 || !p.Active || p.Floating || p.Unlock.Locked || p.Unlock.Busy {
 		return
 	}
-	in := p.Queue[0]
-	p.Queue = p.Queue[1:]
-	p.Sending = true
 	revision, display := p.targetRevision, p.Display
 	stream, streamCtx := p.stream, p.streamCtx
 	if p.WindowOnly {
 		display = desktop.Display{}
 	}
+	if stream != nil && stream.HasFastUDPInput() {
+		batch := append([]desktop.Input(nil), p.Queue...)
+		p.Queue = p.Queue[:0]
+		p.Sending = true
+		m.desktopDo(p, func(_ context.Context) func() {
+			inputCtx, cancel := context.WithTimeout(streamCtx, 5*time.Second)
+			defer cancel()
+			var lastErr error
+			var lastReliable desktop.Input
+			var hadReliable bool
+			for _, item := range batch {
+				err := stream.SendInput(inputCtx, item, display)
+				if item.Kind != "move" && item.Kind != "dragMove" && item.Kind != "scroll" {
+					hadReliable = true
+					lastReliable = item
+					if err != nil {
+						lastErr = err
+					}
+				} else if control.Status(err) == 410 {
+					lastErr = err
+				}
+			}
+			return func() {
+				if revision != p.targetRevision {
+					return
+				}
+				p.Sending = false
+				if stream != p.stream {
+					m.desktopPump(p)
+					return
+				}
+				if control.Status(lastErr) == 410 {
+					m.DesktopFinish(p, lastErr.Error())
+					return
+				}
+				if lastErr != nil && hadReliable {
+					p.Status = tr("Delivery unconfirmed. Check the screen before retrying.") + lastErr.Error()
+				}
+				if hadReliable {
+					_ = lastReliable
+					p.actionsFresh = false
+					m.desktopRefreshActions(p)
+				}
+				m.desktopPump(p)
+			}
+		})
+		return
+	}
+	in := p.Queue[0]
+	p.Queue = p.Queue[1:]
+	p.Sending = true
 	m.desktopDo(p, func(ctx context.Context) func() {
 		send := p.Client.InputForDisplay
 		if stream != nil {
@@ -1511,6 +1581,7 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		if size.Width > 0 && size.Height > 0 {
 			p.View = ui.Rect{W: size.Width, H: size.Height}
 			m.syncDesktopStreamOptions(p, true)
+			m.syncVirtualDisplaySize(p)
 			m.Refresh()
 		}
 	})
@@ -1836,6 +1907,17 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 						_ = control.WriteDataSaver(m.desktopPrefsFile(), p.DataSaver)
 					}, tr("Auto"), tr("Data Saver"))
 				})
+				if p.VirtualDisplayAvailable && !p.WindowOnly {
+					ui.Row().Key("desktop-more-phone-display").Style(style.Width(style.Fill), style.MinHeight(44), style.Gap(10), style.Align(style.Center)).Children(func() {
+						ui.Text(tr("Auto-open phone display")).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.TextColor(pal.ink), style.Grow(1), style.MinWidth(0))
+						m.PhoneSwitch(&p.PreferPhoneDisplay, tr("Auto-open phone display")).OnChange(func() {
+							path := m.desktopPrefsFile()
+							pref := p.PreferPhoneDisplay
+							go func() { _ = control.WritePreferPhoneDisplay(path, pref) }()
+							m.Refresh()
+						})
+					})
+				}
 				ui.DynamicOn(func() mobileDesktopPrivacy {
 					m.revision().Get()
 					return p.Privacy

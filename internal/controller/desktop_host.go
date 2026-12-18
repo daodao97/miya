@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"time"
 
 	"miya/internal/async"
 	"miya/internal/desktop"
 	"miya/internal/desktop/control"
+	"miya/internal/desktopudp"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 	"miya/internal/textutil"
@@ -25,10 +27,16 @@ func (c *Controller) desktopControls() *control.Server {
 		c.Desktop.CursorShape = desktop.CursorShape
 		if desktop.VirtualDisplayAvailable() {
 			c.Desktop.CreateVirtualDisplay = desktop.CreateVirtualDisplay
+			c.Desktop.ResizeVirtualDisplay = desktop.ResizeVirtualDisplay
 		}
 		c.Desktop.FocusWindow = desktop.FocusWindow
+		c.Desktop.UDPHub = desktopudp.NewHub()
 	}
 	return c.Desktop
+}
+
+func (c *Controller) ServeDesktopUDP(conn net.Conn) {
+	c.desktopControls().ServeUDP(conn)
 }
 
 func (c *Controller) desktopBusy() bool {

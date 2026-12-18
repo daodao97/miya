@@ -59,7 +59,9 @@ func (m *App) DesktopMinimize(p *MobileDesktopPage) {
 	m.desktopEndLiveDrag(p, p.pointer.dragAt)
 	p.pointer, p.text, p.modifier = desktopPointer{}, "", ""
 	p.Queue = nil
-	if p.streamCtx != nil {
+	if p.stream != nil && p.streamCtx != nil && p.streamOptions {
+		m.syncDesktopStreamOptions(p, true)
+	} else if p.streamCtx != nil {
 		p.stopStreaming()
 		m.DesktopPoll(p)
 	}
@@ -80,7 +82,9 @@ func (m *App) DesktopRestore(p *MobileDesktopPage) {
 	if m.Router().Path() != "/desktop" {
 		m.Router().Push("/desktop")
 	}
-	if p.frameStream && !p.Polling {
+	if p.stream != nil && p.streamCtx != nil && p.streamOptions {
+		m.syncDesktopStreamOptions(p, true)
+	} else if p.frameStream && !p.Polling {
 		m.DesktopPoll(p)
 	}
 }

@@ -32,7 +32,7 @@ func (s *accountView) subscriptionSettings() {
 				r := readings[0]
 				// Keep the richer connected-account view (including extra credits).
 				// The standalone reading remains available without a chat connection.
-				if data.Identity != nil || len(r.Windows) == 0 && r.Resets == nil {
+				if data.Identity != nil || len(r.Windows) == 0 && !d.showUsageResetSection(r) {
 					ui.Text(tr("Codex account")).Style(style.FontSize(13), style.FontWeight(600), style.Padding(0, 2, 0, 2))
 					AccountDetails(data)
 					if data.Identity != nil && data.Identity.Type == "chatgpt" {
@@ -129,7 +129,7 @@ func (app *App) subscriptionUsageCardForReading(r agentusage.Reading) {
 			app.usageResetConfirmation(r)
 			return
 		}
-		if len(r.Windows) == 0 && r.Resets == nil {
+		if len(r.Windows) == 0 && !d.showUsageResetSection(r) {
 			usagePanelEmpty(r, d.Busy)
 		}
 		for _, w := range r.Windows {

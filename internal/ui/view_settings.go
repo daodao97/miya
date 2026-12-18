@@ -389,10 +389,14 @@ func quotaBar(w *account.QuotaWindow, index int) {
 }
 
 func ResetCreditCard(data account.Display, action account.ResetAction, connected bool, ask, cancel, use func()) {
-
 	summary := data.Limits.ResetCredits
 	credit := summary.Next()
 	retry := action.Attempt != nil && action.Attempt.Submitted && action.Attempt.Matches(data)
+	confirming := action.Confirming && action.Attempt.Matches(data)
+	hasCards := summary != nil && summary.AvailableCount > 0
+	if !hasCards && !retry && !confirming && action.Notice == "" {
+		return
+	}
 	widgets.SettingsCard().Style(style.Gap(10)).Children(func() {
 		ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text(tr("Reset cards")).Style(style.FontSize(14), style.FontWeight(600))
@@ -431,7 +435,7 @@ func ResetCreditCard(data account.Display, action account.ResetAction, connected
 		} else if summary.AvailableCount > 0 {
 			widgets.MutedText(tr("Reset card details unavailable. Refresh before using."))
 		}
-		if action.Confirming && action.Attempt.Matches(data) {
+		if confirming {
 			label := tr("Confirm")
 			if action.Attempt.Submitted {
 				label = tr("Retry fetching result")

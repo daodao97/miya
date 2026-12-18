@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"miya/internal/desktop"
+	"miya/internal/desktopudp"
 )
 
 const Prefix = "/.miya-desktop/v1"
@@ -56,6 +57,7 @@ type desktopLease struct {
 // internal/desktop in the app, fakes in tests.
 type Native struct {
 	CreateVirtualDisplay func(context.Context, int, int) (desktop.Display, func(), error)
+	ResizeVirtualDisplay func(context.Context, uint32, int, int) (desktop.Display, error)
 	Authorize            func() error
 	Capture              func() ([]byte, error)
 	Input                func(desktop.Input) error
@@ -85,6 +87,7 @@ type Server struct {
 	privacyWork sync.Mutex
 	lease       *desktopLease
 	now         func() time.Time // nil uses the real clock; tests advance lease time
+	UDPHub      *desktopudp.Hub
 	Native
 }
 

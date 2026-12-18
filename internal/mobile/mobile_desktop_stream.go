@@ -55,7 +55,7 @@ func (p *MobileDesktopPage) stopStreaming() {
 }
 
 func (m *App) syncDesktopStreamOptions(p *MobileDesktopPage, immediate bool) {
-	if p == nil || !p.Active || p.Floating || !p.streamOptions || p.stream == nil || p.streamCtx == nil || p.streamOptsCh == nil {
+	if p == nil || !p.Active || !p.streamOptions || p.stream == nil || p.streamCtx == nil || p.streamOptsCh == nil {
 		return
 	}
 	opts := p.streamFrameOptions()
@@ -92,6 +92,7 @@ func (p *MobileDesktopPage) clearStreamFrame() {
 func (m *App) desktopStreamLost(p *MobileDesktopPage, err error, failedCodec string, stable bool) {
 	p.stopStreaming()
 	p.clearStreamFrame()
+	p.pollRecoverStreak = 0
 	switch control.Status(err) {
 	case http.StatusGone:
 		m.DesktopFinish(p, err.Error())
@@ -226,8 +227,16 @@ func (m *App) startDesktopStream(p *MobileDesktopPage) {
 			decodeStart := time.Now()
 			if notice == nil {
 				lastGood = decodeStart
+				if stream.TakeVideoDiscontinuity() {
+					pictures.Close()
+				}
 				decoded, hash, err = pictures.Decode(data, initialOpts.Codec != "")
 				if err != nil {
+					if stream.HasUDP() && !firstFrame.IsZero() && desktopvideo.IsVideo(data) && !desktopvideo.IsKeyFrame(data) {
+						stream.RequestKeyFrame()
+						err = nil
+						continue
+					}
 					if desktopvideo.IsVideo(data) {
 						failedCodec = initialOpts.Codec
 					}

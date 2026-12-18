@@ -396,6 +396,26 @@ func TestAccountDetailsAndResetCard(t *testing.T) {
 			t.Fatalf("confirmation missing: %q", tt.Texts())
 		}
 	}
+
+	for _, summary := range []*account.ResetCreditsSummary{nil, {AvailableCount: 0}} {
+		empty := resetTestDisplay(t)
+		empty.Limits.ResetCredits = summary
+		tt := ui.NewTester(func() {
+			desktopui.ResetCreditCard(empty, account.ResetAction{}, true, func() {}, func() {}, func() {})
+		}, 800, 400)
+		if tt.HasText("Reset cards") || tt.HasText("0 available") || tt.HasText("Reset card data unavailable.") {
+			t.Fatalf("reset card module rendered without available cards (%+v): %q", summary, tt.Texts())
+		}
+	}
+
+	afterLast := resetTestDisplay(t)
+	afterLast.Limits.ResetCredits = &account.ResetCreditsSummary{AvailableCount: 0}
+	tt := ui.NewTester(func() {
+		desktopui.ResetCreditCard(afterLast, account.ResetAction{Notice: "Used 1 reset card. Quota windows reset."}, true, func() {}, func() {}, func() {})
+	}, 800, 400)
+	if !tt.HasText("Used 1 reset card. Quota windows reset.") {
+		t.Fatalf("post-reset notice hidden after using last card: %q", tt.Texts())
+	}
 }
 
 func TestProjectDialogValidatesFolder(t *testing.T) {

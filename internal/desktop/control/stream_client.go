@@ -4,20 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"miya/internal/desktop"
 	"miya/internal/desktoprtc"
+	"miya/internal/desktopudp"
 )
 
+type wsReadResult struct {
+	kind websocket.MessageType
+	data []byte
+	err  error
+}
+
 type FrameStream struct {
-	conn *websocket.Conn
-	peer *desktoprtc.Peer
+	conn      *websocket.Conn
+	writeMu   sync.Mutex
+	peer      *desktoprtc.Peer
+	udp       *desktopudp.ViewerSession
+	udpActive atomic.Bool
+	wsCh      chan wsReadResult
+	wsStop    context.CancelFunc
 }
 
 func (c *Client) OpenFrameStream(ctx context.Context) (*FrameStream, error) {
@@ -25,15 +40,23 @@ func (c *Client) OpenFrameStream(ctx context.Context) (*FrameStream, error) {
 }
 
 func (c *Client) OpenFrameStreamWithOptions(ctx context.Context, options desktop.FrameOptions) (*FrameStream, error) {
-	return c.openFrameStream(ctx, options, false)
+	allowUDP := c.dialUDP != nil
+	stream, err := c.openFrameStream(ctx, options, false, allowUDP)
+	if err != nil && allowUDP && ctx.Err() == nil && Status(err) == 0 {
+		return c.openFrameStream(ctx, options, false, false)
+	}
+	return stream, err
 }
 
-func (c *Client) openFrameStream(ctx context.Context, options desktop.FrameOptions, lan bool) (*FrameStream, error) {
+func (c *Client) openFrameStream(ctx context.Context, options desktop.FrameOptions, lan, allowUDP bool) (*FrameStream, error) {
 	var sockets rtcAddresses
 	protocols := []string{streamProtocol}
 	if lan {
 		protocols = []string{rtcProtocol, streamProtocol}
 		ctx = sockets.trace(ctx)
+	}
+	if allowUDP && c.dialUDP != nil {
+		protocols = append([]string{udpProtocol}, protocols...)
 	}
 	endpoint := "ws://desktop" + Prefix + "/stream"
 	query := url.Values{}
@@ -66,7 +89,13 @@ func (c *Client) openFrameStream(ctx context.Context, options desktop.FrameOptio
 	}
 	conn.SetReadLimit(desktopClientMaxBody)
 	stream := &FrameStream{conn: conn}
-	if conn.Subprotocol() == rtcProtocol {
+	switch conn.Subprotocol() {
+	case udpProtocol:
+		if err := connectUDPClient(ctx, conn, c.dialUDP, stream); err != nil {
+			stream.Close()
+			return nil, err
+		}
+	case rtcProtocol:
 		stream.peer, err = connectMedia(ctx, conn, sockets, false)
 		if err != nil {
 			stream.Close()
@@ -76,45 +105,140 @@ func (c *Client) openFrameStream(ctx context.Context, options desktop.FrameOptio
 	return stream, nil
 }
 
+func (s *FrameStream) writeText(ctx context.Context, data []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.conn.Write(ctx, websocket.MessageText, data)
+}
+
+func (s *FrameStream) HasUDP() bool {
+	return s != nil && s.udpActive.Load()
+}
+
+func (s *FrameStream) HasFastUDPInput() bool {
+	return s.HasUDP()
+}
+
+func (s *FrameStream) TakeVideoDiscontinuity() bool {
+	return s != nil && s.udp != nil && s.udp.TakeVideoGap()
+}
+
+func (s *FrameStream) RequestKeyFrame() {
+	if s != nil && s.udp != nil && s.udpActive.Load() {
+		s.udp.RequestKeyFrame()
+	}
+}
+
 func (s *FrameStream) Close() {
+	s.udpActive.Store(false)
+	if s.wsStop != nil {
+		s.wsStop()
+	}
 	_ = s.conn.CloseNow()
+	if s.udp != nil {
+		_ = s.udp.Close()
+	}
 	if s.peer != nil {
 		s.peer.Close()
 	}
 }
 
-func (s *FrameStream) Receive(ctx context.Context) ([]byte, *StreamNotice, error) {
-	kind, data, err := s.conn.Read(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
+func (s *FrameStream) handleWebSocketMessage(ctx context.Context, kind websocket.MessageType, data []byte) ([]byte, *StreamNotice, bool, error) {
 	if kind == websocket.MessageBinary {
 		if s.peer != nil {
 			if len(data) != 0 {
-				return nil, nil, fmt.Errorf("unexpected desktop payload")
+				return nil, nil, false, fmt.Errorf("unexpected desktop payload")
 			}
 			readCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+			var err error
 			data, err = s.peer.Receive(readCtx)
 			stop()
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 		}
-		if err := s.conn.Write(ctx, websocket.MessageText, []byte("ack")); err != nil {
-			return nil, nil, err
+		if err := s.writeText(ctx, []byte("ack")); err != nil {
+			return nil, nil, false, err
 		}
-		return data, nil, nil
+		return data, nil, false, nil
 	}
 	var notice StreamNotice
 	if err := json.Unmarshal(data, &notice); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
+	}
+	if notice.UDPFallback {
+		if s.udpActive.Swap(false) && s.udp != nil {
+			_ = s.udp.Close()
+		}
+		return nil, nil, true, nil
 	}
 	if notice.Heartbeat {
-		if err := s.conn.Write(ctx, websocket.MessageText, []byte("ack")); err != nil {
-			return nil, nil, err
+		if !s.udpActive.Load() {
+			if err := s.writeText(ctx, []byte("ack")); err != nil {
+				return nil, nil, false, err
+			}
 		}
 	}
-	return nil, &notice, nil
+	return nil, &notice, false, nil
+}
+
+func (s *FrameStream) Receive(ctx context.Context) ([]byte, *StreamNotice, error) {
+	if s.wsCh == nil {
+		for {
+			kind, data, err := s.conn.Read(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			frame, notice, skip, err := s.handleWebSocketMessage(ctx, kind, data)
+			if skip {
+				continue
+			}
+			return frame, notice, err
+		}
+	}
+
+	for {
+		if s.udpActive.Load() && s.udp != nil {
+			select {
+			case frame := <-s.udp.Frames():
+				return frame, nil, nil
+			case ev, ok := <-s.wsCh:
+				if !ok {
+					return nil, nil, io.EOF
+				}
+				if ev.err != nil {
+					return nil, nil, ev.err
+				}
+				frame, notice, skip, err := s.handleWebSocketMessage(ctx, ev.kind, ev.data)
+				if skip {
+					continue
+				}
+				return frame, notice, err
+			case <-s.udp.Done():
+				s.udpActive.Store(false)
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+			continue
+		}
+
+		select {
+		case ev, ok := <-s.wsCh:
+			if !ok {
+				return nil, nil, io.EOF
+			}
+			if ev.err != nil {
+				return nil, nil, ev.err
+			}
+			frame, notice, skip, err := s.handleWebSocketMessage(ctx, ev.kind, ev.data)
+			if skip {
+				continue
+			}
+			return frame, notice, err
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
 }
 
 func (s *FrameStream) SendInput(ctx context.Context, in desktop.Input, display desktop.Display) error {
@@ -125,7 +249,17 @@ func (s *FrameStream) SendInput(ctx context.Context, in desktop.Input, display d
 	if err != nil {
 		return err
 	}
-	return s.conn.Write(ctx, websocket.MessageText, data)
+	if s.udpActive.Load() && s.udp != nil {
+		switch in.Kind {
+		case "move", "dragMove":
+			return s.udp.SendMove(data)
+		case "scroll":
+			return s.udp.SendScroll(in.DeltaX, in.DeltaY, in.X, in.Y, display.ID, display.UUID)
+		default:
+			return s.udp.SendReliable(data)
+		}
+	}
+	return s.writeText(ctx, data)
 }
 
 func (s *FrameStream) SetOptions(ctx context.Context, options desktop.FrameOptions) error {
@@ -138,7 +272,7 @@ func (s *FrameStream) SetOptions(ctx context.Context, options desktop.FrameOptio
 	if s.conn.Subprotocol() != "" {
 		msg = fmt.Appendf(msg, " %t %t", options.HideCursor, options.DataSaver)
 	}
-	return s.conn.Write(ctx, websocket.MessageText, msg)
+	return s.writeText(ctx, msg)
 }
 
 // ReportDecode is opt-in. Older servers interpret every unknown message as input.
@@ -146,5 +280,9 @@ func (s *FrameStream) ReportDecode(ctx context.Context, elapsed time.Duration) e
 	if s.conn.Subprotocol() == "" {
 		return nil
 	}
-	return s.conn.Write(ctx, websocket.MessageText, fmt.Appendf(nil, "decode %d", elapsed.Microseconds()))
+	if s.udpActive.Load() && s.udp != nil {
+		s.udp.ReportDecode(elapsed)
+		return nil
+	}
+	return s.writeText(ctx, fmt.Appendf(nil, "decode %d", elapsed.Microseconds()))
 }

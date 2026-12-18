@@ -134,8 +134,12 @@ func (d *DesktopUsage) Height() int {
 				height += 22
 			}
 		}
-		if agentmeta.UsageFor(agent).UsageReset && (r.Resets != nil || d.resetMessageFor(r) != "") {
-			height += 96
+		if agentmeta.UsageFor(agent).UsageReset && d.showUsageResetSection(r) {
+			if d.showResetControls(r) {
+				height += 96
+			} else {
+				height += 40
+			}
 		}
 	}
 	if multi {
@@ -312,7 +316,7 @@ func (app *App) UsagePanelView() {
 					return
 				}
 				if !headers {
-					if len(r.Windows) == 0 && r.Resets == nil {
+					if len(r.Windows) == 0 && !d.showUsageResetSection(r) {
 						usagePanelEmpty(r, d.Busy)
 					}
 					for _, w := range r.Windows {
@@ -340,7 +344,7 @@ func (app *App) UsagePanelView() {
 								ui.Text(item.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(90), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
 							}
 						})
-						if len(item.Windows) == 0 && item.Resets == nil {
+						if len(item.Windows) == 0 && !d.showUsageResetSection(item) {
 							usagePanelEmpty(item, d.Busy)
 						}
 						for _, w := range item.Windows {

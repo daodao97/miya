@@ -24,6 +24,7 @@ type Client struct {
 	token     string
 	transport *http.Transport
 	http      *http.Client
+	dialUDP   func(context.Context) (net.Conn, error)
 }
 
 // desktopHTTPError keeps the status so the page can tell an ended lease (410),
@@ -309,6 +310,12 @@ func (c *Client) Stop() {
 
 // Token is the lease token the client sends.
 func (c *Client) Token() string { return c.token }
+
+// SetUDPDialer enables encrypted UDP + Cauchy RS-FEC frame and split-input
+// streaming over both Tailcat WireGuard tunnels and local LAN UDP pipes.
+func (c *Client) SetUDPDialer(dial func(context.Context) (net.Conn, error)) {
+	c.dialUDP = dial
+}
 
 // Transport is the client's HTTP transport; SetTransport replaces it, as
 // tests do to delay or fail requests.
