@@ -482,22 +482,29 @@ jobs:
           retention-days: 30
 
   release:
-    name: Draft release
+    name: Publish release
     if: github.ref_type == 'tag'
     needs: [macos, windows, linux-desktop, ios, android, server]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
-      - name: Create a draft release with the packages
+      - name: Publish release with the packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/package-update.py --merge artifacts --out artifacts
           ls -la artifacts
-          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Miya $GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --generate-notes --title "Miya $GITHUB_REF_NAME"
+      - name: Queue public TestFlight build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run package.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f testflight=public -f testflight_sha="$GITHUB_SHA"

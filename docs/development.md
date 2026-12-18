@@ -45,7 +45,7 @@ MIYA_DESKTOP_VIRTUAL_PROBE=1 go test ./internal/desktop/control -run '^TestLiveV
 
 ## 发布与 APNs 注意事项
 
-- 推送 `v*` 标签生成 Release 草稿；点 **Publish release** 后才触发 TestFlight 公开测试发布（配置见 [.github/workflows/package.yml](../.github/workflows/package.yml) 与 [.github/workflows/testflight-release.yml](../.github/workflows/testflight-release.yml)）。
+- 推送 `v*` 标签后会自动正式发布 GitHub Release，并在发布完成后直接派发 `main` 分支的 TestFlight 公开测试构建；若手动在 GitHub 发布草稿 Release，仍会由 [.github/workflows/testflight-release.yml](../.github/workflows/testflight-release.yml) 触发 TestFlight（主构建配置见 [.github/workflows/package.yml](../.github/workflows/package.yml)）。
 - 若同版本已有构建在 Apple 审核中，需等审核结束后重跑发布任务；公开测试获批后重跑公开分发任务更新 `update-ios.json`。
 - 正式签名 Android APK 与调试签名包不可覆盖安装，首次切换需卸载重装。
 - APNs 发送端配置：`go run ./scripts/apns setup -team XNDA84PBM3 -environment <sandbox|production> /path/to/AuthKey_KEYID.p8`（可用 `go run ./scripts/apns status` 核验）。
