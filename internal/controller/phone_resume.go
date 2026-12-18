@@ -17,7 +17,7 @@ const (
 	maxParkedPhoneSessions  = 16
 	maxSessionReplayFrames  = 128
 	maxSessionReplayBytes   = 2 << 20
-	phoneResumeGraceWait    = 120 * time.Millisecond
+	phoneResumeGraceWait    = 220 * time.Millisecond
 )
 
 func newPhoneSessionID() string {

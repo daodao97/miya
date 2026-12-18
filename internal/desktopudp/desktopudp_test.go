@@ -409,3 +409,49 @@ func TestEndToEnd25PercentLossVideoNACKScrollAndOrderedInput(t *testing.T) {
 		t.Fatal("no superseding move delivered")
 	}
 }
+
+func TestZeroLossEarlyFECCompletionReportsZeroLossAndPreservesBitrate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	hub := NewHub()
+	tokenHex, waitHost, cleanup, err := hub.Reserve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	cSide, sSide := newLossyDatagramPair(0, 12345)
+	go hub.Accept(sSide)
+
+	hostCh := make(chan *HostSession, 1)
+	go func() {
+		hc, werr := waitHost(ctx)
+		if werr == nil {
+			hostCh <- NewHostSession(ctx, hc, 6_000_000, HostHandlers{})
+		}
+	}()
+
+	viewer, err := ConnectViewer(ctx, cSide, tokenHex, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	host := <-hostCh
+	defer host.Close()
+
+	payload := bytes.Repeat([]byte("LAN-FRAME-"), 2000) // 20 KB -> ~19 data shards + 3 parity shards
+	for i := range 25 {
+		if err := host.SendFrame(ctx, payload, i == 0, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := viewer.ReceiveFrame(ctx); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+
+	if got := host.TargetBitrate(); got < 5_500_000 {
+		t.Fatalf("0%% loss link collapsed bitrate due to uncounted trailing parity shards: got %d bps", got)
+	}
+}

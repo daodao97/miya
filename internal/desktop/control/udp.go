@@ -19,8 +19,8 @@ import (
 
 const (
 	udpProtocol      = "miya.frames.udp.v1"
-	udpSetupTimeout  = 2 * time.Second
-	udpHealthTimeout = 4 * time.Second
+	udpSetupTimeout  = 4 * time.Second
+	udpHealthTimeout = 6 * time.Second
 )
 
 type udpHandshake struct {

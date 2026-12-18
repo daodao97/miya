@@ -17,9 +17,9 @@ const pathProbeTimeout = 20 * time.Second
 
 // foregroundProbeTimeout bounds an active Op:"ping" round-trip against
 // desktops that advertise PingReply in hello. A live connection replies in
-// milliseconds; a socket killed while iOS suspended the app triggers a silent
-// reconnect within 2.5 seconds instead of waiting 45 seconds.
-var foregroundProbeTimeout = 2500 * time.Millisecond
+// milliseconds (or ~1-3s on 1000ms-RTT weak links); a dead socket triggers a
+// silent reconnect within 4.5 seconds instead of waiting 45 seconds.
+var foregroundProbeTimeout = 4500 * time.Millisecond
 
 // lanUpgradeInterval is how often a phone connected over Tailcat quietly
 // probes whether the desktop's LAN direct route has become reachable again.

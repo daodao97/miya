@@ -409,6 +409,12 @@ func (v *ViewerSession) handleVideoShard(hdr videoShardHeader, shard []byte) {
 	}
 
 	if hdr.frameID <= v.lastDeliveredFrame {
+		// Trailing parity or slightly reordered shards from a frame that already
+		// completed early (after receiving K of K+M shards) still arrived over the
+		// wire; count them so pre-FEC loss does not mistake early completion for loss.
+		if v.lastDeliveredFrame-hdr.frameID <= 4 {
+			v.intervalRecvShards++
+		}
 		v.rxMu.Unlock()
 		return
 	}
@@ -734,11 +740,12 @@ func (v *ViewerSession) maintenanceLoop() {
 				if v.latestEchoSendUs > 0 && !v.latestEchoArrival.IsZero() {
 					holdUs = uint32(max(0, now.Sub(v.latestEchoArrival).Microseconds()))
 				}
+				recvShards := min(v.intervalRecvShards, v.intervalMaxIdxSum)
 				fb = Feedback{
 					EchoSendMicros:      v.latestEchoSendUs,
 					HoldMicros:          holdUs,
-					RecvShards:          uint16(min(65535, v.intervalRecvShards)),
-					ExpectedShards:      uint16(min(65535, max(v.intervalRecvShards, v.intervalMaxIdxSum))),
+					RecvShards:          uint16(min(65535, recvShards)),
+					ExpectedShards:      uint16(min(65535, v.intervalMaxIdxSum)),
 					RecoveredFrames:     v.recoveredFrames,
 					DroppedFrames:       v.droppedFrames,
 					DelayGradientMicros: v.delayGradMicros,

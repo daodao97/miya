@@ -869,14 +869,22 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					if seq > m.lastRecvSeq {
 						m.lastRecvSeq = seq
 					}
+					// Always sync the currently open thread subscription: the user
+					// may have opened or switched conversations while offline.
+					if open := m.Open; open != 0 {
+						r := m.SubscribeRequest(open)
+						go conn.Send(r)
+					}
 					m.resumeDesktopPage()
 					m.resumePendingSend()
 					return
 				}
-				// Warm session expired on the desktop; fall back to normal bootstrap.
+				// Warm session expired or superseded on the desktop; fall back to normal bootstrap.
 				m.resumeSessionID = sid
 				m.resumeDesktop = m.Link
-				m.lastRecvSeq = 0
+				if resumeErr != "superseded" {
+					m.lastRecvSeq = 0
+				}
 				if open := m.Open; open != 0 {
 					r := m.SubscribeRequest(open)
 					go conn.Send(r)
@@ -977,6 +985,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			m.onMain(gen, func() {
 				if next, derr := phoneproto.ApplyStateDelta(m.State, raw); derr == nil {
 					m.ApplyPhoneState(next)
+				} else if m.Conn == conn {
+					// Self-heal immediately if state-delta ever diverges from base state.
+					go conn.Send(remote.Request{Op: "resync", StateDelta: true})
 				}
 			})
 		case "thread":

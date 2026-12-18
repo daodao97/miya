@@ -34,8 +34,8 @@ const (
 	DefaultLANPort  = 42430
 	lanProtoVersion = byte(1)
 	lanAuthLabel    = "miya-lan-auth-v1"
-	lanAuthTimeout  = 2 * time.Second
-	lanDialTimeout  = 1500 * time.Millisecond
+	lanAuthTimeout  = 6 * time.Second
+	lanDialTimeout  = 4 * time.Second
 	lanMaxAddrs     = 8
 )
 

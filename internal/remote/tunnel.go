@@ -149,8 +149,8 @@ func (t *tunnel) close() {
 const (
 	// warmDialTimeout bounds dialing through a previously established Tailcat
 	// tunnel so a dead userspace stack (e.g. after iOS suspension) fails fast
-	// and is replaced by a fresh tunnel.
-	warmDialTimeout = 3 * time.Second
+	// and is replaced by a fresh tunnel while tolerating 1s-RTT weak networks.
+	warmDialTimeout = 6 * time.Second
 	// tunnelIdleTTL closes unreferenced warm tunnels after prolonged disuse.
 	tunnelIdleTTL = 10 * time.Minute
 )

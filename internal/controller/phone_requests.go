@@ -70,6 +70,7 @@ type previewRequest struct {
 // phoneRequests answer a phone's requests by their Op; unknown ones are ignored.
 var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"resume":               (*phoneSession).onResume,
+	"resync":               (*phoneSession).onResync,
 	"capabilities":         (*phoneSession).onCapabilities,
 	"agent-ui":             (*phoneSession).onAgentUI,
 	"ping":                 (*phoneSession).onPing,
@@ -129,9 +130,34 @@ func (ps *phoneSession) onCapabilities(r remote.Request) bool {
 	return true
 }
 
+func (ps *phoneSession) onResync(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	ps.lastState = nil
+	ps.hasLastStateVal = false
+	ps.lastRevision = -1
+	return true
+}
+
 func (ps *phoneSession) onResume(r remote.Request) bool {
 	if r.StateDelta {
 		ps.stateDeltaEnabled = true
+	}
+	// If this connection already sent a fresh full state snapshot (e.g. on a
+	// 1000ms-RTT link where Op:"resume" arrived after phoneResumeGraceWait),
+	// never overwrite ps.lastState/ps.seq with stale parked state or replay
+	// older state-delta frames on top of the newer snapshot.
+	if len(ps.lastState) > 0 {
+		_, _ = ps.c.phoneSessions.take(r.SessionID, time.Now())
+		ps.seqMu.Lock()
+		sid := ps.sessionID
+		ps.seqMu.Unlock()
+		sendRaw := ps.sendRaw
+		if sendRaw == nil {
+			sendRaw = ps.send
+		}
+		return sendRaw(remote.Frame{Type: "resumed", SessionID: sid, Error: "superseded"})
 	}
 	parked, ok := ps.c.phoneSessions.take(r.SessionID, time.Now())
 	if ok {

@@ -487,10 +487,10 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			ps.lastState = data
 			ps.lastStateVal = s.state
 			ps.hasLastStateVal = true
-			// A startup list can arrive without a streamed-message revision.
-			if wasFirstState || (ps.wasLoading && !s.loading) {
-				ps.lastRevision = -1
-			}
+			// A startup list or background project refresh can arrive without a
+			// streamed-message revision; ps.sync.Update deduplicates unchanged
+			// threads so re-checking costs zero wire bytes.
+			ps.lastRevision = -1
 			ps.wasLoading = s.loading
 			if ps.read != nil && ps.read.Status != "" {
 				ps.read, ps.fetched = nil, false
