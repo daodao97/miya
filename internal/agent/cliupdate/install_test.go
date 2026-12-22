@@ -3,11 +3,16 @@ package cliupdate
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/processenv"
 )
 
@@ -57,20 +62,97 @@ printf '#!/bin/sh\necho 1.3.0\n' > "$4/lib/node_modules/@openai/codex/bin/codex"
 		t.Fatalf("reinstalled existing CLI: %+v", again)
 	}
 }
-func TestInstallPiUsesGlobalNpmWithoutManagedPrefix(t *testing.T) {
+func TestInstallPiUsesOfficialInstallerAndManagedSelfUpdate(t *testing.T) {
 	unix(t)
 	isolateDiscovery(t)
 	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
-	tools := t.TempDir()
-	t.Setenv("PATH", tools)
-	npm := put(t, filepath.Join(tools, "npm"), "#!/bin/sh\nexit 0\n")
-	p, err := installPlan(context.Background(), "pi", "", nil)
+	agentDir := filepath.Join(t.TempDir(), ".pi", "agent")
+	launcherPath := filepath.Join(agentDir, "bin", "pi")
+	markerPath := filepath.Join(agentDir, "install", "managed-install.json")
+	installLink := filepath.Join(processenv.ManagedBinDir(), "pi")
+
+	oldClient, oldReg := http.DefaultClient, registry
+	registry = "https://registry.example.test/"
+	scriptHits := 0
+	http.DefaultClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		switch r.URL.String() {
+		case "https://pi.dev/install.sh":
+			scriptHits++
+			w.WriteHeader(http.StatusOK)
+			// Verify /dev/tty is detached so non-interactive defaults run cleanly.
+			_, _ = fmt.Fprintf(w, `if ( : <>/dev/tty ) 2>/dev/null; then exit 99; fi
+mkdir -p %q %q %q
+printf '{"kind":"pi-managed-install","schemaVersion":1,"layout":"releases-v1"}\n' > %q
+cat <<'EOF' > %q
+#!/bin/sh
+echo 0.67.1
+EOF
+chmod 700 %q
+ln -s %q %q
+`, filepath.Dir(launcherPath), filepath.Dir(markerPath), filepath.Dir(installLink),
+				markerPath, launcherPath, launcherPath, launcherPath, installLink)
+		case "https://registry.example.test/@earendil-works/pi-coding-agent/latest":
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"version":"0.68.0"}`)
+		default:
+			t.Errorf("unexpected HTTP request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+		return w.Result(), nil
+	})}
+	t.Cleanup(func() {
+		http.DefaultClient = oldClient
+		registry = oldReg
+	})
+
+	ctx := context.Background()
+	info := Check(ctx, catalog.Pi, "", nil)
+	if !info.Install || info.Missing || info.Via != "self" || !strings.HasSuffix(info.Command, "sh < https://pi.dev/install.sh") || info.Error != "" {
+		t.Fatalf("missing pi check: %+v", info)
+	}
+	p, err := installPlan(ctx, catalog.Pi, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{npm, "install", "-g", "@earendil-works/pi-coding-agent@latest"}
-	if p.via != "npm" || strings.Join(p.args, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("pi install args = %q, want %q", p.args, want)
+	if p.via != "self" || p.scriptURL != "https://pi.dev/install.sh" || filepath.Base(p.args[0]) != "sh" || !slices.Equal(p.args[1:], []string{"-s"}) {
+		t.Fatalf("pi install plan = %+v", p)
+	}
+	info = Upgrade(ctx, catalog.Pi, "", nil)
+	if info.Install || info.Version != "0.67.1" || info.Latest != "0.68.0" || !info.Update || info.Via != "self" || info.Command != "pi update" || info.Error != "" || info.Path != installLink {
+		t.Fatalf("pi install not verified as managed self-updating install: %+v", info)
+	}
+	if scriptHits != 1 {
+		t.Fatalf("installer script downloads = %d, want 1", scriptHits)
+	}
+	// A second install call must discover the existing CLI without re-running the installer.
+	again := install(ctx, catalog.Pi, "", nil)
+	if again.Install || again.Version != "0.67.1" || again.Error != "" || scriptHits != 1 {
+		t.Fatalf("reinstalled existing pi CLI: %+v (hits=%d)", again, scriptHits)
+	}
+
+	// WSL uses sh -s with https://pi.dev/install.sh and detects managed pi update.
+	wslBin := processenv.WSLBinary("Ubuntu test", "pi")
+	p, err = installPlan(ctx, catalog.Pi, wslBin, nil)
+	if err != nil {
+		t.Fatalf("WSL pi install plan: %v", err)
+	}
+	target, ok := processenv.WSL(p.args[0])
+	if !ok || target.Distribution != "Ubuntu test" || target.Binary != "sh" ||
+		p.via != "self" || p.scriptURL != "https://pi.dev/install.sh" || !slices.Equal(p.args[1:], []string{"-s"}) {
+		t.Fatalf("unexpected WSL pi install plan: %+v", p)
+	}
+	oldWSL := wslRun
+	t.Cleanup(func() { wslRun = oldWSL })
+	wslRun = func(_ context.Context, tgt processenv.WSLTarget, script string, args, _ []string) (string, error) {
+		if tgt.Distribution == "Ubuntu test" && strings.Contains(script, "cat --") && len(args) == 1 && args[0] == "/home/me/.pi/agent/install/managed-install.json" {
+			return `{"kind":"pi-managed-install","schemaVersion":1,"layout":"releases-v1"}`, nil
+		}
+		return "", os.ErrNotExist
+	}
+	up := wslInstalledPlan(ctx, catalog.Pi, processenv.WSLTarget{Distribution: "Ubuntu test", Binary: "pi"}, "/home/me/.pi/agent/bin/pi", nil)
+	if up == nil || up.via != "self" || up.pkg != "@earendil-works/pi-coding-agent" || !slices.Equal(up.args, []string{wslBin, "update"}) {
+		t.Fatalf("unexpected WSL managed pi upgrade plan: %+v", up)
 	}
 }
 
@@ -81,7 +163,7 @@ func TestInstallZeroExitWithoutBinaryIsFailure(t *testing.T) {
 	tools := t.TempDir()
 	t.Setenv("PATH", tools)
 	put(t, filepath.Join(tools, "npm"), "#!/bin/sh\nexit 0\n")
-	info := install(context.Background(), "pi", "", nil)
+	info := install(context.Background(), "codex", "", nil)
 	if !info.Install || info.Version != "" || info.Error == "" {
 		t.Fatalf("false success: %+v", info)
 	}

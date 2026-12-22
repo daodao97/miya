@@ -2,9 +2,11 @@ package cliupdate
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -113,13 +115,71 @@ esac
 	}
 }
 
-func TestAntigravityHasNoInstaller(t *testing.T) {
+func TestAntigravityOfficialInstaller(t *testing.T) {
+	unix(t)
+	isolateDiscovery(t)
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	installPath := filepath.Join(processenv.ManagedBinDir(), "agy")
+	scriptHits := 0
+	oldClient, oldBase := http.DefaultClient, antigravityManifestBase
+	antigravityManifestBase = "https://releases.example.test/manifests/"
+	http.DefaultClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		switch r.URL.String() {
+		case "https://antigravity.google/cli/install.sh":
+			scriptHits++
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, "mkdir -p %q\ncat <<'EOF' > %q\n#!/bin/sh\necho 1.5.30\nEOF\nchmod 700 %q\n",
+				filepath.Dir(installPath), installPath, installPath)
+		case "https://releases.example.test/manifests/" + runtime.GOOS + "_" + runtime.GOARCH + ".json":
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"version":"1.5.30"}`)
+		default:
+			t.Errorf("unexpected HTTP request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+		return w.Result(), nil
+	})}
+	t.Cleanup(func() {
+		http.DefaultClient = oldClient
+		antigravityManifestBase = oldBase
+	})
+
 	ctx := context.Background()
-	if info := Check(ctx, catalog.Antigravity, "", nil); !info.Missing || info.Install || info.Command != "" {
-		t.Fatalf("missing CLI: %+v", info)
+	info := Check(ctx, catalog.Antigravity, "", nil)
+	if !info.Install || info.Missing || info.Via != "self" || !strings.HasSuffix(info.Command, "bash < https://antigravity.google/cli/install.sh") || info.Error != "" {
+		t.Fatalf("missing CLI check: %+v", info)
 	}
-	if p, err := installPlan(ctx, catalog.Antigravity, "", nil); p != nil || err == nil {
-		t.Fatalf("install plan: %+v, %v", p, err)
+	info = Upgrade(ctx, catalog.Antigravity, "", nil)
+	if info.Install || info.Version != "1.5.30" || info.Latest != "1.5.30" || info.Via != "self" || info.Error != "" || info.Path != installPath {
+		t.Fatalf("install not verified: %+v", info)
+	}
+	if scriptHits != 1 {
+		t.Fatalf("installer script downloads = %d, want 1", scriptHits)
+	}
+	// A second install call must discover the existing CLI without re-running the installer.
+	again := install(ctx, catalog.Antigravity, "", nil)
+	if again.Install || again.Version != "1.5.30" || again.Error != "" || scriptHits != 1 {
+		t.Fatalf("reinstalled existing CLI: %+v (hits=%d)", again, scriptHits)
+	}
+	// WSL uses the Linux install.sh inside the chosen WSL distribution.
+	wslBin := processenv.WSLBinary("Ubuntu test", "agy")
+	p, err := installPlan(ctx, catalog.Antigravity, wslBin, nil)
+	if err != nil {
+		t.Fatalf("WSL install plan: %v", err)
+	}
+	target, ok := processenv.WSL(p.args[0])
+	if !ok || target.Distribution != "Ubuntu test" || target.Binary != "bash" ||
+		p.via != "self" || p.scriptURL != "https://antigravity.google/cli/install.sh" ||
+		!slices.Equal(p.args[1:], []string{"-s"}) {
+		t.Fatalf("unexpected WSL install plan: %+v", p)
+	}
+	// Unknown agents still report Missing without an installer.
+	if unknown := Check(ctx, "unknown-agent", "", nil); !unknown.Missing || unknown.Install || unknown.Command != "" {
+		t.Fatalf("unknown agent: %+v", unknown)
+	}
+	if _, err := os.Stat(installPath); err != nil {
+		t.Fatalf("expected installed agy binary at %s: %v", installPath, err)
 	}
 }
 

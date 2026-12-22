@@ -167,6 +167,9 @@ func (c *Controller) UpgradeAgent(id string) {
 			if info.Install && id == catalog.Codex && result.Version != "" && c.Ready != nil && !c.Ready() {
 				c.Connect()
 			}
+			if info.Install && id == catalog.Antigravity && result.Version != "" && !result.Install {
+				c.antigravityAdapter().Reconnect()
+			}
 			c.refreshAgentAccounts()
 			// Running sessions keep their processes; subsequent launches use the
 			// updated executable. Do not restart the shared Codex app-server here.

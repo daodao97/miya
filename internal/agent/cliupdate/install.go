@@ -21,10 +21,13 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 	if !ok {
 		return nil, fmt.Errorf("unknown agent: %s", id)
 	}
-	if len(s.packages) == 0 {
+	if !s.hasInstaller() {
 		return nil, errors.New(tr("CLI not found"))
 	}
-	p := &plan{pkg: s.packages[0], env: env}
+	p := &plan{env: env}
+	if len(s.packages) > 0 {
+		p.pkg = s.packages[0]
+	}
 	t, wsl := processenv.WSL(bin)
 	if id == catalog.Codex && runtime.GOOS == "windows" && !wsl {
 		shell, err := processenv.LookPath("powershell.exe")
@@ -37,23 +40,37 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 			"Invoke-RestMethod https://chatgpt.com/codex/install.ps1 -ErrorAction Stop | Invoke-Expression"}
 		return p, nil
 	}
-	if id == catalog.Claude {
+	if s.installSh != "" || s.installPs1 != "" {
 		p.via = "self"
-		p.scriptURL = "https://claude.ai/install.sh"
+		shellName := s.installShell
+		if shellName == "" {
+			shellName = "bash"
+		}
 		if wsl {
-			p.args = []string{processenv.WSLBinary(t.Distribution, "bash"), "-s"}
+			if s.installSh == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
+			p.scriptURL = s.installSh
+			p.args = []string{processenv.WSLBinary(t.Distribution, shellName), "-s"}
 		} else if runtime.GOOS == "windows" {
+			if s.installPs1 == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
 			shell, err := processenv.LookPath("powershell.exe")
 			if err != nil {
 				return nil, err
 			}
 			p.args = []string{shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"}
-			p.scriptURL = "https://claude.ai/install.ps1"
+			p.scriptURL = s.installPs1
 		} else {
-			shell, err := processenv.LookPath("bash")
+			if s.installSh == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
+			shell, err := processenv.LookPath(shellName)
 			if err != nil {
 				return nil, err
 			}
+			p.scriptURL = s.installSh
 			p.args = []string{shell, "-s"}
 		}
 		return p, nil
@@ -88,11 +105,7 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 		}
 		return nil, fmt.Errorf("%s", tr("Install Node.js and npm in the selected environment first"))
 	}
-	if id == catalog.Pi {
-		p.via, p.args = "npm", []string{npm, "install", "-g", p.pkg + "@latest"}
-	} else {
-		p.via, p.args = "npm", []string{npm, "install", "-g", "--prefix", prefix, p.pkg + "@latest"}
-	}
+	p.via, p.args = "npm", []string{npm, "install", "-g", "--prefix", prefix, p.pkg + "@latest"}
 	if !wsl {
 		p.prefix = filepath.Dir(npm)
 	}
@@ -101,7 +114,7 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 
 func missingInfo(ctx context.Context, id, bin string, env []string) Info {
 	info := Info{Path: bin, Install: true}
-	if len(specs[id].packages) == 0 {
+	if !specs[id].hasInstaller() {
 		return Info{Path: bin, Missing: true}
 	}
 	p, err := installPlan(ctx, id, bin, env)

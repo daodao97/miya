@@ -40,16 +40,23 @@ type Info struct {
 }
 
 type spec struct {
-	packages []string
-	brew     string
-	manifest func(goos, goarch string) string
+	packages     []string
+	brew         string
+	manifest     func(goos, goarch string) string
+	installSh    string
+	installShell string
+	installPs1   string
+}
+
+func (s spec) hasInstaller() bool {
+	return len(s.packages) > 0 || s.installSh != "" || s.installPs1 != ""
 }
 
 var specs = map[string]spec{
 	catalog.Codex:       {packages: []string{"@openai/codex"}, brew: "codex"},
-	catalog.Claude:      {packages: []string{"@anthropic-ai/claude-code"}, brew: "claude-code"},
-	catalog.Pi:          {packages: []string{"@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"}, brew: "pi-coding-agent"},
-	catalog.Antigravity: {manifest: antigravityManifest},
+	catalog.Claude:      {packages: []string{"@anthropic-ai/claude-code"}, brew: "claude-code", installSh: "https://claude.ai/install.sh", installPs1: "https://claude.ai/install.ps1"},
+	catalog.Pi:          {packages: []string{"@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"}, brew: "pi-coding-agent", installSh: "https://pi.dev/install.sh", installShell: "sh", installPs1: "https://pi.dev/install.ps1"},
+	catalog.Antigravity: {manifest: antigravityManifest, installSh: "https://antigravity.google/cli/install.sh", installPs1: "https://antigravity.google/cli/install.ps1"},
 }
 
 type plan struct {
@@ -116,6 +123,9 @@ func installedPlan(id, bin string, env []string) *plan {
 	}
 	makePlan := func(via, pkg string, args ...string) *plan { return &plan{via: via, pkg: pkg, args: args, env: env} }
 	if id == catalog.Claude && (strings.Contains(slash, "/.local/share/claude/versions/") || strings.HasSuffix(strings.ToLower(slash), "/.local/bin/claude.exe")) || id == catalog.Codex && strings.Contains(slash, "/.codex/packages/standalone/") {
+		return makePlan("self", s.packages[0], bin, "update")
+	}
+	if id == catalog.Pi && isManagedPiInstall(real) {
 		return makePlan("self", s.packages[0], bin, "update")
 	}
 	for _, kind := range []string{"Cellar", "Caskroom"} {
@@ -271,8 +281,29 @@ func runInput(ctx context.Context, args, env []string, prefix, input string) (st
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	processenv.Prepare(cmd)
+	detachTTY(cmd)
 	err := cmd.Run()
 	return strings.TrimSpace(string(out.data)), err
+}
+
+func isManagedPiMarker(data []byte) bool {
+	var marker struct{ Kind string }
+	trimmed := strings.TrimPrefix(string(data), "\ufeff")
+	return json.Unmarshal([]byte(trimmed), &marker) == nil && marker.Kind == "pi-managed-install"
+}
+
+func isManagedPiInstall(real string) bool {
+	dir := filepath.Dir(real)
+	candidates := []string{
+		filepath.Join(dir, "managed-install.json"),
+		filepath.Join(filepath.Dir(dir), "install", "managed-install.json"),
+	}
+	for _, markerPath := range candidates {
+		if b, err := os.ReadFile(markerPath); err == nil && isManagedPiMarker(b) {
+			return true
+		}
+	}
+	return false
 }
 func version(ctx context.Context, bin string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

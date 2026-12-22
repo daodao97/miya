@@ -88,6 +88,14 @@ func wslInstalledPlan(ctx context.Context, id string, t processenv.WSLTarget, re
 	if id == catalog.Claude && strings.Contains(real, "/.local/share/claude/versions/") || id == catalog.Codex && strings.Contains(real, "/.codex/packages/standalone/") {
 		return &plan{via: "self", pkg: s.packages[0], args: []string{wrap(t.Binary), "update"}, env: env}
 	}
+	if id == catalog.Pi {
+		dir := path.Dir(real)
+		for _, marker := range []string{dir + "/managed-install.json", path.Dir(dir) + "/install/managed-install.json"} {
+			if b, err := wslRun(ctx, t, `cat -- "$1"`, []string{marker}, env); err == nil && isManagedPiMarker([]byte(b)) {
+				return &plan{via: "self", pkg: s.packages[0], args: []string{wrap(t.Binary), "update"}, env: env}
+			}
+		}
+	}
 	for _, pkg := range s.packages {
 		mark := "/node_modules/" + pkg + "/"
 		i := strings.Index(real, mark)

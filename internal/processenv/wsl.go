@@ -98,7 +98,7 @@ if [ -n "$winroot" ]; then
  done
  PATH=$cleanpath
 fi
-export PATH="$HOME/.local/share/miya/agents/npm/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
+export PATH="$HOME/.local/share/miya/agents/npm/bin:$HOME/.local/bin:$HOME/.pi/agent/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
 args=(env)
 shift
 while [ "$#" -gt 0 ] && [[ "$1" =~ ^[a-zA-Z_][a-zA-Z0-9_]*= ]]; do

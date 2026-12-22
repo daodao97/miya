@@ -80,7 +80,7 @@ func prepareNative(cmd *exec.Cmd) {
 }
 
 func platformDirs(home string) []string {
-	dirs := []string{filepath.Join(os.Getenv("APPDATA"), "npm"), filepath.Join(home, ".local", "bin"), filepath.Join(home, ".bun", "bin"), filepath.Join(os.Getenv("LOCALAPPDATA"), "pnpm"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Volta", "bin"), filepath.Join(os.Getenv("ProgramFiles"), "nodejs")}
+	dirs := []string{filepath.Join(os.Getenv("APPDATA"), "npm"), filepath.Join(home, ".local", "bin"), filepath.Join(home, ".pi", "agent", "bin"), filepath.Join(os.Getenv("LOCALAPPDATA"), "agy", "bin"), filepath.Join(home, ".bun", "bin"), filepath.Join(os.Getenv("LOCALAPPDATA"), "pnpm"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Volta", "bin"), filepath.Join(os.Getenv("ProgramFiles"), "nodejs")}
 	for _, item := range []struct {
 		root registry.Key
 		path string
