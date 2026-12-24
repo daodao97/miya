@@ -31101,3 +31101,711 @@ func DesktopVoiceAllow() string {
 func (msgs Messages) DesktopVoiceAllow() string {
 	return Catalog.Format(msgs.locale, "desktopVoiceAllow", nil)
 }
+
+// UsageStatsLocalSubtitle says "Token usage, estimated API cost, and prompt cache efficiency from local agent logs."
+// in the language the app shows.
+func UsageStatsLocalSubtitle() string {
+	return Catalog.Say("usageStatsLocalSubtitle", nil)
+}
+
+// UsageStatsLocalSubtitle says "Token usage, estimated API cost, and prompt cache efficiency from local agent logs."
+// in the language of msgs.
+func (msgs Messages) UsageStatsLocalSubtitle() string {
+	return Catalog.Format(msgs.locale, "usageStatsLocalSubtitle", nil)
+}
+
+// UsageStatsServerSubtitle says "Token usage, estimated API cost, and prompt cache efficiency from server agent logs."
+// in the language the app shows.
+func UsageStatsServerSubtitle() string {
+	return Catalog.Say("usageStatsServerSubtitle", nil)
+}
+
+// UsageStatsServerSubtitle says "Token usage, estimated API cost, and prompt cache efficiency from server agent logs."
+// in the language of msgs.
+func (msgs Messages) UsageStatsServerSubtitle() string {
+	return Catalog.Format(msgs.locale, "usageStatsServerSubtitle", nil)
+}
+
+// UsageStatsScanningShort says "Scanning…"
+// in the language the app shows.
+func UsageStatsScanningShort() string {
+	return Catalog.Say("usageStatsScanningShort", nil)
+}
+
+// UsageStatsScanningShort says "Scanning…"
+// in the language of msgs.
+func (msgs Messages) UsageStatsScanningShort() string {
+	return Catalog.Format(msgs.locale, "usageStatsScanningShort", nil)
+}
+
+// UsageStatsReadError says "Could not read usage statistics."
+// in the language the app shows.
+func UsageStatsReadError() string {
+	return Catalog.Say("usageStatsReadError", nil)
+}
+
+// UsageStatsReadError says "Could not read usage statistics."
+// in the language of msgs.
+func (msgs Messages) UsageStatsReadError() string {
+	return Catalog.Format(msgs.locale, "usageStatsReadError", nil)
+}
+
+// UsageStatsScanningLogs says "Scanning agent session logs…"
+// in the language the app shows.
+func UsageStatsScanningLogs() string {
+	return Catalog.Say("usageStatsScanningLogs", nil)
+}
+
+// UsageStatsScanningLogs says "Scanning agent session logs…"
+// in the language of msgs.
+func (msgs Messages) UsageStatsScanningLogs() string {
+	return Catalog.Format(msgs.locale, "usageStatsScanningLogs", nil)
+}
+
+// UsageStatsEmptyTitle says "No token usage recorded yet."
+// in the language the app shows.
+func UsageStatsEmptyTitle() string {
+	return Catalog.Say("usageStatsEmptyTitle", nil)
+}
+
+// UsageStatsEmptyTitle says "No token usage recorded yet."
+// in the language of msgs.
+func (msgs Messages) UsageStatsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "usageStatsEmptyTitle", nil)
+}
+
+// UsageStatsEmptyHelp says "Start a conversation with Codex, Claude Code, Pi, or Antigravity to see usage breakdown, cache hit rate, and daily ac…"
+// in the language the app shows.
+func UsageStatsEmptyHelp() string {
+	return Catalog.Say("usageStatsEmptyHelp", nil)
+}
+
+// UsageStatsEmptyHelp says "Start a conversation with Codex, Claude Code, Pi, or Antigravity to see usage breakdown, cache hit rate, and daily ac…"
+// in the language of msgs.
+func (msgs Messages) UsageStatsEmptyHelp() string {
+	return Catalog.Format(msgs.locale, "usageStatsEmptyHelp", nil)
+}
+
+// UsageStatsRange30Days says "30 days"
+// in the language the app shows.
+func UsageStatsRange30Days() string {
+	return Catalog.Say("usageStatsRange30Days", nil)
+}
+
+// UsageStatsRange30Days says "30 days"
+// in the language of msgs.
+func (msgs Messages) UsageStatsRange30Days() string {
+	return Catalog.Format(msgs.locale, "usageStatsRange30Days", nil)
+}
+
+// UsageStatsRange90Days says "90 days"
+// in the language the app shows.
+func UsageStatsRange90Days() string {
+	return Catalog.Say("usageStatsRange90Days", nil)
+}
+
+// UsageStatsRange90Days says "90 days"
+// in the language of msgs.
+func (msgs Messages) UsageStatsRange90Days() string {
+	return Catalog.Format(msgs.locale, "usageStatsRange90Days", nil)
+}
+
+// UsageStatsRangeAll says "All time"
+// in the language the app shows.
+func UsageStatsRangeAll() string {
+	return Catalog.Say("usageStatsRangeAll", nil)
+}
+
+// UsageStatsRangeAll says "All time"
+// in the language of msgs.
+func (msgs Messages) UsageStatsRangeAll() string {
+	return Catalog.Format(msgs.locale, "usageStatsRangeAll", nil)
+}
+
+// UsageStatsTimeRange says "Time range"
+// in the language the app shows.
+func UsageStatsTimeRange() string {
+	return Catalog.Say("usageStatsTimeRange", nil)
+}
+
+// UsageStatsTimeRange says "Time range"
+// in the language of msgs.
+func (msgs Messages) UsageStatsTimeRange() string {
+	return Catalog.Format(msgs.locale, "usageStatsTimeRange", nil)
+}
+
+// UsageStatsAllAgents says "All agents"
+// in the language the app shows.
+func UsageStatsAllAgents() string {
+	return Catalog.Say("usageStatsAllAgents", nil)
+}
+
+// UsageStatsAllAgents says "All agents"
+// in the language of msgs.
+func (msgs Messages) UsageStatsAllAgents() string {
+	return Catalog.Format(msgs.locale, "usageStatsAllAgents", nil)
+}
+
+// UsageStatsAgentFilter says "Agent filter"
+// in the language the app shows.
+func UsageStatsAgentFilter() string {
+	return Catalog.Say("usageStatsAgentFilter", nil)
+}
+
+// UsageStatsAgentFilter says "Agent filter"
+// in the language of msgs.
+func (msgs Messages) UsageStatsAgentFilter() string {
+	return Catalog.Format(msgs.locale, "usageStatsAgentFilter", nil)
+}
+
+// UsageStatsAPIEquivalent says "API equivalent"
+// in the language the app shows.
+func UsageStatsAPIEquivalent() string {
+	return Catalog.Say("usageStatsAPIEquivalent", nil)
+}
+
+// UsageStatsAPIEquivalent says "API equivalent"
+// in the language of msgs.
+func (msgs Messages) UsageStatsAPIEquivalent() string {
+	return Catalog.Format(msgs.locale, "usageStatsAPIEquivalent", nil)
+}
+
+// UsageStatsCacheSaved says "Cache saved %s"
+// in the language the app shows.
+func UsageStatsCacheSaved() string {
+	return Catalog.Say("usageStatsCacheSaved", nil)
+}
+
+// UsageStatsCacheSaved says "Cache saved %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCacheSaved() string {
+	return Catalog.Format(msgs.locale, "usageStatsCacheSaved", nil)
+}
+
+// UsageStatsSaved says "Saved %s"
+// in the language the app shows.
+func UsageStatsSaved() string {
+	return Catalog.Say("usageStatsSaved", nil)
+}
+
+// UsageStatsSaved says "Saved %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsSaved() string {
+	return Catalog.Format(msgs.locale, "usageStatsSaved", nil)
+}
+
+// UsageStatsInOut says "In %s · Out %s"
+// in the language the app shows.
+func UsageStatsInOut() string {
+	return Catalog.Say("usageStatsInOut", nil)
+}
+
+// UsageStatsInOut says "In %s · Out %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsInOut() string {
+	return Catalog.Format(msgs.locale, "usageStatsInOut", nil)
+}
+
+// UsageStatsCachedTokens says "Hit %s"
+// in the language the app shows.
+func UsageStatsCachedTokens() string {
+	return Catalog.Say("usageStatsCachedTokens", nil)
+}
+
+// UsageStatsCachedTokens says "Hit %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCachedTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsCachedTokens", nil)
+}
+
+// UsageStatsCalls says "%s calls"
+// in the language the app shows.
+func UsageStatsCalls() string {
+	return Catalog.Say("usageStatsCalls", nil)
+}
+
+// UsageStatsCalls says "%s calls"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCalls() string {
+	return Catalog.Format(msgs.locale, "usageStatsCalls", nil)
+}
+
+// UsageStatsEstimatedCost says "Estimated cost"
+// in the language the app shows.
+func UsageStatsEstimatedCost() string {
+	return Catalog.Say("usageStatsEstimatedCost", nil)
+}
+
+// UsageStatsEstimatedCost says "Estimated cost"
+// in the language of msgs.
+func (msgs Messages) UsageStatsEstimatedCost() string {
+	return Catalog.Format(msgs.locale, "usageStatsEstimatedCost", nil)
+}
+
+// UsageStatsTotalTokens says "Total tokens"
+// in the language the app shows.
+func UsageStatsTotalTokens() string {
+	return Catalog.Say("usageStatsTotalTokens", nil)
+}
+
+// UsageStatsTotalTokens says "Total tokens"
+// in the language of msgs.
+func (msgs Messages) UsageStatsTotalTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsTotalTokens", nil)
+}
+
+// UsageStatsCacheHitRate says "Cache hit rate"
+// in the language the app shows.
+func UsageStatsCacheHitRate() string {
+	return Catalog.Say("usageStatsCacheHitRate", nil)
+}
+
+// UsageStatsCacheHitRate says "Cache hit rate"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCacheHitRate() string {
+	return Catalog.Format(msgs.locale, "usageStatsCacheHitRate", nil)
+}
+
+// UsageStatsActiveDays says "Active days"
+// in the language the app shows.
+func UsageStatsActiveDays() string {
+	return Catalog.Say("usageStatsActiveDays", nil)
+}
+
+// UsageStatsActiveDays says "Active days"
+// in the language of msgs.
+func (msgs Messages) UsageStatsActiveDays() string {
+	return Catalog.Format(msgs.locale, "usageStatsActiveDays", nil)
+}
+
+// UsageStatsActivityHeatmap says "Activity heatmap"
+// in the language the app shows.
+func UsageStatsActivityHeatmap() string {
+	return Catalog.Say("usageStatsActivityHeatmap", nil)
+}
+
+// UsageStatsActivityHeatmap says "Activity heatmap"
+// in the language of msgs.
+func (msgs Messages) UsageStatsActivityHeatmap() string {
+	return Catalog.Format(msgs.locale, "usageStatsActivityHeatmap", nil)
+}
+
+// UsageStatsCost says "Cost"
+// in the language the app shows.
+func UsageStatsCost() string {
+	return Catalog.Say("usageStatsCost", nil)
+}
+
+// UsageStatsCost says "Cost"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCost() string {
+	return Catalog.Format(msgs.locale, "usageStatsCost", nil)
+}
+
+// UsageStatsTokens says "Tokens"
+// in the language the app shows.
+func UsageStatsTokens() string {
+	return Catalog.Say("usageStatsTokens", nil)
+}
+
+// UsageStatsTokens says "Tokens"
+// in the language of msgs.
+func (msgs Messages) UsageStatsTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsTokens", nil)
+}
+
+// UsageStatsHeatmapMetric says "Heatmap metric"
+// in the language the app shows.
+func UsageStatsHeatmapMetric() string {
+	return Catalog.Say("usageStatsHeatmapMetric", nil)
+}
+
+// UsageStatsHeatmapMetric says "Heatmap metric"
+// in the language of msgs.
+func (msgs Messages) UsageStatsHeatmapMetric() string {
+	return Catalog.Format(msgs.locale, "usageStatsHeatmapMetric", nil)
+}
+
+// UsageStatsLess says "Less"
+// in the language the app shows.
+func UsageStatsLess() string {
+	return Catalog.Say("usageStatsLess", nil)
+}
+
+// UsageStatsLess says "Less"
+// in the language of msgs.
+func (msgs Messages) UsageStatsLess() string {
+	return Catalog.Format(msgs.locale, "usageStatsLess", nil)
+}
+
+// UsageStatsDayDetail says "%s · %s · %s tokens · Cache %.1f%% · %s calls"
+// in the language the app shows.
+func UsageStatsDayDetail() string {
+	return Catalog.Say("usageStatsDayDetail", nil)
+}
+
+// UsageStatsDayDetail says "%s · %s · %s tokens · Cache %.1f%% · %s calls"
+// in the language of msgs.
+func (msgs Messages) UsageStatsDayDetail() string {
+	return Catalog.Format(msgs.locale, "usageStatsDayDetail", nil)
+}
+
+// UsageStatsDayNoActivity says "%s · No activity"
+// in the language the app shows.
+func UsageStatsDayNoActivity() string {
+	return Catalog.Say("usageStatsDayNoActivity", nil)
+}
+
+// UsageStatsDayNoActivity says "%s · No activity"
+// in the language of msgs.
+func (msgs Messages) UsageStatsDayNoActivity() string {
+	return Catalog.Format(msgs.locale, "usageStatsDayNoActivity", nil)
+}
+
+// UsageStatsHeatmapHint says "Hover or click a day to inspect usage."
+// in the language the app shows.
+func UsageStatsHeatmapHint() string {
+	return Catalog.Say("usageStatsHeatmapHint", nil)
+}
+
+// UsageStatsHeatmapHint says "Hover or click a day to inspect usage."
+// in the language of msgs.
+func (msgs Messages) UsageStatsHeatmapHint() string {
+	return Catalog.Format(msgs.locale, "usageStatsHeatmapHint", nil)
+}
+
+// UsageStatsStreakDays says "Streak %dd"
+// in the language the app shows.
+func UsageStatsStreakDays() string {
+	return Catalog.Say("usageStatsStreakDays", nil)
+}
+
+// UsageStatsStreakDays says "Streak %dd"
+// in the language of msgs.
+func (msgs Messages) UsageStatsStreakDays() string {
+	return Catalog.Format(msgs.locale, "usageStatsStreakDays", nil)
+}
+
+// UsageStatsBestDays says "Best %dd"
+// in the language the app shows.
+func UsageStatsBestDays() string {
+	return Catalog.Say("usageStatsBestDays", nil)
+}
+
+// UsageStatsBestDays says "Best %dd"
+// in the language of msgs.
+func (msgs Messages) UsageStatsBestDays() string {
+	return Catalog.Format(msgs.locale, "usageStatsBestDays", nil)
+}
+
+// UsageStatsPeakCost says "Peak %s"
+// in the language the app shows.
+func UsageStatsPeakCost() string {
+	return Catalog.Say("usageStatsPeakCost", nil)
+}
+
+// UsageStatsPeakCost says "Peak %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsPeakCost() string {
+	return Catalog.Format(msgs.locale, "usageStatsPeakCost", nil)
+}
+
+// UsageStatsMonthJan says "Jan"
+// in the language the app shows.
+func UsageStatsMonthJan() string {
+	return Catalog.Say("usageStatsMonthJan", nil)
+}
+
+// UsageStatsMonthJan says "Jan"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthJan() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthJan", nil)
+}
+
+// UsageStatsMonthFeb says "Feb"
+// in the language the app shows.
+func UsageStatsMonthFeb() string {
+	return Catalog.Say("usageStatsMonthFeb", nil)
+}
+
+// UsageStatsMonthFeb says "Feb"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthFeb() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthFeb", nil)
+}
+
+// UsageStatsMonthMar says "Mar"
+// in the language the app shows.
+func UsageStatsMonthMar() string {
+	return Catalog.Say("usageStatsMonthMar", nil)
+}
+
+// UsageStatsMonthMar says "Mar"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthMar() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthMar", nil)
+}
+
+// UsageStatsMonthApr says "Apr"
+// in the language the app shows.
+func UsageStatsMonthApr() string {
+	return Catalog.Say("usageStatsMonthApr", nil)
+}
+
+// UsageStatsMonthApr says "Apr"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthApr() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthApr", nil)
+}
+
+// UsageStatsMonthMay says "May"
+// in the language the app shows.
+func UsageStatsMonthMay() string {
+	return Catalog.Say("usageStatsMonthMay", nil)
+}
+
+// UsageStatsMonthMay says "May"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthMay() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthMay", nil)
+}
+
+// UsageStatsMonthJun says "Jun"
+// in the language the app shows.
+func UsageStatsMonthJun() string {
+	return Catalog.Say("usageStatsMonthJun", nil)
+}
+
+// UsageStatsMonthJun says "Jun"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthJun() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthJun", nil)
+}
+
+// UsageStatsMonthJul says "Jul"
+// in the language the app shows.
+func UsageStatsMonthJul() string {
+	return Catalog.Say("usageStatsMonthJul", nil)
+}
+
+// UsageStatsMonthJul says "Jul"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthJul() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthJul", nil)
+}
+
+// UsageStatsMonthAug says "Aug"
+// in the language the app shows.
+func UsageStatsMonthAug() string {
+	return Catalog.Say("usageStatsMonthAug", nil)
+}
+
+// UsageStatsMonthAug says "Aug"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthAug() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthAug", nil)
+}
+
+// UsageStatsMonthSep says "Sep"
+// in the language the app shows.
+func UsageStatsMonthSep() string {
+	return Catalog.Say("usageStatsMonthSep", nil)
+}
+
+// UsageStatsMonthSep says "Sep"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthSep() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthSep", nil)
+}
+
+// UsageStatsMonthOct says "Oct"
+// in the language the app shows.
+func UsageStatsMonthOct() string {
+	return Catalog.Say("usageStatsMonthOct", nil)
+}
+
+// UsageStatsMonthOct says "Oct"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthOct() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthOct", nil)
+}
+
+// UsageStatsMonthNov says "Nov"
+// in the language the app shows.
+func UsageStatsMonthNov() string {
+	return Catalog.Say("usageStatsMonthNov", nil)
+}
+
+// UsageStatsMonthNov says "Nov"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthNov() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthNov", nil)
+}
+
+// UsageStatsMonthDec says "Dec"
+// in the language the app shows.
+func UsageStatsMonthDec() string {
+	return Catalog.Say("usageStatsMonthDec", nil)
+}
+
+// UsageStatsMonthDec says "Dec"
+// in the language of msgs.
+func (msgs Messages) UsageStatsMonthDec() string {
+	return Catalog.Format(msgs.locale, "usageStatsMonthDec", nil)
+}
+
+// UsageStatsNoModelsInRange says "No model activity in the selected time range."
+// in the language the app shows.
+func UsageStatsNoModelsInRange() string {
+	return Catalog.Say("usageStatsNoModelsInRange", nil)
+}
+
+// UsageStatsNoModelsInRange says "No model activity in the selected time range."
+// in the language of msgs.
+func (msgs Messages) UsageStatsNoModelsInRange() string {
+	return Catalog.Format(msgs.locale, "usageStatsNoModelsInRange", nil)
+}
+
+// UsageStatsFootnote says "Estimated USD uses published API token rates and prompt cache discounts. Subscription plans are not billed per token."
+// in the language the app shows.
+func UsageStatsFootnote() string {
+	return Catalog.Say("usageStatsFootnote", nil)
+}
+
+// UsageStatsFootnote says "Estimated USD uses published API token rates and prompt cache discounts. Subscription plans are not billed per token."
+// in the language of msgs.
+func (msgs Messages) UsageStatsFootnote() string {
+	return Catalog.Format(msgs.locale, "usageStatsFootnote", nil)
+}
+
+// UsageStatsFootnoteUnpriced says "Estimated USD uses published API token rates and prompt cache discounts. Some custom models have no local rate table …"
+// in the language the app shows.
+func UsageStatsFootnoteUnpriced() string {
+	return Catalog.Say("usageStatsFootnoteUnpriced", nil)
+}
+
+// UsageStatsFootnoteUnpriced says "Estimated USD uses published API token rates and prompt cache discounts. Some custom models have no local rate table …"
+// in the language of msgs.
+func (msgs Messages) UsageStatsFootnoteUnpriced() string {
+	return Catalog.Format(msgs.locale, "usageStatsFootnoteUnpriced", nil)
+}
+
+// UsageStatsByModel says "Usage by model"
+// in the language the app shows.
+func UsageStatsByModel() string {
+	return Catalog.Say("usageStatsByModel", nil)
+}
+
+// UsageStatsByModel says "Usage by model"
+// in the language of msgs.
+func (msgs Messages) UsageStatsByModel() string {
+	return Catalog.Format(msgs.locale, "usageStatsByModel", nil)
+}
+
+// UsageStatsCache says "Cache"
+// in the language the app shows.
+func UsageStatsCache() string {
+	return Catalog.Say("usageStatsCache", nil)
+}
+
+// UsageStatsCache says "Cache"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCache() string {
+	return Catalog.Format(msgs.locale, "usageStatsCache", nil)
+}
+
+// UsageStatsSortModelsBy says "Sort models by"
+// in the language the app shows.
+func UsageStatsSortModelsBy() string {
+	return Catalog.Say("usageStatsSortModelsBy", nil)
+}
+
+// UsageStatsSortModelsBy says "Sort models by"
+// in the language of msgs.
+func (msgs Messages) UsageStatsSortModelsBy() string {
+	return Catalog.Format(msgs.locale, "usageStatsSortModelsBy", nil)
+}
+
+// UsageStatsInTokens says "In %s"
+// in the language the app shows.
+func UsageStatsInTokens() string {
+	return Catalog.Say("usageStatsInTokens", nil)
+}
+
+// UsageStatsInTokens says "In %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsInTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsInTokens", nil)
+}
+
+// UsageStatsCacheReadTokens says "Cache read %s"
+// in the language the app shows.
+func UsageStatsCacheReadTokens() string {
+	return Catalog.Say("usageStatsCacheReadTokens", nil)
+}
+
+// UsageStatsCacheReadTokens says "Cache read %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCacheReadTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsCacheReadTokens", nil)
+}
+
+// UsageStatsCacheWriteTokens says "Cache write %s"
+// in the language the app shows.
+func UsageStatsCacheWriteTokens() string {
+	return Catalog.Say("usageStatsCacheWriteTokens", nil)
+}
+
+// UsageStatsCacheWriteTokens says "Cache write %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCacheWriteTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsCacheWriteTokens", nil)
+}
+
+// UsageStatsOutTokens says "Out %s"
+// in the language the app shows.
+func UsageStatsOutTokens() string {
+	return Catalog.Say("usageStatsOutTokens", nil)
+}
+
+// UsageStatsOutTokens says "Out %s"
+// in the language of msgs.
+func (msgs Messages) UsageStatsOutTokens() string {
+	return Catalog.Format(msgs.locale, "usageStatsOutTokens", nil)
+}
+
+// UsageStatsCachePercent says "Cache %.1f%%"
+// in the language the app shows.
+func UsageStatsCachePercent() string {
+	return Catalog.Say("usageStatsCachePercent", nil)
+}
+
+// UsageStatsCachePercent says "Cache %.1f%%"
+// in the language of msgs.
+func (msgs Messages) UsageStatsCachePercent() string {
+	return Catalog.Format(msgs.locale, "usageStatsCachePercent", nil)
+}
+
+// UsageStatsTokensAndCalls says "%s tokens · %s calls"
+// in the language the app shows.
+func UsageStatsTokensAndCalls() string {
+	return Catalog.Say("usageStatsTokensAndCalls", nil)
+}
+
+// UsageStatsTokensAndCalls says "%s tokens · %s calls"
+// in the language of msgs.
+func (msgs Messages) UsageStatsTokensAndCalls() string {
+	return Catalog.Format(msgs.locale, "usageStatsTokensAndCalls", nil)
+}
+
+// UsageStatsByAgent says "Usage by agent"
+// in the language the app shows.
+func UsageStatsByAgent() string {
+	return Catalog.Say("usageStatsByAgent", nil)
+}
+
+// UsageStatsByAgent says "Usage by agent"
+// in the language of msgs.
+func (msgs Messages) UsageStatsByAgent() string {
+	return Catalog.Format(msgs.locale, "usageStatsByAgent", nil)
+}

@@ -105,6 +105,7 @@ type App struct {
 	Collaborations     widgets.CollaborationUI
 	account            accountView
 	Usage              *DesktopUsage
+	UsageStats         *usageStatsUI
 	openWindow         func()
 	quitting           bool
 

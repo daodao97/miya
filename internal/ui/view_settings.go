@@ -30,27 +30,24 @@ const (
 	GeneralSettingsTab = iota
 	AgentsSettingsTab
 	AccountSettingsTab
+	UsageSettingsTab
 	PhoneSettingsTab
 	MemorySettingsTab
-	AdvancedSettingsTab
 	ExtensionsSettingsTab
-	BrowserSettingsTab
+	AdvancedSettingsTab
 )
 
 func settingsPanes() []settingsPane {
-	panes := []settingsPane{
+	return []settingsPane{
 		GeneralSettingsTab:    {tr("General"), "settings"},
 		AgentsSettingsTab:     {tr("Agents"), "terminal-2"},
 		AccountSettingsTab:    {tr("Account"), "user-circle"},
+		UsageSettingsTab:      {tr("Usage"), "chart-bar"},
 		PhoneSettingsTab:      {tr("Phone"), "device-mobile"},
 		MemorySettingsTab:     {tr("Memory"), "bulb"},
-		AdvancedSettingsTab:   {tr("Advanced"), "server"},
 		ExtensionsSettingsTab: {tr("Extensions"), "stack-2"},
+		AdvancedSettingsTab:   {tr("Advanced"), "server"},
 	}
-	if runtime.GOOS == "darwin" {
-		panes = append(panes, settingsPane{tr("Browser"), "globe"})
-	}
-	return panes
 }
 
 // Remote control lets the phone drive this Mac, so it sits with Phone;
@@ -78,6 +75,8 @@ func (app *App) settingsView() {
 						app.agentsPane()
 					case AccountSettingsTab:
 						app.account.view()
+					case UsageSettingsTab:
+						app.usageStatsView()
 					case PhoneSettingsTab:
 						app.phoneSettings()
 						app.remoteControlSettings()
@@ -85,11 +84,12 @@ func (app *App) settingsView() {
 						app.memoryView()
 					case ExtensionsSettingsTab:
 						app.extensionSettings(false)
-					case BrowserSettingsTab:
-						app.browserSettings()
 					case AdvancedSettingsTab:
 						app.ServiceSettings()
 						app.webhookSettings()
+						if runtime.GOOS == "darwin" {
+							app.browserSettings()
+						}
 					default:
 						app.generalSettings()
 					}
@@ -128,8 +128,10 @@ func (app *App) settingsToolbar() {
 						app.refreshRemotePermissions()
 					} else if i == ExtensionsSettingsTab {
 						app.extensions.invalidate()
-					} else if i == BrowserSettingsTab {
+					} else if i == AdvancedSettingsTab && runtime.GOOS == "darwin" {
 						app.refreshChromeProfiles()
+					} else if i == UsageSettingsTab {
+						app.ensureUsageStatsLoaded(false)
 					}
 				}
 			})

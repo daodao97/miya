@@ -22,6 +22,7 @@ import (
 	projecticon "miya/internal/project/icon"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/thumbnail"
+	"miya/internal/usagestats"
 )
 
 func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
@@ -72,6 +73,8 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return thumbnail.Original(r.Path)
 		case "usage":
 			return integrations.Quotas().ReadTargets(ctx, quotaTargets, r.IncludeUsageAccount, enabledAgents), nil
+		case "usage-stats":
+			return usagestats.ScanLocal(ctx), nil
 		case "usage-reset":
 			if r.Reset == nil {
 				return nil, errors.New("Confirmed reset operation missing")

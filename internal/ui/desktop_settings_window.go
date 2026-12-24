@@ -1,6 +1,8 @@
 package desktopui
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -31,6 +33,12 @@ func (app *App) openSettings(tab int) bool {
 	}
 	if app.SettingsTab == remoteControlSettingsTab {
 		app.refreshRemotePermissions()
+	}
+	if app.SettingsTab == AdvancedSettingsTab && runtime.GOOS == "darwin" {
+		app.refreshChromeProfiles()
+	}
+	if app.SettingsTab == UsageSettingsTab {
+		app.ensureUsageStatsLoaded(false)
 	}
 	if settingsWindowOpener != nil && !app.Mobile {
 		if app.Section == "Settings" {
@@ -86,6 +94,12 @@ func (app *App) showSettingsWindow() {
 				source.Bump()
 			} else if source.SettingsTab == ExtensionsSettingsTab {
 				source.extensions.invalidate()
+				source.Bump()
+			} else if source.SettingsTab == AdvancedSettingsTab && runtime.GOOS == "darwin" {
+				source.refreshChromeProfiles()
+				source.Bump()
+			} else if source.SettingsTab == UsageSettingsTab {
+				source.ensureUsageStatsLoaded(false)
 				source.Bump()
 			}
 		})

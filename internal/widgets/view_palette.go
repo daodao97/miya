@@ -53,6 +53,15 @@ var SegmentedTrack = s.LightDark(DesktopLight.segmentedTrack, DesktopDark.segmen
 
 var SegmentedThumb = s.LightDark(DesktopLight.segmentedThumb, DesktopDark.segmentedThumb)
 
+// Heatmap intensity tokens (level 0 empty through level 4 peak).
+var (
+	Heat0 = s.LightDark(DesktopLight.heat0, DesktopDark.heat0)
+	Heat1 = s.LightDark(DesktopLight.heat1, DesktopDark.heat1)
+	Heat2 = s.LightDark(DesktopLight.heat2, DesktopDark.heat2)
+	Heat3 = s.LightDark(DesktopLight.heat3, DesktopDark.heat3)
+	Heat4 = s.LightDark(DesktopLight.heat4, DesktopDark.heat4)
+)
+
 // DesktopPalette holds the desktop's colors for one appearance.
 type DesktopPalette struct {
 	Canvas, side, panel, Ink, Muted, Line, Hover, pressed, chosen, bubble s.Color
@@ -61,6 +70,7 @@ type DesktopPalette struct {
 	codeBg, codeInk, codeBorder                                           s.Color
 	added, addedBg, failedBg, hunk, hunkBg, focusShadow                   s.Color
 	segmentedTrack, segmentedThumb                                        s.Color
+	heat0, heat1, heat2, heat3, heat4                                     s.Color
 }
 
 var DesktopLight = DesktopPalette{
@@ -74,6 +84,7 @@ var DesktopLight = DesktopPalette{
 	added: s.Hex("#1a7f37"), addedBg: s.Hex("#eaf7ee"), failedBg: s.Hex("#ffebe9"), hunk: s.Hex("#0969da"), hunkBg: s.Hex("#edf5ff"),
 	focusShadow:    s.RGBA(0, 122, 255, 0.14),
 	segmentedTrack: s.Hex("#eff0f3"), segmentedThumb: s.Hex("#ffffff"),
+	heat0: s.Hex("#eef0f4"), heat1: s.Hex("#c6e9d4"), heat2: s.Hex("#7fd1a2"), heat3: s.Hex("#3dae71"), heat4: s.Hex("#1f7a49"),
 }
 
 var DesktopDark = DesktopPalette{
@@ -87,6 +98,7 @@ var DesktopDark = DesktopPalette{
 	added: s.Hex("#56d364"), addedBg: s.Hex("#152b1d"), failedBg: s.Hex("#31191a"), hunk: s.Hex("#79c0ff"), hunkBg: s.Hex("#152438"),
 	focusShadow:    s.RGBA(10, 132, 255, 0.24),
 	segmentedTrack: s.Hex("#131316"), segmentedThumb: s.Hex("#2e2f36"),
+	heat0: s.Hex("#27282e"), heat1: s.Hex("#193d2b"), heat2: s.Hex("#216241"), heat3: s.Hex("#2f8e5d"), heat4: s.Hex("#4cc38a"),
 }
 
 // ApplyDesktopPalette returns the theme for an appearance, which the Markdown,
