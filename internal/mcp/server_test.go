@@ -206,6 +206,13 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 			if !strings.Contains(initRes.Instructions, "miya://openui/guide") {
 				t.Fatalf("instructions missing openui guide pointer: %q", initRes.Instructions)
 			}
+			prefix := initRes.Instructions
+			if len(prefix) > 250 {
+				prefix = prefix[:250]
+			}
+			if !strings.Contains(prefix, "openui") || !strings.Contains(prefix, "miya://openui/guide") {
+				t.Fatalf("openui pointer must stay within first 250 chars for deferred MCP clients: %q", prefix)
+			}
 		case 2:
 			var listRes struct {
 				Resources []struct {
@@ -231,6 +238,8 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 			}
 			if len(readRes.Contents) != 1 || readRes.Contents[0].URI != "miya://openui/guide" ||
 				!strings.Contains(readRes.Contents[0].Text, "Chart(type, data") ||
+				!strings.Contains(readRes.Contents[0].Text, "Svg(children, viewBox") ||
+				!strings.Contains(readRes.Contents[0].Text, "SvgText(text, x, y") ||
 				!strings.Contains(readRes.Contents[0].Text, "@ToAssistant") {
 				t.Fatalf("unexpected openui guide content: %+v", readRes.Contents)
 			}

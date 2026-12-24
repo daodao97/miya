@@ -82,7 +82,14 @@ Output a fenced ` + "```openui" + ` block inline in your reply to render native 
   - ` + "`type`" + `: ` + "`bar`" + `|` + "`horizontal-bar`" + `|` + "`line`" + `|` + "`area`" + `|` + "`pie`" + `|` + "`donut`" + `|` + "`scatter`" + `
   - ` + "`data`" + `: array of objects, e.g. ` + "`[{q: \"Q1\", rev: 120, cost: 60}, ...]`" + `, ` + "`x: \"q\"`" + `, ` + "`series: [\"rev\", \"cost\"]`" + `
   - ` + "`format`" + `: ` + "`number`" + `|` + "`percent`" + `
-- ` + "`Svg(width, height, children)`" + ` with ` + "`G`" + `, ` + "`Rect`" + `, ` + "`Circle`" + `, ` + "`Ellipse`" + `, ` + "`Line`" + `, ` + "`Path`" + `, ` + "`Polyline`" + `, ` + "`Polygon`" + `, ` + "`SvgText`" + `.
+- ` + "`Svg(children, viewBox, label?, width?, height?)`" + ` — e.g. ` + "`Svg([...], \"0 0 600 220\", \"Architecture\")`" + `. Prefer ` + "`Svg`" + ` (or layered ` + "`Card`" + `/` + "`Grid`" + `/` + "`Row`" + ` blocks) over ASCII box-drawing diagrams (` + "`┌─┐`" + `) for architecture, pipeline, and flow diagrams.
+  - ` + "`G(children, transform?, opacity?)`" + `
+  - ` + "`Rect(x, y, width, height, fill?, stroke?, strokeWidth?, opacity?, rx?)`" + `
+  - ` + "`Circle(cx, cy, r, fill?, stroke?, strokeWidth?, opacity?)`" + ` · ` + "`Ellipse(cx, cy, rx, ry, fill?, stroke?, strokeWidth?, opacity?)`" + `
+  - ` + "`Line(x1, y1, x2, y2, stroke?, strokeWidth?, opacity?)`" + ` · ` + "`Path(d, fill?, stroke?, strokeWidth?, opacity?)`" + `
+  - ` + "`Polyline(points, fill?, stroke?, strokeWidth?, opacity?)`" + ` · ` + "`Polygon(points, fill?, stroke?, strokeWidth?, opacity?)`" + `
+  - ` + "`SvgText(text, x, y, size?, fill?, anchor?, weight?)`" + ` (` + "`anchor`" + `: ` + "`start`" + `|` + "`middle`" + `|` + "`end`" + `; ` + "`weight`" + `: ` + "`normal`" + `|` + "`medium`" + `|` + "`semibold`" + `|` + "`bold`" + `)
+  - Colors: ` + "`surface`" + `, ` + "`ink`" + `, ` + "`muted`" + `, ` + "`faint`" + `, ` + "`info`" + `, ` + "`success`" + `, ` + "`warning`" + `, ` + "`danger`" + `, ` + "`purple`" + `, ` + "`pink`" + `, ` + "`chart1`" + `..` + "`chart6`" + `, ` + "`none`" + `, or ` + "`#hex`" + `.
 
 ## Built-in Functions
 - Collections: ` + "`@Each(arr, \"x\", expr)`" + `, ` + "`@Filter`" + `, ` + "`@Sort`" + `, ` + "`@Count`" + `, ` + "`@First`" + `, ` + "`@Last`" + `, ` + "`@Sum`" + `, ` + "`@Avg`" + `, ` + "`@Min`" + `, ` + "`@Max`" + `, ` + "`@Includes`" + `, ` + "`@Toggle`" + `, ` + "`@Append`" + `, ` + "`@Remove`" + `, ` + "`@Unique`" + `, ` + "`@Take`" + `, ` + "`@Slice`" + `, ` + "`@Range`" + `, ` + "`@Flatten`" + `, ` + "`@Chunk`" + `

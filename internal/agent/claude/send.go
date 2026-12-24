@@ -14,7 +14,28 @@ import (
 	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
 	mcpconfig "miya/internal/mcp/config"
+	"miya/internal/openui"
 )
+
+func claudeLaunchArgs(userArgs []string, cwd string) []string {
+	args := append([]string(nil), userArgs...)
+	merged := false
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--append-system-prompt" && i+1 < len(args):
+			args[i+1] = args[i+1] + "\n\n" + openui.PromptHint
+			merged = true
+			i++
+		case strings.HasPrefix(args[i], "--append-system-prompt="):
+			args[i] = args[i] + "\n\n" + openui.PromptHint
+			merged = true
+		}
+	}
+	if !merged {
+		args = append(args, "--append-system-prompt", openui.PromptHint)
+	}
+	return append(args, mcpconfig.ClaudeArgs(cwd)...)
+}
 
 func (b Adapter) Send(req model.SendRequest) int {
 	c := b.host
@@ -147,7 +168,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			mem.Finish(err == nil)
 			return
 		}
-		run, err := claude.Start(c.Context(), claude.Options{Binary: snap.Binary, Args: append(append([]string(nil), snap.Args...), mcpconfig.ClaudeArgs(cwd)...), Env: append(append([]string(nil), snap.Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
+		run, err := claude.Start(c.Context(), claude.Options{Binary: snap.Binary, Args: claudeLaunchArgs(snap.Args, cwd), Env: append(append([]string(nil), snap.Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
 			c.Dispatch(func() {
 				if c.ThreadWorkspace(id) == cwd && c.ThreadWithID(id).ClaudeGeneration == generation {
 					b.Handle(id, f)

@@ -15,6 +15,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	dg "miya/internal/delegation"
+	"miya/internal/openui"
 	"miya/internal/prefs"
 	"miya/internal/textutil"
 )
@@ -83,7 +84,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		mayHaveStarted := false
 		if serverID == "" {
 			var r codex.ThreadResponse
-			params := map[string]any{"cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}
+			params := map[string]any{"cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy), "developerInstructions": openui.PromptHint}
 			if modelID != "" {
 				params["model"] = modelID
 			}
@@ -144,7 +145,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 				missingThread = true
 				mayHaveStarted = false
 				var resumed codex.ThreadResponse
-				err = client.Call(turnCtx, "thread/resume", map[string]any{"threadId": serverID, "cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}, &resumed)
+				err = client.Call(turnCtx, "thread/resume", map[string]any{"threadId": serverID, "cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy), "developerInstructions": openui.PromptHint}, &resumed)
 				if err == nil {
 					err = codexpolicy.Verify(policy, resumed.Sandbox, resumed.ApprovalPolicy)
 				}

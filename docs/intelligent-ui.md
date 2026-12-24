@@ -60,7 +60,7 @@ Miya 将 OpenUI 拆为 **纯语言引擎**、**原生渲染层**、**宿主接�
 | `src/lib/actions.ts` + Markdown 代码块挂钩 | `internal/chat/view/openui.go` | 拦截助手/Bot 回复中的 `openui`/`oui`/`openui-lang` 代码块；绑定剪贴板、外链、追问回调 |
 | 宿主对话视图、翻译与页内查找 | `internal/chat/view/conversation_view.go`<br>`internal/chat/view/find_highlight.go`<br>`internal/chat/view/view_translate.go` | 接入 `assistantMarkdown()`，确保用户自己发的代码块保持原样、翻译与查找不破坏 OpenUI 块 |
 | 桌面端 / 移动端 `@ToAssistant` 发送 | `internal/controller/chat_controller.go`<br>`internal/ui/app.go`<br>`internal/ui/host.go`<br>`internal/mobile/mobile.go` | `SendPrompt` / `sendInteractivePrompt`：发追问消息且保留输入框草稿、跳过斜杠命令 |
-| `src/generated/system-prompt.txt`（精简指引 + 按需速查） | `internal/mcp/openui_resource.go`<br>`internal/mcp/server.go`<br>`internal/bot/preamble.go`<br>`internal/agent/antigravity/session.go`<br>`internal/agent/pi/native/assets/miya-system.md` | MCP 只读资源 `miya://openui/guide` 提供完整参数签名速查；Bot、Antigravity、Pi 与 MCP `instructions` 统一指向该资源，平时几乎不占上下文 |
+| `src/generated/system-prompt.txt`（精简指引 + 按需速查） | `internal/openui/prompt.go`<br>`internal/mcp/openui_resource.go`<br>`internal/mcp/server.go`<br>`internal/bot/preamble.go`<br>`internal/agent/codex/{send,session,adapter}.go`<br>`internal/agent/claude/send.go`<br>`internal/agent/antigravity/session.go`<br>`internal/agent/pi/native/assets/miya-system.md` | 统一精简常量 `openui.PromptHint`（~90 tokens，首轮后走 prompt cache）直注全量 Agent（Codex `developerInstructions`、Claude `--append-system-prompt`、Antigravity `systemPrompt`、Pi `miya-system.md`、Bot `preamble`），并将详细签名放在按需读取的 MCP 只读资源 `miya://openui/guide` 中 |
 | 单元测试与双端集成/截图测试 | `internal/openui/openui_test.go`<br>`tests/integration/openui_test.go` | 语法/求值/内置函数单测 + 桌面端/移动端流式渲染、表单校验、交互与双主题快照测试 |
 
 ---
