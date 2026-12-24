@@ -57,6 +57,7 @@ Miya 在同一窗口与后台服务中管理 Codex、Claude Code、Pi 与 Antigr
 
 ## 文档
 
+- [原生 Intelligent UI（OpenUI Lang）](docs/intelligent-ui.md)
 - [Agent 生成的交互页面](docs/agent-ui.md)
 - [开发与发布运维](docs/development.md)
 - [Linux 服务器](docs/server.md)

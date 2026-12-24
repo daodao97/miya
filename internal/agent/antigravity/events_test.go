@@ -479,6 +479,11 @@ func TestStreamingDoesNotBumpLastActivityUntilFinish(t *testing.T) {
 	if host.thread.LastOutputAtMs == 0 {
 		t.Fatal("streaming did not update LastOutputAtMs")
 	}
+	host.thread.LastOutputAtMs = 1
+	handle(nil, "session/update", nil, json.RawMessage(`{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":512,"outputTokens":42}}`))
+	if host.thread.LastOutputAtMs <= 1 {
+		t.Fatalf("usage_update did not refresh LastOutputAtMs: %d", host.thread.LastOutputAtMs)
+	}
 	if host.thread.LastActivityAt != 100 {
 		t.Fatalf("streaming bumped LastActivityAt to %d, want 100", host.thread.LastActivityAt)
 	}

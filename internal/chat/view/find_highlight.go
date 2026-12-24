@@ -18,14 +18,17 @@ func (app *View) findMarkdown(key any, base *markdown.Options) *markdown.Options
 	if f == nil {
 		return base
 	}
-	if base == &app.Md && app.Translate != nil {
+	if (base == &app.Md || base == &app.assistantMd) && app.Translate != nil {
 		app.hookTranslateLinks()
+		if base == &app.assistantMd {
+			app.assistantMarkdown()
+		}
 	}
 	// Options owns a sync.Map and must not be copied after first use.
 	o := &markdown.Options{
 		Theme: base.Theme, Menu: base.Menu, OnLink: base.OnLink, LinkMenu: base.LinkMenu,
 		LinkIcon: base.LinkIcon, LinkColor: base.LinkColor, CodeLink: base.CodeLink, LoadImage: base.LoadImage,
-		Reveal: base.Reveal,
+		Reveal: base.Reveal, Code: base.Code,
 	}
 	selected := ui.NewMemo(func() int {
 		if hit := f.active.Get(); hit.key == key {

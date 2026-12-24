@@ -13,6 +13,7 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/controller"
 	"miya/internal/notification"
+	"miya/locales"
 )
 
 func TestClaudeEmptyResultExplained(t *testing.T) {
@@ -201,13 +202,84 @@ func TestStalledHint(t *testing.T) {
 	}
 	agyTool := agyIdle
 	agyTool.Messages = []model.Message{{Role: "activity", Kind: "tool", Status: "inProgress"}}
-	for name, th := range map[string]model.Thread{"recent output": fresh, "tool running": tool, "antigravity tool running": agyTool, "not busy": idle, "codex": codex} {
+
+	// Exact reproduction: Antigravity schedule/cron or background tool stays
+	// inProgress earlier in the turn while periodic observation outputs complete
+	// at the tail of t.Messages.
+	agyScheduled := model.Thread{
+		Agent:          "antigravity",
+		Busy:           true,
+		TurnID:         "turn-cron",
+		StartedAtMs:    now.Add(-59 * time.Minute).UnixMilli(),
+		LastOutputAtMs: now.Add(-(7*time.Minute + 36*time.Second)).UnixMilli(),
+		Messages: []model.Message{
+			{ID: 1, Role: "user", Content: "每 20 分钟巡查一次", TurnID: "turn-cron", SentAtMs: now.Add(-59 * time.Minute).UnixMilli()},
+			{ID: 2, Role: "activity", Kind: "tool", Status: "inProgress", TurnID: "turn-cron", StartedAtMs: now.Add(-58 * time.Minute).UnixMilli()},
+			{ID: 3, Role: "activity", Kind: "tool", Status: "completed", TurnID: "turn-cron"},
+			{ID: 4, Role: "assistant", Kind: "agentMessage", Status: "completed", Content: "20 分钟后将执行第 4/4 轮总结观测。", TurnID: "turn-cron"},
+		},
+	}
+
+	// Parallel tool calls, active sub-agents, live background tasks, and
+	// mirrored threads awaiting message hydration while LiveOperation is active.
+	parallelTool := base
+	parallelTool.StartedAtMs = now.Add(-2 * time.Minute).UnixMilli()
+	parallelTool.Messages = []model.Message{
+		{Role: "user", Content: "build and check", SentAtMs: parallelTool.StartedAtMs},
+		{Role: "tool", Status: "inProgress", StartedAtMs: parallelTool.StartedAtMs + 10},
+		{Role: "tool", Status: "completed", StartedAtMs: parallelTool.StartedAtMs + 20},
+	}
+	subAgentRunning := base
+	subAgentRunning.Messages = []model.Message{
+		{Role: "user", Content: "delegate"},
+		{Role: "tool", Status: "completed", Agents: []model.SubAgent{{ID: "a1", Status: "running"}}},
+		{Role: "assistant", Status: "completed", Content: "Waiting for sub-agent…"},
+	}
+	bgTasks := base
+	bgTasks.BackgroundTasks = []model.BackgroundTask{{ID: "bg-1", Description: "npm test"}}
+	mirroredPendingMsgs := agyIdle
+	mirroredPendingMsgs.LiveOperation = "command"
+
+	for name, th := range map[string]model.Thread{
+		"recent output":           fresh,
+		"tool running":            tool,
+		"antigravity tool":        agyTool,
+		"antigravity cron rounds": agyScheduled,
+		"parallel tool running":   parallelTool,
+		"sub-agent running":       subAgentRunning,
+		"background task":         bgTasks,
+		"mirrored live operation": mirroredPendingMsgs,
+		"not busy":                idle,
+		"codex":                   codex,
+	} {
 		if h := appmodel.StalledHint(th, false, now); h != "" {
 			t.Errorf("%s: %q", name, h)
 		}
 	}
 	if appmodel.StalledHint(base, true, now) != "" {
 		t.Error("hint while an approval waits")
+	}
+
+	// In-progress plan checklist or reasoning without any running tool still
+	// warns when the model stream genuinely stalls.
+	agyPlanStalled := agyIdle
+	agyPlanStalled.TurnID = "turn-plan"
+	agyPlanStalled.Messages = []model.Message{
+		{Role: "user", Content: "plan it", TurnID: "turn-plan"},
+		{Role: "activity", Kind: "plan", Status: "inProgress", TurnID: "turn-plan"},
+		{Role: "activity", Kind: "reasoning", Status: "inProgress", TurnID: "turn-plan"},
+	}
+	if h := appmodel.StalledHint(agyPlanStalled, false, now); !strings.Contains(h, "2m") {
+		t.Fatalf("plan/reasoning masked genuine stall: %q", h)
+	}
+
+	// Localization: zh-Hans uses the translated catalog message instead of raw English.
+	prevLocale := locales.Current()
+	t.Cleanup(func() { locales.SetCurrent(prevLocale) })
+	locales.SetCurrent("zh-Hans")
+	zhHint := appmodel.StalledHint(agyPlanStalled, false, now)
+	if !strings.Contains(zhHint, "未收到回应") || strings.Contains(zhHint, "No response for") {
+		t.Fatalf("zh-Hans stall hint not localized: %q", zhHint)
 	}
 }
 
@@ -219,10 +291,27 @@ func TestStalledHintShowsInConversation(t *testing.T) {
 		Messages: []model.Message{{ID: 1, Role: "user", Content: "继续"}}}})
 	c.SetActive(1)
 	tt.Frame()
+	found := false
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "No response for") {
-			return
+			found = true
+			break
 		}
 	}
-	t.Fatalf("no stall hint in %q", tt.Texts())
+	if !found {
+		t.Fatalf("no stall hint in %q", tt.Texts())
+	}
+
+	// Streaming fresh output immediately clears the stall hint in the UI.
+	now := time.Now().UnixMilli()
+	c.Update(1, func(t *model.Thread) {
+		t.LastOutputAtMs = now
+		t.Messages = append(t.Messages, model.Message{ID: 2, Role: "assistant", Kind: "agentMessage", Status: "inProgress", Content: "正在输出最新观测结果…", StartedAtMs: now})
+	})
+	tt.Frame()
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "No response for") {
+			t.Fatalf("stall hint persisted after fresh output: %q", tt.Texts())
+		}
+	}
 }

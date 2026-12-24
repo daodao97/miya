@@ -324,7 +324,7 @@ func (app *View) assistantText(key any, source func() string, done func() bool, 
 							return withTranslateButton(st.text, st, tr("Show original"))
 						}
 						return ""
-					}, app.findMarkdown(key, &app.Md))
+					}, app.findMarkdown(key, app.assistantMarkdown()))
 				})
 			}, func() {
 				originalBody := ui.Column().Key("original").Style(style.Width(style.Fill), style.MinWidth(0))
@@ -332,7 +332,7 @@ func (app *View) assistantText(key any, source func() string, done func() bool, 
 					originalBody.Style(translationFade)
 				}
 				originalBody.Children(func() {
-					reply := markdown.Stream(original, done, app.findMarkdown(key, &app.Md))
+					reply := markdown.Stream(original, done, app.findMarkdown(key, app.assistantMarkdown()))
 					if rows != nil {
 						ui.Effect(func() {
 							if reply.Selecting() {

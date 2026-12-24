@@ -217,6 +217,12 @@ func NewChatAppWithController(c Host) *App {
 			app.setNotice(err.Error())
 		}
 	}
+	app.OnPrompt = func(text string) {
+		if id := c.SendPrompt(text); id != 0 {
+			app.ListFor(id).ScrollToEnd()
+			app.Bump()
+		}
+	}
 	app.OnHandoff = app.HandoffToNewThread
 	app.DesktopAccessory = app.collaborationToggle
 	app.UserGroup = app.userGroupView

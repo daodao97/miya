@@ -160,3 +160,89 @@ func TestAgentConfigReadNormalizesOmittedArguments(t *testing.T) {
 		t.Fatalf("omitted arguments normalized to %q, want {}", gotArgs)
 	}
 }
+
+func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
+	var output bytes.Buffer
+	input := strings.NewReader(
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/list\"}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://openui/guide\"}}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://missing\"}}\n",
+	)
+	err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error {
+		return errors.New("static MCP resources must not contact the background service")
+	}, func(time.Duration) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[int]bool{}
+	dec := json.NewDecoder(&output)
+	for dec.More() {
+		var resp struct {
+			ID    int `json:"id"`
+			Error *struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+			Result json.RawMessage `json:"result"`
+		}
+		if err := dec.Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		seen[resp.ID] = true
+		switch resp.ID {
+		case 1:
+			var initRes struct {
+				Capabilities map[string]any `json:"capabilities"`
+				Instructions string         `json:"instructions"`
+			}
+			if err := json.Unmarshal(resp.Result, &initRes); err != nil {
+				t.Fatal(err)
+			}
+			if initRes.Capabilities["resources"] == nil {
+				t.Fatalf("initialize did not advertise resources capability: %+v", initRes.Capabilities)
+			}
+			if !strings.Contains(initRes.Instructions, "miya://openui/guide") {
+				t.Fatalf("instructions missing openui guide pointer: %q", initRes.Instructions)
+			}
+		case 2:
+			var listRes struct {
+				Resources []struct {
+					URI      string `json:"uri"`
+					MimeType string `json:"mimeType"`
+				} `json:"resources"`
+			}
+			if err := json.Unmarshal(resp.Result, &listRes); err != nil {
+				t.Fatal(err)
+			}
+			if len(listRes.Resources) != 1 || listRes.Resources[0].URI != "miya://openui/guide" || listRes.Resources[0].MimeType != "text/markdown" {
+				t.Fatalf("unexpected resources/list: %+v", listRes.Resources)
+			}
+		case 3:
+			var readRes struct {
+				Contents []struct {
+					URI  string `json:"uri"`
+					Text string `json:"text"`
+				} `json:"contents"`
+			}
+			if err := json.Unmarshal(resp.Result, &readRes); err != nil {
+				t.Fatal(err)
+			}
+			if len(readRes.Contents) != 1 || readRes.Contents[0].URI != "miya://openui/guide" ||
+				!strings.Contains(readRes.Contents[0].Text, "Chart(type, data") ||
+				!strings.Contains(readRes.Contents[0].Text, "@ToAssistant") {
+				t.Fatalf("unexpected openui guide content: %+v", readRes.Contents)
+			}
+		case 4:
+			if resp.Error == nil || resp.Error.Code != -32002 {
+				t.Fatalf("missing resource error = %+v, want -32002", resp.Error)
+			}
+		}
+	}
+	for id := 1; id <= 4; id++ {
+		if !seen[id] {
+			t.Fatalf("missing response for request %d", id)
+		}
+	}
+}

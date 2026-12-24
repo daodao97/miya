@@ -104,6 +104,16 @@ var DesktopDark = DesktopPalette{
 // ApplyDesktopPalette returns the theme for an appearance, which the Markdown,
 // editor, diff views and LightDark color tokens follow.
 func ApplyDesktopPalette(dark bool) *ui.Theme {
+	Canvas = s.LightDark(DesktopLight.Canvas, DesktopDark.Canvas)
+	Side = s.LightDark(DesktopLight.side, DesktopDark.side)
+	Panel = s.LightDark(DesktopLight.panel, DesktopDark.panel)
+	Ink = s.LightDark(DesktopLight.Ink, DesktopDark.Ink)
+	Muted = s.LightDark(DesktopLight.Muted, DesktopDark.Muted)
+	Line = s.LightDark(DesktopLight.Line, DesktopDark.Line)
+	Hover = s.LightDark(DesktopLight.Hover, DesktopDark.Hover)
+	Chosen = s.LightDark(DesktopLight.chosen, DesktopDark.chosen)
+	Bubble = s.LightDark(DesktopLight.bubble, DesktopDark.bubble)
+	Danger = s.LightDark(DesktopLight.Danger, DesktopDark.Danger)
 	p, t := DesktopLight, *ui.LightTheme()
 	if dark {
 		p, t = DesktopDark, *ui.DarkTheme()

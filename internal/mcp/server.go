@@ -35,7 +35,8 @@ const instructions = "Miya runs several coding-agent conversations in this works
 	"the receiving conversation gets this conversation's context unless include_context is false. " +
 	"When a login, OAuth authorization, CAPTCHA, or other desktop UI needs the person, use request_desktop_control with a short reason. " +
 	"Miya shows a takeover card in this conversation on the phone. It waits for the person to finish; never request passwords in chat. " +
-	"Authorization previews and takeover control target one Mac window. Supply window_app/window_title when known; never request a password in chat. Full desktop control remains a separate phone menu action. This does not control a separate cloud VM. Open that VM in a visible Mac app first if needed."
+	"Authorization previews and takeover control target one Mac window. Supply window_app/window_title when known; never request a password in chat. Full desktop control remains a separate phone menu action. This does not control a separate cloud VM. Open that VM in a visible Mac app first if needed. " +
+	"To answer with interactive native UI inline (calculators, dashboards, charts, tables, forms, checklists, or SVG diagrams on desktop and phone without HTML/WebView), write a ```openui fenced block in OpenUI Lang 1.0 (`root = Col([...])` first, positional args, `$var = default` bindings, `@Set`/`@Reset`/`@CopyToClipboard`/`@ToAssistant` actions); read MCP resource `miya://openui/guide` for exact component signatures and built-ins, and reserve show_ui for custom HTML/Canvas pages."
 
 var allTools = []mcpproto.Tool{
 	{Name: "request_desktop_control", Description: "Ask the person to take over the target authorization window on the paired Mac from this conversation, for login or other manual UI steps. Shows a phone takeover card and waits up to 10 minutes for explicit completion. The phone previews only the target window; tap it to enter control. Supply window_app and window_title when known to identify a password or authorization dialog. Never put passwords in reason or arguments. This tool never grants OS permissions.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"window_app": map[string]any{"type": "string", "maxLength": 256, "description": "Visible application name or bundle ID owning the authorization dialog"}, "window_title": map[string]any{"type": "string", "maxLength": 1000, "description": "Distinctive part of the authorization window title; ambiguous matches require user selection"}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000, "description": "The visible app/page and what the person should do; do not include credentials"}}, "required": []string{"reason"}}, Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}},
@@ -200,12 +201,22 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *mcpproto.E
 		_ = json.Unmarshal(params, &p)
 		return map[string]any{
 			"protocolVersion": textutil.FirstNonEmpty(p.ProtocolVersion, protocolVersion),
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "miya", "version": "1"},
 			"instructions":    instructions,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
+	case "resources/list":
+		return listResources(), nil
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		if json.Unmarshal(params, &p) != nil || strings.TrimSpace(p.URI) == "" {
+			return nil, &mcpproto.Error{Code: -32602, Message: "invalid params"}
+		}
+		return readResource(p.URI)
 	case "tools/list":
 		return map[string]any{"tools": allTools}, nil
 	case "tools/call":

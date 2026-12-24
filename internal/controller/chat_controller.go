@@ -1064,6 +1064,39 @@ func (c *Controller) SendDraft(steer bool) int {
 	return id
 }
 
+// SendPrompt submits an interactive prompt (such as an OpenUI @ToAssistant button)
+// to the active conversation without modifying or clearing the composer's draft or attachments.
+func (c *Controller) SendPrompt(text string) int {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0
+	}
+	agent := c.CurrentAgent()
+	if agent == "" {
+		return 0
+	}
+	cur := c.Current()
+	if cur.ReadOnly || cur.Loading || (cur.ID == 0 && c.Active() != 0) {
+		return 0
+	}
+	controls := c.CurrentAgentControls()
+	req := model.SendRequest{
+		ThreadID:  cur.ID,
+		Text:      text,
+		Agent:     agent,
+		ProfileID: c.CurrentProfileID(),
+		Model:     controls.Model(),
+		Effort:    controls.Effort(),
+		Policy:    c.CurrentPermissionPolicy(),
+	}
+	id := c.Submit(req)
+	if id != 0 {
+		c.ClearThreadSwitch()
+		c.SetActive(id)
+	}
+	return id
+}
+
 func (c *Controller) Stop() { c.StopThread(c.Current().ID) }
 
 // Compare before touching follow-ups, delegation or the adapter.

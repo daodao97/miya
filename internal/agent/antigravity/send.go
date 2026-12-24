@@ -286,8 +286,10 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 			case "config_option_update":
 				// A native command can change the active turn's configuration.
 				if run.streaming {
+					now := time.Now().UnixMilli()
 					s := native.Session{Configs: e.Update.Configs}
 					c.Update(threadID, func(t *model.Thread) {
+						t.LastOutputAtMs = now
 						if model := s.Config("model").CurrentValue; model != "" {
 							t.LaunchModel = model
 							t.LaunchEffort = s.Config("thought_level").CurrentValue
@@ -300,7 +302,9 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 				// The user message is already in the transcript.
 			case "usage_update":
 				if run.streaming {
+					now := time.Now().UnixMilli()
 					c.Update(threadID, func(t *model.Thread) {
+						t.LastOutputAtMs = now
 						applyUsageUpdate(t, e.Update)
 					})
 				}

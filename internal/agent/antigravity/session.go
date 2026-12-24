@@ -19,7 +19,7 @@ import (
 	"miya/internal/processenv"
 )
 
-const systemPrompt = "You are a coding assistant in Miya. Follow the user's instructions and the project's conventions. Preserve unrelated changes, verify your work, and report limitations accurately. Use the Miya MCP tools for conversation references, delegation, and memory when needed."
+const systemPrompt = "You are a coding assistant in Miya. Follow the user's instructions and the project's conventions. Preserve unrelated changes, verify your work, and report limitations accurately. Use the Miya MCP tools for conversation references, delegation, and memory when needed. For inline interactive native UI (calculators, charts, tables, checklists, forms, or SVG diagrams without WebView), emit a ```openui fenced block in OpenUI Lang 1.0 (`root = Card([...])` first, positional args, `$var` state bindings); read Miya MCP resource `miya://openui/guide` for exact component signatures and built-ins."
 
 func agentPath(binary, path string) string {
 	if processenv.IsWSL(binary) {

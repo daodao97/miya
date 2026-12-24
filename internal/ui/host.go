@@ -155,6 +155,7 @@ type Host interface {
 	SelectThread(t model.Thread)
 	SelectedPermissionPolicy() string
 	SendDraft(steer bool) int
+	SendPrompt(text string) int
 	SetCurrentPermissionPolicy(policy string)
 	SetQueueSeparate(id, head int, separate bool)
 	SteerQueued(threadID int, queuedID int)

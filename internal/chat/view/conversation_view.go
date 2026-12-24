@@ -121,6 +121,7 @@ type View struct {
 	ReferenceThread     func(model.ThreadRef) (model.Thread, bool)
 	ResolveTitle        func(model.ThreadRef) string
 	OnRetry             func(appmodel.RetryRequest)
+	OnPrompt            func(string)
 	OnHandoff           func()
 	WorkingAccessory    func()
 	DesktopAccessory    func(model.Thread)
@@ -154,6 +155,8 @@ type View struct {
 	translationIDs    map[int]*translation
 	translationSerial int
 	translateHooked   bool
+	openUIHooked      bool
+	assistantMd       markdown.Options
 	// autoTranslating counts the automatic translations under way.
 	autoTranslating int
 	Lists           map[int]*ListHandle

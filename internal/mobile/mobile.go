@@ -330,6 +330,7 @@ func NewMobileApp() *App {
 	m.View.CanTranslate = func() bool { return m.Connected && m.State.Translate }
 	m.View.WorkingAccessory = m.collaborationToggle
 	m.View.OnRetry = m.retryResponse
+	m.View.OnPrompt = m.sendInteractivePrompt
 	m.View.ReferenceThread = func(ref model.ThreadRef) (model.Thread, bool) {
 		t, _, ok := m.referencedThread(ref)
 		return t, ok
@@ -1169,11 +1170,20 @@ func applyPhoneTurnActivity(dst *model.Thread, src model.Thread) bool {
 	if dst.ID != src.ID || src.ServerID == "" || dst.ServerID != src.ServerID || model.ThreadAgent(*dst) != model.ThreadAgent(src) {
 		return false
 	}
-	if dst.Busy == src.Busy && dst.StopRequested == src.StopRequested {
-		return false
+	changed := false
+	if dst.Busy != src.Busy || dst.StopRequested != src.StopRequested {
+		dst.Busy, dst.StopRequested = src.Busy, src.StopRequested
+		changed = true
 	}
-	dst.Busy, dst.StopRequested = src.Busy, src.StopRequested
-	return true
+	if src.LastOutputAtMs > dst.LastOutputAtMs {
+		dst.LastOutputAtMs = src.LastOutputAtMs
+		changed = true
+	}
+	if dst.LiveOperation != src.LiveOperation {
+		dst.LiveOperation = src.LiveOperation
+		changed = true
+	}
+	return changed
 }
 
 func (m *App) updateListedTurnActivity(t model.Thread) {
@@ -1519,6 +1529,29 @@ func (m *App) sendDraft(steer bool) {
 	}
 	m.BeginSend(r, m.Images)
 	if offline {
+		m.sending.waitingForConnection = true
+		m.sending.stage = tr("Will send when the desktop reconnects…")
+		return
+	}
+	m.transmitSend(m.sending)
+}
+
+func (m *App) sendInteractivePrompt(text string) {
+	defer m.Refresh()
+	text = strings.TrimSpace(text)
+	if text == "" || m.Sending || m.voice != nil || m.Open == 0 {
+		return
+	}
+	if m.Conn == nil && !m.retryNow() {
+		m.SendErr = tr("Not connected to desktop")
+		return
+	}
+	r := m.ThreadRequest("send", m.Open)
+	r.Text = text
+	agent := m.activeComposerAgent()
+	r.Options = m.composerSendOptions(agent)
+	m.BeginSend(r, nil)
+	if m.Conn == nil {
 		m.sending.waitingForConnection = true
 		m.sending.stage = tr("Will send when the desktop reconnects…")
 		return
