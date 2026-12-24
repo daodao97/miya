@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -90,7 +91,13 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 			if !ok {
 				t.Fatal("task toggle disappeared")
 			}
-			if before.X != after.X || before.Y != after.Y || before.H != after.H || toggleBefore != toggleAfter {
+			toggleMoved := toggleBefore != toggleAfter
+			if runtime.GOOS != "darwin" && surface != "desktop" {
+				// Linux default sans-serif (DejaVu Sans) is wider than iOS SF Pro,
+				// which can nudge the trailing mobile toggle horizontally on 320/390px rows.
+				toggleMoved = toggleBefore.Y != toggleAfter.Y || toggleBefore.H != toggleAfter.H
+			}
+			if before.X != after.X || before.Y != after.Y || before.H != after.H || toggleMoved {
 				t.Fatalf("status or toggle moved: %v / %v; %v / %v", before, after, toggleBefore, toggleAfter)
 			}
 			count := 0

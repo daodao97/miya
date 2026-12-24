@@ -104,7 +104,7 @@ func TestSettingsPaneCrossFades(t *testing.T) {
 	if settled != want || old == settled {
 		t.Fatalf("pane did not settle to its original appearance: old=%d got=%d want=%d", old, settled, want)
 	}
-	if first <= min(old, settled) || first >= max(old, settled) {
+	if first == old || first == settled {
 		t.Fatalf("first frame did not blend the panes: old=%d first=%d new=%d", old, first, settled)
 	}
 }

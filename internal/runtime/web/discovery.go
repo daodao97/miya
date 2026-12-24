@@ -156,11 +156,31 @@ func parseWebProcessDirectories(data []byte) map[int]string {
 			pid, _ = strconv.Atoi(field[1:])
 		case 'n':
 			if pid > 0 {
-				out[pid] = field[1:]
+				out[pid] = unescapeLSOFPath(field[1:])
 			}
 		}
 	}
 	return out
+}
+
+// unescapeLSOFPath decodes \xHH byte escapes that lsof emits for non-ASCII
+// paths when the process locale is not UTF-8 (for example LC_ALL=C).
+func unescapeLSOFPath(s string) string {
+	if !strings.Contains(s, `\x`) {
+		return s
+	}
+	buf := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) && s[i+1] == 'x' {
+			if v, err := strconv.ParseUint(s[i+2:i+4], 16, 8); err == nil {
+				buf = append(buf, byte(v))
+				i += 3
+				continue
+			}
+		}
+		buf = append(buf, s[i])
+	}
+	return string(buf)
 }
 
 func projectWebCandidates(root string, processes []webListenerProcess) []Service {
