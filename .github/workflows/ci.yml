@@ -11,7 +11,9 @@ permissions:
 jobs:
   test:
     name: Vet, Boundaries, i18n, and Tests
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v4
 

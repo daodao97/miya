@@ -289,8 +289,8 @@ func TestUsageSettingsPersistWithoutChangingConversation(t *testing.T) {
 	if !tt.HasText("Official accounts") || !tt.HasText("Local subscriptions") || !tt.HasText("17% used") || !tt.HasText("Gemini Models · 7 days") || !tt.HasText("24% used") {
 		t.Fatalf("account page is missing sign-in overview or usage: %q", tt.Texts())
 	}
-	if _, ok := tt.Find("Usage"); ok {
-		t.Fatal("separate usage tab remains")
+	if _, ok := tt.Find("Usage"); !ok {
+		t.Fatal("usage stats tab missing from settings")
 	}
 	saveUsageImage(t, tt, "account-subscriptions")
 	tt.Scroll(ui.Point{X: 800, Y: 600}, 0, 1200)
