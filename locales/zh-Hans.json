@@ -2581,5 +2581,12 @@
   "codexDeviceAuthSettingsTip": "请在 ChatGPT 安全设置中为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录。",
   "copyChatGPTSecuritySettingsLink": "复制 ChatGPT 安全设置链接",
   "desktopAutoPhoneDisplay": "自动打开手机专属桌面",
-  "desktopAutoPhoneDisplayDetail": "按当前屏幕比例自动建屏并随横竖屏旋转"
+  "desktopAutoPhoneDisplayDetail": "按当前屏幕比例自动建屏并随横竖屏旋转",
+  "desktopVoiceListening": "正在聆听… 松开执行",
+  "desktopVoiceHoldToSpeak": "按住说话",
+  "desktopVoiceHoldHint": "按住说话以向电脑下达语音指令",
+  "desktopVoiceNotResponding": "桌面语音控制无响应，请重试。",
+  "desktopVoiceConfirmationNeeded": "需要确认",
+  "desktopVoiceRunning": "正在执行…",
+  "desktopVoiceAllow": "允许"
 }

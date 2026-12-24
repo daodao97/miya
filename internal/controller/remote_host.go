@@ -80,6 +80,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 	shown := c.projectIconsVisible()
 	s.ProjectIcons, s.ProjectIconsShown = shown, &shown
 	s.DesktopWindows = s.DesktopControl
+	s.DesktopVoice = s.DesktopControl
 	s.AutomationRun = c.Auto != nil
 	s.AutomationCreate = c.Auto != nil
 	s.Translate = true
@@ -377,7 +378,8 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	defer ticker.Stop()
 	currentPoll := phonePollInterval
 	gitJobs := make(chan remote.Request, 4)
-	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, lastRevision: -1}
+	desktopVoiceJobs := make(chan remote.Request, 2)
+	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, desktopVoiceJobs: desktopVoiceJobs, lastRevision: -1}
 	defer func() {
 		c.phoneSessions.park(ps, time.Now())
 		if p := ps.pending; p != nil {
@@ -402,14 +404,31 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 		}
 	}()
 	defer func() { cancel(); <-gitDone }()
+	desktopVoiceDone := make(chan struct{})
+	go func() {
+		defer close(desktopVoiceDone)
+		for {
+			select {
+			case request := <-desktopVoiceJobs:
+				if ctx.Err() != nil || !send(c.handleDesktopVoice(ctx, request)) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-desktopVoiceDone }()
 	type snapshot struct {
-		state    phoneproto.State
-		revision int
-		t        phoneThread
-		from     string
-		tasks    *dg.Manager
-		tasksRev uint64
-		loading  bool
+		state        phoneproto.State
+		revision     int
+		t            phoneThread
+		from         string
+		tasks        *dg.Manager
+		tasksRev     uint64
+		loading      bool
+		desktopVoice phoneproto.DesktopVoiceState
 	}
 	handleRequest := func(r remote.Request) bool {
 		if r.StateDelta {
@@ -443,6 +462,7 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	for {
 		want := ps.sub
 		ref := ps.subscription
+		voiceToken := ps.desktopVoiceToken
 		s, ok := async.OnMain(ctx, c.Dispatch, func() snapshot {
 			if ctx.Err() == nil {
 				c.refreshPhoneQuotas(time.Now())
@@ -460,6 +480,9 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 				if v.tasks != nil {
 					v.tasksRev = v.tasks.Revision()
 				}
+			}
+			if voiceToken != "" {
+				v.desktopVoice = c.DesktopVoiceSnapshot(voiceToken)
 			}
 			return v
 		})
@@ -530,6 +553,14 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 					if !send(remote.Frame{Type: "thread", Thread: ps.sub, Data: data}) {
 						return
 					}
+				}
+			}
+		}
+		if voiceToken != "" && (s.desktopVoice.Active || len(ps.lastDesktopVoice) > 0) {
+			if data, err := json.Marshal(s.desktopVoice); err == nil && !bytes.Equal(data, ps.lastDesktopVoice) {
+				ps.lastDesktopVoice = data
+				if !send(remote.Frame{Type: "desktop-voice", Data: data}) {
+					return
 				}
 			}
 		}

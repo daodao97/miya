@@ -98,6 +98,88 @@ func TestFilesPanelCreatesFileFromToolbarAndFolderMenu(t *testing.T) {
 	}
 }
 
+func TestFilesPanelTogglesFolderExpandAndCollapse(t *testing.T) {
+	host := &panelFilesTestHost{dispatched: make(chan func(), 16)}
+	root := t.TempDir()
+	host.state.Cwd = root
+	if err := os.MkdirAll(filepath.Join(root, "docs", "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "guide.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "nested", "deep.txt"), []byte("deep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{C: host}
+	panel := app.Panel()
+	app.openSurface(panel, SurfaceFiles)
+	p := panel.Project
+	waitFor := func(ready func() bool) {
+		t.Helper()
+		timeout := time.NewTimer(5 * time.Second)
+		defer timeout.Stop()
+		for !ready() {
+			select {
+			case f := <-host.dispatched:
+				f()
+			case <-timeout.C:
+				t.Fatal("file panel operation did not finish")
+			}
+		}
+	}
+	waitFor(func() bool { return p.loading[""] == 0 })
+	view := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.filesView(p) })
+	}, 430, 420)
+
+	if view.HasText("guide.txt") {
+		t.Fatal("folder children should be hidden before expanding")
+	}
+
+	// First click expands docs.
+	if err := view.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func() bool { return p.loading["docs"] == 0 })
+	view.Frame()
+	if !p.expanded["docs"] || !view.HasText("guide.txt") || !view.HasText("nested") {
+		t.Fatal("clicking folder did not expand its children")
+	}
+
+	// Expand nested folder as well.
+	if err := view.Click("nested"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(func() bool { return p.loading["docs/nested"] == 0 })
+	view.Frame()
+	if !p.expanded["docs/nested"] || !view.HasText("deep.txt") {
+		t.Fatal("clicking nested folder did not expand its children")
+	}
+
+	// Second click on docs collapses it and hides all descendants immediately.
+	if err := view.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if p.expanded["docs"] {
+		t.Fatal("clicking expanded folder should mark it collapsed")
+	}
+	if view.HasText("guide.txt") || view.HasText("nested") || view.HasText("deep.txt") {
+		t.Fatal("clicking expanded folder did not collapse its children in the view")
+	}
+
+	// Clicking docs again re-expands immediately using cached entries (and preserves nested open state).
+	if err := view.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if !p.expanded["docs"] || !view.HasText("guide.txt") || !view.HasText("deep.txt") {
+		t.Fatal("re-clicking collapsed folder did not re-expand it")
+	}
+	waitFor(func() bool { return p.loading["docs"] == 0 })
+}
+
 func TestRightPanelSharesTabsAndKeepsProjectEdits(t *testing.T) {
 	host := &panelTestHost{thread: 1}
 	host.state.Active = func() int { return host.thread }

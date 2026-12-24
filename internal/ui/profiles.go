@@ -38,12 +38,11 @@ type profileEditor struct {
 	replaceEnv    bool
 	model         string
 	effort        string
-	inUse         bool
 	legacy        bool
 	err           string
 }
 
-func newProfileEditor(v profile.View, usage profile.Usage, defaultAgent string) profileEditor {
+func newProfileEditor(v profile.View, defaultAgent string) profileEditor {
 	agentID := v.Agent
 	if agentID == "" {
 		agentID = textutil.FirstNonEmpty(defaultAgent, catalog.Claude)
@@ -57,22 +56,21 @@ func newProfileEditor(v profile.View, usage profile.Usage, defaultAgent string) 
 		enabled = v.Enabled
 	}
 	return profileEditor{
-		open:          true,
-		id:            v.ID,
-		agent:         agentID,
-		name:          v.Name,
-		enabled:       enabled,
-		authMode:      authMode,
-		providerID:    v.ProviderID,
+		open:               true,
+		id:                 v.ID,
+		agent:              agentID,
+		name:               v.Name,
+		enabled:            enabled,
+		authMode:           authMode,
+		providerID:         v.ProviderID,
 		reuseClaudeID:      v.ReuseClaudeProfileID,
 		configDir:          v.ConfigDir,
 		effectiveConfigDir: v.EffectiveConfigDir,
-		hasCommand:    v.HasCommand,
-		envKeys:       append([]string(nil), v.EnvKeys...),
-		model:         v.Model,
-		effort:        v.Effort,
-		inUse:         usage.InUse(),
-		legacy:        v.Legacy,
+		hasCommand:         v.HasCommand,
+		envKeys:            append([]string(nil), v.EnvKeys...),
+		model:              v.Model,
+		effort:             v.Effort,
+		legacy:             v.Legacy,
 	}
 }
 
@@ -177,7 +175,7 @@ func (app *App) profileSettings() {
 			widgets.SmallButton(tr("Add profile"), app.profileEdit.open).Key("add-profile").OnClick(func() {
 				defer app.Bump()
 				app.profileActionErr = ""
-				app.profileEdit = newProfileEditor(profile.View{}, profile.Usage{}, app.C.CurrentAgent())
+				app.profileEdit = newProfileEditor(profile.View{}, app.C.CurrentAgent())
 			})
 		},
 		rows...,
@@ -294,7 +292,7 @@ func (app *App) profileRow(v profile.View) {
 				widgets.SmallButton(tr("Edit"), false).Key("edit:"+v.ID).OnClick(func() {
 					defer app.Bump()
 					app.profileActionErr = ""
-					app.profileEdit = newProfileEditor(v, app.C.ProfileUsage(v.ID), v.Agent)
+					app.profileEdit = newProfileEditor(v, v.Agent)
 				})
 				if !v.Archived {
 					on := ui.NewSignal(v.Enabled)
@@ -384,7 +382,6 @@ func (app *App) profileForm() {
 			compatibleProviders = append(compatibleProviders, pv)
 		}
 	}
-	authLocked := e.id != "" && !e.legacy && e.inUse
 
 	ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Text(title).Style(s.FontSize(17), s.FontWeight(600), s.Grow(1))
@@ -438,33 +435,26 @@ func (app *App) profileForm() {
 					ui.Field(tr("Authentication"), func() {
 						ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 							ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-								nativeBtn := widgets.SmallButton(tr("Native sign-in"), authLocked).Key("auth-native")
+								nativeBtn := widgets.SmallButton(tr("Native sign-in"), false).Key("auth-native")
 								if e.authMode != profile.AuthProvider {
 									nativeBtn.Style(s.Background(widgets.Accent.Alpha(0.18)), s.BorderColor(widgets.Accent))
 								}
 								nativeBtn.OnClick(func() {
 									defer app.Bump()
-									if !authLocked {
-										e.authMode = profile.AuthNative
-									}
+									e.authMode = profile.AuthNative
 								})
-								provBtn := widgets.SmallButton(tr("Model provider"), authLocked).Key("auth-provider")
+								provBtn := widgets.SmallButton(tr("Model provider"), false).Key("auth-provider")
 								if e.authMode == profile.AuthProvider {
 									provBtn.Style(s.Background(widgets.Accent.Alpha(0.18)), s.BorderColor(widgets.Accent))
 								}
 								provBtn.OnClick(func() {
 									defer app.Bump()
-									if !authLocked {
-										e.authMode = profile.AuthProvider
-										if e.providerID == "" && len(compatibleProviders) > 0 {
-											e.providerID = compatibleProviders[0].ID
-										}
+									e.authMode = profile.AuthProvider
+									if e.providerID == "" && len(compatibleProviders) > 0 {
+										e.providerID = compatibleProviders[0].ID
 									}
 								})
 							})
-							if authLocked {
-								widgets.MutedText(tr("Auth mode and provider cannot be changed while referenced by existing conversations or tasks."))
-							}
 						})
 					})
 
@@ -493,15 +483,13 @@ func (app *App) profileForm() {
 									ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 										for _, pv := range compatibleProviders {
 											chosen := e.providerID == pv.ID
-											btn := widgets.SmallButton(pv.Name, authLocked).Key("prov-pick:" + pv.ID)
+											btn := widgets.SmallButton(pv.Name, false).Key("prov-pick:" + pv.ID)
 											if chosen {
 												btn.Style(s.Background(widgets.Accent.Alpha(0.18)), s.BorderColor(widgets.Accent))
 											}
 											btn.OnClick(func() {
 												defer app.Bump()
-												if !authLocked {
-													e.providerID = pv.ID
-												}
+												e.providerID = pv.ID
 											})
 										}
 									})

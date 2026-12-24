@@ -31,6 +31,9 @@ func (c *Controller) desktopControls() *control.Server {
 		}
 		c.Desktop.FocusWindow = desktop.FocusWindow
 		c.Desktop.UDPHub = desktopudp.NewHub()
+		c.Desktop.OnRevoke = func(token string) {
+			c.Dispatch(func() { c.CleanupDesktopVoice(token) })
+		}
 	}
 	return c.Desktop
 }

@@ -914,6 +914,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				message := f.Error
 				m.onMain(gen, func() { m.receiveWindowAction(conn, p, message) })
 			}
+		case "desktop-voice":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveDesktopVoice(conn, data, message) })
 		case "memory":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveMemory(data, message) })
@@ -2143,7 +2146,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 		// takes the focus as it starts to show.
 		ui.Box().Key("drawer-query-wrap").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10)).Style(widgets.Disclosure).Children(func() {
 			search := ui.TextInput(query).Placeholder(tr("Search conversation titles")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
-			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search conversations")).AutoFocus().KeyboardDismiss(ui.KeyboardDismissInteractive)
+			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search conversations")).AutoFocus().KeyboardDismiss()
 			search.OnSubmit(func() {
 				c.Blur()
 			})

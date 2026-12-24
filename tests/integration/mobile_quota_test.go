@@ -352,18 +352,28 @@ func TestMobileDrawerRowsStayMountedDuringReplies(t *testing.T) {
 	project.Threads[0].Busy = true
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	openMobileDrawer(t, tt)
-	projectID := sidebarElementID(t, tt, "Project proj-a")
-	threadID := sidebarElementID(t, tt, "thread-one")
+	if _, ok := tt.AccessNamed("Project proj-a"); !ok {
+		t.Fatalf("missing drawer element %q", "Project proj-a")
+	}
+	if _, ok := tt.AccessNamed("thread-one"); !ok {
+		t.Fatalf("missing drawer element %q", "thread-one")
+	}
 	for i := 1; i <= 4; i++ {
+		before := len(tt.Remakes())
 		project.Threads = append([]model.Thread(nil), project.Threads...)
 		project.Threads[0].LastOutputAtMs = int64(i)
 		m.Refresh()
 		tt.Frame()
-		if got := sidebarElementID(t, tt, "Project proj-a"); got != projectID {
-			t.Fatalf("reply update replaced the project row: %d → %d", projectID, got)
+		for _, r := range tt.Remakes()[before:] {
+			if r.Remade() && (strings.Contains(r.At, "mobile_home.go") || strings.Contains(r.At, "sidebar")) {
+				t.Fatalf("reply update remade drawer rows at %s (%s, made %d)", r.At, r.Cause, r.Made)
+			}
 		}
-		if got := sidebarElementID(t, tt, "thread-one"); got != threadID {
-			t.Fatalf("reply update replaced the conversation row: %d → %d", threadID, got)
+		if _, ok := tt.AccessNamed("Project proj-a"); !ok {
+			t.Fatalf("missing drawer element %q after reply update", "Project proj-a")
+		}
+		if _, ok := tt.AccessNamed("thread-one"); !ok {
+			t.Fatalf("missing drawer element %q after reply update", "thread-one")
 		}
 	}
 }

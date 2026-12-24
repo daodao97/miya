@@ -2581,5 +2581,12 @@
   "codexDeviceAuthSettingsTip": "Enable device code sign-in for Codex, Excel, PowerPoint, and Word in ChatGPT security settings.",
   "copyChatGPTSecuritySettingsLink": "Copy ChatGPT security settings link",
   "desktopAutoPhoneDisplay": "Auto-open phone display",
-  "desktopAutoPhoneDisplayDetail": "Fit resolution to this screen and rotate automatically"
+  "desktopAutoPhoneDisplayDetail": "Fit resolution to this screen and rotate automatically",
+  "desktopVoiceListening": "Listening… Release to run",
+  "desktopVoiceHoldToSpeak": "Hold to speak",
+  "desktopVoiceHoldHint": "Press and hold to speak a desktop command",
+  "desktopVoiceNotResponding": "Desktop voice control is not responding. Try again.",
+  "desktopVoiceConfirmationNeeded": "Confirmation needed",
+  "desktopVoiceRunning": "Running…",
+  "desktopVoiceAllow": "Allow"
 }

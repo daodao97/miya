@@ -31017,3 +31017,87 @@ func DesktopAutoPhoneDisplayDetail() string {
 func (msgs Messages) DesktopAutoPhoneDisplayDetail() string {
 	return Catalog.Format(msgs.locale, "desktopAutoPhoneDisplayDetail", nil)
 }
+
+// DesktopVoiceListening says "Listening… Release to run"
+// in the language the app shows.
+func DesktopVoiceListening() string {
+	return Catalog.Say("desktopVoiceListening", nil)
+}
+
+// DesktopVoiceListening says "Listening… Release to run"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceListening() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceListening", nil)
+}
+
+// DesktopVoiceHoldToSpeak says "Hold to speak"
+// in the language the app shows.
+func DesktopVoiceHoldToSpeak() string {
+	return Catalog.Say("desktopVoiceHoldToSpeak", nil)
+}
+
+// DesktopVoiceHoldToSpeak says "Hold to speak"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceHoldToSpeak() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceHoldToSpeak", nil)
+}
+
+// DesktopVoiceHoldHint says "Press and hold to speak a desktop command"
+// in the language the app shows.
+func DesktopVoiceHoldHint() string {
+	return Catalog.Say("desktopVoiceHoldHint", nil)
+}
+
+// DesktopVoiceHoldHint says "Press and hold to speak a desktop command"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceHoldHint() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceHoldHint", nil)
+}
+
+// DesktopVoiceNotResponding says "Desktop voice control is not responding. Try again."
+// in the language the app shows.
+func DesktopVoiceNotResponding() string {
+	return Catalog.Say("desktopVoiceNotResponding", nil)
+}
+
+// DesktopVoiceNotResponding says "Desktop voice control is not responding. Try again."
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceNotResponding() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceNotResponding", nil)
+}
+
+// DesktopVoiceConfirmationNeeded says "Confirmation needed"
+// in the language the app shows.
+func DesktopVoiceConfirmationNeeded() string {
+	return Catalog.Say("desktopVoiceConfirmationNeeded", nil)
+}
+
+// DesktopVoiceConfirmationNeeded says "Confirmation needed"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceConfirmationNeeded() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceConfirmationNeeded", nil)
+}
+
+// DesktopVoiceRunning says "Running…"
+// in the language the app shows.
+func DesktopVoiceRunning() string {
+	return Catalog.Say("desktopVoiceRunning", nil)
+}
+
+// DesktopVoiceRunning says "Running…"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceRunning() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceRunning", nil)
+}
+
+// DesktopVoiceAllow says "Allow"
+// in the language the app shows.
+func DesktopVoiceAllow() string {
+	return Catalog.Say("desktopVoiceAllow", nil)
+}
+
+// DesktopVoiceAllow says "Allow"
+// in the language of msgs.
+func (msgs Messages) DesktopVoiceAllow() string {
+	return Catalog.Format(msgs.locale, "desktopVoiceAllow", nil)
+}

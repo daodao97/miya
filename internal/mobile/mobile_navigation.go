@@ -59,27 +59,28 @@ func (m *App) navigationBack(path string) {
 }
 
 // File links resolve on the paired desktop, even when opened from a phone.
-func (m *App) openMessageLink(link string) {
+func (m *App) openMessageLink(link string) bool {
 	if _, ok := model.ParseThreadURL(link); ok {
 		m.openCollaborationThread(link)
-		return
+		return true
 	}
 	cwd := m.ComposerProject()
 	if rel, ok := msgfmt.LocalFileLink(cwd, link); ok {
 		if project, file, found := m.messageFileTarget(rel); found {
 			m.openProjectFile(project, file)
-			return
+			return true
 		}
 	}
 	if file, ok := msgfmt.RemoteFileLink(cwd, link); ok {
 		m.openRemoteFile(file)
-		return
+		return true
 	}
 	if port, path, ok := webservice.LocalLink(link); ok {
 		m.openLocalWebLink(port, path)
-		return
+		return true
 	}
 	if ui.SafeToOpen(link) {
 		go mygo.Shell.OpenExternal(link)
 	}
+	return true
 }

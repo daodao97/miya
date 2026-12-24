@@ -117,6 +117,21 @@ func dotHash(col, row int, salt uint32) float32 {
 // second: each level up about 2.6 times as fast as the one before.
 func effortSpeed(pos float64) float64 { return 9 * math.Pow(2.6, pos) }
 
+// effortHeadInset curves the leading edge of the effort flow into a
+// semicircle matching the composer's capsule end, so outer rows pull back
+// smoothly instead of ending in a flat vertical wall.
+func effortHeadInset(r ui.Rect, rowCenterY float32) float32 {
+	radius := float64(r.H) / 2
+	if radius <= 0 {
+		return 0
+	}
+	dy := math.Abs(float64(rowCenterY - (r.Y + r.H/2)))
+	if dy >= radius {
+		return float32(radius)
+	}
+	return float32(radius - math.Sqrt(radius*radius-dy*dy))
+}
+
 // drawEffortFlow paints the effort bar's track in r: dots flowing to the
 // right up to pos, a level of levels or between two as a finger drags it,
 // more of them, faster and longer the higher it is; the levels past it are
@@ -142,17 +157,26 @@ func drawEffortFlow(p *ui.Painter, r ui.Rect, pos float64, levels int, travel, t
 	shift := float32(math.Mod(travel, float64(pitch)))
 	base := int(math.Floor(travel / float64(pitch)))
 	top := r.Y + (r.H-float32(rows-1)*pitch-size)/2
+	var rowHeads [rows]float32
+	for row := 0; row < rows; row++ {
+		rowY := top + float32(row)*pitch + size/2
+		rowHeads[row] = head - effortHeadInset(r, rowY)
+	}
 	for k := -1; float32(k)*pitch < head-r.X+pitch; k++ {
 		x := r.X + float32(k)*pitch + shift
 		if x < r.X || x > head {
 			continue
 		}
-		// Dense at the head, thinning behind it: a narrow comet low, the
-		// whole track high.
-		along := float64((x - r.X) / max(head-r.X, 1))
-		density := float32(math.Pow(along, 1.4/(0.2+share)))
 		col := k - base
 		for row := 0; row < rows; row++ {
+			rowHead := rowHeads[row]
+			if rowHead <= r.X || x >= rowHead {
+				continue
+			}
+			// Dense at the curved head, thinning behind it: a narrow comet low,
+			// the whole track high.
+			along := float64((x - r.X) / max(rowHead-r.X, 1))
+			density := float32(math.Pow(along, 1.4/(0.2+share)))
 			if dotHash(col, row, 1) >= density {
 				continue
 			}
@@ -164,11 +188,13 @@ func drawEffortFlow(p *ui.Painter, r ui.Rect, pos float64, levels int, travel, t
 			if n := dotHash(col, row, 3); n < float32(share*share) {
 				w = size + pitch*float32(1+int(dotHash(col, row, 4)*float32(1+5*share)))
 			}
-			w = min(w, head-x)
+			w = min(w, rowHead-x)
 			if w <= 0 {
 				continue
 			}
-			p.Fill(ui.Rect{X: x, Y: top + float32(row)*pitch, W: w, H: size}, c, size/2)
+			h := min(size, w)
+			y := top + float32(row)*pitch + (size-h)/2
+			p.Fill(ui.Rect{X: x, Y: y, W: w, H: h}, c, h/2)
 		}
 	}
 	// The levels past the head, where the flow would go.

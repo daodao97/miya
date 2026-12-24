@@ -152,8 +152,7 @@ func uniqueProfileID(cfg profile.Config, agent, name string) string {
 }
 
 // SaveProfile creates or updates a Profile, persisting atomically before
-// committing in-memory state. Changing AuthMode or ProviderID on a profile
-// already referenced by conversations or background tasks is rejected.
+// committing in-memory state.
 func (c *Controller) SaveProfile(e profile.Edit) (profile.View, error) {
 	if c.Remote != nil {
 		var v profile.View
@@ -197,10 +196,6 @@ func (c *Controller) SaveProfile(e profile.Edit) (profile.View, error) {
 		hadExisting = true
 		if existing.Agent != agentID {
 			return profile.View{}, fmt.Errorf("cannot change profile %q agent from %q to %q", existing.ID, existing.Agent, agentID)
-		}
-		usage := c.ProfileUsage(existing.ID)
-		if !existing.Legacy && usage.InUse() && (existing.AuthMode != authMode || existing.ProviderID != provID) {
-			return profile.View{}, fmt.Errorf("cannot change auth mode or provider of profile %q while referenced by existing conversations or tasks; create a new profile instead", existing.ID)
 		}
 		next = existing
 		next.Name = name
@@ -517,9 +512,7 @@ func (c *Controller) SetMemoryProfileID(profileID string) {
 }
 
 // SetProfileProvider turns providerID on or off for a specific profile.
-// Legacy profiles stay synchronized with provider.Config.Use; non-legacy
-// profiles already referenced by conversations or tasks remain locked to their
-// current auth mode and provider.
+// Legacy profiles stay synchronized with provider.Config.Use.
 func (c *Controller) SetProfileProvider(profileID, providerID string, on bool) error {
 	if c.Remote != nil {
 		return c.Remote.Call("profileProvider", struct {
@@ -565,10 +558,6 @@ func (c *Controller) SetProfileProvider(profileID, providerID string, on bool) e
 	}
 	if p.AuthMode == wantMode && p.ProviderID == wantProviderID {
 		return nil
-	}
-	usage := c.ProfileUsage(p.ID)
-	if usage.InUse() {
-		return fmt.Errorf("cannot change auth mode or provider of profile %q while referenced by existing conversations or tasks; create a new profile instead", p.ID)
 	}
 	cfg.Profiles[idx].AuthMode = wantMode
 	cfg.Profiles[idx].ProviderID = wantProviderID

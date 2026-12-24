@@ -1471,7 +1471,7 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 		h = max(float32(minLines)*lineHeight, min(float32(maxLines)*lineHeight, h))
 		return mygostyle.Px(h)
 	}
-	in.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(heightFn)).FocusRing(false).KeyboardDismiss(ui.KeyboardDismissInteractive)
+	in.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(heightFn)).FocusRing(false).KeyboardDismiss()
 	if state.OnLongPress != nil {
 		in.OnLongPress(state.OnLongPress)
 	}

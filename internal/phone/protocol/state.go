@@ -27,6 +27,7 @@ type State struct {
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`
 	DesktopControl bool                       `json:"desktopControl,omitempty"`
+	DesktopVoice   bool                       `json:"desktopVoice,omitempty"`
 	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
 	BotsRevision   uint64                     `json:"botsRevision,omitempty"`
 	BotsSupported  bool                       `json:"botsSupported,omitempty"`

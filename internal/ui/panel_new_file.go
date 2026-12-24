@@ -27,7 +27,10 @@ func (p *panelProject) startNewFile(dir string) {
 
 func (p *panelProject) newFileButton(dir string) {
 	widgets.ToolButton("file-plus", tr("Create file")).Style(s.Height(26)).
-		Disabled(p.Cwd == "" || (p.newFile != nil && p.newFile.busy)).OnClick(func() {
+		Disabled(func() bool {
+			p.version().Get()
+			return p.Cwd == "" || (p.newFile != nil && p.newFile.busy)
+		}).OnClick(func() {
 		p.startNewFile(dir)
 	})
 }
@@ -90,6 +93,7 @@ func (app *App) createFile(p *panelProject, draft *newFileDraft) {
 		return
 	}
 	draft.busy, draft.err = true, ""
+	p.update()
 	root, dir := p.Cwd, draft.dir
 	panel, files := app.panel, app.C.WorkspaceFiles()
 	uiruntime.GoAsync(func() {

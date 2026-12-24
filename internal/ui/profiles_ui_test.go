@@ -473,7 +473,7 @@ func TestDesktopProviderManagedInProfilesAndWritesHomeSettings(t *testing.T) {
 		Agent:     model.AgentClaude,
 		AuthMode:  profile.AuthNative,
 		ConfigDir: workDir,
-	}, profile.Usage{}, model.AgentClaude)
+	}, model.AgentClaude)
 
 	formView := ui.NewTester(func() {
 		ui.Dynamic(func() {
@@ -642,7 +642,7 @@ func TestDesktopAntigravityProfileFormAllowsNativeOrProvider(t *testing.T) {
 	}
 	provID := cc.ProviderViews()[0].ID
 
-	app.profileEdit = newProfileEditor(profile.View{}, profile.Usage{}, model.AgentCodex)
+	app.profileEdit = newProfileEditor(profile.View{}, model.AgentCodex)
 
 	formView := ui.NewTester(func() {
 		ui.Dynamic(func() {
@@ -771,5 +771,124 @@ func TestDesktopComposerProfileSwitchUpdatesChatView(t *testing.T) {
 	}
 	if !view.HasText("agy1") || view.HasText("Antigravity Default") {
 		t.Fatalf("expected composer to re-render showing selected profile agy1; texts=%q", view.Texts())
+	}
+}
+
+func TestDesktopEditReferencedProfileAllowsChangingAuthAndProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Setenv("MIYA_SERVICE", "0")
+
+	cc := controller.NewLocalWindowController()
+	t.Cleanup(cc.Cancel)
+	app := NewChatAppWithController(cc)
+
+	for _, p := range []provider.Edit{
+		{
+			Name:      "agy1",
+			APIKey:    "sk-agy1",
+			Endpoints: []provider.Endpoint{{API: provider.Gemini, BaseURL: "https://agy1.example.com/v1beta"}},
+			Models:    []string{"gemini-2.5-pro"},
+		},
+		{
+			Name:      "yimo",
+			APIKey:    "sk-yimo",
+			Endpoints: []provider.Endpoint{{API: provider.Gemini, BaseURL: "https://yimo.example.com/v1beta"}},
+			Models:    []string{"gemini-2.5-flash"},
+		},
+	} {
+		if err := cc.SaveProvider(p); err != nil {
+			t.Fatalf("SaveProvider(%s): %v", p.Name, err)
+		}
+	}
+	var agyID, yimoID string
+	for _, pv := range cc.ProviderViews() {
+		switch pv.Name {
+		case "agy1":
+			agyID = pv.ID
+		case "yimo":
+			yimoID = pv.ID
+		}
+	}
+	saved, err := cc.SaveProfile(profile.Edit{
+		ID:         "antigravity-agy1",
+		Agent:      "antigravity",
+		Name:       "agy1",
+		AuthMode:   profile.AuthProvider,
+		ProviderID: agyID,
+		ConfigDir:  "agy1",
+	})
+	if err != nil {
+		t.Fatalf("SaveProfile: %v", err)
+	}
+
+	// Reference the profile from an existing thread.
+	cc.SetThreads([]model.Thread{{
+		ID:        1,
+		ServerID:  "sess-agy1",
+		Agent:     "antigravity",
+		ProfileID: saved.ID,
+		Title:     "Existing thread",
+	}})
+
+	app.profileEdit = newProfileEditor(saved, saved.Agent)
+	formView := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			app.track()
+			app.profileForm()
+		})
+	}, 840, 1200)
+	formView.Advance(time.Second)
+
+	// Switch provider from agy1 -> yimo and save.
+	if err := formView.Click("yimo"); err != nil {
+		t.Fatalf("click yimo provider: %v (texts=%q)", err, formView.Texts())
+	}
+	formView.Frame()
+	if err := formView.Click(tr("Save")); err != nil {
+		t.Fatalf("click Save after provider switch: %v", err)
+	}
+	formView.Frame()
+	if app.profileEdit.open {
+		t.Fatalf("expected profile form closed after provider switch, err=%q", app.profileEdit.err)
+	}
+
+	var cur profile.View
+	for _, pv := range cc.ProfileViews() {
+		if pv.ID == saved.ID {
+			cur = pv
+			break
+		}
+	}
+	if cur.AuthMode != profile.AuthProvider || cur.ProviderID != yimoID {
+		t.Fatalf("expected profile switched to yimo (%s), got %+v", yimoID, cur)
+	}
+
+	// Re-open edit form and switch auth mode to Native sign-in and save.
+	app.profileEdit = newProfileEditor(cur, cur.Agent)
+	app.Bump()
+	formView.Frame()
+	formView.Advance(time.Second)
+	if err := formView.Click(tr("Native sign-in")); err != nil {
+		t.Fatalf("click Native sign-in: %v (texts=%q)", err, formView.Texts())
+	}
+	formView.Frame()
+	if err := formView.Click(tr("Save")); err != nil {
+		t.Fatalf("click Save after native switch: %v", err)
+	}
+	formView.Frame()
+	if app.profileEdit.open {
+		t.Fatalf("expected profile form closed after native switch, err=%q", app.profileEdit.err)
+	}
+
+	for _, pv := range cc.ProfileViews() {
+		if pv.ID == saved.ID {
+			cur = pv
+			break
+		}
+	}
+	if cur.AuthMode != profile.AuthNative || cur.ProviderID != "" {
+		t.Fatalf("expected profile switched to AuthNative, got %+v", cur)
 	}
 }

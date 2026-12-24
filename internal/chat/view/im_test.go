@@ -24,7 +24,10 @@ func TestIMRoleReplyAndProjectReceipt(t *testing.T) {
 	v := NewConversationView(host)
 	v.IMName, v.Mobile = name.Get, true
 	var opened string
-	v.Md.OnLink = func(ref string) { opened = ref }
+	v.Md.OnLink = func(ref string) bool {
+		opened = ref
+		return true
+	}
 	tt := ui.NewTester(func() { v.MessageList(host.ViewThread) }, 320, 900)
 	defer tt.Close()
 	tt.Advance(time.Second)

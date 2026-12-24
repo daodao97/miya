@@ -914,7 +914,7 @@ func (app *App) filesView(p *panelProject) {
 		if selected.path != "" {
 			app.fileEditorView(p, selected.path)
 		} else {
-			ui.DynamicOn(p.version().Get, func(uint64) { app.fileListView(p) })
+			app.fileListView(p)
 		}
 	})
 }
@@ -924,25 +924,55 @@ func (app *App) fileListView(p *panelProject) {
 		ui.Box().Style(style.Grow(1))
 		p.newFileButton("")
 	})
-	if p.newFile != nil {
-		app.newFileView(p)
+	type newFileViewState struct {
+		draft *newFileDraft
+		busy  bool
+		err   string
 	}
-	rows := p.treeRows()
+	ui.DynamicOn(func() newFileViewState {
+		p.version().Get()
+		if p.newFile == nil {
+			return newFileViewState{}
+		}
+		return newFileViewState{draft: p.newFile, busy: p.newFile.busy, err: p.newFile.err}
+	}, func(state newFileViewState) {
+		if state.draft != nil {
+			app.newFileView(p)
+		}
+	})
+	rows := ui.NewMemoFunc(func() []treeRow {
+		p.version().Get()
+		return p.treeRows()
+	}, slices.Equal)
+	type emptyState struct {
+		err     string
+		loading bool
+		empty   bool
+	}
 	list := ui.List(rows, func(row treeRow) string { return row.entry.Rel }, func(row treeRow, _ ui.ListRow) {
 		app.treeRowView(p, row)
 	}).MoveAnimation(widgets.SpringSmooth).RowLabel(func(row treeRow) string { return row.entry.Name })
 	list.Key("tree").Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8)).Children(func() {
-		switch {
-		case p.dirErr[""] != "":
-			panelMessage(tr("Unable to read workspace"), p.dirErr[""])
-		case p.loading[""] != 0 && len(rows) == 0:
-			ui.Row().Style(style.Gap(8), style.Margin(style.AutoMargin)).Children(func() {
-				ui.Spinner()
-				widgets.MutedText(tr("Loading files…"))
-			})
-		case len(rows) == 0:
-			panelMessage(tr("This folder is empty"), p.Cwd)
-		}
+		ui.DynamicOn(func() emptyState {
+			p.version().Get()
+			return emptyState{
+				err:     p.dirErr[""],
+				loading: p.loading[""] != 0,
+				empty:   len(rows.Get()) == 0,
+			}
+		}, func(state emptyState) {
+			switch {
+			case state.err != "":
+				panelMessage(tr("Unable to read workspace"), state.err)
+			case state.loading && state.empty:
+				ui.Row().Style(style.Gap(8), style.Margin(style.AutoMargin)).Children(func() {
+					ui.Spinner()
+					widgets.MutedText(tr("Loading files…"))
+				})
+			case state.empty:
+				panelMessage(tr("This folder is empty"), p.Cwd)
+			}
+		})
 	})
 }
 
@@ -962,22 +992,27 @@ func (app *App) treeRowView(p *panelProject, r treeRow) {
 	}
 	row.Children(func() {
 		if e.Dir {
-			widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Muted), p.expanded[e.Rel], 90)
+			widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Muted), func() bool {
+				p.version().Get()
+				return p.expanded[e.Rel]
+			}, 90)
 			widgets.Icon("folder", 14, widgets.Faint)
 		} else {
 			ui.Box().Style(style.Width(12), style.NoShrink(true))
 			widgets.Icon("file", 14, widgets.Muted)
 		}
 		ui.Text(e.Name).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(12))
-		if e.Dir && p.loading[e.Rel] != 0 {
-			ui.Spinner().Style(style.FontSize(11))
-		}
 		if e.Dir {
+			ui.Show(func() bool {
+				p.version().Get()
+				return p.loading[e.Rel] != 0
+			}, func() {
+				ui.Spinner().Style(style.FontSize(11))
+			})
 			p.newFileButton(e.Rel)
 		}
 	})
 	row.OnClick(func() {
-		defer app.Bump()
 		if !e.Dir {
 			app.openFile(p, e.Rel)
 			return
@@ -986,7 +1021,7 @@ func (app *App) treeRowView(p *panelProject, r treeRow) {
 		if p.expanded[e.Rel] {
 			app.loadDir(p, e.Rel)
 		}
-		app.Bump()
+		p.update()
 	})
 }
 

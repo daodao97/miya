@@ -106,16 +106,16 @@
  			f.pressNow()
  			f.e.schedule(0, f.textTapped)
  			return false
-@@ -823,6 +839,9 @@
+@@ -895,6 +911,9 @@
  
  func (f *fingers) dismissKeyboardOnPan(x, y float32) {
  	e := f.e
 +	if _, _, selected := f.readOnlyBounds(); selected {
 +		return
 +	}
- 	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
- 		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss != KeyboardDismissNone {
- 			e.ctx.Blur()
+ 	if e.focused == 0 && e.textInput == 0 {
+ 		return
+ 	}
 @@ -1604,6 +1623,7 @@
  		f.pressTimer = nil
  	}
@@ -640,7 +640,7 @@
 +		t.Run(name, func(t *testing.T) {
 +			var scroll Element
 +			tt := NewTester(func() {
-+				scroll = ScrollView().KeyboardDismiss(KeyboardDismissOnDrag).
++				scroll = ScrollView().KeyboardDismiss().
 +					Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 +					doc := Column().Style(style.Width(style.Fill), style.Padding(12))
 +					if scoped {

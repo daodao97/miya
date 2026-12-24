@@ -62,8 +62,10 @@ type Controller struct {
 	// when nil. Tests replace them so that no package manager runs.
 	CheckAgentCLI   func(ctx context.Context, id, bin string, env []string) cliupdate.Info
 	UpgradeAgentCLI func(ctx context.Context, id, bin string, env []string) cliupdate.Info
-	desktopMu       sync.Mutex
-	Desktop         *control.Server
+	desktopMu             sync.Mutex
+	Desktop               *control.Server
+	desktopVoice          *desktopVoiceSession
+	DesktopVoiceCuaAgents func() []string
 	runtimeMu       sync.Mutex
 	runtimePath     string
 	runtime         *tracker.Manager

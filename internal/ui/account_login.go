@@ -357,7 +357,7 @@ func (s *accountView) nativeAccountRow(v profile.View) {
 			defer app.Bump()
 			app.openSettings(AgentsSettingsTab)
 			app.profileActionErr = ""
-			app.profileEdit = newProfileEditor(v, app.C.ProfileUsage(v.ID), v.Agent)
+			app.profileEdit = newProfileEditor(v, v.Agent)
 		})
 	})
 }

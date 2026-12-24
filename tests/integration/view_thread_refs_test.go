@@ -148,7 +148,10 @@ func TestMessagesShowThreadTagsWithoutContextPackets(t *testing.T) {
 	}
 	message := model.Message{ID: 50, Role: "user", Content: text}
 	var opened string
-	app.Md.OnLink = func(url string) { opened = url }
+	app.Md.OnLink = func(url string) bool {
+		opened = url
+		return true
+	}
 	tt := ui.NewTester(func() { app.MessageView(message, false) }, 600, 280)
 	tt.Frame()
 	if !tt.HasText(source.Title) || !tt.HasText("继续修复") || tt.HasText("miya-thread-context") || tt.HasText("Original request") || tt.HasText("引用对话：") || tt.HasText("@#2") {

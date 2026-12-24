@@ -97,38 +97,39 @@ func TestMobileLongTokenRowMeasurement(t *testing.T) {
 
 	checkLayout := func(stage string, atBottom bool) {
 		t.Helper()
-		var msg1EndBottom, msg3Top, msg3Bottom, msg4Top, finalBottom, footerTop, composerTop float64
-		for _, node := range tt.Access().Nodes {
-			if strings.Contains(node.Label, "MSG1_END_MARKER") {
-				if node.Bounds.Y+node.Bounds.H > msg1EndBottom {
-					msg1EndBottom = node.Bounds.Y + node.Bounds.H
+		var msg1EndBottom, msg3Top, msg3Bottom, msg4Top, finalBottom, footerTop, composerTop float32
+		for _, node := range tt.AccessAll() {
+			b := node.UnclippedBounds
+			if strings.Contains(node.Name, "MSG1_END_MARKER") {
+				if b.Y+b.H > msg1EndBottom {
+					msg1EndBottom = b.Y + b.H
 				}
 			}
-			if strings.Contains(node.Label, "NEXT_USER_MARKER") {
-				if msg3Top == 0 || node.Bounds.Y < msg3Top {
-					msg3Top = node.Bounds.Y
+			if strings.Contains(node.Name, "NEXT_USER_MARKER") {
+				if msg3Top == 0 || b.Y < msg3Top {
+					msg3Top = b.Y
 				}
-				if node.Bounds.Y+node.Bounds.H > msg3Bottom {
-					msg3Bottom = node.Bounds.Y + node.Bounds.H
-				}
-			}
-			if node.Label == "第二条回复：" {
-				if msg4Top == 0 || node.Bounds.Y < msg4Top {
-					msg4Top = node.Bounds.Y
+				if b.Y+b.H > msg3Bottom {
+					msg3Bottom = b.Y + b.H
 				}
 			}
-			if strings.Contains(node.Label, "FINAL_LINE_MARKER_XYZ") {
-				if node.Bounds.Y+node.Bounds.H > finalBottom {
-					finalBottom = node.Bounds.Y + node.Bounds.H
+			if node.Name == "第二条回复：" {
+				if msg4Top == 0 || b.Y < msg4Top {
+					msg4Top = b.Y
 				}
 			}
-			if node.Label == "Copy response" && node.Bounds.Y > 650 {
-				if footerTop == 0 || node.Bounds.Y < footerTop {
-					footerTop = node.Bounds.Y
+			if strings.Contains(node.Name, "FINAL_LINE_MARKER_XYZ") {
+				if b.Y+b.H > finalBottom {
+					finalBottom = b.Y + b.H
 				}
 			}
-			if node.Label == "Model settings" {
-				composerTop = node.Bounds.Y
+			if node.Name == "Copy response" && b.Y > 650 {
+				if footerTop == 0 || b.Y < footerTop {
+					footerTop = b.Y
+				}
+			}
+			if node.Name == "Model settings" {
+				composerTop = b.Y
 			}
 		}
 		if msg1EndBottom != 0 && msg3Top != 0 && msg1EndBottom > msg3Top {

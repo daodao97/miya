@@ -209,12 +209,8 @@ func TestPhoneLatestButtonHidesAtBottom(t *testing.T) {
 	}, 390, 600)
 	latest := tr("↓ Latest")
 	buttonShown := func() bool {
-		for _, node := range tt.Access().Nodes {
-			if node.Label == latest {
-				return true
-			}
-		}
-		return false
+		_, ok := tt.AccessNamed(latest)
+		return ok
 	}
 	tt.Advance(time.Second)
 	if buttonShown() {

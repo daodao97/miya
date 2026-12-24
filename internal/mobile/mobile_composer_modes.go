@@ -111,9 +111,14 @@ func (m *App) denyAndReply(a interaction.Request) {
 // as the longest of a list, the wheel rests with one in its middle.
 const wheelItemWidth = 116
 
-// The panel and the effort bar put the text back this long after a choice,
-// unless the person goes on choosing.
+// The effort bar and tapped wheel choices put the text back this long after
+// a choice, unless the person goes on choosing.
 const choiceSettle = 900 * time.Millisecond
+
+// wheelCloseSettle is how long the choice wheel stays open after sliding onto
+// a choice, leaving room to read the name and keep sliding before returning
+// to the text input.
+const wheelCloseSettle = 2500 * time.Millisecond
 
 // wheelSnapSettle is how long the dial rests off-center before gliding onto
 // the nearest choice's mark, for touch pans and flings that do not trigger
@@ -394,6 +399,7 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 	s.scroll.ScrollTo(scrollOf(current), 0)
 	selection := ui.NewSignal(current)
 	var cancelSnap, cancelClose func()
+	var closeAfter time.Duration
 	stopSnap := func() {
 		if cancelSnap != nil {
 			cancelSnap()
@@ -406,17 +412,20 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 			cancelClose = nil
 		}
 	}
+	scheduleClose := func(delay time.Duration) {
+		stopClose()
+		cancelClose = c.After(delay, func() {
+			m.compose = composeText
+			m.Refresh()
+		})
+	}
 	ui.OnCleanup(func() { stopSnap(); stopClose() })
-	commit := func(i int) {
+	commit := func(i int, delay time.Duration) {
 		if i != s.applied {
 			s.applied = i
 			pick(i)
 		}
-		stopClose()
-		cancelClose = c.After(choiceSettle, func() {
-			m.compose = composeText
-			m.Refresh()
-		})
+		scheduleClose(delay)
 	}
 	type motion struct {
 		x, max    float32
@@ -437,7 +446,14 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 			mobileFeedback(mygo.Haptics.Selection)
 		}
 		stopSnap()
-		if value.scrolling || value.max <= 0 {
+		if value.scrolling {
+			if cancelClose != nil {
+				stopClose()
+				closeAfter = wheelCloseSettle
+			}
+			return
+		}
+		if value.max <= 0 {
 			return
 		}
 		target := min(scrollOf(at), value.max)
@@ -446,11 +462,21 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 			return
 		}
 		if at != s.applied {
-			commit(at)
+			closeAfter = 0
+			commit(at, wheelCloseSettle)
+		} else if closeAfter > 0 {
+			delay := closeAfter
+			closeAfter = 0
+			scheduleClose(delay)
 		}
 	})
 	const labelH, rulerH = 30, 26
-	ui.Column().Key("wheel").Style(style.Width(style.Fill), style.Height(labelH+rulerH+4)).Style(m.crossFade()).Children(func() {
+	ui.Column().Key("wheel").Style(style.Width(style.Fill), style.Height(labelH+rulerH+4)).Style(m.crossFade()).
+		OnPressInside(func() {
+			closeAfter = 0
+			stopSnap()
+			stopClose()
+		}).Children(func() {
 		dial := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("dial").TrackScroll(&s.scroll).ScrollSnap(style.SnapMandatory)
 		fadeX(dial, 0.14, 0.14)
 		lead, trail := max(0, width/2-widths[0]/2), max(0, width/2-widths[len(items)-1]/2)
@@ -485,8 +511,21 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 						ui.Text(item.label).Style(style.FontSize(size), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(widths[i]-12))
 					})
 					b.OnClick(func() {
-						commit(i)
-						s.scroll.ScrollTo(scrollOf(i), 0, wheelSnap)
+						if i != s.applied {
+							s.applied = i
+							pick(i)
+						}
+						target := scrollOf(i)
+						if maxX := s.scroll.MaxX(); maxX > 0 {
+							target = min(target, maxX)
+						}
+						if math.Abs(float64(s.scroll.X()-target)) <= 0.5 {
+							closeAfter = 0
+							scheduleClose(choiceSettle)
+							return
+						}
+						closeAfter = choiceSettle
+						s.scroll.ScrollTo(target, 0, wheelSnap)
 					})
 				}
 				ui.Box().Key("trail").Style(style.Width(trail), style.NoShrink(true))

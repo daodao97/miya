@@ -126,14 +126,12 @@ func (app *View) hookTranslateLinks() {
 		}
 		return markdown.InlineObject{}, false
 	}
-	app.Md.OnLink = func(dest string) {
+	app.Md.OnLink = func(dest string) bool {
 		if s, ok := app.translateLink(dest); ok {
 			app.toggleTranslation(s)
-			return
+			return true
 		}
-		if open != nil {
-			open(dest)
-		}
+		return open == nil || open(dest)
 	}
 }
 

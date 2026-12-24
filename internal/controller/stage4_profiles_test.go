@@ -101,18 +101,22 @@ func TestProfileCRUDAndReferenceProtection(t *testing.T) {
 		Title:     "Bound thread",
 	}})
 
-	// 5. Mutating AuthMode or ProviderID on a referenced profile must fail.
-	if _, err := c.SaveProfile(profile.Edit{
+	// 5. Mutating AuthMode or ProviderID on a referenced profile is allowed.
+	switchedNative, err := c.SaveProfile(profile.Edit{
 		ID:       "claude-acme",
 		Agent:    catalog.Claude,
 		Name:     "Claude Acme",
 		Enabled:  boolPtr(true),
 		AuthMode: profile.AuthNative,
-	}); err == nil {
-		t.Fatalf("expected SaveProfile to reject AuthMode change on referenced profile")
+	})
+	if err != nil {
+		t.Fatalf("expected SaveProfile to allow AuthMode change on referenced profile: %v", err)
+	}
+	if switchedNative.AuthMode != profile.AuthNative || switchedNative.ProviderID != "" {
+		t.Fatalf("unexpected profile after switching to native: %+v", switchedNative)
 	}
 
-	// Updating display name / model on a referenced profile is allowed.
+	// Switching back to provider and updating display name / model succeeds.
 	updated, err := c.SaveProfile(profile.Edit{
 		ID:         "claude-acme",
 		Agent:      catalog.Claude,
@@ -123,9 +127,9 @@ func TestProfileCRUDAndReferenceProtection(t *testing.T) {
 		Model:      "claude-sonnet-4-5",
 	})
 	if err != nil {
-		t.Fatalf("expected SaveProfile metadata update to succeed: %v", err)
+		t.Fatalf("expected SaveProfile update to succeed: %v", err)
 	}
-	if updated.Name != "Claude Acme Renamed" || updated.Model != "claude-sonnet-4-5" {
+	if updated.Name != "Claude Acme Renamed" || updated.Model != "claude-sonnet-4-5" || updated.AuthMode != profile.AuthProvider || updated.ProviderID != provID {
 		t.Fatalf("unexpected updated profile: %+v", updated)
 	}
 
@@ -571,7 +575,7 @@ func TestMemoryAndTranslationExplicitProfile(t *testing.T) {
 	}
 }
 
-func TestSetProfileProviderAppliesToSpecificProfileAndRespectsUsageLock(t *testing.T) {
+func TestSetProfileProviderAppliesToSpecificProfile(t *testing.T) {
 	c, _ := setupStage4Controller(t)
 
 	if err := c.SaveProvider(provider.Edit{
@@ -710,21 +714,28 @@ func TestSetProfileProviderAppliesToSpecificProfileAndRespectsUsageLock(t *testi
 		t.Fatalf("expected legacy ProviderUse[claude] cleared, got %q", got)
 	}
 
-	// 6. Once claude-work is referenced by a thread, toggling its provider is blocked.
+	// 6. Changing provider or switching back to native is still allowed when referenced by a thread.
 	c.SetThreads([]model.Thread{{
 		ID:        10,
 		ServerID:  "sess-lock",
 		Agent:     catalog.Claude,
 		ProfileID: "claude-work",
-		Title:     "Locked thread",
+		Title:     "Referenced thread",
 	}})
-	if err := c.SetProfileProvider("claude-work", relayID, false); err == nil {
-		t.Fatalf("expected SetProfileProvider off to fail on referenced profile claude-work")
+	if err := c.SetProfileProvider("claude-work", dsID, true); err != nil {
+		t.Fatalf("expected SetProfileProvider switch to succeed on referenced profile claude-work: %v", err)
 	}
-	if err := c.SetProfileProvider("claude-work", dsID, true); err == nil {
-		t.Fatalf("expected SetProfileProvider switch to fail on referenced profile claude-work")
+	if v := findView("claude-work"); v.AuthMode != profile.AuthProvider || v.ProviderID != dsID {
+		t.Fatalf("referenced profile claude-work = %+v, want AuthProvider/%s", v, dsID)
 	}
-	if v := findView("claude-work"); v.AuthMode != profile.AuthProvider || v.ProviderID != relayID {
-		t.Fatalf("referenced profile claude-work changed unexpectedly: %+v", v)
+	workSettings, err = os.ReadFile(filepath.Join(workDir, "settings.json"))
+	if err != nil || !strings.Contains(string(workSettings), `"ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic"`) {
+		t.Fatalf("expected DeepSeek URL synced into claude-work settings.json: err=%v\n%s", err, workSettings)
+	}
+	if err := c.SetProfileProvider("claude-work", dsID, false); err != nil {
+		t.Fatalf("expected SetProfileProvider off to succeed on referenced profile claude-work: %v", err)
+	}
+	if v := findView("claude-work"); v.AuthMode != profile.AuthNative || v.ProviderID != "" {
+		t.Fatalf("referenced profile claude-work = %+v, want AuthNative", v)
 	}
 }

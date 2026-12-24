@@ -21,9 +21,9 @@ func TestMobileMessageOpensDesktopWebLink(t *testing.T) {
 			t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 			m := NewMobileApp()
 			var opened string
-			m.View.Md.OnLink = func(link string) {
+			m.View.Md.OnLink = func(link string) bool {
 				opened = link
-				m.openMessageLink(link)
+				return m.openMessageLink(link)
 			}
 			var linkX float32
 			tt := ui.NewTester(func() {

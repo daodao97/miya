@@ -40,8 +40,8 @@ func (p Provider) Start(ctx context.Context, _ speech.Options, emit func(speech.
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	r := &recording{audio: make(chan []byte, 640), cancel: cancel}
 	mic, err := audiocapture.Open(audiocapture.Options{
-		Format:        audiocapture.PresetSpeech,
-		IOSBuiltInMic: true,
+		Format:     audiocapture.PresetSpeech,
+		BuiltInMic: true,
 	})
 	if err != nil {
 		cancel()

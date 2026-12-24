@@ -60,6 +60,7 @@ type stateScalars struct {
 	ProfileRetry        bool   `json:"profileRetry,omitempty"`
 	DesktopWindows      bool   `json:"desktopWindows,omitempty"`
 	DesktopControl      bool   `json:"desktopControl,omitempty"`
+	DesktopVoice        bool   `json:"desktopVoice,omitempty"`
 	MemoryRevision      uint64 `json:"memoryRevision,omitempty"`
 	BotsRevision        uint64 `json:"botsRevision,omitempty"`
 	BotsSupported       bool   `json:"botsSupported,omitempty"`
@@ -96,6 +97,7 @@ func extractScalars(s State) stateScalars {
 		ProfileRetry:        s.ProfileRetry,
 		DesktopWindows:      s.DesktopWindows,
 		DesktopControl:      s.DesktopControl,
+		DesktopVoice:        s.DesktopVoice,
 		MemoryRevision:      s.MemoryRevision,
 		BotsRevision:        s.BotsRevision,
 		BotsSupported:       s.BotsSupported,
@@ -132,6 +134,7 @@ func applyScalars(s *State, sc stateScalars) {
 	s.ProfileRetry = sc.ProfileRetry
 	s.DesktopWindows = sc.DesktopWindows
 	s.DesktopControl = sc.DesktopControl
+	s.DesktopVoice = sc.DesktopVoice
 	s.MemoryRevision = sc.MemoryRevision
 	s.BotsRevision = sc.BotsRevision
 	s.BotsSupported = sc.BotsSupported

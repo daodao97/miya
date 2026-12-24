@@ -185,6 +185,7 @@ type MobileDesktopPage struct {
 
 	Unlock  DesktopUnlockState
 	Privacy mobileDesktopPrivacy
+	Voice   desktopVoiceUI
 
 	// Floating keeps the session in an in-app floating window while other
 	// pages show; leaving the page then does not end control.
@@ -248,6 +249,10 @@ func (m *App) CloseDesktopPage(back bool) {
 	}
 	p.Cancel()
 	p.Image, p.Queue, p.text, p.Unlock.Text = nil, nil, "", ""
+	p.Voice = desktopVoiceUI{}
+	if m.voice != nil && m.voice.desktopToken != "" {
+		m.cancelVoice()
+	}
 	if back && m.Router().Path() == "/desktop" {
 		m.Router().Back()
 	}
@@ -311,6 +316,10 @@ func (m *App) DesktopFinish(p *MobileDesktopPage, message string) {
 	}
 	p.suspended, p.resuming, p.restoring = false, false, false
 	p.Active, p.Image, p.Queue, p.text, p.Unlock.Text = false, nil, nil, "", ""
+	p.Voice = desktopVoiceUI{}
+	if m.voice != nil && m.voice.desktopToken != "" {
+		m.cancelVoice()
+	}
 	m.DesktopStage(p, "ended", tr("Control session ended"), message, false)
 	p.Cancel()
 	go p.Client.Stop()
@@ -674,6 +683,11 @@ func (m *App) DesktopSend(p *MobileDesktopPage, in desktop.Input) {
 	if !p.Active || p.Floating || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy || p.streamCtx != nil && p.stream == nil {
 		return
 	}
+	// Manual desktop interaction immediately preempts an automated voice turn
+	// so the user and agent never fight over the Mac cursor.
+	if in.Kind != "move" && (p.Voice.Sending || (p.Voice.State.Running && !p.Voice.State.Stopping)) {
+		m.StopDesktopVoice(p)
+	}
 	if n := len(p.Queue); n > 0 {
 		last := &p.Queue[n-1]
 		if (in.Kind == "move" || in.Kind == "dragMove") && last.Kind == in.Kind {
@@ -916,6 +930,9 @@ func (m *App) DesktopPointerInput(p *MobileDesktopPage, ev widgets.ViewportInput
 			if o.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
 				return false
 			}
+		}
+		if p.Voice.overlay.W > 0 && p.Voice.overlay.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
+			return false
 		}
 		from, fromOK := p.Cursor, true
 		if !p.Trackpad {
@@ -1696,10 +1713,15 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 			view                                                   ui.Rect
 			zoomed, trackpad, locked, saved, privacy, apps, picker bool
 			collapsed, keyboard, focused, more, switcher           bool
+			voiceAvailable                                         bool
 		}
 		ui.DynamicOn(func() controlsKey {
 			m.revision().Get()
-			return controlsKey{p.View, p.Zoom > 1.01, p.Trackpad, p.Unlock.Locked, p.Unlock.Saved, p.Privacy.Available, p.AppsAvailable, p.Pickable, p.controlsCollapsed, p.keyboard, p.textFocused, p.More, p.appSwitcher}
+			return controlsKey{
+				p.View, p.Zoom > 1.01, p.Trackpad, p.Unlock.Locked, p.Unlock.Saved, p.Privacy.Available, p.AppsAvailable, p.Pickable,
+				p.controlsCollapsed, p.keyboard, p.textFocused, p.More, p.appSwitcher,
+				m.desktopVoiceAvailable(p),
+			}
 		}, func(key controlsKey) {
 			p.overlays = p.overlays[:0]
 			if key.locked {
@@ -1715,6 +1737,34 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 			}
 			m.desktopZoomBadge(p)
 			m.desktopControls(p)
+		})
+		// Render the voice status banner in its own sibling subtree so status
+		// transitions never remount the hold-to-speak button inside desktopControls.
+		type voiceOverlayKey struct {
+			view                      ui.Rect
+			locked, collapsed         bool
+			keyboard, focused         bool
+			more, switcher            bool
+			banner                    desktopVoiceBannerKey
+		}
+		ui.DynamicOn(func() voiceOverlayKey {
+			m.revision().Get()
+			return voiceOverlayKey{
+				p.View, p.Unlock.Locked, p.controlsCollapsed,
+				p.keyboard, p.textFocused, p.More, p.appSwitcher,
+				m.desktopVoiceBannerState(p),
+			}
+		}, func(key voiceOverlayKey) {
+			p.Voice.overlay = ui.Rect{}
+			if key.locked || key.more || key.switcher || (key.keyboard && key.focused) || !key.banner.visible() {
+				return
+			}
+			const size, pad = 44, 4
+			bottom := float32(size + 2*pad + 16 + 10)
+			if key.collapsed {
+				bottom = float32(size + 16 + 10)
+			}
+			m.desktopVoiceBanner(p, bottom)
 		})
 	})
 	type accessoryKey struct {
@@ -1812,8 +1862,12 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 	if !hasApps {
 		p.appSwitcher = false
 	}
+	hasVoice := m.desktopVoiceAvailable(p)
 	n := float32(4) // keyboard, pointer mode, options, collapse
 	if hasApps {
+		n++
+	}
+	if hasVoice {
 		n++
 	}
 	const size, gap, pad = 44, 4, 4
@@ -1828,6 +1882,36 @@ func (m *App) desktopControls(p *MobileDesktopPage) {
 		m.desktopMorePanel(p, (p.View.W-pw)/2, p.View.H-y+10, pw)
 	}
 	ui.Row().Key("desktop-controls").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Padding(pad), style.Gap(gap), style.Align(style.Center), style.Radius(h/2), style.Background(m.groupedSurface().Alpha(0.92)), style.BorderWidth(0.5), style.BorderColor(pal.sep), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.24)})).Children(func() {
+		if hasVoice {
+			voiceActive := func() bool {
+				m.revision().Get()
+				return (m.voice != nil && m.voice.desktopToken != "") || p.Voice.State.Running || p.Voice.Sending
+			}
+			voiceBtn := m.phoneButton().Key("desktop-voice").Style(
+				style.Width(44), style.Height(44), style.Padding(0), style.Radius(22), style.Justify(style.Center),
+				style.Background(func() style.Color {
+					if voiceActive() {
+						return m.Pal.link
+					}
+					return style.RGBA(0, 0, 0, 0)
+				}),
+			).Label(tr("Hold to speak"))
+			voiceBtn.Children(func() {
+				ui.DynamicOn(voiceActive, func(on bool) {
+					fg := m.Pal.ink
+					if on {
+						fg = style.RGBA(255, 255, 255, 1)
+					}
+					widgets.Icon("microphone", 22, fg)
+				})
+			})
+			m.bindVoice(voiceBtn, func() bool {
+				return m.desktopVoicePage() && !p.Voice.Sending
+			}, func() {
+				defer m.Refresh()
+				m.showDesktopVoiceHint(p, tr("Press and hold to speak a desktop command"))
+			})
+		}
 		if hasApps {
 			m.desktopControl("desktop-apps", "apps", tr("Open app"), p.appSwitcher).OnClick(func() {
 				defer m.Refresh()

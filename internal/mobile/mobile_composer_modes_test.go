@@ -330,6 +330,108 @@ func TestEffortTrackWithSevenLevels(t *testing.T) {
 	}
 }
 
+func TestEffortFlowHeadCurvesWithCapsule(t *testing.T) {
+	trackRect := ui.Rect{X: 100, Y: 700, W: 260, H: 44}
+	centerY := trackRect.Y + trackRect.H/2
+	if got := effortHeadInset(trackRect, centerY); got != 0 {
+		t.Fatalf("center inset = %.3f, want 0", got)
+	}
+	if got := effortHeadInset(ui.Rect{W: 100, H: 0}, 0); got != 0 {
+		t.Fatalf("zero-height inset = %.3f, want 0", got)
+	}
+	prev := float32(0)
+	for _, dy := range []float32{4, 10, 16, 19} {
+		top := effortHeadInset(trackRect, centerY-dy)
+		bot := effortHeadInset(trackRect, centerY+dy)
+		if top != bot {
+			t.Fatalf("inset at dy=%.1f is asymmetric: top=%.3f bot=%.3f", dy, top, bot)
+		}
+		if top <= prev || top >= trackRect.H/2 {
+			t.Fatalf("inset at dy=%.1f = %.3f, want strictly increasing within (%.3f, %.3f)", dy, top, prev, trackRect.H/2)
+		}
+		prev = top
+	}
+
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{"light", false},
+		{"dark", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := composerApp(t)
+			m.State.Agents = []phoneproto.AgentOptions{{
+				Agent: catalog.Antigravity, Current: remote.SendOptions{Model: "gemini-4-neon", Effort: "medium"},
+				Models: []phoneproto.ModelOption{{Value: "gemini-4-neon", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium"}},
+			}}
+			m.StartConversation("/p", catalog.Antigravity)
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			tt.SetLocale("zh-Hans")
+			tt.SetDark(tc.dark)
+			tt.SetExtendIntoSafeArea(true)
+			tt.SetInsets(59, 0, 34, 0)
+			tt.SetScale(3)
+			if err := tt.Click(tr("Reasoning effort")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			saveVoiceSnapshot(t, tt, "effort-medium-"+tc.name)
+
+			track, ok := tt.Find(tr("Reasoning effort"))
+			if !ok {
+				t.Fatal("no effort track")
+			}
+			tt.ClickAt(ui.Point{X: track.X + track.W*0.95, Y: track.Center().Y})
+			tt.Advance(32 * time.Millisecond)
+			saveVoiceSnapshot(t, tt, "effort-high-"+tc.name)
+
+			// Verify the rendered flow's right edge bows outward at the vertical
+			// center and pulls back at the top and bottom rows to match the capsule.
+			img := tt.Image()
+			const scale = 3
+			bg := img.RGBAAt(int((track.X+2)*scale), int((track.Y+1)*scale))
+			bgLuma := int(bg.R) + int(bg.G) + int(bg.B)
+			isInk := func(c color.RGBA) bool {
+				luma := int(c.R) + int(c.G) + int(c.B)
+				if tc.dark {
+					return luma > bgLuma+120
+				}
+				return luma < bgLuma-120
+			}
+			rightmost := func(y0, y1 float32) int {
+				best := -1
+				xMin := int((track.X + track.W*0.5) * scale)
+				xMax := int((track.X + track.W) * scale)
+				for y := int(y0 * scale); y <= int(y1*scale); y++ {
+					for x := xMax; x >= xMin; x-- {
+						if isInk(img.RGBAAt(x, y)) {
+							if x > best {
+								best = x
+							}
+							break
+						}
+					}
+				}
+				return best
+			}
+			pitch := track.H / 14
+			midX := rightmost(track.Center().Y-pitch, track.Center().Y+pitch)
+			topX := rightmost(track.Y+pitch*0.7, track.Y+pitch*1.3)
+			botX := rightmost(track.Y+track.H-pitch*1.3, track.Y+track.H-pitch*0.7)
+			if midX < 0 || topX < 0 || botX < 0 {
+				t.Fatalf("missing rendered flow pixels: top=%d mid=%d bot=%d", topX, midX, botX)
+			}
+			// Top and bottom rows should pull back by ~10pt (~30px at 3x) relative
+			// to the center row.
+			if midX-topX < 18 || midX-botX < 18 {
+				t.Fatalf("effort head is too flat: top=%d mid=%d bot=%d (want top/bot pulled back >= 18px)", topX, midX, botX)
+			}
+		})
+	}
+}
+
 func TestComposerHidesEffortForOrchestratorWithSavedLevel(t *testing.T) {
 	m := composerApp(t)
 	const orchestrator = "gemini-pro-orchestrator-neon"
@@ -584,7 +686,7 @@ func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
 	// Hold briefly before lifting so the release has zero fling velocity.
 	tt.Advance(120 * time.Millisecond)
 	tt.FingerUp(ui.Point{X: x0 - drag, Y: y})
-	// Let the settle delay and snap spring finish, before choiceSettle closes the panel.
+	// Let the settle delay and snap spring finish, before wheelCloseSettle closes the panel.
 	tt.Advance(700 * time.Millisecond)
 	chosen, ok := tt.Find("Gemini 4 Neon")
 	if !ok {
@@ -596,9 +698,94 @@ func TestModelWheelSnapsAfterTouchDrag(t *testing.T) {
 	if o := m.SendOptions("claude-code"); o.Model != "gemini-4-neon" || o.Effort != "high" {
 		t.Fatalf("snapped selection = %+v, want gemini-4-neon/high", o)
 	}
+	// Panel should remain open past the old 900ms pause so the user can keep sliding.
 	tt.Advance(time.Second)
+	if m.compose != composeModels {
+		t.Fatalf("panel closed too quickly after snapping: mode %v", m.compose)
+	}
+	tt.Advance(wheelCloseSettle)
 	if m.compose != composeText {
 		t.Fatalf("panel did not return to text after snapping: mode %v", m.compose)
+	}
+}
+
+func TestModelWheelAllowsContinuingToSlideAfterPause(t *testing.T) {
+	m := composerApp(t)
+	m.State.Agents = []phoneproto.AgentOptions{{Agent: "claude-code", Current: remote.SendOptions{Policy: "on-request"}, Models: []phoneproto.ModelOption{
+		{Value: "", Label: "Not set", Efforts: []string{"low", "high"}},
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", DefaultEffort: "high", Efforts: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gemini-4-carbon", Label: "Gemini 4 Carbon", DefaultEffort: "medium", Efforts: []string{"low", "medium", "high"}},
+	}}}
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	tt.Frame()
+	if err := tt.Click(tr("Model settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+
+	first, ok := tt.Find("Not set")
+	if !ok {
+		t.Fatal("missing first model in wheel")
+	}
+	second, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing second model in wheel")
+	}
+	step := (second.X + second.W/2) - (first.X + first.W/2)
+	y := first.Y + first.H/2
+	dragStep := func(x0 float32) {
+		t.Helper()
+		tt.FingerDown(ui.Point{X: x0, Y: y})
+		tt.Advance(16 * time.Millisecond)
+		drag := step*0.65 + 16
+		for moved := float32(6); moved <= drag; moved += 6 {
+			tt.FingerMove(ui.Point{X: x0 - moved, Y: y})
+			tt.Advance(40 * time.Millisecond)
+		}
+		tt.Advance(120 * time.Millisecond)
+		tt.FingerUp(ui.Point{X: x0 - drag, Y: y})
+	}
+
+	// First slide to Gemini 4 Neon, then pause ~1.5s as if reading the name.
+	dragStep(first.X + first.W/2)
+	tt.Advance(700 * time.Millisecond)
+	if o := m.SendOptions("claude-code"); o.Model != "gemini-4-neon" {
+		t.Fatalf("first slide selected %+v, want gemini-4-neon", o)
+	}
+	tt.Advance(1500 * time.Millisecond)
+	if m.compose != composeModels {
+		t.Fatalf("panel closed while pausing before a second slide: mode %v", m.compose)
+	}
+
+	// Touching and holding past the original close deadline must cancel auto-close
+	// and allow sliding onto Gemini 4 Carbon.
+	neon, ok := tt.Find("Gemini 4 Neon")
+	if !ok {
+		t.Fatal("missing Gemini 4 Neon before second slide")
+	}
+	x0 := neon.X + neon.W/2
+	tt.FingerDown(ui.Point{X: x0, Y: y})
+	tt.Advance(1500 * time.Millisecond)
+	if m.compose != composeModels {
+		t.Fatalf("panel closed while holding the wheel: mode %v", m.compose)
+	}
+	drag := step*0.65 + 16
+	for moved := float32(6); moved <= drag; moved += 6 {
+		tt.FingerMove(ui.Point{X: x0 - moved, Y: y})
+		tt.Advance(40 * time.Millisecond)
+	}
+	tt.Advance(120 * time.Millisecond)
+	tt.FingerUp(ui.Point{X: x0 - drag, Y: y})
+	tt.Advance(700 * time.Millisecond)
+	if o := m.SendOptions("claude-code"); o.Model != "gemini-4-carbon" || o.Effort != "medium" {
+		t.Fatalf("second slide selected %+v, want gemini-4-carbon/medium", o)
+	}
+	if m.compose != composeModels {
+		t.Fatalf("panel closed immediately after second slide: mode %v", m.compose)
+	}
+	tt.Advance(wheelCloseSettle + 100*time.Millisecond)
+	if m.compose != composeText {
+		t.Fatalf("panel did not return to text after wheelCloseSettle: mode %v", m.compose)
 	}
 }
 
@@ -681,7 +868,7 @@ func TestModelWheelSnapsAfterTouchFling(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 	}
 	tt.FingerUp(ui.Point{X: x0 - 60, Y: y})
-	tt.Advance(3 * time.Second)
+	tt.Advance(wheelCloseSettle + 3*time.Second)
 	if m.compose != composeText {
 		t.Fatalf("flung wheel never settled and closed: mode %v, X=%.2f (step=%.2f)", m.compose, m.wheel.scroll.X(), step)
 	}

@@ -109,7 +109,7 @@ func (c *Controller) isBotHomePath(path string) bool {
 }
 
 func (c *Controller) isInternalWorkspace(path string) bool {
-	return legacyContactWorkspace(path) || c.isBotHomePath(path)
+	return legacyContactWorkspace(path) || c.isBotHomePath(path) || isDesktopVoiceWorkspace(path)
 }
 
 // BotForPath returns the bot owning workspace path, if any.

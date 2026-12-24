@@ -37,6 +37,7 @@ type phoneSession struct {
 	drafts            chan remote.Request
 	translations      chan remote.Request
 	gitJobs           chan remote.Request
+	desktopVoiceJobs  chan remote.Request
 	previews          chan previewRequest
 	seqMu             sync.Mutex
 	sessionID         string
@@ -59,6 +60,8 @@ type phoneSession struct {
 	pending           *PhoneSendReq
 	cmdWant           string
 	cmdAgent          string
+	desktopVoiceToken string
+	lastDesktopVoice  []byte
 }
 
 type previewRequest struct {
@@ -78,6 +81,8 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"desktop-action":       (*phoneSession).onDesktopPreview,
 	"desktop-open":         (*phoneSession).onDesktopOpen,
 	"desktop-close":        (*phoneSession).onDesktopClose,
+	"desktop-voice":        (*phoneSession).onDesktopVoice,
+	"desktop-voice-stop":   (*phoneSession).onDesktopVoiceStop,
 	"image":                (*phoneSession).onImage,
 	"project-git":          (*phoneSession).onProjectGit,
 	"bots":                 (*phoneSession).onBots,
@@ -274,6 +279,10 @@ func (ps *phoneSession) onDesktopOpen(r remote.Request) bool {
 			}
 		}
 	}
+	if err == nil && reply.Token != "" {
+		ps.desktopVoiceToken = reply.Token
+		ps.lastDesktopVoice = nil
+	}
 	data, _ := json.Marshal(reply)
 	frame := remote.Frame{Type: "desktop-open", Data: data}
 	if err != nil {
@@ -295,8 +304,41 @@ func conversationFreeDesktop(r remote.Request) bool {
 
 // onDesktopClose answers a phone's "desktop-close" request; false ends the connection.
 func (ps *phoneSession) onDesktopClose(r remote.Request) bool {
+	if ps.desktopVoiceToken == r.DesktopToken {
+		ps.desktopVoiceToken = ""
+		ps.lastDesktopVoice = nil
+	}
 	ps.c.desktopControls().Revoke(r.DesktopToken)
 	return true
+}
+
+// onDesktopVoice queues a spoken desktop command for the active lease.
+func (ps *phoneSession) onDesktopVoice(r remote.Request) bool {
+	if r.DesktopToken != "" {
+		ps.desktopVoiceToken = r.DesktopToken
+	}
+	select {
+	case ps.desktopVoiceJobs <- r:
+	default:
+		data, _ := json.Marshal(phoneproto.DesktopVoiceState{Token: r.DesktopToken, RequestID: r.RequestID, Error: "Desktop voice control is busy. Try again shortly."})
+		if !ps.send(remote.Frame{Type: "desktop-voice", RequestID: r.RequestID, Data: data, Error: "Desktop voice control is busy. Try again shortly."}) {
+			return false
+		}
+	}
+	return true
+}
+
+// onDesktopVoiceStop cancels the active ephemeral desktop voice turn.
+func (ps *phoneSession) onDesktopVoiceStop(r remote.Request) bool {
+	st, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() phoneproto.DesktopVoiceState {
+		return ps.c.StopDesktopVoice(r.DesktopToken)
+	})
+	if !ok {
+		return false
+	}
+	data, _ := json.Marshal(st)
+	ps.lastDesktopVoice = data
+	return ps.send(remote.Frame{Type: "desktop-voice", RequestID: r.RequestID, Data: data})
 }
 
 // onImage answers a phone's "image" request; false ends the connection.

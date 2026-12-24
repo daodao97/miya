@@ -35,7 +35,10 @@ func TestDelegationCardsInConversation(t *testing.T) {
 				t.Error("automation receipt reached the editable user bubble")
 			}
 			var opened string
-			v.Md.OnLink = func(ref string) { opened = ref }
+			v.Md.OnLink = func(ref string) bool {
+				opened = ref
+				return true
+			}
 			tt := ui.NewTester(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					ui.Dynamic(func() {

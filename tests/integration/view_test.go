@@ -460,13 +460,17 @@ func TestDesktopProjectTogglePreservesActiveConversation(t *testing.T) {
 	c.SetActive(1)
 	c.RememberDraft("Draft to keep")
 	tt.Advance(time.Second)
-	projectID := sidebarElementID(t, tt, "demo")
+	if _, ok := tt.AccessNamed("demo"); !ok {
+		t.Fatalf("missing sidebar element %q", "demo")
+	}
 	for _, wantExpanded := range []bool{false, true, false, true} {
+		before := len(tt.Remakes())
 		if err := tt.Click("demo"); err != nil {
 			t.Fatal(err)
 		}
-		if got := sidebarElementID(t, tt, "demo"); got != projectID {
-			t.Fatalf("project toggle replaced the project row: %d → %d", projectID, got)
+		assertNoSidebarRemake(t, tt, before, "project toggle")
+		if _, ok := tt.AccessNamed("demo"); !ok {
+			t.Fatalf("missing sidebar element %q after toggle", "demo")
 		}
 		if (app.ExpandedProject == c.Cwd) != wantExpanded {
 			t.Fatalf("repeat click left the project expanded=%v, want %v", app.ExpandedProject == c.Cwd, wantExpanded)
@@ -477,15 +481,13 @@ func TestDesktopProjectTogglePreservesActiveConversation(t *testing.T) {
 	}
 }
 
-func sidebarElementID(t *testing.T, tt *ui.Tester, label string) uint64 {
+func assertNoSidebarRemake(t *testing.T, tt *ui.Tester, since int, action string) {
 	t.Helper()
-	for _, node := range tt.Access().Nodes {
-		if node.Label == label {
-			return node.ID
+	for _, r := range tt.Remakes()[since:] {
+		if r.Remade() && (strings.Contains(r.At, "view_sidebar.go") || strings.Contains(r.At, "sidebar")) {
+			t.Fatalf("%s remade sidebar at %s (%s, made %d)", action, r.At, r.Cause, r.Made)
 		}
 	}
-	t.Fatalf("missing sidebar element %q", label)
-	return 0
 }
 
 func TestDesktopSidebarRowsStayMountedDuringTypingAndReplies(t *testing.T) {
@@ -495,32 +497,39 @@ func TestDesktopSidebarRowsStayMountedDuringTypingAndReplies(t *testing.T) {
 	c.SetThreads([]model.Thread{thread})
 	c.SetActive(thread.ID)
 	tt.Advance(time.Second)
-	projectID := sidebarElementID(t, tt, "demo")
-	threadID := sidebarElementID(t, tt, thread.Title)
+	if _, ok := tt.AccessNamed("demo"); !ok {
+		t.Fatalf("missing sidebar element %q", "demo")
+	}
+	if _, ok := tt.AccessNamed(thread.Title); !ok {
+		t.Fatalf("missing sidebar element %q", thread.Title)
+	}
 	project, _ := tt.Find("demo")
-	steady := func() {
+	steady := func(since int) {
 		t.Helper()
 		position, found := tt.Find("demo")
 		deltaY := position.Y - project.Y
 		if !found || position.X != project.X || position.W != project.W || position.H != project.H || deltaY < -0.25 || deltaY > 0.25 {
 			t.Fatalf("project moved while the draft or reply changed: %v → %v", project, position)
 		}
-		if got := sidebarElementID(t, tt, "demo"); got != projectID {
-			t.Fatalf("project was remounted: %d → %d", projectID, got)
+		assertNoSidebarRemake(t, tt, since, "typing or reply")
+		if _, ok := tt.AccessNamed("demo"); !ok {
+			t.Fatalf("missing sidebar element %q", "demo")
 		}
-		if got := sidebarElementID(t, tt, thread.Title); got != threadID {
-			t.Fatalf("conversation was remounted: %d → %d", threadID, got)
+		if _, ok := tt.AccessNamed(thread.Title); !ok {
+			t.Fatalf("missing sidebar element %q", thread.Title)
 		}
 	}
 	for i, text := range []string{"a", "b", "中"} {
+		before := len(tt.Remakes())
 		tt.Type(text)
-		steady()
+		steady(before)
+		before = len(tt.Remakes())
 		c.Update(thread.ID, func(current *model.Thread) {
 			current.LastOutputAtMs = int64(i + 1)
 			current.Messages = []model.Message{{ID: 1, Role: "assistant", Content: strings.Repeat("Reply ", i+1)}}
 		})
 		tt.Frame()
-		steady()
+		steady(before)
 	}
 	if c.Draft() != "ab中" {
 		t.Fatalf("typing did not reach the composer: %q", c.Draft())

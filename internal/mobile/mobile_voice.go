@@ -30,6 +30,7 @@ type mobileVoice struct {
 	cancel        context.CancelFunc
 	session       mobileVoiceSession
 	owner, draft  string
+	desktopToken  string
 	partial       *ui.Signal[string]
 	anchor, caret int
 	released      bool
@@ -98,21 +99,39 @@ func (m *App) bindVoice(el ui.Element, canHold func() bool, tap func()) {
 }
 
 func (m *App) voiceOwner() string {
+	if m.desktopVoicePage() {
+		return fmt.Sprintf("desktop:%s:%d:%s", m.Link, m.Generation, m.DesktopPage.Client.Token())
+	}
 	return fmt.Sprintf("%s:%d:%s:%d:%s", m.Link, m.Generation, m.ComposerProject(), m.Open, m.composerAgent())
 }
 
 func (m *App) beginVoice() {
 	defer m.Refresh()
-	if m.voice != nil || m.Sending || !m.voicePage() || m.Menu || m.ConversationMenu {
+	onDesktop := m.desktopVoicePage()
+	if m.voice != nil || !m.voicePage() || m.Menu || m.ConversationMenu {
+		return
+	}
+	if onDesktop {
+		if m.DesktopPage.Voice.Sending {
+			return
+		}
+	} else if m.Sending {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	v := &mobileVoice{cancel: cancel, owner: m.voiceOwner(), draft: m.Draft, autoSend: m.VoiceAutoSend, partial: ui.NewSignal("")}
-	if doc := m.InlineInput.Doc; doc != nil {
-		v.anchor, v.caret = doc.Selection()
+	if onDesktop {
+		v.desktopToken = m.DesktopPage.Client.Token()
+		v.autoSend = true
+		m.DesktopPage.Voice.Hint = ""
+		m.DesktopPage.More, m.DesktopPage.appSwitcher = false, false
+	} else {
+		if doc := m.InlineInput.Doc; doc != nil {
+			v.anchor, v.caret = doc.Selection()
+		}
+		m.SendErr = ""
 	}
 	m.voice = v
-	m.SendErr = ""
 	start := m.voiceStart
 	dir := m.DataDir
 	if start == nil {
@@ -200,6 +219,26 @@ func (m *App) finishVoice(v *mobileVoice, r speech.Result) {
 	if v.owner != m.voiceOwner() || !m.voicePage() {
 		return
 	}
+	if v.desktopToken != "" {
+		p := m.DesktopPage
+		if p == nil || p.Client.Token() != v.desktopToken {
+			return
+		}
+		if r.Err != nil {
+			p.Voice.Hint = ""
+			p.Voice.DismissedError = ""
+			p.Voice.State.Error = tr("Voice recognition failed. Check your network and microphone permission, then try again.")
+			return
+		}
+		text := strings.TrimSpace(r.Text)
+		if text == "" {
+			m.showDesktopVoiceHint(p, tr("No speech recognized. Press and hold to try again."))
+			return
+		}
+		mobileFeedback(mygo.Haptics.Success)
+		m.SendDesktopVoice(p, text)
+		return
+	}
 	if r.Err != nil {
 		m.SendErr = tr("Voice recognition failed. Check your network and microphone permission, then try again.")
 		return
@@ -226,6 +265,9 @@ func (m *App) finishVoice(v *mobileVoice, r speech.Result) {
 }
 
 func (m *App) voicePage() bool {
+	if m.desktopVoicePage() {
+		return true
+	}
 	path := m.Router().Path()
 	return m.Loaded && m.Link != "" && (path == "/" || path == "/thread")
 }
@@ -252,10 +294,16 @@ func (m *App) voiceStatus(v *mobileVoice) {
 	})
 	label := func() string {
 		if released.Get() {
+			if v.desktopToken != "" {
+				return tr("Recognizing…")
+			}
 			if v.autoSend {
 				return tr("Recognizing… Will send when ready")
 			}
 			return tr("Recognizing…")
+		}
+		if v.desktopToken != "" {
+			return tr("Listening… Release to run")
 		}
 		if v.autoSend {
 			return tr("Listening… Release to send")

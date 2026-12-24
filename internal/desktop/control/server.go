@@ -87,6 +87,7 @@ type Server struct {
 	privacyWork sync.Mutex
 	lease       *desktopLease
 	now         func() time.Time // nil uses the real clock; tests advance lease time
+	OnRevoke    func(token string)
 	UDPHub      *desktopudp.Hub
 	Native
 }
@@ -200,6 +201,11 @@ func (d *Server) revokeLocked(l *desktopLease) {
 	}
 	if l.privacy != nil {
 		go l.privacy.Close()
+	}
+	if d.OnRevoke != nil {
+		token := l.token
+		onRevoke := d.OnRevoke
+		go onRevoke(token)
 	}
 }
 
