@@ -171,15 +171,19 @@ func TestDesktopVoiceEphemeralWorkspaceHiddenAndCleanedUp(t *testing.T) {
 		t.Fatalf("expected approval on voice snapshot, got %+v", vs.Approval)
 	}
 
-	// Revoking the lease triggers OnRevoke -> CleanupDesktopVoice, removing both
-	// the ephemeral thread from ProjectCache and the temp capture file from disk.
+	// Revoke dispatches OnRevoke asynchronously. Wait for the entire callback
+	// before reading the controller state or checking the capture file.
+	cleaned := make(chan struct{})
+	onRevoke := c.Desktop.OnRevoke
+	c.Desktop.OnRevoke = func(token string) {
+		onRevoke(token)
+		close(cleaned)
+	}
 	c.Desktop.Revoke(token)
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if c.desktopVoice == nil && len(c.ProjectCache[ws]) == 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-cleaned:
+	case <-time.After(time.Second):
+		t.Fatal("desktop voice cleanup did not finish after lease revocation")
 	}
 	if c.desktopVoice != nil || len(c.ProjectCache[ws]) != 0 {
 		t.Fatalf("ephemeral desktop voice session not cleaned up: dv=%+v cache=%+v", c.desktopVoice, c.ProjectCache[ws])

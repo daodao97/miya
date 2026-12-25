@@ -895,16 +895,14 @@ func TestNewNativeCodexProfileCreatesHomeAndAllowsDeviceLogin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("python3 shebang fixture requires unix")
 	}
-	t.Setenv("MIYA_ISOLATED_DIR", realTempDir(t))
-	t.Setenv("MIYA_SERVICE", "0")
 
 	fixtureCLI, err := filepath.Abs("../../testdata/account-login-cli.py")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	c := NewLocalWindowController()
-	t.Cleanup(c.Cancel)
+	// Exercise the profile and login paths without discovering installed CLIs.
+	c, _ := setupStage4Controller(t)
 
 	saved, err := c.SaveProfile(profile.Edit{
 		Name:     "dev1",
@@ -947,9 +945,19 @@ func TestNewNativeCodexProfileCreatesHomeAndAllowsDeviceLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("native login start failed: %v", err)
 	}
-	defer func() {
-		_, _ = target(login.Request{Action: "cancel", Agent: "codex", ProfileID: saved.ID, SessionID: started.SessionID})
-	}()
+	t.Cleanup(func() {
+		if _, err := target(login.Request{Action: "cancel", Agent: "codex", ProfileID: saved.ID, SessionID: started.SessionID}); err != nil {
+			t.Errorf("native login cancel failed: %v", err)
+			return
+		}
+		// Cancellation returns before the CLI handles it. Wait for the fixture's
+		// final write before TempDir removes the profile home.
+		marker := filepath.Join(saved.EffectiveConfigDir, "fixture-cancelled")
+		waitUntil(t, 5*time.Second, func() bool {
+			data, err := os.ReadFile(marker)
+			return err == nil && string(data) == "cancelled"
+		}, "native Codex fixture to acknowledge cancellation")
+	})
 
 	waitUntil(t, 10*time.Second, func() bool {
 		st, err := target(login.Request{
