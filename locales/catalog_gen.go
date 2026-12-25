@@ -34,6 +34,426 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// BotAvatarLabel says "Avatar"
+// in the language the app shows.
+func BotAvatarLabel() string {
+	return Catalog.Say("botAvatarLabel", nil)
+}
+
+// BotAvatarLabel says "Avatar"
+// in the language of msgs.
+func (msgs Messages) BotAvatarLabel() string {
+	return Catalog.Format(msgs.locale, "botAvatarLabel", nil)
+}
+
+// BotAvatarHelp says "Pick a built-in shape and color for this bot."
+// in the language the app shows.
+func BotAvatarHelp() string {
+	return Catalog.Say("botAvatarHelp", nil)
+}
+
+// BotAvatarHelp says "Pick a built-in shape and color for this bot."
+// in the language of msgs.
+func (msgs Messages) BotAvatarHelp() string {
+	return Catalog.Format(msgs.locale, "botAvatarHelp", nil)
+}
+
+// BotAvatarInitials says "Initials"
+// in the language the app shows.
+func BotAvatarInitials() string {
+	return Catalog.Say("botAvatarInitials", nil)
+}
+
+// BotAvatarInitials says "Initials"
+// in the language of msgs.
+func (msgs Messages) BotAvatarInitials() string {
+	return Catalog.Format(msgs.locale, "botAvatarInitials", nil)
+}
+
+// BotFollowUpSent says "Sent follow-up to worker"
+// in the language the app shows.
+func BotFollowUpSent() string {
+	return Catalog.Say("botFollowUpSent", nil)
+}
+
+// BotFollowUpSent says "Sent follow-up to worker"
+// in the language of msgs.
+func (msgs Messages) BotFollowUpSent() string {
+	return Catalog.Format(msgs.locale, "botFollowUpSent", nil)
+}
+
+// BotUncommitted says "uncommitted"
+// in the language the app shows.
+func BotUncommitted() string {
+	return Catalog.Say("botUncommitted", nil)
+}
+
+// BotUncommitted says "uncommitted"
+// in the language of msgs.
+func (msgs Messages) BotUncommitted() string {
+	return Catalog.Format(msgs.locale, "botUncommitted", nil)
+}
+
+// BotBlockedBoundary says "Blocked by sandbox / approval boundary"
+// in the language the app shows.
+func BotBlockedBoundary() string {
+	return Catalog.Say("botBlockedBoundary", nil)
+}
+
+// BotBlockedBoundary says "Blocked by sandbox / approval boundary"
+// in the language of msgs.
+func (msgs Messages) BotBlockedBoundary() string {
+	return Catalog.Format(msgs.locale, "botBlockedBoundary", nil)
+}
+
+// BotArtifacts says "Artifacts"
+// in the language the app shows.
+func BotArtifacts() string {
+	return Catalog.Say("botArtifacts", nil)
+}
+
+// BotArtifacts says "Artifacts"
+// in the language of msgs.
+func (msgs Messages) BotArtifacts() string {
+	return Catalog.Format(msgs.locale, "botArtifacts", nil)
+}
+
+// BotRequestChanges says "Request changes"
+// in the language the app shows.
+func BotRequestChanges() string {
+	return Catalog.Say("botRequestChanges", nil)
+}
+
+// BotRequestChanges says "Request changes"
+// in the language of msgs.
+func (msgs Messages) BotRequestChanges() string {
+	return Catalog.Format(msgs.locale, "botRequestChanges", nil)
+}
+
+// BotFollowUpPlaceholder says "Tell the worker what to adjust or check next…"
+// in the language the app shows.
+func BotFollowUpPlaceholder() string {
+	return Catalog.Say("botFollowUpPlaceholder", nil)
+}
+
+// BotFollowUpPlaceholder says "Tell the worker what to adjust or check next…"
+// in the language of msgs.
+func (msgs Messages) BotFollowUpPlaceholder() string {
+	return Catalog.Format(msgs.locale, "botFollowUpPlaceholder", nil)
+}
+
+// BotRoleCoordinator says "Coordinator"
+// in the language the app shows.
+func BotRoleCoordinator() string {
+	return Catalog.Say("botRoleCoordinator", nil)
+}
+
+// BotRoleCoordinator says "Coordinator"
+// in the language of msgs.
+func (msgs Messages) BotRoleCoordinator() string {
+	return Catalog.Format(msgs.locale, "botRoleCoordinator", nil)
+}
+
+// BotRoleCoordinatorPurpose says "Coordinates tasks across all projects, tracks progress, runs workspace briefings, and remembers standing rules."
+// in the language the app shows.
+func BotRoleCoordinatorPurpose() string {
+	return Catalog.Say("botRoleCoordinatorPurpose", nil)
+}
+
+// BotRoleCoordinatorPurpose says "Coordinates tasks across all projects, tracks progress, runs workspace briefings, and remembers standing rules."
+// in the language of msgs.
+func (msgs Messages) BotRoleCoordinatorPurpose() string {
+	return Catalog.Format(msgs.locale, "botRoleCoordinatorPurpose", nil)
+}
+
+// BotRoleReviewer says "Code Reviewer"
+// in the language the app shows.
+func BotRoleReviewer() string {
+	return Catalog.Say("botRoleReviewer", nil)
+}
+
+// BotRoleReviewer says "Code Reviewer"
+// in the language of msgs.
+func (msgs Messages) BotRoleReviewer() string {
+	return Catalog.Format(msgs.locale, "botRoleReviewer", nil)
+}
+
+// BotRoleReviewerPurpose says "Reviews recent changes across projects for regressions, edge cases, and missing tests before shipping."
+// in the language the app shows.
+func BotRoleReviewerPurpose() string {
+	return Catalog.Say("botRoleReviewerPurpose", nil)
+}
+
+// BotRoleReviewerPurpose says "Reviews recent changes across projects for regressions, edge cases, and missing tests before shipping."
+// in the language of msgs.
+func (msgs Messages) BotRoleReviewerPurpose() string {
+	return Catalog.Format(msgs.locale, "botRoleReviewerPurpose", nil)
+}
+
+// BotRoleResearcher says "Researcher"
+// in the language the app shows.
+func BotRoleResearcher() string {
+	return Catalog.Say("botRoleResearcher", nil)
+}
+
+// BotRoleResearcher says "Researcher"
+// in the language of msgs.
+func (msgs Messages) BotRoleResearcher() string {
+	return Catalog.Format(msgs.locale, "botRoleResearcher", nil)
+}
+
+// BotRoleResearcherPurpose says "Investigates bugs, logs, and architecture questions across repositories and summarizes verified findings."
+// in the language the app shows.
+func BotRoleResearcherPurpose() string {
+	return Catalog.Say("botRoleResearcherPurpose", nil)
+}
+
+// BotRoleResearcherPurpose says "Investigates bugs, logs, and architecture questions across repositories and summarizes verified findings."
+// in the language of msgs.
+func (msgs Messages) BotRoleResearcherPurpose() string {
+	return Catalog.Format(msgs.locale, "botRoleResearcherPurpose", nil)
+}
+
+// BotRoleOps says "Release & Ops"
+// in the language the app shows.
+func BotRoleOps() string {
+	return Catalog.Say("botRoleOps", nil)
+}
+
+// BotRoleOps says "Release & Ops"
+// in the language of msgs.
+func (msgs Messages) BotRoleOps() string {
+	return Catalog.Format(msgs.locale, "botRoleOps", nil)
+}
+
+// BotRoleOpsPurpose says "Tracks dirty branches, release readiness, failing checks, and follow-up work across projects."
+// in the language the app shows.
+func BotRoleOpsPurpose() string {
+	return Catalog.Say("botRoleOpsPurpose", nil)
+}
+
+// BotRoleOpsPurpose says "Tracks dirty branches, release readiness, failing checks, and follow-up work across projects."
+// in the language of msgs.
+func (msgs Messages) BotRoleOpsPurpose() string {
+	return Catalog.Format(msgs.locale, "botRoleOpsPurpose", nil)
+}
+
+// BotStarterAskTeam says "Ask the team"
+// in the language the app shows.
+func BotStarterAskTeam() string {
+	return Catalog.Say("botStarterAskTeam", nil)
+}
+
+// BotStarterAskTeam says "Ask the team"
+// in the language of msgs.
+func (msgs Messages) BotStarterAskTeam() string {
+	return Catalog.Format(msgs.locale, "botStarterAskTeam", nil)
+}
+
+// BotStarterReview says "Review recent changes"
+// in the language the app shows.
+func BotStarterReview() string {
+	return Catalog.Say("botStarterReview", nil)
+}
+
+// BotStarterReview says "Review recent changes"
+// in the language of msgs.
+func (msgs Messages) BotStarterReview() string {
+	return Catalog.Format(msgs.locale, "botStarterReview", nil)
+}
+
+// BotStarterReviewPrompt says "Review recent changes and flag any risks or missing tests."
+// in the language the app shows.
+func BotStarterReviewPrompt() string {
+	return Catalog.Say("botStarterReviewPrompt", nil)
+}
+
+// BotStarterReviewPrompt says "Review recent changes and flag any risks or missing tests."
+// in the language of msgs.
+func (msgs Messages) BotStarterReviewPrompt() string {
+	return Catalog.Format(msgs.locale, "botStarterReviewPrompt", nil)
+}
+
+// BotStarterBriefing says "Workspace briefing"
+// in the language the app shows.
+func BotStarterBriefing() string {
+	return Catalog.Say("botStarterBriefing", nil)
+}
+
+// BotStarterBriefing says "Workspace briefing"
+// in the language of msgs.
+func (msgs Messages) BotStarterBriefing() string {
+	return Catalog.Format(msgs.locale, "botStarterBriefing", nil)
+}
+
+// BotStarterBriefingPrompt says "Give me a quick briefing across all my projects: dirty branches, unpushed commits, waiting conversations, and active …"
+// in the language the app shows.
+func BotStarterBriefingPrompt() string {
+	return Catalog.Say("botStarterBriefingPrompt", nil)
+}
+
+// BotStarterBriefingPrompt says "Give me a quick briefing across all my projects: dirty branches, unpushed commits, waiting conversations, and active …"
+// in the language of msgs.
+func (msgs Messages) BotStarterBriefingPrompt() string {
+	return Catalog.Format(msgs.locale, "botStarterBriefingPrompt", nil)
+}
+
+// BotStarterPending says "Check pending work"
+// in the language the app shows.
+func BotStarterPending() string {
+	return Catalog.Say("botStarterPending", nil)
+}
+
+// BotStarterPending says "Check pending work"
+// in the language of msgs.
+func (msgs Messages) BotStarterPending() string {
+	return Catalog.Format(msgs.locale, "botStarterPending", nil)
+}
+
+// BotStarterPendingPrompt says "Which delegated tasks or conversations need my attention right now?"
+// in the language the app shows.
+func BotStarterPendingPrompt() string {
+	return Catalog.Say("botStarterPendingPrompt", nil)
+}
+
+// BotStarterPendingPrompt says "Which delegated tasks or conversations need my attention right now?"
+// in the language of msgs.
+func (msgs Messages) BotStarterPendingPrompt() string {
+	return Catalog.Format(msgs.locale, "botStarterPendingPrompt", nil)
+}
+
+// BotStarterDelegate says "Delegate a task"
+// in the language the app shows.
+func BotStarterDelegate() string {
+	return Catalog.Say("botStarterDelegate", nil)
+}
+
+// BotStarterDelegate says "Delegate a task"
+// in the language of msgs.
+func (msgs Messages) BotStarterDelegate() string {
+	return Catalog.Format(msgs.locale, "botStarterDelegate", nil)
+}
+
+// BotStarterDelegatePrompt says "Delegate this to the right project: "
+// in the language the app shows.
+func BotStarterDelegatePrompt() string {
+	return Catalog.Say("botStarterDelegatePrompt", nil)
+}
+
+// BotStarterDelegatePrompt says "Delegate this to the right project: "
+// in the language of msgs.
+func (msgs Messages) BotStarterDelegatePrompt() string {
+	return Catalog.Format(msgs.locale, "botStarterDelegatePrompt", nil)
+}
+
+// BotStarterTemplates says "Starter templates"
+// in the language the app shows.
+func BotStarterTemplates() string {
+	return Catalog.Say("botStarterTemplates", nil)
+}
+
+// BotStarterTemplates says "Starter templates"
+// in the language of msgs.
+func (msgs Messages) BotStarterTemplates() string {
+	return Catalog.Format(msgs.locale, "botStarterTemplates", nil)
+}
+
+// BotStarterTemplatesHelp says "Optional presets to prefill name and mission."
+// in the language the app shows.
+func BotStarterTemplatesHelp() string {
+	return Catalog.Say("botStarterTemplatesHelp", nil)
+}
+
+// BotStarterTemplatesHelp says "Optional presets to prefill name and mission."
+// in the language of msgs.
+func (msgs Messages) BotStarterTemplatesHelp() string {
+	return Catalog.Format(msgs.locale, "botStarterTemplatesHelp", nil)
+}
+
+// BotRulePlaceholder says "Add a standing preference (e.g. Always lead with conclusions)…"
+// in the language the app shows.
+func BotRulePlaceholder() string {
+	return Catalog.Say("botRulePlaceholder", nil)
+}
+
+// BotRulePlaceholder says "Add a standing preference (e.g. Always lead with conclusions)…"
+// in the language of msgs.
+func (msgs Messages) BotRulePlaceholder() string {
+	return Catalog.Format(msgs.locale, "botRulePlaceholder", nil)
+}
+
+// BotStandingRules says "Standing rules"
+// in the language the app shows.
+func BotStandingRules() string {
+	return Catalog.Say("botStandingRules", nil)
+}
+
+// BotStandingRules says "Standing rules"
+// in the language of msgs.
+func (msgs Messages) BotStandingRules() string {
+	return Catalog.Format(msgs.locale, "botStandingRules", nil)
+}
+
+// BotRuleAdd says "Add"
+// in the language the app shows.
+func BotRuleAdd() string {
+	return Catalog.Say("botRuleAdd", nil)
+}
+
+// BotRuleAdd says "Add"
+// in the language of msgs.
+func (msgs Messages) BotRuleAdd() string {
+	return Catalog.Format(msgs.locale, "botRuleAdd", nil)
+}
+
+// BotStandingRulesHelp says "Ongoing preferences saved in RULES.md. The bot can also add or remove rules during chat."
+// in the language the app shows.
+func BotStandingRulesHelp() string {
+	return Catalog.Say("botStandingRulesHelp", nil)
+}
+
+// BotStandingRulesHelp says "Ongoing preferences saved in RULES.md. The bot can also add or remove rules during chat."
+// in the language of msgs.
+func (msgs Messages) BotStandingRulesHelp() string {
+	return Catalog.Format(msgs.locale, "botStandingRulesHelp", nil)
+}
+
+// BotModelHelp says "Optional model override for this bot (for example, a faster model for routing and chat)."
+// in the language the app shows.
+func BotModelHelp() string {
+	return Catalog.Say("botModelHelp", nil)
+}
+
+// BotModelHelp says "Optional model override for this bot (for example, a faster model for routing and chat)."
+// in the language of msgs.
+func (msgs Messages) BotModelHelp() string {
+	return Catalog.Format(msgs.locale, "botModelHelp", nil)
+}
+
+// BotThinkingHelp says "Controls reasoning depth for this bot's own chat turns."
+// in the language the app shows.
+func BotThinkingHelp() string {
+	return Catalog.Say("botThinkingHelp", nil)
+}
+
+// BotThinkingHelp says "Controls reasoning depth for this bot's own chat turns."
+// in the language of msgs.
+func (msgs Messages) BotThinkingHelp() string {
+	return Catalog.Format(msgs.locale, "botThinkingHelp", nil)
+}
+
+// BotModelAndThinking says "Model & thinking"
+// in the language the app shows.
+func BotModelAndThinking() string {
+	return Catalog.Say("botModelAndThinking", nil)
+}
+
+// BotModelAndThinking says "Model & thinking"
+// in the language of msgs.
+func (msgs Messages) BotModelAndThinking() string {
+	return Catalog.Format(msgs.locale, "botModelAndThinking", nil)
+}
+
 // ImNoActiveMembers says "No active group members"
 // in the language the app shows.
 func ImNoActiveMembers() string {
@@ -308,6 +728,18 @@ func InboxWork() string {
 // in the language of msgs.
 func (msgs Messages) InboxWork() string {
 	return Catalog.Format(msgs.locale, "inboxWork", nil)
+}
+
+// SidebarRecent says "Recent"
+// in the language the app shows.
+func SidebarRecent() string {
+	return Catalog.Say("sidebarRecent", nil)
+}
+
+// SidebarRecent says "Recent"
+// in the language of msgs.
+func (msgs Messages) SidebarRecent() string {
+	return Catalog.Format(msgs.locale, "sidebarRecent", nil)
 }
 
 // InboxExec says "Open execution"

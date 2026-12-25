@@ -79,9 +79,10 @@ func (app *App) SidebarView() {
 			})
 			app.sidebarBots()
 			app.sidebarActivity()
+			app.sidebarRecent()
 			// The heading and the projects slide as activity above them
 			// comes and goes, rather than jumping.
-			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(28, 0, 4, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
+			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(8, 0, 0, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
 				ui.Text(tr("Projects")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
 				widgets.ToolButton("folder-plus", tr("Select project")).Key("add-project").OnClick(func() {
 					defer app.Bump()
@@ -120,10 +121,51 @@ func (app *App) sidebarActivity() {
 	})
 }
 
-func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Thread) {
+func (app *App) sidebarRecent() {
+	recent := ui.NewMemoFunc(func() []model.Thread {
+		app.track()
+		return app.SidebarRecentThreads()
+	}, nil)
+	expanded := func() bool {
+		app.revSignal().Get()
+		return !app.RecentCollapsed
+	}
+	ui.Show(func() bool { return len(recent.Get()) > 0 }, func() {
+		ui.Column().Key("recent").Style(style.Width(style.Fill), style.Margin(10, 0, 0, 0), style.Padding(0, 12, 0, 12), style.Gap(2), widgets.Disclosure, widgets.Follow).Children(func() {
+			toggle := widgets.Quiet().Key("recent-toggle").
+				Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Recent")).
+				Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 9, 0, 8), style.Gap(4), widgets.HoverColors)
+			toggle.Children(func() {
+				ui.Text(tr("Recent")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
+				widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), expanded, 90)
+			})
+			toggle.OnClick(func() {
+				app.RecentCollapsed = !app.RecentCollapsed
+				app.Bump()
+			})
+			ui.Show(expanded, func() {
+				ui.Column().Key("recent-threads").Style(style.Width(style.Fill), style.Gap(2), widgets.Disclosure).Children(func() {
+					widgets.SidebarThreads(recent.Get, func(th func() model.Thread) {
+						ui.Column().Style(style.Width(style.Fill), widgets.RowMotion).Children(func() {
+							app.threadRow(th)
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+func (app *App) sidebarProjectSnapshots(includeBots bool) []model.ProjectSnapshot {
 	s := app.C.State()
 	projects := make([]model.ProjectSnapshot, 0, len(s.Projects())+1)
 	seen := map[string]bool{}
+	botPaths := map[string]bool{}
+	for _, b := range app.C.BotViews() {
+		if b.HomePath != "" {
+			botPaths[b.HomePath] = true
+		}
+	}
 	for _, project := range s.Projects() {
 		threads := s.ProjectCache[project.Path]
 		if project.Path == s.Cwd {
@@ -132,26 +174,28 @@ func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Th
 		projects = append(projects, model.ProjectSnapshot{Threads: threads})
 		seen[project.Path] = true
 	}
-	for _, b := range app.C.BotViews() {
-		if b.HomePath == "" || seen[b.HomePath] {
-			continue
+	if includeBots {
+		for _, b := range app.C.BotViews() {
+			if b.HomePath == "" || seen[b.HomePath] {
+				continue
+			}
+			threads := s.ProjectCache[b.HomePath]
+			if b.HomePath == s.Cwd {
+				threads = s.Threads()
+			}
+			projects = append(projects, model.ProjectSnapshot{Threads: threads})
+			seen[b.HomePath] = true
 		}
-		threads := s.ProjectCache[b.HomePath]
-		if b.HomePath == s.Cwd {
-			threads = s.Threads()
-		}
-		projects = append(projects, model.ProjectSnapshot{Threads: threads})
-		seen[b.HomePath] = true
 	}
 	// Keep equal-time activity in project order, independent of selection.
 	// Daily chats have no project row, so append their paths in stable order.
 	paths := []string{}
 	for path := range s.ProjectCache {
-		if !seen[path] {
+		if !seen[path] && (includeBots || !botPaths[path]) {
 			paths = append(paths, path)
 		}
 	}
-	if !seen[s.Cwd] {
+	if !seen[s.Cwd] && (includeBots || !botPaths[s.Cwd]) {
 		found := false
 		for _, p := range paths {
 			found = found || p == s.Cwd
@@ -170,7 +214,15 @@ func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Th
 			projects = append([]model.ProjectSnapshot{{Threads: threads}}, projects...)
 		}
 	}
-	return msgfmt.SidebarActivityThreads(projects, app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
+	return projects
+}
+
+func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Thread) {
+	return msgfmt.SidebarActivityThreads(app.sidebarProjectSnapshots(true), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
+}
+
+func (app *App) SidebarRecentThreads() []model.Thread {
+	return msgfmt.SidebarRecentThreads(app.sidebarProjectSnapshots(false), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
 }
 
 // sidebarDivider draws the subtle hairline between the sidebar and main
@@ -569,7 +621,6 @@ func (app *App) header() {
 		if app.Section != "" {
 			title = tr(app.Section)
 		} else if inBot {
-			widgets.BotAvatar(activeBot.Name, len(activeBot.Members) > 0, 26)
 			title = activeBot.Name
 		}
 		ui.Text(title).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))

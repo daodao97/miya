@@ -64,6 +64,9 @@ type Host interface {
 	RegisteredProjects() []mcpproto.ProjectInfo
 	BotsList() []bot.View
 	ForgetBotMemory(workspace, fact string) (bool, error)
+	BotRules(workspace string) ([]string, error)
+	AddBotRule(workspace, rule string) ([]string, bool, error)
+	RemoveBotRule(workspace, selector string) ([]string, string, bool, error)
 }
 
 type Service struct{ host Host }

@@ -3,6 +3,7 @@ package widgets
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -177,7 +178,7 @@ func (v InboxView) Messages() {
 						Icon("player-pause", avatarSize*0.46, p.Muted)
 					})
 				} else {
-					BotAvatarTone(b.Name, isGroup, avatarSize, p.Subtle, p.Ink)
+					BotAvatarViewTone(b, avatarSize, p.Subtle, p.Ink)
 				}
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 					titleWeight := s.Weight(500)
@@ -242,6 +243,9 @@ type WorkFeed struct {
 	last          time.Time
 	loading       bool
 	selected, err string
+	followID      string
+	followDraft   string
+	followNote    string
 	generation    uint64
 }
 
@@ -266,6 +270,7 @@ func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
 	}
 	f.loading = true
 	f.err = ""
+	f.followNote = ""
 	gen := f.generation
 	req := appmodel.CollaborationRequest{Operation: "work_inbox"}
 	if review != nil {
@@ -287,6 +292,40 @@ func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
 		if err != nil {
 			f.err = err.Error()
 		} else if review != nil {
+			f.last = time.Time{}
+		}
+		v.Refresh()
+	})
+}
+
+func (f *WorkFeed) sendFollowUp(v WorkView, id, message string) {
+	message = strings.TrimSpace(message)
+	if f.loading || id == "" || message == "" {
+		return
+	}
+	f.loading = true
+	f.err = ""
+	f.followNote = ""
+	gen := f.generation
+	req := appmodel.CollaborationRequest{
+		Operation: "follow_up_task",
+		Arguments: CollaborationArgsJSON(appmodel.TaskFollowUp{
+			Source:  v.Source,
+			ID:      id,
+			Message: message,
+		}),
+	}
+	v.Call(req, func(_ json.RawMessage, err error) {
+		if gen != f.generation {
+			return
+		}
+		f.loading = false
+		if err != nil {
+			f.err = err.Error()
+		} else {
+			f.followID = ""
+			f.followDraft = ""
+			f.followNote = tr("Sent follow-up to worker")
 			f.last = time.Time{}
 		}
 		v.Refresh()
@@ -329,6 +368,12 @@ func (f *WorkFeed) Draw(v WorkView) {
 				ui.Row().Key("work-err").Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Align(s.Center), s.Radius(10), s.Background(p.Danger.Alpha(0.12)), Reveal).Children(func() {
 					Icon("alert-circle", 16, p.Danger)
 					ui.Text(f.err).Style(s.FontSize(font-1), s.TextColor(p.Danger), s.Grow(1), s.MinWidth(0)).Selectable()
+				})
+			}
+			if f.followNote != "" {
+				ui.Row().Key("work-note").Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Align(s.Center), s.Radius(10), s.Background(p.OK.Alpha(0.12)), Reveal).Children(func() {
+					Icon("check", 15, p.OK)
+					ui.Text(f.followNote).Style(s.FontSize(font-1), s.TextColor(p.OK), s.Grow(1), s.MinWidth(0))
 				})
 			}
 
@@ -520,6 +565,9 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		row.OnClick(func() {
 			if f.selected == it.ID {
 				f.selected = ""
+				if f.followID == it.ID {
+					f.followID = ""
+				}
 			} else {
 				f.selected = it.ID
 			}
@@ -530,10 +578,35 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			return
 		}
 		canReview := it.Reviewable && slices.Contains(v.Capability.Operations, "review_result")
-		hasActions := it.Target != "" || it.From != "" || canReview
+		canFollowUp := it.Target != "" && slices.Contains(v.Capability.Operations, "follow_up_task")
+		hasActions := it.Target != "" || it.From != "" || canReview || canFollowUp
 		detailText := strings.TrimSpace(msgfmt.NativeText(it.Detail))
 
 		ui.Column().Key("task-detail:"+it.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, padX, 14, sepInset), s.Gap(10), Disclosure).Children(func() {
+			// Delivery context line: project, git branch/changes, agent, timestamp.
+			var meta []string
+			if it.Workspace != "" {
+				wsMeta := it.Workspace
+				if it.GitBranch != "" {
+					wsMeta += " · " + it.GitBranch
+				}
+				if it.GitChanges > 0 {
+					wsMeta += fmt.Sprintf(" · %d %s", it.GitChanges, tr("uncommitted"))
+				}
+				meta = append(meta, wsMeta)
+			}
+			if it.Agent != "" {
+				meta = append(meta, it.Agent)
+			}
+			if !it.FinishedAt.IsZero() {
+				meta = append(meta, automation.FormatTime(it.FinishedAt))
+			} else if !it.CreatedAt.IsZero() {
+				meta = append(meta, automation.FormatTime(it.CreatedAt))
+			}
+			if len(meta) > 0 {
+				ui.Text(strings.Join(meta, " · ")).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+			}
+
 			if detailText != "" {
 				el := ui.Text(detailText).Style(s.Width(s.Fill), s.FontSize(font-1), s.LineHeight(1.48), s.TextColor(p.Ink))
 				if !v.Mobile {
@@ -542,6 +615,28 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			} else if !hasActions {
 				ui.Text(stateLabel).Style(s.FontSize(font-2), s.TextColor(p.Muted))
 			}
+
+			if len(it.Refused) > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(tr("Blocked by sandbox / approval boundary")).Style(s.FontSize(max(11, font-2.5)), s.FontWeight(500), s.TextColor(p.Warn))
+					for _, ref := range it.Refused {
+						ui.Text("• "+ref).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.MaxLines(2), s.Ellipsis("…"))
+					}
+				})
+			}
+
+			if len(it.Artifacts) > 0 {
+				var names []string
+				for _, art := range it.Artifacts {
+					if base := filepath.Base(strings.TrimSpace(art)); base != "" && base != "." {
+						names = append(names, base)
+					}
+				}
+				if len(names) > 0 {
+					ui.Text(tr("Artifacts")+": "+strings.Join(names, ", ")).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+				}
+			}
+
 			if hasActions {
 				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 					if it.Target != "" {
@@ -552,6 +647,22 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 					if it.From != "" {
 						inboxActionButton("origin:"+it.ID, tr("Original chat"), "message-circle", false, false, v.Mobile, font, p, func() {
 							v.OpenRef(it.From)
+						})
+					}
+					if canFollowUp {
+						followOpen := f.followID == it.ID
+						label := tr("Request changes")
+						if followOpen {
+							label = tr("Cancel")
+						}
+						inboxActionButton("follow-toggle:"+it.ID, label, "message-circle", false, f.loading, v.Mobile, font, p, func() {
+							if followOpen {
+								f.followID = ""
+							} else {
+								f.followID = it.ID
+								f.followDraft = ""
+							}
+							v.Refresh()
 						})
 					}
 					if canReview {
@@ -566,6 +677,28 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							f.request(v, &appmodel.ResultReview{ID: it.ID, Source: v.Source, Revision: it.Revision, Accept: accept})
 						})
 					}
+				})
+			}
+
+			if canFollowUp && f.followID == it.ID {
+				draftSig := ui.NewSignal(f.followDraft)
+				submit := func() {
+					text := strings.TrimSpace(draftSig.Peek())
+					if text != "" && !f.loading {
+						f.followDraft = text
+						f.sendFollowUp(v, it.ID, text)
+					}
+				}
+				inputH := float32(32)
+				if v.Mobile {
+					inputH = 44
+				}
+				ui.Row().Key("follow-row:"+it.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center), Reveal).Children(func() {
+					in := ui.TextInput(draftSig).Placeholder(tr("Tell the worker what to adjust or check next…"))
+					in.OnChange(func() { f.followDraft = draftSig.Peek() })
+					in.OnSubmit(submit)
+					in.Key("follow-input:"+it.ID).Label(tr("Request changes")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(inputH), s.FontSize(font-1)).AutoFocus()
+					inboxActionButton("follow-send:"+it.ID, tr("Send"), "arrow-up", true, f.loading, v.Mobile, font, p, submit)
 				})
 			}
 		})

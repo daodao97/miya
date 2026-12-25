@@ -697,7 +697,7 @@ func (app *App) composerInput(inBot bool) {
 							row.Children(func() {
 								switch {
 								case item.BotID != "":
-									widgets.BotAvatar(item.Name, false, 24)
+									widgets.BotAvatarBySpec(item.Avatar, item.Name, item.Name, false, false, 24, widgets.Chosen, widgets.Ink)
 								case item.Agent != "":
 									widgets.AgentIcon(item.Agent, 16)
 								case item.Ref != nil:

@@ -52,7 +52,7 @@ type Args struct {
 	State       dg.State `json:"state,omitempty"`
 }
 
-var commandNames = map[string]bool{"list_agents": true, "start_task": true, "read_task": true, "wait_task": true, "send_thread": true, "cancel_task": true, "resolve_task": true, "watch_task": true, "unwatch_task": true, "list_tasks": true}
+var commandNames = map[string]bool{"list_agents": true, "start_task": true, "tell_task": true, "read_task": true, "wait_task": true, "send_thread": true, "cancel_task": true, "resolve_task": true, "watch_task": true, "unwatch_task": true, "list_tasks": true}
 
 func init() {
 	str := func(description string) map[string]any {
@@ -60,7 +60,7 @@ func init() {
 	}
 	request := str("A unique request key for this operation. Preserve it when retrying the same request.")
 	taskID := str("Exact task_id returned by start_task or send_thread.")
-	for _, name := range []string{"list_agents", "start_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks"} {
+	for _, name := range []string{"list_agents", "start_task", "tell_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks"} {
 		props := map[string]any{}
 		required := []string{}
 		description := ""
@@ -69,6 +69,16 @@ func init() {
 		case "list_agents":
 			description = "List available agents and their native model and thinking choices."
 			readonly = true
+		case "tell_task":
+			description = "Forward follow-up instructions or revisions to an existing delegated task's worker session by task_id instead of starting a duplicate session. By default, completion resumes this conversation with the updated result."
+			props = map[string]any{
+				"request_id": request,
+				"task_id":    taskID,
+				"task":       str("Follow-up instructions or requested changes for the existing worker session."),
+				"title":      str("Optional updated short display name (defaults to the original task title)."),
+				"notify":     map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"},
+			}
+			required = []string{"request_id", "task_id", "task"}
 		case "start_task", "send_thread":
 			description = "Submit one independent task and return immediately. By default, completion resumes this conversation so you can read the fixed result and continue the user's work. While actively waiting, use wait_task repeatedly and inspect progress; a timeout does not finish your responsibility. Use notify=none only for explicitly record-only work."
 			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("An exact model choice from list_agents."), "effort": str("An exact thinking choice from list_agents.")}

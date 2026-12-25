@@ -2,11 +2,14 @@ package presentation
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"miya/internal/chat/model"
 	"miya/internal/chat/subagent"
 )
+
+const RecentThreadCount = 5
 
 // SidebarActivityThreads groups activity across projects in their displayed
 // order, independent of the selected project and compact project lists. A
@@ -33,6 +36,37 @@ func SidebarActivityThreads(projects []model.ProjectSnapshot, waits, unread func
 		}
 	}
 	return DisplayedThreads(waiting, true), DisplayedThreads(running, true), DisplayedThreads(completed, true)
+}
+
+// SidebarRecentThreads returns recent cross-project conversations ordered by
+// latest activity, excluding conversations already listed in activity groups
+// (waiting, running, completed) and settled automation runs.
+func SidebarRecentThreads(projects []model.ProjectSnapshot, waits, unread func(model.Thread) bool) []model.Thread {
+	seen := map[int]bool{}
+	var recent []model.Thread
+	for _, project := range projects {
+		for _, thread := range project.Threads {
+			if thread.ID == 0 || seen[thread.ID] {
+				continue
+			}
+			seen[thread.ID] = true
+			if thread.Loading {
+				continue
+			}
+			if (waits != nil && waits(thread)) || thread.Busy || (unread != nil && unread(thread)) {
+				continue
+			}
+			if thread.Automation != "" {
+				continue
+			}
+			recent = append(recent, thread)
+		}
+	}
+	sort.SliceStable(recent, func(i, j int) bool { return recent[i].LastActivityAt > recent[j].LastActivityAt })
+	if len(recent) > RecentThreadCount {
+		return recent[:RecentThreadCount]
+	}
+	return recent
 }
 
 // ActiveTurnMessages returns the slice of t.Messages belonging to the running

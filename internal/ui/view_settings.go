@@ -597,10 +597,10 @@ func (app *App) agentSwitches() {
 						app.C.UpgradeAgent(a.ID)
 					})
 				}
-				on := a.Enabled
+				on := ui.NewSignal(a.Enabled)
 				// The last enabled agent stays on, so a conversation can start.
-				ui.Switch(widgets.ValueSignal(&on), "").Key("on").Label(tr("Enable ") + a.Name).Disabled(a.Enabled && enabled <= 1).Style(style.NoShrink(true)).OnChange(func() {
-					app.C.SetAgentEnabled(a.ID, on)
+				ui.Switch(on, "").Key("on").Label(tr("Enable ") + a.Name).Disabled(a.Enabled && enabled <= 1).Style(style.NoShrink(true)).OnChange(func() {
+					app.C.SetAgentEnabled(a.ID, on.Peek())
 				})
 			})
 		})
@@ -669,14 +669,13 @@ func workspaceWindowSettings() {
 		if prefs.Load(workspaceWindowPref) == "window" {
 			i = 1
 		}
-		before := i
-		ui.Segmented(widgets.ValueSignal(&i), tr("Current window"), tr("New window")).Key("workspace-open-in").Label(title)
-		if i != before {
+		sig := ui.NewSignal(i)
+		ui.Segmented(sig, tr("Current window"), tr("New window")).Key("workspace-open-in").Label(title).OnChange(func() {
 			value := ""
-			if i == 1 {
+			if sig.Peek() == 1 {
 				value = "window"
 			}
 			prefs.Save(workspaceWindowPref, value)
-		}
+		})
 	})
 }

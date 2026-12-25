@@ -3,6 +3,9 @@ package view
 import (
 	"encoding/json"
 	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
+	"miya/internal/widgets"
 )
 
 func longReplyThread() model.Thread {
@@ -82,6 +86,50 @@ func TestReplyListsItsFiles(t *testing.T) {
 	}
 	if !tt.HasText("+c") {
 		t.Fatalf("file diff did not open: %v", tt.Texts())
+	}
+}
+
+func TestBotIMReplyAlignsTurnFilesWithActivityAndFooter(t *testing.T) {
+	edit, _ := json.Marshal(map[string]any{"file_path": "/p/project-inventory-2026-12-24.md", "old_string": "old line", "new_string": "new line 1\nnew line 2"})
+	host := newSnapshotHost(model.Thread{ID: 1, HistoryLoaded: true, Messages: []model.Message{
+		{ID: 1, Role: "user", Content: "整理项目档案"},
+		{ID: 2, Role: "tool", Kind: "claudeTool", Content: "Edit\n" + string(edit), Status: "completed"},
+		{ID: 3, Role: "assistant", Kind: "agentMessage", Content: "完整档案已保存到长期项目笔记。", Status: "completed"},
+	}})
+	for _, dark := range []bool{false, true} {
+		v := NewConversationView(host)
+		v.IMName = func() string { return "Miya" }
+		v.IMAvatar = func(string) (string, bool) { return "", true }
+		v.Copied[2] = true
+		tt := ui.NewTesterWith(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(widgets.Canvas)).Children(func() {
+				v.MessageList(host.ViewThread)
+			})
+		}, 744, 420, ui.TesterOptions{Dark: dark})
+		tt.SetScale(2)
+		tt.Frame()
+		act, okAct := tt.Find("Agent activity")
+		diffRow, okDiff := tt.Find("project-inventory-2026-12-24.md")
+		copyBtn, okCopy := tt.Find("Copy response")
+		if !okAct || !okDiff || !okCopy {
+			t.Fatalf("missing IM rows: act=%v diff=%v copy=%v texts=%v", okAct, okDiff, okCopy, tt.Texts())
+		}
+		if diffRow.X != act.X {
+			t.Fatalf("bot IM diff row X=%v does not align with activity X=%v (copy X=%v)", diffRow.X, act.X, copyBtn.X)
+		}
+		if dir := os.Getenv("MIYA_SNAPSHOT"); dir != "" {
+			name := "bot-im-diff-align-light.png"
+			if dark {
+				name = "bot-im-diff-align-dark.png"
+			}
+			f, err := os.Create(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = png.Encode(f, tt.Image())
+			_ = f.Close()
+		}
+		tt.Close()
 	}
 }
 

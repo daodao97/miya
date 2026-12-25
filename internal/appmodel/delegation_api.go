@@ -23,13 +23,20 @@ type WorkInbox struct {
 
 type WorkItem struct {
 	ID, Title, Detail, Owner, From, Target, Automation, Kind string
+	Workspace, Agent, GitBranch                              string
+	GitChanges                                               int
+	Refused, Artifacts                                       []string
 	Revision                                                 uint64
 	Waiting, Reviewable                                      bool
-	AcceptedAt                                               time.Time
+	CreatedAt, FinishedAt, AcceptedAt                        time.Time
 }
 
 type ResultReview struct {
 	Source, ID string
 	Revision   uint64
 	Accept     bool
+}
+
+type TaskFollowUp struct {
+	Source, ID, Message string
 }

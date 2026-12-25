@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/agent/profile"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -53,6 +54,55 @@ func TestMobileBotsReceiveAndThreadLookup(t *testing.T) {
 	if app.Bots.Detail == nil || app.Bots.SoulText != "# Scout\n" || app.Bots.MemoryText != "# Memory\n" {
 		t.Fatalf("unexpected mobile bot detail state: %+v", app.Bots)
 	}
+}
+
+func TestBotChatSharesSessionHeader(t *testing.T) {
+	m := composerApp(t)
+	m.State.Projects[0].Threads[0].Title = "Project chat"
+	b := bot.View{ID: "scout", Name: "Release notes and announcements", Agent: model.AgentClaude, HomePath: "/scout", HomeServerID: "chat", ProfileID: "work"}
+	m.State.Bots = []bot.View{b}
+	m.State.BotThreads = map[string][]model.Thread{
+		b.HomePath: {{ID: 2, ServerID: b.HomeServerID, Agent: b.Agent, ProfileID: b.ProfileID}},
+	}
+	m.State.Profiles = []profile.View{{ID: b.ProfileID, Name: "Work", Agent: b.Agent, Enabled: true, Usable: true}}
+	tt := ui.NewTester(m.ViewRoot, 320, 750)
+	defer tt.Close()
+	tt.SetPreferences(ui.Preferences{TextScale: 1.6})
+	tt.Advance(time.Second)
+	find := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q in %q", label, tt.Texts())
+		}
+		return r
+	}
+	title, subtitle := find("Project chat"), find("Claude Code · P")
+	checkPosition := func(label string, want ui.Rect) {
+		t.Helper()
+		got := find(label)
+		// Different glyphs can change line height by a fraction of a point.
+		dy := got.Center().Y - want.Center().Y
+		if got.X != want.X || got.W != want.W || dy < -1 || dy > 1 {
+			t.Fatalf("%q in bot header %v does not align with session header %v", label, got, want)
+		}
+	}
+	checkHeader := func(label string) {
+		t.Helper()
+		m.Refresh()
+		tt.Advance(time.Second)
+		checkPosition(b.Name, title)
+		checkPosition(label, subtitle)
+	}
+	m.openBotChat(b, false)
+	checkHeader("Claude Code · Work")
+	saveVoiceSnapshot(t, tt, "bot-header-compact")
+	m.State.Profiles = nil
+	checkHeader("Claude Code")
+	m.State.Bots[0].Paused = true
+	checkHeader(tr("Paused"))
+	m.Connected = false
+	checkHeader(tr("Disconnected"))
 }
 
 func TestBotChatSwitchesComposerWithSameModel(t *testing.T) {

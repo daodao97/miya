@@ -69,6 +69,7 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 				go func() {
 					err := app.C.RunBotLookAroundNow(id)
 					app.C.Dispatch(func() {
+						defer app.Bump()
 						app.Bots.Saving = false
 						if err != nil {
 							app.Bots.Err = err.Error()
@@ -80,6 +81,7 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 				}()
 			})
 			save := func() {
+				defer app.Bump()
 				b.Saving = true
 				b.Err = ""
 				sched, focus := b.EditLookSchedule, b.EditLookFocus
@@ -87,6 +89,7 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 				go func() {
 					next, err := app.C.ConfigureBotLookAround(in)
 					app.C.Dispatch(func() {
+						defer app.Bump()
 						app.Bots.Saving = false
 						if err != nil {
 							app.Bots.Err = err.Error()
@@ -286,6 +289,7 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 						go func() {
 							next, err := app.C.DeleteBotChannel(botID, chID)
 							app.C.Dispatch(func() {
+								defer app.Bump()
 								app.Bots.Saving = false
 								if err != nil {
 									app.Bots.Err = err.Error()
@@ -427,6 +431,7 @@ func (app *App) botChannelsPane(d *bot.Detail) {
 						go func() {
 							next, err := app.C.SaveBotChannel(in)
 							app.C.Dispatch(func() {
+								defer app.Bump()
 								app.Bots.Saving = false
 								if err != nil {
 									app.Bots.Err = err.Error()

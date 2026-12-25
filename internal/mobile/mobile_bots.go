@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ type MobileBots struct {
 
 	Group        widgets.GroupDraft
 	NewName      string
+	NewAvatar    string
 	NewPurpose   string
 	NewAgent     string
 	NewProfileID string
@@ -55,18 +57,25 @@ type MobileBots struct {
 	EditLookFocus    string
 	SoulText         string
 	MemoryText       string
+	NewRuleText      string
 
 	// Channel editor fields
 	bot.ChannelForm
 }
 
-func (m *App) sendBotRequest(req phoneproto.BotRequest) {
+func (m *App) sendBotRequest(req phoneproto.BotRequest) bool {
 	if !m.Connected || m.Conn == nil || !m.State.BotsSupported {
-		return
+		m.Bots.Loading = false
+		m.Bots.Saving = false
+		m.Bots.PendingID = ""
+		return false
 	}
 	raw, err := json.Marshal(req)
 	if err != nil {
-		return
+		m.Bots.Loading = false
+		m.Bots.Saving = false
+		m.Bots.PendingID = ""
+		return false
 	}
 	reqID := textutil.NewID()
 	m.Bots.PendingID = reqID
@@ -85,6 +94,7 @@ func (m *App) sendBotRequest(req phoneproto.BotRequest) {
 			})
 		}
 	}()
+	return true
 }
 
 func (m *App) applyMobileBotDetail(d bot.Detail) {
@@ -220,6 +230,7 @@ func (m *App) openNewBotMobile() {
 	b.Mode = "create"
 	b.Group = widgets.GroupDraft{}
 	b.NewName = ""
+	b.NewAvatar = ""
 	b.NewPurpose = ""
 	b.NewAgent = m.composerAgent()
 	b.NewProfileID = ""
@@ -233,17 +244,22 @@ func (m *App) openNewBotMobile() {
 }
 
 // drawerBots lists configured bots directly in the mobile drawer (mirroring
-// the desktop sidebar): tapping a bot opens its chat directly, and the
-// aligned trailing gear button opens its settings detail page.
+// the desktop sidebar): tapping a bot opens its chat directly, and bot
+// settings are available from the chat navigation bar's top-right gear button.
 func (m *App) drawerBots() {
 
 	p := m.Pal
-	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 14, 0)).Style(widgets.Follow).Children(func() {
-		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 4, 0)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 4, 0)).Style(widgets.Follow).Children(func() {
+		ui.Row().Key("bots-heading").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 10), style.Margin(0, 0, 0, 0)).Children(func() {
 			ui.Text(tr("Bots")).Style(style.FontSize(m.Font(13)), style.FontWeight(500), style.TextColor(p.muted), style.Grow(1))
-			for _, entry := range []struct{ mode, label string }{{"messages", tr("Messages")}, {"items", tr("Work items")}} {
-				m.phoneButtonBase().Key("inbox-"+entry.mode).Label(entry.label).Style(style.MinWidth(44), style.Height(44), style.PaddingX(8)).Children(func() {
-					ui.Text(entry.label).Style(style.TextColor(p.ink), style.FontSize(m.Font(14)))
+			for _, entry := range []struct{ mode, icon, label string }{
+				{"messages", "message-circle", tr("Messages")},
+				{"items", "list-check", tr("Work items")},
+			} {
+				btn := m.phoneButtonBase().Key("inbox-"+entry.mode).Label(entry.label).Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(mobileRadiusControl), style.Align(style.Center), style.Justify(style.Center)).Style(widgets.HoverColors)
+				btn.Style(style.Pressed(style.Background(p.surface)))
+				btn.Children(func() {
+					widgets.Icon(entry.icon, 18, p.muted)
 				}).OnClick(func() {
 					m.Bots.Mode = entry.mode
 					m.Bots.Err, m.Bots.StatusNote = "", ""
@@ -273,7 +289,7 @@ func (m *App) drawerBots() {
 					if v.Paused {
 						widgets.Icon("player-pause", 19, p.muted)
 					} else {
-						widgets.BotAvatar(v.Name, len(v.Members) > 0, 28)
+						widgets.BotAvatarView(v, 28)
 					}
 					nameEl := ui.Text(v.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if v.Paused {
@@ -302,16 +318,6 @@ func (m *App) drawerBots() {
 					defer m.Refresh()
 					m.openBotChat(v, false)
 				})
-				cfg := m.phoneButtonBase().Style(style.Width(44), style.Height(44), style.Padding(0), style.Radius(mobileRadiusControl), style.Align(style.Center), style.Justify(style.Center)).Label(tr("Bot settings")).Style(widgets.HoverColors)
-				cfg.Style(style.Pressed(style.Background(p.surface)))
-				cfg.Children(func() {
-					widgets.Icon("settings", 18, p.muted)
-				})
-				cfg.OnClick(func() {
-					defer m.Refresh()
-					m.openBotDetailMobile(v.ID)
-					m.OpenDrawerPage("/bots")
-				})
 			})
 		}
 	})
@@ -321,10 +327,10 @@ func (m *App) openBotDetailMobile(id string) {
 	if m.Bots.SelectedID != id {
 		m.Bots.Tab = mobileBotTabGeneral
 		m.Bots.ChannelEditing = false
+		m.Bots.Detail = nil
 	}
 	m.Bots.Mode = "detail"
 	m.Bots.SelectedID = id
-	m.Bots.Detail = nil
 	m.Bots.ConfirmDelete = ""
 	m.Bots.Err = ""
 	m.Bots.StatusNote = ""
@@ -375,25 +381,39 @@ func (m *App) botsHeader() {
 		m.leave()
 	}
 	b := &m.Bots
-	if (b.Loading || b.Saving) && time.Since(b.RequestedAt) > 15*time.Second {
+	if (b.Loading || b.Saving) && !b.RequestedAt.IsZero() && time.Since(b.RequestedAt) > 15*time.Second {
 		b.Loading = false
 		b.Saving = false
+		b.PendingID = ""
 		b.Err = tr("Request timed out. Try again.")
 	}
 	title := tr("Bots")
 	subtitle := ""
+	var detailBot bot.View
 	if b.Mode == "create" {
 		title = tr("New bot")
-	} else if b.Mode == "detail" && b.Detail != nil {
-		title = b.Detail.Bot.Name
-		if b.Detail.Bot.Agent != "" {
-			subtitle = model.AgentName(b.Detail.Bot.Agent)
+	} else if b.Mode == "detail" {
+		if b.Detail != nil {
+			detailBot = b.Detail.Bot
+		} else if b.SelectedID != "" {
+			for _, v := range m.State.Bots {
+				if v.ID == b.SelectedID {
+					detailBot = v
+					break
+				}
+			}
 		}
-		if b.Detail.Bot.Paused {
-			if subtitle != "" {
-				subtitle += " · " + tr("Paused")
-			} else {
-				subtitle = tr("Paused")
+		if detailBot.ID != "" {
+			title = detailBot.Name
+			if detailBot.Agent != "" {
+				subtitle = model.AgentName(detailBot.Agent)
+			}
+			if detailBot.Paused {
+				if subtitle != "" {
+					subtitle += " · " + tr("Paused")
+				} else {
+					subtitle = tr("Paused")
+				}
 			}
 		}
 	}
@@ -407,10 +427,10 @@ func (m *App) botsHeader() {
 		Subtitle:      subtitle,
 		TrailingCount: trailingCount,
 		Trailing: func() {
-			if b.Mode == "detail" && b.Detail != nil {
+			if b.Mode == "detail" && detailBot.ID != "" {
 				m.navAction("bot-open-chat", tr("Open chat"), "message-circle").OnClick(func() {
 					defer m.Refresh()
-					m.openBotChat(b.Detail.Bot, false)
+					m.openBotChat(detailBot, false)
 				})
 			} else if b.Mode == "create" {
 				m.navAction("bot-cancel", tr("Cancel"), "x").OnClick(func() {
@@ -486,7 +506,11 @@ func (m *App) mobileBotsListView() {
 			}
 			row := m.settingsButton(v.Name).Style(style.Gap(12))
 			row.Children(func() {
-				widgets.Icon("user-circle", 22, p.ink)
+				if v.Paused {
+					widgets.Icon("player-pause", 22, p.muted)
+				} else {
+					widgets.BotAvatarView(v, 30)
+				}
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						ui.Text(v.Name).Style(style.FontSize(m.Font(16)), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
@@ -513,6 +537,34 @@ func (m *App) mobileBotCreateView() {
 	if m.State.Collaboration != nil && m.State.Collaboration.BotGroups {
 		b.Group.Draw(m.State.Bots, &b.NewName, b.Saving, m.Font(15), m.Refresh)
 	}
+	if b.Group.Mode == "" {
+		m.settingsGroup(tr("Starter templates"), tr("Optional presets to prefill name and mission."), func() {
+			for i, tpl := range widgets.BotRoleTemplates() {
+				tpl := tpl
+				if i > 0 {
+					m.settingsSeparator()
+				}
+				active := strings.TrimSpace(b.NewName) == tpl.Name && strings.TrimSpace(b.NewPurpose) == tpl.Purpose
+				row := m.settingsButton(tpl.Name).Style(style.Gap(12)).Disabled(b.Saving)
+				row.Children(func() {
+					widgets.BotAvatarBySpec(tpl.Avatar, tpl.Name, tpl.Name, false, false, 28, m.Pal.surface, m.Pal.ink)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Text(tpl.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.TextColor(m.Pal.ink))
+						ui.Text(tpl.Purpose).Style(style.FontSize(m.Font(12)), style.TextColor(m.Pal.muted), style.MaxLines(2), style.Ellipsis("…"))
+					})
+					if active {
+						widgets.Icon("check", 18, m.Pal.link)
+					}
+				})
+				row.OnClick(func() {
+					defer m.Refresh()
+					b.NewName = tpl.Name
+					b.NewPurpose = tpl.Purpose
+					b.NewAvatar = tpl.Avatar
+				})
+			}
+		})
+	}
 	m.settingsGroup(tr("Identity"), tr("Written to SOUL.md as the bot's starting mission."), func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			ui.Text(tr("Name")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
@@ -522,6 +574,14 @@ func (m *App) mobileBotCreateView() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			ui.Text(tr("Purpose")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
 			m.mobileTextArea("mbot-purpose", &b.NewPurpose, tr("Purpose"), tr("Optional: what this bot is for and how it should work"), 3, 6, true)
+		})
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			ui.Text(tr("Avatar")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
+			widgets.BotAvatarPicker(b.NewAvatar, b.NewName, b.NewName, b.Group.Mode != "", false, b.Saving, true, func(av string) {
+				b.NewAvatar = av
+				m.Refresh()
+			})
 		})
 	})
 
@@ -545,6 +605,7 @@ func (m *App) mobileBotCreateView() {
 				Action: "create",
 				Create: &bot.CreateInput{
 					Name:    b.NewName,
+					Avatar:  b.NewAvatar,
 					Purpose: b.NewPurpose,
 					Members: b.Group.Members, Starters: b.Group.Starters(b.NewName),
 					Agent:     b.NewAgent,
@@ -671,14 +732,37 @@ func (m *App) mobileBotPermissionGroup(selected string, disabled bool, pick func
 func (m *App) mobileBotDetailView() {
 	b := &m.Bots
 	p := m.Pal
+	if b.SelectedID != "" && !b.Loading && b.Err == "" && (b.Detail == nil || b.Detail.Bot.ID != b.SelectedID) && m.Connected && m.Conn != nil && m.State.BotsSupported {
+		m.openBotDetailMobile(b.SelectedID)
+	}
 	if b.Loading && b.Detail == nil {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16, 4), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-			ui.Spinner()
-			ui.Text(tr("Loading…")).Style(style.FontSize(m.Font(15)), style.TextColor(p.muted))
+		widgets.TimedView(nil, func(after func(time.Duration)) {
+			if !b.RequestedAt.IsZero() {
+				if rem := 15*time.Second - time.Since(b.RequestedAt); rem > 0 {
+					after(rem)
+				} else {
+					b.Loading = false
+					b.Saving = false
+					b.PendingID = ""
+					b.Err = tr("Request timed out. Try again.")
+					m.Refresh()
+					return
+				}
+			}
+			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16, 4), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text(tr("Loading…")).Style(style.FontSize(m.Font(15)), style.TextColor(p.muted))
+			})
 		})
 		return
 	}
 	if b.Detail == nil {
+		if b.SelectedID != "" && m.Connected && m.State.BotsSupported {
+			m.secondaryActionButton("mbot-retry", tr("Retry"), false).OnClick(func() {
+				defer m.Refresh()
+				m.openBotDetailMobile(b.SelectedID)
+			})
+		}
 		return
 	}
 	d := b.Detail
@@ -763,6 +847,22 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 				Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Paused: &paused},
 			})
 		})
+		m.settingsSeparator()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
+			ui.Text(tr("Avatar")).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted))
+			widgets.BotAvatarPicker(d.Bot.Avatar, d.Bot.Name, d.Bot.Name, len(d.Bot.Members) > 0, d.Bot.Builtin, b.Saving, true, func(av string) {
+				if b.Saving || d.Bot.Avatar == av {
+					return
+				}
+				val := av
+				b.Saving = true
+				m.sendBotRequest(phoneproto.BotRequest{
+					Action: "update",
+					Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Avatar: &val},
+				})
+				m.Refresh()
+			})
+		})
 	})
 
 	m.mobileBotAgentGroup(d.Bot.Agent, b.Saving, func(id string) {
@@ -781,6 +881,7 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 			Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, ProfileID: &pid},
 		})
 	})
+	m.mobileBotModelGroup(d)
 
 	m.mobileBotPermissionGroup(agentpolicy.Normalize(d.Bot.Policy), b.Saving, func(pol string) {
 		b.Saving = true
@@ -830,6 +931,106 @@ func (m *App) mobileBotGeneralTab(d *bot.Detail) {
 			})
 		}
 	})
+}
+
+func (m *App) mobileBotModelGroup(d *bot.Detail) {
+	b := &m.Bots
+	var models []string
+	var efforts []string
+	for _, ag := range m.State.Agents {
+		if ag.Agent != d.Bot.Agent {
+			continue
+		}
+		for _, opt := range ag.Models {
+			if strings.TrimSpace(opt.Value) != "" && !slices.Contains(models, opt.Value) {
+				models = append(models, opt.Value)
+			}
+			for _, ef := range opt.Efforts {
+				if strings.TrimSpace(ef) != "" && !slices.Contains(efforts, ef) {
+					efforts = append(efforts, ef)
+				}
+			}
+		}
+	}
+	if len(models) == 0 && len(efforts) == 0 && d.Bot.Model == "" && d.Bot.Effort == "" {
+		return
+	}
+	if len(models) > 0 || d.Bot.Model != "" {
+		choices := append([]string{""}, models...)
+		if d.Bot.Model != "" && !slices.Contains(choices, d.Bot.Model) {
+			choices = append(choices, d.Bot.Model)
+		}
+		m.settingsGroup(tr("Model"), tr("Optional model override for this bot (for example, a faster model for routing and chat)."), func() {
+			ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Model")).Children(func() {
+				for i, id := range choices {
+					id := id
+					if i > 0 {
+						m.settingsSeparator()
+					}
+					label := tr("Default")
+					if id != "" {
+						label = id
+					}
+					row := m.settingsButton(label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(d.Bot.Model == id).Disabled(b.Saving)
+					row.Children(func() {
+						ui.Text(label).Style(style.FontSize(m.Font(15)), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+						if d.Bot.Model == id {
+							widgets.Icon("check", 18, m.Pal.link)
+						}
+					})
+					row.OnClick(func() {
+						defer m.Refresh()
+						if d.Bot.Model != id {
+							val := id
+							b.Saving = true
+							m.sendBotRequest(phoneproto.BotRequest{
+								Action: "update",
+								Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Model: &val},
+							})
+						}
+					})
+				}
+			})
+		})
+	}
+	if len(efforts) > 0 || d.Bot.Effort != "" {
+		choices := append([]string{""}, efforts...)
+		if d.Bot.Effort != "" && !slices.Contains(choices, d.Bot.Effort) {
+			choices = append(choices, d.Bot.Effort)
+		}
+		m.settingsGroup(tr("Thinking"), tr("Controls reasoning depth for this bot's own chat turns."), func() {
+			ui.Column().Style(style.Width(style.Fill)).Role(ui.RoleRadioGroup).Label(tr("Thinking")).Children(func() {
+				for i, ef := range choices {
+					ef := ef
+					if i > 0 {
+						m.settingsSeparator()
+					}
+					label := tr("Default")
+					if ef != "" {
+						label = tr(ef)
+					}
+					row := m.settingsButton(label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(d.Bot.Effort == ef).Disabled(b.Saving)
+					row.Children(func() {
+						ui.Text(label).Style(style.FontSize(m.Font(15)), style.Grow(1), style.MinWidth(0))
+						if d.Bot.Effort == ef {
+							widgets.Icon("check", 18, m.Pal.link)
+						}
+					})
+					row.OnClick(func() {
+						defer m.Refresh()
+						if d.Bot.Effort != ef {
+							val := ef
+							b.Saving = true
+							m.sendBotRequest(phoneproto.BotRequest{
+								Action: "update",
+								Update: &bot.UpdateInput{ID: d.Bot.ID, Version: d.Bot.Version, Effort: &val},
+							})
+						}
+					})
+				}
+			})
+		})
+	}
 }
 
 func (m *App) mobileBotAttentionGroup(d *bot.Detail) {
@@ -884,6 +1085,47 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 			b.Saving = true
 			s := b.SoulText
 			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Soul: &s}})
+		})
+	})
+
+	m.settingsGroup(tr("Standing rules"), tr("Ongoing preferences saved in RULES.md. The bot can also add or remove rules during chat."), func() {
+		for i, r := range d.Rules {
+			i, r := i, r
+			if i > 0 {
+				m.settingsSeparator()
+			}
+			ui.Row().Key(fmt.Sprintf("mrule:%d:%s", i, r)).Style(style.Width(style.Fill), style.MinHeight(52), style.Padding(8, 12, 8, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Text(fmt.Sprintf("%d.", i+1)).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.FontFeatures("tnum"), style.NoShrink(true))
+				ui.Text(r).Style(style.FontSize(m.Font(15)), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0))
+				del := m.phoneButtonBase().Key(fmt.Sprintf("mdel-rule:%d", i)).Label(tr("Remove")).Disabled(b.Saving).Style(style.Width(44), style.Height(44), style.Align(style.Center), style.Justify(style.Center))
+				del.Children(func() { widgets.Icon("x", 16, p.muted) })
+				del.OnClick(func() {
+					defer m.Refresh()
+					b.Saving = true
+					next := make([]string, 0, len(d.Rules)-1)
+					next = append(next, d.Rules[:i]...)
+					next = append(next, d.Rules[i+1:]...)
+					m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Rules: &next}})
+				})
+			})
+		}
+		if len(d.Rules) > 0 {
+			m.settingsSeparator()
+		}
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16), style.Gap(8)).Children(func() {
+			m.mobileInput("mnew-rule", &b.NewRuleText, tr("Standing rules"), tr("Add a standing preference (e.g. Always lead with conclusions)…"), true)
+		})
+		m.settingsSeparator()
+		m.settingsAction(tr("Add")).Disabled(b.Saving || strings.TrimSpace(b.NewRuleText) == "").OnClick(func() {
+			defer m.Refresh()
+			text := strings.TrimSpace(b.NewRuleText)
+			if text == "" {
+				return
+			}
+			b.NewRuleText = ""
+			b.Saving = true
+			next := append(slices.Clone(d.Rules), text)
+			m.sendBotRequest(phoneproto.BotRequest{Action: "save-files", Files: &bot.FilesUpdate{ID: d.Bot.ID, Rules: &next}})
 		})
 	})
 

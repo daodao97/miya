@@ -17,6 +17,27 @@ import (
 func (c *Controller) startCollaboration(caller model.Thread, name string, a coordinator.Args) (any, error) {
 	s := c.Collaboration
 	from := c.ThreadRef(caller).URL()
+	if name == "tell_task" {
+		if !s.Manager.CanAccess(from, a.TaskID) {
+			return nil, errors.New("ACCESS_DENIED: Task is not visible to this conversation")
+		}
+		prev, err := s.Manager.Read(a.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if prev.Target == "" {
+			return nil, errors.New("THREAD_NOT_FOUND: Task has not started a worker conversation yet")
+		}
+		a.Thread = prev.Target
+		a.PreviousTaskID = prev.ID
+		if a.Title == "" {
+			a.Title = prev.Title
+		}
+		if a.ProfileID == "" {
+			a.ProfileID = prev.ProfileID
+		}
+		name = "send_thread"
+	}
 	if a.RoleID != "" && (name != "start_task" || a.Agent != "" || a.ProfileID != "" || a.Model != "" || a.Effort != "") {
 		return nil, errors.New("INVALID_ARGUMENT: role_id supplies its own execution settings")
 	}

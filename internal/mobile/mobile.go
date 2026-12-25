@@ -159,6 +159,7 @@ type App struct {
 	// selected is the phone's workspace for new conversations.
 	Selected            string
 	ExpandedProject     string
+	RecentCollapsed     bool
 	projectsExpanded    bool
 	ThreadListExpanded  map[string]bool
 	AutomationRunsShown map[string]bool // projects whose settled automation runs are listed
@@ -207,6 +208,7 @@ type App struct {
 	// An empty value reserves an in-flight lookup or download.
 	PreviewPaths   map[string]string
 	PreviewRetries map[string]int
+	mdImages       mobileMarkdownImages
 	// commands are Claude Code\'s slash commands, by project; asked
 	// marks those requested on this connection.
 	Commands map[string][]model.ComposerChoice
@@ -295,7 +297,7 @@ func (m *App) paletteTheme(dark bool) (mobilePalette, *ui.Theme) {
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Bg, p.surface, p.line, p.line
 	t.Text, t.TextMuted, t.Accent, t.AccentText = p.ink, p.muted, p.ink, p.Bg
 	t.Danger, t.Success, t.Warning = p.danger, p.ok, p.warn
-	t.FontSize = m.Font(17)
+	t.FontSize = m.Font(16)
 	return p, t
 }
 
@@ -318,7 +320,7 @@ func NewMobileApp() *App {
 	m.View.Md = markdown.Options{
 		OnLink:    m.openMessageLink,
 		CodeLink:  localWebCodeLink,
-		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
+		LoadImage: m.loadMarkdownImage,
 	}
 	m.View.ImagePreview = m.messageImagePreview
 	m.View.OnHandoff = m.handoffToNewThread
@@ -638,6 +640,9 @@ func (m *App) disconnectDesktop(unregister, preserveDesktop bool) {
 	m.DesktopClosing = nil // leases end with their connection
 	m.DesktopPreviews = nil
 	m.Autos.Loading = false
+	m.Bots.Loading = false
+	m.Bots.Saving = false
+	m.Bots.PendingID = ""
 }
 
 // forget unpairs the desktop.
@@ -829,6 +834,7 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				}
 				m.PreviewPaths = nil // Retry previews requested while offline.
 				m.PreviewRetries = nil
+				m.retryOfflineMarkdownImages()
 				canAttemptResume := serverSessionID != "" && m.resumeSessionID != "" && m.resumeDesktop == m.Link
 				if canAttemptResume {
 					m.resumingSession = true
@@ -1674,6 +1680,14 @@ func (m *App) ViewRoot() {
 		}
 		return m.chatBot(m.ComposerProject()).Name
 	}).Get
+	m.View.IMAvatar = func(name string) (string, bool) {
+		for _, v := range m.State.Bots {
+			if strings.EqualFold(v.Name, name) {
+				return v.Avatar, v.Builtin
+			}
+		}
+		return "", false
+	}
 	type viewKey struct {
 		loaded, dark bool
 		link         string
@@ -1695,7 +1709,7 @@ func (m *App) buildRoot() {
 	m.View.Md.LinkMenu = widgets.MessageLinkMenu(m.ComposerProject())
 	m.textScale = c.Preferences().TextScale
 	// Before SetTheme, the theme is the system's appearance.
-	if dark := c.Theme().Dark; !m.themed || dark != m.Dark || m.View.Theme.FontSize != m.Font(17) {
+	if dark := c.Theme().Dark; !m.themed || dark != m.Dark || m.View.Theme.FontSize != m.Font(16) {
 		m.ApplyPalette(dark)
 	}
 	_, lightTheme := m.paletteTheme(false)
@@ -2086,7 +2100,13 @@ func (m *App) listPage(path string) {
 			}
 			m.quotaDrawerShown = visible
 		})
-		ui.Watch(dragging.Get, func(active, _ bool) { m.DrawerDragging = active })
+		ui.Watch(dragging.Get, func(active, _ bool) {
+			m.DrawerDragging = active
+			// A horizontal drag bypasses the scroll pan that runs KeyboardDismiss.
+			if active {
+				c.Blur()
+			}
+		})
 		row.Children(func() {
 			// mygo rechecks the touch origin on every move. Keep the list
 			// sliding under that point from taking over a horizontal drag.
@@ -2194,7 +2214,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 	// A finger's pan comes to this handler first, as a precise scroll;
 	// stationary taps press the buttons, and vertical scrolls go on to the list.
 	// It slides as the search field, an error or the quotas open above it.
-	drawerList := ui.ScrollView().Key("drawer-projects").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow)
+	drawerList := ui.ScrollView().Key("drawer-projects").KeyboardDismiss().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow)
 	widgets.ScrollbarsWhileScrolling(drawerList)
 	drawerList.OnScroll(func(ev ui.ScrollEvent) bool {
 		if ev.Precise && !ev.Momentum && ev.DX > 8 && ev.DX > max(ev.DY, -ev.DY) {
@@ -2229,13 +2249,14 @@ func (m *App) drawerContent(settledOpen func() bool) {
 					m.Autos.RequestedAt = time.Time{}
 					m.OpenDrawerPage("/automations")
 				})
-				ui.Box().Key("navigation-separator").Style(mygostyle.Height(16))
+				ui.Box().Key("navigation-separator").Style(mygostyle.Height(4))
 				ui.Show(func() bool {
 					m.revision().Get()
 					return m.State.BotsSupported
 				}, m.drawerBots)
 				m.drawerActivity()
-				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(0, 0, 6, 0)).Style(widgets.Follow)
+				m.drawerRecent()
+				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(6, 0, 4, 0)).Style(widgets.Follow)
 				ui.Watch(func() bool {
 					m.revision().Get()
 					return !m.projectsExpanded && len(m.State.Projects) > 0
@@ -2291,7 +2312,9 @@ func (m *App) ShowProject(path string) {
 
 func (m *App) threadView(drawerVisible func() bool) {
 	p := m.Pal
-	type threadHeading struct{ title, subtitle, agent, project string }
+	type threadHeading struct {
+		title, subtitle, project, botID string
+	}
 	// Switching conversations keeps the /thread page mounted.
 	heading := ui.NewMemo(func() threadHeading {
 		m.revision().Get()
@@ -2312,20 +2335,32 @@ func (m *App) threadView(drawerVisible func() bool) {
 				project = m.project(m.NewProject)
 			}
 		}
-		if b := m.chatBot(project.Path); b.ID != "" {
-			return threadHeading{msgfmt.NativeText(b.Name), m.HeaderConnectionLine(), agent, project.Path}
+		b := m.chatBot(project.Path)
+		projectName := project.Name
+		if b.ID != "" {
+			// The bot's home is named after the bot, already shown as the title.
+			title, projectName = b.Name, ""
 		}
-		subtitle := project.Name
-		if agent != "" {
+		subtitle := projectName
+		if b.Paused {
+			subtitle = tr("Paused")
+		} else if agent != "" {
 			subtitle = appmodel.AgentName(agent)
 			if pid := m.composerProfileID(agent); pid != "" && pid != profile.LegacyID(agent) {
-				subtitle += " · " + m.profileLabel(pid)
+				if v, ok := m.profileView(pid); ok && v.Name != "" {
+					subtitle += " · " + v.Name
+				}
 			}
-			if project.Name != "" {
-				subtitle += " · " + project.Name
+			if projectName != "" {
+				subtitle += " · " + projectName
 			}
 		}
-		return threadHeading{msgfmt.NativeText(title), textutil.FirstNonEmpty(m.HeaderConnectionLine(), subtitle), agent, project.Path}
+		return threadHeading{
+			title:    msgfmt.NativeText(title),
+			subtitle: textutil.FirstNonEmpty(m.HeaderConnectionLine(), subtitle),
+			project:  project.Path,
+			botID:    b.ID,
+		}
 	})
 	ui.DynamicOn(heading.Get, func(h threadHeading) {
 		m.navBar(navBarOptions{
@@ -2334,6 +2369,14 @@ func (m *App) threadView(drawerVisible func() bool) {
 			Subtitle:      h.subtitle,
 			TrailingCount: 1,
 			Trailing: func() {
+				if h.botID != "" {
+					m.navAction("bot-settings", tr("Bot settings"), "settings").OnClick(func() {
+						defer m.Refresh()
+						m.openBotDetailMobile(h.botID)
+						m.OpenDrawerPage("/bots")
+					})
+					return
+				}
 				more := m.navAction("more", tr("More"), "dots")
 				m.conversationActions(more, h.project)
 			},
@@ -2357,7 +2400,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 	// Only the opaque part of the floating bar obscures the last message.
 	composerHeight := ui.NewSignal[float32](0)
 	ui.Column().Key("conversation-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
-		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+		ui.Column().KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			ui.DynamicOn(floating.Get, func(floating bool) {
 				if floating {
 					m.View.MessageListWithOverlay(m.Viewer.Current, func() float32 {
@@ -2430,7 +2473,10 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 	if b := m.chatBot(proj.Path); b.ID != "" {
 		ui.Dynamic(func() {
 			m.revision().Get()
-			widgets.BotWelcome(m.chatBot(proj.Path), m.State.Bots, m.Font(16))
+			widgets.BotWelcomeInteractive(m.chatBot(proj.Path), m.State.Bots, m.Font(16), true, func(prompt string) {
+				m.Draft = prompt
+				m.Refresh()
+			})
 		})
 		return
 	}
@@ -2446,7 +2492,7 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 	hasActivity := ui.NewMemo(func() bool { return len(items.Get()) > 0 })
 	activeIntro := mygostyle.Padding(28, 16, 20, 16)
 	emptyIntro := mygostyle.Of(mygostyle.MinHeight(220), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(24))
-	ui.ScrollView().Key("draft-intro").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key("draft-intro").KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 		intro := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(14))
 		intro.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 			if hasActivity.Get() {

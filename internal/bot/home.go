@@ -120,17 +120,19 @@ func writeIfMissing(path, content string) error {
 type HomeFiles struct {
 	Soul   string
 	Memory string
+	Rules  []string
 	Topics []string
 	Skills []string
 }
 
-// ReadHomeFiles reads SOUL.md, MEMORY.md, memory/*.md names, and skills/*/SKILL.md names.
+// ReadHomeFiles reads SOUL.md, MEMORY.md, RULES.md, memory/*.md names, and skills/*/SKILL.md names.
 func ReadHomeFiles(folder string) HomeFiles {
 	soul, _ := os.ReadFile(filepath.Join(folder, SoulFileName))
 	mem, _ := os.ReadFile(filepath.Join(folder, MemoryFileName))
 	return HomeFiles{
 		Soul:   string(soul),
 		Memory: string(mem),
+		Rules:  ReadRules(folder),
 		Topics: listMemoryTopics(folder),
 		Skills: listSkills(folder),
 	}

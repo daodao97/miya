@@ -114,6 +114,7 @@ private final class MiyaFiles: UIViewController, WKNavigationDelegate, WKUIDeleg
     var preview: URL?
     var back: UIBarButtonItem!
     var forward: UIBarButtonItem!
+    var toggleMode: UIBarButtonItem!
     var save: UIBarButtonItem!
     var finished = false
 
@@ -144,10 +145,16 @@ private final class MiyaFiles: UIViewController, WKNavigationDelegate, WKUIDeleg
         back.accessibilityLabel = miyaText("Back")
         forward = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain, target: self, action: #selector(goForward))
         forward.accessibilityLabel = miyaText("Forward")
+        toggleMode = UIBarButtonItem(image: UIImage(systemName: "chevron.left.forwardslash.chevron.right"), style: .plain, target: self, action: #selector(togglePreviewMode))
+        toggleMode.accessibilityLabel = miyaText("Source")
+        toggleMode.isEnabled = false
         save = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(downloadCurrent))
         save.accessibilityLabel = miyaText("Download or share this file")
-        toolbarItems = [back, .flexibleSpace(), forward, .flexibleSpace(), UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(reload)), .flexibleSpace(), save]
-        if isWebService { toolbarItems = Array(toolbarItems!.dropLast(2)) }
+        if isWebService {
+            toolbarItems = [back, .flexibleSpace(), forward, .flexibleSpace(), UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(reload))]
+        } else {
+            toolbarItems = [back, .flexibleSpace(), forward, .flexibleSpace(), UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(reload)), .flexibleSpace(), toggleMode, .flexibleSpace(), save]
+        }
         navigationController?.setToolbarHidden(false, animated: false)
         var request = URLRequest(url: initial)
         request.setValue(miyaLanguage(), forHTTPHeaderField: "Accept-Language")
@@ -160,17 +167,55 @@ private final class MiyaFiles: UIViewController, WKNavigationDelegate, WKUIDeleg
         // A file link starts at a document; Folder must still open the project root.
         var destination = URLComponents(url: initial, resolvingAgainstBaseURL: false)
         if !isWebService { destination?.query = nil; destination?.fragment = nil }
-        web.load(URLRequest(url: destination?.url ?? initial))
+        var request = URLRequest(url: destination?.url ?? initial)
+        request.setValue(miyaLanguage(), forHTTPHeaderField: "Accept-Language")
+        web.load(request)
+    }
+    func isPreviewableURL(_ url: URL?) -> Bool {
+        guard !isWebService, let url, !url.path.hasSuffix("/") else { return false }
+        let ext = url.pathExtension.lowercased()
+        return ["md", "markdown", "mdx", "html", "htm", "svg", "json"].contains(ext)
+    }
+    func isSourceView(_ url: URL?) -> Bool {
+        guard let url, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        return items.contains(where: { $0.name == "miya_view" && $0.value == "source" })
+    }
+    @objc func togglePreviewMode() {
+        guard let url = web.url, isPreviewableURL(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        var items = (parts.queryItems ?? []).filter { $0.name != "miya_view" && $0.name != "raw" && $0.name != "download" }
+        if !isSourceView(url) {
+            items.append(URLQueryItem(name: "miya_view", value: "source"))
+        }
+        parts.queryItems = items.isEmpty ? nil : items
+        guard let next = parts.url else { return }
+        var request = URLRequest(url: next)
+        request.setValue(miyaLanguage(), forHTTPHeaderField: "Accept-Language")
+        web.load(request)
     }
     @objc func downloadCurrent() {
         guard let url = web.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "download" } + [URLQueryItem(name: "download", value: "1")]
+        parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "download" && $0.name != "miya_view" && $0.name != "raw" } + [URLQueryItem(name: "download", value: "1")]
         if let url = parts.url { web.load(URLRequest(url: url)) }
     }
     func controls() {
         back.isEnabled = web.canGoBack; forward.isEnabled = web.canGoForward
         save.isEnabled = web.url?.path.hasSuffix("/") == false
-        navigationItem.title = web.title?.isEmpty == false ? web.title : viewerTitle
+        let previewable = isPreviewableURL(web.url)
+        toggleMode.isEnabled = previewable
+        if previewable && isSourceView(web.url) {
+            toggleMode.image = UIImage(systemName: "eye")
+            toggleMode.accessibilityLabel = miyaText("Preview")
+        } else {
+            toggleMode.image = UIImage(systemName: "chevron.left.forwardslash.chevron.right")
+            toggleMode.accessibilityLabel = miyaText("Source")
+        }
+        if let title = web.title, !title.isEmpty {
+            navigationItem.title = title
+        } else if let url = web.url, !url.path.hasSuffix("/"), !url.lastPathComponent.isEmpty {
+            navigationItem.title = url.lastPathComponent
+        } else {
+            navigationItem.title = viewerTitle
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { controls() }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { controls() }

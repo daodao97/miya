@@ -77,5 +77,14 @@ func (h mcpHost) BotsList() []bot.View { return h.Controller.BotViews() }
 func (h mcpHost) ForgetBotMemory(workspace, fact string) (bool, error) {
 	return h.Controller.ForgetBotMemory(workspace, fact)
 }
+func (h mcpHost) BotRules(workspace string) ([]string, error) {
+	return h.Controller.BotRules(workspace)
+}
+func (h mcpHost) AddBotRule(workspace, rule string) ([]string, bool, error) {
+	return h.Controller.AddBotRule(workspace, rule)
+}
+func (h mcpHost) RemoveBotRule(workspace, selector string) ([]string, string, bool, error) {
+	return h.Controller.RemoveBotRule(workspace, selector)
+}
 
 var _ mcpservice.Host = mcpHost{}

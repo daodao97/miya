@@ -76,6 +76,7 @@ type Host interface {
 	AttachService(cl *svcclient.Client, st svcproto.State)
 	AutomationOp(op string, r automation.Request) (any, error)
 	BotViews() []bot.View
+	BotModelChoices(agentID, profileID string) ([]string, []string)
 	BotForPath(path string) (bot.Bot, bool)
 	BotDetail(id string) (bot.Detail, error)
 	CreateBot(bot.CreateInput) (bot.View, error)

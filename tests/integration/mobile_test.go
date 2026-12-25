@@ -133,6 +133,7 @@ func TestMobileDarkAppearance(t *testing.T) {
 
 func TestMobileDrawer(t *testing.T) {
 	m := testMobileApp()
+	m.RecentCollapsed = true
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
 	tt.Frame()
 	if err := tt.Click("Desktop connections"); err != nil {

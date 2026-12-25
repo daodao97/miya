@@ -289,3 +289,64 @@ func TestBotInboxRichSnapshots(t *testing.T) {
 		})
 	}
 }
+
+func TestMobileBotRichChatSnapshots(t *testing.T) {
+	dir := os.Getenv("MIYA_SNAPSHOT")
+	if dir == "" {
+		t.Skip("set MIYA_SNAPSHOT")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	prev := locales.Current()
+	locales.SetCurrent("zh-Hans")
+	defer locales.SetCurrent(prev)
+	canvas, side, panel, ink, muted, line := widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line
+	hover, chosen, bubble, danger := widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger
+	defer func() {
+		widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = canvas, side, panel, ink, muted, line
+		widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = hover, chosen, bubble, danger
+	}()
+
+	openUICard := "## 一、你的项目版图\n\n```openui\n" +
+		"root = Card([kpis, Divider(), Title(\"各方向的历史会话量\", \"sm\"), Chart(\"bar\", series, \"dir\", [\"会话量\"], \"number\", false, 132), Caption(\"会话量包含自动化任务，仅反映讨论集中度。\"), Divider(), Title(\"查看各项目背景\", \"sm\"), Select($cat, [\"AI 服务 · 7\", \"AI 工作台 · 5\", \"订阅交付 · 4\"]), List([ListItem(\"Aicoding\", \"AI 编程 API 官网、套餐、支付和运营后台\"), ListItem(\"SubAPI\", \"多上游模型路由与对账服务\")])])\n" +
+		"$cat = \"AI 服务 · 7\"\n" +
+		"kpis = Grid([Card([Title(\"28\", \"lg\"), Caption(\"项目与工具\")], \"soft\"), Card([Title(\"6\", \"lg\"), Caption(\"业务与技术方向\")], \"soft\"), Card([Title(\"372\", \"lg\"), Caption(\"历史会话\")], \"soft\")], 3, 92, 2)\n" +
+		"series = [{dir: \"订阅交付\", 会话量: 101}, {dir: \"AI 工作台\", 会话量: 100}, {dir: \"AI 服务\", 会话量: 85}, {dir: \"即时通信\", 会话量: 46}]\n" +
+		"```"
+
+	th := model.Thread{
+		ID: 408, Agent: "codex", ServerID: "miya-home", HistoryLoaded: true, Loaded: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "user", SentAtMs: time.Date(2026, 12, 24, 22, 27, 0, 0, time.Local).UnixMilli(), Content: "盘点一下我所有的项目以及背景"},
+			{ID: 2, Role: "assistant", TurnID: "t1", Status: "completed", Content: "我先核对 Miya 登记的项目、最近对话和任务记录，再按项目用途、彼此关系和当前进展整理。缺少依据的背景会单独标明。\n\n已核对 32 个登记工作区、372 条会话索引。其中 1 个是临时工作区，2 个路径带有测试特征。我会把它们单列，并区分已有交付记录、接入试验和仅有目录名的项目。\n\nMiya、GPT Pay、SubAPI 和 RusLink 合计占项目会话的约 71%。其中包含自动巡查和对账记录，所以这个比例只反映讨论集中度。\n\n" + openUICard},
+			{ID: 3, Role: "tool", TurnID: "t1", Kind: "mcpToolCall", Status: "completed", Item: &model.Activity{Server: "miya", Tool: "list_projects"}},
+		},
+	}
+
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("phone-"+theme, func(t *testing.T) {
+			m := testMobileApp()
+			m.State.BotsSupported = true
+			m.State.Bots = []bot.View{{ID: "miya", Name: "Miya", Builtin: true, Agent: th.Agent, HomePath: "/miya", HomeServerID: th.ServerID}}
+			m.State.BotThreads = map[string][]model.Thread{"/miya": {th}}
+			m.State.Collaboration = &model.CollaborationStatus{Version: 1, BotGroups: true}
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			tt.SetScale(2)
+			tt.SetLocale("zh-Hans")
+			tt.SetDark(theme == "dark")
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			m.OpenThread(th)
+			m.ShowThread(th)
+			m.Refresh()
+			tt.Advance(time.Second)
+			saveMobileNativeSnapshot(t, tt, "mobile-bot-rich-bottom-"+theme)
+
+			// Scroll to top to inspect prose + jump-to-latest FAB
+			m.View.ListFor(th.ID).ScrollTo(0, 0)
+			tt.Advance(time.Second)
+			saveMobileNativeSnapshot(t, tt, "mobile-bot-rich-top-"+theme)
+		})
+	}
+}

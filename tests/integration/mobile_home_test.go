@@ -34,6 +34,7 @@ func mobileHomeFixture() *mobile.App {
 
 func TestMobileDrawerGroupsConversationsByProject(t *testing.T) {
 	m := mobileHomeFixture()
+	m.RecentCollapsed = true
 	// Cached sessions should remain visible while reconnecting too.
 	m.Connected, m.Status = false, "Connecting to desktop…"
 	tt := ui.NewTester(m.ViewRoot, 390, 844)

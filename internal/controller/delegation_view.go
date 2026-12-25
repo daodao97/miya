@@ -9,7 +9,7 @@ func (c *Controller) CollaborationCapabilities() *model.CollaborationStatus {
 	if s == nil {
 		return c.CollaborationRemote
 	}
-	status := &model.CollaborationStatus{Version: 1, BotGroups: true, Operations: []string{"list_agents", "start_task", "read_task", "wait_task", "send_thread", "cancel_task", "watch_task", "unwatch_task", "resolve_task", "list_tasks", "resume", "cancel_all", "resolve_delivery", "work_inbox", "review_result"}}
+	status := &model.CollaborationStatus{Version: 1, BotGroups: true, Operations: []string{"list_agents", "start_task", "tell_task", "read_task", "wait_task", "send_thread", "cancel_task", "watch_task", "unwatch_task", "resolve_task", "list_tasks", "resume", "cancel_all", "resolve_delivery", "work_inbox", "review_result", "follow_up_task"}}
 	if s.Manager != nil {
 		status.Revision, status.StorageError = s.Manager.Revision(), s.Manager.StorageError()
 	}

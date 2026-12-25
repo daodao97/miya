@@ -29,7 +29,7 @@ func (api *Service) collaboration(r mcpproto.Request) (any, error) {
 	if r.Tool == "list_agents" {
 		return c.AgentList(caller), nil
 	}
-	if r.Tool == "start_task" || r.Tool == "send_thread" {
+	if r.Tool == "start_task" || r.Tool == "send_thread" || r.Tool == "tell_task" {
 		return c.StartCollaboration(caller, r.Tool, a)
 	}
 

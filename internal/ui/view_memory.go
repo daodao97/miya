@@ -53,13 +53,13 @@ func (app *App) memoryCall(op string, r manager.Request, done func(json.RawMessa
 		go func() {
 			var raw json.RawMessage
 			err := cc.State().Remote.Call(op, r, &raw)
-			cc.Dispatch(func() { done(raw, err) })
+			cc.Dispatch(func() { done(raw, err); app.Bump() })
 		}()
 		return
 	}
 	v, err := cc.Memories().Op(op, r)
 	if d, ok := v.(async.Reply); ok && err == nil {
-		go func() { v, err := d(); cc.Dispatch(func() { finish(v, err) }) }()
+		go func() { v, err := d(); cc.Dispatch(func() { finish(v, err); app.Bump() }) }()
 		return
 	}
 	finish(v, err)
@@ -143,6 +143,7 @@ func (app *App) memoryView() {
 					m.Scope = next
 					m.List = manager.List{}
 					m.LoadedAt = time.Time{}
+					app.Bump()
 				})
 				widgets.SmallButton(tr("Refresh"), m.Loading || m.Busy).Key("refresh").OnClick(func() {
 					defer app.Bump()
@@ -168,8 +169,9 @@ func (app *App) memoryView() {
 			}
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Text(tr("Memories")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.Padding(0, 2, 0, 2))
+				filterSig := widgets.ValueSignal(&m.filter)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.TextInput(widgets.ValueSignal(&m.filter)).Placeholder(tr("Filter content, type, or status")).Key("filter").Label(tr("Filter memories")).Style(s.Grow(1))
+					ui.TextInput(filterSig).Placeholder(tr("Filter content, type, or status")).Key("filter").Label(tr("Filter memories")).Style(s.Grow(1))
 					ui.PrimaryButton(tr("Add memory")).Key("new").Disabled(m.Busy).OnClick(func() {
 						defer app.Bump()
 						m.editing = true
@@ -184,37 +186,39 @@ func (app *App) memoryView() {
 						}
 					})
 				})
-				visible := m.List.Entries
-				if filter := strings.ToLower(m.filter); filter != "" {
-					visible = nil
-					for _, e := range m.List.Entries {
-						if strings.Contains(strings.ToLower(e.Content+" "+e.Kind+" "+e.State), filter) {
-							visible = append(visible, e)
+				ui.Dynamic(func() {
+					visible := m.List.Entries
+					if filter := strings.ToLower(filterSig.Get()); filter != "" {
+						visible = nil
+						for _, e := range m.List.Entries {
+							if strings.Contains(strings.ToLower(e.Content+" "+e.Kind+" "+e.State), filter) {
+								visible = append(visible, e)
+							}
 						}
 					}
-				}
-				switch {
-				case len(m.List.Entries) == 0:
-					widgets.SettingsCard().Key("empty").Children(func() {
-						widgets.MutedText(tr("No memories yet. Add one here or explicitly ask an agent to remember something in a conversation.")).Style(s.LineHeight(1.5))
-					})
-				case len(visible) == 0:
-					widgets.SettingsCard().Key("empty").Children(func() { widgets.MutedText(tr("No matching memories.")) })
-				default:
-					widgets.SettingsCard().Key("entries").Style(s.Padding(0)).Style(s.Gap(0)).Style(s.Overflow(s.Clip)).Children(func() {
-						// Each memory, with the line above it, is a row keyed by its
-						// id: those the filter hides or that are forgotten
-						// collapse, and the rest slide.
-						for i, e := range visible {
-							ui.Column().Key("entry:" + e.ID).Style(s.Width(s.Fill)).Style(widgets.RowMotion).Children(func() {
-								if i > 0 {
-									ui.Box().Key("sep").Style(s.Width(s.Fill), s.Height(1), s.Background(widgets.Line))
-								}
-								app.memoryRow(e)
-							})
-						}
-					})
-				}
+					switch {
+					case len(m.List.Entries) == 0:
+						widgets.SettingsCard().Key("empty").Children(func() {
+							widgets.MutedText(tr("No memories yet. Add one here or explicitly ask an agent to remember something in a conversation.")).Style(s.LineHeight(1.5))
+						})
+					case len(visible) == 0:
+						widgets.SettingsCard().Key("empty").Children(func() { widgets.MutedText(tr("No matching memories.")) })
+					default:
+						widgets.SettingsCard().Key("entries").Style(s.Padding(0)).Style(s.Gap(0)).Style(s.Overflow(s.Clip)).Children(func() {
+							// Each memory, with the line above it, is a row keyed by its
+							// id: those the filter hides or that are forgotten
+							// collapse, and the rest slide.
+							for i, e := range visible {
+								ui.Column().Key("entry:" + e.ID).Style(s.Width(s.Fill)).Style(widgets.RowMotion).Children(func() {
+									if i > 0 {
+										ui.Box().Key("sep").Style(s.Width(s.Fill), s.Height(1), s.Background(widgets.Line))
+									}
+									app.memoryRow(e)
+								})
+							}
+						})
+					}
+				})
 			})
 		})
 	})
@@ -227,40 +231,43 @@ func (app *App) memorySettings() {
 	busy := m.Busy || m.Loading
 	enabled := !m.List.Settings.Disabled
 	toggle := func(key, title, help string, on, disabled bool, set func(bool)) {
-		widgets.SettingRow(title, help, func() {
-			v := on
-			ui.Switch(widgets.ValueSignal(&v), "").Key(key).Label(title).Disabled(disabled).OnChange(func() {
-				set(v)
-			})
-		})
+		widgets.SettingSwitch(key, title, help, on, disabled, set)
+	}
+	configure := func(settings memory.Settings) {
+		if m.Busy {
+			return
+		}
+		m.List.Settings = settings
+		app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+		app.Bump()
 	}
 	rows := []func(){
 		func() {
 			toggle("enabled", tr("Use memory tools in this project"), tr("Allow agents to query, save, correct, and forget memories and use the automatic features below. Disabling this preserves existing memories, which you can still manage here."), enabled, busy, func(v bool) {
 				settings := m.List.Settings
 				settings.Disabled = !v
-				app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+				configure(settings)
 			})
 		},
 		func() {
 			toggle("user-preferences", tr("Include user preferences in searches"), tr("Include cross-project preferences saved under User preferences, such as explanation language and personal habits, when searching this project's memory."), m.List.Settings.UseUserPreferences, busy, func(v bool) {
 				settings := m.List.Settings
 				settings.UseUserPreferences = v
-				app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+				configure(settings)
 			})
 		},
 		func() {
 			toggle("auto-inject", tr("Automatically recall relevant memories when sending"), tr("Find relevant memories locally before sending and attach them to the current agent. Search does not call a model; attached content uses conversation context."), m.List.Settings.AutoInject, busy || !enabled, func(v bool) {
 				settings := m.List.Settings
 				settings.AutoInject = v
-				app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+				configure(settings)
 			})
 		},
 		func() {
 			toggle("auto-extract", tr("Automatically extract memories after each turn"), tr("Save stable preferences, explicit decisions, and reusable lessons in the background, adding at most one entry per turn. Task progress is excluded and no chat notice is inserted. Edit or forget entries here. Uses the selected agent's quota."), m.List.Settings.AutoExtract, busy || !enabled || !m.List.ExtractorAvailable && !m.List.Settings.AutoExtract, func(v bool) {
 				settings := m.List.Settings
 				settings.AutoExtract = v
-				app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+				configure(settings)
 			})
 			if len(m.List.Extractors) == 0 {
 				widgets.MutedText(tr("This background service does not support choosing an extraction agent yet. Upgrade to configure it.")).Style(s.LineHeight(1.5))
@@ -285,7 +292,7 @@ func (app *App) memorySettings() {
 							if agent != m.List.Settings.ExtractionAgent() {
 								settings := m.List.Settings
 								settings.ExtractorAgent = agent
-								app.memoryAction("memoryConfigure", manager.Request{Project: app.C.State().Cwd, Settings: &settings}, nil)
+								configure(settings)
 							}
 						})
 					}
@@ -506,13 +513,16 @@ func (app *App) memoryForm() {
 					i = j
 				}
 			}
-			before := i
-			ui.Segmented(widgets.ValueSignal(&i), labels...).Key("kind").Label(tr("Memory type")).Disabled(m.Busy)
-			if i != before && !m.Busy {
-				m.kind = kinds[i]
-			}
+			kindSig := ui.NewSignal(i)
+			ui.Segmented(kindSig, labels...).Key("kind").Label(tr("Memory type")).Disabled(m.Busy).OnChange(func() {
+				if next := kindSig.Peek(); !m.Busy && next >= 0 && next < len(kinds) && kinds[next] != m.kind {
+					m.kind = kinds[next]
+					app.Bump()
+				}
+			})
 		})
-		ui.TextArea(widgets.ValueSignal(&m.Content)).Lines(3, 10).Placeholder(tr("Information to retain")).Key("content").Style(s.Width(s.Fill)).Label(tr("Memory content"))
+		contentSig := widgets.ValueSignal(&m.Content)
+		ui.TextArea(contentSig).Lines(3, 10).Placeholder(tr("Information to retain")).Key("content").Style(s.Width(s.Fill)).Label(tr("Memory content"))
 		if m.kind == "progress" {
 			ui.TextInput(widgets.ValueSignal(&m.task)).Placeholder(tr("Task identifier, for example issue-123")).Key("task").Style(s.Width(s.Fill)).Label(tr("Task identifier"))
 		}
@@ -522,9 +532,9 @@ func (app *App) memoryForm() {
 				defer app.Bump()
 				m.editing = false
 			})
-			ui.PrimaryButton(tr("Save memory")).Key("save").Disabled(m.Busy || strings.TrimSpace(m.Content) == "").OnClick(func() {
+			ui.PrimaryButton(tr("Save memory")).Key("save").Disabled(func() bool { return m.Busy || strings.TrimSpace(contentSig.Get()) == "" }).OnClick(func() {
 				defer app.Bump()
-				app.memoryAction("memorySave", manager.Request{Project: app.C.State().Cwd, Scope: m.Scope, ID: m.Id, Version: m.Version, Kind: m.kind, Content: m.Content, TaskKey: m.task, ValidUntil: m.until, Thread: app.C.State().Active()}, func(json.RawMessage) { m.editing = false })
+				app.memoryAction("memorySave", manager.Request{Project: app.C.State().Cwd, Scope: m.Scope, ID: m.Id, Version: m.Version, Kind: m.kind, Content: contentSig.Peek(), TaskKey: m.task, ValidUntil: m.until, Thread: app.C.State().Active()}, func(json.RawMessage) { m.editing = false })
 			})
 		})
 	})
@@ -540,20 +550,29 @@ func (app *App) memoryPromotionView(e memory.Entry) {
 		if m.File == "CLAUDE.md" {
 			i = 1
 		}
-		before := i
-		ui.Segmented(widgets.ValueSignal(&i), files...).Key("file").Label(tr("Target file")).Disabled(m.Busy).Style(s.AlignSelf(s.Start))
-		if i != before && !m.Busy {
-			m.File = files[i]
-			m.Promotion = &manager.Promotion{}
-		}
-		ui.TextArea(widgets.ValueSignal(&m.Content)).Lines(2, 6).Key("wording").Style(s.Width(s.Fill)).Label(tr("Suggested wording")).OnChange(func() {
-			m.Promotion = &manager.Promotion{}
+		fileSig := ui.NewSignal(i)
+		ui.Segmented(fileSig, files...).Key("file").Label(tr("Target file")).Disabled(m.Busy).Style(s.AlignSelf(s.Start)).OnChange(func() {
+			if next := fileSig.Peek(); !m.Busy && next >= 0 && next < len(files) && files[next] != m.File {
+				m.File = files[next]
+				m.Promotion = &manager.Promotion{}
+				app.Bump()
+			}
 		})
-		req := manager.Request{Project: app.C.State().Cwd, ID: e.ID, Version: e.Version, File: m.File, Content: m.Content, Thread: app.C.State().Active()}
+		wordingSig := widgets.ValueSignal(&m.Content)
+		ui.TextArea(wordingSig).Lines(2, 6).Key("wording").Style(s.Width(s.Fill)).Label(tr("Suggested wording")).OnChange(func() {
+			m.Content = wordingSig.Peek()
+			if m.Promotion != nil && m.Promotion.After != "" {
+				m.Promotion = &manager.Promotion{}
+				app.Bump()
+			}
+		})
+		buildReq := func() manager.Request {
+			return manager.Request{Project: app.C.State().Cwd, ID: e.ID, Version: e.Version, File: m.File, Content: wordingSig.Peek(), Thread: app.C.State().Active()}
+		}
 		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 			widgets.SmallButton(tr("Preview file changes"), m.Busy || strings.TrimSpace(m.Content) == "").Key("preview").OnClick(func() {
 				defer app.Bump()
-				app.memoryAction("memoryPromotionPreview", req, func(raw json.RawMessage) {
+				app.memoryAction("memoryPromotionPreview", buildReq(), func(raw json.RawMessage) {
 					var p manager.Promotion
 					if json.Unmarshal(raw, &p) == nil {
 						m.Promotion = &p
@@ -573,6 +592,7 @@ func (app *App) memoryPromotionView(e memory.Entry) {
 			ui.PrimaryButton(tr("Confirm writing to project file")).Key("confirm").Disabled(m.Busy).Style(s.AlignSelf(s.Start)).OnClick(func() {
 				defer app.Bump()
 				b, _ := json.Marshal(m.Promotion)
+				req := buildReq()
 				req.Preview = string(b)
 				app.memoryAction("memoryPromoteFile", req, func(json.RawMessage) { m.Promotion = nil })
 			})

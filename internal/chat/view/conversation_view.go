@@ -111,6 +111,8 @@ type View struct {
 	// IMName is non-empty only for a bot home. The conversation and
 	// its streaming, selection and approval state stay in the same view.
 	IMName              func() string
+	// IMAvatar resolves a bot's configured avatar token by display name.
+	IMAvatar            func(name string) (avatar string, builtin bool)
 	Pages               *AgentPages
 	C                   Host
 	Theme               *ui.Theme
@@ -555,11 +557,21 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 					fade = ui.LiveOpacity(shown.Get)
 				}
 				ui.Show(visible, func() {
-					ui.Row().Style(mygostyle.Height(0), mygostyle.Justify(mygostyle.Center), fade).Children(func() {
+					rowJustify := mygostyle.Justify(mygostyle.Center)
+					rowPad := mygostyle.Padding(0)
+					if app.Mobile {
+						rowJustify = mygostyle.Justify(mygostyle.End)
+						rowPad = mygostyle.Padding(0, 16, 0, 0)
+					}
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(0), rowJustify, rowPad, fade).Children(func() {
 						ui.Row().Style(ui.Transforms([]mygostyle.Transform{{YPercent: -100}, {Y: -8}})).Children(func() {
-							jump := widgets.Quiet().Key("latest").Style(
+							jumpBg := widgets.Canvas
+							if app.Mobile && app.isDarkTheme() {
+								jumpBg = widgets.Bubble
+							}
+							jump := widgets.Quiet().Key("latest").Label(tr("↓ Latest")).Style(
 								widgets.HoverColors,
-								mygostyle.Background(widgets.Canvas),
+								mygostyle.Background(jumpBg),
 								mygostyle.BorderWidth(0.5),
 								mygostyle.BorderColor(widgets.Line),
 								mygostyle.Radius(18),
@@ -568,9 +580,15 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 							if app.Mobile {
 								// Keep the keyboard and button in place until release.
 								// A small finger drift inside the button still counts as a tap.
-								jump.KeepFocus().TouchPointer().Style(mygostyle.Height(44), mygostyle.Padding(0, 14), mygostyle.Radius(22))
+								jump.KeepFocus().TouchPointer().Style(
+									mygostyle.Width(44), mygostyle.Height(44),
+									mygostyle.Padding(0), mygostyle.Radius(22),
+									mygostyle.Justify(mygostyle.Center),
+								)
+								jump.Children(func() { widgets.Icon("chevron-down", 20, widgets.Ink) })
+							} else {
+								jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
 							}
-							jump.Children(func() { widgets.MutedText(tr("↓ Latest")) })
 							jump.OnClick(func() {
 								if listEl.Valid() {
 									listEl.ScrollToEnd()
@@ -735,7 +753,11 @@ func (app *View) messageRows(getThread func() model.Thread, state *ListHandle, g
 	})
 	gap := app.listPadding()
 	if sender != "" {
-		gap = 12
+		if app.Mobile {
+			gap = 20
+		} else {
+			gap = 12
+		}
 	}
 	list := ui.List(keys, func(key any) any { return key }, func(key any, r ui.ListRow) {
 		var last msgfmt.MessageGroup
@@ -827,7 +849,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 			}
 		})
 		ui.Show(func() bool { return !group().Streaming }, func() {
-			ui.Dynamic(func() { app.turnFilesView(group(), rows) })
+			ui.Dynamic(func() { app.turnFilesView(group(), rows, sender != "") })
 			ui.Show(inlineFooter, func() {
 				ui.Dynamic(func() { app.groupFooter(group(), hovered, responseText, sender != "") })
 			})
@@ -988,8 +1010,10 @@ func (app *View) groupFooter(g msgfmt.MessageGroup, hovered *ui.Signal[bool], re
 		return
 	}
 	footer := ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(8), mygostyle.Height(app.activityRowHeight()))
-	if im {
+	if im && !app.Mobile {
 		footer.Style(mygostyle.Padding(0, 0, 0, 41))
+	} else if im && app.Mobile {
+		footer.Style(mygostyle.Margin(-4, 0, 0, 0))
 	}
 	footer.Children(func() {
 		elapsed := ""
@@ -1033,12 +1057,14 @@ func (app *View) responseActions(g msgfmt.MessageGroup, responseText func() stri
 	c := ui.Current()
 	size, gap := float32(28), float32(8)
 	copyAlign, handoffAlign := mygostyle.Center, mygostyle.Center
+	copyPad, handoffPad := mygostyle.Padding(0, 6), mygostyle.Padding(0, 6)
 	if app.Mobile {
-		size, gap, copyAlign, handoffAlign = 44, 0, mygostyle.End, mygostyle.Start
+		size, gap, copyAlign, handoffAlign = 44, 0, mygostyle.Start, mygostyle.Start
+		copyPad, handoffPad = mygostyle.Padding(0, 6, 0, 2), mygostyle.Padding(0, 6, 0, 0)
 	}
 	// Shown on hover, the actions fade in and out.
 	ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(gap), widgets.CrossFade).Children(func() {
-		b := widgets.Quiet().Key("copy").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), mygostyle.Padding(0, 6), mygostyle.Justify(copyAlign)).Label(tr("Copy response")).Tooltip(tr("Copy response"))
+		b := widgets.Quiet().Key("copy").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), copyPad, mygostyle.Justify(copyAlign)).Label(tr("Copy response")).Tooltip(tr("Copy response"))
 		b.Children(func() {
 			ui.Dynamic(func() {
 				name, tint := "copy", widgets.Muted
@@ -1073,7 +1099,7 @@ func (app *View) responseActions(g msgfmt.MessageGroup, responseText func() stri
 				}
 			})
 		})
-		h := widgets.Quiet().Key("handoff").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), mygostyle.Padding(0, 6), mygostyle.Justify(handoffAlign)).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
+		h := widgets.Quiet().Key("handoff").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), handoffPad, mygostyle.Justify(handoffAlign)).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
 		h.Children(func() { widgets.Icon("arrow-right", 15, widgets.Muted) })
 		h.OnClick(func() {
 			if app.OnHandoff != nil {
@@ -1162,7 +1188,11 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 			}
 			bubble := ui.Column().Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.MaxWidth(maxW), mygostyle.MinWidth(0), mygostyle.Background(widgets.Bubble), mygostyle.Radius(16), mygostyle.Padding(14), mygostyle.Gap(8))
 			if ui.Untrack(app.imName) != "" {
-				bubble.Style(mygostyle.MaxWidth(mygostyle.Percent(82)), mygostyle.Radius(16, 4, 16, 16), mygostyle.Padding(10, 14), mygostyle.Background(widgets.Bubble.Mix(widgets.Accent, 0.12)))
+				if app.Mobile {
+					bubble.Style(mygostyle.MaxWidth(mygostyle.Percent(82)), mygostyle.Radius(18, 18, 6, 18), mygostyle.Padding(10, 15), mygostyle.Background(widgets.Bubble.Mix(widgets.Accent, 0.14)))
+				} else {
+					bubble.Style(mygostyle.MaxWidth(mygostyle.Percent(82)), mygostyle.Radius(16, 4, 16, 16), mygostyle.Padding(10, 14), mygostyle.Background(widgets.Bubble.Mix(widgets.Accent, 0.12)))
+				}
 			}
 			bubble.Children(func() {
 				app.threadMessage(m)

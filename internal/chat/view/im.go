@@ -25,17 +25,42 @@ func (app *View) incoming(name, thread string, body func()) {
 		body()
 		return
 	}
+	avatar, builtin := "", false
+	if app.IMAvatar != nil {
+		avatar, builtin = app.IMAvatar(name)
+	}
+	ref, ok := model.ParseThreadURL(thread)
+	linked := ok && app.Md.OnLink != nil
+	if app.Mobile {
+		// On phones, render bot replies full-width directly on the canvas (like
+		// ChatGPT/Claude/Poe iOS) with a compact top speaker header so long
+		// Markdown, code blocks, and OpenUI cards avoid narrow bubbles and
+		// card-in-card nesting.
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Start)).Children(func() {
+			var header ui.Element
+			if linked {
+				header = widgets.Quiet().Style(widgets.HoverColors, s.PaddingX(0), s.MinWidth(44), s.MinHeight(44), s.Margin(-10, 0, -10, 0))
+				app.bindDelegationLink(header, ref)
+			} else {
+				header = ui.Row()
+			}
+			header.Style(s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+				widgets.BotAvatarBySpec(avatar, name, name, false, builtin, 22, widgets.Chosen, widgets.Ink)
+				ui.Text(name).Style(s.MinWidth(0), s.Shrink(1), s.FontSize(14), s.FontWeight(600), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…"))
+				if linked {
+					widgets.Icon("arrow-up-right", 13, widgets.Muted).Style(s.NoShrink(true))
+				}
+			})
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(body)
+		})
+		return
+	}
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Start), s.Gap(9)).Children(func() {
-		widgets.BotAvatar(name, false, 32)
+		widgets.BotAvatarBySpec(avatar, name, name, false, builtin, 32, widgets.Chosen, widgets.Ink)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5), s.Align(s.Start), s.Padding(0, 18, 0, 0)).Children(func() {
-			ref, ok := model.ParseThreadURL(thread)
-			linked := ok && app.Md.OnLink != nil
 			var header ui.Element
 			if linked {
 				header = widgets.Quiet().Style(widgets.HoverColors, s.PaddingX(0), s.Height(24))
-				if app.Mobile {
-					header.Style(s.MinWidth(44), s.Height(44), s.Margin(-8, 0, -4, 0))
-				}
 				app.bindDelegationLink(header, ref)
 			} else {
 				header = ui.Row()
@@ -110,21 +135,46 @@ func (app *View) imActivities(activity func() msgfmt.MessageGroup, rows *ListHan
 		_ = app.sigOpenRev().Get()
 		return app.imActivityOpen[id]
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(2, 0, 0, 41), s.Gap(4)).Children(func() {
+	pad := s.Padding(2, 0, 0, 41)
+	if app.Mobile {
+		pad = s.Padding(4, 0, 0, 0)
+	}
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), pad, s.Gap(4)).Children(func() {
 		header := widgets.Quiet().Key("im-activity").Label(tr("Agent activity")).Role(ui.RoleDisclosure).Expanded(open).
 			Style(widgets.HoverColors, s.Height(app.activityRowHeight()), s.MaxWidth(s.Percent(100)), s.AlignSelf(s.Start), s.PaddingX(0), s.Gap(6))
-		header.Children(func() {
-			ui.Dynamic(func() {
-				label, warn := imActivityLabel(activity().Messages)
-				color := widgets.Muted
-				if warn {
-					color = widgets.WarnInk
-				}
-				widgets.Icon("stack-2", 14, color)
-				ui.Text(label).Style(s.MinWidth(0), s.TextColor(color), s.FontSize(12), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+		if app.Mobile {
+			header.Children(func() {
+				ui.Dynamic(func() {
+					label, warn := imActivityLabel(activity().Messages)
+					color, bg, border := widgets.Muted, widgets.Bubble, widgets.Line
+					if warn {
+						color, bg, border = widgets.WarnInk, widgets.WarnBg, widgets.WarnLine
+					}
+					ui.Row().Style(
+						s.Height(30), s.MaxWidth(s.Percent(100)), s.MinWidth(0),
+						s.Padding(0, 10, 0, 9), s.Radius(15), s.Gap(6), s.Align(s.Center),
+						s.Background(bg), s.BorderWidth(0.5), s.BorderColor(border),
+					).Children(func() {
+						widgets.Icon("stack-2", 13, color)
+						ui.Text(label).Style(s.MinWidth(0), s.Shrink(1), s.TextColor(color), s.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+						app.Chevron(open)
+					})
+				})
 			})
-			app.Chevron(open)
-		})
+		} else {
+			header.Children(func() {
+				ui.Dynamic(func() {
+					label, warn := imActivityLabel(activity().Messages)
+					color := widgets.Muted
+					if warn {
+						color = widgets.WarnInk
+					}
+					widgets.Icon("stack-2", 14, color)
+					ui.Text(label).Style(s.MinWidth(0), s.TextColor(color), s.FontSize(12), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+				})
+				app.Chevron(open)
+			})
+		}
 		header.OnClick(func() {
 			// On a phone, let the last row scroll the newly revealed
 			// details above the floating composer. Keep older rows anchored.

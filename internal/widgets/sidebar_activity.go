@@ -36,7 +36,7 @@ func SidebarActivity(groups func() (waiting, running, completed []model.Thread),
 	completed := ui.NewMemoFunc(func() []model.Thread { _, _, c := groups(); return c }, nil)
 	section := func(key, label string, items *ui.Memo[[]model.Thread]) {
 		ui.Show(func() bool { return len(items.Get()) > 0 }, func() {
-			ui.Column().Key(key).Style(s.Width(s.Fill), s.Margin(20, 0, 0, 0), s.Gap(2), RowMotion).Children(func() {
+			ui.Column().Key(key).Style(s.Width(s.Fill), s.Margin(14, 0, 0, 0), s.Gap(2), RowMotion).Children(func() {
 				ui.Text(label).Style(s.FontSize(fontSize), s.TextColor(color), s.Padding(0, headerInset, 4, headerInset))
 				SidebarThreads(items.Get, func(th func() model.Thread) {
 					ui.Column().Style(s.Width(s.Fill), RowMotion).Children(func() {

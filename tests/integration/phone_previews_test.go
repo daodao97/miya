@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -190,5 +191,155 @@ func TestPhonePreviewIsBoundedAndKeepsOriginal(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(original, after) {
 		t.Fatal("thumbnail generation modified the original")
+	}
+}
+
+func TestPhoneMarkdownLocalImagesSyncAndLoad(t *testing.T) {
+	dir := t.TempDir()
+	lightPath := filepath.Join(dir, "geometric-avatars-light.png")
+	secretPath := filepath.Join(dir, "secret.png")
+	if err := os.WriteFile(lightPath, testPNG(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretPath, testPNG(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lightURI := phoneserver.CanonicalLocalImageURI(lightPath)
+	secretURI := phoneserver.CanonicalLocalImageURI(secretPath)
+
+	// 1. Server authorizes Markdown-embedded absolute image path & serves its thumbnail,
+	// while still rejecting unmentioned files.
+	th := model.Thread{
+		ID:            1,
+		ServerID:      "s1",
+		HistoryLoaded: true,
+		Messages: []model.Message{
+			{
+				ID:      10,
+				Role:    "assistant",
+				Content: "Preview:\n\n![Light 预览](" + lightPath + ")\n",
+			},
+		},
+	}
+	sync := phoneserver.NewThreadSync(nil)
+	sync.Update(th)
+	if !sync.HasImage(lightURI) || sync.HasImage(secretURI) {
+		t.Fatalf("unexpected HasImage state: light=%v secret=%v", sync.HasImage(lightURI), sync.HasImage(secretURI))
+	}
+
+	c := serverController(t.TempDir(), "")
+	c.Run = func(f func()) { f() }
+	c.SetThreads([]model.Thread{th})
+	conn := &binaryPreviewConnection{}
+	var frames []remote.Frame
+	send := func(f remote.Frame) bool { frames = append(frames, f); return true }
+	if !c.SendPhonePreview(context.Background(), conn, remote.Request{Thread: 1, ServerID: "s1", ImageSource: lightURI}, false, send) {
+		t.Fatal("SendPhonePreview for markdown image failed")
+	}
+	if conn.source != lightURI || len(conn.image) == 0 || len(frames) != 0 {
+		t.Fatalf("expected binary thumbnail for markdown image, got source=%q bytes=%d frames=%d", conn.source, len(conn.image), len(frames))
+	}
+	thumbData := append([]byte(nil), conn.image...)
+
+	conn.source, conn.image = "", nil
+	if !c.SendPhonePreview(context.Background(), conn, remote.Request{Thread: 1, ServerID: "s1", ImageSource: secretURI}, false, send) {
+		t.Fatal("SendPhonePreview error reply failed")
+	}
+	if len(conn.image) != 0 || len(frames) != 1 || frames[0].Error == "" {
+		t.Fatal("SendPhonePreview leaked unmentioned file")
+	}
+
+	// 2. Mobile Md.LoadImage fetches remote thumbnail via ReceiveImage and caches it for offline relaunch.
+	calls := make(chan func(), 16)
+	oldDispatch := uiruntime.RunOnMain
+	uiruntime.RunOnMain = func(f func()) { calls <- f }
+	t.Cleanup(func() { uiruntime.RunOnMain = oldDispatch })
+	drain := func() {
+		t.Helper()
+		for {
+			select {
+			case f := <-calls:
+				f()
+			default:
+				return
+			}
+		}
+	}
+
+	m := testMobileApp()
+	m.DataDir = t.TempDir()
+	m.CacheDir = t.TempDir()
+	m.Conn, m.Connected = new(remote.Conn), true
+	m.Open = 1
+
+	type loadResult struct {
+		img ui.ImageSource
+		err error
+	}
+	done := make(chan loadResult, 1)
+	go func() {
+		img, err := m.View.Md.LoadImage(lightPath)
+		done <- loadResult{img: img, err: err}
+	}()
+
+	// Wait for the initial main-thread lookup & os.Stat completion.
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case f := <-calls:
+			f()
+			if _, ok := m.PreviewPaths[lightURI]; ok {
+				goto deliver
+			}
+		case <-deadline:
+			t.Fatal("mobile did not reserve markdown image request")
+		}
+	}
+deliver:
+	// Deliver the thumbnail received from Mac.
+	m.ReceiveImage(thumbnail.Image{Source: lightURI, Data: thumbData})
+	for {
+		select {
+		case f := <-calls:
+			f()
+		case res := <-done:
+			if res.err != nil || res.img == nil {
+				t.Fatalf("mobile Md.LoadImage failed: img=%v err=%v", res.img, res.err)
+			}
+			goto offline
+		case <-time.After(5 * time.Second):
+			t.Fatal("mobile Md.LoadImage did not resolve after ReceiveImage")
+		}
+	}
+
+offline:
+	drain()
+	// Remove desktop original and verify an offline mobile relaunch loads from local preview cache.
+	os.Remove(lightPath)
+	n := testMobileApp()
+	n.DataDir = m.DataDir
+	n.CacheDir = m.CacheDir
+	n.Conn, n.Connected = nil, false
+	widgets.ImageMu.Lock()
+	delete(widgets.ImageCache, n.PreviewPath(lightURI))
+	widgets.ImageMu.Unlock()
+
+	doneOffline := make(chan loadResult, 1)
+	go func() {
+		img, err := n.View.Md.LoadImage(lightPath)
+		doneOffline <- loadResult{img: img, err: err}
+	}()
+	for {
+		select {
+		case f := <-calls:
+			f()
+		case res := <-doneOffline:
+			if res.err != nil || res.img == nil {
+				t.Fatalf("offline mobile Md.LoadImage failed: img=%v err=%v", res.img, res.err)
+			}
+			return
+		case <-time.After(5 * time.Second):
+			t.Fatal("offline mobile Md.LoadImage timed out")
+		}
 	}
 }

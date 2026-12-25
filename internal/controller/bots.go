@@ -1,12 +1,16 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
@@ -14,8 +18,11 @@ import (
 	"miya/internal/bot"
 	botchannel "miya/internal/bot/channel"
 	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
 	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/memory/manager"
+	projectgit "miya/internal/project/git"
+	"miya/internal/textutil"
 	"miya/internal/uiruntime"
 )
 
@@ -56,6 +63,39 @@ func (c *Controller) InitBots(root string) {
 	c.SetBots(store.List())
 }
 
+// EnsureDefaultBot seeds the built-in Miya coordinator bot on fresh setups so
+// users have a ready-to-use cross-project assistant out of the box.
+func (c *Controller) EnsureDefaultBot() {
+	if c.Remote != nil || c.botsState.store == nil {
+		return
+	}
+	agent := ""
+	if avail := c.AvailableAgents(); len(avail) > 0 {
+		agent = avail[0]
+		if cur := c.CurrentAgent(); cur != "" {
+			for _, id := range avail {
+				if id == cur {
+					agent = cur
+					break
+				}
+			}
+		}
+	}
+	if agent == "" {
+		agent = textutil.FirstNonEmpty(c.CurrentAgent(), model.AgentCodex)
+	}
+	pid := ""
+	if len(c.Profiles.Profiles) > 0 && agent != "" {
+		pid = c.DefaultProfileID(agent)
+	}
+	pol := agentpolicy.Normalize(c.SelectedPermissionPolicy())
+	if _, created, err := c.botsState.store.EnsureDefault(agent, pid, pol); err != nil {
+		log.Printf("miya: ensure default bot: %v", err)
+	} else if created {
+		c.botsChanged()
+	}
+}
+
 func (c *Controller) ensureBotStore() (*bot.Store, error) {
 	if c.botsState.store != nil {
 		return c.botsState.store, nil
@@ -77,6 +117,24 @@ func (c *Controller) botsChanged() {
 	}
 	c.BotsRevision++
 	c.stateChanged()
+}
+
+// BotModelChoices returns the available model and thinking effort IDs for a
+// bot's configured agent/profile so settings can offer lightweight overrides.
+func (c *Controller) BotModelChoices(agentID, profileID string) ([]string, []string) {
+	agentID = model.NormalizeAgentID(agentID)
+	if agentID == "" {
+		return nil, nil
+	}
+	if len(c.Profiles.Profiles) > 0 && strings.TrimSpace(profileID) != "" {
+		if b, err := c.BackendForProfile(profileID); err == nil && b != nil {
+			return b.ModelChoices(), b.EffortChoices()
+		}
+	}
+	if b := c.BackendFor(agentID); b != nil {
+		return b.ModelChoices(), b.EffortChoices()
+	}
+	return nil, nil
 }
 
 // BotViews returns all configured bots on this host (or mirrored from service).
@@ -125,7 +183,7 @@ func (c *Controller) BotForPath(path string) (bot.Bot, bool) {
 	for _, v := range c.BotViews() {
 		if filepath.Clean(v.HomePath) == clean {
 			return bot.Bot{
-				ID: v.ID, Version: v.Version, Name: v.Name, Folder: v.Folder, Members: v.Members,
+				ID: v.ID, Builtin: v.Builtin, Version: v.Version, Name: v.Name, Avatar: v.Avatar, Folder: v.Folder, Members: v.Members,
 				Agent: v.Agent, ProfileID: v.ProfileID, Model: v.Model, Effort: v.Effort, Policy: v.Policy,
 				Paused: v.Paused, FirstRun: v.FirstRun, HomeServerID: v.HomeServerID,
 				HomeAgent: v.HomeAgent, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
@@ -160,7 +218,8 @@ func (c *Controller) IsRegisteredProject(path string) bool {
 	return false
 }
 
-// RegisteredProjects returns all registered code projects on this machine for MCP tools.
+// RegisteredProjects returns all registered code projects on this machine for
+// MCP tools, enriched with waiting-thread counts and live Git status.
 func (c *Controller) RegisteredProjects() []mcpproto.ProjectInfo {
 	if c.Projects == nil {
 		return nil
@@ -173,10 +232,13 @@ func (c *Controller) RegisteredProjects() []mcpproto.ProjectInfo {
 		}
 		threads := c.projectThreads(p.Path)
 		busy := false
+		waiting := 0
 		for _, t := range threads {
 			if t.Busy || t.Loading {
 				busy = true
-				break
+			}
+			if c.ThreadAwaitsUser(t) {
+				waiting++
 			}
 		}
 		out = append(out, mcpproto.ProjectInfo{
@@ -184,7 +246,28 @@ func (c *Controller) RegisteredProjects() []mcpproto.ProjectInfo {
 			Path:    p.Path,
 			Busy:    busy,
 			Threads: len(threads),
+			Waiting: waiting,
 		})
+	}
+	if len(out) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+		defer cancel()
+		var wg sync.WaitGroup
+		for i := range out {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				st, err := projectgit.CollectRepoStatus(ctx, out[idx].Path)
+				if err != nil || !st.IsRepo {
+					return
+				}
+				out[idx].Branch = st.HeadLabel()
+				out[idx].Dirty = st.TotalChanges()
+				out[idx].Ahead = st.Ahead
+				out[idx].Behind = st.Behind
+			}(i)
+		}
+		wg.Wait()
 	}
 	return out
 }
@@ -373,6 +456,56 @@ func (c *Controller) ForgetBotMemory(workspace, fact string) (bool, error) {
 	return forgot, nil
 }
 
+func (c *Controller) BotRules(workspace string) ([]string, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, bot.ErrNotFound
+	}
+	return bot.ReadRules(store.HomePath(b)), nil
+}
+
+func (c *Controller) AddBotRule(workspace, rule string) ([]string, bool, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, false, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, false, bot.ErrNotFound
+	}
+	rules, added, err := store.AddRule(b.ID, rule)
+	if err != nil {
+		return nil, false, err
+	}
+	if added {
+		c.botsChanged()
+	}
+	return rules, added, nil
+}
+
+func (c *Controller) RemoveBotRule(workspace, selector string) ([]string, string, bool, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, "", false, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, "", false, bot.ErrNotFound
+	}
+	rules, removedText, removed, err := store.RemoveRule(b.ID, selector)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if removed {
+		c.botsChanged()
+	}
+	return rules, removedText, removed, nil
+}
+
 func (c *Controller) ResetBotChat(id string) error {
 	if c.Remote != nil {
 		return c.Remote.Call("botNewChat", id, nil)
@@ -537,7 +670,8 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 		tempKey = sessionKey
 	}
 	files := bot.ReadHomeFiles(c.botsState.store.HomePath(b))
-	note := c.botsState.turns.Prepare(sessionKey, b, files, b.FirstRun)
+	recentTasks := c.botRecentTasks(c.botsState.store.HomePath(b))
+	note := c.botsState.turns.PrepareWithTasks(sessionKey, b, files, b.FirstRun, recentTasks)
 	if len(b.Members) > 0 {
 		views := c.BotViews()
 		visible, _ := model.SplitReferenceContext(req.Text)
@@ -552,6 +686,63 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 		}
 	}
 	return b.ID, tempKey, nil
+}
+
+func (c *Controller) botRecentTasks(home string) []bot.RecentTask {
+	if c.Collaboration == nil || c.Collaboration.Manager == nil || home == "" {
+		return nil
+	}
+	threadRefs := map[string]bool{}
+	for _, t := range c.projectThreads(home) {
+		if ref := c.ThreadRef(t).URL(); ref != "" {
+			threadRefs[ref] = true
+		}
+	}
+	if len(threadRefs) == 0 {
+		return nil
+	}
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	snap := c.Collaboration.Manager.View()
+	var matched []dg.Task
+	for _, task := range snap.Tasks {
+		if !threadRefs[task.From] {
+			continue
+		}
+		if dg.Terminal(task.State) && !task.FinishedAt.IsZero() && task.FinishedAt.Before(cutoff) {
+			continue
+		}
+		matched = append(matched, task)
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	sort.Slice(matched, func(i, j int) bool {
+		a, b := matched[i], matched[j]
+		if dg.Terminal(a.State) != dg.Terminal(b.State) {
+			return !dg.Terminal(a.State)
+		}
+		return a.CreatedAt.After(b.CreatedAt)
+	})
+	if len(matched) > 8 {
+		matched = matched[:8]
+	}
+	out := make([]bot.RecentTask, 0, len(matched))
+	for _, t := range matched {
+		proj := filepath.Base(strings.TrimRight(t.Workspace, string(filepath.Separator)))
+		if proj == "." || proj == string(filepath.Separator) {
+			proj = ""
+		}
+		out = append(out, bot.RecentTask{
+			ID:       t.ID,
+			Title:    textutil.FirstNonEmpty(t.Title, t.Prompt),
+			Project:  proj,
+			RoleName: t.RoleName,
+			State:    string(t.State),
+			Waiting:  t.State == dg.NeedsAttention || t.WaitCause == "approval_or_input",
+			Accepted: !t.AcceptedAt.IsZero(),
+		})
+	}
+	return out
 }
 
 func (c *Controller) finishBotTurnSend(botID, tempKey string, threadID int) {

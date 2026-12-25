@@ -10,7 +10,7 @@ func init() {
 	Register(botTool, true,
 		mcpproto.Tool{
 			Name:        "list_projects",
-			Description: "List registered projects on this computer: name, absolute path, active thread count and whether any conversation is running. Ordinary conversations see only their own project; Bot conversations see all registered projects.",
+			Description: "List registered projects on this computer: name, absolute path, active thread count, waiting count, running state, and live Git branch/dirty/ahead/behind summary. Ordinary conversations see only their own project; Bot conversations see all registered projects.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			Annotations: mcpproto.ReadOnly,
 		},
@@ -29,6 +29,21 @@ func init() {
 					"fact": map[string]any{"type": "string", "minLength": 1, "maxLength": 500, "description": "Distinctive text of the MEMORY.md line to remove"},
 				},
 				"required":             []string{"fact"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		},
+		mcpproto.Tool{
+			Name:        "bot_rule",
+			Description: "List, add, or remove standing preference rules in this Bot's RULES.md. Call with action=\"add\" when the owner states an ongoing preference ('from now on…', 'always…') and confirm concisely what was saved. Only callable from a Bot conversation.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"action":   map[string]any{"type": "string", "enum": []string{"list", "add", "remove"}, "description": "Operation to perform on standing rules"},
+					"rule":     map[string]any{"type": "string", "minLength": 1, "maxLength": 400, "description": "One concise plain sentence when action is add"},
+					"selector": map[string]any{"type": "string", "minLength": 1, "maxLength": 400, "description": "1-based rule number (e.g. '1') or distinctive text when action is remove"},
+				},
+				"required":             []string{"action"},
 				"additionalProperties": false,
 			},
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},

@@ -3,11 +3,13 @@ package view
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	chattext "miya/internal/chat/text"
 	"miya/internal/widgets"
@@ -15,7 +17,7 @@ import (
 
 // turnFilesView is the line under a reply that changed files: its files and
 // lines added and removed, opening to a row a file, which opens to its diff.
-func (app *View) turnFilesView(g msgfmt.MessageGroup, rows *ListHandle) {
+func (app *View) turnFilesView(g msgfmt.MessageGroup, rows *ListHandle, im bool) {
 	if len(g.Files) == 0 {
 		return
 	}
@@ -26,8 +28,12 @@ func (app *View) turnFilesView(g msgfmt.MessageGroup, rows *ListHandle) {
 	if len(g.Files) == 1 {
 		label = filepath.Base(g.Files[0].Path)
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-		header := widgets.Quiet().Key("header").Style(s.Height(height), s.Padding(0, 0), s.Gap(6), s.AlignSelf(s.Start), widgets.HoverColors).
+	col := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2))
+	if im && !app.Mobile && slices.ContainsFunc(g.Messages, func(m model.Message) bool { return m.Role == "assistant" }) {
+		col.Style(s.Padding(0, 0, 0, 41))
+	}
+	col.Children(func() {
+		header := widgets.Quiet().Key("header").Style(s.Height(height), s.MaxWidth(s.Percent(100)), s.Padding(0, 0), s.Gap(6), s.AlignSelf(s.Start), widgets.HoverColors).
 			Role(ui.RoleDisclosure).Expanded(isOpen).Label(label)
 		header.Children(func() {
 			widgets.Icon("file-diff", 14, widgets.Muted)

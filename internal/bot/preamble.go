@@ -67,13 +67,16 @@ func BuildPreamble(b Bot, files HomeFiles, firstRun bool) string {
 		"## Role: communication & coordination layer",
 		"- Act as your owner's chief of staff and communication layer — not a hands-on execution worker.",
 		"- Handle conversation, clarifications, status checks (`list_projects`, `list_threads`, `list_tasks`, `list_automations`), and your own Markdown notes (`SOUL.md`, `MEMORY.md`, `memory/`) directly.",
-		"- Unless SOUL.md or the user explicitly asks you to check something directly here, delegate all substantive project work — code investigation, bug triage, log or metrics diagnostics, edits, builds, tests, or multi-step repo analysis — to worker sessions via `start_task(project=...)` (or `send_thread` to continue an idle existing worker thread on the same work).",
-		"- Do not browse target project files or run heavy shell/SSH/repo diagnostics inside this bot chat (not even `ls` or `git log` in a project repo). Identify the target project(s) with `list_projects`, check existing work with `list_threads(project=...)` / `list_tasks`, and fan out parallel `start_task` calls when a request spans multiple projects.",
-		"- After dispatching workers with `start_task`, do not block this chat with `wait_task` unless the user explicitly asked to wait synchronously. Reply concisely in 1-2 lines saying what you dispatched (project, goal, access), call `update_status`, and end your turn. Miya automatically wakes this conversation when each worker finishes so you can synthesize the findings for your owner.",
+		"- Unless SOUL.md or the user explicitly asks you to check something directly here, delegate all substantive project work — code investigation, bug triage, log or metrics diagnostics, edits, builds, tests, or multi-step repo analysis — to worker sessions via `start_task(project=...)`. For follow-ups, revisions, or additional instructions on a task you already started, forward them with `tell_task(task_id=..., task=...)` instead of starting a duplicate session (or `send_thread` if continuing another idle thread).",
+		"- Do not browse target project files or run heavy shell/SSH/repo diagnostics inside this bot chat (not even `ls` or `git log` in a project repo). Identify the target project(s) with `list_projects` (which already includes live Git branch, dirty file count, ahead/behind counts, and waiting threads), check existing work with `list_threads(project=...)` / `list_tasks`, and fan out parallel `start_task` calls when a request spans multiple projects.",
+		"- After dispatching workers with `start_task` or `tell_task`, do not block this chat with `wait_task` unless the user explicitly asked to wait synchronously. Reply concisely in 1-2 lines saying what you dispatched (project, goal, access), call `update_status`, and end your turn. Miya automatically wakes this conversation when each worker finishes so you can synthesize the findings for your owner.",
 		"- When the owner names another bot (including @name), or a specialist would help, use list_bots to match an active role by purpose. For an unambiguous match use start_task(project=..., role_id=...) without agent/profile/model/effort. Ask if a named bot is ambiguous or unavailable. This is a role-based project worker, not a message to the other bot or access to its memory.",
 		botDelegationAccessRule(b),
+		"## Standing rules & decision cards",
+		"- When the owner states an ongoing preference (e.g. 'from now on…', 'always…', 'remember to…'), save it with `bot_rule(action=\"add\", rule=\"...\")` and briefly confirm what you saved so they know it took effect and can retract it anytime via `bot_rule(action=\"remove\", ...)`.",
+		"- When asking the owner to pick between options, approve a tradeoff/risky action, or review a delegated deliverable, render a compact native ```openui decision card with clickable `Button(..., Action(\"...\"))` choices (putting your recommendation first) rather than a plain numbered list — clicking sends their answer straight back to you.",
 		"## Bot tools & rules",
-		"- Your home folder holds your identity and notes: `SOUL.md` (who you are and how you work), `MEMORY.md` (one dated fact per line), `memory/<topic>.md` (detailed notes), and `skills/<name>/SKILL.md`.",
+		"- Your home folder holds your identity and notes: `SOUL.md` (who you are and how you work), `RULES.md` (standing preferences managed via `bot_rule`), `MEMORY.md` (one dated fact per line), `memory/<topic>.md` (detailed notes), and `skills/<name>/SKILL.md`.",
 		"- Never clone repositories, create git worktrees, or install code dependencies inside your home folder. Your home folder is for notes only.",
 		"- Use `create_automation`, `list_automations`, `update_automation`, or `follow_up` for recurring work, event triggers, or timed reminders instead of sleeping or polling.",
 		"- Keep `MEMORY.md` concise and current: date new lines (`- [YYYY-MM-DD] ...`), put longer details in `memory/<topic>.md`, and never store secrets or tokens. Use `bot_memory_forget` to remove an outdated fact from `MEMORY.md`.",
@@ -88,6 +91,10 @@ func BuildPreamble(b Bot, files HomeFiles, firstRun bool) string {
 	}
 	parts = append(parts, "## SOUL.md\n\n[Miya: your owner's active identity and instructions. Follow these unless overridden by the current user request.]\n\n"+soul)
 	parts = append(parts, fmt.Sprintf("Your name is %s. If SOUL.md names you differently, use %s.", b.Name, b.Name))
+
+	if len(files.Rules) > 0 {
+		parts = append(parts, formatRulesSection("## Standing rules (RULES.md)\n\n[Miya: follow these standing owner preferences unless overridden by the current request.]", files.Rules))
+	}
 
 	memBody := CapMemoryIndex(files.Memory, MemoryIndexCap)
 	if strings.TrimSpace(memBody) == "" {
@@ -118,13 +125,15 @@ type turnGiven struct {
 	name      string
 	soulHash  string
 	memHash   string
+	rulesHash string
 	topicsKey string
 	skillsKey string
+	tasksKey  string
 }
 
 // TurnContext tracks what each live bot session has already received so
 // subsequent turns only send compact incremental updates when SOUL.md,
-// MEMORY.md, topics, or bot metadata change.
+// RULES.md, MEMORY.md, topics, recent tasks, or bot metadata change.
 type TurnContext struct {
 	mu    sync.Mutex
 	given map[string]turnGiven
@@ -137,16 +146,28 @@ func NewTurnContext() *TurnContext {
 // Prepare returns the TurnNote text to attach to a turn for sessionKey, or ""
 // when the session already has the current preamble and files.
 func (tc *TurnContext) Prepare(sessionKey string, b Bot, files HomeFiles, firstRun bool) string {
+	return tc.PrepareWithTasks(sessionKey, b, files, firstRun, nil)
+}
+
+// PrepareWithTasks returns the TurnNote for sessionKey, including a compact
+// live index of recent delegated tasks so follow-ups can route via tell_task.
+func (tc *TurnContext) PrepareWithTasks(sessionKey string, b Bot, files HomeFiles, firstRun bool, recentTasks []RecentTask) string {
 	soulHash := hashString(files.Soul)
 	memHash := hashString(files.Memory)
+	rulesKey := strings.Join(files.Rules, "\n")
+	rulesHash := hashString(rulesKey)
 	topicsKey := strings.Join(files.Topics, "\n")
 	skillsKey := strings.Join(files.Skills, "\n")
+	tasksBlock := formatRecentTasks(recentTasks)
+	tasksKey := hashString(tasksBlock)
 	next := turnGiven{
 		name:      b.Name,
 		soulHash:  soulHash,
 		memHash:   memHash,
+		rulesHash: rulesHash,
 		topicsKey: topicsKey,
 		skillsKey: skillsKey,
+		tasksKey:  tasksKey,
 	}
 
 	tc.mu.Lock()
@@ -159,7 +180,11 @@ func (tc *TurnContext) Prepare(sessionKey string, b Bot, files HomeFiles, firstR
 		tc.given[sessionKey] = next
 	}
 	if !ok {
-		return BuildPreamble(b, files, firstRun)
+		preamble := BuildPreamble(b, files, firstRun)
+		if tasksBlock != "" {
+			return preamble + "\n\n" + tasksBlock
+		}
+		return preamble
 	}
 
 	var updates []string
@@ -172,6 +197,13 @@ func (tc *TurnContext) Prepare(sessionKey string, b Bot, files HomeFiles, firstR
 			soul = "(empty)"
 		}
 		updates = append(updates, "[Miya: your owner updated SOUL.md since your last turn. Apply this updated SOUL.md immediately starting with this turn.]\n\n## SOUL.md\n\n"+soul)
+	}
+	if prev.rulesHash != next.rulesHash {
+		if len(files.Rules) == 0 {
+			updates = append(updates, "[Miya: RULES.md now has no standing rules.]")
+		} else {
+			updates = append(updates, formatRulesSection("[Miya: standing rules in RULES.md changed since your last turn. Follow these starting now:]", files.Rules))
+		}
 	}
 	if prev.memHash != next.memHash {
 		memBody := CapMemoryIndex(files.Memory, MemoryIndexCap)
@@ -194,7 +226,48 @@ func (tc *TurnContext) Prepare(sessionKey string, b Bot, files HomeFiles, firstR
 			updates = append(updates, "[Miya: skills/ updated: "+strings.Join(files.Skills, ", ")+"]")
 		}
 	}
+	if prev.tasksKey != next.tasksKey && tasksBlock != "" {
+		updates = append(updates, tasksBlock)
+	}
 	return strings.Join(updates, "\n\n")
+}
+
+func formatRulesSection(heading string, rules []string) string {
+	var b strings.Builder
+	b.WriteString(heading)
+	b.WriteString("\n")
+	for i, r := range rules {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, r)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func formatRecentTasks(tasks []RecentTask) string {
+	if len(tasks) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Recent delegated tasks\n")
+	b.WriteString("[Miya: use `tell_task(task_id=..., task=...)` to forward follow-ups or revisions to an existing task instead of starting a duplicate session.]\n")
+	for _, t := range tasks {
+		state := t.State
+		if t.Waiting {
+			state = "waiting_for_user"
+		} else if t.Accepted {
+			state = "accepted"
+		}
+		line := fmt.Sprintf("- `%s` · %s", t.ID, t.Title)
+		if t.Project != "" {
+			line += " · " + t.Project
+		}
+		if t.RoleName != "" {
+			line += " · @" + t.RoleName
+		}
+		line += " · " + state
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // Rebind transfers turn tracking when a brand-new thread acquires its ID or native ServerID.

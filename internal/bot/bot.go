@@ -24,8 +24,10 @@ const (
 	MaxSoulBytes            = 64 << 10
 	MaxMemoryBytes          = 128 << 10
 	MemoryIndexCap          = 120
-	DefaultFolderSlug       = "bot"
-	DefaultLookAroundCron   = "0 9,13,17 * * 1-5"
+	DefaultFolderSlug         = "bot"
+	DefaultCoordinatorName    = "Miya"
+	DefaultCoordinatorPurpose = "Coordinates work across all your projects: delegates tasks, follows up in-flight work, runs workspace briefings, and keeps your standing rules."
+	DefaultLookAroundCron     = "0 9,13,17 * * 1-5"
 	ChannelKindTelegram     = "telegram"
 	ChannelKindSlack        = "slack"
 	ChannelKindWebot        = "webot"
@@ -224,6 +226,18 @@ type TaskSummary struct {
 	State     string `json:"state"`
 }
 
+// RecentTask is a compact summary of a delegated task started by a bot,
+// injected into the bot's turn context so follow-ups route cleanly via tell_task.
+type RecentTask struct {
+	ID       string
+	Title    string
+	Project  string
+	RoleName string
+	State    string
+	Waiting  bool
+	Accepted bool
+}
+
 type TidyResult struct {
 	Changed          bool `json:"changed"`
 	RemovedDuplicate int  `json:"removedDuplicate,omitempty"`
@@ -330,8 +344,10 @@ func (f *ChannelForm) ChannelSaveInput(botID string) ChannelSaveInput {
 type Bot struct {
 	Members      []string         `json:"members,omitempty"`
 	ID           string           `json:"id"`
+	Builtin      bool             `json:"builtin,omitempty"`
 	Version      uint64           `json:"version"`
 	Name         string           `json:"name"`
+	Avatar       string           `json:"avatar,omitempty"`
 	Folder       string           `json:"folder"`
 	Agent        string           `json:"agent,omitempty"`
 	ProfileID    string           `json:"profileId,omitempty"`
@@ -353,8 +369,10 @@ type Bot struct {
 type View struct {
 	Members         []string  `json:"members,omitempty"`
 	ID              string    `json:"id"`
+	Builtin         bool      `json:"builtin,omitempty"`
 	Version         uint64    `json:"version"`
 	Name            string    `json:"name"`
+	Avatar          string    `json:"avatar,omitempty"`
 	Folder          string    `json:"folder"`
 	HomePath        string    `json:"homePath"`
 	Purpose         string    `json:"purpose,omitempty"`
@@ -380,6 +398,7 @@ type Detail struct {
 	Bot          View                `json:"bot"`
 	Soul         string              `json:"soul"`
 	Memory       string              `json:"memory"`
+	Rules        []string            `json:"rules,omitempty"`
 	MemoryTopics []string            `json:"memoryTopics,omitempty"`
 	Skills       []string            `json:"skills,omitempty"`
 	LookAround   LookAroundConfig    `json:"lookAround,omitzero"`
@@ -395,6 +414,7 @@ type CreateInput struct {
 	Members   []string  `json:"members,omitempty"`
 	Starters  []Starter `json:"starters,omitempty"`
 	Name      string    `json:"name"`
+	Avatar    string    `json:"avatar,omitempty"`
 	Purpose   string    `json:"purpose,omitempty"`
 	Agent     string    `json:"agent,omitempty"`
 	ProfileID string    `json:"profileId,omitempty"`
@@ -408,6 +428,7 @@ type UpdateInput struct {
 	ID         string    `json:"id"`
 	Version    uint64    `json:"version,omitempty"`
 	Name       *string   `json:"name,omitempty"`
+	Avatar     *string   `json:"avatar,omitempty"`
 	Agent      *string   `json:"agent,omitempty"`
 	ProfileID  *string   `json:"profileId,omitempty"`
 	Model      *string   `json:"model,omitempty"`
@@ -418,9 +439,10 @@ type UpdateInput struct {
 }
 
 type FilesUpdate struct {
-	ID     string  `json:"id"`
-	Soul   *string `json:"soul,omitempty"`
-	Memory *string `json:"memory,omitempty"`
+	ID     string    `json:"id"`
+	Soul   *string   `json:"soul,omitempty"`
+	Memory *string   `json:"memory,omitempty"`
+	Rules  *[]string `json:"rules,omitempty"`
 }
 
 var (

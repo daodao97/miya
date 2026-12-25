@@ -42,6 +42,7 @@ type botsUI struct {
 	Mode          string // "", "create", "detail"
 	Tab           int    // BotTabGeneral..BotTabChannels
 	SelectedID    string
+	loadSeq       uint64
 	Loading       bool
 	Saving        bool
 	Err           string
@@ -52,6 +53,7 @@ type botsUI struct {
 	// Create form fields
 	Group        widgets.GroupDraft
 	NewName      string
+	NewAvatar    string
 	NewPurpose   string
 	NewAgent     string
 	NewProfileID string
@@ -68,6 +70,8 @@ type botsUI struct {
 	EditLookFocus    string
 	SoulText         string
 	MemoryText       string
+	NewRuleText      string
+	ModelMenuOpen    bool
 	RevisionSeen     uint64
 
 	// Channel editor fields
@@ -81,6 +85,7 @@ func (app *App) ShowNewBot() {
 	b.StatusNote = ""
 	b.Group = widgets.GroupDraft{}
 	b.NewName = ""
+	b.NewAvatar = ""
 	b.NewPurpose = ""
 	agents := app.C.AvailableAgents()
 	if !slices.Contains(agents, b.NewAgent) {
@@ -105,6 +110,7 @@ func (app *App) ShowBotDetail(id string) {
 	if b.SelectedID != id {
 		b.Tab = BotTabGeneral
 		b.ChannelEditing = false
+		b.Detail = nil
 	}
 	b.Mode = "detail"
 	b.SelectedID = id
@@ -122,14 +128,17 @@ func (app *App) loadBotDetail(id string) {
 		return
 	}
 	b := &app.Bots
+	b.loadSeq++
+	seq := b.loadSeq
 	b.Loading = true
 	b.Err = ""
 	go func() {
 		detail, err := app.C.BotDetail(id)
 		app.C.Dispatch(func() {
-			if app.Bots.SelectedID != id {
+			if app.Bots.SelectedID != id || app.Bots.loadSeq != seq {
 				return
 			}
+			defer app.Bump()
 			app.Bots.Loading = false
 			if err != nil {
 				app.Bots.Err = err.Error()
@@ -215,13 +224,12 @@ func botStatusPill(label string, fg, bg style.Color) {
 	})
 }
 
-// sidebarBots renders the Bots section in the left sidebar. The trailing
-// settings button sits flush at Right(0) inside the 12px-padded list so its
-// center aligns pixel-for-pixel with the "+" button above and "folder-plus"
-// button in Projects below.
+// sidebarBots renders the Bots section in the left sidebar. Clicking a bot
+// opens its chat directly; bot settings are available from the chat header's
+// top-right gear button and the row's context menu.
 func (app *App) sidebarBots() {
 
-	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(20, 0, 4, 0), style.Padding(0, 12, 0, 20), style.Gap(2)).Style(widgets.Follow).Children(func() {
+	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(8, 0, 0, 0), style.Padding(0, 12, 0, 20), style.Gap(2)).Style(widgets.Follow).Children(func() {
 		ui.Text(tr("Bots")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
 		ui.DynamicOn(func() string {
 			app.revSignal().Get()
@@ -230,18 +238,21 @@ func (app *App) sidebarBots() {
 			}
 			return ""
 		}, func(activeMode string) {
-			for _, entry := range []struct{ mode, label string }{{"messages", tr("Messages")}, {"items", tr("Work items")}} {
+			for _, entry := range []struct{ mode, icon, label string }{
+				{"messages", "message-circle", tr("Messages")},
+				{"items", "list-check", tr("Work items")},
+			} {
 				active := activeMode == entry.mode
-				btn := widgets.Quiet().Key("inbox-"+entry.mode).Style(style.PaddingX(6), style.Height(24), style.Radius(6), widgets.HoverColors).Label(entry.label)
+				btn := widgets.Quiet().Key("inbox-"+entry.mode).Style(style.Width(32), style.Justify(style.Center), style.Padding(0), widgets.HoverColors).Label(entry.label).Tooltip(entry.label)
 				if active {
 					btn.Style(style.Background(widgets.Chosen))
 				}
 				btn.Children(func() {
-					fg, weight := widgets.Muted, style.Weight(400)
+					fg := widgets.Muted
 					if active {
-						fg, weight = widgets.Ink, 500
+						fg = widgets.Ink
 					}
-					ui.Text(entry.label).Style(style.FontSize(12), style.FontWeight(weight), style.TextColor(fg))
+					widgets.Icon(entry.icon, 16, fg)
 				}).OnClick(func() {
 					app.Bots.Mode = entry.mode
 					app.Bots.Feed.Reset()
@@ -300,15 +311,15 @@ func (app *App) sidebarBots() {
 					if active {
 						row.Style(style.Background(widgets.Chosen))
 					}
-					rightClearance := float32(26)
+					rightClearance := float32(0)
 					if hasStatus {
-						rightClearance = 46
+						rightClearance = 24
 					}
 					row.Children(func() {
 						if v.Paused {
 							widgets.Icon("player-pause", 16, widgets.Muted)
 						} else {
-							widgets.BotAvatar(v.Name, len(v.Members) > 0, 24)
+							widgets.BotAvatarView(v, 24)
 						}
 						ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
 							nameEl := ui.Text(v.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
@@ -326,7 +337,7 @@ func (app *App) sidebarBots() {
 						app.openBotChat(v.ID, false)
 					})
 					if hasStatus {
-						ui.Row().Key("status").Style(style.Position(style.Absolute), style.Right(34), style.Top(1), style.Width(16), style.Height(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Row().Key("status").Style(style.Position(style.Absolute), style.Right(5), style.Top(1), style.Width(24), style.Height(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 							switch {
 							case waiting:
 								widgets.SidebarWaitingDot(app.Dark, v.Name)
@@ -337,11 +348,6 @@ func (app *App) sidebarBots() {
 							}
 						})
 					}
-					cfg := widgets.ToolButton("settings", tr("Bot settings")).Key("cfg").Style(style.Position(style.Absolute)).Style(style.Right(0)).Style(style.Top(1))
-					cfg.OnClick(func() {
-						defer app.Bump()
-						app.ShowBotDetail(v.ID)
-					})
 				})
 			}
 		})
@@ -369,6 +375,7 @@ func (app *App) botMenu(m *ui.Menu, v bot.View) {
 		go func() {
 			_, err := app.C.UpdateBot(bot.UpdateInput{ID: id, Version: ver, Paused: &nextPaused})
 			app.C.Dispatch(func() {
+				defer app.Bump()
 				if err != nil {
 					app.Notice = err.Error()
 					return
@@ -383,7 +390,7 @@ func (app *App) botMenu(m *ui.Menu, v bot.View) {
 
 func (app *App) botsView() {
 	b := &app.Bots
-	if b.Mode == "detail" && b.SelectedID != "" && !b.Loading && (b.Detail == nil || b.Detail.Bot.ID != b.SelectedID) {
+	if b.Mode == "detail" && b.SelectedID != "" && !b.Loading && b.Err == "" && (b.Detail == nil || b.Detail.Bot.ID != b.SelectedID) {
 		app.loadBotDetail(b.SelectedID)
 	}
 	switch b.Mode {
@@ -439,7 +446,11 @@ func (app *App) botsListView() {
 					})
 				}
 				ui.Row().Key("card:"+v.ID).Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(12), style.Align(style.Center)).Children(func() {
-					botTile(v.Agent, v.Paused, 36)
+					if v.Paused {
+						botTile(v.Agent, true, 36)
+					} else {
+						widgets.BotAvatarView(v, 36)
+					}
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
@@ -491,6 +502,39 @@ func (app *App) botCreateView() {
 		if cap := app.C.CollaborationCapabilities(); cap != nil && cap.BotGroups {
 			b.Group.Draw(app.C.BotViews(), &b.NewName, b.Saving, 13, app.Bump)
 		}
+		if b.Group.Mode == "" {
+			widgets.SettingsGroup(tr("Starter templates"), tr("Optional presets to prefill name and mission."), func() {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+					for _, tpl := range widgets.BotRoleTemplates() {
+						tpl := tpl
+						active := strings.TrimSpace(b.NewName) == tpl.Name && strings.TrimSpace(b.NewPurpose) == tpl.Purpose
+						btn := widgets.Quiet().Key("tpl:"+tpl.ID).Label(tpl.Name).Disabled(b.Saving).Style(
+							style.Height(30),
+							style.Padding(0, 12, 0, 12),
+							style.Radius(8),
+							style.BorderWidth(1),
+							style.BorderColor(widgets.Border),
+							style.Background(widgets.Panel),
+							widgets.HoverColors,
+						)
+						if active {
+							btn.Style(style.Background(widgets.Chosen), style.BorderColor(widgets.Accent))
+						}
+						btn.Children(func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+								widgets.BotAvatarBySpec(tpl.Avatar, tpl.Name, tpl.Name, false, false, 18, widgets.Chosen, widgets.Ink)
+								ui.Text(tpl.Name).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true))
+							})
+						}).OnClick(func() {
+							defer app.Bump()
+							b.NewName = tpl.Name
+							b.NewPurpose = tpl.Purpose
+							b.NewAvatar = tpl.Avatar
+						})
+					}
+				})
+			})
+		}
 		widgets.SettingsGroup(tr("Identity"), "",
 			func() {
 				widgets.SettingRow(tr("Name"), tr("Shown in the sidebar and used for its Markdown home folder."), func() {
@@ -501,6 +545,15 @@ func (app *App) botCreateView() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 					widgets.SettingLabel(tr("Purpose"), tr("Written to SOUL.md as the bot's starting mission."))
 					ui.TextArea(widgets.ValueSignal(&b.NewPurpose)).Lines(3, 6).Placeholder(tr("Optional: what this bot is for and how it should work")).Key("bot-purpose").Label(tr("Purpose")).Style(style.Width(style.Fill))
+				})
+			},
+			func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+					widgets.SettingLabel(tr("Avatar"), tr("Pick a built-in shape and color for this bot."))
+					widgets.BotAvatarPicker(b.NewAvatar, b.NewName, b.NewName, b.Group.Mode != "", false, b.Saving, false, func(av string) {
+						b.NewAvatar = av
+						app.Bump()
+					})
 				})
 			},
 		)
@@ -528,6 +581,7 @@ func (app *App) botCreateView() {
 				b.Err = ""
 				in := bot.CreateInput{
 					Name:    b.NewName,
+					Avatar:  b.NewAvatar,
 					Purpose: b.NewPurpose,
 					Members: b.Group.Members, Starters: b.Group.Starters(b.NewName),
 					Agent:     b.NewAgent,
@@ -537,6 +591,7 @@ func (app *App) botCreateView() {
 				go func() {
 					v, err := app.C.CreateBot(in)
 					app.C.Dispatch(func() {
+						defer app.Bump()
 						app.Bots.Saving = false
 						if err != nil {
 							app.Bots.Err = err.Error()
@@ -648,7 +703,11 @@ func (app *App) botDetailView() {
 				})
 				if b.Detail != nil {
 					d := b.Detail
-					botTile(d.Bot.Agent, d.Bot.Paused, 38)
+					if d.Bot.Paused {
+						botTile(d.Bot.Agent, true, 38)
+					} else {
+						widgets.BotAvatarView(d.Bot, 38)
+					}
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							ui.Text(d.Bot.Name).Style(style.FontSize(18), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
@@ -687,7 +746,13 @@ func (app *App) botDetailView() {
 		}
 		if b.Detail == nil {
 			if b.Err != "" {
-				ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
+				ui.Column().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+					ui.Text(b.Err).Style(style.FontSize(12), style.TextColor(widgets.Danger))
+					widgets.SmallButton(tr("Retry"), false).Key("bot-detail-retry").OnClick(func() {
+						defer app.Bump()
+						app.loadBotDetail(b.SelectedID)
+					})
+				})
 			}
 			return
 		}
@@ -813,6 +878,18 @@ func (app *App) botGeneralPane(d *bot.Detail) {
 					app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Paused: &next}, "")
 				})
 		},
+		func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				widgets.SettingLabel(tr("Avatar"), tr("Pick a built-in shape and color for this bot."))
+				widgets.BotAvatarPicker(d.Bot.Avatar, d.Bot.Name, d.Bot.Name, len(d.Bot.Members) > 0, d.Bot.Builtin, b.Saving, false, func(av string) {
+					if b.Saving || d.Bot.Avatar == av {
+						return
+					}
+					val := av
+					app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Avatar: &val}, tr("Saved"))
+				})
+			})
+		},
 	)
 
 	// Default agent picker
@@ -830,6 +907,7 @@ func (app *App) botGeneralPane(d *bot.Detail) {
 		}
 		app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{ProfileID: &pid}, tr("Saved"))
 	})
+	app.botModelGroup(d)
 
 	// Permission mode — reuses Miya's native Settings permissionList
 	permissionList(tr("Permission mode"),
@@ -872,6 +950,7 @@ func (app *App) botGeneralPane(d *bot.Detail) {
 							go func() {
 								err := app.C.DeleteBot(id, true)
 								app.C.Dispatch(func() {
+									defer app.Bump()
 									app.Bots.Saving = false
 									if err != nil {
 										app.Bots.Err = err.Error()
@@ -925,6 +1004,48 @@ func (app *App) botMemoryPane(d *bot.Detail) {
 		},
 	)
 
+	// Standing rules (RULES.md)
+	ruleRows := make([]func(), 0, len(d.Rules)+1)
+	for i, r := range d.Rules {
+		i, r := i, r
+		ruleRows = append(ruleRows, func() {
+			ui.Row().Key(fmt.Sprintf("rule:%d:%s", i, r)).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+				ui.Text(fmt.Sprintf("%d.", i+1)).Style(style.FontSize(12), style.TextColor(widgets.Faint), style.FontFeatures("tnum"), style.NoShrink(true))
+				ui.Text(r).Style(style.FontSize(13), style.TextColor(widgets.Ink), style.Grow(1), style.MinWidth(0)).Selectable()
+				widgets.ToolButton("x", tr("Remove")).Key(fmt.Sprintf("del-rule:%d", i)).Disabled(b.Saving).OnClick(func() {
+					defer app.Bump()
+					next := make([]string, 0, len(d.Rules)-1)
+					next = append(next, d.Rules[:i]...)
+					next = append(next, d.Rules[i+1:]...)
+					app.saveBotRules(d.Bot.ID, next)
+				})
+			})
+		})
+	}
+	ruleRows = append(ruleRows, func() {
+		draft := ui.NewSignal(b.NewRuleText)
+		add := func() {
+			text := strings.TrimSpace(draft.Peek())
+			if text == "" || b.Saving {
+				return
+			}
+			b.NewRuleText = ""
+			next := append(slices.Clone(d.Rules), text)
+			app.saveBotRules(d.Bot.ID, next)
+		}
+		ui.Row().Key("add-rule-row").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			in := ui.TextInput(draft).Placeholder(tr("Add a standing preference (e.g. Always lead with conclusions)…"))
+			in.OnChange(func() { b.NewRuleText = draft.Peek() })
+			in.OnSubmit(add)
+			in.Key("new-rule-input").Label(tr("Standing rules")).Style(style.Grow(1), style.MinWidth(0))
+			widgets.SmallButton(tr("Add"), func() bool {
+				app.revSignal().Get()
+				return b.Saving || strings.TrimSpace(draft.Get()) == ""
+			}).Key("add-rule-btn").OnClick(add)
+		})
+	})
+	widgets.SettingsGroup(tr("Standing rules"), tr("Ongoing preferences saved in RULES.md. The bot can also add or remove rules during chat."), ruleRows...)
+
 	// MEMORY.md
 	memDirty := b.MemoryText != d.Memory
 	memRows := []func(){
@@ -976,6 +1097,7 @@ func (app *App) botMemoryPane(d *bot.Detail) {
 				go func() {
 					next, res, err := app.C.TidyBotMemory(id)
 					app.C.Dispatch(func() {
+						defer app.Bump()
 						app.Bots.Saving = false
 						if err != nil {
 							app.Bots.Err = err.Error()
@@ -999,6 +1121,7 @@ func (app *App) botMemoryPane(d *bot.Detail) {
 					go func() {
 						next, err := app.C.UndoBotMemory(id)
 						app.C.Dispatch(func() {
+							defer app.Bump()
 							app.Bots.Saving = false
 							if err != nil {
 								app.Bots.Err = err.Error()
@@ -1038,6 +1161,7 @@ func (app *App) updateBotField(id string, version uint64, in bot.UpdateInput, no
 	go func() {
 		_, err := app.C.UpdateBot(in)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			app.Bots.Saving = false
 			if err != nil {
 				app.Bots.Err = err.Error()
@@ -1049,6 +1173,133 @@ func (app *App) updateBotField(id string, version uint64, in bot.UpdateInput, no
 			app.loadBotDetail(id)
 		})
 	}()
+}
+
+func (app *App) saveBotRules(id string, rules []string) {
+	b := &app.Bots
+	b.Saving = true
+	b.Err = ""
+	b.StatusNote = ""
+	copyRules := slices.Clone(rules)
+	in := bot.FilesUpdate{ID: id, Rules: &copyRules}
+	go func() {
+		next, err := app.C.SaveBotFiles(in)
+		app.C.Dispatch(func() {
+			defer app.Bump()
+			app.Bots.Saving = false
+			if err != nil {
+				app.Bots.Err = err.Error()
+				return
+			}
+			app.Bots.StatusNote = tr("Saved")
+			app.applyBotDetail(next)
+		})
+	}()
+}
+
+func (app *App) botModelGroup(d *bot.Detail) {
+	b := &app.Bots
+	models, efforts := app.C.BotModelChoices(d.Bot.Agent, d.Bot.ProfileID)
+	var cleanModels []string
+	for _, m := range models {
+		if strings.TrimSpace(m) != "" {
+			cleanModels = append(cleanModels, m)
+		}
+	}
+	var cleanEfforts []string
+	for _, e := range efforts {
+		if strings.TrimSpace(e) != "" {
+			cleanEfforts = append(cleanEfforts, e)
+		}
+	}
+	if len(cleanModels) == 0 && len(cleanEfforts) == 0 && d.Bot.Model == "" && d.Bot.Effort == "" {
+		return
+	}
+	var rows []func()
+	if len(cleanModels) > 0 || d.Bot.Model != "" {
+		rows = append(rows, func() {
+			widgets.SettingRow(tr("Model"), tr("Optional model override for this bot (for example, a faster model for routing and chat)."), func() {
+				open := app.boundBool(func() bool { return b.ModelMenuOpen }, func(v bool) { b.ModelMenuOpen = v })
+				curLabel := tr("Default")
+				if d.Bot.Model != "" {
+					curLabel = d.Bot.Model
+				}
+				trigger := widgets.Quiet().Key("bot-model-trigger").Label(curLabel).Disabled(b.Saving).Style(
+					style.Height(28),
+					style.Padding(0, 10, 0, 10),
+					style.Gap(6),
+					style.Radius(7),
+					style.BorderWidth(1),
+					style.BorderColor(widgets.Border),
+					style.Background(widgets.Panel),
+					widgets.HoverColors,
+				)
+				trigger.Children(func() {
+					ui.Text(curLabel).Style(style.FontSize(12), style.TextColor(widgets.Ink), style.MaxWidth(200), style.SingleLine(true), style.Ellipsis("…"))
+					widgets.Icon("chevron-down", 13, widgets.Muted)
+				}).OnClick(func() {
+					defer app.Bump()
+					open.Set(!open.Peek())
+				})
+				ui.PopoverBase(trigger, open, func(panel ui.Element) {
+					panel.Style(style.Width(240), style.Padding(6), style.Gap(2), style.Background(widgets.Canvas), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(12), style.Shadow(style.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
+					ui.ScrollView().Key("bot-model-list").Style(style.Width(style.Fill), style.MaxHeight(240)).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+							choices := append([]string{""}, cleanModels...)
+							if d.Bot.Model != "" && !slices.Contains(choices, d.Bot.Model) {
+								choices = append(choices, d.Bot.Model)
+							}
+							for _, id := range choices {
+								id := id
+								label := tr("Default")
+								if id != "" {
+									label = id
+								}
+								selected := d.Bot.Model == id
+								item := widgets.Quiet().Key("bmod:"+id).Label(label).Style(style.Width(style.Fill), style.Height(32), style.PaddingX(8), style.Gap(8), widgets.HoverColors)
+								if selected {
+									item.Style(style.Background(widgets.SelectedBg))
+								}
+								item.Children(func() {
+									ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+									if selected {
+										widgets.Icon("check", 14, widgets.Accent)
+									}
+								}).OnClick(func() {
+									defer app.Bump()
+									open.Set(false)
+									if d.Bot.Model != id {
+										val := id
+										app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Model: &val}, tr("Saved"))
+									}
+								})
+							}
+						})
+					})
+				}, ui.Placement{Side: ui.SideBottom, Offset: 6, Align: style.End})
+			})
+		})
+	}
+	if len(cleanEfforts) > 0 || d.Bot.Effort != "" {
+		rows = append(rows, func() {
+			widgets.SettingRow(tr("Thinking"), tr("Controls reasoning depth for this bot's own chat turns."), func() {
+				opts := []widgets.Option[string]{{Value: "", Label: tr("Default")}}
+				for _, e := range cleanEfforts {
+					opts = append(opts, widgets.Option[string]{Value: e, Label: tr(e)})
+				}
+				if d.Bot.Effort != "" && !slices.Contains(cleanEfforts, d.Bot.Effort) {
+					opts = append(opts, widgets.Option[string]{Value: d.Bot.Effort, Label: d.Bot.Effort})
+				}
+				widgets.SegmentedOption("bot-effort", d.Bot.Effort, opts, nil, func(next string) {
+					if d.Bot.Effort != next && !b.Saving {
+						val := next
+						app.updateBotField(d.Bot.ID, d.Bot.Version, bot.UpdateInput{Effort: &val}, tr("Saved"))
+					}
+				})
+			})
+		})
+	}
+	widgets.SettingsGroup(tr("Model & thinking"), "", rows...)
 }
 
 func (app *App) saveBotMarkdown(id string, soul, mem *string) {
@@ -1068,6 +1319,7 @@ func (app *App) saveBotMarkdown(id string, soul, mem *string) {
 	go func() {
 		next, err := app.C.SaveBotFiles(in)
 		app.C.Dispatch(func() {
+			defer app.Bump()
 			app.Bots.Saving = false
 			if err != nil {
 				app.Bots.Err = err.Error()

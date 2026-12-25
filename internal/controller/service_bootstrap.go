@@ -23,6 +23,7 @@ func runServiceWithOptions(options serverOptions) error {
 		uiruntime.RunOnMain = ex.Push
 		mcpconfig.Enabled = true
 		c := newChatController()
+		c.EnsureDefaultBot()
 		s := NewService(c, ex)
 		running = s
 		s.Persistent = options.Persistent

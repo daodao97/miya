@@ -12,6 +12,7 @@ import (
 type Starter struct {
 	Name    string `json:"name"`
 	Purpose string `json:"purpose"`
+	Avatar  string `json:"avatar,omitempty"`
 }
 
 func (s *Store) validateMembers(ids []string, owner string) error {

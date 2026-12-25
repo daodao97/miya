@@ -205,7 +205,7 @@ var embeddedTablerIcons = map[string]bool{
 	"file-text": true, "file": true, "folder-plus": true, "folder": true,
 	"git-branch": true, "git-commit": true, "globe": true, "hand-stop": true,
 	"keyboard": true, "language": true, "layout-sidebar-right": true, "layout-sidebar": true,
-	"lock-open": true, "lock": true, "message-circle": true, "microphone": true,
+	"list-check": true, "lock-open": true, "lock": true, "message-circle": true, "microphone": true,
 	"paperclip": true, "photo": true, "pi": true, "picture-in-picture": true,
 	"player-pause": true, "player-play": true, "plus": true, "pointer": true,
 	"refresh": true, "search": true, "server": true, "settings": true,

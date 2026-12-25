@@ -80,7 +80,11 @@ func (app *App) composerProfileSignature() string {
 func (app *App) home() {
 
 	if b, ok := app.chatBot(); ok {
-		widgets.BotWelcome(b, app.C.State().Bots(), 14)
+		widgets.BotWelcomeInteractive(b, app.C.State().Bots(), 14, false, func(prompt string) {
+			app.C.RememberDraft(prompt)
+			app.focusComposer = true
+			app.Bump()
+		})
 		if len(b.Members) == 0 {
 			widgets.Quiet().Key("open-bot-detail").Style(s.AlignSelf(s.Center), s.Height(32), s.Margin(0, 0, 12, 0), s.PaddingX(12), s.Gap(6)).Children(func() {
 				widgets.Icon("file-text", 14, widgets.Muted)

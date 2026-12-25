@@ -92,6 +92,7 @@ func TestWaitingForAnAnswerOutlastsReading(t *testing.T) {
 		t.Fatal("reading the question removed it from the waiting list")
 	}
 	app.ExpandedProject = ""
+	app.RecentCollapsed = true
 	tt := ui.NewTester(app.SidebarView, 260, 1000)
 	tt.Frame()
 	group, ok := tt.Find("Waiting for you")
@@ -139,6 +140,7 @@ func TestWaitingOnAnOpenRequestIsNotListedAsRunning(t *testing.T) {
 		t.Fatalf("an open request has no question of a card: %q %v", what, ok)
 	}
 	app.ExpandedProject = ""
+	app.RecentCollapsed = true
 	tt := ui.NewTester(app.SidebarView, 260, 1000)
 	tt.Frame()
 	group, ok := tt.Find("Waiting for you")

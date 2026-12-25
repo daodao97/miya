@@ -47,6 +47,10 @@ func (m *App) SidebarActivityThreads() (waiting, running, completed []model.Thre
 	return msgfmt.SidebarActivityThreads(m.allPhoneProjects(), m.waitingForReply, m.completionUnread)
 }
 
+func (m *App) SidebarRecentThreads() []model.Thread {
+	return msgfmt.SidebarRecentThreads(m.State.Projects, m.waitingForReply, m.completionUnread)
+}
+
 func (m *App) waitingForReply(thread model.Thread) bool {
 	if thread.Loading {
 		return false
@@ -87,11 +91,45 @@ func (m *App) drawerActivity() {
 		a := groups.Get()
 		return len(a.waiting)+len(a.running)+len(a.completed) > 0
 	}, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Margin(0, 0, 16, 0), widgets.Disclosure).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Margin(0, 0, 4, 0), widgets.Disclosure).Children(func() {
 			widgets.SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
 				a := groups.Get()
 				return a.waiting, a.running, a.completed
 			}, m.Font(13), 10, m.Pal.muted, m.drawerThread)
+		})
+	})
+}
+
+func (m *App) drawerRecent() {
+	p := m.Pal
+	recent := ui.NewMemoFunc(func() []model.Thread {
+		m.revision().Get()
+		return m.SidebarRecentThreads()
+	}, nil)
+	expanded := func() bool {
+		m.revision().Get()
+		return !m.RecentCollapsed
+	}
+	ui.Show(func() bool { return len(recent.Get()) > 0 }, func() {
+		ui.Column().Key("drawer-recent").Style(s.Width(s.Fill), s.Margin(0, 0, 4, 0), widgets.Disclosure, widgets.Follow).Children(func() {
+			toggle := m.phoneButtonBase().Key("recent-toggle").
+				Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Recent")).
+				Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 10), s.Gap(8), s.Radius(10), widgets.HoverColors, s.Pressed(s.Background(p.surface)))
+			toggle.Children(func() {
+				ui.Text(tr("Recent")).Style(s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(p.muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Row().Key("chevron-slot").Style(s.Width(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					widgets.Turn(widgets.Icon("chevron-right", 12, p.muted).Key("chevron"), expanded, 90)
+				})
+			})
+			toggle.OnClick(func() {
+				m.RecentCollapsed = !m.RecentCollapsed
+				m.Refresh()
+			})
+			ui.Show(expanded, func() {
+				ui.Column().Key("recent-threads").Style(s.Width(s.Fill), widgets.Disclosure).Children(func() {
+					widgets.SidebarThreads(recent.Get, m.drawerThread)
+				})
+			})
 		})
 	})
 }

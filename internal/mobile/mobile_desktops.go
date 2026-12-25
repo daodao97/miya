@@ -523,6 +523,7 @@ func (m *App) ResetDesktopState() {
 	m.Options, m.NewAgent, m.NewProfileID = nil, "", ""
 	m.DesktopNotice = ""
 	m.Commands, m.Asked, m.PreviewPaths = nil, nil, nil
+	m.resetMarkdownImages()
 	m.questionDrafts = nil
 	m.approvalID, m.ApprovalFields, m.ApprovalPending, m.readPending = nil, nil, nil, nil
 	m.BadgeRevision = 0

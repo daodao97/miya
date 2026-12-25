@@ -514,9 +514,9 @@ func formFields(schema phoneproto.FormSchema, fields map[string]string) {
 						})
 					}
 				default:
-					value := fields[key]
-					ui.TextInput(widgets.ValueSignal(&value)).Key("value").Style(s.Width(s.Fill)).Label(name).OnChange(func() {
-						fields[key] = value
+					value := ui.NewSignal(fields[key])
+					ui.TextInput(value).Key("value").Style(s.Width(s.Fill)).Label(name).OnChange(func() {
+						fields[key] = value.Peek()
 					})
 				}
 			})

@@ -56,7 +56,7 @@ func (app *App) notificationPolicyCall(op string, r notification.PolicyRequest) 
 	go func() {
 		var out json.RawMessage
 		err := remote.Call(op, r, &out)
-		c.Dispatch(func() { finish(out, err) })
+		c.Dispatch(func() { finish(out, err); app.Bump() })
 	}()
 }
 
@@ -94,13 +94,7 @@ func (app *App) notificationPolicySettings() {
 		app.notificationPolicyCall("notificationQuietHours", notification.PolicyRequest{Quiet: &q})
 	}
 	rows := []func(){func() {
-		widgets.SettingRow(tr("Quiet hours"), tr("Phone notifications arrive as a badge only, without sound or banner."), func() {
-			on := v.Quiet.Enabled
-			ui.Switch(widgets.ValueSignal(&on), "").Key("quiet").Label(tr("Quiet hours"))
-			if on != v.Quiet.Enabled {
-				setQuiet(on)
-			}
-		})
+		widgets.SettingSwitch("quiet", tr("Quiet hours"), tr("Phone notifications arrive as a badge only, without sound or banner."), v.Quiet.Enabled, p.busy, setQuiet)
 	}}
 	if v.Quiet.Enabled {
 		rows = append(rows, func() {

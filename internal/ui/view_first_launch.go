@@ -240,12 +240,12 @@ func (fl *FirstLaunch) renderAgents() {
 
 func (fl *FirstLaunch) renderWindowsWSLRow() {
 	env := fl.app.C.AgentEnvironment()
-	on := env.WSL != ""
+	on := ui.NewSignal(env.WSL != "")
 	ui.Row().Key("fl-wsl").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(10, 14), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 		widgets.SettingLabel(tr("Run agents in WSL"), tr("Switch if your agent CLIs are installed inside WSL.")).Style(style.Grow(1))
-		ui.Switch(widgets.ValueSignal(&on), "").Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
+		ui.Switch(on, "").Key("wsl-switch").Label(tr("Run agents in WSL")).Disabled(env.Busy).OnChange(func() {
 			next := ""
-			if on {
+			if on.Peek() {
 				next = "*"
 			}
 			fl.app.C.SetAgentEnvironment(next)

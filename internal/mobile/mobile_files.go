@@ -60,6 +60,7 @@ func (m *App) openProjectFile(project, file string) {
 		go mygo.Dialog.Message(mygo.MessageOptions{Parent: m.win, Title: tr("Unable to open project files"), Message: err.Error()})
 		return
 	}
+	proxy.EnableMobilePreview()
 	if file != "" {
 		// Bootstrap the existing authenticated browser session at this file.
 		// URL-encode twice: once for the filename, once for the query value.
@@ -86,6 +87,7 @@ func (m *App) openRemoteFile(file string) {
 		m.SendErr = err.Error()
 		return
 	}
+	proxy.EnableMobilePreview()
 	m.openFileBrowser(proxy, tr("Files"))
 }
 

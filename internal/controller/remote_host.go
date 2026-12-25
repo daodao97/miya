@@ -198,8 +198,9 @@ func (c *Controller) SendPhonePreview(ctx context.Context, conn phoneConnection,
 				messages, _ = readOnlyHistory(ctx, target)
 			}
 			for _, message := range messages {
-				for _, source := range message.Images {
-					allowed = allowed || source == r.ImageSource
+				if phoneserver.MessageHasImage(message, r.ImageSource) {
+					allowed = true
+					break
 				}
 			}
 		}
@@ -207,7 +208,11 @@ func (c *Controller) SendPhonePreview(ctx context.Context, conn phoneConnection,
 	if !allowed {
 		imageErr = fmt.Errorf("Image is not in the current conversation")
 	} else {
-		img.Data, imageErr = thumbnail.File(r.ImageSource)
+		source := r.ImageSource
+		if canon := phoneserver.CanonicalLocalImageURI(source); canon != "" {
+			source = canon
+		}
+		img.Data, imageErr = thumbnail.File(source)
 	}
 	if imageErr == nil {
 		if transport, ok := conn.(interface{ SendImage(string, []byte) error }); ok {

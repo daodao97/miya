@@ -15,7 +15,7 @@ func BotChoices(views []bot.View, home, query string) []model.ComposerChoice {
 			if v.Purpose != "" {
 				detail += " · " + v.Purpose
 			}
-			choices = append(choices, model.ComposerChoice{BotID: v.ID, Name: v.Name, Agent: model.NormalizeAgentID(v.Agent), Detail: detail})
+			choices = append(choices, model.ComposerChoice{BotID: v.ID, Name: v.Name, Avatar: v.Avatar, Agent: model.NormalizeAgentID(v.Agent), Detail: detail})
 		}
 	}
 	return choices

@@ -19,6 +19,7 @@ type CollaborationStatus struct {
 type ComposerChoice struct {
 	BotID        string `json:"botId,omitempty"`
 	Name, Detail string
+	Avatar       string     `json:"avatar,omitempty"`
 	ArgumentHint string     `json:"argumentHint,omitempty"`
 	Ref          *ThreadRef `json:"ref,omitempty"`
 	Agent        string     `json:"agent,omitempty"`

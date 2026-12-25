@@ -40,6 +40,13 @@ func (app *View) assistantMarkdown() *markdown.Options {
 	return &app.assistantMd
 }
 
+// SetMarkdownImage publishes a decoded image to both standard and assistant
+// Markdown option sets so mounted views display it immediately.
+func (app *View) SetMarkdownImage(url string, src ui.ImageSource) {
+	app.Md.SetImage(url, src)
+	app.assistantMd.SetImage(url, src)
+}
+
 func (app *View) isDarkTheme() bool {
 	if app.Theme != nil {
 		return app.Theme.Background.R < 128

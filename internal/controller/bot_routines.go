@@ -367,14 +367,15 @@ func (c *Controller) RunBotLookAroundNow(id string) error {
 
 func lookAroundInstructions(botName, focus string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Read-only Look around check for %s.\n", botName)
-	b.WriteString("1. Call `list_projects` and inspect registered projects with `list_threads(project=...)`.\n")
-	b.WriteString("2. Look for conversations waiting for the user, stalled/failed work, or actionable follow-ups.\n")
+	fmt.Fprintf(&b, "Read-only workspace briefing (Look around) for %s.\n", botName)
+	b.WriteString("1. Call `list_projects` to inspect all registered projects (including live Git branch, dirty file counts, ahead/behind commits, busy threads, and waiting counts), and call `list_tasks` to check active, failed, or waiting delegated tasks.\n")
+	b.WriteString("2. For any project with waiting conversations, busy work, or notable Git changes, inspect `list_threads(project=...)`.\n")
+	b.WriteString("3. Surface only actionable items: conversations waiting for the owner, stalled/failed tasks, dirty working trees or unpushed/behind branches worth attention.\n")
 	if focus != "" {
-		fmt.Fprintf(&b, "3. Pay special attention to: %s\n", focus)
+		fmt.Fprintf(&b, "4. Pay special attention to: %s\n", focus)
 	}
-	b.WriteString("4. This run is strictly read-only: do not edit files, commit, push, or send external messages.\n")
-	b.WriteString("5. Call `report_result` with concise findings; set `needs_user: true` with `user_action` only when something genuinely needs the user's attention. If nothing is new, report that there is nothing to report.")
+	b.WriteString("5. This run is strictly read-only: do not edit files, commit, push, or send external messages.\n")
+	b.WriteString("6. Call `report_result` with concise, scannable findings grouped by project; set `needs_user: true` with `user_action` only when something genuinely needs the owner's decision or follow-up. If everything is clean and quiet, report that there is nothing to report.")
 	return b.String()
 }
 

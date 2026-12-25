@@ -64,6 +64,7 @@ func TestBotComposerModelCommandAndMentions(t *testing.T) {
 func TestGroupQueueAndDelegatedTranscript(t *testing.T) {
 	app, view := motionApp(t)
 	defer view.Close()
+	app.Sidebar = false // Find the title in the header, not the sidebar.
 	cc := app.C.(*controller.Controller)
 	cc.ApplyState(svcproto.State{
 		Cwd: "/team", Ready: true, TurnControls: true,
@@ -83,11 +84,19 @@ func TestGroupQueueAndDelegatedTranscript(t *testing.T) {
 	if !view.HasText("2 queued · One per turn") || view.HasText("Steer now") || view.HasText("Combine") || view.HasText("Split turns") {
 		t.Fatalf("group replies must stay separate: %q", view.Texts())
 	}
+	groupTitle, ok := view.Find("Studio")
+	if !ok {
+		t.Fatal("missing group title", view.Texts())
+	}
 	cc.SetActive(2)
 	app.Refresh()
 	view.Advance(time.Second)
-	if app.IMName() != "" || view.HasText("Model settings") || !view.HasText("Review draft") {
+	title, ok := view.Find("Review draft")
+	if app.IMName() != "" || view.HasText("Model settings") || !ok {
 		t.Fatalf("delegated run presented as a group chat: %q", view.Texts())
+	}
+	if title.X != groupTitle.X || title.Center().Y != groupTitle.Center().Y {
+		t.Fatalf("group and session titles should align: group=%v session=%v", groupTitle, title)
 	}
 }
 

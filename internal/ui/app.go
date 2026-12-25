@@ -59,6 +59,7 @@ type App struct {
 
 	Workspace, ProjectName, ProjectPath string
 	ExpandedProject                     string
+	RecentCollapsed                     bool
 	ProjectDialog                       bool
 	ProjectError                        string
 	projectBrowse                       bool
@@ -234,6 +235,15 @@ func NewChatAppWithController(c Host) *App {
 		app.track()
 		b, _ := app.chatBot()
 		return b.Name
+	}
+	app.View.IMAvatar = func(name string) (string, bool) {
+		app.track()
+		for _, v := range app.C.BotViews() {
+			if strings.EqualFold(v.Name, name) {
+				return v.Avatar, v.Builtin
+			}
+		}
+		return "", false
 	}
 	app.MemoryNotice = app.memoryNoticeView
 	app.PasteAttachments = app.pasteAttachmentsData

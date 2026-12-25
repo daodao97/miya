@@ -75,7 +75,15 @@ func NewThreadSync(have []remote.Seen) *ThreadSync {
 }
 
 // HasImage reports whether the conversation last synced shows image src.
-func (s *ThreadSync) HasImage(src string) bool { return s.images[src] }
+func (s *ThreadSync) HasImage(src string) bool {
+	if s.images[src] {
+		return true
+	}
+	if canon := CanonicalLocalImageURI(src); canon != "" {
+		return s.images[canon]
+	}
+	return false
+}
 
 // Update returns the delta that brings the phone to t and records it as sent.
 func (s *ThreadSync) Update(t model.Thread) (phoneproto.ThreadDelta, bool) {
@@ -95,7 +103,7 @@ func (s *ThreadSync) Update(t model.Thread) (phoneproto.ThreadDelta, bool) {
 	}
 	s.images = make(map[string]bool)
 	for _, m := range msgs {
-		for _, source := range m.Images {
+		for _, source := range MessageImageSources(m) {
 			s.images[source] = true
 		}
 	}

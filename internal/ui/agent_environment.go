@@ -31,9 +31,10 @@ func (app *App) agentEnvironmentSettings() {
 				value = draft
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				field := ui.TextInput(widgets.ValueSignal(&value)).Placeholder(tr("Default distribution")).Key("distribution").Label(tr("WSL distribution")).Style(s.Grow(1)).Disabled(env.Busy)
+				valSig := widgets.ValueSignal(&value)
+				field := ui.TextInput(valSig).Placeholder(tr("Default distribution")).Key("distribution").Label(tr("WSL distribution")).Style(s.Grow(1)).Disabled(env.Busy)
 				field.OnChange(func() {
-					app.settingDrafts["agentWSL"] = value
+					app.settingDrafts["agentWSL"] = valSig.Peek()
 				})
 				widgets.SmallButton(tr("Save"), env.Busy).Key("save").OnClick(func() {
 					defer app.Bump()

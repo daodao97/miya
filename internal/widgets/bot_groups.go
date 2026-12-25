@@ -27,13 +27,13 @@ func (g GroupDraft) Starters(name string) []bot.Starter {
 	switch g.Mode {
 	case "dev":
 		return []bot.Starter{
-			{Name: prefix + tr("Engineer"), Purpose: tr("Implement changes and verify them with targeted tests.")},
-			{Name: prefix + tr("Reviewer"), Purpose: tr("Review changes for regressions, edge cases and missing tests.")},
+			{Name: prefix + tr("Engineer"), Purpose: tr("Implement changes and verify them with targeted tests."), Avatar: "squircle:green"},
+			{Name: prefix + tr("Reviewer"), Purpose: tr("Review changes for regressions, edge cases and missing tests."), Avatar: "shield:violet"},
 		}
 	case "writing":
 		return []bot.Starter{
-			{Name: prefix + tr("Writer"), Purpose: tr("Draft clear content for the intended audience.")},
-			{Name: prefix + tr("Editor"), Purpose: tr("Check facts, structure and tone before publication.")},
+			{Name: prefix + tr("Writer"), Purpose: tr("Draft clear content for the intended audience."), Avatar: "cloud:magenta"},
+			{Name: prefix + tr("Editor"), Purpose: tr("Check facts, structure and tone before publication."), Avatar: "gem:orange"},
 		}
 	}
 	return nil

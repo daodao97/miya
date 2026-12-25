@@ -28,6 +28,7 @@ func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
 	}
 	t.Run("desktop", func(t *testing.T) {
 		app, _ := testApp(t)
+		app.RecentCollapsed = true
 		c := app.C.(*controller.Controller)
 		icons := false
 		c.ProjectIconsShown = &icons
@@ -38,6 +39,7 @@ func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
 	})
 	t.Run("phone", func(t *testing.T) {
 		m := testMobileApp()
+		m.RecentCollapsed = true
 		m.State.Projects[0].Threads = threads
 		tt := ui.NewTester(m.ViewRoot, 390, 844)
 		openMobileDrawer(t, tt)

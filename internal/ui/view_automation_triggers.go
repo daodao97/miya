@@ -142,11 +142,11 @@ func (app *App) triggerRow(v automation.View, i int) {
 				text = automation.DescribeTrigger(t, nil)
 			}
 			ui.Text(text).Style(s.FontSize(13), s.FontWeight(500), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-			on := !t.Disabled
-			ui.Switch(widgets.ValueSignal(&on), "").Key("on").Style(s.NoShrink(true)).OnChange(func() {
+			on := ui.NewSignal(!t.Disabled)
+			ui.Switch(on, "").Key("on").Style(s.NoShrink(true)).OnChange(func() {
 				next := v.Automation
 				next.Triggers = append([]automation.Trigger(nil), v.Triggers...)
-				next.Triggers[i].Disabled = !on
+				next.Triggers[i].Disabled = !on.Peek()
 				app.autoCall("automationSave", automation.Request{Automation: &next}, func(_ json.RawMessage, err error) {
 					if err != nil {
 						app.Autos.err = err.Error()

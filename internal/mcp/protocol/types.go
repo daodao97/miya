@@ -73,6 +73,11 @@ type ProjectInfo struct {
 	Path    string `json:"path"`
 	Busy    bool   `json:"busy,omitempty"`
 	Threads int    `json:"threads"`
+	Waiting int    `json:"waiting,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	Dirty   int    `json:"dirty,omitempty"`
+	Ahead   int    `json:"ahead,omitempty"`
+	Behind  int    `json:"behind,omitempty"`
 }
 
 type ThreadsResult struct {

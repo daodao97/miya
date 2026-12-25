@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"miya/internal/appmodel"
 	"miya/internal/async"
+	"miya/internal/chat/model"
 	"miya/internal/delegation/coordinator"
+	"miya/internal/textutil"
 )
 
 func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, error) {
@@ -32,6 +35,12 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 				return nil, s.Manager.ReviewResult(review.ID, review.Revision, review.Accept)
 			})
 		}), nil
+	case "follow_up_task":
+		var follow appmodel.TaskFollowUp
+		if json.Unmarshal(r.Arguments, &follow) != nil || follow.Source != c.ReferenceSource || follow.Source == "" || follow.ID == "" || strings.TrimSpace(follow.Message) == "" {
+			return nil, errors.New("Invalid task follow-up")
+		}
+		return c.followUpTaskFromUI(follow.ID, strings.TrimSpace(follow.Message))
 	}
 	caller, found := c.ThreadByReference(r.From)
 	if r.Operation == "resolve_delivery" {
@@ -85,7 +94,7 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		result := c.Collaboration.TaskView(task, r.From)
 		s.WithHealth(result)
 		return result, nil
-	case "start_task", "send_thread":
+	case "start_task", "send_thread", "tell_task":
 		if !found || caller.ReadOnly {
 			return nil, errors.New("THREAD_NOT_FOUND: Initiating conversation is unavailable")
 		}
@@ -105,4 +114,52 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		return c.Collaboration.Operation(from, r.Operation, a)
 	}
 	return nil, errors.New("INVALID_ARGUMENT: Unknown collaboration operation")
+}
+
+// followUpTaskFromUI lets an authenticated person request changes or send a
+// follow-up directly from Work items without switching into the worker thread.
+func (c *Controller) followUpTaskFromUI(taskID, message string) (any, error) {
+	s := c.Collaboration
+	task, err := s.Manager.Read(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if task.Target == "" {
+		return nil, errors.New("THREAD_NOT_FOUND: Task has not started a worker conversation yet")
+	}
+	if caller, ok := c.ThreadByReference(task.From); ok && !caller.ReadOnly {
+		res, err := c.startCollaboration(caller, "tell_task", coordinator.Args{
+			RequestID: "ui-follow-" + textutil.NewID(),
+			TaskID:    task.ID,
+			Title:     task.Title,
+			Task:      message,
+			Notify:    "on_finish",
+		})
+		if err == nil {
+			return res, nil
+		}
+		// Fall back to direct send/queue if the target is currently busy or caller-side checks block.
+		if !strings.Contains(err.Error(), "THREAD_BUSY") && !strings.Contains(err.Error(), "CONTEXT_LOADING") {
+			return nil, err
+		}
+	}
+	target, ok := c.ThreadByReference(task.Target)
+	if !ok {
+		return nil, errors.New("THREAD_NOT_FOUND: Worker conversation is unavailable")
+	}
+	tid := c.SubmitExpanded(model.SendRequest{
+		ThreadID:  target.ID,
+		Project:   c.ThreadWorkspace(target.ID),
+		Agent:     model.ThreadAgent(target),
+		ProfileID: model.ThreadProfileID(target),
+		Text:      message,
+	})
+	if tid == 0 {
+		msg := c.LastSubmitError
+		if msg == "" {
+			msg = "Failed to send follow-up"
+		}
+		return nil, errors.New(msg)
+	}
+	return map[string]any{"task_id": task.ID, "thread_id": tid, "sent": true}, nil
 }

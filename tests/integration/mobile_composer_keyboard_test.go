@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -72,6 +73,133 @@ func TestComposerKeepsFocusAsKeyboardRises(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMobileListPanDismissesKeyboard(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows int
+	}{{"home-activity", -1}, {"empty", 0}, {"short", 1}, {"scrollable", 30}} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mobileHomeFixture()
+			if tc.rows >= 0 {
+				th := m.State.Projects[0].Threads[0]
+				th.HistoryLoaded = true
+				for i := range tc.rows {
+					th.Messages = append(th.Messages, model.Message{ID: i + 1, Role: "user", Content: fmt.Sprintf("消息 %d", i)})
+				}
+				m.OpenThread(th)
+				m.ShowThread(th)
+			}
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			if err := pressMobileComposer(tt); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("保留")
+			tt.Compose("草稿", 2)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
+			tt.Advance(time.Second)
+			open := m.Open
+			at := ui.Point{X: 180, Y: 220}
+			direction := float32(1)
+			if tc.rows < 0 {
+				row, ok := tt.Find("更新部署配置")
+				if !ok {
+					t.Fatal("missing home activity")
+				}
+				at, direction = row.Center(), -1
+			}
+			tt.FingerDown(at)
+			tt.FingerMove(ui.Point{X: at.X, Y: at.Y + 2*direction})
+			if !tt.Focused("Message") {
+				t.Fatal("a slight finger drift dismissed the keyboard")
+			}
+			tt.FingerMove(ui.Point{X: at.X, Y: at.Y + 20*direction})
+			if _, active := tt.TextCaret(); active || tt.Focused("Message") {
+				t.Fatal("the keyboard stayed up when the pan began")
+			}
+			end := ui.Point{X: at.X, Y: at.Y + 130*direction}
+			tt.FingerMove(end)
+			if tc.rows > 1 && m.View.ListFor(open).AtEnd() {
+				t.Fatal("dismissing the keyboard consumed the scroll")
+			}
+			tt.FingerUp(end)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.Advance(time.Second)
+			if m.Draft != "保留草稿" || m.Open != open || m.Menu || tt.Focused("Message") {
+				t.Fatal("the pan changed the draft, navigated or reopened the keyboard")
+			}
+			if err := pressMobileComposer(tt); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestMobileDrawerSwipeDismissesKeyboard(t *testing.T) {
+	m := testMobileApp()
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("保留草稿")
+	swipe := func(from, to float32, input string) {
+		t.Helper()
+		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
+		tt.FingerDown(ui.Point{X: from, Y: 250})
+		if !tt.Focused(input) {
+			t.Fatalf("%q lost focus before the swipe", input)
+		}
+		tt.FingerMove(ui.Point{X: (from + to) / 2, Y: 250})
+		if _, active := tt.TextCaret(); !m.DrawerDragging || active || tt.Focused(input) {
+			t.Fatalf("swiping the drawer did not dismiss %q during the drag", input)
+		}
+		setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+		end := ui.Point{X: to, Y: 250}
+		tt.FingerMove(end)
+		tt.FingerUp(end)
+		tt.Advance(time.Second)
+	}
+	swipe(8, 260, "Message")
+	if err := tt.Click("Search conversations"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("thread")
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
+	tt.Advance(time.Second)
+	row, ok := tt.Find("thread-one")
+	if !ok || !tt.Focused("Search conversations") {
+		t.Fatal("expected a search result with the keyboard up")
+	}
+	at := row.Center()
+	tt.FingerDown(at)
+	at.Y -= 24
+	tt.FingerMove(at)
+	if _, active := tt.TextCaret(); active {
+		t.Fatal("panning on a search result kept the keyboard up")
+	}
+	tt.FingerUp(at)
+	if !m.Menu || m.Open != 0 || m.DrawerQuery != "thread" {
+		t.Fatal("panning on a result changed the search or selected a conversation")
+	}
+	if err := tt.Click("Search conversations"); err != nil {
+		t.Fatal(err)
+	}
+	swipe(370, 110, "Search conversations")
+	if m.Menu || m.DrawerVisible || m.Draft != "保留草稿" || m.DrawerQuery != "thread" {
+		t.Fatal("swiping the drawer lost the draft or search query, or failed to close")
+	}
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	swipe(8, 260, "Message")
+	if _, active := tt.TextCaret(); active || !m.Menu || !tt.HasText("thread-one") {
+		t.Fatal("reopening the drawer should restore the results with the keyboard down")
 	}
 }
 

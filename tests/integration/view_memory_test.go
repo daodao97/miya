@@ -255,3 +255,72 @@ func TestMemoryRefreshReplacesOmittedSettingsAndOldEntries(t *testing.T) {
 		t.Fatalf("refresh merged obsolete fields: %+v", app.Memories)
 	}
 }
+
+func TestMemoryProjectSettingsSwitchesSaveAndPersist(t *testing.T) {
+	extractortest.FakeCodex(t)
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	attachMemory(t, c)
+	c.ClaudeBinary = "configured-claude"
+	c.SetThreads([]model.Thread{{ID: 1, ServerID: "s1", HistoryLoaded: true}})
+	c.SetActive(1)
+	d := &testDispatch{}
+	c.Run = d.push
+
+	list := completeMemory(t, c, "memoryList", manager.Request{}).(manager.List)
+	d.drain()
+	app.Section = "Settings"
+	app.SettingsTab = desktopui.MemorySettingsTab
+	app.MemoryRevisionSeen = c.MemoryRevision
+	app.Memories = desktopui.MemoryUI{Scope: "project", Project: c.Cwd, List: list, LoadedAt: time.Now()}
+	app.Refresh()
+	tt.Frame()
+
+	scope, _ := memory.ProjectScope(c.Cwd)
+	waitSynced := func(check func(memory.Settings) bool) {
+		t.Helper()
+		waitCodexResume(t, c, d, func() bool {
+			tt.Frame()
+			d.drain()
+			if app.Memories.Busy || app.Memories.Loading || c.Memories().Calls > 0 {
+				return false
+			}
+			_, settings, _, err := c.Memories().Store.List(scope)
+			return err == nil && check(settings) && check(app.Memories.List.Settings)
+		})
+	}
+
+	if err := tt.Click("Include user preferences in searches"); err != nil {
+		t.Fatal(err)
+	}
+	waitSynced(func(s memory.Settings) bool { return s.UseUserPreferences })
+
+	if err := tt.Click("Automatically recall relevant memories when sending"); err != nil {
+		t.Fatal(err)
+	}
+	waitSynced(func(s memory.Settings) bool { return s.UseUserPreferences && s.AutoInject })
+
+	if err := tt.Click("Automatically extract memories after each turn"); err != nil {
+		t.Fatal(err)
+	}
+	waitSynced(func(s memory.Settings) bool { return s.UseUserPreferences && s.AutoInject && s.AutoExtract })
+
+	if err := tt.Click("Use automatic memory in this conversation"); err != nil {
+		t.Fatal(err)
+	}
+	waitCodexResume(t, c, d, func() bool {
+		tt.Frame()
+		d.drain()
+		return !app.Memories.Busy && !app.Memories.Loading && c.Memories().Calls == 0 && c.ThreadWithID(1).MemoryDisabled
+	})
+
+	if err := tt.Click("Use memory tools in this project"); err != nil {
+		t.Fatal(err)
+	}
+	waitSynced(func(s memory.Settings) bool { return s.Disabled })
+
+	if err := tt.Click("Use memory tools in this project"); err != nil {
+		t.Fatal(err)
+	}
+	waitSynced(func(s memory.Settings) bool { return !s.Disabled && s.AutoInject && s.AutoExtract })
+}

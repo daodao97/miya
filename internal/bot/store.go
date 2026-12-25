@@ -16,17 +16,19 @@ import (
 const storeFileName = "bots.json"
 
 type storeFile struct {
-	Version int   `json:"version"`
-	Bots    []Bot `json:"bots"`
+	Version          int   `json:"version"`
+	DefaultDismissed bool  `json:"defaultDismissed,omitempty"`
+	Bots             []Bot `json:"bots"`
 }
 
 // Store persists bot records in <root>/bots.json and manages each bot's home
 // directory under <root>/<folder>/.
 type Store struct {
-	mu   sync.Mutex
-	root string
-	bots []Bot
-	now  func() time.Time
+	mu               sync.Mutex
+	root             string
+	bots             []Bot
+	defaultDismissed bool
+	now              func() time.Time
 }
 
 // NewStore opens or initializes a bot store at root.
@@ -72,11 +74,12 @@ func (s *Store) load() error {
 		return fmt.Errorf("unsupported bots store version %d", doc.Version)
 	}
 	s.bots = doc.Bots
+	s.defaultDismissed = doc.DefaultDismissed
 	return nil
 }
 
 func (s *Store) saveLocked() error {
-	doc := storeFile{Version: FormatVersion, Bots: s.bots}
+	doc := storeFile{Version: FormatVersion, DefaultDismissed: s.defaultDismissed, Bots: s.bots}
 	if doc.Bots == nil {
 		doc.Bots = []Bot{}
 	}
@@ -94,9 +97,11 @@ func (s *Store) viewLocked(b Bot) View {
 	}
 	return View{
 		ID:              b.ID,
+		Builtin:         b.Builtin,
 		Members:         append([]string(nil), b.Members...),
 		Version:         b.Version,
 		Name:            b.Name,
+		Avatar:          b.Avatar,
 		Folder:          b.Folder,
 		HomePath:        home,
 		Purpose:         PurposeFromSoul(files.Soul),
@@ -136,6 +141,9 @@ func (s *Store) List() []View {
 		out = append(out, s.viewLocked(b))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Builtin != out[j].Builtin {
+			return out[i].Builtin
+		}
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out
@@ -205,6 +213,7 @@ func (s *Store) detailLocked(b Bot, home string) Detail {
 		Bot:          s.viewLocked(b),
 		Soul:         files.Soul,
 		Memory:       files.Memory,
+		Rules:        files.Rules,
 		MemoryTopics: files.Topics,
 		Skills:       files.Skills,
 		LookAround:   b.LookAround,
@@ -267,7 +276,7 @@ func (s *Store) Create(in CreateInput) (View, error) {
 			}
 		}
 	}()
-	create := func(name, purpose string, members []string) (Bot, error) {
+	create := func(name, purpose, avatar string, members []string) (Bot, error) {
 		folder := s.reserveFolderLocked(Slugify(name))
 		now := s.now().UTC()
 		b := Bot{
@@ -275,6 +284,7 @@ func (s *Store) Create(in CreateInput) (View, error) {
 			Members:   members,
 			Version:   1,
 			Name:      name,
+			Avatar:    NormalizeAvatar(avatar),
 			Folder:    folder,
 			Agent:     strings.TrimSpace(in.Agent),
 			ProfileID: strings.TrimSpace(in.ProfileID),
@@ -310,13 +320,13 @@ func (s *Store) Create(in CreateInput) (View, error) {
 				return View{}, ErrNameExists
 			}
 		}
-		role, err := create(roleName, starter.Purpose, nil)
+		role, err := create(roleName, starter.Purpose, starter.Avatar, nil)
 		if err != nil {
 			return View{}, err
 		}
 		members = append(members, role.ID)
 	}
-	b, err := create(name, in.Purpose, members)
+	b, err := create(name, in.Purpose, in.Avatar, members)
 	if err != nil {
 		return View{}, err
 	}
@@ -378,6 +388,9 @@ func (s *Store) Update(in UpdateInput) (View, error) {
 			}
 		}
 		b.Name = name
+	}
+	if in.Avatar != nil {
+		b.Avatar = NormalizeAvatar(*in.Avatar)
 	}
 	if in.Agent != nil {
 		b.Agent = strings.TrimSpace(*in.Agent)
@@ -469,7 +482,92 @@ func (s *Store) SaveFiles(in FilesUpdate) (Detail, error) {
 			return Detail{}, err
 		}
 	}
+	if in.Rules != nil {
+		if err := WriteRules(home, *in.Rules); err != nil {
+			return Detail{}, err
+		}
+	}
 	return s.commitDetailLocked(idx, b, home), nil
+}
+
+// EnsureDefault seeds the built-in coordinator bot on first launch when no
+// bots exist and the user has not explicitly deleted the built-in bot.
+func (s *Store) EnsureDefault(agent, profileID, policy string) (View, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.bots) > 0 || s.defaultDismissed {
+		return View{}, false, nil
+	}
+	folder := s.reserveFolderLocked(Slugify(DefaultCoordinatorName))
+	now := s.now().UTC()
+	b := Bot{
+		ID:        newID(),
+		Builtin:   true,
+		Version:   1,
+		Name:      DefaultCoordinatorName,
+		Avatar:    "blob:blue",
+		Folder:    folder,
+		Agent:     strings.TrimSpace(agent),
+		ProfileID: strings.TrimSpace(profileID),
+		Policy:    strings.TrimSpace(policy),
+		FirstRun:  false,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	home := s.HomePath(b)
+	if err := os.MkdirAll(s.root, 0o700); err != nil {
+		return View{}, false, err
+	}
+	if err := os.Mkdir(home, 0o700); err != nil {
+		return View{}, false, err
+	}
+	if err := EnsureHome(home, b, DefaultCoordinatorPurpose); err != nil {
+		_ = os.RemoveAll(home)
+		return View{}, false, err
+	}
+	s.bots = append(s.bots, b)
+	if err := s.saveLocked(); err != nil {
+		s.bots = s.bots[:len(s.bots)-1]
+		_ = os.RemoveAll(home)
+		return View{}, false, err
+	}
+	return s.viewLocked(b), true, nil
+}
+
+// AddRule appends a standing rule to a bot's RULES.md.
+func (s *Store) AddRule(id, rule string) ([]string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return nil, false, ErrNotFound
+	}
+	rules, added, err := AddRule(s.HomePath(s.bots[idx]), rule)
+	if err != nil || !added {
+		return rules, added, err
+	}
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	_ = s.saveLocked()
+	return rules, true, nil
+}
+
+// RemoveRule removes a standing rule from a bot's RULES.md.
+func (s *Store) RemoveRule(id, selector string) ([]string, string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexLocked(id)
+	if idx < 0 {
+		return nil, "", false, ErrNotFound
+	}
+	rules, removedText, removed, err := RemoveRule(s.HomePath(s.bots[idx]), selector)
+	if err != nil || !removed {
+		return rules, removedText, removed, err
+	}
+	s.bots[idx].Version++
+	s.bots[idx].UpdatedAt = s.now().UTC()
+	_ = s.saveLocked()
+	return rules, removedText, true, nil
 }
 
 // ForgetMemory removes lines matching fact from the bot's MEMORY.md.
@@ -614,7 +712,11 @@ func (s *Store) Delete(id string, removeFiles bool) error {
 		return ErrNotFound
 	}
 	home := s.HomePath(s.bots[idx])
+	wasBuiltin := s.bots[idx].Builtin
 	s.bots = append(s.bots[:idx], s.bots[idx+1:]...)
+	if wasBuiltin {
+		s.defaultDismissed = true
+	}
 	if err := s.saveLocked(); err != nil {
 		return err
 	}

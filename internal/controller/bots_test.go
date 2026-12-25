@@ -3,6 +3,7 @@ package controller
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/interaction"
 	mcpproto "miya/internal/mcp/protocol"
@@ -337,5 +339,149 @@ func TestBotCrossProjectMCPAndDelegation(t *testing.T) {
 	inNarrowed, err := c.prepareDelegation(botThread, coordinator.Args{RequestID: "r-full-read", Agent: model.AgentClaude, Project: projB, Access: "read", Task: "Read local docs"})
 	if err != nil || inNarrowed.Effective.Policy != "read" {
 		t.Fatalf("full-access bot narrowed read = %+v, err=%v", inNarrowed, err)
+	}
+}
+
+func TestBotStandingRulesMCPTellTaskAndGitBriefing(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "brief-repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newTestBotController(t, projectmodel.Project{Name: "brief-repo", Path: repo})
+	c.ClaudeBinary = "claude"
+	c.Collaboration = NewCollaboration(c, t.TempDir())
+	defer c.Collaboration.Stop()
+
+	botView, err := c.CreateBot(bot.CreateInput{Name: "Coordinator", Agent: model.AgentClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	botThread := model.Thread{
+		ID:            101,
+		Agent:         model.AgentClaude,
+		ServerID:      "coord-sess",
+		HistoryLoaded: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "tool", Kind: "mcpToolCall", Status: "inProgress", Content: "mcp__miya__bot_rule", Item: &model.Activity{Server: "miya", Tool: "bot_rule"}},
+		},
+	}
+	workerThread := model.Thread{
+		ID:            102,
+		Agent:         model.AgentClaude,
+		ServerID:      "worker-sess",
+		Title:         "Audit repo",
+		HistoryLoaded: true,
+	}
+	c.ProjectCache[botView.HomePath] = []model.Thread{botThread}
+	c.SetThreads([]model.Thread{workerThread})
+	c.ProjectCache[repo] = []model.Thread{workerThread}
+
+	// 1. RegisteredProjects reports live Git branch + dirty file count.
+	projs := c.RegisteredProjects()
+	if len(projs) != 1 || projs[0].Branch != "main" || projs[0].Dirty != 1 {
+		t.Fatalf("RegisteredProjects = %+v, want branch=main dirty=1", projs)
+	}
+
+	// 2. bot_rule MCP tool adds, lists, and removes standing rules.
+	addRes, err := c.MCP().Handle("mcpBot", mcpproto.Request{
+		Workspace: botView.HomePath,
+		Tool:      "bot_rule",
+		Arguments: json.RawMessage(`{"action":"add","rule":"Always include git branch in briefings."}`),
+	})
+	if err != nil || addRes.(map[string]any)["added"] != true {
+		t.Fatalf("bot_rule add = %+v, err=%v", addRes, err)
+	}
+	detail, err := c.BotDetail(botView.ID)
+	if err != nil || len(detail.Rules) != 1 || detail.Rules[0] != "Always include git branch in briefings." {
+		t.Fatalf("BotDetail rules = %+v, err=%v", detail.Rules, err)
+	}
+	remRes, err := c.MCP().Handle("mcpBot", mcpproto.Request{
+		Workspace: botView.HomePath,
+		Tool:      "bot_rule",
+		Arguments: json.RawMessage(`{"action":"remove","selector":"1"}`),
+	})
+	if err != nil || remRes.(map[string]any)["removed"] != true {
+		t.Fatalf("bot_rule remove = %+v, err=%v", remRes, err)
+	}
+
+	// 3. tell_task routes by task_id to the existing task's worker thread and links previous_task_id.
+	origTask, err := c.Collaboration.Manager.Create(dg.StartInput{
+		From:      c.ThreadRef(botThread).URL(),
+		RequestID: "orig-1",
+		Target:    c.ThreadRef(workerThread).URL(),
+		Agent:     model.AgentClaude,
+		Workspace: repo,
+		Title:     "Fix export",
+		Prompt:    "Fix export bug",
+		Notify:    true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Collaboration.Manager.Observe(dg.Event{
+		TaskID: origTask.ID,
+		Target: c.ThreadRef(workerThread).URL(),
+		State:  dg.Completed,
+		Result: dg.Result{Text: "Fixed UTF-8 BOM handling.", Artifacts: []string{filepath.Join(repo, "sample.csv")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// workInbox includes workspace name, live git branch/dirty count, and artifacts.
+	inbox := c.workInbox()
+	if len(inbox.Items) != 1 || inbox.Items[0].Workspace != "brief-repo" || inbox.Items[0].GitBranch != "main" || inbox.Items[0].GitChanges != 1 || len(inbox.Items[0].Artifacts) != 1 {
+		t.Fatalf("workInbox item = %+v", inbox.Items)
+	}
+
+	// prepareBotTurn injects the recent delegated task ID into TurnNote.
+	req := model.SendRequest{Text: "Also handle empty cells"}
+	if _, _, err := c.prepareBotTurn(botThread, &req, botView.HomePath); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(req.TurnNote, origTask.ID) || !strings.Contains(req.TurnNote, "tell_task") {
+		t.Fatalf("TurnNote missing recent task context:\n%s", req.TurnNote)
+	}
+
+	// tell_task via startCollaboration creates a linked follow-up task targeting the same worker thread.
+	tellArgs, err := coordinator.Decode("tell_task", json.RawMessage(`{"request_id":"follow-1","task_id":"`+origTask.ID+`","task":"Also handle empty cells"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := c.startCollaboration(botThread, "tell_task", tellArgs)
+	if err != nil {
+		t.Fatalf("startCollaboration(tell_task) failed: %v", err)
+	}
+	// Resolve async reply to verify created follow-up task metadata.
+	var taskView map[string]any
+	if fn, ok := reply.(interface{ Wait() (any, error) }); ok {
+		v, err := fn.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		taskView = v.(map[string]any)
+	} else if m, ok := reply.(map[string]any); ok {
+		taskView = m
+	}
+	if taskView != nil && taskView["previous_task_id"] != origTask.ID {
+		t.Fatalf("tell_task previous_task_id = %v, want %q", taskView["previous_task_id"], origTask.ID)
 	}
 }

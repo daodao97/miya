@@ -85,7 +85,8 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	mem := "# Memory\n\n- [2026-12-07] Prefer concise Chinese summaries.\n- [2026-12-07] Always run go vet before shipping.\n"
-	if _, err := c.SaveBotFiles(bot.FilesUpdate{ID: view.ID, Memory: &mem}); err != nil {
+	rules := []string{"Always lead briefings with blockers.", "Run go vet before finishing."}
+	if _, err := c.SaveBotFiles(bot.FilesUpdate{ID: view.ID, Memory: &mem, Rules: &rules}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,6 +121,17 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := tt.Find("SOUL.md & MEMORY.md"); !ok {
 		t.Fatal("desktop bot home did not render SOUL.md & MEMORY.md button")
 	}
+	if _, ok := tt.Find("Workspace briefing"); !ok {
+		t.Fatal("desktop bot home missing Workspace briefing starter chip")
+	}
+	if err := tt.Click("Workspace briefing"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if c.Draft() == "" {
+		t.Fatal("clicking Workspace briefing starter did not populate draft")
+	}
+	c.SetDraft("")
 	saveBotSnapshot(t, tt, "desktop-bot-home")
 
 	// 2. Desktop: open Bot Detail / Markdown editor & workbench page.
@@ -164,6 +176,12 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("SOUL.md"); !ok {
 		t.Fatal("desktop bot Memory tab missing SOUL.md editor")
+	}
+	if _, ok := tt.Find("Standing rules"); !ok {
+		t.Fatal("desktop bot Memory tab missing Standing rules group")
+	}
+	if _, ok := tt.Find("Always lead briefings with blockers."); !ok {
+		t.Fatal("desktop bot Memory tab missing saved standing rule")
 	}
 	if _, ok := tt.Find("MEMORY.md"); !ok {
 		t.Fatal("desktop bot Memory tab missing MEMORY.md editor")
@@ -244,6 +262,9 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	mt.Advance(400 * time.Millisecond)
 	if _, ok := mt.Find("SOUL.md"); !ok {
 		t.Fatal("mobile bot Memory tab missing SOUL.md")
+	}
+	if _, ok := mt.Find("Standing rules"); !ok {
+		t.Fatal("mobile bot Memory tab missing Standing rules")
 	}
 	if _, ok := mt.Find("MEMORY.md"); !ok {
 		t.Fatal("mobile bot Memory tab missing MEMORY.md")

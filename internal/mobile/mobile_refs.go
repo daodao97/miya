@@ -109,7 +109,7 @@ func (m *App) threadMenu(project string) {
 					item := m.phoneButton().KeepFocus().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(0, 10), s.Radius(12)).Label("@" + choice.Name)
 					item.Children(func() {
 						if choice.BotID != "" {
-							widgets.BotAvatar(choice.Name, false, 30)
+							widgets.BotAvatarBySpec(choice.Avatar, choice.Name, choice.Name, false, false, 30, p.surface, p.ink)
 						} else {
 							widgets.AgentIcon(choice.Agent, 20)
 						}

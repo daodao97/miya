@@ -59,7 +59,7 @@ func TestBotInboxSurfaces(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = manager.Observe(dg.Event{TaskID: task.ID, State: dg.Completed, Result: dg.Result{Text: "Drafted the changelog for the next release."}}); err != nil {
+			if err = manager.Observe(dg.Event{TaskID: task.ID, Target: c.ThreadRef(threads[1]).URL(), State: dg.Completed, Result: dg.Result{Text: "Drafted the changelog for the next release."}}); err != nil {
 				t.Fatal(err)
 			}
 			app.Appearance = theme
@@ -80,10 +80,16 @@ func TestBotInboxSurfaces(t *testing.T) {
 			saveMobileNativeSnapshot(t, tt, "messages-desktop-"+theme)
 			click("Work items")
 			click(task.Title)
-			if !tt.HasText("Accept result") {
+			if !tt.HasText("Accept result") || !tt.HasText("Request changes") {
 				t.Fatal(tt.Texts())
 			}
 			saveMobileNativeSnapshot(t, tt, "items-desktop-"+theme)
+			click("Request changes")
+			if !tt.HasText("Send") {
+				t.Fatal(tt.Texts())
+			}
+			saveMobileNativeSnapshot(t, tt, "items-followup-desktop-"+theme)
+			click("Cancel")
 			click("Accept result")
 			for i := 0; i < 100 && !tt.HasText("Undo acceptance"); i++ {
 				time.Sleep(time.Millisecond * 5)
@@ -205,7 +211,7 @@ func TestBotInboxSurfaces(t *testing.T) {
 			host := remote.NewPipeConn(right)
 			defer host.Close()
 			defer m.Conn.Close()
-			m.State.Collaboration = &model.CollaborationStatus{Version: 1, BotGroups: true, Operations: []string{"work_inbox", "review_result"}}
+			m.State.Collaboration = &model.CollaborationStatus{Version: 1, BotGroups: true, Operations: []string{"work_inbox", "review_result", "follow_up_task"}}
 			if err := tt.Click("Work items"); err != nil {
 				t.Fatal(err, tt.Texts())
 			}
@@ -223,8 +229,8 @@ func TestBotInboxSurfaces(t *testing.T) {
 			target := ref
 			target.SessionID = "lint"
 			inbox := appmodel.WorkInbox{Items: []appmodel.WorkItem{
-				{ID: "checks", Owner: "Scout", Kind: "running", Title: "Check the build", Detail: "Running tests"},
-				{ID: "release", Owner: "Reviewer", Kind: "completed", Title: "Prepare release notes", Detail: "Drafted the changelog for the next release.", Reviewable: true, Revision: 2, From: ref.URL(), Target: target.URL()},
+				{ID: "checks", Owner: "Scout", Workspace: "miya", GitBranch: "main", GitChanges: 2, Agent: "Codex", Kind: "running", Title: "Check the build", Detail: "Running tests"},
+				{ID: "release", Owner: "Reviewer", Workspace: "miya", GitBranch: "main", GitChanges: 1, Agent: "Codex", Kind: "completed", Title: "Prepare release notes", Detail: "Drafted the changelog for the next release.", Artifacts: []string{"/tmp/CHANGELOG.md"}, Reviewable: true, Revision: 2, From: ref.URL(), Target: target.URL()},
 			}}
 			data, _ := json.Marshal(map[string]any{"request_id": req.RequestID, "result": inbox})
 			m.ReceiveCollaboration(data, "")
@@ -233,7 +239,7 @@ func TestBotInboxSurfaces(t *testing.T) {
 				t.Fatal(err, tt.Texts())
 			}
 			tt.Advance(time.Second)
-			if !tt.HasText("Accept result") {
+			if !tt.HasText("Accept result") || !tt.HasText("Request changes") {
 				t.Fatal(tt.Texts())
 			}
 			saveMobileNativeSnapshot(t, tt, "items-phone-"+theme)
