@@ -236,6 +236,9 @@ func deliveryEqual(a, b Delivery) bool {
 		a.ResolutionReason == b.ResolutionReason &&
 		a.FollowUpAt == b.FollowUpAt &&
 		a.FollowUpNote == b.FollowUpNote &&
+		a.FollowUpTaskID == b.FollowUpTaskID &&
+		a.FollowUpAutomationID == b.FollowUpAutomationID &&
+		a.FollowUpRunStarted.Equal(b.FollowUpRunStarted) &&
 		slices.Equal(a.TaskIDs, b.TaskIDs)
 }
 
@@ -428,10 +431,11 @@ func validateDelivery(s Snapshot, id string, d Delivery) error {
 	if d.IsFollowUp() {
 		if _, ok := referenceSource(d.Notify); !ok || len(d.TaskIDs) != 0 ||
 			d.FollowUpNote == "" || utf8.RuneCountInString(d.FollowUpNote) > MaxFollowUpNote ||
-			!d.FollowUpAt.After(d.CreatedAt) || d.FollowUpAt.After(d.CreatedAt.Add(MaxFollowUpDelay)) {
+			!d.FollowUpAt.After(d.CreatedAt) || d.FollowUpAt.After(d.CreatedAt.Add(MaxFollowUpDelay)) ||
+			(d.FollowUpTaskID != "" && !taskIDPattern.MatchString(d.FollowUpTaskID)) {
 			return fmt.Errorf("invalid follow-up delivery")
 		}
-	} else if d.FollowUpNote != "" {
+	} else if d.FollowUpNote != "" || d.FollowUpTaskID != "" || d.FollowUpAutomationID != "" || !d.FollowUpRunStarted.IsZero() {
 		return fmt.Errorf("invalid follow-up note")
 	}
 	seen := map[string]bool{}

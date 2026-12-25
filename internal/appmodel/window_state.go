@@ -24,9 +24,10 @@ type WindowState struct {
 	Agent        func() string
 	Approvals    func() []interaction.Request
 	Attachments  func() []string
-	Bots         func() []bot.View
-	BotsRevision uint64
-	Cancel       context.CancelFunc
+	Bots               func() []bot.View
+	BotsRevision       uint64
+	AutomationRevision uint64
+	Cancel             context.CancelFunc
 	// CommandsChanged refreshes completions when project commands arrive.
 	CommandsChanged func()
 	Ctx             context.Context

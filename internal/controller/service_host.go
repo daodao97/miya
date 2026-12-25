@@ -798,6 +798,7 @@ func (c *Controller) SnapshotState() svcproto.State {
 		ReferenceSource:     c.ReferenceSource,
 		MemoryRevision:      c.MemoryRevision,
 		BotsRevision:        c.BotsRevision,
+		AutomationRevision:  c.AutomationRevision,
 		Bots:                c.BotViews(),
 		TranslationRevision: c.TranslationRevision,
 		Translation:         &translation,

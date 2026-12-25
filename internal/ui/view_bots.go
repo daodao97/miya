@@ -1,7 +1,10 @@
 package desktopui
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,8 +13,10 @@ import (
 
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
+	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	projectfiles "miya/internal/project/files"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
@@ -354,11 +359,40 @@ func (app *App) sidebarBots() {
 	})
 }
 
+func (app *App) botThreads(homePath string) []model.Thread {
+	st := app.C.State()
+	if homePath == st.Cwd {
+		return st.Threads()
+	}
+	return st.ProjectCache[homePath]
+}
+
 func (app *App) botMenu(m *ui.Menu, v bot.View) {
 	m.Item(tr("Open chat")).OnClick(func() {
 		defer app.Bump()
 		app.openBotChat(v.ID, false)
 	})
+	var dismissible []struct {
+		thread  model.Thread
+		version int64
+	}
+	for _, t := range app.botThreads(v.HomePath) {
+		if version := app.C.WaitingVersion(t); version > 0 {
+			dismissible = append(dismissible, struct {
+				thread  model.Thread
+				version int64
+			}{t, version})
+		}
+	}
+	if len(dismissible) > 0 {
+		m.Separator()
+		m.Item(tr("Clear waiting status")).OnClick(func() {
+			defer app.Bump()
+			for _, item := range dismissible {
+				app.C.DismissWaiting(item.thread, item.version)
+			}
+		})
+	}
 	m.Separator()
 	m.Item(tr("Bot settings")).OnClick(func() {
 		defer app.Bump()
@@ -1422,37 +1456,40 @@ func (app *App) botInbox() {
 		})
 		st := app.C.State()
 		pal := widgets.DesktopInboxPalette()
+		waitingReason := func(t model.Thread) string {
+			return app.C.WaitingThreads()[appmodel.DesktopUnreadKey(t)]
+		}
 		ui.Column().Key("pane:"+b.Mode).Style(style.Width(style.Fill), style.MinWidth(0), widgets.CrossFade).Children(func() {
 			if b.Mode == "messages" {
 				widgets.InboxView{
-					Bots: app.C.BotViews(),
-					Threads: func(path string) []model.Thread {
-						if path == st.Cwd {
-							return st.Threads()
-						}
-						return st.ProjectCache[path]
-					},
-					Waiting: app.C.WaitingThreads().Has,
-					Unread:  app.C.DesktopThreadUnread,
-					Open:    app.SelectThread,
-					Start:   func(v bot.View) { app.openBotChat(v.ID, false); app.Bump() },
-					Palette: pal,
-					Dark:    app.Dark,
-					Font:    13.5,
+					Bots:          app.C.BotViews(),
+					Threads:       app.botThreads,
+					Waiting:       app.C.WaitingThreads().Has,
+					WaitingReason: waitingReason,
+					Unread:        app.C.DesktopThreadUnread,
+					Open:          app.SelectThread,
+					Start:         func(v bot.View) { app.openBotChat(v.ID, false); app.Bump() },
+					Palette:       pal,
+					Dark:          app.Dark,
+					Font:          13.5,
 				}.Messages()
 				return
 			}
-			waiting, _, _ := app.SidebarActivityThreads()
+			waiting := app.allWaitingThreads()
 			b.Feed.Draw(widgets.WorkView{
-				Source:     st.ReferenceSource,
-				Capability: app.C.CollaborationCapabilities(),
-				Call:       app.CollaborationCall,
-				Refresh:    app.Bump,
-				OpenRef:    app.openCollaborationThread,
-				Open:       app.SelectThread,
-				Waiting:    waiting,
-				Palette:    pal,
-				Font:       13.5,
+				Source:             st.ReferenceSource,
+				AutomationRevision: st.AutomationRevision,
+				Capability:         app.C.CollaborationCapabilities(),
+				Call:               app.CollaborationCall,
+				Refresh:            app.Bump,
+				OpenRef:            app.openCollaborationThread,
+				OpenGit:            app.openWorkGit,
+				OpenArtifact:       app.openWorkArtifact,
+				Open:               app.SelectThread,
+				Waiting:            waiting,
+				WaitingReason:      waitingReason,
+				Palette:            pal,
+				Font:               13.5,
 				OpenAutomation: func(id string) {
 					app.ShowAutomations()
 					app.Autos.Page, app.Autos.Detail, app.Autos.confirmDelete, app.Autos.err = "detail", id, "", ""
@@ -1461,4 +1498,108 @@ func (app *App) botInbox() {
 			})
 		})
 	})
+}
+
+func (app *App) isAuthorizedProjectRoot(path string) bool {
+	if path == "" {
+		return false
+	}
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) || filepath.Dir(clean) == clean {
+		return false
+	}
+	for _, b := range app.C.BotViews() {
+		if b.HomePath != "" && filepath.Clean(b.HomePath) == clean {
+			return false
+		}
+	}
+	st := app.C.State()
+	if st.Cwd != "" && filepath.Clean(st.Cwd) == clean {
+		return true
+	}
+	if st.Projects != nil {
+		for _, p := range st.Projects() {
+			if p.Path != "" && filepath.Clean(p.Path) == clean {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (app *App) openWorkGit(project string) {
+	if !app.isAuthorizedProjectRoot(project) {
+		app.Notice = tr("Access denied")
+		app.Bump()
+		return
+	}
+	clean := filepath.Clean(project)
+	if clean != filepath.Clean(app.C.State().Cwd) {
+		if err := app.C.ChangeWorkspace(clean); err != nil {
+			app.Notice = err.Error()
+			app.Bump()
+			return
+		}
+	}
+	app.Section = ""
+	app.openSurface(app.Panel(), surfaceDiff)
+	app.Bump()
+}
+
+func (app *App) openWorkArtifact(art appmodel.WorkArtifact) error {
+	if art.Status != "ready" {
+		switch art.Status {
+		case "missing":
+			return errors.New(tr("File missing"))
+		case "outside":
+			return errors.New(tr("Outside workspace"))
+		default:
+			return errors.New(tr("Access denied"))
+		}
+	}
+	if art.Project == "" || art.RelPath == "" || !app.isAuthorizedProjectRoot(art.Project) {
+		return errors.New(tr("Access denied"))
+	}
+	rel := filepath.FromSlash(art.RelPath)
+	if !filepath.IsLocal(rel) {
+		return errors.New(tr("Outside workspace"))
+	}
+	clean := filepath.Clean(art.Project)
+	if !app.C.RemoteHost() {
+		if _, err := projectfiles.ProjectPath(clean, rel); err != nil {
+			if os.IsNotExist(err) {
+				return errors.New(tr("File missing"))
+			}
+			if os.IsPermission(err) {
+				return errors.New(tr("Access denied"))
+			}
+			return errors.New(tr("Outside workspace"))
+		}
+		root, err := os.OpenRoot(clean)
+		if err != nil {
+			return errors.New(tr("Access denied"))
+		}
+		defer root.Close()
+		info, err := root.Stat(rel)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return errors.New(tr("File missing"))
+			}
+			return errors.New(tr("Access denied"))
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New(tr("Access denied"))
+		}
+	}
+	if clean != filepath.Clean(app.C.State().Cwd) {
+		if err := app.C.ChangeWorkspace(clean); err != nil {
+			return err
+		}
+	}
+	app.Section = ""
+	p := app.Panel()
+	app.openSurface(p, SurfaceFiles)
+	app.openFile(p.Project, filepath.ToSlash(rel))
+	app.Bump()
+	return nil
 }

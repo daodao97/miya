@@ -26,6 +26,17 @@ func (m *App) sendPhoneHandled(id string, started time.Time) {
 	m.sendPhoneAutomation(automation.Request{ID: id, Started: started, Action: "handled"})
 }
 
+// sendPhoneAcceptReport records or undoes human acceptance for one exact report
+// version. Acceptance only updates the record and never authorizes external
+// actions or worktree merges.
+func (m *App) sendPhoneAcceptReport(id string, started time.Time, version string, accept bool) {
+	action := "accept-report"
+	if !accept {
+		action = "undo-accept-report"
+	}
+	m.sendPhoneAutomation(automation.Request{ID: id, Started: started, Version: version, Action: action})
+}
+
 // sendPhoneAutomation sends one decision on an automation to the desktop
 // at a time.
 func (m *App) sendPhoneAutomation(req automation.Request) {

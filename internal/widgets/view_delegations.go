@@ -301,8 +301,18 @@ func (p *CollaborationPanel) drawDetail(v CollaborationPanelView, locked bool, b
 		return
 	}
 	ui.Text(msgfmt.NativeText(task.Title)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(pals.Ink), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
-	ui.Text(model.AgentName(task.Agent)+" · "+collaborationStateLabel(task.State)).Style(s.FontSize(12), s.TextColor(pals.Muted))
+	statusLine := model.AgentName(task.Agent) + " · " + collaborationStateLabel(task.State) + " · " + tr("Agent statement only")
+	if !task.AcceptedAt.IsZero() {
+		statusLine += " · " + tr("Accepted manually")
+	}
+	ui.Text(statusLine).Style(s.FontSize(12), s.TextColor(pals.Muted))
 	ui.Text(tr("Shared workspace: ")+task.Workspace).Style(s.FontSize(11), s.TextColor(pals.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill)).Tooltip(task.Workspace)
+	if task.State == dg.Completed && task.Result.Availability == dg.ResultUnavailable {
+		ui.Text(tr("No report received. Execution ended without a result body.")).Style(s.FontSize(12), s.TextColor(WarnInk), s.Width(s.Fill))
+	}
+	if task.ReceivingPaused && task.Notification == string(dg.NotifyPending) && task.Result.Availability == dg.ResultAvailable {
+		ui.Text(tr("Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery.")).Style(s.FontSize(12), s.TextColor(pals.Muted), s.Width(s.Fill))
+	}
 	if task.Resolution == dg.ResolutionAbandoned {
 		ui.Text(tr("Tracking stopped · Native execution is still unverified")).Style(s.FontSize(12), s.TextColor(pals.Muted), s.Width(s.Fill))
 	}
@@ -358,6 +368,14 @@ func (p *CollaborationPanel) drawDetail(v CollaborationPanelView, locked bool, b
 			if task.Resolution != dg.ResolutionAbandoned {
 				button("abandon", tr("Stop tracking"), locked, func() { p.abandon = task.ID; p.bump() })
 			}
+		}
+		if task.State == dg.Completed && task.Result.Availability == dg.ResultAvailable && slices.Contains(v.Capability.Operations, "review_result") {
+			accept := task.AcceptedAt.IsZero()
+			label := tr("Accept result")
+			if !accept {
+				label = tr("Undo acceptance")
+			}
+			button("review-result", label, locked || p.Busy, func() { p.SubmitReview(task, accept, v.Call) })
 		}
 		if task.Notification == "needsAttention" && task.DeliveryID != "" && slices.Contains(v.Capability.Operations, "resolve_delivery") {
 			button("resolve-delivery", tr("Stop tracking this notification"), locked, func() {

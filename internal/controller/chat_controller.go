@@ -211,6 +211,7 @@ type Controller struct {
 	checkpoints        checkpointControllerState
 	autoResume         autoResumeState
 	botsState          botControllerState
+	uiFollowUpReceipts map[string]map[string]any
 
 	SetRevision func(int)
 }

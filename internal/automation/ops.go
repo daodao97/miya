@@ -10,6 +10,27 @@ import (
 	"miya/internal/textutil"
 )
 
+// ReportArtifact is a server-validated deliverable reference for one run.
+type ReportArtifact struct {
+	Label    string `json:"label"`
+	Raw      string `json:"raw,omitempty"`
+	RelPath  string `json:"relPath,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Kind     string `json:"kind,omitempty"`   // "image", "report", "file"
+	Status   string `json:"status,omitempty"` // "ready", "missing", "outside", "unauthorized"
+	LiveOnly bool   `json:"liveOnly,omitempty"`
+}
+
+// RunFollowUp is an active scheduled follow-up tied to a run's conversation.
+type RunFollowUp struct {
+	ID     string    `json:"id"`
+	Notify string    `json:"notify"`
+	At     time.Time `json:"at"`
+	Note   string    `json:"note"`
+	State  string    `json:"state"`
+	Reason string    `json:"reason,omitempty"`
+}
+
 // View is an automation as the page shows it.
 type View struct {
 	Automation
@@ -18,6 +39,10 @@ type View struct {
 	Upcoming     []time.Time `json:"upcoming,omitempty"`
 	Running      bool        `json:"running,omitempty"`
 	Runs         []Run       `json:"runs,omitempty"`
+	// RunArtifacts holds server-validated deliverable paths keyed by run start UnixNano.
+	RunArtifacts map[int64][]ReportArtifact `json:"runArtifacts,omitempty"`
+	// RunFollowUps holds active follow-up reminders keyed by run start UnixNano.
+	RunFollowUps map[int64][]RunFollowUp `json:"runFollowUps,omitempty"`
 	// TimeMissing marks a draft whose sentence named no time.
 	TimeMissing bool `json:"timeMissing,omitempty"`
 	// Trials are what the test run of a draft's conditions found, by
@@ -61,10 +86,12 @@ type Request struct {
 	Dedupe  string `json:"dedupe,omitempty"`
 	// Review, Scope and Note decide on a review, with Action approve,
 	// deny or revoke, or with Action handled, ID and Started mark what a
-	// finished run asked of the person as dealt with.
-	Review string `json:"review,omitempty"`
-	Scope  string `json:"scope,omitempty"`
-	Note   string `json:"note,omitempty"`
+	// finished run asked of the person as dealt with. Version binds report
+	// acceptance to an exact report snapshot.
+	Review  string `json:"review,omitempty"`
+	Scope   string `json:"scope,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 func ViewOf(a Automation, runs []Run, running bool, now time.Time) View {

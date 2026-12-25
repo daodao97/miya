@@ -63,6 +63,7 @@ type stateScalars struct {
 	DesktopVoice        bool   `json:"desktopVoice,omitempty"`
 	MemoryRevision      uint64 `json:"memoryRevision,omitempty"`
 	BotsRevision        uint64 `json:"botsRevision,omitempty"`
+	AutomationRevision  uint64 `json:"automationRevision,omitempty"`
 	BotsSupported       bool   `json:"botsSupported,omitempty"`
 	TranslationRevision uint64 `json:"translationRevision,omitempty"`
 	Memory              bool   `json:"memory,omitempty"`
@@ -100,6 +101,7 @@ func extractScalars(s State) stateScalars {
 		DesktopVoice:        s.DesktopVoice,
 		MemoryRevision:      s.MemoryRevision,
 		BotsRevision:        s.BotsRevision,
+		AutomationRevision:  s.AutomationRevision,
 		BotsSupported:       s.BotsSupported,
 		TranslationRevision: s.TranslationRevision,
 		Memory:              s.Memory,
@@ -137,6 +139,7 @@ func applyScalars(s *State, sc stateScalars) {
 	s.DesktopVoice = sc.DesktopVoice
 	s.MemoryRevision = sc.MemoryRevision
 	s.BotsRevision = sc.BotsRevision
+	s.AutomationRevision = sc.AutomationRevision
 	s.BotsSupported = sc.BotsSupported
 	s.TranslationRevision = sc.TranslationRevision
 	s.Memory = sc.Memory

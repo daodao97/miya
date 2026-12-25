@@ -54,7 +54,7 @@ func sameReport(a, b Report) bool {
 		}
 		return c.Text()
 	}
-	return a.NeedsUser == b.NeedsUser && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
+	return a.NeedsUser == b.NeedsUser && a.NeedsAcceptance == b.NeedsAcceptance && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
 		slices.Equal(metrics(a.Metrics), metrics(b.Metrics)) && slices.Equal(set(a.Artifacts), set(b.Artifacts))
 }
 

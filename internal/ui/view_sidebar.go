@@ -167,6 +167,9 @@ func (app *App) sidebarProjectSnapshots(includeBots bool) []model.ProjectSnapsho
 		}
 	}
 	for _, project := range s.Projects() {
+		if !includeBots && botPaths[project.Path] {
+			continue
+		}
 		threads := s.ProjectCache[project.Path]
 		if project.Path == s.Cwd {
 			threads = s.Threads()
@@ -218,11 +221,16 @@ func (app *App) sidebarProjectSnapshots(includeBots bool) []model.ProjectSnapsho
 }
 
 func (app *App) SidebarActivityThreads() (waiting, running, completed []model.Thread) {
-	return msgfmt.SidebarActivityThreads(app.sidebarProjectSnapshots(true), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
+	return msgfmt.SidebarActivityThreads(app.sidebarProjectSnapshots(false), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
 }
 
 func (app *App) SidebarRecentThreads() []model.Thread {
 	return msgfmt.SidebarRecentThreads(app.sidebarProjectSnapshots(false), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
+}
+
+func (app *App) allWaitingThreads() []model.Thread {
+	waiting, _, _ := msgfmt.SidebarActivityThreads(app.sidebarProjectSnapshots(true), app.C.WaitingThreads().Has, app.C.DesktopThreadUnread)
+	return waiting
 }
 
 // sidebarDivider draws the subtle hairline between the sidebar and main

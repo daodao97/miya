@@ -13,9 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/agent/profile"
+	"miya/internal/appmodel"
 	"miya/internal/async"
 	"miya/internal/automation"
 	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
@@ -26,10 +28,20 @@ type automationsUI struct {
 	Page     string // "", "detail" or "form"
 	Detail   string // the automation the detail page shows
 	list     []automation.View
-	loaded   bool
-	loading  bool
-	loadedAt time.Time
-	err      string
+	loaded      bool
+	loading     bool
+	loadedAt    time.Time
+	revSeen     uint64
+	err         string
+	note        string
+	actionBusy  bool
+	followKey   string
+	followDraft string
+	followReqID string
+	recheckKey    string
+	recheckPreset string
+	recheckNote   string
+	recheckReqID  string
 	// confirmDelete is the automation whose delete button was pressed once.
 	confirmDelete string
 	// briefing is the daily briefing's setting and briefingTime the time
@@ -137,6 +149,7 @@ func (app *App) loadAutomations() {
 		return
 	}
 	a.loading = true
+	a.revSeen = app.C.State().AutomationRevision
 	app.autoCall("automationList", automation.Request{}, func(raw json.RawMessage, err error) {
 		a.loading, a.loadedAt = false, time.Now()
 		if err != nil {
@@ -170,7 +183,8 @@ func (app *App) briefingCall(action, at string) {
 
 func (app *App) automationsView() {
 	a := &app.Autos
-	if !a.loading && time.Since(a.loadedAt) > 5*time.Second {
+	revChanged := app.C.State().AutomationRevision != a.revSeen
+	if !a.loading && (time.Since(a.loadedAt) > 5*time.Second || revChanged) {
 		app.loadAutomations()
 	}
 	// The list, an automation and the form cross to one another, keyed by
@@ -525,6 +539,9 @@ func (app *App) automationDetail() {
 	if a.err != "" {
 		ui.Text(a.err).Key("detail-error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Style(widgets.Reveal)
 	}
+	if a.note != "" {
+		ui.Text(a.note).Key("detail-note").Style(style.FontSize(12), style.TextColor(widgets.Success)).Style(widgets.Reveal)
+	}
 	passed, total, rounds := 0, 0, 0
 	for _, r := range v.Runs {
 		if r.Result == automation.Skipped || r.Result == automation.Running {
@@ -652,7 +669,7 @@ func (app *App) automationDetail() {
 			ui.Column().Key(fmt.Sprint("run:", v.Runs[i].Started.UnixNano())).Style(style.Width(style.Fill)).Style(widgets.RowMotion).Children(func() {
 				app.runRow(v, v.Runs[i], v.Running && i == len(v.Runs)-1)
 				if rep := v.Runs[i].Report; rep != nil {
-					app.reportView(v.ID, v.Runs[i], i == latestReportIndex(v.Runs))
+					app.reportView(v, v.Runs[i], i, i == latestReportIndex(v.Runs))
 				}
 			})
 		}
@@ -1267,15 +1284,20 @@ func latestReportIndex(runs []automation.Run) int {
 
 // reportView shows a run's structured result under its row; older ones
 // open on a click.
-func (app *App) reportView(id string, r automation.Run, latest bool) {
-
+func (app *App) reportView(v automation.View, r automation.Run, runIdx int, latest bool) {
+	id := v.ID
 	a := &app.Autos
 	if a.openReports == nil {
 		a.openReports = map[int64]bool{}
 	}
 	key := r.Started.UnixNano()
+	runStrKey := fmt.Sprintf("%s:%d", id, key)
 	open := latest != a.openReports[key]
 	rep := r.Report
+	cap := app.C.CollaborationCapabilities()
+	canFollowUp := cap != nil && slices.Contains(cap.Operations, "follow_up_task") && (r.Thread != 0 || r.ServerID != "")
+	canSchedule := cap != nil && slices.Contains(cap.Operations, "schedule_follow_up") && (r.Thread != 0 || r.ServerID != "")
+	canCancel := cap != nil && slices.Contains(cap.Operations, "cancel_follow_up")
 	// Indented under the run row, within the page width.
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 6, 33)).Children(func() {
 		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(10, 14, 12, 14), style.Background(widgets.Subtle), style.Radius(10)).Children(func() {
@@ -1288,6 +1310,9 @@ func (app *App) reportView(id string, r automation.Run, latest bool) {
 				ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(widgets.Muted))
 				if rep.NeedsUser {
 					ui.Text(tr("Needs attention")).Style(style.FontSize(11), style.Padding(1, 8, 1, 8), style.Radius(8), style.Background(autoWarnBg), style.TextColor(autoWarn))
+				}
+				if !r.AcceptedAt.IsZero() {
+					ui.Text(tr("Accepted manually")).Style(style.FontSize(11), style.Padding(1, 8, 1, 8), style.Radius(8), style.Background(autoOKBg), style.TextColor(autoOK))
 				}
 				ui.Spacer()
 				widgets.Turn(widgets.Icon("chevron-down", 14, widgets.Muted).Key("chevron"), open, 180)
@@ -1302,19 +1327,42 @@ func (app *App) reportView(id string, r automation.Run, latest bool) {
 				return
 			}
 			ui.Column().Key("result").Style(style.Width(style.Fill), style.Gap(8)).Style(widgets.Disclosure).Children(func() {
-				ui.Text(rep.Summary).Style(style.FontSize(13), style.LineHeight(1.6)).Selectable()
-				if rep.UserAction != "" {
-					ui.Text(rep.UserAction).Style(style.FontSize(13)).Selectable()
+				// Explicit verification evidence, separate from manual acceptance.
+				verifyParts := []string{automation.VerificationText(r, v.Check)}
+				if r.Recheck == automation.RecheckPassed {
+					verifyParts = append(verifyParts, tr("Clean-checkout recheck passed"))
+				} else if r.Recheck == automation.RecheckFailed {
+					verifyParts = append(verifyParts, tr("Clean-checkout recheck failed"))
 				}
 				if rep.Coverage != nil {
-					ui.Text(tr("Reported coverage: ")+rep.Coverage.Text()).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
+					verifyParts = append(verifyParts, tr("Reported coverage: ")+rep.Coverage.Text())
 				}
-				if len(rep.Metrics) > 0 {
-					ui.Row().Style(style.Gap(6)).Children(func() {
-						for i, m := range rep.Metrics {
-							ui.Column().Key(i).Style(style.Gap(1), style.Padding(6, 10, 6, 10), style.Radius(8), style.Background(widgets.Canvas)).Children(func() {
-								ui.Text(m.Name).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
-								ui.Text(string(m.Value)+m.Unit).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true))
+				ui.Text(strings.Join(verifyParts, " · ")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.FontFeatures("tnum"))
+
+				ui.Text(rep.Summary).Style(style.FontSize(13), style.LineHeight(1.6)).Selectable()
+				if rep.UserAction != "" {
+					ui.Text(rep.UserAction).Style(style.FontSize(13), style.TextColor(widgets.WarnInk)).Selectable()
+				}
+				if comps := automation.CompareRunMetrics(v.Runs, runIdx); len(comps) > 0 {
+					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
+						for i, mc := range comps {
+							ui.Column().Key(i).Style(style.Gap(2), style.Padding(6, 10, 6, 10), style.Radius(8), style.Background(widgets.Canvas)).Children(func() {
+								nameLine := mc.Metric.Name
+								if mc.Metric.Scope != "" {
+									nameLine += " · " + mc.Metric.Scope
+								}
+								ui.Text(nameLine).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
+								ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+									ui.Text(string(mc.Metric.Value)+mc.Metric.Unit).Style(style.FontSize(14), style.FontWeight(600), style.FontFeatures("tnum"), style.SingleLine(true))
+									if mc.Comparable && mc.DeltaText != "" {
+										ui.Text(mc.DeltaText).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(widgets.Accent), style.FontFeatures("tnum"), style.SingleLine(true))
+									}
+								})
+								if !mc.Comparable {
+									if reason := automation.MetricIncomparableLabel(mc.Reason); reason != "" {
+										ui.Text(reason).Style(style.FontSize(10.5), style.TextColor(widgets.Muted), style.SingleLine(true))
+									}
+								}
 							})
 						}
 					})
@@ -1322,29 +1370,290 @@ func (app *App) reportView(id string, r automation.Run, latest bool) {
 				for i, f := range rep.Findings {
 					ui.Text("· "+f).Key(fmt.Sprintf("f%d", i)).Style(style.FontSize(12), style.LineHeight(1.5)).Selectable()
 				}
-				if len(rep.Artifacts) > 0 {
-					ui.Text(tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
+
+				// Clickable validated deliverables + Git diff shortcut.
+				wsPath := automation.Workspace(v.Project, r)
+				liveOnly := r.Worktree == nil || r.WorktreeState != automation.WorktreeKept
+				runArts := v.RunArtifacts[key]
+				canGit := app.isAuthorizedProjectRoot(wsPath)
+				if canGit || len(runArts) > 0 || len(rep.Artifacts) > 0 {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
+						if liveOnly && (canGit || len(runArts) > 0) {
+							ui.Text(tr("Current workspace · files may have changed since this run")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+						}
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+							if canGit {
+								widgets.Quiet().Key("git-diff").Style(style.Height(26), style.PaddingX(8), style.Gap(5), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Background(widgets.Panel)).Label(tr("View Git diff")).Children(func() {
+									widgets.Icon("file-diff", 12, widgets.Muted)
+									ui.Text(tr("View Git diff")).Style(style.FontSize(12))
+								}).OnClick(func() {
+									app.openWorkGit(wsPath)
+								})
+							}
+							if len(runArts) > 0 {
+								for i, art := range runArts {
+									art := art
+									wArt := appmodel.WorkArtifact{
+										Label: art.Label, Raw: art.Raw, RelPath: art.RelPath,
+										Project: art.Project, Kind: art.Kind, Status: art.Status, LiveOnly: art.LiveOnly,
+									}
+									iconName := "file"
+									if art.Kind == "image" {
+										iconName = "photo"
+									} else if art.Kind == "report" {
+										iconName = "file-text"
+									}
+									if art.Status == "ready" {
+										widgets.Quiet().Key(fmt.Sprintf("art:%d", i)).Style(style.Height(26), style.PaddingX(8), style.Gap(5), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Background(widgets.Panel)).Label(art.Label).Children(func() {
+											widgets.Icon(iconName, 12, widgets.Muted)
+											ui.Text(art.Label).Style(style.FontSize(12), style.SingleLine(true))
+										}).OnClick(func() {
+											if err := app.openWorkArtifact(wArt); err != nil {
+												a.err = err.Error()
+												app.Bump()
+											}
+										})
+									} else {
+										statusText := tr("Access denied")
+										if art.Status == "missing" {
+											statusText = tr("File missing")
+										} else if art.Status == "outside" {
+											statusText = tr("Outside workspace")
+										}
+										ui.Text(art.Label+" · "+statusText).Style(style.FontSize(11.5), style.TextColor(widgets.Muted))
+									}
+								}
+							} else if len(rep.Artifacts) > 0 {
+								ui.Text(tr("Artifacts: ")+strings.Join(rep.Artifacts, ", ")).Style(style.FontSize(12), style.TextColor(widgets.Muted)).Selectable()
+							}
+						})
+					})
 				}
-				if r.Result == automation.Passed && !r.Finished.IsZero() {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+
+				// Active scheduled follow-ups ("Check back later") for this run.
+				if fus := v.RunFollowUps[key]; len(fus) > 0 {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+						for _, fu := range fus {
+							fu := fu
+							ui.Row().Key("fu:"+fu.ID).Style(style.Width(style.Fill), style.Gap(8), style.Padding(5, 8), style.Radius(8), style.Background(widgets.Canvas), style.Align(style.Center)).Children(func() {
+								widgets.Icon("clock", 12, widgets.Muted)
+								ui.Text(tr("Check back at")+" "+automation.FormatTime(fu.At)+" · "+fu.Note).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.TextColor(widgets.Muted), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"))
+								if canCancel {
+									widgets.Quiet().Key("cancel-fu:"+fu.ID).Style(style.PaddingX(6)).Label(tr("Cancel check-in")).Disabled(a.actionBusy).Children(func() {
+										ui.Text(tr("Cancel check-in")).Style(style.FontSize(11.5))
+									}).OnClick(func() {
+										app.cancelAutomationFollowUp(fu.ID)
+									})
+								}
+							})
+						}
+					})
+				}
+
+				// Follow up / Check back later + independent manual acceptance controls.
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					if canFollowUp {
+						openFollow := a.followKey == runStrKey
+						lbl := tr("Request changes")
+						if openFollow {
+							lbl = tr("Cancel")
+						}
+						widgets.Quiet().Key("follow-btn").Style(style.PaddingX(8)).Label(lbl).Disabled(a.actionBusy).Children(func() {
+							ui.Text(lbl).Style(style.FontSize(12))
+						}).OnClick(func() {
+							defer app.Bump()
+							if openFollow {
+								a.followKey, a.followReqID = "", ""
+							} else {
+								a.followKey, a.followDraft, a.followReqID, a.recheckKey = runStrKey, "", textutil.NewID(), ""
+							}
+						})
+					}
+					if canSchedule {
+						openRecheck := a.recheckKey == runStrKey
+						lbl := tr("Check back later")
+						if openRecheck {
+							lbl = tr("Close")
+						}
+						widgets.Quiet().Key("recheck-btn").Style(style.PaddingX(8)).Label(lbl).Disabled(a.actionBusy).Children(func() {
+							ui.Text(lbl).Style(style.FontSize(12))
+						}).OnClick(func() {
+							defer app.Bump()
+							if openRecheck {
+								a.recheckKey, a.recheckReqID = "", ""
+							} else {
+								a.recheckKey, a.recheckNote, a.recheckReqID, a.followKey = runStrKey, "", textutil.NewID(), ""
+								if a.recheckPreset == "" {
+									a.recheckPreset = dg.FollowUpPreset30Min
+								}
+							}
+						})
+					}
+					ui.Spacer()
+					if r.Result == automation.Passed && !r.Finished.IsZero() {
 						status, label, action := tr("Awaiting acceptance"), tr("Accept report"), "accept-report"
 						if !r.AcceptedAt.IsZero() {
 							status, label, action = tr("Accepted manually")+" · "+r.AcceptedAt.Local().Format("2006-01-02 15:04"), tr("Undo acceptance"), "undo-accept-report"
 						}
-						ui.Text(status).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-						ui.Spacer()
+						ui.Text(status).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.FontFeatures("tnum"))
 						widgets.Quiet().Key("accept").Label(label).Children(func() { ui.Text(label).Style(style.FontSize(12)) }).OnClick(func() {
-							app.autoCall("automationReview", automation.Request{ID: id, Started: r.Started, Action: action}, func(_ json.RawMessage, err error) {
+							app.autoCall("automationReview", automation.Request{ID: id, Started: r.Started, Version: r.ReportVersion(), Action: action}, func(_ json.RawMessage, err error) {
 								if err != nil {
 									app.Autos.err = err.Error()
 								}
 								app.loadAutomations()
 							})
 						})
+					}
+				})
+				if r.Result == automation.Passed && !r.Finished.IsZero() {
+					ui.Text(tr("Acceptance records your review only; it does not merge, discard, publish, or authorize actions.")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+				}
+
+				if canFollowUp && a.followKey == runStrKey {
+					draftSig := ui.NewSignal(a.followDraft)
+					submit := func() {
+						msg := strings.TrimSpace(draftSig.Peek())
+						if msg != "" && !a.actionBusy {
+							a.followDraft = msg
+							app.sendAutomationFollowUp(id, r.Started, msg, a.followReqID)
+						}
+					}
+					ui.Row().Key("auto-follow-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						in := ui.TextInput(draftSig).Placeholder(tr("Ask a follow-up or request changes in this run's chat…"))
+						in.OnChange(func() { a.followDraft = draftSig.Peek(); a.followReqID = textutil.NewID() })
+						in.OnSubmit(submit)
+						in.Key("auto-follow-input").Label(tr("Request changes")).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(30), style.FontSize(12.5)).AutoFocus()
+						ui.PrimaryButton(tr("Send")).Key("auto-follow-send").Disabled(a.actionBusy).OnClick(submit)
+					})
+				}
+
+				if canSchedule && a.recheckKey == runStrKey {
+					noteSig := ui.NewSignal(a.recheckNote)
+					presets := []struct{ key, label string }{
+						{dg.FollowUpPreset30Min, tr("30 min")},
+						{dg.FollowUpPreset2Hours, tr("2 hours")},
+						{dg.FollowUpPresetTomorrowMorning, tr("Tomorrow morning")},
+					}
+					submitRecheck := func() {
+						if !a.actionBusy {
+							a.recheckNote = strings.TrimSpace(noteSig.Peek())
+							preset := textutil.FirstNonEmpty(a.recheckPreset, dg.FollowUpPreset30Min)
+							app.scheduleAutomationFollowUp(id, r.Started, preset, a.recheckNote, a.recheckReqID)
+						}
+					}
+					ui.Column().Key("auto-recheck-box").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
+							for _, pr := range presets {
+								pr := pr
+								btn := widgets.Quiet().Key("preset:"+pr.key).Style(style.PaddingX(8)).Label(pr.label).Disabled(a.actionBusy)
+								if a.recheckPreset == pr.key {
+									btn.Style(style.Background(widgets.SelectedBg))
+								}
+								btn.Children(func() { ui.Text(pr.label).Style(style.FontSize(12)) }).OnClick(func() {
+									a.recheckPreset = pr.key
+									a.recheckReqID = textutil.NewID()
+									app.Bump()
+								})
+							}
+						})
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							in := ui.TextInput(noteSig).Placeholder(tr("Optional check-in note…"))
+							in.OnChange(func() { a.recheckNote = noteSig.Peek(); a.recheckReqID = textutil.NewID() })
+							in.OnSubmit(submitRecheck)
+							in.Key("auto-recheck-input").Label(tr("Check-in note")).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(30), style.FontSize(12.5))
+							ui.PrimaryButton(tr("Schedule")).Key("auto-recheck-save").Disabled(a.actionBusy).OnClick(submitRecheck)
+						})
 					})
 				}
 			})
 		})
+	})
+}
+
+func (app *App) sendAutomationFollowUp(autoID string, started time.Time, message, reqID string) {
+	a := &app.Autos
+	if a.actionBusy {
+		return
+	}
+	if reqID == "" {
+		reqID = textutil.NewID()
+	}
+	a.actionBusy, a.err, a.note = true, "", ""
+	app.CollaborationCall(appmodel.CollaborationRequest{
+		Operation: "follow_up_task",
+		Arguments: widgets.CollaborationArgsJSON(appmodel.TaskFollowUp{
+			Source:     app.C.State().ReferenceSource,
+			RequestID:  reqID,
+			Automation: autoID,
+			RunStarted: started,
+			Message:    message,
+		}),
+	}, func(_ json.RawMessage, err error) {
+		a.actionBusy = false
+		if err != nil {
+			a.err = err.Error()
+		} else {
+			a.followKey, a.followDraft, a.followReqID = "", "", ""
+			a.note = tr("Sent follow-up")
+		}
+		app.Bump()
+	})
+}
+
+func (app *App) scheduleAutomationFollowUp(autoID string, started time.Time, preset, note, reqID string) {
+	a := &app.Autos
+	if a.actionBusy {
+		return
+	}
+	if reqID == "" {
+		reqID = textutil.NewID()
+	}
+	a.actionBusy, a.err, a.note = true, "", ""
+	app.CollaborationCall(appmodel.CollaborationRequest{
+		Operation: "schedule_follow_up",
+		Arguments: widgets.CollaborationArgsJSON(appmodel.WorkFollowUpSchedule{
+			Source:     app.C.State().ReferenceSource,
+			RequestID:  reqID,
+			Automation: autoID,
+			RunStarted: started,
+			Preset:     preset,
+			Note:       note,
+		}),
+	}, func(_ json.RawMessage, err error) {
+		a.actionBusy = false
+		if err != nil {
+			a.err = err.Error()
+		} else {
+			a.recheckKey, a.recheckNote, a.recheckReqID = "", "", ""
+			a.note = tr("Scheduled later check-in")
+			app.loadAutomations()
+		}
+		app.Bump()
+	})
+}
+
+func (app *App) cancelAutomationFollowUp(deliveryID string) {
+	a := &app.Autos
+	if a.actionBusy || deliveryID == "" {
+		return
+	}
+	a.actionBusy, a.err, a.note = true, "", ""
+	app.CollaborationCall(appmodel.CollaborationRequest{
+		Operation: "cancel_follow_up",
+		Arguments: widgets.CollaborationArgsJSON(appmodel.WorkFollowUpCancel{
+			Source:     app.C.State().ReferenceSource,
+			DeliveryID: deliveryID,
+		}),
+	}, func(_ json.RawMessage, err error) {
+		a.actionBusy = false
+		if err != nil {
+			a.err = err.Error()
+		} else {
+			a.note = tr("Cancelled check-in")
+			app.loadAutomations()
+		}
+		app.Bump()
 	})
 }
 

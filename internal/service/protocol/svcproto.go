@@ -62,8 +62,9 @@ type State struct {
 	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
 	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
 	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
-	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
-	BotsRevision   uint64                     `json:"botsRevision,omitempty"`
+	MemoryRevision     uint64                     `json:"memoryRevision,omitempty"`
+	BotsRevision       uint64                     `json:"botsRevision,omitempty"`
+	AutomationRevision uint64                     `json:"automationRevision,omitempty"`
 	Bots           []bot.View                 `json:"bots,omitempty"`
 	// TranslationRevision counts the replies translated (translationLookup).
 	TranslationRevision uint64 `json:"translationRevision,omitempty"`

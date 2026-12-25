@@ -29,19 +29,20 @@ type Attention struct {
 }
 
 const (
-	AttentionStalled   = "stalled"
-	AttentionNeedsUser = "needs_user"
-	AttentionMerge     = "merge"
-	AttentionFailed    = "failed"
-	AttentionTrigger   = "trigger"
-	AttentionPartial   = "partial"
-	AttentionSilent    = "silent"
-	AttentionRecheck   = "recheck"
-	AttentionReview    = "review"
+	AttentionStalled    = "stalled"
+	AttentionNeedsUser  = "needs_user"
+	AttentionMerge      = "merge"
+	AttentionFailed     = "failed"
+	AttentionTrigger    = "trigger"
+	AttentionPartial    = "partial"
+	AttentionSilent     = "silent"
+	AttentionRecheck    = "recheck"
+	AttentionReview     = "review"
+	AttentionAcceptance = "acceptance"
 )
 
 // attentionRank orders kinds by how soon they need the person.
-var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionTrigger: 2, AttentionSilent: 2}
+var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionAcceptance: 1, AttentionTrigger: 2, AttentionSilent: 2}
 
 // AttentionLabel says a kind in a few words.
 func AttentionLabel(kind string) string {
@@ -64,6 +65,8 @@ func AttentionLabel(kind string) string {
 		return tr("Covered only part")
 	case AttentionSilent:
 		return tr("Trigger has gone quiet")
+	case AttentionAcceptance:
+		return tr("Awaiting acceptance")
 	}
 	return kind
 }
@@ -116,6 +119,8 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 				addRun(AttentionFailed, r.Summary)
 			case r.Report != nil && r.Report.Coverage.Partial() && !handled:
 				addRun(AttentionPartial, r.Report.Coverage.Text())
+			case r.Result == Passed && r.Report != nil && (v.RequireAcceptance || r.Report.NeedsAcceptance) && r.AcceptedAt.IsZero() && !handled:
+				addRun(AttentionAcceptance, textutil.FirstNonEmpty(r.Report.Summary, r.Summary))
 			}
 		}
 		if v.Enabled {
@@ -175,6 +180,15 @@ func (rn *Runner) MarkHandled(id string, started time.Time) error {
 
 // AcceptReport never changes the check verdict, attention or publication state.
 func (rn *Runner) AcceptReport(id string, started time.Time, accept bool) error {
+	return rn.AcceptReportVersion(id, started, "", accept)
+}
+
+// AcceptReportVersion records or undoes human acceptance for one exact report
+// snapshot. When version is supplied, a mismatch rejects stale cards so they
+// cannot accidentally accept a newer or modified report. Acceptance only
+// updates AcceptedAt and never implies merge, discard, publish or execution
+// authorization.
+func (rn *Runner) AcceptReportVersion(id string, started time.Time, version string, accept bool) error {
 	if started.IsZero() {
 		return errors.New("Run not found")
 	}
@@ -185,6 +199,9 @@ func (rn *Runner) AcceptReport(id string, started time.Time, accept bool) error 
 		}
 		if r.Finished.IsZero() || r.Result != Passed || r.Report == nil {
 			return errors.New("No completed report to accept")
+		}
+		if version != "" && r.ReportVersion() != version {
+			return errors.New("STALE_REVISION: The report changed; refresh before accepting")
 		}
 		if accept == !r.AcceptedAt.IsZero() {
 			return nil

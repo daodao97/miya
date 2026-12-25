@@ -57,8 +57,9 @@ func TestStateDeltaRoundTripAndPayloadReduction(t *testing.T) {
 		t.Fatal("identical states reported changed=true")
 	}
 
-	// Mutate 1 thread's busy status and CompletionUnread, as happens every 400ms during an active turn.
+	// Mutate 1 thread's busy status, CompletionUnread, and AutomationRevision.
 	next := prev
+	next.AutomationRevision = 3
 	next.Projects = append([]model.ProjectSnapshot(nil), prev.Projects...)
 	next.Projects[1].Threads = append([]model.Thread(nil), prev.Projects[1].Threads...)
 	next.Projects[1].Threads[7].Busy = true

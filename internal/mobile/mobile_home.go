@@ -44,11 +44,16 @@ func (m *App) StartConversation(project, agent string) {
 }
 
 func (m *App) SidebarActivityThreads() (waiting, running, completed []model.Thread) {
-	return msgfmt.SidebarActivityThreads(m.allPhoneProjects(), m.waitingForReply, m.completionUnread)
+	return msgfmt.SidebarActivityThreads(m.State.Projects, m.waitingForReply, m.completionUnread)
 }
 
 func (m *App) SidebarRecentThreads() []model.Thread {
 	return msgfmt.SidebarRecentThreads(m.State.Projects, m.waitingForReply, m.completionUnread)
+}
+
+func (m *App) allWaitingThreads() []model.Thread {
+	waiting, _, _ := msgfmt.SidebarActivityThreads(m.allPhoneProjects(), m.waitingForReply, m.completionUnread)
+	return waiting
 }
 
 func (m *App) waitingForReply(thread model.Thread) bool {

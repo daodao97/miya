@@ -72,6 +72,9 @@ type Automation struct {
 	// NotifyNever keeps every run off the phone. A run that fails or needs
 	// the person still waits in what needs them.
 	NotifyNever bool `json:"notifyNever,omitempty"`
+	// RequireAcceptance puts successful reports from this automation into Work
+	// items until manually accepted, without altering check verdicts or approvals.
+	RequireAcceptance bool `json:"requireAcceptance,omitempty"`
 }
 
 // Run is one run of an automation.
@@ -147,10 +150,31 @@ func VerdictLabel(v string) string {
 	switch v {
 	case VerdictVerified:
 		return tr(" · Verified by the check")
+	case VerdictCheckFailed:
+		return tr(" · Configured check failed")
 	case VerdictUnchecked:
-		return tr(" · Not verified: no check command")
+		return tr(" · Agent statement only")
 	}
 	return ""
+}
+
+// VerificationText returns a standalone label for a run's verification basis,
+// always distinct from human acceptance.
+func VerificationText(r Run, checkCmd string) string {
+	switch r.Verdict {
+	case VerdictVerified:
+		if strings.TrimSpace(checkCmd) != "" {
+			return tr("Configured check passed") + " · " + strings.TrimSpace(checkCmd)
+		}
+		return tr("Configured check passed")
+	case VerdictCheckFailed:
+		if strings.TrimSpace(checkCmd) != "" {
+			return tr("Configured check failed") + " · " + strings.TrimSpace(checkCmd)
+		}
+		return tr("Configured check failed")
+	default:
+		return tr("Agent statement only")
+	}
 }
 
 // CoverageLabel says how much of what it should look at a run covered,

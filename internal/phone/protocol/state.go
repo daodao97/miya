@@ -28,8 +28,9 @@ type State struct {
 	DesktopWindows bool                       `json:"desktopWindows,omitempty"`
 	DesktopControl bool                       `json:"desktopControl,omitempty"`
 	DesktopVoice   bool                       `json:"desktopVoice,omitempty"`
-	MemoryRevision uint64                     `json:"memoryRevision,omitempty"`
-	BotsRevision   uint64                     `json:"botsRevision,omitempty"`
+	MemoryRevision     uint64                     `json:"memoryRevision,omitempty"`
+	BotsRevision       uint64                     `json:"botsRevision,omitempty"`
+	AutomationRevision uint64                     `json:"automationRevision,omitempty"`
 	BotsSupported  bool                       `json:"botsSupported,omitempty"`
 	Bots           []bot.View                 `json:"bots,omitempty"`
 	BotThreads     map[string][]model.Thread  `json:"botThreads,omitempty"`

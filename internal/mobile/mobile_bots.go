@@ -2,7 +2,9 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/agent/profile"
+	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -1567,28 +1570,33 @@ func (m *App) botInbox() {
 			b.Mode = []string{"messages", "items"}[i]
 			m.Refresh()
 		}, tr("Messages"), tr("Work items"))
+		waitingReason := func(t model.Thread) string {
+			return m.State.Waiting[appmodel.DesktopUnreadKey(t)]
+		}
 		ui.Column().Key("mbot-inbox:"+b.Mode).Style(style.Width(style.Fill), style.MinWidth(0), widgets.CrossFade).Children(func() {
 			if b.Mode == "messages" {
 				widgets.InboxView{
-					Bots:    m.State.Bots,
-					Threads: func(path string) []model.Thread { return m.State.BotThreads[path] },
-					Waiting: m.waitingForReply,
-					Unread:  m.completionUnread,
-					Open:    m.OpenThread,
-					Start:   func(v bot.View) { m.openBotChat(v, false); m.Refresh() },
-					Palette: pal,
-					Mobile:  true,
-					Dark:    m.Dark,
-					Font:    m.Font(16),
+					Bots:          m.State.Bots,
+					Threads:       func(path string) []model.Thread { return m.State.BotThreads[path] },
+					Waiting:       m.waitingForReply,
+					WaitingReason: waitingReason,
+					Unread:        m.completionUnread,
+					Open:          m.OpenThread,
+					Start:         func(v bot.View) { m.openBotChat(v, false); m.Refresh() },
+					Palette:       pal,
+					Mobile:        true,
+					Dark:          m.Dark,
+					Font:          m.Font(16),
 				}.Messages()
 				return
 			}
-			waiting, _, _ := m.SidebarActivityThreads()
+			waiting := m.allWaitingThreads()
 			b.Feed.Draw(widgets.WorkView{
-				Source:     m.State.ReferenceSource,
-				Capability: m.State.Collaboration,
-				Call:       m.collaborationCall,
-				Refresh:    m.Refresh,
+				Source:             m.State.ReferenceSource,
+				AutomationRevision: m.State.AutomationRevision,
+				Capability:         m.State.Collaboration,
+				Call:               m.collaborationCall,
+				Refresh:            m.Refresh,
 				OpenRef: func(raw string) {
 					if ref, ok := model.ParseThreadURL(raw); ok {
 						if th, _, ok := m.referencedThread(ref); ok {
@@ -1599,11 +1607,21 @@ func (m *App) botInbox() {
 					b.Err = tr("Conversation unavailable")
 					m.Refresh()
 				},
-				Open:    m.OpenThread,
-				Waiting: waiting,
-				Palette: pal,
-				Mobile:  true,
-				Font:    m.Font(16),
+				OpenGit: func(project string) {
+					if !m.isAuthorizedPhoneProject(project) {
+						b.Err = tr("Access denied")
+						m.Refresh()
+						return
+					}
+					m.openProjectGit(project)
+				},
+				OpenArtifact:  m.openWorkArtifact,
+				Open:          m.OpenThread,
+				Waiting:       waiting,
+				WaitingReason: waitingReason,
+				Palette:       pal,
+				Mobile:        true,
+				Font:          m.Font(16),
 				OpenAutomation: func(id string) {
 					m.Autos.Detail, m.Autos.InstructionsOpen = id, false
 					m.loadPhoneAutomations()
@@ -1613,4 +1631,45 @@ func (m *App) botInbox() {
 			})
 		})
 	})
+}
+
+func (m *App) isAuthorizedPhoneProject(project string) bool {
+	if project == "" {
+		return false
+	}
+	clean := filepath.Clean(project)
+	for _, p := range m.State.Projects {
+		if p.Path != "" && filepath.Clean(p.Path) == clean {
+			return true
+		}
+	}
+	return false
+}
+
+// openWorkArtifact opens a server-validated deliverable strictly through the
+// registered-project file server (os.OpenRoot), never the arbitrary remote-file
+// endpoint.
+func (m *App) openWorkArtifact(art appmodel.WorkArtifact) error {
+	if art.Status != "ready" {
+		switch art.Status {
+		case "missing":
+			return errors.New(tr("File missing"))
+		case "outside":
+			return errors.New(tr("Outside workspace"))
+		default:
+			return errors.New(tr("Access denied"))
+		}
+	}
+	if art.Project == "" || art.RelPath == "" || !m.isAuthorizedPhoneProject(art.Project) {
+		return errors.New(tr("Access denied"))
+	}
+	rel := filepath.FromSlash(art.RelPath)
+	if !filepath.IsLocal(rel) {
+		return errors.New(tr("Outside workspace"))
+	}
+	if !m.Connected || m.Conn == nil {
+		return errors.New(tr("Not connected to desktop"))
+	}
+	m.openProjectFile(art.Project, filepath.ToSlash(rel))
+	return nil
 }

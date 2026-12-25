@@ -1,9 +1,47 @@
 package delegation
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
+
+// InboxSnapshot returns a consistent read-only cut of non-expired tasks,
+// watches, deliveries, and pause states without copying operation receipts.
+type InboxCut struct {
+	Revision   uint64
+	Tasks      map[string]Task
+	Watches    map[string]Watch
+	Deliveries map[string]Delivery
+	Paused     map[string]bool
+}
+
+func (m *Manager) InboxSnapshot() InboxCut {
+	view := m.view.Load()
+	cut := InboxCut{
+		Revision:   view.Revision,
+		Tasks:      make(map[string]Task, len(view.Tasks)),
+		Watches:    make(map[string]Watch, len(view.Watches)),
+		Deliveries: make(map[string]Delivery, len(view.Deliveries)),
+		Paused:     make(map[string]bool, len(view.Paused)),
+	}
+	for id, t := range view.Tasks {
+		if t.Result.Availability != ResultExpired {
+			cut.Tasks[id] = cloneTask(t)
+		}
+	}
+	for k, w := range view.Watches {
+		cut.Watches[k] = w
+	}
+	for id, d := range view.Deliveries {
+		d.TaskIDs = slices.Clone(d.TaskIDs)
+		cut.Deliveries[id] = d
+	}
+	for ref, paused := range view.Paused {
+		cut.Paused[ref] = paused
+	}
+	return cut
+}
 
 // InboxTasks takes a consistent cut without copying the historical prompts,
 // deliveries or operation receipts. Keep live work ahead of recent results.

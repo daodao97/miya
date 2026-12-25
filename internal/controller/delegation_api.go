@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"miya/internal/appmodel"
 	"miya/internal/async"
+	"miya/internal/automation"
 	"miya/internal/chat/model"
+	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/textutil"
 )
@@ -27,7 +30,16 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		return c.workInbox(), nil
 	case "review_result":
 		var review appmodel.ResultReview
-		if json.Unmarshal(r.Arguments, &review) != nil || review.Source != c.ReferenceSource || review.Source == "" || review.ID == "" || review.Revision == 0 {
+		if json.Unmarshal(r.Arguments, &review) != nil || review.Source != c.ReferenceSource || review.Source == "" {
+			return nil, errors.New("Invalid result review")
+		}
+		if review.Automation != "" {
+			if c.Auto == nil || review.RunStarted.IsZero() {
+				return nil, errors.New("Invalid result review")
+			}
+			return nil, c.Auto.AcceptReportVersion(review.Automation, review.RunStarted, review.ReportVersion, review.Accept)
+		}
+		if review.ID == "" || review.Revision == 0 {
 			return nil, errors.New("Invalid result review")
 		}
 		return async.Reply(func() (any, error) {
@@ -37,10 +49,41 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		}), nil
 	case "follow_up_task":
 		var follow appmodel.TaskFollowUp
-		if json.Unmarshal(r.Arguments, &follow) != nil || follow.Source != c.ReferenceSource || follow.Source == "" || follow.ID == "" || strings.TrimSpace(follow.Message) == "" {
+		if json.Unmarshal(r.Arguments, &follow) != nil || follow.Source != c.ReferenceSource || follow.Source == "" || strings.TrimSpace(follow.Message) == "" {
 			return nil, errors.New("Invalid task follow-up")
 		}
-		return c.followUpTaskFromUI(follow.ID, strings.TrimSpace(follow.Message))
+		if follow.Automation != "" {
+			return c.followUpAutomationFromUI(follow.Automation, follow.RunStarted, strings.TrimSpace(follow.Message), strings.TrimSpace(follow.RequestID))
+		}
+		if follow.ID == "" {
+			return nil, errors.New("Invalid task follow-up")
+		}
+		return c.followUpTaskFromUI(follow.ID, strings.TrimSpace(follow.Message), strings.TrimSpace(follow.RequestID))
+	case "schedule_follow_up":
+		var req appmodel.WorkFollowUpSchedule
+		if json.Unmarshal(r.Arguments, &req) != nil || req.Source != c.ReferenceSource || req.Source == "" || strings.TrimSpace(req.RequestID) == "" {
+			return nil, errors.New("Invalid follow-up schedule request")
+		}
+		return c.scheduleWorkFollowUpFromUI(req)
+	case "cancel_follow_up":
+		var req appmodel.WorkFollowUpCancel
+		if json.Unmarshal(r.Arguments, &req) != nil || req.Source != c.ReferenceSource || req.Source == "" || strings.TrimSpace(req.DeliveryID) == "" {
+			return nil, errors.New("Invalid follow-up cancellation request")
+		}
+		d, ok := s.Manager.Delivery(req.DeliveryID)
+		if !ok || !d.IsFollowUp() {
+			return nil, errors.New("FOLLOW_UP_NOT_FOUND: The follow-up is no longer available")
+		}
+		return async.Reply(func() (any, error) {
+			res, err := s.CancelFollowUp(d)()
+			if err != nil {
+				return nil, err
+			}
+			if msg, ok := res.(string); ok && msg != "" {
+				return nil, errors.New(msg)
+			}
+			return map[string]any{"delivery_id": d.ID, "cancelled": true}, nil
+		}), nil
 	}
 	caller, found := c.ThreadByReference(r.From)
 	if r.Operation == "resolve_delivery" {
@@ -116,20 +159,45 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 	return nil, errors.New("INVALID_ARGUMENT: Unknown collaboration operation")
 }
 
-// followUpTaskFromUI lets an authenticated person request changes or send a
-// follow-up directly from Work items without switching into the worker thread.
-func (c *Controller) followUpTaskFromUI(taskID, message string) (any, error) {
+// followUpTaskFromUI lets an authenticated person request changes, request a
+// missing report, or send a follow-up directly from Work items without
+// switching into the worker thread. Passing a stable requestID makes retries
+// across disconnects idempotent.
+func (c *Controller) followUpTaskFromUI(taskID, message, requestID string) (any, error) {
 	s := c.Collaboration
 	task, err := s.Manager.Read(taskID)
 	if err != nil {
 		return nil, err
 	}
+	if requestID == "" {
+		requestID = "ui-follow-" + textutil.NewID()
+	}
+	if prev, ok := c.uiFollowUpReceipts[requestID]; ok {
+		return prev, nil
+	}
 	if task.Target == "" {
+		if caller, ok := c.ThreadByReference(task.From); ok && !caller.ReadOnly {
+			tid := c.SubmitExpanded(model.SendRequest{
+				ThreadID:  caller.ID,
+				Project:   c.ThreadWorkspace(caller.ID),
+				Agent:     model.ThreadAgent(caller),
+				ProfileID: model.ThreadProfileID(caller),
+				Text:      message,
+			})
+			if tid == 0 {
+				msg := c.LastSubmitError
+				if msg == "" {
+					msg = "Failed to send follow-up"
+				}
+				return nil, errors.New(msg)
+			}
+			return c.rememberUIFollowUp(requestID, map[string]any{"task_id": task.ID, "thread_id": tid, "sent": true}), nil
+		}
 		return nil, errors.New("THREAD_NOT_FOUND: Task has not started a worker conversation yet")
 	}
 	if caller, ok := c.ThreadByReference(task.From); ok && !caller.ReadOnly {
 		res, err := c.startCollaboration(caller, "tell_task", coordinator.Args{
-			RequestID: "ui-follow-" + textutil.NewID(),
+			RequestID: requestID,
 			TaskID:    task.ID,
 			Title:     task.Title,
 			Task:      message,
@@ -161,5 +229,151 @@ func (c *Controller) followUpTaskFromUI(taskID, message string) (any, error) {
 		}
 		return nil, errors.New(msg)
 	}
-	return map[string]any{"task_id": task.ID, "thread_id": tid, "sent": true}, nil
+	return c.rememberUIFollowUp(requestID, map[string]any{"task_id": task.ID, "thread_id": tid, "sent": true}), nil
+}
+
+func (c *Controller) followUpAutomationFromUI(autoID string, runStarted time.Time, message, requestID string) (any, error) {
+	if c.Auto == nil {
+		return nil, errors.New("Automations require the Miya background service")
+	}
+	idx, ok := c.Auto.Store.Find(autoID)
+	if !ok {
+		return nil, errors.New("Automation not found")
+	}
+	if requestID == "" {
+		requestID = "ui-auto-follow-" + textutil.NewID()
+	}
+	if prev, ok := c.uiFollowUpReceipts[requestID]; ok {
+		return prev, nil
+	}
+	a := c.Auto.Store.Automations[idx]
+	v := c.Auto.View(a, c.Auto.Now())
+	run, runIdx := findAutomationRun(v, runStarted)
+	if runIdx < 0 {
+		return nil, errors.New("Run not found")
+	}
+	th, found := c.automationRunThread(a, run)
+	if !found || th.ReadOnly {
+		return nil, errors.New("THREAD_NOT_FOUND: Automation run conversation is unavailable")
+	}
+	tid := c.SubmitExpanded(model.SendRequest{
+		ThreadID:  th.ID,
+		Project:   c.ThreadWorkspace(th.ID),
+		Agent:     model.ThreadAgent(th),
+		ProfileID: model.ThreadProfileID(th),
+		Text:      message,
+	})
+	if tid == 0 {
+		msg := c.LastSubmitError
+		if msg == "" {
+			msg = "Failed to send follow-up"
+		}
+		return nil, errors.New(msg)
+	}
+	return c.rememberUIFollowUp(requestID, map[string]any{"automation_id": autoID, "thread_id": tid, "sent": true}), nil
+}
+
+func (c *Controller) scheduleWorkFollowUpFromUI(req appmodel.WorkFollowUpSchedule) (any, error) {
+	s := c.Collaboration
+	var notifyRef, taskID, autoID, defaultNote string
+	var runStarted time.Time
+	switch {
+	case req.ID != "":
+		task, err := s.Manager.Read(req.ID)
+		if err != nil {
+			return nil, err
+		}
+		notifyRef = task.From
+		taskID = task.ID
+		defaultNote = "Recheck: " + textutil.FirstNonEmpty(task.Title, task.ID)
+	case req.Automation != "":
+		if c.Auto == nil {
+			return nil, errors.New("Automations require the Miya background service")
+		}
+		idx, ok := c.Auto.Store.Find(req.Automation)
+		if !ok {
+			return nil, errors.New("Automation not found")
+		}
+		a := c.Auto.Store.Automations[idx]
+		v := c.Auto.View(a, c.Auto.Now())
+		run, runIdx := findAutomationRun(v, req.RunStarted)
+		if runIdx < 0 {
+			return nil, errors.New("Run not found")
+		}
+		th, found := c.automationRunThread(a, run)
+		if !found || th.ReadOnly {
+			return nil, errors.New("THREAD_NOT_FOUND: Automation run conversation is unavailable")
+		}
+		notifyRef = c.ThreadRef(th).URL()
+		autoID = a.ID
+		runStarted = run.Started
+		defaultNote = "Recheck: " + a.Name
+	default:
+		return nil, errors.New("Invalid follow-up target")
+	}
+	if notifyRef == "" {
+		return nil, errors.New("THREAD_NOT_FOUND: Original conversation is unavailable")
+	}
+	note := strings.TrimSpace(req.Note)
+	if note == "" {
+		note = defaultNote
+	}
+	schedule := s.ScheduleFollowUpItem(dg.FollowUpRequest{
+		Notify:       notifyRef,
+		Call:         "ui-recheck:" + strings.TrimSpace(req.RequestID),
+		At:           req.At,
+		Preset:       req.Preset,
+		Note:         note,
+		TaskID:       taskID,
+		AutomationID: autoID,
+		RunStarted:   runStarted,
+	})
+	return async.Reply(func() (any, error) {
+		d, err := schedule()
+		if err != nil {
+			return nil, err
+		}
+		return appmodel.WorkFollowUp{
+			ID:     d.ID,
+			Notify: d.Notify,
+			At:     d.FollowUpAt,
+			Note:   d.FollowUpNote,
+			State:  string(d.State),
+			Reason: d.Reason,
+		}, nil
+	}), nil
+}
+
+func (c *Controller) rememberUIFollowUp(requestID string, receipt map[string]any) map[string]any {
+	if c.uiFollowUpReceipts == nil {
+		c.uiFollowUpReceipts = map[string]map[string]any{}
+	}
+	if len(c.uiFollowUpReceipts) >= 256 {
+		clear(c.uiFollowUpReceipts)
+	}
+	c.uiFollowUpReceipts[requestID] = receipt
+	return receipt
+}
+
+func (c *Controller) automationRunThread(a automation.Automation, r automation.Run) (model.Thread, bool) {
+	workspace := automation.Workspace(a.Project, r)
+	threads := c.projectThreads(workspace)
+	agent := textutil.FirstNonEmpty(a.Agent, model.AgentCodex)
+	for _, t := range threads {
+		if model.ThreadAgent(t) != agent {
+			continue
+		}
+		if r.ServerID != "" && t.ServerID == r.ServerID {
+			return t, true
+		}
+		if r.ServerID == "" && r.Thread != 0 && t.ID == r.Thread {
+			return t, true
+		}
+	}
+	if r.Thread != 0 {
+		if t := c.ThreadWithID(r.Thread); t.ID != 0 && (r.ServerID == "" || t.ServerID == r.ServerID) {
+			return t, true
+		}
+	}
+	return model.Thread{}, false
 }

@@ -60,8 +60,50 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 	switch op {
 	case "automationList":
 		views := []automation.View{}
+		allowedRoots := c.allowedArtifactRoots()
+		var followUpsByRun map[string][]automation.RunFollowUp
+		if c.Collaboration != nil && c.Collaboration.Manager != nil {
+			for _, d := range c.Collaboration.Manager.FollowUps() {
+				if d.FollowUpAutomationID == "" {
+					continue
+				}
+				if followUpsByRun == nil {
+					followUpsByRun = map[string][]automation.RunFollowUp{}
+				}
+				key := autoFollowUpKey(d.FollowUpAutomationID, d.FollowUpRunStarted)
+				followUpsByRun[key] = append(followUpsByRun[key], automation.RunFollowUp{
+					ID:     d.ID,
+					Notify: d.Notify,
+					At:     d.FollowUpAt,
+					Note:   d.FollowUpNote,
+					State:  string(d.State),
+					Reason: d.Reason,
+				})
+			}
+		}
 		for _, a := range s.Store.Automations {
-			views = append(views, s.View(a, now))
+			v := s.View(a, now)
+			for _, run := range v.Runs {
+				runKey := run.Started.UnixNano()
+				if run.Report != nil && len(run.Report.Artifacts) > 0 {
+					ws := automation.Workspace(v.Project, run)
+					liveOnly := run.Worktree == nil || run.WorktreeState != automation.WorktreeKept
+					resolved := toAutomationArtifacts(ResolveWorkArtifacts(allowedRoots, ws, run.Report.Artifacts, liveOnly))
+					if len(resolved) > 0 {
+						if v.RunArtifacts == nil {
+							v.RunArtifacts = map[int64][]automation.ReportArtifact{}
+						}
+						v.RunArtifacts[runKey] = resolved
+					}
+				}
+				if fus := followUpsByRun[autoFollowUpKey(v.ID, run.Started)]; len(fus) > 0 {
+					if v.RunFollowUps == nil {
+						v.RunFollowUps = map[int64][]automation.RunFollowUp{}
+					}
+					v.RunFollowUps[runKey] = fus
+				}
+			}
+			views = append(views, v)
 		}
 		return views, nil
 	case "automationWebhook":
@@ -142,7 +184,7 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		case "approve", "deny":
 			return nil, c.Auto.DecideReview(r.Review, r.Action == "approve", r.Scope, r.Note)
 		case "accept-report", "undo-accept-report":
-			return nil, s.AcceptReport(r.ID, r.Started, r.Action == "accept-report")
+			return nil, s.AcceptReportVersion(r.ID, r.Started, r.Version, r.Action == "accept-report")
 		case "handled":
 			return nil, c.Auto.MarkHandled(r.ID, r.Started)
 		case "revoke":
@@ -253,6 +295,7 @@ func (h automationHost) AddWorkspace(path string) {
 func (h automationHost) RemoveWorkspace(path string) { h.c.removeProject(path, false) }
 
 func (h automationHost) Changed() {
+	h.c.AutomationRevision++
 	h.c.syncReviewApprovals()
 	if h.c.Revision != nil {
 		h.c.SetRevision(h.c.Revision() + 1)

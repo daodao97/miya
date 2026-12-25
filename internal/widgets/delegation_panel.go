@@ -18,6 +18,7 @@ type CollaborationTaskView struct {
 	ID              string    `json:"task_id"`
 	From            string    `json:"from"`
 	Thread          string    `json:"thread"`
+	PreviousTaskID  string    `json:"previous_task_id"`
 	Agent           string    `json:"agent"`
 	Title           string    `json:"title"`
 	Workspace       string    `json:"workspace"`
@@ -30,8 +31,10 @@ type CollaborationTaskView struct {
 	Resolution      string    `json:"resolution"`
 	CancelRequested bool      `json:"cancel_requested"`
 	Notification    string    `json:"notification"`
+	ReceivingPaused bool      `json:"receiving_paused"`
 	DeliveryReason  string    `json:"delivery_reason"`
 	DeliveryID      string    `json:"delivery_id"`
+	AcceptedAt      time.Time `json:"accepted_at"`
 	Result          dg.Result `json:"result"`
 }
 
@@ -184,7 +187,7 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 				if row.ID == p.Selected {
 					found = true
 					detail := p.Details[p.Selected]
-					if detail.Revision != row.Revision || detail.Notification != row.Notification || detail.DeliveryReason != row.DeliveryReason {
+					if detail.Revision != row.Revision || detail.Notification != row.Notification || detail.DeliveryReason != row.DeliveryReason || detail.ReceivingPaused != row.ReceivingPaused || !detail.AcceptedAt.Equal(row.AcceptedAt) {
 						p.Read(row.ID, call)
 					}
 					break
@@ -244,6 +247,43 @@ func (p *CollaborationPanel) Read(id string, call collaborationCall) {
 	})
 }
 
+func (p *CollaborationPanel) SubmitReview(task CollaborationTaskView, accept bool, call collaborationCall) {
+	if p.Pending != nil || p.Busy || task.ID == "" || task.Revision == 0 {
+		return
+	}
+	ref, ok := model.ParseThreadURL(p.From)
+	if !ok || ref.Source == "" {
+		return
+	}
+	p.Busy = true
+	p.Err = ""
+	p.bump()
+	p.actionGeneration++
+	gen := p.actionGeneration
+	call(appmodel.CollaborationRequest{
+		Operation: "review_result",
+		From:      p.From,
+		Arguments: CollaborationArgsJSON(appmodel.ResultReview{
+			Source:   ref.Source,
+			ID:       task.ID,
+			Revision: task.Revision,
+			Accept:   accept,
+		}),
+	}, func(_ json.RawMessage, err error) {
+		if p.actionGeneration != gen {
+			return
+		}
+		defer p.bump()
+		p.Busy = false
+		if err != nil {
+			p.Err = err.Error()
+			return
+		}
+		p.LoadedAt = time.Time{}
+		p.Loaded = false
+		p.Read(task.ID, call)
+	})
+}
 func (p *CollaborationPanel) Submit(op string, args map[string]any, call collaborationCall) {
 	if p.Pending != nil || p.Busy {
 		return

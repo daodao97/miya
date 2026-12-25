@@ -149,11 +149,27 @@ type Delivery struct {
 	SubmissionPhase  SubmissionPhase `json:"submission_phase,omitempty"`
 	Resolution       string          `json:"resolution,omitempty"`
 	ResolutionReason string          `json:"resolution_reason,omitempty"`
-	FollowUpAt       time.Time       `json:"follow_up_at,omitzero"`
-	FollowUpNote     string          `json:"follow_up_note,omitempty"`
+	FollowUpAt           time.Time       `json:"follow_up_at,omitzero"`
+	FollowUpNote         string          `json:"follow_up_note,omitempty"`
+	FollowUpTaskID       string          `json:"follow_up_task_id,omitempty"`
+	FollowUpAutomationID string          `json:"follow_up_automation_id,omitempty"`
+	FollowUpRunStarted   time.Time       `json:"follow_up_run_started,omitzero"`
 }
 
 func (d Delivery) IsFollowUp() bool { return !d.FollowUpAt.IsZero() }
+
+// FollowUpRequest schedules a one-time follow-up tied to a conversation and
+// optionally linked back to a specific delegated task or automation run.
+type FollowUpRequest struct {
+	Notify       string
+	Call         string
+	At           time.Time
+	Preset       string
+	Note         string
+	TaskID       string
+	AutomationID string
+	RunStarted   time.Time
+}
 
 // Operation receipts survive later state changes. Retrying an old watch must
 // not reactivate it after a newer unwatch has committed.

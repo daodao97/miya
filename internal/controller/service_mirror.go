@@ -311,6 +311,7 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.ReferenceSource = s.ReferenceSource
 	c.MemoryRevision = s.MemoryRevision
 	c.BotsRevision = s.BotsRevision
+	c.AutomationRevision = s.AutomationRevision
 	if c.SetBots != nil {
 		c.SetBots(s.Bots)
 	}

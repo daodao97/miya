@@ -32241,3 +32241,615 @@ func UsageStatsByAgent() string {
 func (msgs Messages) UsageStatsByAgent() string {
 	return Catalog.Format(msgs.locale, "usageStatsByAgent", nil)
 }
+
+// WorkVerdictAgentStatementDot says " · Agent statement only"
+// in the language the app shows.
+func WorkVerdictAgentStatementDot() string {
+	return Catalog.Say("workVerdictAgentStatementDot", nil)
+}
+
+// WorkVerdictAgentStatementDot says " · Agent statement only"
+// in the language of msgs.
+func (msgs Messages) WorkVerdictAgentStatementDot() string {
+	return Catalog.Format(msgs.locale, "workVerdictAgentStatementDot", nil)
+}
+
+// WorkVerdictCheckFailedDot says " · Configured check failed"
+// in the language the app shows.
+func WorkVerdictCheckFailedDot() string {
+	return Catalog.Say("workVerdictCheckFailedDot", nil)
+}
+
+// WorkVerdictCheckFailedDot says " · Configured check failed"
+// in the language of msgs.
+func (msgs Messages) WorkVerdictCheckFailedDot() string {
+	return Catalog.Format(msgs.locale, "workVerdictCheckFailedDot", nil)
+}
+
+// WorkAttemptsCount says "%d attempts"
+// in the language the app shows.
+func WorkAttemptsCount() string {
+	return Catalog.Say("workAttemptsCount", nil)
+}
+
+// WorkAttemptsCount says "%d attempts"
+// in the language of msgs.
+func (msgs Messages) WorkAttemptsCount() string {
+	return Catalog.Format(msgs.locale, "workAttemptsCount", nil)
+}
+
+// WorkFollowUp2Hours says "2 hours"
+// in the language the app shows.
+func WorkFollowUp2Hours() string {
+	return Catalog.Say("workFollowUp2Hours", nil)
+}
+
+// WorkFollowUp2Hours says "2 hours"
+// in the language of msgs.
+func (msgs Messages) WorkFollowUp2Hours() string {
+	return Catalog.Format(msgs.locale, "workFollowUp2Hours", nil)
+}
+
+// WorkFollowUp30Min says "30 min"
+// in the language the app shows.
+func WorkFollowUp30Min() string {
+	return Catalog.Say("workFollowUp30Min", nil)
+}
+
+// WorkFollowUp30Min says "30 min"
+// in the language of msgs.
+func (msgs Messages) WorkFollowUp30Min() string {
+	return Catalog.Format(msgs.locale, "workFollowUp30Min", nil)
+}
+
+// WorkAcceptanceDisclaimer says "Acceptance records your review only; it does not merge, discard, publish, or authorize actions."
+// in the language the app shows.
+func WorkAcceptanceDisclaimer() string {
+	return Catalog.Say("workAcceptanceDisclaimer", nil)
+}
+
+// WorkAcceptanceDisclaimer says "Acceptance records your review only; it does not merge, discard, publish, or authorize actions."
+// in the language of msgs.
+func (msgs Messages) WorkAcceptanceDisclaimer() string {
+	return Catalog.Format(msgs.locale, "workAcceptanceDisclaimer", nil)
+}
+
+// WorkArtifactAccessDenied says "Access denied"
+// in the language the app shows.
+func WorkArtifactAccessDenied() string {
+	return Catalog.Say("workArtifactAccessDenied", nil)
+}
+
+// WorkArtifactAccessDenied says "Access denied"
+// in the language of msgs.
+func (msgs Messages) WorkArtifactAccessDenied() string {
+	return Catalog.Format(msgs.locale, "workArtifactAccessDenied", nil)
+}
+
+// WorkAgentStatementOnly says "Agent statement only"
+// in the language the app shows.
+func WorkAgentStatementOnly() string {
+	return Catalog.Say("workAgentStatementOnly", nil)
+}
+
+// WorkAgentStatementOnly says "Agent statement only"
+// in the language of msgs.
+func (msgs Messages) WorkAgentStatementOnly() string {
+	return Catalog.Format(msgs.locale, "workAgentStatementOnly", nil)
+}
+
+// WorkAutoFollowUpPlaceholderDesktop says "Ask a follow-up or request changes in this run's chat…"
+// in the language the app shows.
+func WorkAutoFollowUpPlaceholderDesktop() string {
+	return Catalog.Say("workAutoFollowUpPlaceholderDesktop", nil)
+}
+
+// WorkAutoFollowUpPlaceholderDesktop says "Ask a follow-up or request changes in this run's chat…"
+// in the language of msgs.
+func (msgs Messages) WorkAutoFollowUpPlaceholderDesktop() string {
+	return Catalog.Format(msgs.locale, "workAutoFollowUpPlaceholderDesktop", nil)
+}
+
+// WorkAutoFollowUpPlaceholderMobile says "Ask a follow-up or request changes…"
+// in the language the app shows.
+func WorkAutoFollowUpPlaceholderMobile() string {
+	return Catalog.Say("workAutoFollowUpPlaceholderMobile", nil)
+}
+
+// WorkAutoFollowUpPlaceholderMobile says "Ask a follow-up or request changes…"
+// in the language of msgs.
+func (msgs Messages) WorkAutoFollowUpPlaceholderMobile() string {
+	return Catalog.Format(msgs.locale, "workAutoFollowUpPlaceholderMobile", nil)
+}
+
+// WorkAttemptHistoryCount says "Attempt history (%d)"
+// in the language the app shows.
+func WorkAttemptHistoryCount() string {
+	return Catalog.Say("workAttemptHistoryCount", nil)
+}
+
+// WorkAttemptHistoryCount says "Attempt history (%d)"
+// in the language of msgs.
+func (msgs Messages) WorkAttemptHistoryCount() string {
+	return Catalog.Format(msgs.locale, "workAttemptHistoryCount", nil)
+}
+
+// WorkAttemptsShortCount says "Attempts (%d)"
+// in the language the app shows.
+func WorkAttemptsShortCount() string {
+	return Catalog.Say("workAttemptsShortCount", nil)
+}
+
+// WorkAttemptsShortCount says "Attempts (%d)"
+// in the language of msgs.
+func (msgs Messages) WorkAttemptsShortCount() string {
+	return Catalog.Format(msgs.locale, "workAttemptsShortCount", nil)
+}
+
+// WorkPausedFixedNotice says "Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery."
+// in the language the app shows.
+func WorkPausedFixedNotice() string {
+	return Catalog.Say("workPausedFixedNotice", nil)
+}
+
+// WorkPausedFixedNotice says "Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery."
+// in the language of msgs.
+func (msgs Messages) WorkPausedFixedNotice() string {
+	return Catalog.Format(msgs.locale, "workPausedFixedNotice", nil)
+}
+
+// WorkAutoReceivePaused says "Auto-receive paused"
+// in the language the app shows.
+func WorkAutoReceivePaused() string {
+	return Catalog.Say("workAutoReceivePaused", nil)
+}
+
+// WorkAutoReceivePaused says "Auto-receive paused"
+// in the language of msgs.
+func (msgs Messages) WorkAutoReceivePaused() string {
+	return Catalog.Format(msgs.locale, "workAutoReceivePaused", nil)
+}
+
+// WorkAutoReceivePausedReady says "Auto-receive paused · fixed result ready"
+// in the language the app shows.
+func WorkAutoReceivePausedReady() string {
+	return Catalog.Say("workAutoReceivePausedReady", nil)
+}
+
+// WorkAutoReceivePausedReady says "Auto-receive paused · fixed result ready"
+// in the language of msgs.
+func (msgs Messages) WorkAutoReceivePausedReady() string {
+	return Catalog.Format(msgs.locale, "workAutoReceivePausedReady", nil)
+}
+
+// WorkCancelCheckIn says "Cancel check-in"
+// in the language the app shows.
+func WorkCancelCheckIn() string {
+	return Catalog.Say("workCancelCheckIn", nil)
+}
+
+// WorkCancelCheckIn says "Cancel check-in"
+// in the language of msgs.
+func (msgs Messages) WorkCancelCheckIn() string {
+	return Catalog.Format(msgs.locale, "workCancelCheckIn", nil)
+}
+
+// WorkCancelledCheckIn says "Cancelled check-in"
+// in the language the app shows.
+func WorkCancelledCheckIn() string {
+	return Catalog.Say("workCancelledCheckIn", nil)
+}
+
+// WorkCancelledCheckIn says "Cancelled check-in"
+// in the language of msgs.
+func (msgs Messages) WorkCancelledCheckIn() string {
+	return Catalog.Format(msgs.locale, "workCancelledCheckIn", nil)
+}
+
+// WorkCheckBackAt says "Check back at"
+// in the language the app shows.
+func WorkCheckBackAt() string {
+	return Catalog.Say("workCheckBackAt", nil)
+}
+
+// WorkCheckBackAt says "Check back at"
+// in the language of msgs.
+func (msgs Messages) WorkCheckBackAt() string {
+	return Catalog.Format(msgs.locale, "workCheckBackAt", nil)
+}
+
+// WorkCheckBackLater says "Check back later"
+// in the language the app shows.
+func WorkCheckBackLater() string {
+	return Catalog.Say("workCheckBackLater", nil)
+}
+
+// WorkCheckBackLater says "Check back later"
+// in the language of msgs.
+func (msgs Messages) WorkCheckBackLater() string {
+	return Catalog.Format(msgs.locale, "workCheckBackLater", nil)
+}
+
+// WorkCheckInNote says "Check-in note"
+// in the language the app shows.
+func WorkCheckInNote() string {
+	return Catalog.Say("workCheckInNote", nil)
+}
+
+// WorkCheckInNote says "Check-in note"
+// in the language of msgs.
+func (msgs Messages) WorkCheckInNote() string {
+	return Catalog.Format(msgs.locale, "workCheckInNote", nil)
+}
+
+// WorkRecheckFailed says "Clean-checkout recheck failed"
+// in the language the app shows.
+func WorkRecheckFailed() string {
+	return Catalog.Say("workRecheckFailed", nil)
+}
+
+// WorkRecheckFailed says "Clean-checkout recheck failed"
+// in the language of msgs.
+func (msgs Messages) WorkRecheckFailed() string {
+	return Catalog.Format(msgs.locale, "workRecheckFailed", nil)
+}
+
+// WorkRecheckPassed says "Clean-checkout recheck passed"
+// in the language the app shows.
+func WorkRecheckPassed() string {
+	return Catalog.Say("workRecheckPassed", nil)
+}
+
+// WorkRecheckPassed says "Clean-checkout recheck passed"
+// in the language of msgs.
+func (msgs Messages) WorkRecheckPassed() string {
+	return Catalog.Format(msgs.locale, "workRecheckPassed", nil)
+}
+
+// WorkConfiguredCheckFailed says "Configured check failed"
+// in the language the app shows.
+func WorkConfiguredCheckFailed() string {
+	return Catalog.Say("workConfiguredCheckFailed", nil)
+}
+
+// WorkConfiguredCheckFailed says "Configured check failed"
+// in the language of msgs.
+func (msgs Messages) WorkConfiguredCheckFailed() string {
+	return Catalog.Format(msgs.locale, "workConfiguredCheckFailed", nil)
+}
+
+// WorkConfiguredCheckPassed says "Configured check passed"
+// in the language the app shows.
+func WorkConfiguredCheckPassed() string {
+	return Catalog.Say("workConfiguredCheckPassed", nil)
+}
+
+// WorkConfiguredCheckPassed says "Configured check passed"
+// in the language of msgs.
+func (msgs Messages) WorkConfiguredCheckPassed() string {
+	return Catalog.Format(msgs.locale, "workConfiguredCheckPassed", nil)
+}
+
+// WorkCoverageRatio says "Coverage %d/%d"
+// in the language the app shows.
+func WorkCoverageRatio() string {
+	return Catalog.Say("workCoverageRatio", nil)
+}
+
+// WorkCoverageRatio says "Coverage %d/%d"
+// in the language of msgs.
+func (msgs Messages) WorkCoverageRatio() string {
+	return Catalog.Format(msgs.locale, "workCoverageRatio", nil)
+}
+
+// WorkMetricCoverageDiffers says "Coverage differs; delta omitted"
+// in the language the app shows.
+func WorkMetricCoverageDiffers() string {
+	return Catalog.Say("workMetricCoverageDiffers", nil)
+}
+
+// WorkMetricCoverageDiffers says "Coverage differs; delta omitted"
+// in the language of msgs.
+func (msgs Messages) WorkMetricCoverageDiffers() string {
+	return Catalog.Format(msgs.locale, "workMetricCoverageDiffers", nil)
+}
+
+// WorkMetricCoverageIncomplete says "Coverage incomplete; delta omitted"
+// in the language the app shows.
+func WorkMetricCoverageIncomplete() string {
+	return Catalog.Say("workMetricCoverageIncomplete", nil)
+}
+
+// WorkMetricCoverageIncomplete says "Coverage incomplete; delta omitted"
+// in the language of msgs.
+func (msgs Messages) WorkMetricCoverageIncomplete() string {
+	return Catalog.Format(msgs.locale, "workMetricCoverageIncomplete", nil)
+}
+
+// WorkLiveWorkspaceWarning says "Current workspace · files may have changed since this run"
+// in the language the app shows.
+func WorkLiveWorkspaceWarning() string {
+	return Catalog.Say("workLiveWorkspaceWarning", nil)
+}
+
+// WorkLiveWorkspaceWarning says "Current workspace · files may have changed since this run"
+// in the language of msgs.
+func (msgs Messages) WorkLiveWorkspaceWarning() string {
+	return Catalog.Format(msgs.locale, "workLiveWorkspaceWarning", nil)
+}
+
+// WorkFinishedWithoutReport says "Execution finished without a report"
+// in the language the app shows.
+func WorkFinishedWithoutReport() string {
+	return Catalog.Say("workFinishedWithoutReport", nil)
+}
+
+// WorkFinishedWithoutReport says "Execution finished without a report"
+// in the language of msgs.
+func (msgs Messages) WorkFinishedWithoutReport() string {
+	return Catalog.Format(msgs.locale, "workFinishedWithoutReport", nil)
+}
+
+// WorkArtifactMissing says "File missing"
+// in the language the app shows.
+func WorkArtifactMissing() string {
+	return Catalog.Say("workArtifactMissing", nil)
+}
+
+// WorkArtifactMissing says "File missing"
+// in the language of msgs.
+func (msgs Messages) WorkArtifactMissing() string {
+	return Catalog.Format(msgs.locale, "workArtifactMissing", nil)
+}
+
+// WorkMetricNoBaseline says "No comparable baseline"
+// in the language the app shows.
+func WorkMetricNoBaseline() string {
+	return Catalog.Say("workMetricNoBaseline", nil)
+}
+
+// WorkMetricNoBaseline says "No comparable baseline"
+// in the language of msgs.
+func (msgs Messages) WorkMetricNoBaseline() string {
+	return Catalog.Format(msgs.locale, "workMetricNoBaseline", nil)
+}
+
+// WorkNoReportReceived says "No report received"
+// in the language the app shows.
+func WorkNoReportReceived() string {
+	return Catalog.Say("workNoReportReceived", nil)
+}
+
+// WorkNoReportReceived says "No report received"
+// in the language of msgs.
+func (msgs Messages) WorkNoReportReceived() string {
+	return Catalog.Format(msgs.locale, "workNoReportReceived", nil)
+}
+
+// WorkNoReportReceivedShort says "No report received. Execution ended without a result body."
+// in the language the app shows.
+func WorkNoReportReceivedShort() string {
+	return Catalog.Say("workNoReportReceivedShort", nil)
+}
+
+// WorkNoReportReceivedShort says "No report received. Execution ended without a result body."
+// in the language of msgs.
+func (msgs Messages) WorkNoReportReceivedShort() string {
+	return Catalog.Format(msgs.locale, "workNoReportReceivedShort", nil)
+}
+
+// WorkNoReportReceivedAction says "No report received. Execution ended without a result body; ask the original chat to submit the report."
+// in the language the app shows.
+func WorkNoReportReceivedAction() string {
+	return Catalog.Say("workNoReportReceivedAction", nil)
+}
+
+// WorkNoReportReceivedAction says "No report received. Execution ended without a result body; ask the original chat to submit the report."
+// in the language of msgs.
+func (msgs Messages) WorkNoReportReceivedAction() string {
+	return Catalog.Format(msgs.locale, "workNoReportReceivedAction", nil)
+}
+
+// WorkNotAcceptedManually says "Not accepted manually"
+// in the language the app shows.
+func WorkNotAcceptedManually() string {
+	return Catalog.Say("workNotAcceptedManually", nil)
+}
+
+// WorkNotAcceptedManually says "Not accepted manually"
+// in the language of msgs.
+func (msgs Messages) WorkNotAcceptedManually() string {
+	return Catalog.Format(msgs.locale, "workNotAcceptedManually", nil)
+}
+
+// WorkOpenAutomation says "Open automation"
+// in the language the app shows.
+func WorkOpenAutomation() string {
+	return Catalog.Say("workOpenAutomation", nil)
+}
+
+// WorkOpenAutomation says "Open automation"
+// in the language of msgs.
+func (msgs Messages) WorkOpenAutomation() string {
+	return Catalog.Format(msgs.locale, "workOpenAutomation", nil)
+}
+
+// WorkCheckInNotePlaceholder says "Optional check-in note…"
+// in the language the app shows.
+func WorkCheckInNotePlaceholder() string {
+	return Catalog.Say("workCheckInNotePlaceholder", nil)
+}
+
+// WorkCheckInNotePlaceholder says "Optional check-in note…"
+// in the language of msgs.
+func (msgs Messages) WorkCheckInNotePlaceholder() string {
+	return Catalog.Format(msgs.locale, "workCheckInNotePlaceholder", nil)
+}
+
+// WorkArtifactOutside says "Outside workspace"
+// in the language the app shows.
+func WorkArtifactOutside() string {
+	return Catalog.Say("workArtifactOutside", nil)
+}
+
+// WorkArtifactOutside says "Outside workspace"
+// in the language of msgs.
+func (msgs Messages) WorkArtifactOutside() string {
+	return Catalog.Format(msgs.locale, "workArtifactOutside", nil)
+}
+
+// WorkPartialCoverageRatio says "Partial coverage %d/%d"
+// in the language the app shows.
+func WorkPartialCoverageRatio() string {
+	return Catalog.Say("workPartialCoverageRatio", nil)
+}
+
+// WorkPartialCoverageRatio says "Partial coverage %d/%d"
+// in the language of msgs.
+func (msgs Messages) WorkPartialCoverageRatio() string {
+	return Catalog.Format(msgs.locale, "workPartialCoverageRatio", nil)
+}
+
+// WorkRequestReportPrompt says "Please submit the structured report and key findings for this task."
+// in the language the app shows.
+func WorkRequestReportPrompt() string {
+	return Catalog.Say("workRequestReportPrompt", nil)
+}
+
+// WorkRequestReportPrompt says "Please submit the structured report and key findings for this task."
+// in the language of msgs.
+func (msgs Messages) WorkRequestReportPrompt() string {
+	return Catalog.Format(msgs.locale, "workRequestReportPrompt", nil)
+}
+
+// WorkRequestReport says "Request report"
+// in the language the app shows.
+func WorkRequestReport() string {
+	return Catalog.Say("workRequestReport", nil)
+}
+
+// WorkRequestReport says "Request report"
+// in the language of msgs.
+func (msgs Messages) WorkRequestReport() string {
+	return Catalog.Format(msgs.locale, "workRequestReport", nil)
+}
+
+// WorkMetricSampleSmall says "Sample too small; delta omitted"
+// in the language the app shows.
+func WorkMetricSampleSmall() string {
+	return Catalog.Say("workMetricSampleSmall", nil)
+}
+
+// WorkMetricSampleSmall says "Sample too small; delta omitted"
+// in the language of msgs.
+func (msgs Messages) WorkMetricSampleSmall() string {
+	return Catalog.Format(msgs.locale, "workMetricSampleSmall", nil)
+}
+
+// WorkScheduledCheckIn says "Scheduled later check-in"
+// in the language the app shows.
+func WorkScheduledCheckIn() string {
+	return Catalog.Say("workScheduledCheckIn", nil)
+}
+
+// WorkScheduledCheckIn says "Scheduled later check-in"
+// in the language of msgs.
+func (msgs Messages) WorkScheduledCheckIn() string {
+	return Catalog.Format(msgs.locale, "workScheduledCheckIn", nil)
+}
+
+// WorkMetricScopeDiffers says "Scope differs; delta omitted"
+// in the language the app shows.
+func WorkMetricScopeDiffers() string {
+	return Catalog.Say("workMetricScopeDiffers", nil)
+}
+
+// WorkMetricScopeDiffers says "Scope differs; delta omitted"
+// in the language of msgs.
+func (msgs Messages) WorkMetricScopeDiffers() string {
+	return Catalog.Format(msgs.locale, "workMetricScopeDiffers", nil)
+}
+
+// WorkSentFollowUp says "Sent follow-up"
+// in the language the app shows.
+func WorkSentFollowUp() string {
+	return Catalog.Say("workSentFollowUp", nil)
+}
+
+// WorkSentFollowUp says "Sent follow-up"
+// in the language of msgs.
+func (msgs Messages) WorkSentFollowUp() string {
+	return Catalog.Format(msgs.locale, "workSentFollowUp", nil)
+}
+
+// WorkLatestEffectiveFromEarlier says "Showing latest effective result from an earlier attempt"
+// in the language the app shows.
+func WorkLatestEffectiveFromEarlier() string {
+	return Catalog.Say("workLatestEffectiveFromEarlier", nil)
+}
+
+// WorkLatestEffectiveFromEarlier says "Showing latest effective result from an earlier attempt"
+// in the language of msgs.
+func (msgs Messages) WorkLatestEffectiveFromEarlier() string {
+	return Catalog.Format(msgs.locale, "workLatestEffectiveFromEarlier", nil)
+}
+
+// WorkFollowUpTomorrowMorning says "Tomorrow morning"
+// in the language the app shows.
+func WorkFollowUpTomorrowMorning() string {
+	return Catalog.Say("workFollowUpTomorrowMorning", nil)
+}
+
+// WorkFollowUpTomorrowMorning says "Tomorrow morning"
+// in the language of msgs.
+func (msgs Messages) WorkFollowUpTomorrowMorning() string {
+	return Catalog.Format(msgs.locale, "workFollowUpTomorrowMorning", nil)
+}
+
+// WorkMetricUnitDiffers says "Unit differs; delta omitted"
+// in the language the app shows.
+func WorkMetricUnitDiffers() string {
+	return Catalog.Say("workMetricUnitDiffers", nil)
+}
+
+// WorkMetricUnitDiffers says "Unit differs; delta omitted"
+// in the language of msgs.
+func (msgs Messages) WorkMetricUnitDiffers() string {
+	return Catalog.Format(msgs.locale, "workMetricUnitDiffers", nil)
+}
+
+// WorkViewGitDiff says "View Git diff"
+// in the language the app shows.
+func WorkViewGitDiff() string {
+	return Catalog.Say("workViewGitDiff", nil)
+}
+
+// WorkViewGitDiff says "View Git diff"
+// in the language of msgs.
+func (msgs Messages) WorkViewGitDiff() string {
+	return Catalog.Format(msgs.locale, "workViewGitDiff", nil)
+}
+
+// WorkViewGitDiffCount says "View Git diff (%d)"
+// in the language the app shows.
+func WorkViewGitDiffCount() string {
+	return Catalog.Say("workViewGitDiffCount", nil)
+}
+
+// WorkViewGitDiffCount says "View Git diff (%d)"
+// in the language of msgs.
+func (msgs Messages) WorkViewGitDiffCount() string {
+	return Catalog.Format(msgs.locale, "workViewGitDiffCount", nil)
+}
+
+// WorkMetricPercentagePoints says "pp"
+// in the language the app shows.
+func WorkMetricPercentagePoints() string {
+	return Catalog.Say("workMetricPercentagePoints", nil)
+}
+
+// WorkMetricPercentagePoints says "pp"
+// in the language of msgs.
+func (msgs Messages) WorkMetricPercentagePoints() string {
+	return Catalog.Format(msgs.locale, "workMetricPercentagePoints", nil)
+}

@@ -74,6 +74,7 @@ type InboxView struct {
 	Bots            []bot.View
 	Threads         func(string) []model.Thread
 	Waiting, Unread func(model.Thread) bool
+	WaitingReason   func(model.Thread) string
 	Open            func(model.Thread)
 	Start           func(bot.View)
 	Palette         InboxPalette
@@ -160,7 +161,11 @@ func (v InboxView) Messages() {
 				}
 				fallback = strings.Join(names, " · ")
 			}
-			detail := msgfmt.ActivityDetail(t, r.waiting, "")
+			reason := ""
+			if r.waiting && v.WaitingReason != nil {
+				reason = v.WaitingReason(t)
+			}
+			detail := msgfmt.ActivityDetail(t, r.waiting, reason)
 			if t.Busy && detail == "" {
 				detail = tr("Working…")
 			}
@@ -222,17 +227,21 @@ func (v InboxView) Messages() {
 }
 
 type WorkView struct {
-	Source         string
-	Capability     *model.CollaborationStatus
-	Call           collaborationCall
-	Refresh        func()
-	OpenRef        func(string)
-	OpenAutomation func(string)
-	Open           func(model.Thread)
-	Waiting        []model.Thread
-	Palette        InboxPalette
-	Mobile         bool
-	Font           float32
+	Source             string
+	AutomationRevision uint64
+	Capability         *model.CollaborationStatus
+	Call               collaborationCall
+	Refresh            func()
+	OpenRef            func(string)
+	OpenAutomation     func(string)
+	OpenGit            func(string)
+	OpenArtifact       func(appmodel.WorkArtifact) error
+	Open               func(model.Thread)
+	Waiting            []model.Thread
+	WaitingReason      func(model.Thread) string
+	Palette            InboxPalette
+	Mobile             bool
+	Font               float32
 }
 
 // WorkFeed belongs to one window and one connection. The on-demand response
@@ -245,7 +254,13 @@ type WorkFeed struct {
 	selected, err string
 	followID      string
 	followDraft   string
+	followReqID   string
 	followNote    string
+	recheckID     string
+	recheckPreset string
+	recheckNote   string
+	recheckReqID  string
+	attemptsOpen  map[string]bool
 	generation    uint64
 }
 
@@ -262,6 +277,13 @@ func (f *WorkFeed) Reload() {
 		f.last = time.Time{}
 		f.err = ""
 	}
+}
+
+func workItemKey(it appmodel.WorkItem) string {
+	if it.ID != "" {
+		return it.ID
+	}
+	return fmt.Sprintf("auto:%s:%d:%s", it.Automation, it.RunStarted.UnixNano(), it.Kind)
 }
 
 func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
@@ -298,10 +320,13 @@ func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
 	})
 }
 
-func (f *WorkFeed) sendFollowUp(v WorkView, id, message string) {
+func (f *WorkFeed) sendFollowUp(v WorkView, it appmodel.WorkItem, message, reqID string) {
 	message = strings.TrimSpace(message)
-	if f.loading || id == "" || message == "" {
+	if f.loading || message == "" || (it.ID == "" && it.Automation == "") {
 		return
+	}
+	if reqID == "" {
+		reqID = textutil.NewID()
 	}
 	f.loading = true
 	f.err = ""
@@ -310,9 +335,12 @@ func (f *WorkFeed) sendFollowUp(v WorkView, id, message string) {
 	req := appmodel.CollaborationRequest{
 		Operation: "follow_up_task",
 		Arguments: CollaborationArgsJSON(appmodel.TaskFollowUp{
-			Source:  v.Source,
-			ID:      id,
-			Message: message,
+			Source:     v.Source,
+			RequestID:  reqID,
+			ID:         it.ID,
+			Automation: it.Automation,
+			RunStarted: it.RunStarted,
+			Message:    message,
 		}),
 	}
 	v.Call(req, func(_ json.RawMessage, err error) {
@@ -325,7 +353,79 @@ func (f *WorkFeed) sendFollowUp(v WorkView, id, message string) {
 		} else {
 			f.followID = ""
 			f.followDraft = ""
-			f.followNote = tr("Sent follow-up to worker")
+			f.followReqID = ""
+			f.followNote = tr("Sent follow-up")
+			f.last = time.Time{}
+		}
+		v.Refresh()
+	})
+}
+
+func (f *WorkFeed) scheduleRecheck(v WorkView, it appmodel.WorkItem, preset, note string) {
+	if f.loading || preset == "" || (it.ID == "" && it.Automation == "") {
+		return
+	}
+	if f.recheckReqID == "" {
+		f.recheckReqID = textutil.NewID()
+	}
+	f.loading = true
+	f.err = ""
+	f.followNote = ""
+	gen := f.generation
+	req := appmodel.CollaborationRequest{
+		Operation: "schedule_follow_up",
+		Arguments: CollaborationArgsJSON(appmodel.WorkFollowUpSchedule{
+			Source:     v.Source,
+			RequestID:  f.recheckReqID,
+			ID:         it.ID,
+			Automation: it.Automation,
+			RunStarted: it.RunStarted,
+			Preset:     preset,
+			Note:       strings.TrimSpace(note),
+		}),
+	}
+	v.Call(req, func(_ json.RawMessage, err error) {
+		if gen != f.generation {
+			return
+		}
+		f.loading = false
+		if err != nil {
+			f.err = err.Error()
+		} else {
+			f.recheckID = ""
+			f.recheckNote = ""
+			f.recheckReqID = ""
+			f.followNote = tr("Scheduled later check-in")
+			f.last = time.Time{}
+		}
+		v.Refresh()
+	})
+}
+
+func (f *WorkFeed) cancelRecheck(v WorkView, deliveryID string) {
+	if f.loading || deliveryID == "" {
+		return
+	}
+	f.loading = true
+	f.err = ""
+	f.followNote = ""
+	gen := f.generation
+	req := appmodel.CollaborationRequest{
+		Operation: "cancel_follow_up",
+		Arguments: CollaborationArgsJSON(appmodel.WorkFollowUpCancel{
+			Source:     v.Source,
+			DeliveryID: deliveryID,
+		}),
+	}
+	v.Call(req, func(_ json.RawMessage, err error) {
+		if gen != f.generation {
+			return
+		}
+		f.loading = false
+		if err != nil {
+			f.err = err.Error()
+		} else {
+			f.followNote = tr("Cancelled check-in")
 			f.last = time.Time{}
 		}
 		v.Refresh()
@@ -348,12 +448,13 @@ func (f *WorkFeed) Draw(v WorkView) {
 		return
 	}
 	TimedView(nil, func(after func(time.Duration)) {
-		if !f.loading && (time.Since(f.last) > 15*time.Second || (f.err == "" && cap.Revision > f.data.Revision && time.Since(f.last) > time.Second)) {
+		staleRev := cap.Revision > f.data.Revision || (v.AutomationRevision > 0 && v.AutomationRevision != f.data.AutomationRevision)
+		if !f.loading && (time.Since(f.last) > 15*time.Second || (f.err == "" && staleRev && time.Since(f.last) > 250*time.Millisecond)) {
 			f.request(v, nil)
 		}
 		delay := 15 * time.Second
-		if cap.Revision > f.data.Revision && f.err == "" {
-			delay = time.Second
+		if staleRev && f.err == "" {
+			delay = 300 * time.Millisecond
 		}
 		if !f.loading {
 			after(max(time.Millisecond, delay-time.Since(f.last)))
@@ -448,7 +549,11 @@ func (f *WorkFeed) Draw(v WorkView) {
 								rowIdx++
 								t := t
 								title := textutil.FirstNonEmpty(t.Title, tr("Conversation"))
-								sub := cleanSingleLine(msgfmt.ActivityDetail(t, true, ""))
+								reason := ""
+								if v.WaitingReason != nil {
+									reason = v.WaitingReason(t)
+								}
+								sub := cleanSingleLine(msgfmt.ActivityDetail(t, true, reason))
 								row := inboxRowButton(fmt.Sprintf("waiting:%d", t.ID), title, minH, padX, p, v.Mobile)
 								row.Children(func() {
 									inboxStatusBadge("waiting-chat", true, false, badgeSize, p)
@@ -461,29 +566,11 @@ func (f *WorkFeed) Draw(v WorkView) {
 								row.OnClick(func() { v.Open(t) })
 							}
 						}
-						for j, it := range items {
+						for _, it := range items {
 							if rowIdx > 0 {
 								inboxSeparator(sepInset, p.Sep)
 							}
 							rowIdx++
-							if it.Automation != "" {
-								it, j := it, j
-								attLabel := automation.AttentionLabel(it.Kind)
-								sub := cleanSingleLine(it.Detail)
-								row := inboxRowButton(fmt.Sprintf("auto:%s:%d", it.Automation, j), it.Title, minH, padX, p, v.Mobile)
-								row.Children(func() {
-									inboxStatusBadge("waiting-auto", true, false, badgeSize, p)
-									inboxTitleSub(it.Title, sub, font, p)
-									ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
-										if attLabel != "" {
-											inboxPill(attLabel, p.Warn, p.Warn.Alpha(0.14), font)
-										}
-										Icon("chevron-right", 14, p.Faint)
-									})
-								})
-								row.OnClick(func() { v.OpenAutomation(it.Automation) })
-								continue
-							}
 							f.task(v, it, p, font, minH, padX, badgeSize, sepInset)
 						}
 					})
@@ -510,10 +597,19 @@ func (f *WorkFeed) Draw(v WorkView) {
 }
 
 func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, minH, padX, badgeSize, sepInset float32) {
-	selected := f.selected == it.ID
+	itemKey := workItemKey(it)
+	isAuto := it.Automation != ""
+	selected := f.selected == itemKey
 	accepted := !it.AcceptedAt.IsZero()
+	missingReport := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable
+	pausedFixed := !isAuto && it.ResultAvailability == dg.ResultAvailable && it.Notification == string(dg.NotifyPending) && it.ReceivingPaused
+
 	stateLabel := collaborationStateLabel(dg.State(it.Kind))
-	if it.Waiting {
+	if isAuto {
+		stateLabel = automation.AttentionLabel(it.Kind)
+	} else if missingReport {
+		stateLabel = tr("No report received")
+	} else if it.Waiting {
 		stateLabel = tr("Waiting for you")
 	}
 
@@ -528,30 +624,49 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		} else if stateLabel != "" {
 			parts = append(parts, stateLabel)
 		}
+		if len(it.Attempts) > 1 {
+			parts = append(parts, fmt.Sprintf(tr("%d attempts"), len(it.Attempts)))
+		}
 		sub = strings.Join(parts, " · ")
 	} else {
 		var parts []string
 		if it.Owner != "" {
 			parts = append(parts, it.Owner)
 		}
-		if excerpt := cleanSingleLine(it.Detail); excerpt != "" {
+		if missingReport {
+			parts = append(parts, tr("Execution finished without a report"))
+		} else if pausedFixed {
+			parts = append(parts, tr("Auto-receive paused · fixed result ready"))
+		} else if excerpt := cleanSingleLine(textutil.FirstNonEmpty(it.UserAction, it.Detail)); excerpt != "" {
 			parts = append(parts, excerpt)
 		}
 		sub = strings.Join(parts, " · ")
 	}
 
 	title := textutil.FirstNonEmpty(it.Title, tr("Delegated task"))
-	ui.Column().Key("task-wrap:"+it.ID).Style(s.Width(s.Fill), s.MinWidth(0), RowMotion).Children(func() {
-		row := inboxRowButton(it.ID, title, minH, padX, p, v.Mobile)
+	badgeKind := it.Kind
+	if isAuto {
+		badgeKind = "waiting-auto"
+	}
+	ui.Column().Key("task-wrap:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), RowMotion).Children(func() {
+		row := inboxRowButton(itemKey, title, minH, padX, p, v.Mobile)
 		row.Children(func() {
-			inboxStatusBadge(it.Kind, it.Waiting, accepted, badgeSize, p)
+			inboxStatusBadge(badgeKind, it.Waiting, accepted, badgeSize, p)
 			inboxTitleSub(title, sub, font, p)
 			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 				switch {
+				case missingReport:
+					inboxPill(tr("No report received"), p.Warn, p.Warn.Alpha(0.14), font)
+				case isAuto:
+					if stateLabel != "" {
+						inboxPill(stateLabel, p.Warn, p.Warn.Alpha(0.14), font)
+					}
 				case it.Waiting:
 					inboxPill(tr("Waiting for you"), p.Warn, p.Warn.Alpha(0.14), font)
 				case accepted:
 					inboxPill(tr("Accepted manually"), p.OK, p.OK.Alpha(0.14), font)
+				case pausedFixed:
+					inboxPill(tr("Auto-receive paused"), p.Muted, p.Subtle, font)
 				case it.Kind == string(dg.Failed):
 					inboxPill(stateLabel, p.Danger, p.Danger.Alpha(0.12), font)
 				case it.Kind == string(dg.Interrupted):
@@ -563,13 +678,16 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			})
 		})
 		row.OnClick(func() {
-			if f.selected == it.ID {
+			if f.selected == itemKey {
 				f.selected = ""
-				if f.followID == it.ID {
+				if f.followID == itemKey {
 					f.followID = ""
 				}
+				if f.recheckID == itemKey {
+					f.recheckID = ""
+				}
 			} else {
-				f.selected = it.ID
+				f.selected = itemKey
 			}
 			v.Refresh()
 		})
@@ -578,12 +696,19 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			return
 		}
 		canReview := it.Reviewable && slices.Contains(v.Capability.Operations, "review_result")
-		canFollowUp := it.Target != "" && slices.Contains(v.Capability.Operations, "follow_up_task")
-		hasActions := it.Target != "" || it.From != "" || canReview || canFollowUp
+		canFollowUp := slices.Contains(v.Capability.Operations, "follow_up_task") && (it.Target != "" || (missingReport && it.From != ""))
+		canScheduleFollowUp := slices.Contains(v.Capability.Operations, "schedule_follow_up") && (it.From != "" || (isAuto && it.Target != ""))
+		canCancelFollowUp := slices.Contains(v.Capability.Operations, "cancel_follow_up")
+		hasActions := it.Target != "" || it.From != "" || isAuto || canReview || canFollowUp || canScheduleFollowUp || (it.CanOpenGit && v.OpenGit != nil)
 		detailText := strings.TrimSpace(msgfmt.NativeText(it.Detail))
+		smallFont := max(11, font-2.5)
+		detailPadL := sepInset
+		if v.Mobile {
+			detailPadL = padX
+		}
 
-		ui.Column().Key("task-detail:"+it.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, padX, 14, sepInset), s.Gap(10), Disclosure).Children(func() {
-			// Delivery context line: project, git branch/changes, agent, timestamp.
+		ui.Column().Key("task-detail:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, padX, 14, detailPadL), s.Gap(10), Disclosure).Children(func() {
+			// 1. Delivery context line: project, git branch/changes, agent, timestamp.
 			var meta []string
 			if it.Workspace != "" {
 				wsMeta := it.Workspace
@@ -604,63 +729,315 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 				meta = append(meta, automation.FormatTime(it.CreatedAt))
 			}
 			if len(meta) > 0 {
-				ui.Text(strings.Join(meta, " · ")).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(strings.Join(meta, " · ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
 			}
 
+			// 2. Explicit status dimensions: result availability, delivery/pause state, verification basis, coverage, manual acceptance.
+			if missingReport {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Warn.Alpha(0.12))).Children(func() {
+					Icon("alert-circle", 15, p.Warn)
+					ui.Text(tr("No report received. Execution ended without a result body; ask the original chat to submit the report.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Warn), s.LineHeight(1.4))
+				})
+			}
+			if pausedFixed {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+					Icon("player-pause", 14, p.Muted)
+					ui.Text(tr("Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Muted), s.LineHeight(1.4))
+				})
+			} else if !isAuto && it.Notification != "" {
+				if notice := collaborationNotificationLabel(it.Notification); notice != "" {
+					if it.DeliveryReason != "" {
+						notice += " · " + it.DeliveryReason
+					}
+					ui.Text(notice).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.LineHeight(1.4))
+				}
+			}
+
+			// Verification basis & coverage & independent manual acceptance line.
+			var statusBits []string
+			switch it.VerificationBasis {
+			case "check_passed":
+				lbl := tr("Configured check passed")
+				if it.CheckCommand != "" {
+					lbl += " (" + it.CheckCommand + ")"
+				}
+				statusBits = append(statusBits, lbl)
+			case "check_failed":
+				lbl := tr("Configured check failed")
+				if it.CheckCommand != "" {
+					lbl += " (" + it.CheckCommand + ")"
+				}
+				statusBits = append(statusBits, lbl)
+			case "agent_only":
+				statusBits = append(statusBits, tr("Agent statement only"))
+			}
+			if it.Recheck == automation.RecheckPassed {
+				statusBits = append(statusBits, tr("Clean-checkout recheck passed"))
+			} else if it.Recheck == automation.RecheckFailed {
+				statusBits = append(statusBits, tr("Clean-checkout recheck failed"))
+			}
+			if cov := it.Coverage; cov != nil && cov.Expected > 0 {
+				covText := fmt.Sprintf(tr("Coverage %d/%d"), cov.Included, cov.Expected)
+				if cov.Partial {
+					covText = fmt.Sprintf(tr("Partial coverage %d/%d"), cov.Included, cov.Expected)
+					if len(cov.Missing) > 0 {
+						covText += " · " + strings.Join(cov.Missing, ", ")
+					}
+				}
+				statusBits = append(statusBits, covText)
+			}
+			if accepted {
+				statusBits = append(statusBits, tr("Accepted manually")+" · "+automation.FormatTime(it.AcceptedAt))
+			} else if it.Reviewable {
+				statusBits = append(statusBits, tr("Not accepted manually"))
+			}
+			if len(statusBits) > 0 {
+				ui.Text(strings.Join(statusBits, " · ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.FontFeatures("tnum"), s.LineHeight(1.45))
+			}
+
+			// 3. Result text / user action / findings.
+			if it.UserAction != "" {
+				ui.Text(msgfmt.NativeText(it.UserAction)).Style(s.Width(s.Fill), s.FontSize(font-1), s.FontWeight(500), s.TextColor(p.Warn), s.LineHeight(1.45))
+			}
+			if it.ResultFromAttempt != "" && detailText != "" {
+				ui.Text(tr("Showing latest effective result from an earlier attempt")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted))
+			}
 			if detailText != "" {
 				el := ui.Text(detailText).Style(s.Width(s.Fill), s.FontSize(font-1), s.LineHeight(1.48), s.TextColor(p.Ink))
 				if !v.Mobile {
 					el.Selectable()
 				}
-			} else if !hasActions {
+			} else if !hasActions && !missingReport {
 				ui.Text(stateLabel).Style(s.FontSize(font-2), s.TextColor(p.Muted))
 			}
-
-			if len(it.Refused) > 0 {
+			if len(it.Findings) > 0 {
 				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
-					ui.Text(tr("Blocked by sandbox / approval boundary")).Style(s.FontSize(max(11, font-2.5)), s.FontWeight(500), s.TextColor(p.Warn))
-					for _, ref := range it.Refused {
-						ui.Text("• "+ref).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.MaxLines(2), s.Ellipsis("…"))
+					for i, finding := range it.Findings {
+						ui.Text("• "+msgfmt.NativeText(finding)).Key(fmt.Sprintf("finding:%d", i)).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Ink), s.LineHeight(1.45))
 					}
 				})
 			}
 
-			if len(it.Artifacts) > 0 {
-				var names []string
-				for _, art := range it.Artifacts {
-					if base := filepath.Base(strings.TrimSpace(art)); base != "" && base != "." {
-						names = append(names, base)
+			// 4. Comparable metric deltas (only shown when truly comparable).
+			if len(it.Metrics) > 0 {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+					for i, m := range it.Metrics {
+						ui.Column().Key(fmt.Sprintf("metric:%d", i)).Style(s.Padding(6, 9), s.Gap(2), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+							nameLine := m.Name
+							if m.Scope != "" {
+								nameLine += " · " + m.Scope
+							}
+							ui.Text(nameLine).Style(s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted), s.SingleLine(true))
+							ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+								ui.Text(strings.TrimSpace(m.Value)+strings.TrimSpace(m.Unit)).Style(s.FontSize(font-1), s.FontWeight(600), s.TextColor(p.Ink), s.FontFeatures("tnum"), s.SingleLine(true))
+								if m.Comparable && m.DeltaText != "" {
+									ui.Text(m.DeltaText).Style(s.FontSize(max(10.5, smallFont-0.5)), s.FontWeight(500), s.TextColor(p.Accent), s.FontFeatures("tnum"), s.SingleLine(true))
+								}
+							})
+							if !m.Comparable {
+								if reason := automation.MetricIncomparableLabel(m.Reason); reason != "" {
+									ui.Text(reason).Style(s.FontSize(max(10, smallFont-1)), s.TextColor(p.Muted), s.SingleLine(true))
+								}
+							}
+						})
 					}
-				}
-				if len(names) > 0 {
-					ui.Text(tr("Artifacts")+": "+strings.Join(names, ", ")).Style(s.Width(s.Fill), s.FontSize(max(11, font-2.5)), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+				})
+			}
+
+			if len(it.Refused) > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(tr("Blocked by sandbox / approval boundary")).Style(s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Warn))
+					for _, ref := range it.Refused {
+						ui.Text("• "+ref).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.MaxLines(2), s.Ellipsis("…"))
+					}
+				})
+			}
+
+			// 5. Deliverables: direct Git diff + validated artifacts with honest live-workspace & auth states.
+			if (it.CanOpenGit && v.OpenGit != nil) || len(it.Deliverables) > 0 || len(it.Artifacts) > 0 {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+					if it.WorkspaceLiveOnly && (it.CanOpenGit || len(it.Deliverables) > 0) {
+						ui.Text(tr("Current workspace · files may have changed since this run")).Style(s.Width(s.Fill), s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted))
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+						if it.CanOpenGit && v.OpenGit != nil {
+							gitLabel := tr("View Git diff")
+							if it.GitChanges > 0 {
+								gitLabel = fmt.Sprintf(tr("View Git diff (%d)"), it.GitChanges)
+							}
+							inboxActionButton("git:"+itemKey, gitLabel, "file-diff", false, false, v.Mobile, font, p, func() {
+								v.OpenGit(it.WorkspacePath)
+							})
+						}
+						if len(it.Deliverables) > 0 {
+							for i, art := range it.Deliverables {
+								art := art
+								iconName := artifactIconName(art.Kind)
+								if art.Status == "ready" && v.OpenArtifact != nil {
+									inboxActionButton(fmt.Sprintf("art:%s:%d", itemKey, i), art.Label, iconName, false, false, v.Mobile, font, p, func() {
+										if err := v.OpenArtifact(art); err != nil {
+											f.err = err.Error()
+											v.Refresh()
+										}
+									})
+								} else {
+									statusText := artifactStatusLabel(art.Status)
+									label := art.Label
+									if statusText != "" {
+										label += " · " + statusText
+									}
+									inboxActionButton(fmt.Sprintf("art-blocked:%s:%d", itemKey, i), label, iconName, false, true, v.Mobile, font, p, func() {})
+								}
+							}
+						} else if len(it.Artifacts) > 0 {
+							var names []string
+							for _, art := range it.Artifacts {
+								if base := filepath.Base(strings.TrimSpace(art)); base != "" && base != "." {
+									names = append(names, base)
+								}
+							}
+							if len(names) > 0 {
+								ui.Text(tr("Artifacts")+": "+strings.Join(names, ", ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+							}
+						}
+					})
+				})
+			}
+
+			// 6. Attempt history along previous_task_id chain.
+			if len(it.Attempts) > 1 {
+				openAttempts := f.attemptsOpen[itemKey]
+				attToggle := ui.ButtonBase().Key("attempts-toggle:"+itemKey).Label(fmt.Sprintf(tr("Attempts (%d)"), len(it.Attempts))).Style(
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5), s.Padding(2, 0), s.Cursor(s.CursorPointer),
+				)
+				attToggle.Children(func() {
+					Turn(Icon("chevron-right", 12, p.Muted), openAttempts, 90)
+					ui.Text(fmt.Sprintf(tr("Attempt history (%d)"), len(it.Attempts))).Style(s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Muted), s.FontFeatures("tnum"))
+				})
+				attToggle.OnClick(func() {
+					if f.attemptsOpen == nil {
+						f.attemptsOpen = map[string]bool{}
+					}
+					f.attemptsOpen[itemKey] = !openAttempts
+					v.Refresh()
+				})
+				if openAttempts {
+					ui.Column().Key("attempts-list:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4), s.Padding(4, 0, 0, 10), Disclosure).Children(func() {
+						for idx, att := range it.Attempts {
+							attState := collaborationStateLabel(dg.State(att.State))
+							if att.State == string(dg.Completed) && att.ResultAvailability == dg.ResultUnavailable {
+								attState = tr("No report received")
+							}
+							line := fmt.Sprintf("#%d · %s", idx+1, attState)
+							if !att.FinishedAt.IsZero() {
+								line += " · " + automation.FormatTime(att.FinishedAt)
+							}
+							if !att.AcceptedAt.IsZero() {
+								line += " · " + tr("Accepted manually")
+							}
+							if att.Summary != "" {
+								line += " — " + cleanSingleLine(att.Summary)
+							}
+							ui.Text(line).Key(fmt.Sprintf("att:%d", idx)).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.FontFeatures("tnum"), s.MaxLines(2), s.Ellipsis("…"))
+						}
+					})
 				}
 			}
 
+			// 7. Scheduled follow-ups ("Check back later") bound to this item.
+			if len(it.FollowUps) > 0 {
+				ui.Column().Key("rechecks:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+					for _, fu := range it.FollowUps {
+						fu := fu
+						ui.Row().Key("fu:"+fu.ID).Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+							Icon("clock", 13, p.Muted)
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+								ui.Text(tr("Check back at")+" "+automation.FormatTime(fu.At)).Style(s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Ink), s.FontFeatures("tnum"), s.SingleLine(true))
+								if fu.Note != "" {
+									ui.Text(fu.Note).Style(s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+								}
+							})
+							if canCancelFollowUp {
+								cb := ui.ButtonBase().Key("fu-cancel:"+fu.ID).Label(tr("Cancel check-in")).Disabled(f.loading).Style(
+									s.NoShrink(true), s.Padding(0, 6), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+								)
+								if v.Mobile {
+									cb.Style(s.MinHeight(44))
+								} else {
+									cb.Style(s.Height(26), s.Radius(6), s.Hover(s.Background(p.Hover)))
+								}
+								cb.Children(func() {
+									ui.Text(tr("Cancel check-in")).Style(s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Danger), s.SingleLine(true))
+								})
+								cb.OnClick(func() {
+									f.cancelRecheck(v, fu.ID)
+								})
+							}
+						})
+					}
+				})
+			}
+
+			// 8. Action buttons (acceptance is strictly separate from approval/merge/publish).
 			if hasActions {
 				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					if it.Target != "" {
-						inboxActionButton("exec:"+it.ID, tr("Open execution"), "arrow-up-right", false, false, v.Mobile, font, p, func() {
+					if missingReport && canFollowUp {
+						inboxActionButton("request-report:"+itemKey, tr("Request report"), "message-circle", true, f.loading, v.Mobile, font, p, func() {
+							f.sendFollowUp(v, it, tr("Please submit the structured report and key findings for this task."), "report-"+it.ID)
+						})
+					}
+					if isAuto && v.OpenAutomation != nil {
+						inboxActionButton("open-auto:"+itemKey, tr("Open automation"), "clock", false, false, v.Mobile, font, p, func() {
+							v.OpenAutomation(it.Automation)
+						})
+					}
+					if it.Target != "" && v.OpenRef != nil {
+						inboxActionButton("exec:"+itemKey, tr("Open execution"), "arrow-up-right", false, false, v.Mobile, font, p, func() {
 							v.OpenRef(it.Target)
 						})
 					}
-					if it.From != "" {
-						inboxActionButton("origin:"+it.ID, tr("Original chat"), "message-circle", false, false, v.Mobile, font, p, func() {
+					if it.From != "" && v.OpenRef != nil {
+						inboxActionButton("origin:"+itemKey, tr("Original chat"), "message-circle", false, false, v.Mobile, font, p, func() {
 							v.OpenRef(it.From)
 						})
 					}
 					if canFollowUp {
-						followOpen := f.followID == it.ID
+						followOpen := f.followID == itemKey
 						label := tr("Request changes")
 						if followOpen {
 							label = tr("Cancel")
 						}
-						inboxActionButton("follow-toggle:"+it.ID, label, "message-circle", false, f.loading, v.Mobile, font, p, func() {
+						inboxActionButton("follow-toggle:"+itemKey, label, "message-circle", false, f.loading, v.Mobile, font, p, func() {
 							if followOpen {
 								f.followID = ""
+								f.followReqID = ""
 							} else {
-								f.followID = it.ID
+								f.followID = itemKey
 								f.followDraft = ""
+								f.followReqID = textutil.NewID()
+								f.recheckID = ""
+							}
+							v.Refresh()
+						})
+					}
+					if canScheduleFollowUp {
+						recheckOpen := f.recheckID == itemKey
+						label := tr("Check back later")
+						if recheckOpen {
+							label = tr("Close")
+						}
+						inboxActionButton("recheck-toggle:"+itemKey, label, "clock", false, f.loading, v.Mobile, font, p, func() {
+							if recheckOpen {
+								f.recheckID = ""
+								f.recheckReqID = ""
+							} else {
+								f.recheckID = itemKey
+								if f.recheckPreset == "" {
+									f.recheckPreset = dg.FollowUpPreset30Min
+								}
+								f.recheckNote = ""
+								f.recheckReqID = textutil.NewID()
+								f.followID = ""
 							}
 							v.Refresh()
 						})
@@ -673,36 +1050,122 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							actionLabel = tr("Undo acceptance")
 							actionIcon = ""
 						}
-						inboxActionButton("review:"+it.ID, actionLabel, actionIcon, accept, f.loading, v.Mobile, font, p, func() {
-							f.request(v, &appmodel.ResultReview{ID: it.ID, Source: v.Source, Revision: it.Revision, Accept: accept})
+						inboxActionButton("review:"+itemKey, actionLabel, actionIcon, accept, f.loading, v.Mobile, font, p, func() {
+							f.request(v, &appmodel.ResultReview{
+								ID:            it.ID,
+								Source:        v.Source,
+								Revision:      it.Revision,
+								Automation:    it.Automation,
+								RunStarted:    it.RunStarted,
+								ReportVersion: it.ReportVersion,
+								Accept:        accept,
+							})
 						})
 					}
 				})
+				if canReview {
+					ui.Text(tr("Acceptance records your review only; it does not merge, discard, publish, or authorize actions.")).Style(s.Width(s.Fill), s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted), s.LineHeight(1.35))
+				}
 			}
 
-			if canFollowUp && f.followID == it.ID {
+			// Inline follow-up / request changes composer.
+			if canFollowUp && f.followID == itemKey {
 				draftSig := ui.NewSignal(f.followDraft)
 				submit := func() {
 					text := strings.TrimSpace(draftSig.Peek())
 					if text != "" && !f.loading {
 						f.followDraft = text
-						f.sendFollowUp(v, it.ID, text)
+						f.sendFollowUp(v, it, text, f.followReqID)
 					}
 				}
 				inputH := float32(32)
 				if v.Mobile {
 					inputH = 44
 				}
-				ui.Row().Key("follow-row:"+it.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center), Reveal).Children(func() {
+				ui.Row().Key("follow-row:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center), Reveal).Children(func() {
 					in := ui.TextInput(draftSig).Placeholder(tr("Tell the worker what to adjust or check next…"))
-					in.OnChange(func() { f.followDraft = draftSig.Peek() })
+					in.OnChange(func() {
+						f.followDraft = draftSig.Peek()
+						f.followReqID = textutil.NewID()
+					})
 					in.OnSubmit(submit)
-					in.Key("follow-input:"+it.ID).Label(tr("Request changes")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(inputH), s.FontSize(font-1)).AutoFocus()
-					inboxActionButton("follow-send:"+it.ID, tr("Send"), "arrow-up", true, f.loading, v.Mobile, font, p, submit)
+					in.Key("follow-input:"+itemKey).Label(tr("Request changes")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(inputH), s.FontSize(font-1)).AutoFocus()
+					inboxActionButton("follow-send:"+itemKey, tr("Send"), "arrow-up", true, f.loading, v.Mobile, font, p, submit)
+				})
+			}
+
+			// Inline "Check back later" scheduler reusing follow_up.
+			if canScheduleFollowUp && f.recheckID == itemKey {
+				noteSig := ui.NewSignal(f.recheckNote)
+				presets := []struct {
+					key   string
+					label string
+				}{
+					{dg.FollowUpPreset30Min, tr("30 min")},
+					{dg.FollowUpPreset2Hours, tr("2 hours")},
+					{dg.FollowUpPresetTomorrowMorning, tr("Tomorrow morning")},
+				}
+				submitRecheck := func() {
+					if !f.loading {
+						f.recheckNote = strings.TrimSpace(noteSig.Peek())
+						preset := textutil.FirstNonEmpty(f.recheckPreset, dg.FollowUpPreset30Min)
+						f.scheduleRecheck(v, it, preset, f.recheckNote)
+					}
+				}
+				inputH := float32(32)
+				if v.Mobile {
+					inputH = 44
+				}
+				ui.Column().Key("recheck-box:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), Reveal).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+						for _, preset := range presets {
+							preset := preset
+							active := f.recheckPreset == preset.key
+							inboxActionButton("preset:"+preset.key+":"+itemKey, preset.label, "", active, f.loading, v.Mobile, font, p, func() {
+								f.recheckPreset = preset.key
+								f.recheckReqID = textutil.NewID()
+								v.Refresh()
+							})
+						}
+					})
+					ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+						in := ui.TextInput(noteSig).Placeholder(tr("Optional check-in note…"))
+						in.OnChange(func() {
+							f.recheckNote = noteSig.Peek()
+							f.recheckReqID = textutil.NewID()
+						})
+						in.OnSubmit(submitRecheck)
+						in.Key("recheck-input:"+itemKey).Label(tr("Check-in note")).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(inputH), s.FontSize(font-1))
+						inboxActionButton("recheck-save:"+itemKey, tr("Schedule"), "clock", true, f.loading, v.Mobile, font, p, submitRecheck)
+					})
 				})
 			}
 		})
 	})
+}
+
+func artifactIconName(kind string) string {
+	switch kind {
+	case "image":
+		return "photo"
+	case "report":
+		return "file-text"
+	default:
+		return "file"
+	}
+}
+
+func artifactStatusLabel(status string) string {
+	switch status {
+	case "missing":
+		return tr("File missing")
+	case "outside":
+		return tr("Outside workspace")
+	case "unauthorized":
+		return tr("Access denied")
+	default:
+		return ""
+	}
 }
 
 func cleanSingleLine(raw string) string {

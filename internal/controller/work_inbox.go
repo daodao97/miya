@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,47 +18,114 @@ import (
 )
 
 func (c *Controller) workInbox() appmodel.WorkInbox {
-	var out appmodel.WorkInbox
-	if c.Auto != nil {
-		now := c.Auto.Now()
-		var views []automation.View
-		for _, a := range c.Auto.Store.Automations {
-			views = append(views, c.Auto.View(a, now))
-		}
-		for _, a := range automation.NeedsAttentionAt(views, now) {
-			out.Items = append(out.Items, appmodel.WorkItem{Automation: a.ID, Title: a.Name, Kind: a.Kind, Detail: delegationExcerpt(a.Detail, 280, 3), Waiting: true})
-		}
+	out := appmodel.WorkInbox{AutomationRevision: c.AutomationRevision}
+	allowedRoots := c.allowedArtifactRoots()
+
+	var cut dg.InboxCut
+	if c.Collaboration != nil && c.Collaboration.Manager != nil {
+		cut = c.Collaboration.Manager.InboxSnapshot()
+		out.Revision = cut.Revision
 	}
-	owners := map[string]string{}
-	for _, b := range c.BotViews() {
-		for _, t := range c.projectThreads(b.HomePath) {
-			if ref := c.ThreadRef(t).URL(); ref != "" {
-				owners[ref] = b.Name
+
+	taskFollowUps := map[string][]appmodel.WorkFollowUp{}
+	autoFollowUps := map[string][]appmodel.WorkFollowUp{}
+	threadFollowUps := map[string][]appmodel.WorkFollowUp{}
+	for _, d := range cut.Deliveries {
+		if !d.IsFollowUp() || !d.State.Live() || d.Resolution != "" {
+			continue
+		}
+		fu := appmodel.WorkFollowUp{
+			ID:     d.ID,
+			Notify: d.Notify,
+			At:     d.FollowUpAt,
+			Note:   d.FollowUpNote,
+			State:  string(d.State),
+			Reason: d.Reason,
+		}
+		if d.FollowUpTaskID != "" {
+			taskFollowUps[d.FollowUpTaskID] = append(taskFollowUps[d.FollowUpTaskID], fu)
+		}
+		if d.FollowUpAutomationID != "" {
+			key := autoFollowUpKey(d.FollowUpAutomationID, d.FollowUpRunStarted)
+			autoFollowUps[key] = append(autoFollowUps[key], fu)
+		}
+		threadFollowUps[d.Notify] = append(threadFollowUps[d.Notify], fu)
+	}
+	sortFollowUps := func(list []appmodel.WorkFollowUp) []appmodel.WorkFollowUp {
+		if len(list) <= 1 {
+			return list
+		}
+		slices.SortFunc(list, func(a, b appmodel.WorkFollowUp) int {
+			if cmp := a.At.Compare(b.At); cmp != 0 {
+				return cmp
 			}
-		}
+			return strings.Compare(a.ID, b.ID)
+		})
+		return list
 	}
+
 	projectNames := map[string]string{}
 	if c.Projects != nil {
 		for _, p := range c.Projects() {
 			projectNames[filepath.Clean(p.Path)] = p.Name
 		}
 	}
-	tasks, rev, more := c.Collaboration.Manager.InboxTasks(100)
-	out.Revision, out.More = rev, more
+	workspaceLabel := func(ws string) string {
+		if ws == "" {
+			return ""
+		}
+		clean := filepath.Clean(ws)
+		if name := projectNames[clean]; name != "" {
+			return name
+		}
+		return filepath.Base(strings.TrimRight(clean, string(filepath.Separator)))
+	}
 
-	// Collect lightweight live Git branch/dirty status once per unique task workspace.
+	// Collect all unique Git workspaces (from both automations and delegated tasks) once.
 	gitByPath := map[string]projectgit.RepoStatus{}
 	var workspaces []string
-	for _, t := range tasks {
-		if t.Workspace == "" {
-			continue
+	noteWorkspace := func(ws string) {
+		if ws == "" {
+			return
 		}
-		clean := filepath.Clean(t.Workspace)
+		clean := filepath.Clean(ws)
 		if _, seen := gitByPath[clean]; !seen {
 			gitByPath[clean] = projectgit.RepoStatus{}
 			workspaces = append(workspaces, clean)
 		}
 	}
+
+	var autoViews []automation.View
+	var autoAttentions []automation.Attention
+	autoViewByID := map[string]automation.View{}
+	if c.Auto != nil {
+		now := c.Auto.Now()
+		for _, a := range c.Auto.Store.Automations {
+			v := c.Auto.View(a, now)
+			autoViews = append(autoViews, v)
+			autoViewByID[v.ID] = v
+		}
+		autoAttentions = automation.NeedsAttentionAt(autoViews, now)
+		for _, att := range autoAttentions {
+			if v, ok := autoViewByID[att.ID]; ok {
+				run, _ := findAutomationRun(v, att.Run)
+				noteWorkspace(automation.Workspace(v.Project, run))
+			}
+		}
+	}
+
+	// Deduplicate delegated tasks strictly along PreviousTaskID chains, keeping
+	// attempt history and never swallowing different matters or unresolved errors.
+	visibleTasks, chains := selectVisibleInboxTasks(cut)
+	more := len(visibleTasks) > 100
+	if more {
+		visibleTasks = visibleTasks[:100]
+	}
+	out.More = more
+	for _, t := range visibleTasks {
+		noteWorkspace(t.Workspace)
+	}
+
 	if len(workspaces) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 		defer cancel()
@@ -79,35 +147,377 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 		wg.Wait()
 	}
 
-	for _, t := range tasks {
+	for _, att := range autoAttentions {
+		v, ok := autoViewByID[att.ID]
+		if !ok {
+			out.Items = append(out.Items, appmodel.WorkItem{Automation: att.ID, Title: att.Name, Kind: att.Kind, Detail: delegationExcerpt(att.Detail, 280, 3), Waiting: true})
+			continue
+		}
+		run, runIdx := findAutomationRun(v, att.Run)
+		wsPath := automation.Workspace(v.Project, run)
+		wsClean := ""
+		var gs projectgit.RepoStatus
+		if wsPath != "" {
+			wsClean = filepath.Clean(wsPath)
+			gs = gitByPath[wsClean]
+		}
+		liveOnly := run.Worktree == nil || run.WorktreeState != automation.WorktreeKept
+		item := appmodel.WorkItem{
+			Automation:        att.ID,
+			Title:             att.Name,
+			Kind:              att.Kind,
+			Detail:            delegationExcerpt(att.Detail, 360, 4),
+			Waiting:           true,
+			Workspace:         workspaceLabel(wsClean),
+			WorkspacePath:     wsClean,
+			WorkspaceLiveOnly: liveOnly,
+			Agent:             model.AgentName(v.Agent),
+			GitBranch:         gs.HeadLabel(),
+			GitChanges:        gs.TotalChanges(),
+			CanOpenGit:        gs.IsRepo && c.canOpenProjectGit(wsClean),
+			CheckCommand:      v.Check,
+		}
+		if runIdx >= 0 {
+			item.RunStarted = run.Started
+			item.CreatedAt = run.Started
+			item.FinishedAt = run.Finished
+			item.AcceptedAt = run.AcceptedAt
+			item.Refused = slices.Clone(run.Refused)
+			item.Recheck = run.Recheck
+			item.VerificationBasis = automationVerificationBasis(run)
+			item.ReportVersion = run.ReportVersion()
+			item.Reviewable = run.Result == automation.Passed && !run.Finished.IsZero() && run.Report != nil
+			if th, found := c.automationRunThread(v.Automation, run); found {
+				item.Target = c.ThreadRef(th).URL()
+			}
+			if run.Report != nil {
+				item.Detail = delegationExcerpt(textutil.FirstNonEmpty(run.Report.Summary, att.Detail, run.Summary), 360, 4)
+				item.UserAction = run.Report.UserAction
+				item.NeedsAcceptance = att.Kind == automation.AttentionAcceptance || v.RequireAcceptance || run.Report.NeedsAcceptance
+				item.Findings = slices.Clone(run.Report.Findings)
+				item.Artifacts = slices.Clone(run.Report.Artifacts)
+				item.Deliverables = ResolveWorkArtifacts(allowedRoots, wsClean, run.Report.Artifacts, liveOnly)
+				item.ResultAvailability = dg.ResultAvailable
+				if cov := run.Report.Coverage; cov != nil {
+					item.Coverage = &appmodel.WorkCoverage{
+						Expected: cov.Expected,
+						Included: cov.Included,
+						Partial:  cov.Partial(),
+						Missing:  slices.Clone(cov.Missing),
+					}
+				}
+				comps := automation.CompareRunMetrics(v.Runs, runIdx)
+				for _, mc := range comps {
+					item.Metrics = append(item.Metrics, appmodel.WorkMetric{
+						Name:          mc.Metric.Name,
+						Value:         string(mc.Metric.Value),
+						Unit:          mc.Metric.Unit,
+						Scope:         mc.Metric.Scope,
+						Comparable:    mc.Comparable,
+						DeltaText:     mc.DeltaText,
+						PreviousValue: mc.PreviousValue,
+						Reason:        mc.Reason,
+					})
+				}
+			} else if run.Result == automation.Passed {
+				item.ResultAvailability = dg.ResultUnavailable
+			}
+			item.FollowUps = sortFollowUps(slices.Clone(autoFollowUps[autoFollowUpKey(v.ID, run.Started)]))
+		}
+		out.Items = append(out.Items, item)
+	}
+
+	owners := map[string]string{}
+	for _, b := range c.BotViews() {
+		for _, t := range c.projectThreads(b.HomePath) {
+			if ref := c.ThreadRef(t).URL(); ref != "" {
+				owners[ref] = b.Name
+			}
+		}
+	}
+
+	for _, t := range visibleTasks {
+		chain := chains[t.ID]
+		w, d, paused := notificationFromCut(cut, t.ID, t.From)
+		notifState := string(w.State)
+		deliveryReason := d.Reason
+		if d.Resolution == dg.ResolutionAbandoned {
+			notifState = dg.ResolutionAbandoned
+			deliveryReason = d.ResolutionReason
+		}
+
 		detail := t.Progress
+		resultAvail := t.Result.Availability
+		resultFromAttempt := ""
+		artifacts := t.Result.Artifacts
 		if dg.Terminal(t.State) {
 			detail = textutil.FirstNonEmpty(t.Result.Error, t.Result.Text)
 		}
+		// If the head attempt is active or has no result text yet, surface the
+		// latest effective result from an earlier attempt in the same chain
+		// without pretending the head attempt itself produced it.
+		if resultAvail != dg.ResultAvailable && len(chain) > 1 {
+			for i := len(chain) - 2; i >= 0; i-- {
+				prev := chain[i]
+				if prev.State == dg.Completed && prev.Result.Availability == dg.ResultAvailable {
+					if detail == "" {
+						detail = prev.Result.Text
+					}
+					if len(artifacts) == 0 {
+						artifacts = prev.Result.Artifacts
+					}
+					resultFromAttempt = prev.ID
+					break
+				}
+			}
+		}
+
 		wsClean := ""
-		wsLabel := ""
 		var gs projectgit.RepoStatus
 		if t.Workspace != "" {
 			wsClean = filepath.Clean(t.Workspace)
-			wsLabel = projectNames[wsClean]
-			if wsLabel == "" {
-				wsLabel = filepath.Base(strings.TrimRight(wsClean, string(filepath.Separator)))
-			}
 			gs = gitByPath[wsClean]
 		}
 		agentLabel := ""
 		if t.Agent != "" {
 			agentLabel = model.AgentName(t.Agent)
 		}
+
+		var attempts []appmodel.WorkAttempt
+		var followUps []appmodel.WorkFollowUp
+		seenFollowUp := map[string]bool{}
+		if len(chain) > 1 {
+			attempts = make([]appmodel.WorkAttempt, 0, len(chain))
+		}
+		for _, a := range chain {
+			if len(chain) > 1 {
+				aw, ad, _ := notificationFromCut(cut, a.ID, a.From)
+				aNotif := string(aw.State)
+				if ad.Resolution == dg.ResolutionAbandoned {
+					aNotif = dg.ResolutionAbandoned
+				}
+				summary := a.Progress
+				if dg.Terminal(a.State) {
+					summary = textutil.FirstNonEmpty(a.Result.Error, a.Result.Text)
+				}
+				attempts = append(attempts, appmodel.WorkAttempt{
+					ID:                 a.ID,
+					Revision:           a.Revision,
+					State:              string(a.State),
+					ResultAvailability: a.Result.Availability,
+					Notification:       aNotif,
+					Summary:            delegationExcerpt(summary, 180, 2),
+					CreatedAt:          a.CreatedAt,
+					FinishedAt:         a.FinishedAt,
+					AcceptedAt:         a.AcceptedAt,
+				})
+			}
+			for _, fu := range taskFollowUps[a.ID] {
+				if !seenFollowUp[fu.ID] {
+					seenFollowUp[fu.ID] = true
+					followUps = append(followUps, fu)
+				}
+			}
+		}
+		followUps = sortFollowUps(followUps)
+
+		missingReport := t.State == dg.Completed && t.Result.Availability == dg.ResultUnavailable
+		waiting := t.State == dg.NeedsAttention ||
+			t.WaitCause == "approval_or_input" ||
+			(d.State == dg.NotifyNeedsAttention && d.Resolution != dg.ResolutionAbandoned) ||
+			missingReport
+
 		out.Items = append(out.Items, appmodel.WorkItem{
-			ID: t.ID, Revision: t.Revision, Title: t.Title, Owner: textutil.FirstNonEmpty(t.RoleName, owners[t.From]), From: t.From, Target: t.Target,
-			Workspace: wsLabel, Agent: agentLabel, GitBranch: gs.HeadLabel(), GitChanges: gs.TotalChanges(),
-			Refused: slices.Clone(t.Refused), Artifacts: slices.Clone(t.Result.Artifacts),
-			Kind: string(t.State), Detail: delegationExcerpt(detail, 360, 4),
-			Waiting:    t.State == dg.NeedsAttention || t.WaitCause == "approval_or_input",
-			Reviewable: t.State == dg.Completed && t.Result.Availability == dg.ResultAvailable,
-			CreatedAt:  t.CreatedAt, FinishedAt: t.FinishedAt, AcceptedAt: t.AcceptedAt,
+			ID:                 t.ID,
+			Revision:           t.Revision,
+			Title:              t.Title,
+			Owner:              textutil.FirstNonEmpty(t.RoleName, owners[t.From]),
+			From:               t.From,
+			Target:             t.Target,
+			Workspace:          workspaceLabel(wsClean),
+			WorkspacePath:      wsClean,
+			WorkspaceLiveOnly:  true,
+			Agent:              agentLabel,
+			GitBranch:          gs.HeadLabel(),
+			GitChanges:         gs.TotalChanges(),
+			CanOpenGit:         gs.IsRepo && c.canOpenProjectGit(wsClean),
+			Refused:            slices.Clone(t.Refused),
+			Artifacts:          slices.Clone(artifacts),
+			Deliverables:       ResolveWorkArtifacts(allowedRoots, wsClean, artifacts, true),
+			Kind:               string(t.State),
+			Detail:             delegationExcerpt(detail, 360, 4),
+			ResultAvailability: resultAvail,
+			ResultFromAttempt:  resultFromAttempt,
+			Notification:       notifState,
+			DeliveryID:         d.ID,
+			DeliveryState:      string(d.State),
+			DeliveryReason:     deliveryReason,
+			ReceivingPaused:    paused,
+			VerificationBasis:  "agent_only",
+			Attempts:           attempts,
+			FollowUps:          followUps,
+			Waiting:            waiting,
+			Reviewable:         t.State == dg.Completed && t.Result.Availability == dg.ResultAvailable,
+			CreatedAt:          t.CreatedAt,
+			FinishedAt:         t.FinishedAt,
+			AcceptedAt:         t.AcceptedAt,
 		})
 	}
 	return out
+}
+
+func autoFollowUpKey(autoID string, started time.Time) string {
+	if started.IsZero() {
+		return autoID + ":0"
+	}
+	return autoID + ":" + started.UTC().Format(time.RFC3339Nano)
+}
+
+func automationVerificationBasis(r automation.Run) string {
+	switch r.Verdict {
+	case automation.VerdictVerified:
+		return "check_passed"
+	case automation.VerdictCheckFailed:
+		return "check_failed"
+	default:
+		return "agent_only"
+	}
+}
+
+func findAutomationRun(v automation.View, started time.Time) (automation.Run, int) {
+	if !started.IsZero() {
+		for i := len(v.Runs) - 1; i >= 0; i-- {
+			if v.Runs[i].Started.Equal(started) {
+				return v.Runs[i], i
+			}
+		}
+	}
+	for i := len(v.Runs) - 1; i >= 0; i-- {
+		if r := v.Runs[i]; r.Result != automation.Running && r.Result != automation.Skipped {
+			return r, i
+		}
+	}
+	if len(v.Runs) > 0 {
+		return v.Runs[len(v.Runs)-1], len(v.Runs) - 1
+	}
+	return automation.Run{}, -1
+}
+
+func notificationFromCut(cut dg.InboxCut, id, from string) (dg.Watch, dg.Delivery, bool) {
+	w := cut.Watches[id+"\n"+from]
+	for _, d := range cut.Deliveries {
+		if d.Notify != from || d.IsFollowUp() {
+			continue
+		}
+		for _, taskID := range d.TaskIDs {
+			if taskID == id {
+				return w, d, cut.Paused[from]
+			}
+		}
+	}
+	return w, dg.Delivery{}, cut.Paused[from]
+}
+
+// selectVisibleInboxTasks deduplicates delegated tasks strictly along explicit
+// PreviousTaskID links while preserving attempt history. It never folds
+// unrelated tasks or unresolved exceptions (NeedsAttention tasks, uncertain
+// NotifyNeedsAttention deliveries, or Failed tasks without a newer Completed
+// successor that has an available result).
+func selectVisibleInboxTasks(cut dg.InboxCut) ([]dg.Task, map[string][]dg.Task) {
+	if len(cut.Tasks) == 0 {
+		return nil, nil
+	}
+	children := map[string][]string{}
+	for id, t := range cut.Tasks {
+		if t.PreviousTaskID != "" {
+			if _, exists := cut.Tasks[t.PreviousTaskID]; exists {
+				children[t.PreviousTaskID] = append(children[t.PreviousTaskID], id)
+			}
+		}
+	}
+
+	hasUnresolvedDelivery := func(t dg.Task) bool {
+		_, d, _ := notificationFromCut(cut, t.ID, t.From)
+		return d.State == dg.NotifyNeedsAttention && d.Resolution != dg.ResolutionAbandoned
+	}
+
+	var hasCompletedSuccessor func(id string, seen map[string]bool) bool
+	hasCompletedSuccessor = func(id string, seen map[string]bool) bool {
+		for _, childID := range children[id] {
+			if seen[childID] {
+				continue
+			}
+			seen[childID] = true
+			child := cut.Tasks[childID]
+			if child.State == dg.Completed && child.Result.Availability == dg.ResultAvailable {
+				return true
+			}
+			if hasCompletedSuccessor(childID, seen) {
+				return true
+			}
+		}
+		return false
+	}
+
+	folded := map[string]bool{}
+	for id, t := range cut.Tasks {
+		if len(children[id]) == 0 {
+			continue
+		}
+		if t.State == dg.NeedsAttention && t.Resolution != dg.ResolutionAbandoned {
+			continue
+		}
+		if hasUnresolvedDelivery(t) {
+			continue
+		}
+		if t.State == dg.Failed && !hasCompletedSuccessor(id, map[string]bool{id: true}) {
+			continue
+		}
+		folded[id] = true
+	}
+
+	var visible []dg.Task
+	chains := map[string][]dg.Task{}
+	for id, t := range cut.Tasks {
+		if folded[id] {
+			continue
+		}
+		visible = append(visible, t)
+		// Build chronological attempt chain back through PreviousTaskID.
+		var rev []dg.Task
+		seen := map[string]bool{}
+		for cur := t; ; {
+			if seen[cur.ID] {
+				break
+			}
+			seen[cur.ID] = true
+			rev = append(rev, cur)
+			if cur.PreviousTaskID == "" {
+				break
+			}
+			prev, ok := cut.Tasks[cur.PreviousTaskID]
+			if !ok {
+				break
+			}
+			cur = prev
+		}
+		slices.Reverse(rev)
+		chains[id] = rev
+	}
+
+	sort.Slice(visible, func(i, j int) bool {
+		a, b := visible[i], visible[j]
+		if dg.Terminal(a.State) != dg.Terminal(b.State) {
+			return !dg.Terminal(a.State)
+		}
+		x, y := a.CreatedAt, b.CreatedAt
+		if dg.Terminal(a.State) {
+			x, y = a.FinishedAt, b.FinishedAt
+		}
+		if x.Equal(y) {
+			return a.ID > b.ID
+		}
+		return x.After(y)
+	})
+	return visible, chains
 }

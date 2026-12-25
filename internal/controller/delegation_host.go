@@ -14,7 +14,12 @@ type collaborationHostOf struct{ c *Controller }
 
 func (h collaborationHostOf) Dispatch(f func()) { h.c.Dispatch(f) }
 
-func (h collaborationHostOf) Invalidate() { uiruntime.Invalidate() }
+func (h collaborationHostOf) Invalidate() {
+	if h.c.Revision != nil && h.c.SetRevision != nil {
+		h.c.SetRevision(h.c.Revision() + 1)
+	}
+	uiruntime.Invalidate()
+}
 
 func (h collaborationHostOf) Thread(id int) model.Thread { return h.c.ThreadWithID(id) }
 

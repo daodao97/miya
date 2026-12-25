@@ -16,27 +16,130 @@ type CollaborationRequest struct {
 
 // WorkInbox is fetched explicitly by the user, not part of a chat broadcast.
 type WorkInbox struct {
-	Revision uint64
-	Items    []WorkItem
-	More     bool
+	Revision           uint64     `json:"Revision"`
+	AutomationRevision uint64     `json:"AutomationRevision,omitempty"`
+	Items              []WorkItem `json:"Items"`
+	More               bool       `json:"More,omitempty"`
+}
+
+type WorkArtifact struct {
+	Label    string `json:"label"`
+	Raw      string `json:"raw,omitempty"`
+	RelPath  string `json:"rel_path,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Kind     string `json:"kind,omitempty"`   // "image", "report", "file"
+	Status   string `json:"status,omitempty"` // "ready", "missing", "outside", "unauthorized"
+	LiveOnly bool   `json:"live_only,omitempty"`
+}
+
+type WorkAttempt struct {
+	ID                 string    `json:"id"`
+	Revision           uint64    `json:"revision"`
+	State              string    `json:"state"`
+	ResultAvailability string    `json:"result_availability,omitempty"`
+	Notification       string    `json:"notification,omitempty"`
+	Summary            string    `json:"summary,omitempty"`
+	CreatedAt          time.Time `json:"created_at,omitzero"`
+	FinishedAt         time.Time `json:"finished_at,omitzero"`
+	AcceptedAt         time.Time `json:"accepted_at,omitzero"`
+}
+
+type WorkFollowUp struct {
+	ID     string    `json:"id"`
+	Notify string    `json:"notify"`
+	At     time.Time `json:"at"`
+	Note   string    `json:"note"`
+	State  string    `json:"state"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+type WorkMetric struct {
+	Name          string `json:"name"`
+	Value         string `json:"value"`
+	Unit          string `json:"unit,omitempty"`
+	Scope         string `json:"scope,omitempty"`
+	Comparable    bool   `json:"comparable,omitempty"`
+	DeltaText     string `json:"delta_text,omitempty"`
+	PreviousValue string `json:"previous_value,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+}
+
+type WorkCoverage struct {
+	Expected int      `json:"expected"`
+	Included int      `json:"included"`
+	Partial  bool     `json:"partial,omitempty"`
+	Missing  []string `json:"missing,omitempty"`
 }
 
 type WorkItem struct {
 	ID, Title, Detail, Owner, From, Target, Automation, Kind string
-	Workspace, Agent, GitBranch                              string
+	Workspace, WorkspacePath, Agent, GitBranch               string
 	GitChanges                                               int
+	CanOpenGit, WorkspaceLiveOnly                            bool
 	Refused, Artifacts                                       []string
-	Revision                                                 uint64
-	Waiting, Reviewable                                      bool
-	CreatedAt, FinishedAt, AcceptedAt                        time.Time
+	Deliverables                                             []WorkArtifact `json:"Deliverables,omitempty"`
+	Findings                                                 []string       `json:"Findings,omitempty"`
+	Metrics                                                  []WorkMetric   `json:"Metrics,omitempty"`
+	Coverage                                                 *WorkCoverage  `json:"Coverage,omitempty"`
+
+	// Explicit status dimensions kept strictly separate from each other:
+	// execution (Kind), result availability, delivery state, verification basis,
+	// and manual acceptance (AcceptedAt).
+	ResultAvailability string `json:"ResultAvailability,omitempty"`
+	ResultFromAttempt  string `json:"ResultFromAttempt,omitempty"`
+	Notification       string `json:"Notification,omitempty"`
+	DeliveryID         string `json:"DeliveryID,omitempty"`
+	DeliveryState      string `json:"DeliveryState,omitempty"`
+	DeliveryReason     string `json:"DeliveryReason,omitempty"`
+	ReceivingPaused    bool   `json:"ReceivingPaused,omitempty"`
+
+	VerificationBasis string `json:"VerificationBasis,omitempty"` // "agent_only", "check_passed", "check_failed"
+	CheckCommand      string `json:"CheckCommand,omitempty"`
+	Recheck           string `json:"Recheck,omitempty"`
+
+	RunStarted      time.Time      `json:"RunStarted,omitzero"`
+	ReportVersion   string         `json:"ReportVersion,omitempty"`
+	NeedsAcceptance bool           `json:"NeedsAcceptance,omitempty"`
+	UserAction      string         `json:"UserAction,omitempty"`
+	Attempts        []WorkAttempt  `json:"Attempts,omitempty"`
+	FollowUps       []WorkFollowUp `json:"FollowUps,omitempty"`
+
+	Revision                          uint64
+	Waiting, Reviewable               bool
+	CreatedAt, FinishedAt, AcceptedAt time.Time
 }
 
 type ResultReview struct {
-	Source, ID string
-	Revision   uint64
-	Accept     bool
+	Source        string    `json:"Source"`
+	ID            string    `json:"ID,omitempty"`
+	Revision      uint64    `json:"Revision,omitempty"`
+	Automation    string    `json:"Automation,omitempty"`
+	RunStarted    time.Time `json:"RunStarted,omitzero"`
+	ReportVersion string    `json:"ReportVersion,omitempty"`
+	Accept        bool      `json:"Accept"`
 }
 
 type TaskFollowUp struct {
-	Source, ID, Message string
+	Source     string    `json:"Source"`
+	RequestID  string    `json:"RequestID,omitempty"`
+	ID         string    `json:"ID,omitempty"`
+	Automation string    `json:"Automation,omitempty"`
+	RunStarted time.Time `json:"RunStarted,omitzero"`
+	Message    string    `json:"Message"`
+}
+
+type WorkFollowUpSchedule struct {
+	Source     string    `json:"Source"`
+	RequestID  string    `json:"RequestID"`
+	ID         string    `json:"ID,omitempty"`
+	Automation string    `json:"Automation,omitempty"`
+	RunStarted time.Time `json:"RunStarted,omitzero"`
+	Preset     string    `json:"Preset,omitempty"` // "30m", "2h", "tomorrow_morning"
+	At         time.Time `json:"At,omitzero"`
+	Note       string    `json:"Note,omitempty"`
+}
+
+type WorkFollowUpCancel struct {
+	Source     string `json:"Source"`
+	DeliveryID string `json:"DeliveryID"`
 }
