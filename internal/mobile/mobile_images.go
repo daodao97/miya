@@ -16,7 +16,7 @@ import (
 	conversation "miya/internal/chat/view"
 	"miya/internal/fsutil"
 	"miya/internal/mobile/miyanative"
-	phoneserver "miya/internal/phone/server"
+	phoneproto "miya/internal/phone/protocol"
 	phonetransfer "miya/internal/phone/transfer"
 	"miya/internal/remote"
 	"miya/internal/service/workspaces"
@@ -267,7 +267,7 @@ func (m *App) loadMarkdownImage(src string) (ui.ImageSource, error) {
 		return widgets.LoadImage(src)
 	}
 	resolved := widgets.ImageSourcePath(src)
-	source := phoneserver.CanonicalLocalImageURI(resolved)
+	source := phoneproto.CanonicalLocalImageURI(resolved)
 	if source == "" {
 		return widgets.LoadImage(resolved)
 	}

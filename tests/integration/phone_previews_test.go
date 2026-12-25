@@ -16,6 +16,7 @@ import (
 	"miya/internal/chat/model"
 	chattext "miya/internal/chat/text"
 	"miya/internal/mobile"
+	phoneproto "miya/internal/phone/protocol"
 	phoneserver "miya/internal/phone/server"
 	phonetransfer "miya/internal/phone/transfer"
 	"miya/internal/remote"
@@ -204,8 +205,8 @@ func TestPhoneMarkdownLocalImagesSyncAndLoad(t *testing.T) {
 	if err := os.WriteFile(secretPath, testPNG(t), 0600); err != nil {
 		t.Fatal(err)
 	}
-	lightURI := phoneserver.CanonicalLocalImageURI(lightPath)
-	secretURI := phoneserver.CanonicalLocalImageURI(secretPath)
+	lightURI := phoneproto.CanonicalLocalImageURI(lightPath)
+	secretURI := phoneproto.CanonicalLocalImageURI(secretPath)
 
 	// 1. Server authorizes Markdown-embedded absolute image path & serves its thumbnail,
 	// while still rejecting unmentioned files.

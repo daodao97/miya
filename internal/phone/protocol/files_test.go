@@ -14,3 +14,28 @@ func TestProjectFileIDCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalLocalImageURI(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"/Users/demo/light.png", "file:///Users/demo/light.png"},
+		{"/Users/demo/dir/../light.png", "file:///Users/demo/light.png"},
+		{"/Users/demo/my preview.png", "file:///Users/demo/my%20preview.png"},
+		{"file:///Users/demo/dark.png", "file:///Users/demo/dark.png"},
+		{"file://localhost/Users/demo/dark.png", "file:///Users/demo/dark.png"},
+		{"file:///Users/demo/my%20preview.png", "file:///Users/demo/my%20preview.png"},
+		{"https://example.com/a.png", ""},
+		{"http://example.com/a.png", ""},
+		{"data:image/png;base64,AAAA", ""},
+		{"relative/path.png", ""},
+		{"file://evil.example/etc/passwd", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := CanonicalLocalImageURI(tc.in); got != tc.want {
+			t.Errorf("CanonicalLocalImageURI(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

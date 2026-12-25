@@ -79,7 +79,7 @@ func (s *ThreadSync) HasImage(src string) bool {
 	if s.images[src] {
 		return true
 	}
-	if canon := CanonicalLocalImageURI(src); canon != "" {
+	if canon := phoneproto.CanonicalLocalImageURI(src); canon != "" {
 		return s.images[canon]
 	}
 	return false

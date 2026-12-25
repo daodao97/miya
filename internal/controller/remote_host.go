@@ -209,7 +209,7 @@ func (c *Controller) SendPhonePreview(ctx context.Context, conn phoneConnection,
 		imageErr = fmt.Errorf("Image is not in the current conversation")
 	} else {
 		source := r.ImageSource
-		if canon := phoneserver.CanonicalLocalImageURI(source); canon != "" {
+		if canon := phoneproto.CanonicalLocalImageURI(source); canon != "" {
 			source = canon
 		}
 		img.Data, imageErr = thumbnail.File(source)

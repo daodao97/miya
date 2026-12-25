@@ -1,35 +1,13 @@
 package server
 
 import (
-	"net/url"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"miya/internal/chat/model"
+	phoneproto "miya/internal/phone/protocol"
 )
-
-// CanonicalLocalImageURI normalizes a local absolute path or file:// URI to a
-// canonical file:// URI for phone image authorization and caching. Non-local
-// URLs (http/https/data/relative paths) return "".
-func CanonicalLocalImageURI(src string) string {
-	src = strings.TrimSpace(src)
-	if src == "" {
-		return ""
-	}
-	if strings.HasPrefix(src, "file://") {
-		u, err := url.Parse(src)
-		if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") || !filepath.IsAbs(u.Path) {
-			return ""
-		}
-		return (&url.URL{Scheme: "file", Path: filepath.Clean(u.Path)}).String()
-	}
-	if filepath.IsAbs(src) {
-		return (&url.URL{Scheme: "file", Path: filepath.Clean(src)}).String()
-	}
-	return ""
-}
 
 // MessageImageSources returns every image source authorized by m: explicit
 // attachment entries in m.Images plus local image destinations embedded in
@@ -46,7 +24,7 @@ func MessageImageSources(m model.Message) []string {
 	}
 	for _, src := range m.Images {
 		add(src)
-		if canon := CanonicalLocalImageURI(src); canon != "" {
+		if canon := phoneproto.CanonicalLocalImageURI(src); canon != "" {
 			add(canon)
 		}
 	}
@@ -60,7 +38,7 @@ func MessageImageSources(m model.Message) []string {
 				if in.Kind != parser.Image || in.Pending || in.Dest == "" {
 					continue
 				}
-				if canon := CanonicalLocalImageURI(in.Dest); canon != "" {
+				if canon := phoneproto.CanonicalLocalImageURI(in.Dest); canon != "" {
 					add(canon)
 				}
 			}
@@ -78,7 +56,7 @@ func MessageHasImage(m model.Message, src string) bool {
 	if src == "" {
 		return false
 	}
-	canon := CanonicalLocalImageURI(src)
+	canon := phoneproto.CanonicalLocalImageURI(src)
 	for _, allowed := range MessageImageSources(m) {
 		if allowed == src || (canon != "" && allowed == canon) {
 			return true
