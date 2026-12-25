@@ -277,12 +277,17 @@ func TestMemoryProjectSettingsSwitchesSaveAndPersist(t *testing.T) {
 	tt.Frame()
 
 	scope, _ := memory.ProjectScope(c.Cwd)
+	// waitCodexResume drains callbacks before each poll. Render their updates
+	// before checking readiness. Draining again after Frame can rebuild the
+	// switches without laying them out for the next click.
+	renderReady := func() bool {
+		tt.Frame()
+		return !app.Memories.Busy && !app.Memories.Loading && c.Memories().Calls == 0
+	}
 	waitSynced := func(check func(memory.Settings) bool) {
 		t.Helper()
 		waitCodexResume(t, c, d, func() bool {
-			tt.Frame()
-			d.drain()
-			if app.Memories.Busy || app.Memories.Loading || c.Memories().Calls > 0 {
+			if !renderReady() {
 				return false
 			}
 			_, settings, _, err := c.Memories().Store.List(scope)
@@ -309,9 +314,7 @@ func TestMemoryProjectSettingsSwitchesSaveAndPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitCodexResume(t, c, d, func() bool {
-		tt.Frame()
-		d.drain()
-		return !app.Memories.Busy && !app.Memories.Loading && c.Memories().Calls == 0 && c.ThreadWithID(1).MemoryDisabled
+		return renderReady() && c.ThreadWithID(1).MemoryDisabled
 	})
 
 	if err := tt.Click("Use memory tools in this project"); err != nil {
