@@ -12,12 +12,192 @@ import (
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	dg "miya/internal/delegation"
+	"miya/internal/interaction"
 	mcpproto "miya/internal/mcp/protocol"
 	phoneproto "miya/internal/phone/protocol"
 	projectmodel "miya/internal/project/model"
+	"miya/internal/statecard"
 	"miya/internal/widgets"
 	"miya/locales"
 )
+
+func TestBotPausedDeliveryIsAResultNotAQuestion(t *testing.T) {
+	t.Cleanup(func() {
+		locales.SetCurrent("en")
+		widgets.ApplyDesktopPalette(false)
+	})
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			app, desktop := testApp(t)
+			defer desktop.Close()
+			c := app.C.(*controller.Controller)
+			c.InitBots(t.TempDir())
+			c.StartStateCards(t.TempDir())
+			c.Collaboration = controller.NewCollaboration(c, t.TempDir())
+			defer c.Collaboration.Stop()
+			b, err := c.CreateBot(bot.CreateInput{Name: "Miya", Agent: model.AgentCodex})
+			if err != nil {
+				t.Fatal(err)
+			}
+			project := c.Cwd
+			c.Cwd = b.HomePath
+			c.SetThreads([]model.Thread{{ID: 10, Agent: model.AgentCodex, ProfileID: "codex-default", Title: "复查双端任务", Busy: true}})
+			c.Update(10, func(th *model.Thread) { th.ServerID = "bot-chat" })
+			origin := c.ThreadWithID(10)
+			from := c.ThreadRef(origin).URL()
+			manager := c.Collaboration.Manager
+			if err := manager.Pause(from, true); err != nil {
+				t.Fatal(err)
+			}
+			task, err := manager.Create(dg.StartInput{From: from, RequestID: "review", Agent: model.AgentClaude, Workspace: project, Title: "核对双端交付结果", Prompt: "Review", Notify: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := statusRequest(mcpproto.StatusArgs{
+				Purpose: "复查双端任务", References: []string{task.ID},
+				WaitingFor: "此会话自动接收结果已暂停。开发继续执行，用户恢复接收后可自动回传。",
+			})
+			origin.Messages = []model.Message{statusCall(origin.Agent, r, 1, "bot-update")}
+			c.SetThreads([]model.Thread{origin})
+			writeStateCard(t, c, r)
+			c.Update(origin.ID, func(th *model.Thread) {
+				th.Busy = false
+				th.Messages[0].Status = "completed"
+				th.CompletionNoticeBody = "后台正在开发"
+			})
+			origin = c.ThreadWithID(origin.ID)
+			if c.WaitingThreads().Has(origin) || c.WaitingVersion(origin) != 0 || c.CollaborationCapabilities().ResultReady(c.ReferenceSource, origin) {
+				t.Fatal("paused delivery alone must not produce a question or an available result")
+			}
+			if err := manager.Observe(dg.Event{TaskID: task.ID, State: dg.Completed, Result: dg.Result{Text: "桌面端和手机端均通过检查。"}}); err != nil {
+				t.Fatal(err)
+			}
+			mirror := controller.NewMirrorController()
+			mirror.ApplyState(c.SnapshotState())
+			if mirror.WaitingThreads().Has(origin) || !mirror.CollaborationCapabilities().ResultReady(c.ReferenceSource, origin) {
+				t.Fatal("desktop service mirror lost the result or showed a false question")
+			}
+			app.Appearance = theme
+			app.ApplyAppearance()
+			app.Section, app.Bots.Mode = "Bots", "messages"
+			locales.SetCurrent("zh-Hans")
+			desktop.SetDark(theme == "dark")
+			desktop.SetLocale("zh-Hans")
+			app.Refresh()
+			desktop.Advance(time.Second)
+			assertReady := func(tt *ui.Tester) {
+				t.Helper()
+				if _, waiting := tt.Find("等你处理：Miya"); waiting || !tt.HasText("结果待查看") || tt.HasText("等你回答") || tt.HasText("后台正在开发") {
+					t.Fatalf("expected a result without a waiting indicator: %v", tt.Texts())
+				}
+			}
+			assertReady(desktop)
+			if !desktop.HasText("在「事项」查看") {
+				t.Fatal("missing result location in the chat preview", desktop.Texts())
+			}
+			saveMobileNativeSnapshot(t, desktop, "bot-ready-desktop-"+theme)
+			app.Bots.Mode = "items"
+			app.Refresh()
+			desktop.Advance(time.Second)
+			assertReady(desktop)
+			if !desktop.HasText(task.Title) || !desktop.HasText("自动接收已暂停") {
+				t.Fatal("missing result or paused delivery context", desktop.Texts())
+			}
+			saveMobileNativeSnapshot(t, desktop, "bot-ready-items-desktop-"+theme)
+
+			// The shared Agent tasks panel fetches a summary first, then the
+			// full result. Neither read should acknowledge or resume delivery.
+			pane, view, ok := app.CollaborationPane(origin)
+			if !ok {
+				t.Fatal("missing Agent tasks panel")
+			}
+			view.ToggleElsewhere = false
+			pane.Refresh(view.Capability, view.Call, false)
+			pane.SetOpen(true)
+			panel := ui.NewTester(func() { pane.Draw(view) }, 390, 720)
+			defer panel.Close()
+			panel.SetDark(theme == "dark")
+			panel.SetLocale("zh-Hans")
+			for _, page := range []string{"list", "detail"} {
+				if page == "detail" {
+					if err := panel.Click(task.Title); err != nil {
+						t.Fatal(err, panel.Texts())
+					}
+				}
+				panel.Advance(time.Second)
+				if !panel.HasText("结果待查看") || !panel.HasText("继续接收结果") || !panel.HasText("桌面端和手机端均通过检查。") {
+					t.Fatalf("missing result or pause context in %s: %v", page, panel.Texts())
+				}
+				saveMobileNativeSnapshot(t, panel, "bot-ready-panel-"+page+"-"+theme)
+			}
+
+			phone := c.PhoneSnapshot()
+			m := testMobileApp()
+			m.PushDisabled = true
+			m.ApplyPhoneState(phone)
+			mt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer mt.Close()
+			mt.SetDark(theme == "dark")
+			mt.SetScale(2)
+			setSafeInsets(mt, safeInsets{Top: 59, Bottom: 34})
+			openMobileDrawer(t, mt)
+			mt.SetLocale("zh-Hans")
+			mt.Advance(time.Second)
+			assertReady(mt)
+			saveMobileNativeSnapshot(t, mt, "bot-ready-drawer-mobile-"+theme)
+			if err := mt.Click("消息"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			mt.Advance(time.Second)
+			assertReady(mt)
+			if !mt.HasText("在「事项」查看") {
+				t.Fatal("missing result location in the phone preview", mt.Texts())
+			}
+			saveMobileNativeSnapshot(t, mt, "bot-ready-mobile-"+theme)
+
+			// A native approval or a real question still takes priority over a ready result.
+			c.SetApprovals([]interaction.Request{{ID: json.RawMessage("7"), ThreadID: origin.ServerID}})
+			if !c.WaitingThreads().Has(origin) || c.WaitingVersion(origin) != 0 {
+				t.Fatal("lost an open approval or made it dismissible")
+			}
+			c.SetApprovals(nil)
+			ask := statecard.Card{Purpose: "发布", WaitingFor: "自动接收已暂停，请确认是否发布", References: []string{task.ID}}
+			if _, err := c.WriteStateCard(origin, model.Message{}, ask); err != nil {
+				t.Fatal(err)
+			}
+			if !c.WaitingThreads().Has(origin) || c.WaitingVersion(origin) == 0 {
+				t.Fatal("lost a real decision while receiving is paused")
+			}
+			app.Bots.Mode = "messages"
+			app.Refresh()
+			desktop.Advance(time.Second)
+			if !desktop.HasText(ask.WaitingFor) || desktop.HasText("结果待查看") {
+				t.Fatal("the pending result displaced the user's question", desktop.Texts())
+			}
+			task, err = manager.Read(task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.ReviewResult(task.ID, task.Revision, true); err != nil {
+				t.Fatal(err)
+			}
+			next := c.PhoneSnapshot()
+			full, err := json.Marshal(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			delta, changed, useFull := phoneproto.ComputeStateDelta(phone, next, full)
+			if !changed || useFull {
+				t.Fatal("expected an incremental phone update")
+			}
+			updated, err := phoneproto.ApplyStateDelta(phone, delta)
+			if err != nil || updated.Collaboration.ResultReady(c.ReferenceSource, origin) || updated.Waiting[appmodel.DesktopUnreadKey(origin)] != ask.WaitingFor || !manager.Paused(from) {
+				t.Fatalf("acceptance changed delivery, lost the question, or left a stale result: %v, %+v", err, updated.Collaboration)
+			}
+		})
+	}
+}
 
 func TestBotConversationsStayInBotsSectionDesktopAndMobile(t *testing.T) {
 	t.Cleanup(func() {

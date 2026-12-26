@@ -307,7 +307,7 @@ func (m *App) ApplyPalette(dark bool) {
 	widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = p.Bg, p.Bg, p.Bg, p.ink, p.muted, p.line
 	widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = p.surface, p.surface, p.bubble, p.danger
 	m.View.Theme = t
-	m.View.Md.Theme = &markdown.Theme{Link: p.link}
+	m.View.Md.Theme = widgets.MobileMarkdownTheme(t.FontSize, p.link, p.muted, p.surface, p.line)
 }
 
 func NewMobileApp() *App {
@@ -2509,7 +2509,7 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 					widgets.AgentIcon(id, 46)
 				}
 			})
-			ui.Text(tr("Let’s build")).Style(mygostyle.FontSize(m.Font(28)), mygostyle.FontWeight(600))
+			ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(m.Font(28)))
 			pick := m.phoneButton().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Padding(4, 8), mygostyle.Gap(6), mygostyle.Background(mygostyle.Transparent)).Label(tr("Select project"))
 			pick.Children(func() {
 				ui.Text(proj.Name).Style(mygostyle.MinWidth(0), mygostyle.FontSize(m.Font(17)), mygostyle.FontWeight(500), mygostyle.TextColor(p.ink), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
@@ -2625,8 +2625,8 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 		// Switching threads reuses this composer, but each task list
 		// needs its own scroll position and action targets.
 		ui.DynamicOn(m.Viewer.Active, m.taskStatus)
+		m.collaborationTasks()
 		ui.DynamicOn(m.revision().Get, func(_ uint64) {
-			m.collaborationTasks()
 			if hint := m.InlineInput.CommandHint(); hint != "" {
 				ui.Text(hint).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.muted), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10))
 			}

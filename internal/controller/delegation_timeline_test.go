@@ -19,7 +19,7 @@ func TestDelegationTimelineProjectsLiveTaskAndFixedReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, err := manager.Create(dg.StartInput{From: from, RequestID: "review", Agent: model.AgentClaude,
-		Workspace: t.TempDir(), Title: "Review\nREADME", Prompt: "Review the README"})
+		Workspace: t.TempDir(), Title: "Review\nREADME", Prompt: "Review the README", Notify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +38,23 @@ func TestDelegationTimelineProjectsLiveTaskAndFixedReceipt(t *testing.T) {
 	if err := manager.Observe(dg.Event{TaskID: task.ID, State: dg.Completed, Result: dg.Result{Text: "All links resolve."}}); err != nil {
 		t.Fatal(err)
 	}
-	raw := manager.NotificationText(dg.Delivery{TaskIDs: []string{task.ID}})
+	ready := delegationTimeline(thread, from, manager).Messages[0]
+	if !ready.Delegations[0].ResultReady || ready.Delegations[0].Waiting {
+		t.Fatalf("pending result should not ask a question: %+v", ready.Delegations)
+	}
+	delivery, err := manager.ClaimDelivery(from)
+	if err != nil || delivery.ID == "" {
+		t.Fatalf("missing delivery: %+v, %v", delivery, err)
+	}
+	if err := manager.DeliveryOutcome(delivery.ID, "turn-1", "accepted", ""); err != nil {
+		t.Fatal(err)
+	}
+	raw := manager.NotificationText(delivery)
 	thread.Messages = append(thread.Messages, model.Message{ID: 2, Role: "user", Content: raw})
 	messages := delegationTimeline(thread, from, manager).Messages
+	if messages[0].Delegations[0].ResultReady || svcproto.MessageFingerprint(ready) == svcproto.MessageFingerprint(messages[0]) {
+		t.Fatal("delivered result still marked ready on the wire")
+	}
 	if svcproto.MessageFingerprint(running) == svcproto.MessageFingerprint(messages[0]) {
 		t.Fatal("completed child must update the same call over the wire")
 	}

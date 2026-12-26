@@ -200,6 +200,7 @@ type Snapshot struct {
 	Paused                   map[string]bool     `json:"paused"`
 	Operations               map[string]Receipt  `json:"operations"`
 	queued, occupied, active int                 // derived only in the immutable published view
+	readyReceivers           map[string]bool     // receiver URLs only, no task or result content
 }
 
 func emptySnapshot() Snapshot {

@@ -574,8 +574,8 @@ func (app *App) panelChooser(p *panelState) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Padding(20, 20, 32, 20)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(360), style.Gap(16)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(0, 4, 0, 4)).Children(func() {
-				ui.Text(tr("Open a panel")).Style(style.FontSize(15), style.FontWeight(600))
-				ui.Text(tr("Choose what to show in the right panel")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+				ui.Text(tr("Open a panel")).Style(widgets.SectionTitle(16))
+				ui.Text(tr("Choose what to show in the right panel")).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), widgets.ProseBody(1.45))
 			})
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				for _, k := range surfaceKinds {
@@ -601,9 +601,9 @@ func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 		ui.Row().Style(style.Width(34), style.Height(34), style.NoShrink(true), style.Radius(8), style.Background(widgets.Subtle), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			widgets.Icon(k.icon(), 17, widgets.Ink)
 		})
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(k.label()).Style(style.FontSize(13), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text(k.description()).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.MaxLines(2))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(k.label()).Style(style.FontSize(widgets.TypeUI), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(k.description()).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), style.LineHeight(1.4), style.MaxLines(2), style.Pretty(true))
 		})
 		if hint := k.shortcutHint(); hint != "" {
 			ui.Text(hint).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.FontFeatures("tnum"), style.NoShrink(true))
@@ -618,9 +618,9 @@ func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 
 func panelMessage(title, detail string) {
 	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(24)).Children(func() {
-		ui.Text(title).Style(style.FontWeight(500))
+		ui.Text(title).Style(widgets.SectionTitle(15), style.FontWeight(500))
 		if detail != "" {
-			ui.Text(detail).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center))
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		}
 	})
 }

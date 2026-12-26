@@ -26,7 +26,9 @@ type Session struct {
 	LaunchModel      string
 	LaunchEffort     string
 	PermissionPolicy string
-	Automation       string
+
+	Automation          string
+	AutomationUserReply bool
 }
 
 // ConfigDirFor resolves pi's agent directory: explicit profile override,
@@ -335,6 +337,7 @@ func applyRecordMetadata(sess *Session, rec pinative.Record) {
 	}
 	if rec.Thread.Automation != "" {
 		sess.Automation = rec.Thread.Automation
+		sess.AutomationUserReply = rec.Thread.AutomationUserReply
 	}
 }
 

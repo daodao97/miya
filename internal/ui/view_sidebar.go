@@ -82,8 +82,8 @@ func (app *App) SidebarView() {
 			app.sidebarRecent()
 			// The heading and the projects slide as activity above them
 			// comes and goes, rather than jumping.
-			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(8, 0, 0, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
-				ui.Text(tr("Projects")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
+			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(16, 0, 2, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
+				ui.Text(tr("Projects")).Style(widgets.EyebrowLabel(11), style.FontWeight(500), style.TextColor(widgets.Faint), style.Grow(1))
 				widgets.ToolButton("folder-plus", tr("Select project")).Key("add-project").OnClick(func() {
 					defer app.Bump()
 					app.OpenProjectDialog()
@@ -131,12 +131,12 @@ func (app *App) sidebarRecent() {
 		return !app.RecentCollapsed
 	}
 	ui.Show(func() bool { return len(recent.Get()) > 0 }, func() {
-		ui.Column().Key("recent").Style(style.Width(style.Fill), style.Margin(10, 0, 0, 0), style.Padding(0, 12, 0, 12), style.Gap(2), widgets.Disclosure, widgets.Follow).Children(func() {
+		ui.Column().Key("recent").Style(style.Width(style.Fill), style.Margin(14, 0, 0, 0), style.Padding(0, 12, 0, 12), style.Gap(2), widgets.Disclosure, widgets.Follow).Children(func() {
 			toggle := widgets.Quiet().Key("recent-toggle").
 				Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Recent")).
 				Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 9, 0, 8), style.Gap(4), widgets.HoverColors)
 			toggle.Children(func() {
-				ui.Text(tr("Recent")).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.Grow(1))
+				ui.Text(tr("Recent")).Style(widgets.EyebrowLabel(11), style.FontWeight(500), style.TextColor(widgets.Faint), style.Grow(1))
 				widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), expanded, 90)
 			})
 			toggle.OnClick(func() {
@@ -658,7 +658,7 @@ func (app *App) sectionView() {
 	ui.ScrollView().Key("section:"+app.Section).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Padding(pad), style.Gap(20)).Children(func() {
 			if app.Section != "Settings" && app.Section != "Automations" && app.Section != "Bots" {
-				ui.Text(tr(app.Section)).Style(style.FontSize(26), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+				ui.Text(tr(app.Section)).Style(widgets.DisplayTitle(26), style.SingleLine(true), style.Ellipsis("…"))
 			}
 			switch app.Section {
 			case "Automations":

@@ -88,8 +88,9 @@ type App struct {
 	WorkspaceHub     *DesktopWorkspaces
 
 	// appearance is "", "light" or "dark"; dark and themed the palette applied.
-	Appearance   string
-	Dark, themed bool
+	Appearance      string
+	Dark, themed    bool
+	appliedFontSize float32
 
 	editSession *ui.Signal[*messageEdit]
 	EditText    string
@@ -210,6 +211,7 @@ func NewChatAppWithController(c Host) *App {
 		showProjectIcons:    prefs.ProjectIconsShown(),
 		rev:                 ui.NewSignal[uint64](0),
 	}
+	widgets.SyncDesktopMessageFontSize()
 	app.Pages = app.agentPages()
 	c.SetPanelHandler(app.handlePanelRequest)
 	app.ResolveTitle = app.desktopReferenceTitle
@@ -777,11 +779,15 @@ func (app *App) renderWorkspace() {
 	widgets.UseInterfaceLanguage()
 	app.ApplyAppearance()
 	ctx.SetTheme(app.Theme)
-	ui.Watch(func() bool {
+	ui.Watch(func() [2]int {
 		app.revSignal().Get()
 		widgets.SystemDarkSignal.Get()
-		return app.wantsDark()
-	}, func(_, _ bool) {
+		dark := 0
+		if app.wantsDark() {
+			dark = 1
+		}
+		return [2]int{dark, int(widgets.DesktopMessageFontSize() + 0.5)}
+	}, func(_, _ [2]int) {
 		app.ApplyAppearance()
 		ctx.SetTheme(app.Theme)
 	})

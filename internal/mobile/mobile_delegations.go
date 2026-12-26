@@ -103,20 +103,70 @@ func (m *App) CollaborationPane() (*widgets.CollaborationPanel, widgets.Collabor
 }
 
 func (m *App) collaborationTasks() {
-	if pane, v, ok := m.CollaborationPane(); ok {
-		pane.Draw(v)
+	type tasksKey struct {
+		ok   bool
+		from string
 	}
+	ui.DynamicOn(func() tasksKey {
+		m.revision().Get()
+		_, v, ok := m.CollaborationPane()
+		if !ok {
+			return tasksKey{}
+		}
+		return tasksKey{ok: true, from: v.From}
+	}, func(k tasksKey) {
+		if !k.ok {
+			return
+		}
+		pane, v, ok := m.CollaborationPane()
+		if !ok {
+			return
+		}
+		v.Current = func() widgets.CollaborationPanelView {
+			m.revision().Get()
+			_, live, ok := m.CollaborationPane()
+			if !ok {
+				return v
+			}
+			return live
+		}
+		pane.Draw(v)
+	})
 }
 
 // collaborationToggle is the turn status row's accessory on the phone.
 func (m *App) collaborationToggle() {
 	c := ui.Current()
-	ui.Dynamic(func() {
+	type toggleKey struct {
+		show bool
+		from string
+	}
+	ui.DynamicOn(func() toggleKey {
 		m.revision().Get()
-		if pane, v, ok := m.CollaborationPane(); ok && v.ToggleElsewhere && !pane.Hidden() {
-			v.CompactToggle = c.Size().Get().Width < 360 || m.textScale > 1.3
-			ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
+		pane, v, ok := m.CollaborationPane()
+		if !ok || !v.ToggleElsewhere || pane.Hidden() {
+			return toggleKey{}
 		}
+		return toggleKey{show: true, from: v.From}
+	}, func(k toggleKey) {
+		if !k.show {
+			return
+		}
+		pane, v, ok := m.CollaborationPane()
+		if !ok {
+			return
+		}
+		v.CompactToggle = c.Size().Peek().Width < 360 || m.textScale > 1.3
+		v.Current = func() widgets.CollaborationPanelView {
+			m.revision().Get()
+			_, live, ok := m.CollaborationPane()
+			if !ok {
+				return v
+			}
+			live.CompactToggle = c.Size().Get().Width < 360 || m.textScale > 1.3
+			return live
+		}
+		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
 	})
 }
 

@@ -56,19 +56,68 @@ func (app *App) CollaborationPane(t model.Thread) (*widgets.CollaborationPanel, 
 	return app.Collaborations.Pane(from), v, true
 }
 
-func (app *App) collaborationTasks(t model.Thread) {
-	if pane, v, ok := app.CollaborationPane(t); ok {
-		pane.Draw(v)
+func (app *App) collaborationTasks() {
+	type tasksKey struct {
+		ok   bool
+		from string
 	}
+	ui.DynamicOn(func() tasksKey {
+		app.track()
+		_, v, ok := app.CollaborationPane(app.C.Current())
+		if !ok {
+			return tasksKey{}
+		}
+		return tasksKey{ok: true, from: v.From}
+	}, func(k tasksKey) {
+		if !k.ok {
+			return
+		}
+		pane, v, ok := app.CollaborationPane(app.C.Current())
+		if !ok {
+			return
+		}
+		v.Current = func() widgets.CollaborationPanelView {
+			app.track()
+			_, live, ok := app.CollaborationPane(app.C.Current())
+			if !ok {
+				return v
+			}
+			return live
+		}
+		pane.Draw(v)
+	})
 }
 
 // collaborationToggle is the turn status row's accessory on the desktop.
-func (app *App) collaborationToggle(t model.Thread) {
-	ui.Dynamic(func() {
+func (app *App) collaborationToggle(_ model.Thread) {
+	type toggleKey struct {
+		show bool
+		from string
+	}
+	ui.DynamicOn(func() toggleKey {
 		app.track()
-		if pane, v, ok := app.CollaborationPane(t); ok && v.ToggleElsewhere && !pane.Hidden() {
-			ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
+		pane, v, ok := app.CollaborationPane(app.C.Current())
+		if !ok || !v.ToggleElsewhere || pane.Hidden() {
+			return toggleKey{}
 		}
+		return toggleKey{show: true, from: v.From}
+	}, func(k toggleKey) {
+		if !k.show {
+			return
+		}
+		pane, v, ok := app.CollaborationPane(app.C.Current())
+		if !ok {
+			return
+		}
+		v.Current = func() widgets.CollaborationPanelView {
+			app.track()
+			_, live, ok := app.CollaborationPane(app.C.Current())
+			if !ok {
+				return v
+			}
+			return live
+		}
+		ui.Row().Style(s.NoShrink(true), s.Margin(0, -8, 0, 0)).Children(func() { pane.DrawToggle(v) })
 	})
 }
 

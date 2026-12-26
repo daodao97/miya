@@ -44,7 +44,8 @@ func delegationTimeline(t model.Thread, from string, manager *dg.Manager) model.
 	for i, m := range t.Messages {
 		if requestID, card, ok := msgfmt.DelegationCall(m); ok {
 			if requestID != "" && card.State != "failed" && card.State != "interrupted" {
-				if task, found := manager.FindRequest(from, requestID); found {
+				if task, notification, found := manager.FindRequestWithNotification(from, requestID); found {
+					card.ResultReady = notification.ResultReady(task.State, task.Result.Availability, !task.AcceptedAt.IsZero())
 					set(i, []model.DelegationCard{taskCard(card, task, 1200, 14)})
 				}
 			}

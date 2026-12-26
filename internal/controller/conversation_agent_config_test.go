@@ -11,7 +11,7 @@ import (
 )
 
 func TestConversationAgentConfigPersistsOnlyOnTargetThread(t *testing.T) {
-	t.Setenv("MIYA_DIR", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 	c := &Controller{}
 	c.Cwd = t.TempDir()
 	c.ProjectCache = map[string][]model.Thread{}

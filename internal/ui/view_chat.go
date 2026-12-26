@@ -38,6 +38,7 @@ func (app *App) chatView() {
 		agent      string
 		profile    string
 		profileSig string
+		fontSize   float32
 		mode       composerMode
 	}
 	ui.DynamicOn(func() composerKey {
@@ -50,6 +51,7 @@ func (app *App) chatView() {
 			agent:      app.C.CurrentAgent(),
 			profile:    app.C.CurrentProfileID(),
 			profileSig: app.composerProfileSignature(),
+			fontSize:   widgets.DesktopMessageFontSize(),
 			mode:       composerMode{im: inBot, group: len(b.Members) > 0},
 		}
 		if inBot {
@@ -97,7 +99,7 @@ func (app *App) home() {
 		if id := app.C.CurrentAgent(); id != "" {
 			widgets.AgentIcon(id, 46)
 		}
-		ui.Text(tr("Let’s build")).Style(s.FontSize(28), s.FontWeight(600))
+		ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(28))
 		app.homeProjectPicker()
 	})
 }
@@ -107,7 +109,7 @@ func (app *App) homeProjectPicker() {
 	open := app.boundBool(func() bool { return app.projectMenuOpen }, func(value bool) { app.projectMenuOpen = value })
 	pick := widgets.Quiet().Key("pick-project").Style(s.Height(38)).Style(s.PaddingX(12)).Style(s.Radius(10)).Style(widgets.HoverColors)
 	pick.Children(func() {
-		ui.Text(app.project()).Style(s.FontSize(22), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(app.project()).Style(s.FontSize(22), s.FontWeight(500), s.LetterSpacing(-0.33), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 		widgets.Turn(widgets.Icon("chevron-down", 16, widgets.Faint).Key("chevron"), app.projectMenuOpen, 180)
 	})
 	pick.OnClick(func() {
@@ -120,7 +122,7 @@ func (app *App) homeProjectPicker() {
 	})
 	ui.PopoverBase(pick, open, func(panel ui.Element) {
 		panel.Style(s.Width(260), s.Padding(6), s.Gap(2), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
-		ui.Text(tr("Projects")).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(5, 9, 4, 9))
+		ui.Text(tr("Projects")).Style(widgets.EyebrowLabel(11), s.FontWeight(600), s.TextColor(widgets.Faint), s.Padding(5, 9, 4, 9))
 		ui.ScrollView().Key("home-project-list").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Dynamic(func() {

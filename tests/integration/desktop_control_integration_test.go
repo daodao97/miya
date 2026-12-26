@@ -27,10 +27,9 @@ var nativeQAScrollRect ui.Rect
 var nativeQAWindow *mygo.Window
 var nativeQAAction atomic.Int32
 
-func TestMain(m *testing.M) {
-	if os.Getenv("MIYA_DESKTOP_QA_DIR") == "" {
-		os.Exit(m.Run())
-	}
+func init() { desktopQAMain = runDesktopQA }
+
+func runDesktopQA(m *testing.M) {
 	_ = flag.Set("test.run", "^TestDesktopNativeQA$")
 	_ = flag.Set("test.v", "true")
 	mygo.App.WhenReady(func() {

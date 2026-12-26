@@ -289,6 +289,7 @@ func List(manager *dg.Manager, caller string, a Args, all bool) (any, error) {
 		v := TaskPublic(task)
 		delete(v, "result")
 		if dg.Terminal(task.State) {
+			v["result_availability"] = task.Result.Availability
 			v["result_summary"] = textutil.ClipRunes(task.Result.Text, 280)
 		}
 		taskNotification(v, snapshot, task.ID, caller)

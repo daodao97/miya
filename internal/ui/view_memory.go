@@ -380,13 +380,13 @@ func (app *App) memoryRow(e memory.Entry) {
 				badge(widgets.MemoryKindLabel(e.Kind))
 			}
 			badge(widgets.MemoryStateLabel(e.State))
-			ui.Textf(tr("Version %d"), e.Version).Style(s.FontSize(11), s.TextColor(widgets.Muted))
+			ui.Textf(tr("Version %d"), e.Version).Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
 		})
 		if e.Content != "" {
-			ui.Text(e.Content).Style(s.FontSize(13), s.LineHeight(1.5)).Selectable()
+			ui.Text(e.Content).Style(s.FontSize(widgets.TypeUI), widgets.ProseBody(1.55)).Selectable()
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
-			ui.Text(tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr(" · Expires ")+widgets.MemoryTime(e.ValidUntil)).Style(s.FontSize(11), s.TextColor(widgets.Muted))
+			ui.Text(tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr(" · Expires ")+widgets.MemoryTime(e.ValidUntil)).Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
 			if e.TaskKey != "" {
 				ui.Text(tr("Task: ")+e.TaskKey).Style(s.FontSize(11), s.TextColor(widgets.Muted))
 			}
@@ -467,7 +467,7 @@ func (app *App) memorySourceView(src memory.Source) {
 	label := map[string]string{"manual": tr("Edited in memory settings"), "user_statement": tr("User statement"), "assistant_report": tr("Assistant report"), "tool_result": tr("Tool result")}[src.EvidenceKind]
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(label+" · "+widgets.MemoryTime(src.ObservedAt)).Style(s.FontSize(11), s.TextColor(widgets.Muted))
+			ui.Text(label+" · "+widgets.MemoryTime(src.ObservedAt)).Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
 			if src.Thread != "" {
 				widgets.SmallButton(tr("Source conversation"), false).Key("source").Style(s.Height(24)).OnClick(func() {
 					defer app.Bump()

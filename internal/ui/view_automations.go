@@ -231,7 +231,7 @@ func runBadge(run automation.Run, has, running bool) {
 		if running {
 			ui.Spinner().Style(style.FontSize(10))
 		}
-		ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), widgets.TabularNums, style.SingleLine(true))
 	})
 }
 
@@ -254,8 +254,8 @@ func (app *App) automationList() {
 	a := &app.Autos
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(16)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
-			ui.Text(tr("Automations")).Style(style.FontSize(28), style.FontWeight(600))
-			ui.Text(tr("Start a new conversation in the project on schedule, then send the result to your phone.")).Style(style.TextColor(widgets.Muted), style.LineHeight(1.5))
+			ui.Text(tr("Automations")).Style(widgets.DisplayTitle(28))
+			ui.Text(tr("Start a new conversation in the project on schedule, then send the result to your phone.")).Style(style.TextColor(widgets.Muted), widgets.ProseBody(1.55))
 		})
 		ui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			webhook := widgets.Quiet().Key("webhook").Style(style.Height(32)).Style(style.PaddingX(12)).Style(style.Gap(6)).Style(style.BorderWidth(1), style.BorderColor(widgets.Line)).Label(tr("Webhook")).Tooltip(widgets.WebhookHelp())
@@ -287,8 +287,8 @@ func (app *App) automationList() {
 			ui.Box().Style(style.Width(48), style.Height(48), style.Radius(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				widgets.Icon("clock", 22, widgets.Muted)
 			})
-			ui.Text(tr("No automations yet")).Style(style.FontSize(15), style.FontWeight(600), style.Margin(4, 0, 0, 0))
-			ui.Text(tr("Click New to describe a task, or ask an agent to create one in any conversation.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center))
+			ui.Text(tr("No automations yet")).Style(widgets.SectionTitle(15), style.Margin(4, 0, 0, 0))
+			ui.Text(tr("Click New to describe a task, or ask an agent to create one in any conversation.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		})
 	default:
 		app.automationAttention(a.list)
@@ -313,7 +313,7 @@ func (app *App) automationList() {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(12, 14), style.Background(widgets.Bubble), style.Radius(12), style.Align(style.Start)).Children(func() {
 		widgets.Icon("message-circle", 15, widgets.Muted).Style(style.Margin(1, 0, 0, 0))
 		ui.Text(tr("Describe a recurring task in any conversation. It appears here after confirmation. Enabled automations keep running when the window is closed.")).
-			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.LineHeight(1.6), style.TextColor(widgets.Muted))
+			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), widgets.ProseBody(1.6), style.TextColor(widgets.Muted))
 	})
 }
 
@@ -356,7 +356,7 @@ func overviewTile(label, value string, color style.Color, grow float32) {
 	}
 	tile.Children(func() {
 		ui.Text(label).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
-		ui.Text(value).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Text(value).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(color), widgets.TabularNums, style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
@@ -391,7 +391,7 @@ func (app *App) automationRow(v automation.View) {
 			if v.Enabled && v.Schedule != "" {
 				next = tr("Next ") + next
 			}
-			ui.Text(next).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
+			ui.Text(next).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums, style.SingleLine(true))
 		})
 		ui.Column().Style(style.Width(132), style.NoShrink(true)).Children(func() {
 			if v.Running {
@@ -508,7 +508,7 @@ func (app *App) automationDetail() {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Align(style.Center)).Children(func() {
 		autoTile(v.Agent, 48)
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(v.Name).Style(style.FontSize(24), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(v.Name).Style(widgets.DisplayTitle(24), style.SingleLine(true), style.Ellipsis("…"))
 			agentLabel := model.AgentName(v.Agent)
 			if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
 				agentLabel += " (" + app.profileDisplayName(v.ProfileID) + ")"
@@ -564,7 +564,7 @@ func (app *App) automationDetail() {
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
 		ui.Text(tr("Instructions")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		ui.Text(v.Instructions).Style(style.FontSize(14), style.LineHeight(1.7)).Selectable()
+		ui.Text(v.Instructions).Style(style.FontSize(14), widgets.ProseBody(1.6)).Selectable()
 		ui.Row().Style(style.Gap(8)).Children(func() {
 			if v.Schedule != "" {
 				settingChip("clock", v.Schedule)
@@ -679,7 +679,7 @@ func (app *App) automationDetail() {
 func stat(label, value string) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(12, 14, 12, 14), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
 		ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		ui.Text(value).Style(style.FontSize(17), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Text(value).Style(style.FontSize(17), style.FontWeight(600), widgets.TabularNums, style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
@@ -727,7 +727,7 @@ func (app *App) runRow(v automation.View, r automation.Run, running bool) {
 			if r.Result == automation.Skipped {
 				t.Style(style.TextColor(widgets.Muted))
 			}
-			ui.Text(meta).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(meta).Style(style.FontSize(12), style.TextColor(widgets.Muted), widgets.TabularNums, style.SingleLine(true), style.Ellipsis("…"))
 		})
 		if r.Thread != 0 {
 			ui.Text(tr("Open conversation")).Style(style.FontSize(12), style.TextColor(widgets.Muted))

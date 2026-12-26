@@ -275,8 +275,8 @@ func (app *App) sidebarBots() {
 	// The sidebar outlives workspace changes and even the initial bot sync.
 	// Only rebuild rows when a visible property or their menu version changes.
 	type row struct {
-		v                             bot.View
-		active, busy, waiting, unread bool
+		v                                    bot.View
+		active, busy, waiting, unread, ready bool
 	}
 	rows := ui.NewMemoFunc(func() []row {
 		app.track()
@@ -285,18 +285,22 @@ func (app *App) sidebarBots() {
 			return nil
 		}
 		bots := state.Bots()
+		collaboration := app.C.CollaborationCapabilities()
 		out := make([]row, 0, len(bots))
 		for _, v := range bots {
 			active := app.Section == "" && state.Cwd == v.HomePath && !app.C.Current().IsDelegatedRun() ||
 				(app.Section == "Bots" && app.Bots.Mode == "detail" && app.Bots.SelectedID == v.ID)
 			waiting, unread := app.projectAttention(v.HomePath)
-			out = append(out, row{v, active, app.C.ProjectBusy(v.HomePath), waiting, unread})
+			ready := slices.ContainsFunc(app.botThreads(v.HomePath), func(t model.Thread) bool {
+				return collaboration.ResultReady(state.ReferenceSource, t)
+			})
+			out = append(out, row{v, active, app.C.ProjectBusy(v.HomePath), waiting, unread, ready})
 		}
 		return out
 	}, func(a, b []row) bool {
 		return slices.EqualFunc(a, b, func(a, b row) bool {
 			return a.v.ID == b.v.ID && a.v.Version == b.v.Version && a.active == b.active &&
-				a.busy == b.busy && a.waiting == b.waiting && a.unread == b.unread
+				a.busy == b.busy && a.waiting == b.waiting && a.unread == b.unread && a.ready == b.ready
 		})
 	})
 	ui.Dynamic(func() {
@@ -326,8 +330,12 @@ func (app *App) sidebarBots() {
 						} else {
 							widgets.BotAvatarView(v, 24)
 						}
-						ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
+						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Overflow(style.Clip), style.Margin(0, rightClearance, 0, 0)).Children(func() {
 							nameEl := ui.Text(v.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
+							if item.ready && !waiting && !busy {
+								nameEl.Style(style.Grow(1), style.MinWidth(0))
+								ui.Text(tr("Result ready")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.NoShrink(true), style.SingleLine(true))
+							}
 							if v.Paused {
 								nameEl.Style(style.TextColor(widgets.Muted))
 							} else if active {
@@ -1464,6 +1472,8 @@ func (app *App) botInbox() {
 				widgets.InboxView{
 					Bots:          app.C.BotViews(),
 					Threads:       app.botThreads,
+					Source:        st.ReferenceSource,
+					Collaboration: app.C.CollaborationCapabilities(),
 					Waiting:       app.C.WaitingThreads().Has,
 					WaitingReason: waitingReason,
 					Unread:        app.C.DesktopThreadUnread,

@@ -166,7 +166,9 @@ func (c *Controller) loadPiSessionsWithTargets(projects []string, targets []piDi
 					LaunchModel:      s.LaunchModel,
 					LaunchEffort:     s.LaunchEffort,
 					PermissionPolicy: s.PermissionPolicy,
-					Automation:       s.Automation,
+
+					Automation:          s.Automation,
+					AutomationUserReply: s.AutomationUserReply,
 				})
 				projectChanged = true
 			}

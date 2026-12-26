@@ -62,7 +62,8 @@ func (m *App) navBar(o navBarOptions) {
 				m.navigationBack(o.Path)
 			})
 			ui.Column().Key("nav-title").Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(2)).Children(func() {
-				ui.Text(o.Title).Style(style.Width(style.Fill), style.FontSize(min(m.Font(16), 20)), style.FontWeight(600), style.TextAlign(style.Center), style.SingleLine(true), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
+				titleSize := min(m.Font(16), 20)
+				ui.Text(o.Title).Style(style.Width(style.Fill), style.FontSize(titleSize), style.FontWeight(600), style.LetterSpacing(-0.01*titleSize), style.TextAlign(style.Center), style.SingleLine(true), style.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
 				if o.SubtitleView != nil {
 					o.SubtitleView()
 				} else if o.Subtitle != "" {
@@ -395,9 +396,9 @@ func (m *App) mobileAlertConfirm(key string, open *bool, title, message, confirm
 		m.Refresh()
 	}, 270, title, func(close func()) {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(20, 16, 16, 16), style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Text(title).Style(style.FontSize(m.Font(17)), style.FontWeight(600), style.TextAlign(style.Center))
+			ui.Text(title).Style(widgets.SectionTitle(m.Font(17)), style.TextAlign(style.Center))
 			if message != "" {
-				ui.Text(message).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.TextAlign(style.Center), style.LineHeight(1.35))
+				ui.Text(message).Style(style.FontSize(m.Font(13)), style.TextColor(p.muted), style.TextAlign(style.Center), widgets.ProseBody(1.45))
 			}
 		})
 		m.hairline()

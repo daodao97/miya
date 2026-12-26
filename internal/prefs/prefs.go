@@ -166,3 +166,40 @@ func NormalizeAppearance(v string) string {
 	}
 	return ""
 }
+
+const (
+	messageFontSizeKey            = "messageFontSize"
+	DefaultMessageFontSize float32 = 13
+)
+
+// NormalizeMessageFontSize maps saved desktop message font size strings onto
+// supported sizes, defaulting to 13px.
+func NormalizeMessageFontSize(v string) float32 {
+	switch strings.TrimSpace(strings.TrimSuffix(strings.ToLower(v), "px")) {
+	case "14":
+		return 14
+	case "15":
+		return 15
+	case "16":
+		return 16
+	default:
+		return DefaultMessageFontSize
+	}
+}
+
+func LoadMessageFontSize() float32 {
+	return NormalizeMessageFontSize(Load(messageFontSizeKey))
+}
+
+func SaveMessageFontSize(size float32) {
+	switch int(size + 0.5) {
+	case 14:
+		Save(messageFontSizeKey, "14")
+	case 15:
+		Save(messageFontSizeKey, "15")
+	case 16:
+		Save(messageFontSizeKey, "16")
+	default:
+		Save(messageFontSizeKey, "")
+	}
+}

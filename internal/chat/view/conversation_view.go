@@ -378,6 +378,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 	ui.Dynamic(func() {
 		tid := threadID.Get()
 		name := sender.Get()
+		fontKey := app.desktopFontSizeKey()
 		state := app.ListFor(tid)
 		fresh := app.shownThread != tid
 		app.shownThread = tid
@@ -460,7 +461,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		})
 
 		var listEl *ui.ListElement[any, any]
-		ui.Column().Key(tid).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+		ui.Column().Key(fmt.Sprintf("%d:%.0f", tid, fontKey)).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			messages := ui.Column().Key("messages").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill))
 			size := messages.Size()
 			state.viewportHeight = func() float32 { return size.Get().Height - inset() }
@@ -600,12 +601,9 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 					})
 				})
 			})
-			// Background tasks and turn status row.
+			// Background tasks banner.
 			ui.Dynamic(func() {
-				_ = busyTick.Get()
 				t := getThread()
-				groups := getGroups()
-				status, completedGroup := turnFooterStatus(t, groups, name != "")
 				if len(t.BackgroundTasks) > 0 && !t.Busy {
 					ui.Row().Key("background-tasks").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(4, app.listPadding())).Children(func() {
 						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.Gap(4)).Children(func() {
@@ -618,63 +616,144 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 						})
 					})
 				}
-				if status != "" || completedGroup >= 0 {
-					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, app.listPadding())).Children(func() {
-						height := app.activityRowHeight()
-						rowGap := float32(8)
-						if app.Mobile {
-							rowGap = 6
-						}
-						row := ui.Row().Key(fmt.Sprint("turn-status:", t.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.MinHeight(height), mygostyle.Gap(rowGap), mygostyle.Align(mygostyle.Center))
-						row.Children(func() {
-							phoneHint, desktopHint := "", false
-							if label := msgfmt.ThreadReconnectLabel(t); t.Busy && label != "" {
-								timing := msgfmt.ThreadReconnectTiming(t, time.Now())
-								detail := msgfmt.ThreadReconnectDetail(t)
-								accessLabel := label
-								if timing != "" {
-									accessLabel += " · " + timing
-								}
-								if detail != "" {
-									accessLabel += " · " + detail
-								}
-								reconnectRow := ui.Row().Key("reconnecting").Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), widgets.SwapFade).Label(accessLabel)
-								if detail != "" {
-									desktopHint = true
-									reconnectRow.Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
-								}
-								reconnectRow.Children(func() {
-									ui.Spinner().Style(mygostyle.FontSize(13), mygostyle.TextColor(widgets.WarnInk))
-									ui.Text(label).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
-									if timing != "" {
-										ui.Text("· "+timing).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
-									}
-									if detail != "" {
-										ui.Text("· "+detail).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted)).Tooltip(t.Status)
-									}
-								})
-							} else if status != "" {
-								var label ui.Element
-								if t.Busy {
-									label = widgets.RunningLabel(status).Key("working").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
-									if name == "" {
-										label.Tooltip(tr("Average output speed for this turn, including wait time."))
-									}
-								} else {
-									label = widgets.WorkingLabel("clock", status).Key("done").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
-									if completedGroup >= 0 {
-										label.Tooltip(msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp))
-									}
-								}
-								if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); t.Busy && hint != "" {
-									if app.Mobile {
-										phoneHint = hint
-									} else {
-										desktopHint = true
-										ui.Text("· "+hint).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk))
-									}
-								}
+			})
+			// Turn status row. Keep the row and its trailing accessory mounted
+			// across 1-second ticks and streaming updates so popovers anchored
+			// to the accessory never unmount and flicker.
+			turnStatusVisible := func() bool {
+				t := getThread()
+				groups := getGroups()
+				status, completedGroup := turnFooterStatus(t, groups, name != "")
+				return status != "" || completedGroup >= 0
+			}
+			turnHint := func() (phoneHint string, desktopHint bool) {
+				_ = busyTick.Get()
+				t := getThread()
+				if !t.Busy {
+					return "", false
+				}
+				if msgfmt.ThreadReconnectLabel(t) != "" {
+					return "", msgfmt.ThreadReconnectDetail(t) != ""
+				}
+				status, _ := turnFooterStatus(t, getGroups(), name != "")
+				if status == "" {
+					return "", false
+				}
+				if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); hint != "" {
+					if app.Mobile {
+						return hint, false
+					}
+					return "", true
+				}
+				return "", false
+			}
+			ui.Show(turnStatusVisible, func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, app.listPadding())).Children(func() {
+					height := app.activityRowHeight()
+					rowGap := float32(8)
+					if app.Mobile {
+						rowGap = 5
+					}
+					row := ui.Row().Key(fmt.Sprint("turn-status:", tid)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.MinHeight(height), mygostyle.Gap(rowGap), mygostyle.Align(mygostyle.Center))
+					row.Children(func() {
+						type statusMode uint8
+						const (
+							statusNone statusMode = iota
+							statusReconnecting
+							statusWorking
+							statusDone
+						)
+						ui.DynamicOn(func() statusMode {
+							t := getThread()
+							if t.Busy && msgfmt.ThreadReconnectLabel(t) != "" {
+								return statusReconnecting
 							}
+							status, _ := turnFooterStatus(t, getGroups(), name != "")
+							if status == "" {
+								return statusNone
+							}
+							if t.Busy {
+								return statusWorking
+							}
+							return statusDone
+						}, func(mode statusMode) {
+							switch mode {
+							case statusReconnecting:
+								reconnectRow := ui.Row().Key("reconnecting").Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), widgets.SwapFade)
+								reconnectRow.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+									if msgfmt.ThreadReconnectDetail(getThread()) != "" {
+										return mygostyle.Of(mygostyle.Grow(1), mygostyle.MinWidth(0))
+									}
+									return mygostyle.Attr{}
+								}))
+								reconnectRow.Label(func() string {
+									_ = busyTick.Get()
+									t := getThread()
+									accessLabel := msgfmt.ThreadReconnectLabel(t)
+									if timing := msgfmt.ThreadReconnectTiming(t, time.Now()); timing != "" {
+										accessLabel += " · " + timing
+									}
+									if detail := msgfmt.ThreadReconnectDetail(t); detail != "" {
+										accessLabel += " · " + detail
+									}
+									return accessLabel
+								})
+								reconnectRow.Children(func() {
+									ui.Dynamic(func() {
+										_ = busyTick.Get()
+										t := getThread()
+										label := msgfmt.ThreadReconnectLabel(t)
+										timing := msgfmt.ThreadReconnectTiming(t, time.Now())
+										detail := msgfmt.ThreadReconnectDetail(t)
+										ui.Spinner().Style(mygostyle.FontSize(13), mygostyle.TextColor(widgets.WarnInk))
+										ui.Text(label).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+										if timing != "" {
+											ui.Text("· "+timing).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(widgets.WarnInk)).Tooltip(t.Status)
+										}
+										if detail != "" {
+											ui.Text("· "+detail).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted)).Tooltip(t.Status)
+										}
+									})
+								})
+							case statusWorking:
+								statusText := func() string {
+									_ = busyTick.Get()
+									status, _ := turnFooterStatus(getThread(), getGroups(), name != "")
+									return status
+								}
+								label := widgets.RunningLabel(statusText).Key("working").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
+								if name == "" {
+									label.Tooltip(tr("Average output speed for this turn, including wait time."))
+								}
+								if !app.Mobile {
+									ui.Dynamic(func() {
+										_ = busyTick.Get()
+										t := getThread()
+										if hint := appmodel.StalledHint(t, len(app.C.ViewApprovals()) > 0, time.Now()); t.Busy && hint != "" {
+											ui.Text("· "+hint).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk))
+										}
+									})
+								}
+							case statusDone:
+								statusText := func() string {
+									status, _ := turnFooterStatus(getThread(), getGroups(), name != "")
+									return status
+								}
+								label := widgets.WorkingLabel("clock", statusText).Key("done").Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), widgets.SwapFade)
+								label.Tooltip(func() string {
+									groups := getGroups()
+									_, completedGroup := turnFooterStatus(getThread(), groups, name != "")
+									if completedGroup >= 0 {
+										return msgfmt.FormatMessageTimestamp(groups[completedGroup].Timestamp)
+									}
+									return ""
+								})
+							}
+						})
+						ui.Dynamic(func() {
+							t := getThread()
+							groups := getGroups()
+							_, completedGroup := turnFooterStatus(t, groups, name != "")
 							if completedGroup >= 0 {
 								if len(groups[completedGroup].Files) == 0 {
 									diffStatsView(groups[completedGroup].DiffStats, true)
@@ -683,25 +762,30 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 									return msgfmt.ResponseText(groups, completedGroup)
 								})
 							}
-							trailing := ui.Row().Key("trailing").Style(mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center))
-							if desktopHint {
-								trailing.Style(mygostyle.NoShrink(true))
-							} else {
-								trailing.Style(mygostyle.Grow(1))
+						})
+						trailing := ui.Row().Key("trailing").Style(mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center))
+						trailing.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+							if _, desktopHint := turnHint(); desktopHint {
+								return mygostyle.NoShrink(true)
 							}
-							trailing.Children(func() {
-								if phoneHint != "" {
-									ui.Text(tr("No response yet")).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(phoneHint)
-								}
-								if app.WorkingAccessory != nil {
-									ui.Row().Key("accessory").Children(app.WorkingAccessory)
-								} else if !app.Mobile && app.DesktopAccessory != nil {
-									ui.Row().Key("accessory").Children(func() { app.DesktopAccessory(t) })
-								}
-							})
+							return mygostyle.Grow(1)
+						}))
+						trailing.Children(func() {
+							if app.Mobile {
+								ui.Dynamic(func() {
+									if phoneHint, _ := turnHint(); phoneHint != "" {
+										ui.Text(tr("No response yet")).Style(mygostyle.NoShrink(true), mygostyle.SingleLine(true), mygostyle.FontSize(12), mygostyle.TextColor(widgets.WarnInk)).Tooltip(phoneHint)
+									}
+								})
+							}
+							if app.WorkingAccessory != nil {
+								ui.Row().Key("accessory").Children(app.WorkingAccessory)
+							} else if !app.Mobile && app.DesktopAccessory != nil {
+								ui.Row().Key("accessory").Children(func() { app.DesktopAccessory(ui.Untrack(getThread)) })
+							}
 						})
 					})
-				}
+				})
 			})
 		}
 
@@ -812,7 +896,28 @@ func latestReply(groups []msgfmt.MessageGroup) int {
 }
 
 // ContentWidth is how wide the messages, and what lines up with them, grow.
-func (app *View) ContentWidth() float32 { return 744 }
+func (app *View) ContentWidth() float32 { return widgets.ReadableContentWidth }
+
+func (app *View) bodyFontSize(c *ui.Context) float32 {
+	if app.Md.Theme != nil && app.Md.Theme.FontSize > 0 {
+		return app.Md.Theme.FontSize
+	}
+	return c.Theme().FontSize
+}
+
+func (app *View) desktopFontSizeKey() float32 {
+	if app.Mobile {
+		return 0
+	}
+	return widgets.DesktopMessageFontSize()
+}
+
+func (app *View) activityFontSize() float32 {
+	if app.Mobile {
+		return widgets.TypeMeta
+	}
+	return widgets.DesktopActivityFontSize(widgets.DesktopMessageFontSize())
+}
 
 func (app *View) TurnStatusVisible(t model.Thread) bool {
 	hintRev, dirtyFrom := hostDirtyHint(app.C)
@@ -827,7 +932,7 @@ func (app *View) GroupView(g msgfmt.MessageGroup) {
 }
 
 const (
-	replyGap    = 12
+	replyGap    = 14
 	activityGap = 4
 )
 
@@ -839,7 +944,7 @@ func (app *View) groupView(group func() msgfmt.MessageGroup, inlineFooter func()
 	hovered := ui.NewSignal(false)
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(activityGap)).OnHover(func(in bool) { hovered.Set(in) }).Children(func() {
 		ui.Show(func() bool { return group().ShowTimestamp }, func() {
-			ui.Text(func() string { return msgfmt.FormatMessageTimestamp(group().Timestamp) }).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), mygostyle.Margin(0, 0, replyGap-activityGap, 0))
+			ui.Text(func() string { return msgfmt.FormatMessageTimestamp(group().Timestamp) }).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), widgets.TabularNums, mygostyle.Margin(0, 0, replyGap-activityGap, 0))
 		})
 		ui.Column().Key("runs").Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 			if sender == "" {
@@ -990,7 +1095,7 @@ func (app *View) userGroupView(g msgfmt.MessageGroup, rows *ListHandle) {
 	}
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4)).Children(func() {
 		if g.ShowTimestamp {
-			ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11))
+			ui.Text(msgfmt.FormatMessageTimestamp(g.Timestamp)).Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.TextColor(widgets.Muted), mygostyle.FontSize(11), widgets.TabularNums)
 		}
 		app.messageView(g.Messages[0], false, rows)
 	})
@@ -1182,11 +1287,11 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 				})
 			}
 			// Short prompts stay compact; long ones wrap within a bounded bubble.
-			maxW := mygostyle.Px(560)
+			maxW := mygostyle.Px(540)
 			if app.Mobile {
 				maxW = mygostyle.Percent(100)
 			}
-			bubble := ui.Column().Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.MaxWidth(maxW), mygostyle.MinWidth(0), mygostyle.Background(widgets.Bubble), mygostyle.Radius(16), mygostyle.Padding(14), mygostyle.Gap(8))
+			bubble := ui.Column().Style(mygostyle.AlignSelf(mygostyle.End), mygostyle.MaxWidth(maxW), mygostyle.MinWidth(0), mygostyle.Background(widgets.Bubble), mygostyle.Radius(16), mygostyle.Padding(12, 16), mygostyle.Gap(8))
 			if ui.Untrack(app.imName) != "" {
 				if app.Mobile {
 					bubble.Style(mygostyle.MaxWidth(mygostyle.Percent(82)), mygostyle.Radius(18, 18, 6, 18), mygostyle.Padding(10, 15), mygostyle.Background(widgets.Bubble.Mix(widgets.Accent, 0.14)))
@@ -1223,7 +1328,7 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 			if active {
 				ui.Spinner().Style(mygostyle.FontSize(12))
 			}
-			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted))
+			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(app.activityFontSize()), mygostyle.TextColor(widgets.Muted))
 			if active && m.StartedAtMs > 0 {
 				ui.Dynamic(func() {
 					_ = app.sigLiveTick().Get()
@@ -1573,7 +1678,8 @@ func (app *View) threadMessage(message model.Message) {
 			end = m.End
 		}
 		b.WriteString(raw[end:])
-		style := MentionStyle(c.Theme().FontSize)
+		bodySize := app.bodyFontSize(c)
+		style := MentionStyle(bodySize)
 		type piece struct {
 			span        ui.Span
 			link, label string
@@ -1590,7 +1696,7 @@ func (app *View) threadMessage(message model.Message) {
 				mygostyle.Strikethrough(a.Strikethrough),
 			}
 			if a.Code {
-				attrs = append(attrs, mygostyle.Font(widgets.MonoFont), mygostyle.Background(mygostyle.Palette.Text.Alpha(.06)), mygostyle.Radius(4))
+				attrs = append(attrs, mygostyle.Font(widgets.MonoFont), mygostyle.FontSize(bodySize*0.84), mygostyle.Background(mygostyle.Palette.Text.Alpha(.06)), mygostyle.PaddingX(3), mygostyle.Radius(4))
 				if dest == "" && options.CodeLink != nil {
 					if link, ok := options.CodeLink(run.Text); ok {
 						dest = link
@@ -1641,7 +1747,7 @@ func (app *View) threadMessage(message model.Message) {
 						}
 					})
 				}
-			}).Style(mygostyle.MinWidth(0), mygostyle.FontSize(func() float32 { return c.Theme().FontSize }), mygostyle.LineHeight(1.7))
+			}).Style(mygostyle.MinWidth(0), mygostyle.FontSize(func() float32 { return app.bodyFontSize(c) }), mygostyle.LineHeight(1.6), mygostyle.Pretty(true))
 		})
 		return true
 	}

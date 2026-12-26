@@ -71,7 +71,7 @@ func (app *View) incoming(name, thread string, body func()) {
 					widgets.Icon("arrow-up-right", 13, widgets.Muted).Style(s.NoShrink(true))
 				}
 			})
-			ui.Column().Style(s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Background(widgets.Bubble), s.Radius(4, 16, 16, 16), s.Padding(10, 14), s.Gap(5)).Children(body)
+			ui.Column().Style(s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Background(widgets.Bubble), s.Radius(4, 16, 16, 16), s.Padding(12, 16), s.Gap(6)).Children(body)
 		})
 	})
 }

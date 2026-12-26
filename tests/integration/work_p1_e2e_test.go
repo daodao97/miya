@@ -505,6 +505,10 @@ func TestP1DesktopAndMobileSnapshotsAndNarrowScreens(t *testing.T) {
 			m.ReceiveCollaboration(data, "")
 			tt.Advance(time.Second)
 
+			if !tt.HasText("结果待查看") || !tt.HasText("自动接收已暂停") {
+				t.Fatalf("mobile work item lost its pending result or pause context: %v", tt.Texts())
+			}
+			saveMobileNativeSnapshot(t, tt, "p1-work-ready-mobile-"+theme+"-zh")
 			if err := tt.Click("每日健康巡检"); err != nil {
 				t.Fatalf("mobile expand automation work item: %v texts=%v", err, tt.Texts())
 			}

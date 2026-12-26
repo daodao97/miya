@@ -73,6 +73,8 @@ func (p InboxPalette) resolved() InboxPalette {
 type InboxView struct {
 	Bots            []bot.View
 	Threads         func(string) []model.Thread
+	Source          string
+	Collaboration   *model.CollaborationStatus
 	Waiting, Unread func(model.Thread) bool
 	WaitingReason   func(model.Thread) string
 	Open            func(model.Thread)
@@ -84,9 +86,9 @@ type InboxView struct {
 }
 
 type botChat struct {
-	bot                   bot.View
-	thread                model.Thread
-	home, waiting, unread bool
+	bot                          bot.View
+	thread                       model.Thread
+	home, waiting, unread, ready bool
 }
 
 func (v InboxView) chats() []botChat {
@@ -99,7 +101,11 @@ func (v InboxView) chats() []botChat {
 			}
 			home := t.ServerID == b.HomeServerID && (b.HomeAgent == "" || model.ThreadAgent(t) == b.HomeAgent) && (b.ProfileID == "" || model.ThreadProfileID(t) == b.ProfileID)
 			found = found || home
-			rows = append(rows, botChat{b, t, home, v.Waiting(t), !t.Busy && !t.Loading && v.Unread(t)})
+			idle := !t.Busy && !t.Loading
+			rows = append(rows, botChat{
+				bot: b, thread: t, home: home, waiting: v.Waiting(t),
+				unread: idle && v.Unread(t), ready: idle && v.Collaboration.ResultReady(v.Source, t),
+			})
 		}
 		if !found {
 			rows = append(rows, botChat{bot: b, home: true})
@@ -166,10 +172,14 @@ func (v InboxView) Messages() {
 				reason = v.WaitingReason(t)
 			}
 			detail := msgfmt.ActivityDetail(t, r.waiting, reason)
+			if r.ready && !r.waiting && !r.unread {
+				// The last reply may still say that the worker is running.
+				detail = tr("In Work items")
+			}
 			if t.Busy && detail == "" {
 				detail = tr("Working…")
 			}
-			if b.Paused && !t.Busy && !r.waiting {
+			if b.Paused && !t.Busy && !r.waiting && !r.ready {
 				detail = textutil.FirstNonEmpty(fallback, tr("Paused"))
 			}
 			detail = textutil.FirstNonEmpty(detail, t.Title, fallback, tr("Open chat"))
@@ -207,6 +217,11 @@ func (v InboxView) Messages() {
 						inboxPill(tr("Waiting for you"), p.Warn, p.Warn.Alpha(0.14), font)
 					case t.Busy:
 						inboxRunningDot(p.Accent, tr("Working…"))
+					case r.ready:
+						inboxPill(tr("Result ready"), p.Muted, p.Subtle, font)
+						if r.unread {
+							SidebarUnreadDot(v.Dark, title)
+						}
 					case r.unread:
 						SidebarUnreadDot(v.Dark, title)
 					case b.Paused:
@@ -602,7 +617,8 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 	selected := f.selected == itemKey
 	accepted := !it.AcceptedAt.IsZero()
 	missingReport := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable
-	pausedFixed := !isAuto && it.ResultAvailability == dg.ResultAvailable && it.Notification == string(dg.NotifyPending) && it.ReceivingPaused
+	ready := !isAuto && dg.NotifyState(it.Notification).ResultReady(dg.State(it.Kind), it.ResultAvailability, accepted)
+	pausedFixed := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultAvailable && it.Notification == string(dg.NotifyPending) && it.ReceivingPaused
 
 	stateLabel := collaborationStateLabel(dg.State(it.Kind))
 	if isAuto {
@@ -636,7 +652,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		if missingReport {
 			parts = append(parts, tr("Execution finished without a report"))
 		} else if pausedFixed {
-			parts = append(parts, tr("Auto-receive paused · fixed result ready"))
+			parts = append(parts, tr("Auto-receive paused"))
 		} else if excerpt := cleanSingleLine(textutil.FirstNonEmpty(it.UserAction, it.Detail)); excerpt != "" {
 			parts = append(parts, excerpt)
 		}
@@ -665,8 +681,8 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 					inboxPill(tr("Waiting for you"), p.Warn, p.Warn.Alpha(0.14), font)
 				case accepted:
 					inboxPill(tr("Accepted manually"), p.OK, p.OK.Alpha(0.14), font)
-				case pausedFixed:
-					inboxPill(tr("Auto-receive paused"), p.Muted, p.Subtle, font)
+				case ready:
+					inboxPill(tr("Result ready"), p.Muted, p.Subtle, font)
 				case it.Kind == string(dg.Failed):
 					inboxPill(stateLabel, p.Danger, p.Danger.Alpha(0.12), font)
 				case it.Kind == string(dg.Interrupted):

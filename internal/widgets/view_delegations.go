@@ -28,6 +28,17 @@ type CollaborationPanelView struct {
 	CompactToggle   bool
 	Call            collaborationCall
 	OpenThread      func(string)
+	// Current, when set, returns the live view state so a mounted Draw or
+	// DrawToggle reads updated connection, capability, and layout flags
+	// without tearing down and remounting its popover.
+	Current func() CollaborationPanelView
+}
+
+func (v CollaborationPanelView) current() CollaborationPanelView {
+	if v.Current != nil {
+		return v.Current()
+	}
+	return v
 }
 
 // The desktop and phone render this same task card and action state machine.
@@ -37,22 +48,52 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 		return
 	}
 	var cancel func()
-	schedule := func(d time.Duration) {
+	var seq uint64
+	var schedule func(time.Duration)
+	schedule = func(d time.Duration) {
 		if cancel != nil {
 			cancel()
 			cancel = nil
 		}
-		if !v.Connected || p.From == "" {
+		cur := ui.Untrack(v.current)
+		if !cur.Connected || p.From == "" {
 			return
 		}
+		seq++
+		mySeq := seq
 		cancel = c.After(d, func() {
-			p.Refresh(v.Capability, v.Call, false)
+			if seq != mySeq {
+				return
+			}
+			cancel = nil
+			cur := ui.Untrack(v.current)
+			if !cur.Connected || p.From == "" {
+				return
+			}
+			p.Refresh(cur.Capability, cur.Call, false)
+			if seq == mySeq && !ui.Untrack(p.Hidden) {
+				schedule(time.Second)
+			}
 		})
 	}
 	ui.OnCleanup(func() {
+		seq++
 		if cancel != nil {
 			cancel()
+			cancel = nil
 		}
+	})
+	type refreshState struct {
+		connected bool
+		capRev    uint64
+	}
+	state := ui.NewMemo(func() refreshState {
+		cur := v.current()
+		var rev uint64
+		if cur.Capability != nil {
+			rev = cur.Capability.Revision
+		}
+		return refreshState{connected: cur.Connected, capRev: rev}
 	})
 	if v.Connected && p.From != "" {
 		schedule(0)
@@ -60,10 +101,13 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 	ui.Effect(func() {
 		_ = p.sigRev().Get()
 		_ = p.sigOpen().Get()
-		if !v.Connected || p.From == "" {
+		st := state.Get()
+		if !st.connected || p.From == "" {
 			return
 		}
 		if p.LoadedAt.IsZero() && !p.Loaded {
+			schedule(0)
+		} else if p.Loaded && st.capRev != p.Revision {
 			schedule(0)
 		} else if !p.Hidden() {
 			schedule(time.Second)
@@ -74,7 +118,8 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 	ui.Show(func() bool {
 		_ = p.sigRev().Get()
 		_ = p.sigOpen().Get()
-		return !p.Hidden() && !v.ToggleElsewhere
+		cur := v.current()
+		return !p.Hidden() && !cur.ToggleElsewhere
 	}, func() {
 		// It fades in as a task starts, and away once none needs the person.
 		ui.Row().Key("collaboration").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center), CrossFade).Children(func() {
@@ -86,31 +131,65 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 	})
 }
 
+type collaborationContentState struct {
+	connected    bool
+	readOnly     bool
+	stale        bool
+	storageError string
+	opsKey       string
+}
+
 func (p *CollaborationPanel) drawContent(v CollaborationPanelView) {
 	pals := v.Palette
-	ui.Dynamic(func() {
-		_ = p.sigRev().Get()
-		locked := !v.Connected || v.ReadOnly || v.Capability.Stale || p.storageError != "" || p.Pending != nil
-		button := func(id, label string, disabled bool, action func()) {
-			b := ui.ButtonBase().Key(id).Style(s.MinHeight(36), s.Padding(6, 9), s.Radius(8)).Label(label).Disabled(disabled)
-			b.Children(func() {
-				ui.Text(label).Style(s.FontSize(12), s.TextColor(pals.Ink))
-			})
-			b.OnClick(func() {
-				action()
-			})
+	// Memoize the subset of view fields that affect popover content so
+	// unrelated streaming revisions do not rebuild the task list or detail.
+	liveState := ui.NewMemo(func() collaborationContentState {
+		cur := v.current()
+		st := collaborationContentState{
+			connected: cur.Connected,
+			readOnly:  cur.ReadOnly,
 		}
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
-			if !v.Connected {
+		if cur.Capability != nil {
+			st.stale = cur.Capability.Stale
+			st.storageError = cur.Capability.StorageError
+			st.opsKey = strings.Join(cur.Capability.Operations, ",")
+		}
+		return st
+	})
+	makeButton := func(id, label string, disabled any, action func()) {
+		b := ui.ButtonBase().Key(id).Style(s.MinHeight(36), s.Padding(6, 9), s.Radius(8)).Label(label)
+		switch d := disabled.(type) {
+		case bool:
+			b.Disabled(d)
+		case func() bool:
+			b.Disabled(d)
+		}
+		b.Children(func() {
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(pals.Ink))
+		})
+		b.OnClick(func() {
+			action()
+		})
+	}
+	button := func(id, label string, disabled bool, action func()) {
+		makeButton(id, label, disabled, action)
+	}
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+		ui.Dynamic(func() {
+			_ = p.sigRev().Get()
+			st := liveState.Get()
+			cur := ui.Untrack(v.current)
+			locked := !st.connected || st.readOnly || st.stale || p.storageError != "" || p.Pending != nil
+			if !st.connected {
 				ui.Text(tr("Offline · Showing saved task data")).Style(s.FontSize(12), s.TextColor(pals.Muted))
 			}
-			if p.storageError != "" || v.Capability.StorageError != "" {
-				ui.Text(tr("Task storage unavailable: ")+textutil.FirstNonEmpty(p.storageError, v.Capability.StorageError)).Style(s.FontSize(12), s.TextColor(Danger), s.Width(s.Fill))
+			if p.storageError != "" || st.storageError != "" {
+				ui.Text(tr("Task storage unavailable: ")+textutil.FirstNonEmpty(p.storageError, st.storageError)).Style(s.FontSize(12), s.TextColor(Danger), s.Width(s.Fill))
 			}
 			if p.paused {
 				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Text(tr("Receiving results is paused")).Style(s.FontSize(12), s.TextColor(pals.Muted))
-					button("resume", tr("Resume receiving results"), locked, func() { p.Submit("resume", nil, v.Call) })
+					button("resume", tr("Resume receiving results"), locked, func() { p.Submit("resume", nil, cur.Call) })
 				})
 			}
 			if p.Err != "" {
@@ -120,24 +199,43 @@ func (p *CollaborationPanel) drawContent(v CollaborationPanelView) {
 				if p.Busy {
 					ui.Text(tr("Submitting task request…")).Style(s.FontSize(12), s.TextColor(pals.Muted))
 				} else {
-					button("retry-request", tr("Retry the same request"), !v.Connected, func() { p.Retry(v.Call) })
+					button("retry-request", tr("Retry the same request"), !st.connected, func() { p.Retry(cur.Call) })
 				}
 			}
-			// A task's detail and the list cross over as one opens and goes
-			// back, each keyed by what it shows.
-			if p.Selected != "" {
-				ui.Column().Key("detail:"+p.Selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), CrossFade).Children(func() {
-					p.drawDetail(v, locked, button)
+		})
+		// A task's detail and the list cross over only when the selection
+		// changes, not on background task refreshes.
+		ui.DynamicOn(func() string {
+			_ = p.sigRev().Get()
+			return p.Selected
+		}, func(selected string) {
+			if selected != "" {
+				ui.Column().Key("detail:"+selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), CrossFade).Children(func() {
+					ui.Dynamic(func() {
+						_ = p.sigRev().Get()
+						st := liveState.Get()
+						cur := ui.Untrack(v.current)
+						locked := !st.connected || st.readOnly || st.stale || p.storageError != "" || p.Pending != nil
+						p.drawDetail(cur, locked, button)
+					})
 				})
 				return
 			}
-			ui.Column().Key("tasks").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), CrossFade).Children(func() { p.drawTasks(v, locked, button) })
+			ui.Column().Key("tasks").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), CrossFade).Children(func() {
+				ui.Dynamic(func() {
+					_ = p.sigRev().Get()
+					st := liveState.Get()
+					cur := ui.Untrack(v.current)
+					locked := !st.connected || st.readOnly || st.stale || p.storageError != "" || p.Pending != nil
+					p.drawTasks(cur, locked, button, makeButton)
+				})
+			})
 		})
 	})
 }
 
 // drawTasks is the panel's list of tasks, with its actions.
-func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, button collaborationButton) {
+func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, button collaborationButton, makeButton func(string, string, any, func())) {
 	pals := v.Palette
 	if p.Loaded && len(p.Rows) == 0 {
 		ui.Text(tr("No collaboration tasks yet")).Style(s.FontSize(12), s.TextColor(pals.Muted))
@@ -153,7 +251,7 @@ func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, bu
 						if text := textutil.FirstNonEmpty(task.ResultSummary, task.Progress); text != "" {
 							ui.Text(msgfmt.NativeText(text)).Style(s.FontSize(12), s.TextColor(pals.Muted), s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"))
 						}
-						if notice := collaborationNotificationLabel(task.Notification); notice != "" {
+						if notice := task.notificationLabel(); notice != "" {
 							ui.Text(notice).Style(s.FontSize(11), s.TextColor(pals.Muted))
 						}
 					})
@@ -170,7 +268,10 @@ func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, bu
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
 		if p.next != "" {
-			button("more", tr("Load more"), p.loading || !v.Connected, func() { p.Refresh(v.Capability, v.Call, true) })
+			makeButton("more", tr("Load more"), func() bool { return p.sigLoading().Get() || !v.Connected }, func() {
+				cur := ui.Untrack(v.current)
+				p.Refresh(cur.Capability, cur.Call, true)
+			})
 		}
 		active := false
 		for _, task := range p.Rows {
@@ -182,12 +283,22 @@ func (p *CollaborationPanel) drawTasks(v CollaborationPanelView, locked bool, bu
 		if active {
 			button("cancel-all", tr("Stop all delegated tasks"), locked, func() { p.Submit("cancel_all", nil, v.Call) })
 		}
-		button("refresh", tr("Refresh"), !v.Connected || p.loading, func() {
+		makeButton("refresh", tr("Refresh"), func() bool { return !v.Connected || p.sigLoading().Get() }, func() {
+			cur := ui.Untrack(v.current)
 			p.Loaded = false
 			p.LoadedAt = time.Time{}
-			p.Refresh(v.Capability, v.Call, false)
+			p.Refresh(cur.Capability, cur.Call, false)
 		})
 	})
+}
+
+func (task CollaborationTaskView) notificationLabel() string {
+	// List rows omit the full result, detail responses include it.
+	availability := textutil.FirstNonEmpty(task.Result.Availability, task.Availability)
+	if dg.NotifyState(task.Notification).ResultReady(task.State, availability, !task.AcceptedAt.IsZero()) {
+		return tr("Result ready")
+	}
+	return collaborationNotificationLabel(task.Notification)
 }
 
 // Hidden reports whether the panel has nothing that needs the person. The
@@ -220,7 +331,12 @@ func (p *CollaborationPanel) DrawToggle(v CollaborationPanelView) {
 	c := ui.Current()
 	pals := v.Palette
 	openSig := p.sigOpen()
-	ui.Watch(openSig.Get, func(open, _ bool) { p.Open = open })
+	ui.Watch(openSig.Get, func(open, _ bool) {
+		if p.Open != open {
+			p.Open = open
+			p.bump()
+		}
+	})
 
 	b := ui.ButtonBase().Key("toggle").Style(s.MinHeight(36), s.Padding(4, 8), s.Radius(8), s.MinWidth(0)).Label(func() string {
 		_ = p.sigRev().Get()
@@ -234,7 +350,8 @@ func (p *CollaborationPanel) DrawToggle(v CollaborationPanelView) {
 			Icon("git-branch", 14, pals.Muted)
 			label := ui.Text(func() string {
 				_ = p.sigRev().Get()
-				if v.CompactToggle {
+				cur := v.current()
+				if cur.CompactToggle {
 					return fmt.Sprintf("%d", len(p.Rows))
 				}
 				return p.title()
@@ -245,8 +362,7 @@ func (p *CollaborationPanel) DrawToggle(v CollaborationPanelView) {
 				label.Style(s.TextColor(pals.Ink))
 			}
 			ui.Show(func() bool {
-				_ = p.sigRev().Get()
-				return p.loading
+				return p.sigLoading().Get()
 			}, func() {
 				ui.Spinner().Style(s.FontSize(12))
 			})
@@ -319,7 +435,7 @@ func (p *CollaborationPanel) drawDetail(v CollaborationPanelView, locked bool, b
 	if task.RecheckError != "" {
 		ui.Text(task.RecheckError).Style(s.FontSize(12), s.TextColor(Danger), s.Width(s.Fill))
 	}
-	if notice := collaborationNotificationLabel(task.Notification); notice != "" {
+	if notice := task.notificationLabel(); notice != "" {
 		ui.Text(notice).Style(s.FontSize(12), s.TextColor(pals.Muted))
 	}
 	if task.DeliveryReason != "" {

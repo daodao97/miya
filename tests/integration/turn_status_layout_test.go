@@ -167,3 +167,153 @@ func TestTurnStatusKeepsPositionAfterCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentTaskPopoverStaysSteadyDuringLiveTurn(t *testing.T) {
+	for _, surface := range []string{"desktop", "phone-390"} {
+		t.Run(surface, func(t *testing.T) {
+			start := time.Now().Add(-10 * time.Second).UnixMilli()
+			thread := model.Thread{ID: 1, ServerID: "s1", Title: "Status", TurnID: "current", Busy: true, HistoryLoaded: true, Loaded: true, StartedAtMs: start, Messages: []model.Message{
+				{ID: 1, Role: "user", Content: "Build it", TurnID: "current"},
+				{ID: 2, Role: "assistant", Content: "Working on it", TurnID: "current", StartedAtMs: start},
+			}}
+			var tt *ui.Tester
+			var setThread func(model.Thread)
+			var setDark func()
+			var pane *widgets.CollaborationPanel
+			if surface == "desktop" {
+				app, tester := testApp(t)
+				tt = tester
+				app.C.(*controller.Controller).SetReady(true)
+				app.C.(*controller.Controller).SetStatus("")
+				app.C.(*controller.Controller).CollaborationRemote = &model.CollaborationStatus{Version: 1}
+				setThread = func(th model.Thread) {
+					app.C.(*controller.Controller).SetThreads([]model.Thread{th})
+					app.C.(*controller.Controller).SetActive(th.ID)
+					app.C.(*controller.Controller).SetRevision(app.C.(*controller.Controller).Revision() + 1)
+				}
+				setDark = func() {
+					app.Appearance = "dark"
+					app.Bump()
+					tt.SetDark(true)
+				}
+				setThread(thread)
+				pane, _, _ = app.CollaborationPane(thread)
+			} else {
+				m := testMobileApp()
+				m.State.Collaboration = &model.CollaborationStatus{Version: 1}
+				m.OpenThread(thread)
+				setThread = func(th model.Thread) { m.State.Projects[0].Threads[0] = th; m.ShowThread(th) }
+				setDark = func() { tt.SetDark(true) }
+				setThread(thread)
+				pane, _, _ = m.CollaborationPane()
+				tt = ui.NewTester(m.ViewRoot, 390, 750)
+			}
+			task := widgets.CollaborationTaskView{
+				ID:        "review",
+				Title:     "Review changes",
+				Agent:     appmodel.AgentCodex,
+				Workspace: "/workspace/project",
+				State:     "running",
+				Revision:  1,
+				Progress:  "Inspecting files",
+			}
+			pane.Loaded, pane.LoadedAt = true, time.Now()
+			pane.Rows = []widgets.CollaborationTaskView{task}
+			pane.Details[task.ID] = task
+			pane.SetOpen(false)
+			tt.Frame()
+			tt.Frame()
+
+			if err := tt.Click("Agent tasks (1)"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+
+			popupRect := func() ui.Rect {
+				t.Helper()
+				r, ok := tt.Find("Agent tasks")
+				if !ok {
+					t.Fatalf("task popover disappeared: %v", tt.Texts())
+				}
+				return r
+			}
+			sample := func(r ui.Rect) [2]uint32 {
+				img := tt.Image()
+				c1 := img.RGBAAt(int(r.X)+6, int(r.Y)+6)
+				c2 := img.RGBAAt(int(r.X+r.W)-6, int(r.Y+r.H)-6)
+				pack := func(a, b, c, d uint8) uint32 {
+					return uint32(a)<<24 | uint32(b)<<16 | uint32(c)<<8 | uint32(d)
+				}
+				return [2]uint32{pack(c1.R, c1.G, c1.B, c1.A), pack(c2.R, c2.G, c2.B, c2.A)}
+			}
+			baseRect := popupRect()
+			basePixels := sample(baseRect)
+			assertSteady := func(reason string) {
+				t.Helper()
+				for _, dt := range []time.Duration{0, 30 * time.Millisecond, 60 * time.Millisecond} {
+					if dt == 0 {
+						tt.Frame()
+					} else {
+						tt.Advance(dt)
+					}
+					if !pane.Open {
+						t.Fatalf("popover closed during %s", reason)
+					}
+					r := popupRect()
+					if r != baseRect {
+						t.Fatalf("popover jumped during %s: got %v, want %v", reason, r, baseRect)
+					}
+					if got := sample(r); got != basePixels {
+						t.Fatalf("popover flashed during %s (dt=%v): got %x, want %x", reason, dt, got, basePixels)
+					}
+				}
+			}
+
+			// 1. Live 1-second busy tick while the popover is open.
+			tt.Advance(time.Second)
+			assertSteady("busy tick")
+			saveMobileNativeSnapshot(t, tt, "agent-task-live-"+surface+"-light")
+
+			// 2. Streaming text updates on the conversation thread.
+			thread.Messages = append([]model.Message(nil), thread.Messages...)
+			thread.Messages[1].Content = "Working on it, streaming more tokens…"
+			setThread(thread)
+			assertSteady("streaming update")
+
+			// 3. Another streaming update + another 1-second busy tick.
+			thread.Messages = append([]model.Message(nil), thread.Messages...)
+			thread.Messages[1].Content = "Working on it, streaming even more tokens…"
+			setThread(thread)
+			tt.Advance(time.Second)
+			assertSteady("streaming + busy tick")
+
+			// 4. Turn completion while popover remains open.
+			thread.Busy = false
+			thread.CompletedAtMs = start + 12000
+			thread.Messages = append([]model.Message(nil), thread.Messages...)
+			thread.Messages[1].CompletedAtMs = thread.CompletedAtMs
+			setThread(thread)
+			assertSteady("turn completion")
+
+			// 5. Open task detail and verify streaming/busy updates keep detail steady too.
+			if err := tt.Click("Review changes"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			baseRect = popupRect()
+			basePixels = sample(baseRect)
+			thread.Busy = true
+			thread.CompletedAtMs = 0
+			setThread(thread)
+			assertSteady("detail view busy update")
+			tt.Advance(time.Second)
+			assertSteady("detail view busy tick")
+
+			setDark()
+			t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+			tt.Frame()
+			tt.Advance(time.Second)
+			saveMobileNativeSnapshot(t, tt, "agent-task-live-"+surface+"-dark")
+		})
+	}
+}

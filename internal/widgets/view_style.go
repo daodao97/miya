@@ -247,11 +247,11 @@ func CachedImage(src string) ui.ImageSource {
 // frames while a conversation runs: a third of a core at the display's
 // rate, a fifth at 24 frames a second. The label changes once a second,
 // using tabular numerals so elapsed counters do not jitter horizontally.
-func WorkingLabel(symbol, s string) ui.Element {
+func WorkingLabel[V ui.StringValue](symbol string, s V) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
 		Icon(symbol, 15, Muted).Style(style.NoShrink(true))
-		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Muted))
+		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Muted), TabularNums)
 	})
 	return row
 }
@@ -259,7 +259,7 @@ func WorkingLabel(symbol, s string) ui.Element {
 // RunningLabel shows an in-progress turn status with a crisp accent indicator
 // dot so live work reads distinctly from completed timestamps without adding
 // continuous frame redraws or shifting layout geometry on completion.
-func RunningLabel(s string) ui.Element {
+func RunningLabel[V ui.StringValue](s V) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
 		runningIndicator()

@@ -77,7 +77,26 @@ func (m *Manager) publish() {
 			v.active++
 		}
 	}
+	for _, w := range v.Watches {
+		if w.State != NotifyPending {
+			continue
+		}
+		t := v.Tasks[w.TaskID]
+		if w.State.ResultReady(t.State, t.Result.Availability, !t.AcceptedAt.IsZero()) {
+			if v.readyReceivers == nil {
+				v.readyReceivers = make(map[string]bool)
+			}
+			v.readyReceivers[w.Notify] = true
+		}
+	}
 	m.view.Store(&v)
+}
+
+// ResultReceivers takes the revision and its UI indicators from the same
+// publication. Reading chat state never has to scan old tasks or deliveries.
+func (m *Manager) ResultReceivers() (uint64, map[string]bool) {
+	v := m.view.Load()
+	return v.Revision, maps.Clone(v.readyReceivers)
 }
 
 func (m *Manager) HasActiveExecutions() bool { return m.view.Load().active != 0 }
@@ -157,13 +176,21 @@ func (m *Manager) Read(id string) (Task, error) {
 }
 
 func (m *Manager) FindRequest(from, requestID string) (Task, bool) {
-	for _, t := range m.view.Load().Tasks {
+	t, _, ok := m.FindRequestWithNotification(from, requestID)
+	return t, ok
+}
+
+// FindRequestWithNotification keeps a call card's task and its notification
+// consistent even if delivery or acceptance changes during rendering.
+func (m *Manager) FindRequestWithNotification(from, requestID string) (Task, NotifyState, bool) {
+	v := m.view.Load()
+	for _, t := range v.Tasks {
 		if t.From == from && t.RequestID == requestID {
 			t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
-			return t, true
+			return t, v.Watches[watchKey(t.ID, from)].State, true
 		}
 	}
-	return Task{}, false
+	return Task{}, "", false
 }
 
 // Health is read without acquiring the writer lock, which may be waiting for IO.

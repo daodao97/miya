@@ -69,13 +69,13 @@ func (m *App) settingsGroup(title, footer string, body func()) {
 }
 
 func (m *App) settingsGroupWithFooter(title string, footer func() string, body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		if title != "" {
-			ui.Text(title).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), s.Padding(0, 16, 0, 16))
+			ui.Text(title).Style(widgets.EyebrowLabel(m.Font(13)), s.FontWeight(500), s.TextColor(m.Pal.muted), s.Padding(0, 16, 0, 16))
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Background(m.settingsSurface()), s.Radius(12), s.Overflow(s.Clip)).Children(body)
 		ui.Show(func() bool { return footer() != "" }, func() {
-			ui.Text(footer).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), s.LineHeight(1.3), s.Padding(0, 16, 0, 16))
+			ui.Text(footer).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted), widgets.ProseBody(1.45), s.Padding(2, 16, 0, 16))
 		})
 	})
 }

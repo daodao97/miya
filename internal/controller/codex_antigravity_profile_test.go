@@ -881,10 +881,19 @@ done
 		}
 	}
 
+	// The fake CLI logs turn/start before the controller processes the
+	// events. Wait for completion before releasing the isolated data dir.
 	waitUntil(t, 10*time.Second, func() bool {
-		turnsLog, err := os.ReadFile(filepath.Join(logDir, "turns-secondary.log"))
-		return err == nil && strings.Contains(string(turnsLog), "TURN_START=secondary")
-	}, "secondary Codex profile connected on demand and executed automation turn")
+		var done bool
+		onMain(func() {
+			for _, th := range c.Threads() {
+				if th.ServerID == "auto-tid-secondary" && !th.Busy && lastAssistantText(th) == "done-by-secondary" {
+					done = true
+				}
+			}
+		})
+		return done
+	}, "secondary Codex profile connected on demand and completed the automation turn")
 
 	if _, err := os.Stat(filepath.Join(logDir, "turns-default.log")); err == nil {
 		t.Fatalf("default Codex profile must not receive secondary profile's automation run")

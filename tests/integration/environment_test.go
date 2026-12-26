@@ -5,13 +5,35 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 
 	"miya/internal/agent/integrations"
 	"miya/internal/controller"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/testenv"
 	desktopui "miya/internal/ui"
 )
+
+var desktopQAMain func(*testing.M)
+
+func TestMain(m *testing.M) {
+	if desktopQAMain != nil && os.Getenv("MIYA_DESKTOP_QA_DIR") != "" {
+		desktopQAMain(m)
+		return
+	}
+	if isHelper() {
+		m.Run()
+		return
+	}
+	realAgents := os.Getenv("MIYA_CLAUDE_REAL") != "" ||
+		os.Getenv("MIYA_CLAUDE_BACKGROUND_LIVE") == "1" || os.Getenv("MIYA_COLLABORATION_LIVE_TEST") == "1"
+	testenv.Run(m, realAgents)
+}
+
+func isHelper() bool {
+	return os.Getenv("MIYA_WEB_DISCOVERY_HELPER") != "" || os.Getenv("MIYA_COLLABORATION_MCP_HELPER") != ""
+}
 
 // isolated refuses the installed app's background service. Without a data
 // directory of its own, a window factory would connect to it, and from a test
@@ -31,7 +53,7 @@ func refusedWindow(err error) desktopui.Host {
 func init() {
 	// Helper processes intentionally run in a temporary project. Discovery
 	// identifies their listeners by that cwd, so preserve the parent's choice.
-	if os.Getenv("MIYA_WEB_DISCOVERY_HELPER") != "" || os.Getenv("MIYA_COLLABORATION_MCP_HELPER") != "" {
+	if isHelper() {
 		return
 	}
 	_, source, _, ok := runtime.Caller(0)

@@ -298,11 +298,15 @@ func (m *App) drawerBots() {
 					if v.Paused {
 						nameEl.Style(style.TextColor(p.muted))
 					}
-					var waiting, running, unread bool
+					var waiting, running, unread, ready bool
 					for _, thread := range m.State.BotThreads[v.HomePath] {
 						waiting = waiting || m.waitingForReply(thread)
 						running = running || thread.Busy && !thread.Loading
 						unread = unread || !thread.Busy && !thread.Loading && m.completionUnread(thread)
+						ready = ready || m.State.Collaboration.ResultReady(m.State.ReferenceSource, thread)
+					}
+					if ready && !waiting && !running {
+						ui.Text(tr("Result ready")).Style(style.FontSize(m.Font(12)), style.TextColor(p.muted), style.NoShrink(true), style.SingleLine(true))
 					}
 					if waiting || running || unread {
 						ui.Row().Key("status").Style(style.Width(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -1578,6 +1582,8 @@ func (m *App) botInbox() {
 				widgets.InboxView{
 					Bots:          m.State.Bots,
 					Threads:       func(path string) []model.Thread { return m.State.BotThreads[path] },
+					Source:        m.State.ReferenceSource,
+					Collaboration: m.State.Collaboration,
 					Waiting:       m.waitingForReply,
 					WaitingReason: waitingReason,
 					Unread:        m.completionUnread,

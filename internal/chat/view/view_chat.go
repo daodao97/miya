@@ -256,12 +256,12 @@ func diffStatsView(stats model.DiffLineStats, showZero bool) {
 	if stats.Added == 0 && stats.Deleted == 0 {
 		return
 	}
-	ui.Row().Style(s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.NoShrink(true), s.Gap(3), s.Align(s.Center)).Children(func() {
 		if stats.Added > 0 || showZero {
-			ui.Textf("+%d", stats.Added).Style(s.TextColor(widgets.Success), s.FontSize(11))
+			ui.Textf("+%d", stats.Added).Style(s.TextColor(widgets.Success), s.FontSize(11), widgets.TabularNums)
 		}
 		if stats.Deleted > 0 || showZero {
-			ui.Textf("−%d", stats.Deleted).Style(s.TextColor(widgets.Danger), s.FontSize(11))
+			ui.Textf("−%d", stats.Deleted).Style(s.TextColor(widgets.Danger), s.FontSize(11), widgets.TabularNums)
 		}
 	})
 }

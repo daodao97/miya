@@ -40,7 +40,7 @@ func SidebarActivityThreads(projects []model.ProjectSnapshot, waits, unread func
 
 // SidebarRecentThreads returns recent cross-project conversations ordered by
 // latest activity, excluding conversations already listed in activity groups
-// (waiting, running, completed) and settled automation runs.
+// (waiting, running, completed) and unattended automation runs.
 func SidebarRecentThreads(projects []model.ProjectSnapshot, waits, unread func(model.Thread) bool) []model.Thread {
 	seen := map[int]bool{}
 	var recent []model.Thread
@@ -56,7 +56,7 @@ func SidebarRecentThreads(projects []model.ProjectSnapshot, waits, unread func(m
 			if (waits != nil && waits(thread)) || thread.Busy || (unread != nil && unread(thread)) {
 				continue
 			}
-			if thread.Automation != "" {
+			if automationOnly(thread) {
 				continue
 			}
 			recent = append(recent, thread)

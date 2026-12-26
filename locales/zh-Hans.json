@@ -2698,7 +2698,8 @@
   "workAttemptsShortCount": "尝试 (%d)",
   "workPausedFixedNotice": "原会话自动接收已暂停，可直接在此查看和验收固定结果，不会恢复自动投递。",
   "workAutoReceivePaused": "自动接收已暂停",
-  "workAutoReceivePausedReady": "自动接收已暂停 · 固定结果可查看",
+  "workResultReady": "结果待查看",
+  "workResultReadyHint": "在「事项」查看",
   "workCancelCheckIn": "取消复查",
   "workCancelledCheckIn": "已取消复查",
   "workCheckBackAt": "复查时间",
@@ -2734,5 +2735,7 @@
   "workMetricUnitDiffers": "单位不一致，不计算差值",
   "workViewGitDiff": "查看 Git 改动",
   "workViewGitDiffCount": "查看 Git 改动 (%d)",
-  "workMetricPercentagePoints": "个百分点"
+  "workMetricPercentagePoints": "个百分点",
+  "messageFontSize": "消息字体大小",
+  "messageFontSizeHelp": "用于桌面端对话正文与输入框。"
 }

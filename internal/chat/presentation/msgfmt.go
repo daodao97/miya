@@ -227,13 +227,17 @@ func DisplayedThreads(all []model.Thread, expanded bool) []model.Thread {
 	return all[:CollapsedThreadCount]
 }
 
-// SplitAutomationThreads sets apart the automation runs that need no
-// attention from a project's other conversations. The Automations page
-// lists every run, so the project list keeps only the runs keep says still
-// matter: running, unread or open.
+// A person can continue a run as a conversation. Keep its automation
+// identity for the run history, but list it like other conversations.
+func automationOnly(t model.Thread) bool {
+	return t.Automation != "" && !t.AutomationUserReply
+}
+
+// SplitAutomationThreads folds unattended runs unless they still need
+// attention (running, unread or open).
 func SplitAutomationThreads(all []model.Thread, keep func(model.Thread) bool) (threads, runs []model.Thread) {
 	for _, t := range all {
-		if t.Automation != "" && !keep(t) {
+		if automationOnly(t) && !keep(t) {
 			runs = append(runs, t)
 		} else {
 			threads = append(threads, t)

@@ -2698,7 +2698,8 @@
   "workAttemptsShortCount": "Attempts (%d)",
   "workPausedFixedNotice": "Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery.",
   "workAutoReceivePaused": "Auto-receive paused",
-  "workAutoReceivePausedReady": "Auto-receive paused · fixed result ready",
+  "workResultReady": "Result ready",
+  "workResultReadyHint": "In Work items",
   "workCancelCheckIn": "Cancel check-in",
   "workCancelledCheckIn": "Cancelled check-in",
   "workCheckBackAt": "Check back at",
@@ -2734,5 +2735,7 @@
   "workMetricUnitDiffers": "Unit differs; delta omitted",
   "workViewGitDiff": "View Git diff",
   "workViewGitDiffCount": "View Git diff (%d)",
-  "workMetricPercentagePoints": "pp"
+  "workMetricPercentagePoints": "pp",
+  "messageFontSize": "Message font size",
+  "messageFontSizeHelp": "Applies to desktop conversations and the composer."
 }

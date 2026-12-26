@@ -152,7 +152,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 						// Fade when the action changes, not on every summary delta.
 						ui.Row().Key(preview.title).Style(s.MinWidth(0), s.Shrink(1), s.Align(s.Center), s.Gap(6), widgets.CrossFade).Children(func() {
 							heading := ui.Text(preview.title).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-								s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(color))
+								s.FontSize(app.activityFontSize()), s.FontFeatures("tnum"), s.TextColor(color))
 							if preview.detail != "" {
 								heading.Style(s.NoShrink(true), s.MaxWidth(s.Percent(50)))
 								widgets.MutedText(preview.detail).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
@@ -462,7 +462,7 @@ func (app *View) planChecklistView(groupID int, steps func() []model.PresentedPl
 			).Role(ui.RoleDisclosure).Expanded(false).Label(label)
 			header.Children(func() {
 				widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
-				ui.Text(label).Style(s.TextColor(widgets.Muted), s.FontSize(12), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"), s.FontFeatures("tnum"))
+				ui.Text(label).Style(s.TextColor(widgets.Muted), s.FontSize(app.activityFontSize()), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"), s.FontFeatures("tnum"))
 				app.Chevron(false)
 			})
 			header.OnClick(toggle)
@@ -486,7 +486,7 @@ func (app *View) planChecklistView(groupID int, steps func() []model.PresentedPl
 				widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
 				ui.Text(label).Style(
 					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-					s.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(widgets.Ink),
+					s.FontSize(app.activityFontSize()), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(widgets.Ink),
 				)
 				app.Chevron(true)
 			})
@@ -515,7 +515,7 @@ func planChecklistSteps(steps []model.PresentedPlanStep, streaming bool) {
 			}
 			t := ui.Text(msgfmt.NativeText(step.Step)).Style(
 				s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(weight),
-				s.LineHeight(1.45), s.TextColor(textColor),
+				widgets.ProseBody(1.5), s.TextColor(textColor),
 			)
 			if strings.EqualFold(step.Status, "skipped") {
 				t.Style(s.Strikethrough(true))

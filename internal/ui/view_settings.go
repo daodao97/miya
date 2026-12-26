@@ -147,6 +147,7 @@ func (app *App) generalSettings() {
 	}
 	if !app.Mobile {
 		rows = append(rows,
+			func() { app.messageFontSizeSettings() },
 			func() { app.projectIconSettings() },
 			func() { workspaceWindowSettings() },
 		)
@@ -205,9 +206,9 @@ func permissionList(title, footnote, selected string, pick func(string)) {
 			}
 			b.Children(func() {
 				widgets.Icon(choice.icon, 20, choice.color)
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text(choice.title).Style(style.FontSize(13), style.TextColor(titleColor))
-					ui.Text(choice.detail).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+					ui.Text(choice.title).Style(style.FontSize(widgets.TypeUI), style.TextColor(titleColor))
+					ui.Text(choice.detail).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), widgets.ProseBody(1.45))
 				})
 				if choice.value == selected {
 					widgets.Icon("check", 16, widgets.Ink)
@@ -292,7 +293,7 @@ func AccountDetails(data account.Display) {
 				}
 			})
 			if !data.Updated.IsZero() {
-				ui.Text(tr("Updated at ")+data.Updated.Local().Format("15:04:05")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+				ui.Text(tr("Updated at ")+data.Updated.Local().Format("15:04:05")).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 			}
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(widgets.Line))
@@ -354,7 +355,7 @@ func AccountDetails(data account.Display) {
 						}
 						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							ui.Text(tr("Extra credits")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
-							ui.Text(text).Style(style.FontSize(12), style.FontWeight(500))
+							ui.Text(text).Style(style.FontSize(12), style.FontWeight(500), widgets.TabularNums)
 						})
 					}
 				})
@@ -381,11 +382,11 @@ func quotaBar(w *account.QuotaWindow, index int) {
 	ui.Column().Style(style.Grow(1), style.Basis(230), style.MinWidth(0), style.Gap(4)).Children(func() {
 		ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(4)).Children(func() {
 			ui.Text(account.QuotaLabel(w, index)).Style(style.FontSize(12), style.Grow(1))
-			ui.Textf(tr("%.0f%% used · %.0f%% remaining"), used, 100-used).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+			ui.Textf(tr("%.0f%% used · %.0f%% remaining"), used, 100-used).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 		})
 		progressBar(used, color)
 		if w.ResetsAt != nil && *w.ResetsAt > 0 {
-			ui.Text(tr("Resets: ")+time.Unix(*w.ResetsAt, 0).Local().Format("01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+			ui.Text(tr("Resets: ")+time.Unix(*w.ResetsAt, 0).Local().Format("01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 		}
 	})
 }
@@ -429,9 +430,9 @@ func ResetCreditCard(data account.Display, action account.ResetAction, connected
 				}
 			})
 			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(12)).Children(func() {
-				ui.Text(account.ResetExpiryText(*credit)).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+				ui.Text(account.ResetExpiryText(*credit)).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 				if credit.GrantedAt > 0 {
-					ui.Text(tr("Received ")+time.Unix(credit.GrantedAt, 0).Local().Format("2006-01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted))
+					ui.Text(tr("Received ")+time.Unix(credit.GrantedAt, 0).Local().Format("2006-01-02 15:04")).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 				}
 			})
 		} else if summary.AvailableCount > 0 {
@@ -479,7 +480,7 @@ func (app *App) projectDialogView() {
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.30)))
 		box.Style(style.Width(520), style.MaxWidth(style.Percent(90)), style.Padding(24), style.Gap(16), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.Shadow(style.BoxShadow{Y: 18, Blur: 48, Color: style.RGBA(0, 0, 0, 0.18)}), style.TextColor(widgets.Ink))
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text(tr("Select project")).Style(style.FontSize(18), style.FontWeight(600), style.Grow(1))
+			ui.Text(tr("Select project")).Style(widgets.SectionTitle(18), style.Grow(1))
 			widgets.ToolButton("x", tr("Close")).Key("close").OnClick(func() {
 				defer app.Bump()
 				open.Set(false)

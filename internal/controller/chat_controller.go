@@ -581,6 +581,21 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 			}
 		}
 	}
+	if next.Automation != "" && !next.AutomationUserReply {
+		// Live input and Miya's saved messages retain senders. A native
+		// history without them can make every automated prompt look human.
+		knownSenders := old.HistoryLoaded && !old.Loading
+		for j := len(old.Messages); j < len(next.Messages); j++ {
+			m := next.Messages[j]
+			if m.From != nil && m.From.Kind == model.SourceAutomation {
+				knownSenders = true
+			}
+			if knownSenders && m.ExecutionID == "" && msgfmt.IsUserPrompt(m) {
+				next.AutomationUserReply = true
+				break
+			}
+		}
+	}
 	if !next.Busy {
 		next.RunKey = ""
 	} else if !old.Busy || old.RunKey == "" || (old.TurnID != "" && next.TurnID != "" && old.TurnID != next.TurnID) {

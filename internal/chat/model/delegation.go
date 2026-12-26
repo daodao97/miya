@@ -26,6 +26,8 @@ type DelegationCard struct {
 	Waiting   bool   `json:"waiting,omitempty"`
 	Accepted  bool   `json:"accepted,omitempty"`
 	Expired   bool   `json:"expired,omitempty"`
+	// ResultReady is only set on the call while delivery is pending.
+	ResultReady bool `json:"resultReady,omitempty"`
 	// Read marks a receipt whose result the parent then fetched with
 	// read_task, and that read_task call, which the timeline folds away.
 	Read bool `json:"read,omitempty"`

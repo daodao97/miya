@@ -11,6 +11,13 @@ import (
 // (automation.RunMessage).
 var automationRun = regexp.MustCompile(`\n---\n(?s:.*?)This is Miya automation "(.*?)"\. Before finishing`)
 
+// IsUserPrompt distinguishes a person's input from internal messages that
+// also use the user role, including retries and handoffs.
+func IsUserPrompt(m model.Message) bool {
+	return m.Role == "user" && !m.MemoryControl && m.HandoffTitle == "" &&
+		len(m.Delegations) == 0 && MessageSourceOf(m) == nil
+}
+
 // MessageSourceOf is who sent a user message the person did not write, or
 // nil when they wrote it. The sender Miya noted as it sent the message
 // comes first; one an agent's own history gave back has none, and the

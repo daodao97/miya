@@ -124,9 +124,9 @@ func (fl *FirstLaunch) renderBrandIcon(size, radius float32) {
 func (fl *FirstLaunch) renderHeader(title, subtitle string) {
 	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(26, 32, 12, 32), style.Gap(8)).DragWindow().Children(func() {
 		fl.renderBrandIcon(34, 8)
-		ui.Text(title).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(widgets.Ink))
+		ui.Text(title).Style(widgets.SectionTitle(18), style.TextColor(widgets.Ink), style.TextAlign(style.Center))
 		if subtitle != "" {
-			ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.45))
+			ui.Text(subtitle).Style(style.FontSize(widgets.TypeUI), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		}
 	})
 }
@@ -134,7 +134,7 @@ func (fl *FirstLaunch) renderHeader(title, subtitle string) {
 func (fl *FirstLaunch) renderOpening() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(32)).DragWindow().Children(func() {
 		fl.renderBrandIcon(68, 16)
-		ui.Text("Miya").Style(style.FontSize(22), style.FontWeight(600), style.TextColor(widgets.Ink))
+		ui.Text("Miya").Style(widgets.DisplayTitle(22), style.TextColor(widgets.Ink))
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Spinner().Style(style.FontSize(13))
 			ui.Text(tr("Checking your environment…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))

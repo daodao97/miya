@@ -60,7 +60,7 @@ func sentPrompts(t model.Thread, draftOf func(model.Message) string) []string {
 	var out []string
 	for i := len(t.Messages) - 1; i >= 0; i-- {
 		m := t.Messages[i]
-		if m.Role != "user" || m.MemoryControl || m.HandoffTitle != "" || len(m.Delegations) > 0 || msgfmt.MessageSourceOf(m) != nil {
+		if !msgfmt.IsUserPrompt(m) {
 			continue
 		}
 		text := draftOf(m)

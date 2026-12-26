@@ -45,7 +45,7 @@ func (app *App) composerArea(mode composerMode) {
 			if cur.ID == 0 && !mode.im {
 				st := app.currentRepoStatus(app.repoRootFor(cur), false)
 				ui.Column().Key("suggestions").Style(s.Width(s.Fill), s.Gap(8)).Style(widgets.Reveal).Children(func() {
-					ui.Text(tr("A few ideas to get started")).Style(s.AlignSelf(s.Start), s.FontSize(11), s.TextColor(widgets.Faint), s.Padding(0, 2, 0, 2))
+					ui.Text(tr("A few ideas to get started")).Style(s.AlignSelf(s.Start), widgets.EyebrowLabel(11), s.FontWeight(500), s.TextColor(widgets.Faint), s.Padding(0, 2, 0, 2))
 					ui.Row().Style(s.Gap(10)).Children(func() {
 						if st.IsRepo && st.TotalChanges() > 0 {
 							app.suggestion("file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
@@ -85,10 +85,7 @@ func (app *App) composerArea(mode composerMode) {
 			})
 			app.queueView(cur.ID, mode.group)
 			app.taskStatus(cur.ID)
-			ui.Dynamic(func() {
-				app.track()
-				app.collaborationTasks(cc.Current())
-			})
+			app.collaborationTasks()
 			ui.Show(func() bool { return cc.Current().ReadOnly }, func() {
 				cur := cc.Current()
 				ui.Row().Key("read-only").Style(s.Align(s.Center), s.Padding(18), s.Gap(12), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(16)).Style(widgets.Reveal).Children(func() {
@@ -114,7 +111,7 @@ func (app *App) suggestion(symbol, text, prompt string) {
 	b.Style(widgets.HoverColors)
 	b.Children(func() {
 		widgets.Icon(symbol, 17, widgets.Muted)
-		ui.Text(text).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(widgets.Ink), s.MaxLines(2), s.LineHeight(1.35))
+		ui.Text(text).Style(s.FontSize(widgets.TypeUI), s.FontWeight(500), s.TextColor(widgets.Ink), s.MaxLines(2), s.LineHeight(1.4), s.Balance(true))
 	})
 	b.OnClick(func() {
 		defer app.Bump()
@@ -520,12 +517,13 @@ func (app *App) composerInput(inBot bool) {
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
-		width := min(float32(744), max(200, c.Size().Get().Width-340))
+		width := min(app.ContentWidth(), max(200, c.Size().Get().Width-340))
 		owner := fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent())
 		if owner != m.Input.Owner {
 			m.Close()
 		}
-		in := app.ThreadInput(&m.Input, cc.State().Draft(), owner, label, placeholder, 13, width, minLines, 10, func(text string) {
+		fontSize := widgets.DesktopComposerFontSize(widgets.DesktopMessageFontSize())
+		in := app.ThreadInput(&m.Input, cc.State().Draft(), owner, label, placeholder, fontSize, width, minLines, 10, func(text string) {
 			_, caret := m.Input.Doc.Selection()
 			end := len(conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, caret)))
 			m.editAt(app, text, end)

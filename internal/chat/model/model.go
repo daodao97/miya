@@ -82,8 +82,10 @@ type Thread struct {
 	TaskPending          bool         `json:",omitempty"`
 	TaskStopping         bool         `json:",omitempty"`
 	GoalRevision         uint64       `json:"-"`
-	// Automation is the automation that started the conversation.
+	// Automation identifies what started the conversation. AutomationUserReply
+	// lets clients without message history tell when a person continued it.
 	Automation                  string `json:",omitempty"`
+	AutomationUserReply         bool   `json:"automationUserReply,omitempty"`
 	ClaudeMessageID             string
 	Usage                       *tokenusage.Usage
 	TurnOutputTokens            *int           `json:",omitempty"`

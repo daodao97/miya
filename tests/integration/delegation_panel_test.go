@@ -195,6 +195,116 @@ func TestCollaborationTaskCardsUseSameLayoutOnBothClients(t *testing.T) {
 	}
 }
 
+func TestCollaborationPopoverStaysSteadyAcrossRefresh(t *testing.T) {
+	task := widgets.CollaborationTaskView{
+		ID:        "task-live",
+		From:      "source",
+		Thread:    "target",
+		Title:     "Audit live tasks",
+		Agent:     appmodel.AgentClaude,
+		Workspace: "/workspace/project",
+		State:     dg.Running,
+		Revision:  1,
+		Progress:  "Step 1",
+	}
+	pane := (&widgets.CollaborationUI{}).Pane("source")
+	pane.Open = true
+	pane.Loaded = true
+	pane.Revision = 1
+	pane.LoadedAt = time.Now().Add(-10 * time.Second)
+	pane.Rows = []widgets.CollaborationTaskView{task}
+	pane.Details[task.ID] = task
+
+	var pendingList func(json.RawMessage, error)
+	call := func(r appmodel.CollaborationRequest, done func(json.RawMessage, error)) {
+		switch r.Operation {
+		case "list_tasks":
+			pendingList = done
+		case "read_task":
+			done(widgets.CollaborationArgsJSON(task), nil)
+		}
+	}
+	view := widgets.CollaborationPanelView{
+		Palette:    widgets.TaskPalette{Surface: widgets.Panel, Border: widgets.Line, Ink: widgets.Ink, Muted: widgets.Muted},
+		Capability: &model.CollaborationStatus{Version: 1, Revision: 1},
+		From:       "source",
+		Connected:  true,
+		Call:       call,
+		OpenThread: func(string) {},
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Justify(s.End)).Children(func() { pane.Draw(view) })
+	}, 390, 750)
+	tt.Advance(time.Second)
+
+	r, ok := tt.Find("Agent tasks")
+	if !ok {
+		t.Fatalf("popover missing: %v", tt.Texts())
+	}
+	sample := func() [2]uint32 {
+		img := tt.Image()
+		c1 := img.RGBAAt(int(r.X)+6, int(r.Y)+6)
+		c2 := img.RGBAAt(int(r.X+r.W)-6, int(r.Y+r.H)-6)
+		pack := func(a, b, c, d uint8) uint32 {
+			return uint32(a)<<24 | uint32(b)<<16 | uint32(c)<<8 | uint32(d)
+		}
+		return [2]uint32{pack(c1.R, c1.G, c1.B, c1.A), pack(c2.R, c2.G, c2.B, c2.A)}
+	}
+	settled := sample()
+
+	// Complete an unchanged background refresh (loading true -> false).
+	pane.Refresh(view.Capability, call, false)
+	for _, dt := range []time.Duration{0, 30 * time.Millisecond, 60 * time.Millisecond} {
+		if dt == 0 {
+			tt.Frame()
+		} else {
+			tt.Advance(dt)
+		}
+		if got := sample(); got != settled {
+			t.Fatalf("popover flashed while refresh was loading (dt=%v): got %x, want %x", dt, got, settled)
+		}
+	}
+	if pendingList == nil {
+		t.Fatal("expected list_tasks refresh to start")
+	}
+	pendingList(widgets.CollaborationArgsJSON(widgets.CollaborationListView{Tasks: []widgets.CollaborationTaskView{task}, Revision: 1}), nil)
+	pendingList = nil
+	for _, dt := range []time.Duration{0, 30 * time.Millisecond, 60 * time.Millisecond} {
+		if dt == 0 {
+			tt.Frame()
+		} else {
+			tt.Advance(dt)
+		}
+		if got := sample(); got != settled {
+			t.Fatalf("popover flashed after unchanged refresh (dt=%v): got %x, want %x", dt, got, settled)
+		}
+	}
+
+	// Now push a progress update; the card updates without replaying PopoverMotion or CrossFade.
+	task.Progress = "Step 2"
+	task.Revision = 2
+	view.Capability.Revision = 2
+	pane.LoadedAt = time.Now().Add(-10 * time.Second)
+	pane.Refresh(view.Capability, call, false)
+	if pendingList == nil {
+		t.Fatal("expected second list_tasks refresh")
+	}
+	pendingList(widgets.CollaborationArgsJSON(widgets.CollaborationListView{Tasks: []widgets.CollaborationTaskView{task}, Revision: 2}), nil)
+	for _, dt := range []time.Duration{0, 30 * time.Millisecond, 60 * time.Millisecond} {
+		if dt == 0 {
+			tt.Frame()
+		} else {
+			tt.Advance(dt)
+		}
+		if got := sample(); got != settled {
+			t.Fatalf("popover flashed on task progress update (dt=%v): got %x, want %x", dt, got, settled)
+		}
+	}
+	if !tt.HasText("Step 2") {
+		t.Fatalf("updated progress missing: %v", tt.Texts())
+	}
+}
+
 func TestMobileCollaborationResponsesAreCorrelatedAndCancelledOnDisconnect(t *testing.T) {
 	m := testMobileApp()
 	var first, second int

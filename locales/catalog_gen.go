@@ -32410,16 +32410,28 @@ func (msgs Messages) WorkAutoReceivePaused() string {
 	return Catalog.Format(msgs.locale, "workAutoReceivePaused", nil)
 }
 
-// WorkAutoReceivePausedReady says "Auto-receive paused · fixed result ready"
+// WorkResultReady says "Result ready"
 // in the language the app shows.
-func WorkAutoReceivePausedReady() string {
-	return Catalog.Say("workAutoReceivePausedReady", nil)
+func WorkResultReady() string {
+	return Catalog.Say("workResultReady", nil)
 }
 
-// WorkAutoReceivePausedReady says "Auto-receive paused · fixed result ready"
+// WorkResultReady says "Result ready"
 // in the language of msgs.
-func (msgs Messages) WorkAutoReceivePausedReady() string {
-	return Catalog.Format(msgs.locale, "workAutoReceivePausedReady", nil)
+func (msgs Messages) WorkResultReady() string {
+	return Catalog.Format(msgs.locale, "workResultReady", nil)
+}
+
+// WorkResultReadyHint says "In Work items"
+// in the language the app shows.
+func WorkResultReadyHint() string {
+	return Catalog.Say("workResultReadyHint", nil)
+}
+
+// WorkResultReadyHint says "In Work items"
+// in the language of msgs.
+func (msgs Messages) WorkResultReadyHint() string {
+	return Catalog.Format(msgs.locale, "workResultReadyHint", nil)
 }
 
 // WorkCancelCheckIn says "Cancel check-in"
@@ -32852,4 +32864,28 @@ func WorkMetricPercentagePoints() string {
 // in the language of msgs.
 func (msgs Messages) WorkMetricPercentagePoints() string {
 	return Catalog.Format(msgs.locale, "workMetricPercentagePoints", nil)
+}
+
+// MessageFontSize says "Message font size"
+// in the language the app shows.
+func MessageFontSize() string {
+	return Catalog.Say("messageFontSize", nil)
+}
+
+// MessageFontSize says "Message font size"
+// in the language of msgs.
+func (msgs Messages) MessageFontSize() string {
+	return Catalog.Format(msgs.locale, "messageFontSize", nil)
+}
+
+// MessageFontSizeHelp says "Applies to desktop conversations and the composer."
+// in the language the app shows.
+func MessageFontSizeHelp() string {
+	return Catalog.Say("messageFontSizeHelp", nil)
+}
+
+// MessageFontSizeHelp says "Applies to desktop conversations and the composer."
+// in the language of msgs.
+func (msgs Messages) MessageFontSizeHelp() string {
+	return Catalog.Format(msgs.locale, "messageFontSizeHelp", nil)
 }

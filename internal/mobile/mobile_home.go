@@ -386,7 +386,7 @@ func (m *App) homeActivityCards(items func() []homeActivityItem) {
 					row.Style(s.Pressed(s.Background(p.line)))
 					row.Children(func() {
 						widgets.AgentIcon(item.agent, 20)
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 							ui.Text(title).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(p.ink), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(item.status).Style(s.FontFeatures("tnum"), s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
 						})

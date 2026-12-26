@@ -31,8 +31,15 @@
 
 ## 3. 信息减法与文案排版
 
+排版准则参考 [Notes by Cuvii · 字体排版](https://cuvii.dev/notes/zh/typography/)，统一原语定义在 [typography.go](../internal/widgets/typography.go)：
+
+- **细粒度字号体系与可调消息字号**：桌面端 UI 控件在 `11–14px` 间按职责分档——`11px`（`TypeCaption`：分组眉标、时间戳、统计）、`12px`（`TypeMeta`：文件名、次要说明与脚注）、`13px`（`TypeUI`：侧栏、设置项、常规正文）、`14px`（`TypeTitle`：顶栏/面板标题）；桌面端对话正文默认保持 `13px`（与工具调用 `12px` 区分），支持在「设置 → 通用 → 消息字体大小」切换 `13 / 14 / 15 / 16px` 并联动输入框与工具调用字号；移动端正文跟随系统 Dynamic Type（基准 `16pt`）。
+- **行宽与阅读节奏**：桌面端对话内容版心收紧在 `ReadableContentWidth`（`680px`），正文行高 `1.6`（移动端 `1.58`），代码块行高 `1.5`，避免宽屏长行回扫串行。
+- **亲密性（内紧外松）优先于分隔线**：标题上方留白大于下方（Markdown `H1–H6` 保持 `Top > 2×Bottom`），设置项标题与说明紧贴（`4px`）、相邻分区与分组留足外距；除 Apple HIG Inset Grouped 列表细线外，不堆砌多余分隔线。
+- **按字号调行高、字距与断行**：大标题（`≥ 20px`）用 `widgets.DisplayTitle`（紧行高 `1.2`、光学负字距 `-0.02em`、`Balance(true)`），中标题用 `widgets.SectionTitle`，小号分组眉标用 `widgets.EyebrowLabel`（略放宽字距 `+0.02em`），多行说明与正文用 `widgets.ProseBody`（`Pretty(true)` 减少段尾孤字）。
+- **行内代码光学缩放与中英混排**：等宽字体（`widgets.MonoFont`）视觉偏大，行内代码统一缩至 `0.84–0.85em`，并配轻微内外边距（`InlineCodePadding: 0.24em`、`InlineCodeMargin: 0.14em`）与正文协调对齐；避免给中文正文施加负字距。
 - **清除「假专业」技术噪音**：列表行、卡片与顶栏默认只呈现 **标题 + 状态 + 最多 1 项决策必需元信息**。模型 ID、端口号、内部编号、协议参数、装饰性英文副标题收进二级详情或折叠区；预览图与缩略图上不叠多余角标文字。
-- **数字等宽对齐**：所有计时、Token 速率、配额百分比、行数、进度等动态或对齐数值必须开启 `style.FontFeatures("tnum")`，防止刷新抖动。
+- **数字等宽对齐**：所有计时、Token 速率、配额百分比、行数、进度、时间戳等动态或对齐数值必须开启 `widgets.TabularNums`（`style.FontFeatures("tnum")`），防止刷新抖动。
 - **诚实文案与 i18n 边界**：遵守 [domain-decisions.md](domain-decisions.md)，不夸大安全或能力边界；不把用户消息、文件路径、工作区名、模型 ID 或协议字段传入 `tr(...)`。
 
 ## 4. 动效、物理手感与性能平衡
@@ -52,7 +59,7 @@
 
 修改或新增 UI 布局、配色、组件或动效后，**必须亲自查看离屏渲染截图**再交付，不能只凭代码推断效果：
 
-1. 使用现有 `MIYA_SNAPSHOT` 测试（如 [tests/integration/ui_polish_test.go](../tests/integration/ui_polish_test.go)、[tests/integration/appearance_snapshot_test.go](../tests/integration/appearance_snapshot_test.go)、[tests/integration/mobile_home_test.go](../tests/integration/mobile_home_test.go)）或为改动页面补充快照用例，输出 **Light + Dark 双主题** PNG（手机端默认 `390×844`）：
+1. 使用现有 `MIYA_SNAPSHOT` 测试（如 [tests/integration/ui_polish_test.go](../tests/integration/ui_polish_test.go)、[tests/integration/typography_snapshot_test.go](../tests/integration/typography_snapshot_test.go)、[tests/integration/appearance_snapshot_test.go](../tests/integration/appearance_snapshot_test.go)、[tests/integration/mobile_home_test.go](../tests/integration/mobile_home_test.go)）或为改动页面补充快照用例，输出 **Light + Dark 双主题** PNG（手机端默认 `390×844`）：
    ```sh
    MIYA_SNAPSHOT=/tmp/miya-snap go test ./tests/integration -run <SnapshotTestName>
    ```

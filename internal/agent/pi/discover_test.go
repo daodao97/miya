@@ -66,6 +66,9 @@ func TestListSessionsDiscoversNativeAndRecordSessions(t *testing.T) {
 		LastActivityAt: 5000,
 		HistoryLoaded:  true,
 		Messages:       []model.Message{{Role: "user", Content: "kept"}},
+
+		Automation:          "daily",
+		AutomationUserReply: true,
 	}, missingFile)
 
 	// Hidden session must not appear.
@@ -90,6 +93,9 @@ func TestListSessionsDiscoversNativeAndRecordSessions(t *testing.T) {
 	}
 	if s, ok := byID["rec-only"]; !ok || s.Cwd != projA || s.Title != "Saved Record Only" {
 		t.Fatalf("rec-only = %+v", s)
+	}
+	if s := byID["rec-only"]; s.Automation != "daily" || !s.AutomationUserReply {
+		t.Fatalf("lost automation follow-up in a rediscovered session: %+v", s)
 	}
 
 	// HistoryIn falls back to native session file when no Miya record exists.

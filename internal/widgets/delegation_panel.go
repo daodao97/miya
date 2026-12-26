@@ -3,6 +3,7 @@ package widgets
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type CollaborationTaskView struct {
 	Revision        uint64    `json:"revision"`
 	Progress        string    `json:"progress"`
 	ResultSummary   string    `json:"result_summary"`
+	Availability    string    `json:"result_availability"`
 	WaitCause       string    `json:"wait_cause"`
 	RecheckError    string    `json:"recheck_error"`
 	Resolution      string    `json:"resolution"`
@@ -74,6 +76,7 @@ type CollaborationPanel struct {
 	actionGeneration               uint64
 	rev                            *ui.Signal[uint64]
 	openSig                        *ui.Signal[bool]
+	loadingSig                     *ui.Signal[bool]
 	reasonSig                      *ui.Signal[string]
 }
 
@@ -89,6 +92,20 @@ func (p *CollaborationPanel) sigOpen() *ui.Signal[bool] {
 		p.openSig = ui.NewSignal(p.Open)
 	}
 	return p.openSig
+}
+
+func (p *CollaborationPanel) sigLoading() *ui.Signal[bool] {
+	if p.loadingSig == nil {
+		p.loadingSig = ui.NewSignal(p.loading)
+	}
+	return p.loadingSig
+}
+
+func (p *CollaborationPanel) setLoading(loading bool) {
+	p.loading = loading
+	if p.loadingSig != nil {
+		p.loadingSig.Set(loading)
+	}
 }
 
 func (p *CollaborationPanel) sigReason() *ui.Signal[string] {
@@ -143,8 +160,7 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 	if !more && !p.LoadedAt.IsZero() && !p.Loaded && time.Since(p.LoadedAt) < 3*time.Second {
 		return
 	}
-	p.loading = true
-	p.bump()
+	p.setLoading(true)
 	p.loadGeneration++
 	gen := p.loadGeneration
 	args := map[string]any{"limit": 25}
@@ -155,16 +171,23 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 		if p.loadGeneration != gen {
 			return
 		}
-		defer p.bump()
-		p.loading = false
+		p.setLoading(false)
 		p.LoadedAt = time.Now()
+		oldLoaded, oldErr := p.Loaded, p.Err
+		oldRows, oldNext, oldPaused, oldRev, oldStorageErr := p.Rows, p.next, p.paused, p.Revision, p.storageError
 		if err != nil {
 			p.Err = err.Error()
+			if p.Err != oldErr {
+				p.bump()
+			}
 			return
 		}
 		var result CollaborationListView
 		if err := json.Unmarshal(raw, &result); err != nil {
 			p.Err = err.Error()
+			if p.Err != oldErr {
+				p.bump()
+			}
 			return
 		}
 		if more {
@@ -177,6 +200,9 @@ func (p *CollaborationPanel) Refresh(cap *model.CollaborationStatus, call collab
 		p.Loaded = true
 		if p.Pending == nil {
 			p.Err = ""
+		}
+		if p.Loaded != oldLoaded || p.Err != oldErr || p.next != oldNext || p.paused != oldPaused || p.Revision != oldRev || p.storageError != oldStorageErr || !reflect.DeepEqual(p.Rows, oldRows) {
+			p.bump()
 		}
 		if p.Selected != "" && !p.loadingDetail {
 			// Watches and deliveries can change without a task revision. Use

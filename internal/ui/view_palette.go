@@ -1,9 +1,10 @@
 package desktopui
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"miya/internal/prefs"
 	"miya/internal/uiruntime"
@@ -20,12 +21,15 @@ func (app *App) wantsDark() bool {
 	return widgets.SystemDark.Load()
 }
 
-// applyAppearance switches the palette when the wanted appearance changes.
+// applyAppearance switches the palette when the wanted appearance or message
+// font size changes.
 func (app *App) ApplyAppearance() {
-	if dark := app.wantsDark(); !app.themed || dark != app.Dark {
+	dark := app.wantsDark()
+	fontSize := widgets.DesktopMessageFontSize()
+	if !app.themed || dark != app.Dark || fontSize != app.appliedFontSize {
 		app.Theme = widgets.ApplyDesktopPalette(dark)
-		app.Md.Theme = &markdown.Theme{Link: widgets.LinkInk}
-		app.Dark, app.themed = dark, true
+		app.Md.Theme = widgets.DesktopMarkdownThemeFor(fontSize)
+		app.Dark, app.themed, app.appliedFontSize = dark, true, fontSize
 	}
 }
 
@@ -37,6 +41,12 @@ func (app *App) setAppearance(v string) {
 		mygo.Theme.SetSource(widgets.ThemeSource(v))
 		widgets.SystemDark.Store(mygo.Theme.IsDark())
 	}
+	app.Bump()
+}
+
+func (app *App) setMessageFontSize(size float32) {
+	widgets.SetDesktopMessageFontSize(size)
+	app.ApplyAppearance()
 	app.Bump()
 }
 
@@ -60,6 +70,21 @@ func (app *App) appearanceSettings() {
 		}
 		widgets.SegmentedOption("appearance", app.Appearance, opts, func(el ui.Element) { el.Label(title) }, func(next string) {
 			app.setAppearance(next)
+		})
+	})
+}
+
+func (app *App) messageFontSizeSettings() {
+	title := tr("Message font size")
+	help := tr("Applies to desktop conversations and the composer.")
+	current := widgets.DesktopMessageFontSize()
+	widgets.SettingRow(title, help, func() {
+		opts := make([]widgets.Option[float32], len(widgets.DesktopMessageFontSizes))
+		for i, sz := range widgets.DesktopMessageFontSizes {
+			opts[i] = widgets.Option[float32]{Value: sz, Label: fmt.Sprintf("%.0fpx", sz)}
+		}
+		widgets.SegmentedOption("message-font-size", current, opts, func(el ui.Element) { el.Label(title) }, func(next float32) {
+			app.setMessageFontSize(next)
 		})
 	})
 }

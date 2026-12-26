@@ -49,7 +49,7 @@ func (app *View) delegationCall(id int, task model.DelegationCard, rows *ListHan
 					} else if task.Accepted {
 						review = tr("Accepted manually")
 					}
-					delegationMeta(task.State, label, review)
+					delegationMeta(task, label, review)
 					// Collapsed, the card still says how the task is going.
 					ui.Show(func() bool { return !isExpanded() }, func() {
 						// A completed member reply follows in its own bubble.
@@ -104,7 +104,7 @@ func (app *View) delegationReceipt(g msgfmt.MessageGroup, tasks []model.Delegati
 						app.markdown(model.Message{Content: msgfmt.NativeText(task.Quote)}, false)
 					}
 					if task.Detail != "" || task.Blocked != "" || task.Expired || task.Quote == "" || delegationNeedsLook(task) {
-						delegationMeta(task.State, task.Title)
+						delegationMeta(task, task.Title)
 						detail := task
 						detail.Quote = ""
 						app.delegationResult(detail, 0)
@@ -184,7 +184,7 @@ func (app *View) delegationReceiptItem(task model.DelegationCard) {
 			if task.Read {
 				read = tr("Read by the main agent")
 			}
-			delegationMeta(task.State, task.Agent, read)
+			delegationMeta(task, task.Agent, read)
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(2, 0, 0, 0)).Children(func() {
 				app.delegationResult(task, 3)
 			})
@@ -229,7 +229,7 @@ func delegationBadge() {
 }
 
 // delegationMeta is the line under a title: who, anything else, then the state.
-func delegationMeta(state string, parts ...string) {
+func delegationMeta(task model.DelegationCard, parts ...string) {
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
 		dot := func() { ui.Text("·").Style(s.NoShrink(true), s.FontSize(11), s.TextColor(widgets.Muted)) }
 		first := true
@@ -243,11 +243,15 @@ func delegationMeta(state string, parts ...string) {
 			first = false
 			ui.Text(p).Style(s.MinWidth(0), s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 		}
-		if label := delegationStatusLabel(state); label != "" {
+		label := delegationStatusLabel(task.State)
+		if task.ResultReady {
+			label = tr("Result ready")
+		}
+		if label != "" {
 			if !first {
 				dot()
 			}
-			delegationStatus(state, label)
+			delegationStatus(task.State, label)
 		}
 	})
 }

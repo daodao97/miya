@@ -22,9 +22,14 @@ import (
 // These are input patterns, never interface copy.
 func TestProductSourceCopyUsesEnglishCatalog(t *testing.T) {
 	inputPatterns := map[string][]string{
-		"internal/notification/text.go":     {"继续", "继续吧", "实现吧", "干吧", "好的", "好", "可以", "嗯", "claude code 对话", "新对话"},
-		"internal/memory/jobs.go":           {"忘记", "请忘记", "帮我忘记", "不要再记", "删除这条记忆"},
+		"internal/notification/text.go":      {"继续", "继续吧", "实现吧", "干吧", "好的", "好", "可以", "嗯", "claude code 对话", "新对话"},
+		"internal/memory/jobs.go":            {"忘记", "请忘记", "帮我忘记", "不要再记", "删除这条记忆"},
 		"internal/controller/auto_resume.go": {"额度已用尽", "额度不足", "达到限额", "触发限流"},
+		"internal/statecard/statecard.go": {
+			"此会话", "本会话", "当前会话", "原会话",
+			"自动接收已暂停", "自动接收结果已暂停", "自动接收任务结果已暂停", "结果自动回传已暂停",
+			"开发继续执行", "任务继续执行", "恢复后可自动回传", "用户恢复接收后可自动回传",
+		},
 	}
 	containsHan := func(s string) bool {
 		return strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) })

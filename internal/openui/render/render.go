@@ -778,21 +778,21 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 	// --- Text & Typography ---
 	case "Title", "CardHeader":
 		if typ == "CardHeader" {
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Show(func() bool { return node.Get().Arg(0).DisplayString() != "" }, func() {
 					ui.Text(func() string { return node.Get().Arg(0).DisplayString() }).
-						Style(s.FontSize(16), s.FontWeight(600), s.TextColor(widgets.Ink), s.Wrap(true)).Selectable()
+						Style(widgets.SectionTitle(16), s.TextColor(widgets.Ink), s.Wrap(true)).Selectable()
 				})
 				ui.Show(func() bool { return node.Get().Arg(1).DisplayString() != "" }, func() {
 					ui.Text(func() string { return node.Get().Arg(1).DisplayString() }).
-						Style(s.FontSize(12), s.TextColor(widgets.Muted), s.Wrap(true)).Selectable()
+						Style(s.FontSize(12), s.TextColor(widgets.Muted), widgets.ProseBody(1.45), s.Wrap(true)).Selectable()
 				})
 			})
 			return
 		}
 		// Title(text, size?: "sm"|"md"|"lg"|"xl"|"2xl"|"3xl", color?: Color)
 		ui.Text(func() string { return node.Get().Arg(0).DisplayString() }).
-			Style(s.MinWidth(0), s.Wrap(true), s.Dynamic(func() s.Attr {
+			Style(s.MinWidth(0), s.Wrap(true), s.Balance(true), s.Dynamic(func() s.Attr {
 				n := node.Get()
 				sz, wt := float32(16), s.Weight(600)
 				switch strings.ToLower(n.Arg(1).DisplayString()) {
@@ -813,7 +813,13 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 				if c, ok := resolveSemanticColor(n.Arg(2).DisplayString(), rs.isDark(), false); ok {
 					col = c
 				}
-				return s.Of(s.FontSize(sz), s.FontWeight(wt), s.TextColor(col), s.FontFeatures("tnum"), s.LineHeight(1.25))
+				lh, ls := float32(1.3), float32(0)
+				if sz >= 20 {
+					lh, ls = 1.2, -0.02*sz
+				} else if sz >= 16 {
+					lh, ls = 1.25, -0.01*sz
+				}
+				return s.Of(s.FontSize(sz), s.FontWeight(wt), s.TextColor(col), s.FontFeatures("tnum"), s.LineHeight(lh), s.LetterSpacing(ls))
 			})).Selectable()
 
 	case "Text", "TextContent":
@@ -2153,7 +2159,7 @@ func (rs *renderSession) renderInlineMarkdownText(raw string, sz float32, wt s.W
 	}
 	// Fast path when no inline markdown markers exist.
 	if !strings.ContainsAny(raw, "*_`[") {
-		attrs := []s.Attr{s.FontSize(sz), s.FontWeight(wt), s.TextColor(col), s.Italic(ital), s.Strikethrough(strike), s.LineHeight(1.5), s.MinWidth(0), s.Wrap(true)}
+		attrs := []s.Attr{s.FontSize(sz), s.FontWeight(wt), s.TextColor(col), s.Italic(ital), s.Strikethrough(strike), widgets.ProseBody(1.58), s.MinWidth(0), s.Wrap(true)}
 		if tnum {
 			attrs = append(attrs, s.FontFeatures("tnum"))
 		}
@@ -2189,7 +2195,7 @@ func (rs *renderSession) renderInlineMarkdownText(raw string, sz float32, wt s.W
 					attrs = append(attrs, s.FontFeatures("tnum"))
 				}
 				if a.Code {
-					attrs = append(attrs, s.Font(widgets.MonoFont), s.FontSize(sz*0.92), s.Background(widgets.Subtle), s.Radius(4), s.PaddingX(3))
+					attrs = append(attrs, s.Font(widgets.MonoFont), s.FontSize(sz*0.85), s.Background(widgets.Subtle), s.Radius(4), s.PaddingX(3))
 				}
 				if dest := sanitizeHTTPURL(a.Link); dest != "" {
 					lnk := ui.Link(run.Text, dest).Key(i).Style(s.Of(attrs...), s.TextColor(widgets.LinkInk), s.Underline(true))
@@ -2202,7 +2208,7 @@ func (rs *renderSession) renderInlineMarkdownText(raw string, sz float32, wt s.W
 				}
 				ui.Spans([]ui.Span{{Text: run.Text, Style: s.Of(attrs...)}}).Key(i)
 			}
-		}).Style(s.MinWidth(0), s.FontSize(sz), s.LineHeight(1.5))
+		}).Style(s.MinWidth(0), s.FontSize(sz), widgets.ProseBody(1.58))
 		if maxL > 0 {
 			rt.Style(s.MaxLines(maxL), s.Ellipsis("…"))
 		}

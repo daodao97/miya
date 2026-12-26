@@ -55,7 +55,7 @@ func settingsGroup(title, footnote string, actions func(), padded bool, rows []f
 			}
 		})
 		if footnote != "" {
-			ui.Text(footnote).Style(s.FontSize(11), s.TextColor(Muted), s.LineHeight(1.5), s.Padding(0, 2, 0, 2))
+			ui.Text(footnote).Style(s.FontSize(TypeMeta), s.TextColor(Muted), ProseBody(1.5), s.Padding(0, 2, 0, 2))
 		}
 	})
 }
@@ -70,10 +70,10 @@ func SettingsSeparator() {
 
 // SettingLabel is a setting's name with its explanation below.
 func SettingLabel(title, help string) ui.Element {
-	return ui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
-		ui.Text(title).Style(s.FontSize(13), s.TextColor(Ink))
+	return ui.Column().Style(s.MinWidth(0), s.Gap(4)).Children(func() {
+		ui.Text(title).Style(s.FontSize(TypeUI), s.TextColor(Ink))
 		if help != "" {
-			ui.Text(help).Style(s.FontSize(11), s.TextColor(Muted), s.LineHeight(1.45))
+			ui.Text(help).Style(s.FontSize(TypeMeta), s.TextColor(Muted), ProseBody(1.5))
 		}
 	})
 }
@@ -93,10 +93,10 @@ func SettingRow(title, help string, control func()) {
 // and actions on the trailing side.
 func SettingsHeader(title, subtitle string, actions func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Start), s.Gap(12), s.Padding(0, 2, 0, 2)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(Ink))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(title).Style(SectionTitle(16), s.TextColor(Ink))
 			if subtitle != "" {
-				ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(Muted), s.LineHeight(1.5))
+				ui.Text(subtitle).Style(s.FontSize(TypeUI), s.TextColor(Muted), ProseBody(1.5))
 			}
 		})
 		if actions != nil {
