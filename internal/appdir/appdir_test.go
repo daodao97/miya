@@ -45,3 +45,20 @@ func TestIsolatedDirHoldsAllState(t *testing.T) {
 		t.Fatalf("File = %q, want %q", got, want)
 	}
 }
+
+func TestDefaultIsolatedNameIsolatesSideBySideApp(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", "")
+	t.Setenv("MIYA_DIR", "")
+	prev := DefaultIsolatedName
+	DefaultIsolatedName = "Miya-NSGo"
+	t.Cleanup(func() { DefaultIsolatedName = prev })
+	if !Isolated() {
+		t.Fatal("side-by-side build should report Isolated()")
+	}
+	if got := filepath.Base(Dir()); got != "Miya-NSGo" {
+		t.Fatalf("Dir base = %q, want Miya-NSGo", got)
+	}
+	if got, want := File("quickgui-settings.json"), filepath.Join(Dir(), "quickgui-settings.json"); got != want {
+		t.Fatalf("File = %q, want %q", got, want)
+	}
+}
