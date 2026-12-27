@@ -24,6 +24,7 @@ func TestBotSettingsEntryAndAsyncDetailLoadDesktop(t *testing.T) {
 			app, tt := testApp(t)
 			defer tt.Close()
 			c := app.C.(*controller.Controller)
+			c.Connecting = true // Keep workspace switches from launching the local codex CLI.
 			c.InitBots(t.TempDir())
 			scout, err := c.CreateBot(bot.CreateInput{Name: "Scout", Agent: appmodel.AgentCodex, Policy: "on-request", Purpose: "Review releases"})
 			if err != nil {
