@@ -95,6 +95,7 @@ func (m *App) desktopLive(cx *core.Scope, p *phoneclient.MobileDesktopPage) core
 			v := desktopview.Rect{W: float32(b.Size.Width), H: float32(b.Size.Height)}
 			if p.View != v {
 				p.View = v
+				m.SyncDesktopStreamOptions(p, false)
 				m.change()
 			}
 		},
@@ -176,6 +177,7 @@ func (m *App) desktopLive(cx *core.Scope, p *phoneclient.MobileDesktopPage) core
 			},
 		},
 		m.desktopOptions(cx, p),
+		m.desktopVoiceOverlay(cx, p),
 		m.desktopUnlock(cx, p),
 		core.Show{When: live(m, func() bool { return p.Keyboard }), Then: func(cx *core.Scope) core.Node { return m.desktopKeyboard(cx, p) }},
 		core.Each(live(m, func() []desktop.Action { return p.Actions.Actions }), func(a desktop.Action) string { return a.ID }, func(cx *core.Scope, a func() desktop.Action, _ func() int) core.Node {
@@ -249,9 +251,10 @@ func (m *App) desktopOptionRows(cx *core.Scope, p *phoneclient.MobileDesktopPage
 	}
 	sections = append(sections,
 		m.group(cx, "", nil,
-			gRow{ID: "desktop-zoom-in", Label: tr("Zoom in"), Icon: "search", Action: true, Press: func() { p.SetZoom(p.Zoom + .5) }},
-			gRow{ID: "desktop-zoom-out", Label: tr("Zoom out"), Icon: "search", Action: true, Press: func() { p.SetZoom(p.Zoom - .5) }},
+			gRow{ID: "desktop-zoom-in", Label: tr("Zoom in"), Icon: "search", Action: true, Press: func() { p.SetZoom(p.Zoom + .5); m.SyncDesktopStreamOptions(p, false) }},
+			gRow{ID: "desktop-zoom-out", Label: tr("Zoom out"), Icon: "search", Action: true, Press: func() { p.SetZoom(p.Zoom - .5); m.SyncDesktopStreamOptions(p, false) }},
 			gRow{ID: "desktop-right-click", Label: tr("Right click"), Icon: "pointer", Action: true, Press: func() { close(); m.DesktopAtCursor(p, "rightClick") }},
+			gRow{ID: "desktop-data-saver", Label: tr("Data saver"), Checked: live(m, func() bool { return p.DataSaver }), Press: func() { m.DesktopSetDataSaver(p, !p.DataSaver) }},
 		),
 	)
 	if !p.Trackpad {
@@ -336,8 +339,30 @@ func (m *App) desktopPicker(cx *core.Scope, p *phoneclient.MobileDesktopPage) co
 					m.revision.Get()
 					var rows []gRow
 					for i, display := range p.Displays {
-						rows = append(rows, gRow{ID: "desktop-display-" + display.UUID, Label: phoneclient.DesktopDisplayTitle(display, i+1),
-							Icon: "device-desktop", Chevron: true, Disabled: busy, Press: func() { m.DesktopSelectDisplay(p, display) }})
+						d := display
+						icon := "device-desktop"
+						if d.Virtual {
+							icon = "device-mobile"
+						}
+						rows = append(rows, gRow{ID: "desktop-display-" + d.UUID, Label: phoneclient.DesktopDisplayTitle(d, i+1),
+							Icon: icon, Chevron: true, Disabled: busy, Press: func() { m.DesktopSelectDisplay(p, d) }})
+					}
+					if p.CanCreateVirtualDisplay() {
+						rows = append(rows, gRow{
+							ID: "desktop-create-virtual", Label: tr("Create a display for this phone"),
+							Detail: tr("Experimental · Removed at session end"),
+							Icon: "plus", Action: true, Disabled: busy,
+							Press: func() { m.DesktopCreateVirtualDisplay(p) },
+						})
+					}
+					if p.VirtualDisplayAvailable {
+						rows = append(rows, gRow{
+							ID: "desktop-auto-phone-display", Label: tr("Auto-open phone display"),
+							Detail: tr("Fit resolution to this screen and rotate automatically"),
+							Checked: live(m, func() bool { return p.PreferPhoneDisplay }),
+							Disabled: busy,
+							Press: func() { m.DesktopSetPreferPhoneDisplay(p, !p.PreferPhoneDisplay) },
+						})
 					}
 					return m.group(cx, "", nil, rows...)
 				})
@@ -498,6 +523,59 @@ func (m *App) desktopPreviewCards(cx *core.Scope) core.Node {
 		}))
 	})
 }
+func (m *App) desktopVoiceOverlay(cx *core.Scope, p *phoneclient.MobileDesktopPage) core.Node {
+	voiceText := core.NewSignal(cx, "")
+	return core.Show{When: live(m, func() bool { return m.DesktopVoiceAvailable(p) && !p.Unlock.Locked }), Then: func(cx *core.Scope) core.Node {
+		colors := nswidgets.ColorsOf(cx)
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			m.revision.Get()
+			st := p.Voice.State
+			running := p.Voice.Sending || st.Running
+			var nodes []core.Node
+			if st.Error != "" && st.Error != p.Voice.DismissedError {
+				nodes = append(nodes, core.Text{Content: st.Error, StyleFunc: func() core.Style { return core.Style{FontSize: 12, Color: colors.Danger()} }})
+			}
+			if st.Reply != "" && st.Reply != p.Voice.DismissedReply {
+				nodes = append(nodes, core.Text{Content: st.Reply, MaxLines: 3, Style: core.Style{FontSize: 13}})
+			}
+			if st.Approval != nil {
+				a := *st.Approval
+				nodes = append(nodes, row(
+					core.Text{Content: textutil.FirstNonEmpty(a.Reason, tr("Confirm request")), Style: core.Style{FlexGrow: 1, FontSize: 13}},
+					m.button("desktop-voice-deny", tr("Deny"), func() bool { return p.Voice.ApprovalBusy }, func() { m.RespondDesktopVoiceApproval(p, a, false) }),
+					m.button("desktop-voice-allow", tr("Allow once"), func() bool { return p.Voice.ApprovalBusy }, func() { m.RespondDesktopVoiceApproval(p, a, true) }),
+				))
+			}
+			controls := []core.Node{
+				base.Input{
+					TestID:      "desktop-voice-input",
+					Label:       tr("Desktop voice control"),
+					Placeholder: tr("Ask Mac to do something…"),
+					Value:       voiceText.Get,
+					OnChange:    voiceText.Set,
+					OnSubmit: func(s string) {
+						if strings.TrimSpace(s) != "" {
+							m.act(func() { m.SendDesktopVoice(p, s) })()
+							voiceText.Set("")
+						}
+					},
+					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(40), FontSize: 14, Padding: core.Symmetric(8, 10), CornerRadius: 10, Background: colors.Bubble(), Color: colors.Ink()},
+				},
+			}
+			if running {
+				controls = append(controls, m.button("desktop-voice-stop", tr("Stop"), nil, func() { m.StopDesktopVoice(p) }))
+			} else {
+				controls = append(controls, m.button("desktop-voice-send", tr("Send"), func() bool { return strings.TrimSpace(voiceText.Get()) == "" }, func() {
+					m.SendDesktopVoice(p, voiceText.Get())
+					voiceText.Set("")
+				}))
+			}
+			nodes = append(nodes, row(controls...))
+			return core.View{TestID: "desktop-voice-bar", Style: core.Style{Padding: core.Symmetric(4, 10), Gap: 6}, Children: nodes}
+		})
+	}}
+}
+
 func (m *App) desktopFloat(cx *core.Scope) core.Node {
 	key := core.NewMemo(cx, live(m, func() *phoneclient.MobileDesktopPage {
 		if m.DesktopPage != nil && m.DesktopPage.Floating && m.Path != "/desktop" {
@@ -513,15 +591,57 @@ func (m *App) desktopFloat(cx *core.Scope) core.Node {
 		startX, startY := float32(0), float32(0)
 		return core.View{TestID: "desktop-float", Label: tr("Restore remote desktop"), Role: core.RoleButton, StyleFunc: live(m, func() core.Style {
 			bottom := pageBottomInset(cx, m.pages.Depth() == 0 && m.hasFloatingComposer())
+			if p.FloatDockedSide == "left" {
+				return core.Style{Position: core.Absolute, Left: core.Pt(4), Bottom: core.Pt(bottom + core.Points(12-p.FloatY)), Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: nswidgets.ColorsOf(cx).Bubble()}
+			}
+			if p.FloatDockedSide == "right" {
+				return core.Style{Position: core.Absolute, Right: core.Pt(4), Bottom: core.Pt(bottom + core.Points(12-p.FloatY)), Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: nswidgets.ColorsOf(cx).Bubble()}
+			}
 			return core.Style{Position: core.Absolute, Right: core.Pt(core.Points(12 - p.FloatX)), Bottom: core.Pt(bottom + core.Points(12-p.FloatY)), Width: core.Pt(160), Padding: core.All(6), Background: nswidgets.ColorsOf(cx).Bubble(), CornerRadius: 12}
-		}), OnPress: func(core.PressEvent) { m.act(func() { m.DesktopRestore(p) })() }, OnPan: func(e core.PanEvent) {
+		}), OnPress: func(core.PressEvent) {
+			m.act(func() {
+				if p.FloatDockedSide != "" {
+					p.FloatDockedSide = ""
+					return
+				}
+				m.DesktopRestore(p)
+			})()
+		}, OnPan: func(e core.PanEvent) {
 			if e.Phase == core.GestureBegan {
 				startX, startY = p.FloatX, p.FloatY
 			}
-			p.FloatX = max(-190, min(0, startX+float32(e.Translation.X)))
+			nextX := startX + float32(e.Translation.X)
 			p.FloatY = max(-500, min(0, startY+float32(e.Translation.Y)))
+			if e.Phase == core.GestureEnded {
+				switch {
+				case nextX <= -170:
+					p.FloatDockedSide = "left"
+				case nextX >= 40:
+					p.FloatDockedSide = "right"
+				default:
+					p.FloatDockedSide = ""
+					p.FloatX = max(-190, min(0, nextX))
+				}
+			} else {
+				p.FloatDockedSide = ""
+				p.FloatX = max(-190, min(0, nextX))
+			}
 			m.change()
-		}, Children: []core.Node{core.Image{TestID: "desktop-float-frame", SourceFunc: live(m, func() core.ImageSource { return desktopSource(p.Image) }), Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)}, ResizeMode: core.Contain}, core.Text{ContentFunc: live(m, func() string { return textutil.FirstNonEmpty(p.Title, p.Status, tr("Remote desktop")) }), MaxLines: 1}, m.button("desktop-float-close", tr("End control"), nil, func() { m.CloseDesktopPage(false) })}}
+		}, Children: []core.Node{
+			core.Show{
+				When: live(m, func() bool { return p.FloatDockedSide != "" }),
+				Then: func(cx *core.Scope) core.Node {
+					return nswidgets.Icon("device-desktop", 22, nswidgets.ColorsOf(cx).Link)
+				},
+				Else: func(*core.Scope) core.Node {
+					return core.Group{
+						core.Image{TestID: "desktop-float-frame", SourceFunc: live(m, func() core.ImageSource { return desktopSource(p.Image) }), Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)}, ResizeMode: core.Contain},
+						core.Text{ContentFunc: live(m, func() string { return textutil.FirstNonEmpty(p.Title, p.Status, tr("Remote desktop")) }), MaxLines: 1},
+						m.button("desktop-float-close", tr("End control"), nil, func() { m.CloseDesktopPage(false) }),
+					}
+				},
+			},
+		}}
 	})
 }
 

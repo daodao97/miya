@@ -45,6 +45,12 @@ func (m *App) actionGroups(cx *core.Scope, close func()) core.Node {
 	if m.Connected && m.ComposerProject() != "" {
 		tools = append(tools, entry("files", tr("Project files"), "folder", func() { m.pages.Open(""); m.openProjectFile(m.ComposerProject(), "") }))
 	}
+	if m.Connected && m.ComposerProject() != "" && (m.State.ProjectGit || m.State.ProjectGitReview) {
+		tools = append(tools, entry("git", tr("Git"), "git-branch", func() {
+			m.OpenProjectGit(m.ComposerProject())
+			m.pages.Open("git")
+		}))
+	}
 	if m.Connected && m.ComposerProject() != "" && (m.State.WebPorts || m.State.Runtime) {
 		tools = append(tools, entry("web", tr("Web services"), "globe", m.openWebServices))
 	}

@@ -22,6 +22,8 @@ func (m *Client) ReceiveFeatureFrame(f remote.Frame) {
 		m.ReceiveAutomationForm(f.Type, f.Data, f.Error)
 	case "collaboration":
 		m.ReceiveCollaboration(f.Data, f.Error)
+	case "bots":
+		m.ReceiveBots(f.Data, f.Error)
 	case "automation-review":
 		if f.Error != "" {
 			m.Autos.Err = f.Error

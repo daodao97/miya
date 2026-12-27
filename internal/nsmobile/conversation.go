@@ -12,22 +12,86 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 
+	"miya/internal/agentui"
 	"miya/internal/appmodel"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	"miya/internal/nschat"
 	"miya/internal/nswidgets"
 	phoneclient "miya/internal/phone/client"
+	"miya/internal/translate"
 )
 
 func (m *App) conversation(cx *core.Scope) core.Node {
 	state := chat.NewConversationState(cx)
+	type translationEntry struct {
+		text  string
+		busy  bool
+		shown bool
+	}
+	translations := map[int]*translationEntry{}
+	translationRev := core.NewSignal(cx, 0)
+	agentPages := &nschat.AgentPages{
+		Connection: func() any { return m.Conn },
+		Dark:       func() bool { return cx.Env().Dark() },
+		List: live(m, func() []agentui.Meta {
+			if !m.Connected || m.Open == 0 {
+				return nil
+			}
+			return agentui.ForThread(m.State.AgentUIs, m.State.ReferenceSource, m.Viewer.Current())
+		}),
+		Call: func() nschat.PageCall {
+			conn := m.Conn
+			return func(q agentui.Request) (agentui.Reply, error) {
+				return m.AgentUICall(conn, q)
+			}
+		},
+	}
 	return core.View{TestID: "mobile-conversation", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
 		m.threadHeader(cx),
 		nschat.View{TestID: "mobile-transcript", State: state,
+			Pages:  agentPages,
 			Thread: live(m, func() model.Thread { t, _ := m.PendingSendThread(m.Viewer.Current()); return t }),
 			OnRetry: func(req appmodel.RetryRequest) {
-				m.act(func() { r := m.ThreadRequest("retry", req.ThreadID); r.MessageID = req.MessageID; m.Action(r) })()
+				m.act(func() { m.RetryResponse(req.ThreadID, req.MessageID) })()
+			},
+			Translation: func(msg model.Message) (string, bool, bool) {
+				translationRev.Get()
+				if e := translations[msg.ID]; e != nil {
+					return e.text, e.busy, e.shown
+				}
+				return "", false, false
+			},
+			OnTranslate: func(msg model.Message) {
+				if !m.State.Translate || !m.Connected {
+					return
+				}
+				if e := translations[msg.ID]; e != nil {
+					if e.busy {
+						return
+					}
+					if e.text != "" {
+						e.shown = !e.shown
+						translationRev.Update(func(n int) int { return n + 1 })
+						return
+					}
+				}
+				e := &translationEntry{busy: true, shown: true}
+				translations[msg.ID] = e
+				translationRev.Update(func(n int) int { return n + 1 })
+				ts := m.TranslationSettings()
+				lang := translate.TargetFor(ts.Target).Tag
+				m.act(func() {
+					m.TranslateReply(m.Viewer.Current(), msg.Content, lang, func(out string, err error) {
+						e.busy = false
+						if err != nil {
+							e.text = tr("Translation failed: ") + err.Error()
+						} else {
+							e.text = out
+						}
+						translationRev.Update(func(n int) int { return n + 1 })
+					})
+				})()
 			},
 			WaitingApproval: live(m, func() bool { return len(m.ConversationApprovals()) > 0 }),
 			OnReload:        m.act(func() { m.Subscribe(m.Open) }), OnHandoff: m.act(func() {
@@ -368,9 +432,28 @@ func (m *App) pendingView(cx *core.Scope) core.Node {
 }
 func (m *App) queueView(cx *core.Scope) core.Node {
 	return core.Show{When: live(m, func() bool { return len(m.Viewer.Current().Queue) > 0 }), Then: func(cx *core.Scope) core.Node {
-		return core.Scroll{Style: core.Style{MaxHeight: core.Pt(160)}, Children: []core.Node{column(
-			core.Text{TestID: "queue-count", ContentFunc: live(m, func() string { return fmt.Sprintf(tr("%d messages queued"), len(m.Viewer.Current().Queue)) })},
-			core.Show{When: live(m, func() bool { t := m.Viewer.Current(); return !t.Busy && t.StopRequested }), Then: func(cx *core.Scope) core.Node {
+		return core.Scroll{Style: core.Style{MaxHeight: core.Pt(180)}, Children: []core.Node{column(
+			row(
+				core.Text{TestID: "queue-count", ContentFunc: live(m, func() string {
+					t := m.Viewer.Current()
+					if !t.Busy && (t.StopRequested || t.QueueHeld) {
+						return fmt.Sprintf(tr("%d queued · Sending paused"), len(t.Queue))
+					}
+					if t.QueueSeparate {
+						return fmt.Sprintf(tr("%d queued · One per turn"), len(t.Queue))
+					}
+					return fmt.Sprintf(tr("%d messages queued"), len(t.Queue))
+				}), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
+				core.Show{When: live(m, func() bool { return len(m.Viewer.Current().Queue) > 1 }), Then: func(cx *core.Scope) core.Node {
+					return m.button("mobile-queue-mode", tr("Split turns"), nil, func() {
+						t := m.Viewer.Current()
+						if len(t.Queue) > 1 {
+							m.SetQueueSeparate(t.ID, t.Queue[0].ID, !t.QueueSeparate)
+						}
+					})
+				}},
+			),
+			core.Show{When: live(m, func() bool { t := m.Viewer.Current(); return !t.Busy && (t.StopRequested || t.QueueHeld) }), Then: func(cx *core.Scope) core.Node {
 				return m.button("drain-queue", tr("Continue sending"), nil, func() { m.QueueAction("drain-queue", 0) })
 			}},
 			core.Each(live(m, func() []model.QueuedMessage { return m.Viewer.Current().Queue }), func(q model.QueuedMessage) int { return q.ID }, func(cx *core.Scope, q func() model.QueuedMessage, _ func() int) core.Node {

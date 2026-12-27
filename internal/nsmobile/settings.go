@@ -26,7 +26,9 @@ func (m *App) settings(cx *core.Scope) core.Node {
 		}},
 		m.group(cx, tr("General"), nil,
 			gRow{ID: "language", Label: tr("Interface language"), Value: func() string { return languageName(currentLanguage()) }, Chevron: true, Press: func() { m.pages.Open("language") }},
+			gRow{ID: "translation-settings", Label: tr("Reply translation"), Value: live(m, m.translationSettingValue), Chevron: true, Press: func() { m.pages.Open("translation") }},
 			gRow{ID: "voice-settings", Label: tr("Voice input"), Chevron: true, Press: func() { m.pages.Open("voice") }},
+			gRow{ID: "project-icons", Label: tr("Show project icons"), Checked: live(m, m.projectIconsShown), Press: func() { m.setProjectIconsShown(!m.projectIconsShown()) }},
 		),
 		m.group(cx, tr("Desktop connections"), groupedFooter(cx, "", live(m, m.ConnectionLine)),
 			gRow{ID: "manage-desktops", Label: tr("Manage desktops"), Value: live(m, func() string {
@@ -120,13 +122,23 @@ func (m *App) options(cx *core.Scope, page string) core.Node {
 					policy = p.label
 				}
 			}
+			optionRows := []gRow{
+				{ID: "pick-agent", Label: tr("Agent"), Value: text(m.agentName(agent)), Chevron: true, Disabled: live(m, func() bool { return m.Open != 0 && !m.State.ProfileRetry }), Press: func() { m.pages.Open("agent") }},
+			}
+			if usable := m.UsableProfiles(agent); len(usable) > 1 || m.ComposerProfileID(agent) != "" {
+				pid := m.ComposerProfileID(agent)
+				optionRows = append(optionRows, gRow{
+					ID: "pick-profile", Label: tr("Profiles"), Value: text(textutil.FirstNonEmpty(m.ProfileLabel(pid), tr("Default"))), Chevron: true,
+					Press: func() { m.pages.Open("profile") },
+				})
+			}
+			optionRows = append(optionRows,
+				gRow{ID: "pick-model", Label: tr("Model"), Value: text(model), Chevron: true, Press: func() { m.pages.Open("model") }},
+				gRow{ID: "pick-effort", Label: tr("Reasoning effort"), Value: text(effortLabel(opts.Effort)), Chevron: true, Press: func() { m.pages.Open("effort") }},
+				gRow{ID: "pick-policy", Label: tr("Permission mode"), Value: text(policy), Chevron: true, Press: func() { m.pages.Open("policy") }},
+			)
 			groups = append(groups,
-				m.group(cx, m.agentName(agent), groupedFooter(cx, "", text(tr("Applies to new messages sent from your phone. Desktop defaults are unchanged."))),
-					gRow{ID: "pick-agent", Label: tr("Agent"), Value: text(m.agentName(agent)), Chevron: true, Disabled: live(m, func() bool { return m.Open != 0 }), Press: func() { m.pages.Open("agent") }},
-					gRow{ID: "pick-model", Label: tr("Model"), Value: text(model), Chevron: true, Press: func() { m.pages.Open("model") }},
-					gRow{ID: "pick-effort", Label: tr("Reasoning effort"), Value: text(effortLabel(opts.Effort)), Chevron: true, Press: func() { m.pages.Open("effort") }},
-					gRow{ID: "pick-policy", Label: tr("Permission mode"), Value: text(policy), Chevron: true, Press: func() { m.pages.Open("policy") }},
-				),
+				m.group(cx, m.agentName(agent), groupedFooter(cx, "", text(tr("Applies to new messages sent from your phone. Desktop defaults are unchanged."))), optionRows...),
 			)
 			if _, customized := m.Options[agent]; customized {
 				groups = append(groups, m.group(cx, "", nil,
@@ -135,9 +147,29 @@ func (m *App) options(cx *core.Scope, page string) core.Node {
 		case "agent":
 			var rows []gRow
 			for _, d := range m.AgentDescriptors() {
-				rows = append(rows, choice("agent-"+d.ID, d.Name, "", d.ID == agent, func() { m.NewAgent = d.ID; m.optionsAgent = d.ID; m.pages.Open("options") }))
+				id := d.ID
+				rows = append(rows, choice("agent-"+id, d.Name, "", id == agent, func() {
+					m.SelectComposerProfile(id, "")
+					m.optionsAgent = id
+					m.pages.Open("options")
+				}))
 			}
 			groups = append(groups, m.group(cx, "", nil, rows...))
+		case "profile":
+			curPID := m.ComposerProfileID(agent)
+			var rows []gRow
+			for _, pv := range m.UsableProfiles(agent) {
+				pv := pv
+				rows = append(rows, choice("profile-"+pv.ID, textutil.FirstNonEmpty(pv.Name, pv.ID), pv.Model, pv.ID == curPID, func() {
+					m.SelectComposerProfile(agent, pv.ID)
+					m.pages.Open("options")
+				}))
+			}
+			if len(rows) == 0 {
+				groups = append(groups, groupedState(cx, "user-circle", text(tr("No profiles configured yet.")), nil, nil))
+			} else {
+				groups = append(groups, m.group(cx, tr("Profiles"), nil, rows...))
+			}
 		case "model":
 			var rows []gRow
 			for _, v := range available.Models {

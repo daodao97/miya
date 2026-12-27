@@ -41,7 +41,12 @@ func (m *Client) sendDraft(steer bool) {
 	r.Steer = steer
 	agent := m.composerAgent()
 	if m.Open != 0 {
-		agent = model.ThreadAgent(m.Viewer.Current())
+		cur := m.Viewer.Current()
+		if m.SwitchThreadID == m.Open && m.SwitchAgent != "" {
+			agent = m.SwitchAgent
+		} else {
+			agent = model.ThreadAgent(cur)
+		}
 	}
 	if len(m.State.Agents) > 0 {
 		o := m.SendOptions(agent)
@@ -49,6 +54,15 @@ func (m *Client) sendDraft(steer bool) {
 	}
 	if m.Open == 0 {
 		r.Project, r.Agent = m.NewProject, m.NewAgent
+		r.ProfileID = m.ComposerProfileID(r.Agent)
+	} else {
+		cur := m.Viewer.Current()
+		pid := m.ComposerProfileID(agent)
+		if agent != model.ThreadAgent(cur) || (pid != "" && pid != model.ThreadProfileID(cur)) {
+			r.Agent = agent
+			r.ProfileID = pid
+		}
+		m.SwitchThreadID, m.SwitchAgent, m.SwitchProfileID = 0, "", ""
 	}
 	m.BeginSend(r, m.Images)
 	if offline {

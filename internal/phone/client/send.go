@@ -1,6 +1,7 @@
 package client
 
 import (
+	"crypto/rand"
 	"os"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type mobilePendingSend struct {
 	retainedImages       map[string]bool
 	acknowledged, echoed bool
 	waitingForConnection bool
+	checkingReceipt      bool
 	failure, stage       string
 }
 
@@ -88,6 +90,25 @@ func (m *Client) resumePendingSend() {
 	if p == nil || !p.waitingForConnection || p.desktop != m.Link || !m.CanSend() {
 		return
 	}
+	if p.checkingReceipt {
+		if !m.State.SendReceipts {
+			m.SendErr = tr("Connection lost. The message may not have been sent.")
+			m.failPendingSend()
+			return
+		}
+		conn, gen, id := m.Conn, m.Generation, p.request.RequestID
+		go func() {
+			if err := m.write(conn, remote.Request{Op: "send-receipt", RequestID: id}); err != nil {
+				m.onMain(gen, func() {
+					if m.sending == p && m.Conn == conn && p.checkingReceipt {
+						m.SendErr = tr("Connection lost. The message may not have been sent.")
+						m.failPendingSend()
+					}
+				})
+			}
+		}()
+		return
+	}
 	if m.unsupportedAgentTags(p.request.Text) {
 		m.SendErr = tr("Update the Miya background service to use Agent tags")
 		m.failPendingSend()
@@ -100,12 +121,20 @@ func (m *Client) resumePendingSend() {
 
 func (m *Client) transmitSend(p *mobilePendingSend) {
 	conn, gen := m.Conn, m.Generation
+	p.checkingReceipt = false
+	if m.State.SendReceipts && p.request.RequestID == "" {
+		p.request.RequestID = rand.Text()
+	}
+	if !m.State.SendReceipts {
+		p.request.RequestID = ""
+	}
 	p.attempt++
 	attempt := p.attempt
 	paths := append([]string(nil), p.Message.Images...)
 	r := p.request
+	optimizeRemote := conn != nil && conn.Transport() != "lan"
 	go func() {
-		images, err := phonetransfer.ReadImages(paths)
+		images, err := phonetransfer.ReadImagesForLink(paths, optimizeRemote)
 		if err == nil {
 			r.Images = images
 			err = m.write(conn, r)
@@ -115,13 +144,56 @@ func (m *Client) transmitSend(p *mobilePendingSend) {
 				return
 			}
 			if err != nil {
-				m.SendErr = tr("Failed to send: ") + err.Error()
-				m.failPendingSend()
+				if remote.IsBeforeControlWrite(err) && m.Cancel != nil && p.desktop == m.Link {
+					p.waitingForConnection = true
+					p.checkingReceipt = false
+					p.stage = tr("Will send when the desktop reconnects…")
+					m.retryNow()
+				} else {
+					m.SendErr = tr("Failed to send: ") + err.Error()
+					m.failPendingSend()
+				}
 			} else {
 				p.stage = tr("Waiting for desktop…")
 			}
 		})
 	}()
+}
+
+func (m *Client) interruptPendingSend(keepWaiting bool) {
+	p := m.sending
+	if p == nil || p.waitingForConnection {
+		return
+	}
+	if keepWaiting && p.request.RequestID != "" {
+		p.attempt++
+		p.checkingReceipt, p.waitingForConnection = true, true
+		p.stage = tr("Checking delivery…")
+		return
+	}
+	m.Sending, m.SendErr = false, tr("Connection lost. The message may not have been sent.")
+	m.failPendingSend()
+}
+
+func (m *Client) ReceiveSendFrame(f remote.Frame) {
+	p := m.sending
+	if p == nil {
+		return
+	}
+	if f.RequestID != "" && p.request.RequestID != "" && f.RequestID != p.request.RequestID {
+		return
+	}
+	if f.Type == "send-receipt" {
+		if !p.checkingReceipt {
+			return
+		}
+		p.checkingReceipt = false
+		p.waitingForConnection = false
+		if f.Thread == 0 && f.Error == "" {
+			f.Error = tr("Connection lost. The message may not have been sent.")
+		}
+	}
+	m.Sent(f.Thread, f.Error)
 }
 
 func (m *Client) failPendingSend() {
@@ -291,7 +363,7 @@ func (m *Client) Sent(id int, msg string) {
 	}
 	if wasNew && id != 0 && m.composingNewThread(p) {
 		m.Open, m.NewProject = id, ""
-		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, Loading: true})
+		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, ProfileID: p.request.ProfileID, Loading: true})
 		m.Subscribe(id)
 	}
 	m.receivePendingSends(m.Viewer.Current())

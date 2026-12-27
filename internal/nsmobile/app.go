@@ -62,6 +62,7 @@ type App struct {
 	authentication                            desktopAuthentication
 	appUpdate                                 mobileUpdate
 	nextUpdateCheck                           time.Time
+	projectIcons                              *mobileProjectIcons
 	legacyMigration                           *legacyMigration
 }
 

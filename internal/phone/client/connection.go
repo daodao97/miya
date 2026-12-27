@@ -11,10 +11,12 @@ import (
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/chat/model"
 	"miya/internal/desktop/control"
+	"miya/internal/icloudsync"
 	"miya/internal/notification"
 	"miya/internal/phone/desktopview"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	"miya/internal/service/workspaces"
 	"miya/internal/thumbnail"
 )
 
@@ -28,7 +30,10 @@ func (m *Client) Run(ctx context.Context, gen int, link string, wake <-chan stru
 		}
 		dial := m.DialDesktop
 		if dial == nil {
-			dial = remote.Connect
+			opts := m.route.options()
+			dial = func(ctx context.Context, raw string) (*remote.Conn, error) {
+				return remote.ConnectWithOptions(ctx, raw, opts)
+			}
 		}
 		var conn *remote.Conn
 		var err error
@@ -69,7 +74,8 @@ func (m *Client) Run(ctx context.Context, gen int, link string, wake <-chan stru
 			retryError = err.Error()
 		}
 		m.onMain(gen, func() {
-
+			m.cancelLANProbe()
+			m.InterruptTranslations()
 			m.interruptFeatureRequests()
 			m.interruptApprovals()
 			m.suspendDesktopPage()
@@ -78,10 +84,7 @@ func (m *Client) Run(ctx context.Context, gen int, link string, wake <-chan stru
 			m.Conn, m.Connected, m.Status = nil, false, message
 
 			m.RetryAt, m.RetryError = retryAt, retryError
-			if m.sending != nil && !m.sending.waitingForConnection {
-				m.Sending, m.SendErr = false, tr("Connection lost. The message may not have been sent.")
-				m.failPendingSend()
-			}
+			m.interruptPendingSend(true)
 		})
 		timer := time.NewTimer(delay)
 		select {
@@ -104,6 +107,14 @@ func (m *Client) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		if err := conn.Receive(&f); err != nil {
 			return greeted, err
 		}
+		if f.Seq > 0 {
+			seq := f.Seq
+			m.onMain(gen, func() {
+				if m.Conn == conn && seq > m.lastRecvSeq {
+					m.lastRecvSeq = seq
+				}
+			})
+		}
 		switch f.Type {
 		case "hello":
 			if f.Version != remote.ProtocolVersion {
@@ -115,27 +126,106 @@ func (m *Client) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			}
 			conn.DecompressReceives()
 			host := f.Host
+			pingReply := f.PingReply
+			echoUDP := f.EchoUDP
+			desktopUDP := f.DesktopUDP
+			serverSessionID := f.SessionID
+			updatedLink := f.UpdatedLink
+			lanAddrs := remote.NormalizeLANAddrs(f.LANAddrs)
+			m.route.recordConnected(conn.Transport(), lanAddrs)
+			conn.StartPathHealthMonitor(echoUDP, func() { go conn.Close() })
 			m.onMain(gen, func() {
-				m.Host, m.Connected, m.Status, m.Error = host, true, "", ""
+				m.Host, m.Connected, m.pingReply, m.desktopUDP, m.Status, m.Error = host, true, pingReply, desktopUDP, "", ""
+				m.clearDisconnectedSendError()
+				if updatedLink != "" && updatedLink != m.Link {
+					if oldID, e1 := workspaces.IDFromLink(m.Link); e1 == nil {
+						if newID, e2 := workspaces.IDFromLink(updatedLink); e2 == nil && oldID == newID {
+							m.Link = updatedLink
+						}
+					}
+				}
 				item, _ := m.Desktops.Remember(m.Link, host)
 				m.Desktops.Active = item.ID
+				if len(lanAddrs) > 0 {
+					m.Desktops.SetLANAddrs(m.Link, lanAddrs)
+					linkCopy, nameCopy, addrsCopy := m.Link, m.DesktopName(), append([]string(nil), lanAddrs...)
+					go func() { _ = icloudsync.PublishDesktop(linkCopy, nameCopy, addrsCopy) }()
+				}
 				m.SaveDesktops()
 				m.RetryAt, m.RetryError = time.Time{}, ""
 				m.Conn = conn
+				m.pendingRetry = nil
 				m.CompletionRead = notification.DesktopRead{}
 				m.CompletionReceived = notification.DesktopRead{}
 				m.PreviewPaths, m.PreviewRetries = nil, nil
-				if m.Open != 0 {
-					r := m.SubscribeRequest(m.Open)
-					go m.write(conn, r)
+				canAttemptResume := serverSessionID != "" && m.resumeSessionID != "" && m.resumeDesktop == m.Link
+				if canAttemptResume {
+					m.resumingSession = true
+					resumeReq := remote.Request{
+						Op:         "resume",
+						SessionID:  m.resumeSessionID,
+						ResumeSeq:  m.lastRecvSeq,
+						StateDelta: true,
+					}
+					go m.write(conn, resumeReq)
+				} else {
+					m.resumingSession = false
+					m.resumeSessionID = serverSessionID
+					m.resumeDesktop = m.Link
+					m.lastRecvSeq = 0
+					if serverSessionID != "" {
+						go m.write(conn, remote.Request{Op: "capabilities", StateDelta: true})
+					}
+					if m.Open != 0 {
+						r := m.SubscribeRequest(m.Open)
+						go m.write(conn, r)
+					}
+					m.BadgeRevision = 0
 				}
-				m.BadgeRevision = 0
+				m.startLANUpgradeWatch(gen, conn)
 			})
-		case "action":
-			message := f.Error
+		case "resumed":
+			sid, seq, resumeErr := f.SessionID, f.Seq, f.Error
 			m.onMain(gen, func() {
-				if message != "" {
-					m.SendErr = message
+				if m.Conn != conn {
+					return
+				}
+				m.resumingSession = false
+				if resumeErr == "" && sid != "" {
+					m.resumeSessionID = sid
+					m.resumeDesktop = m.Link
+					if seq > m.lastRecvSeq {
+						m.lastRecvSeq = seq
+					}
+					if m.Open != 0 {
+						r := m.SubscribeRequest(m.Open)
+						go m.write(conn, r)
+					}
+					m.resumeDesktopPage()
+				} else {
+					m.resumeSessionID = sid
+					m.resumeDesktop = m.Link
+					m.lastRecvSeq = 0
+					go m.write(conn, remote.Request{Op: "resync", StateDelta: true})
+					if m.Open != 0 {
+						r := m.SubscribeRequest(m.Open)
+						go m.write(conn, r)
+					}
+				}
+				m.resumePendingSend()
+			})
+		case "pong":
+			// Keepalive reply; read deadline already refreshed.
+		case "action":
+			frame := f
+			m.onMain(gen, func() {
+				m.receiveAction(frame)
+			})
+		case "sent", "send-receipt":
+			frame := f
+			m.onMain(gen, func() {
+				if m.Conn == conn {
+					m.ReceiveSendFrame(frame)
 				}
 			})
 		case "push", "activity":
@@ -170,6 +260,15 @@ func (m *Client) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.ApplyPhoneState(s)
 				})
 			}
+		case "state-delta":
+			raw := append([]byte(nil), f.Data...)
+			m.onMain(gen, func() {
+				if next, derr := phoneproto.ApplyStateDelta(m.State, raw); derr == nil {
+					m.ApplyPhoneState(next)
+				} else if m.Conn == conn {
+					go m.write(conn, remote.Request{Op: "resync", StateDelta: true})
+				}
+			})
 		case "thread":
 			var d phoneproto.ThreadDelta
 			if json.Unmarshal(f.Data, &d) == nil {
@@ -229,12 +328,26 @@ func (m *Client) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					}
 				})
 			}
-		case "memory", "automations", "automation-webhook", "automation-briefing", "automation-review", "automation-run", "automation-draft", "automation-create", "collaboration":
+		case "memory", "automations", "automation-webhook", "automation-briefing", "automation-review", "automation-run", "automation-draft", "automation-create", "collaboration", "bots":
 			m.onMain(gen, func() {
 				if m.Conn == conn {
 					m.ReceiveFeatureFrame(f)
 				}
 			})
+		case "translate":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveTranslation(data, message) })
+		case "translation-lookup":
+			data := f.Data
+			m.onMain(gen, func() { m.ReceiveTranslationLookup(data) })
+		case "project-git":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveProjectGit(conn, data, message) })
+		case "agent-ui":
+			m.ReceiveAgentUI(f.Data)
+		case "desktop-voice":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveDesktopVoice(conn, data, message) })
 		case "desktop-open":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.receiveDesktopControl(conn, data, message) })
@@ -251,9 +364,6 @@ func (m *Client) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				message := f.Error
 				m.onMain(gen, func() { m.receiveWindowAction(conn, p, message) })
 			}
-		case "sent":
-			id, msg := f.Thread, f.Error
-			m.onMain(gen, func() { m.Sent(id, msg) })
 		}
 	}
 }

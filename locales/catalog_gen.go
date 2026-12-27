@@ -17611,6 +17611,46 @@ func (msgs Messages) NsgoPhoneWebLoadFailed() string {
 	return Catalog.Format(msgs.locale, "nsgoPhoneWebLoadFailed", nil)
 }
 
+// NsmobileAskMacPlaceholder says "Ask Mac to do something…"
+// in the language the app shows.
+func NsmobileAskMacPlaceholder() string { return In(messageLocale()).NsmobileAskMacPlaceholder() }
+
+// NsmobileAskMacPlaceholder says "Ask Mac to do something…"
+// in the language of msgs.
+func (msgs Messages) NsmobileAskMacPlaceholder() string {
+	return Catalog.Format(msgs.locale, "nsmobileAskMacPlaceholder", nil)
+}
+
+// NsmobileDataSaver says "Data saver"
+// in the language the app shows.
+func NsmobileDataSaver() string { return In(messageLocale()).NsmobileDataSaver() }
+
+// NsmobileDataSaver says "Data saver"
+// in the language of msgs.
+func (msgs Messages) NsmobileDataSaver() string {
+	return Catalog.Format(msgs.locale, "nsmobileDataSaver", nil)
+}
+
+// NsmobileDesktopVoiceControl says "Desktop voice control"
+// in the language the app shows.
+func NsmobileDesktopVoiceControl() string { return In(messageLocale()).NsmobileDesktopVoiceControl() }
+
+// NsmobileDesktopVoiceControl says "Desktop voice control"
+// in the language of msgs.
+func (msgs Messages) NsmobileDesktopVoiceControl() string {
+	return Catalog.Format(msgs.locale, "nsmobileDesktopVoiceControl", nil)
+}
+
+// NsmobileNoProfilesConfigured says "No profiles configured yet."
+// in the language the app shows.
+func NsmobileNoProfilesConfigured() string { return In(messageLocale()).NsmobileNoProfilesConfigured() }
+
+// NsmobileNoProfilesConfigured says "No profiles configured yet."
+// in the language of msgs.
+func (msgs Messages) NsmobileNoProfilesConfigured() string {
+	return Catalog.Format(msgs.locale, "nsmobileNoProfilesConfigured", nil)
+}
+
 // NsuiAccessibilityRestartService says "Accessibility is enabled in System Settings. In General, restart the background service when idle to apply it."
 // in the language the app shows.
 func NsuiAccessibilityRestartService() string {

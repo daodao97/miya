@@ -102,3 +102,54 @@ func (m *Client) DesktopSelectDisplay(p *MobileDesktopPage, display desktop.Disp
 		}
 	})
 }
+
+func (p *MobileDesktopPage) CanCreateVirtualDisplay() bool {
+	if !p.VirtualDisplayAvailable {
+		return false
+	}
+	for _, d := range p.Displays {
+		if d.Virtual {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *Client) DesktopCreateVirtualDisplay(p *MobileDesktopPage) {
+	if !p.CanCreateVirtualDisplay() {
+		return
+	}
+	width, height := int(p.View.W), int(p.View.H)
+	if width <= 0 || height <= 0 {
+		width, height = 390, 844
+	}
+	p.Busy = true
+	p.AppStatus = ""
+	m.desktopDo(p, func(ctx context.Context) func() {
+		display, err := p.Client.CreateVirtualDisplay(ctx, width, height)
+		return func() {
+			p.Busy = false
+			if err != nil {
+				if control.Status(err) == 410 {
+					m.DesktopFinish(p, err.Error())
+					return
+				}
+				p.AppStatus = err.Error()
+				return
+			}
+			p.Displays = append(p.Displays, display)
+			m.DesktopSelectDisplay(p, display)
+		}
+	})
+}
+
+func (m *Client) DesktopSetPreferPhoneDisplay(p *MobileDesktopPage, on bool) {
+	if p == nil {
+		return
+	}
+	p.PreferPhoneDisplay = on
+	path := m.desktopPrefsFile()
+	if path != "" {
+		go func() { _ = control.WritePreferPhoneDisplay(path, on) }()
+	}
+}

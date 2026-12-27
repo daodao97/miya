@@ -37,13 +37,23 @@ type MobileDesktopPage struct {
 	Window     desktop.Window
 	Windows    []desktop.Window
 
-	Active, Polling bool
-	Image           desktopview.ImageSource
-	ImageHash       [32]byte
-	frameStream     bool
-	streamCtx       context.Context
-	streamCancel    context.CancelFunc
-	Status          string
+	Active, Polling  bool
+	Image            desktopview.ImageSource
+	ImageHash        [32]byte
+	frameStream      bool
+	streamOptions    bool
+	DataSaver        bool
+	stream           *control.FrameStream
+	streamState      desktopStreamState
+	streamRetryAt    time.Time
+	streamCtx        context.Context
+	streamCancel     context.CancelFunc
+	streamOptsCh     chan desktop.FrameOptions
+	lastStreamOpts   desktop.FrameOptions
+	lastStreamOptsAt time.Time
+	CursorShape      string
+	Status           string
+	Voice            DesktopVoiceUI
 
 	Zoom, PanX, panY float32
 	View             desktopview.Rect
@@ -67,9 +77,13 @@ type MobileDesktopPage struct {
 	Apps                 []desktop.Application
 	AppIcons             map[string]desktopview.ImageSource
 	AppSearch, AppStatus string
-	DisplaysAvailable    bool
-	Displays             []desktop.Display
-	Display              desktop.Display
+	DisplaysAvailable       bool
+	VirtualDisplayAvailable bool
+	PreferPhoneDisplay      bool
+	Displays                []desktop.Display
+	Display                 desktop.Display
+	wantVirtualW, wantVirtualH int
+	virtualResizeBusy       bool
 	targetRevision       int
 	// thumbs holds picker previews by window; nil marks one that failed.
 	Thumbs    map[string]desktopview.ImageSource
@@ -88,8 +102,9 @@ type MobileDesktopPage struct {
 
 	// Floating keeps the session in an in-app floating window while other
 	// pages show; leaving the page then does not end control.
-	Floating       bool
-	FloatX, FloatY float32
+	Floating        bool
+	FloatX, FloatY  float32
+	FloatDockedSide string // "", "left", "right"
 }
 
 func (m *Client) desktopPrefsFile() string {
@@ -111,7 +126,9 @@ func (m *Client) newDesktopPage(conn *remote.Conn, token string) *MobileDesktopP
 		client = m.DesktopClient(conn, token)
 	}
 	p := &MobileDesktopPage{Client: client, Conn: conn, Ctx: ctx, Cancel: cancel, gen: m.Generation,
-		Zoom: 1, Cursor: DesktopPoint{X: .5, Y: .5}, Trackpad: control.ReadPrefs(m.desktopPrefsFile()).PointerMode != "touch"}
+		Zoom: 1, Cursor: DesktopPoint{X: .5, Y: .5}, Trackpad: control.ReadPrefs(m.desktopPrefsFile()).PointerMode != "touch",
+		DataSaver: control.ReadPrefs(m.desktopPrefsFile()).DataSaver,
+		PreferPhoneDisplay: control.ReadPrefs(m.desktopPrefsFile()).PreferPhoneDisplay}
 	p.Unlock.Key = DesktopUnlockKey(m.CurrentDesktopID())
 	p.owner, p.desktopLink = m.desktopOpening, m.Link
 	return p
@@ -245,7 +262,8 @@ func (m *Client) DesktopInitialize(p *MobileDesktopPage) {
 		if s.Pick && s.WindowOnly && s.Window != nil && s.Window.ID == 0 {
 			return func() {
 				p.Pickable, p.WindowOnly, p.AppsAvailable = true, true, s.Apps
-				p.frameStream = s.FrameStream
+				p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
+				p.VirtualDisplayAvailable = s.VirtualDisplay
 				m.DesktopInitPrivacy(p, s)
 				p.DisplaysAvailable, p.Displays = s.Displays, displays
 				m.DesktopChooseWindows(p)
@@ -254,7 +272,8 @@ func (m *Client) DesktopInitialize(p *MobileDesktopPage) {
 		if !s.WindowOnly || s.Window == nil {
 			return func() {
 				p.WindowOnly, p.Pickable, p.AppsAvailable = false, s.Pick, s.Apps
-				p.frameStream = s.FrameStream
+				p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
+				p.VirtualDisplayAvailable = s.VirtualDisplay
 				m.DesktopInitPrivacy(p, s)
 				p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
 				if p.DisplaysAvailable {
@@ -280,7 +299,8 @@ func (m *Client) DesktopInitialize(p *MobileDesktopPage) {
 		return func() {
 			p.WindowOnly, p.Secret, p.Pickable = true, true, s.Pick
 			p.AppsAvailable = s.Apps
-			p.frameStream = s.FrameStream
+			p.frameStream, p.streamOptions = s.FrameStream, s.StreamOptions
+			p.VirtualDisplayAvailable = s.VirtualDisplay
 			m.DesktopInitPrivacy(p, s)
 			p.DisplaysAvailable, p.Displays = s.Pick && s.Displays, displays
 			p.Keyboard = true // authorization windows usually need a password

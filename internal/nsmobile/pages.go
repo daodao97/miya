@@ -75,6 +75,12 @@ func pageTitle(route string) string {
 		return tr("Settings")
 	case "language":
 		return tr("Interface language")
+	case "translation", "translation-target", "translation-agent", "translation-profile", "translation-model":
+		return tr("Reply translation")
+	case "git":
+		return tr("Git")
+	case "profile":
+		return tr("Profiles")
 	case "voice":
 		return tr("Voice input")
 	case "push":
@@ -245,15 +251,19 @@ func (m *App) pageContent(cx *core.Scope, route string) core.Node {
 		return m.delegationsSheet(cx)
 	case "bots":
 		return m.botsSheet(cx)
+	case "git":
+		return m.gitPage(cx)
 	case "desktops":
 		return m.desktopsView(cx)
 	case "settings":
 		return m.settings(cx)
 	case "language":
 		return m.languageSettings(cx)
+	case "translation", "translation-target", "translation-agent", "translation-profile", "translation-model":
+		return m.translationSettings(cx, route)
 	case "projects":
 		return m.projects(cx)
-	case "options", "agent", "model", "effort", "policy":
+	case "options", "agent", "profile", "model", "effort", "policy":
 		return m.options(cx, route)
 	case "pair":
 		return m.pairView(cx, false)

@@ -141,24 +141,48 @@ func (m *App) agentName(id string) string {
 }
 
 func (m *App) projects(cx *core.Scope) core.Node {
-	return m.groupedPage(cx, core.Dynamic(func(cx *core.Scope) core.Node {
-		m.revision.Get()
-		if len(m.State.Projects) == 0 {
-			return groupedState(cx, "folder", func() string { return tr("No projects on this desktop yet") }, nil, nil)
-		}
-		var rows []gRow
-		for _, p := range m.State.Projects {
-			rows = append(rows, gRow{ID: "select-" + p.Path, Label: p.Name, Icon: "folder",
-				Checked: live(m, func() bool { return m.SelectedProject().Path == p.Path }),
-				Press: func() {
-					m.Selected = p.Path
-					m.ExpandedProject = p.Path
-					if m.NewProject != "" {
-						m.NewProject = p.Path
-					}
-					m.pages.Pop()
-				}})
-		}
-		return m.group(cx, "", nil, rows...)
-	}))
+	query := core.NewSignal(cx, "")
+	return m.groupedPage(cx,
+		groupedSection(cx, "", nil, base.Input{
+			TestID:      "project-search",
+			Label:       tr("Search projects"),
+			Placeholder: tr("Search projects"),
+			Value:       query.Get,
+			OnChange:    query.Set,
+			Style:       core.Style{MinHeight: core.Pt(48), Padding: core.Symmetric(10, 16), FontSize: 16},
+		}),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			m.revision.Get()
+			if len(m.State.Projects) == 0 {
+				return groupedState(cx, "folder", func() string { return tr("No projects on this desktop yet") }, nil, nil)
+			}
+			needle := strings.ToLower(strings.TrimSpace(query.Get()))
+			var rows []gRow
+			for _, p := range m.State.Projects {
+				p := p
+				if needle != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.Path), needle) {
+					continue
+				}
+				rows = append(rows, gRow{
+					ID:      "select-" + p.Path,
+					Label:   p.Name,
+					Detail:  p.Path,
+					Leading: m.projectIconNode(cx, p),
+					Checked: live(m, func() bool { return m.SelectedProject().Path == p.Path }),
+					Press: func() {
+						m.Selected = p.Path
+						m.ExpandedProject = p.Path
+						if m.NewProject != "" {
+							m.NewProject = p.Path
+						}
+						m.pages.Pop()
+					},
+				})
+			}
+			if len(rows) == 0 {
+				return groupedState(cx, "folder", func() string { return tr("No matching projects") }, nil, nil)
+			}
+			return m.group(cx, "", nil, rows...)
+		}),
+	)
 }

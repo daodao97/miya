@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
+	"miya/internal/icloudsync"
 	phonecache "miya/internal/phone/cache"
 	phoneproto "miya/internal/phone/protocol"
+	"miya/internal/remote"
 	"miya/internal/service/workspaces"
 )
 
@@ -40,6 +42,89 @@ func (d *MobileDesktops) Remember(raw, name string) (phonecache.Desktop, error) 
 	d.Version = 1
 	d.Items = append(d.Items, item)
 	return item, nil
+}
+
+func (d *MobileDesktops) SetLANAddrs(raw string, addrs []string) bool {
+	id, err := workspaces.IDFromLink(raw)
+	if err != nil {
+		return false
+	}
+	addrs = remote.NormalizeLANAddrs(addrs)
+	for i := range d.Items {
+		if d.Items[i].ID == id {
+			same := len(d.Items[i].LANAddrs) == len(addrs)
+			if same {
+				for j := range addrs {
+					if d.Items[i].LANAddrs[j] != addrs[j] {
+						same = false
+						break
+					}
+				}
+			}
+			if same {
+				return false
+			}
+			d.Items[i].LANAddrs = addrs
+			return true
+		}
+	}
+	return false
+}
+
+// ApplySyncedDesktops merges iCloud-synced desktop pairings and LAN addresses.
+func (m *Client) ApplySyncedDesktops(reg icloudsync.Registry) bool {
+	if len(reg.Items) == 0 {
+		return false
+	}
+	changed := false
+	for _, item := range reg.Items {
+		if item.Link == "" {
+			continue
+		}
+		if existing, ok := m.Desktops.find(item.ID); ok {
+			if len(item.LANAddrs) > 0 && m.Desktops.SetLANAddrs(existing.Link, item.LANAddrs) {
+				changed = true
+				if existing.Link == m.Link {
+					m.route.setLANAddrs(item.LANAddrs)
+				}
+			}
+			continue
+		}
+		added, err := m.Desktops.Remember(item.Link, item.Name)
+		if err != nil {
+			continue
+		}
+		if len(item.LANAddrs) > 0 {
+			m.Desktops.SetLANAddrs(added.Link, item.LANAddrs)
+		}
+		if m.Desktops.Active == "" {
+			m.Desktops.Active = added.ID
+		}
+		changed = true
+	}
+	return changed
+}
+
+// SyncDesktopsFromICloud refreshes iCloud-synced desktops asynchronously.
+func (m *Client) SyncDesktopsFromICloud() {
+	if !m.Loaded || m.icloudSyncing {
+		return
+	}
+	m.icloudSyncing = true
+	go func() {
+		reg, _ := icloudsync.Load()
+		m.post(func() {
+			m.icloudSyncing = false
+			if m.ApplySyncedDesktops(reg) {
+				m.SaveDesktops()
+				if m.Link == "" {
+					if item, ok := m.Desktops.find(m.Desktops.Active); ok {
+						m.Connect(item.Link)
+					}
+				}
+			}
+		})
+	}()
 }
 
 // restore re-adds a saved entry, keeping a name the person chose.
@@ -260,6 +345,7 @@ func (m *Client) RemoveDesktop(id string) {
 		}()
 	}
 	m.SaveDesktops()
+	go func() { _ = icloudsync.RetireDesktop(id) }()
 }
 func (m *Client) saveDesktopSession() {
 	id := m.CurrentDesktopID()

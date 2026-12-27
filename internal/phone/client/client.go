@@ -14,6 +14,7 @@ import (
 
 	"miya/internal/chat/model"
 	"miya/internal/desktop/control"
+	"miya/internal/icloudsync"
 	"miya/internal/notification"
 	phonecache "miya/internal/phone/cache"
 	phoneproto "miya/internal/phone/protocol"
@@ -79,6 +80,22 @@ type Client struct {
 	RetryError                                                    string
 	background                                                    bool
 	net                                                           mobileNetworkPath
+	route                                                         mobileRouteState
+	pingReply, desktopUDP                                         bool
+	resumeSessionID, resumeDesktop                                string
+	lastRecvSeq                                                   uint64
+	resumingSession                                               bool
+	lanProbeCancel                                                context.CancelFunc
+	icloudSyncing                                                 bool
+	NewProfileID                                                  string
+	SwitchThreadID                                                int
+	SwitchAgent, SwitchProfileID                                  string
+	pendingRetry                                                  *remote.Request
+	TranslateCalls                                                map[string]func(string, error)
+	LookupCalls                                                   map[string]func(map[string]string)
+	Git                                                           *MobileGitState
+	pageRequests                                                  agentPageRequests
+	Bots                                                          MobileBots
 	Options                                                       map[string]remote.SendOptions
 	Commands                                                      map[string][]model.ComposerChoice
 	Asked                                                         map[string]bool
@@ -175,6 +192,7 @@ func (m *Client) LoadSaved(notFound error) {
 		}
 	}
 	registry, linkErr := ReadDesktops(store, notFound)
+	synced, _ := icloudsync.Load()
 	m.post(func() {
 		m.Loaded = true
 		m.SecretNotFound = notFound
@@ -188,6 +206,7 @@ func (m *Client) LoadSaved(notFound error) {
 			return
 		}
 		m.restoreDesktops(registry)
+		m.ApplySyncedDesktops(synced)
 		m.SaveDesktops()
 		if item, ok := m.Desktops.find(m.Desktops.Active); ok && m.Link == "" {
 			m.Connect(item.Link)
@@ -213,12 +232,16 @@ func (m *Client) Connect(raw string) {
 	if changed {
 		m.State = phoneproto.State{}
 		m.BadgeRevision = 0
+		m.resumeSessionID, m.resumeDesktop, m.lastRecvSeq, m.resumingSession = "", "", 0, false
 		m.Autos = Automations{}
 		m.Memories = Memory{}
+		m.Bots = MobileBots{}
+		m.Git = nil
 		m.ApprovalErrors = nil
 		m.Options, m.Commands, m.Asked = nil, nil, nil
 		m.Outbox, m.sending, m.pendingProjection = nil, nil, nil
-		m.Selected, m.ExpandedProject, m.Title, m.NewAgent = "", "", "", ""
+		m.Selected, m.ExpandedProject, m.Title, m.NewAgent, m.NewProfileID = "", "", "", "", ""
+		m.SwitchThreadID, m.SwitchAgent, m.SwitchProfileID, m.pendingRetry = 0, "", "", nil
 		m.ThreadListExpanded = map[string]bool{}
 		m.Viewer = NewViewer()
 		m.Viewer.Changed = m.change
@@ -231,6 +254,7 @@ func (m *Client) Connect(raw string) {
 	m.PreviewPaths, m.PreviewRetries, m.Asked = nil, nil, nil
 	item, _ := m.Desktops.Remember(raw, "")
 	m.Desktops.Active = item.ID
+	m.route.reset(item.LANAddrs, false)
 	m.SaveDesktops()
 	if changed {
 		m.restoreDesktopSession(item.ID)
@@ -242,6 +266,8 @@ func (m *Client) Connect(raw string) {
 	go m.Run(ctx, m.Generation, raw, m.Wake)
 }
 func (m *Client) Disconnect() {
+	m.cancelLANProbe()
+	m.InterruptTranslations()
 	m.interruptFeatureRequests()
 	m.interruptApprovals()
 	m.suspendDesktopPage()
