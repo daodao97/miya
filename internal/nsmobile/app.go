@@ -95,6 +95,7 @@ func (m *App) change() {
 }
 func (m *App) act(f func()) func() { return func() { f(); m.change() } }
 func (m *App) Render(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 	m.cx = cx
 	m.revision = core.NewSignal(cx, uint64(0))
 	m.pages = newPages(cx)

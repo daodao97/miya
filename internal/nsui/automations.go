@@ -220,7 +220,7 @@ func autoRow(children ...core.Node) core.View {
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(0)}, Children: children}
 }
 func autoText(text string) core.Text {
-	return core.Text{Content: text, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13, FlexShrink: 1, MinWidth: core.Pt(0)}}
+	return core.Text{Content: text, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
 }
 func autoCode(text string) core.Text {
 	node := autoText(text)
@@ -333,7 +333,7 @@ func (a *automationsState) listView(cx *core.Scope) core.Node {
 			return autoCard(cx,
 				autoRow(nswidgets.Icon("clock", 22, nswidgets.ColorsOf(cx).Muted),
 					core.View{TestID: "automation-open-" + id, Role: core.RoleButton, LabelFunc: func() string { return get().Name },
-						OnPress: func(core.PressEvent) { a.route.Set(automationRoute{"detail", id}) }, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(120), Padding: core.All(4)},
+						OnPress: func(core.PressEvent) { a.route.Set(automationRoute{"detail", id}) }, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(120), Padding: core.All(4)},
 						Children: []core.Node{core.Text{ContentFunc: func() string { return get().Name }, Style: core.Style{FontSize: 15, FontWeight: ui.Semibold}},
 							nswidgets.MutedText(cx, func() string {
 								v := get()
@@ -367,7 +367,7 @@ func (a *automationsState) inboxRow(cx *core.Scope, v automation.WebhookView, op
 	return core.View{TestID: "automation-webhook-open", Role: core.RoleButton, Label: tr("Miya webhook"), OnPress: func(core.PressEvent) { open() },
 		StyleFunc: nswidgets.CardStyle(cx), Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(0)}, Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{autoText(tr("Miya webhook"))}},
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{autoText(tr("Miya webhook"))}},
 				autoMuted(cx, v.Status()),
 				nswidgets.Icon("chevron-right", 14, colors.Faint),
 			}},

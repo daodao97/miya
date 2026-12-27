@@ -281,7 +281,7 @@ func sidebar(cx *core.Scope, c Host, nav shellNav) core.Node {
 				c.Connect()
 			}
 		}}
-	foot := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4, Padding: core.Symmetric(8, 12), FlexShrink: 0}, Children: []core.Node{
+	foot := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4, Padding: core.Symmetric(8, 12), FlexShrink: core.NoShrink}, Children: []core.Node{
 		ui.IconButton{Icon: nswidgets.IconOf("settings"), Label: tr("Settings"), Size: 30, IconSize: 16, OnPress: nav.settings},
 		core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), AlignItems: core.AlignEnd}, Children: nav.footer},
 	}}

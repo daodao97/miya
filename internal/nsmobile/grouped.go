@@ -51,7 +51,7 @@ func groupedSurface(cx *core.Scope) core.Color {
 
 // groupedPage scrolls groups 24 points apart.
 func (m *App) groupedPage(cx *core.Scope, groups ...core.Node) core.Node {
-	return core.Scroll{TestID: "grouped-scroll", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100)},
+	return core.Scroll{TestID: "grouped-scroll", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)},
 		StyleFunc: func() core.Style { return core.Style{Background: groupedBackground(cx)} },
 		Children:  []core.Node{core.View{Style: core.Style{Width: core.Pct(100), Padding: core.Edges{Top: 16, Left: 16, Right: 16, Bottom: 28}, Gap: 24}, Children: groups}}}
 }
@@ -106,7 +106,7 @@ func groupedState(cx *core.Scope, icon string, message func() string, busy, fail
 					if failed != nil && failed() {
 						color = colors.Danger()
 					}
-					return core.Style{FontSize: 15, LineHeight: 21, Color: color, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}
+					return core.Style{FontSize: 15, LineHeight: 21, Color: color, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 				}},
 			},
 		}
@@ -155,10 +155,10 @@ func (m *App) groupedRow(cx *core.Scope, r gRow) core.Node {
 	} else if r.Icon != "" {
 		children = append(children, nswidgets.Icon(r.Icon, 20, colors.Link))
 	}
-	children = append(children, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 3}, Children: texts})
+	children = append(children, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: texts})
 	if r.Value != nil {
 		children = append(children, core.Text{TestID: r.ValueID, ContentFunc: r.Value, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, StyleFunc: func() core.Style {
-			return core.Style{FontSize: 16, Color: colors.Muted(), MaxWidth: core.Pct(45), FlexShrink: 1, TextAlign: core.TextAlignRight}
+			return core.Style{FontSize: 16, Color: colors.Muted(), MaxWidth: core.Pct(45), FlexShrink: core.Shrink(1), TextAlign: core.TextAlignRight}
 		}})
 	}
 	if r.Checked != nil {
@@ -183,7 +183,7 @@ func (m *App) groupedRow(cx *core.Scope, r gRow) core.Node {
 	return core.View{TestID: r.ID, Role: role, Label: r.Label, LabelFunc: r.LabelFunc, Checked: r.Checked, AccessibilityDescription: r.Detail,
 		AccessibilityDescriptionFunc: r.DetailFunc, Disabled: r.Disabled, Style: style,
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
+			return core.Style{Active: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		OnPress: func(core.PressEvent) { m.act(r.Press)() }, Children: children}
 }

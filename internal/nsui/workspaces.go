@@ -295,7 +295,7 @@ func workspaceSelector(cx *core.Scope, m *workspaceHub) core.Node {
 		face := []core.Node{nswidgets.Icon(symbol, 15, colors.Muted)}
 		// The local workspace is known by its icon; the menu still names it.
 		if current.ID != workspaces.Local {
-			face = append(face, core.Text{Content: current.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: 1, MinWidth: core.Pt(0)}})
+			face = append(face, core.Text{Content: current.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
 		}
 		face = append(face, nswidgets.Icon("chevron-down", 11, colors.Faint))
 		var items []core.Node

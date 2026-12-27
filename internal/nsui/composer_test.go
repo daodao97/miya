@@ -411,7 +411,7 @@ func TestComposerCompletionKeysDoNotSendOrEdit(t *testing.T) {
 	if h.draft != "/review " || len(h.sent) != 0 || app.Exists("id:composer-completion") {
 		t.Fatalf("draft=%q sends=%v", h.draft, h.sent)
 	}
-	app.Find("text:/review")
+	app.Find("id:rich-editor-content >> text:/review")
 	app.Key("enter")
 	if len(h.commands) != 1 || h.commands[0] != "review" {
 		t.Fatal("Enter after completion did not execute command", h.commands)
@@ -442,7 +442,7 @@ func TestComposerCompletionKeysDoNotSendOrEdit(t *testing.T) {
 	if len(mentions) != 1 || mentions[0].Agent != model.AgentClaude || len(h.sent) != 1 {
 		t.Fatal("agent completion lost identity or sent", h.draft, h.sent)
 	}
-	app.Find("text:#Claude")
+	app.Find("id:rich-editor-content >> text:#Claude")
 
 }
 

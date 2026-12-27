@@ -107,10 +107,15 @@ func (s sidebarList) Render(cx *core.Scope) core.Node {
 			if sec.title == "" {
 				return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{items}}
 			}
-			label := ui.Text(sec.title, 11, ui.Bold, colors.Muted)
-			label.Role, label.MaxLines = core.RoleHeader, 1
-			label.Style.Padding = core.Symmetric(3, 8)
-			label.Style.FlexGrow, label.Style.FlexShrink = 1, 1
+			label := core.Text{
+				Content:  sec.title,
+				Role:     core.RoleHeader,
+				MaxLines: 1,
+				Style:    core.Style{FontSize: 11, FontWeight: ui.Bold, Padding: core.Symmetric(3, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Muted()}
+				},
+			}
 			if sec.open != nil {
 				const group = "activity-heading"
 				label.Role = core.RoleNone
@@ -124,7 +129,7 @@ func (s sidebarList) Render(cx *core.Scope) core.Node {
 					Children: []core.Node{base.Button{Label: sec.title, Expanded: sec.open.Get,
 						OnPress:   func(core.PressEvent) { take(); sec.open.Update(func(open bool) bool { return !open }) },
 						Style:     core.Style{Group: group, Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 8}, CornerRadius: 8},
-						StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, -2)} },
+						StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(-2)} },
 						Children: []core.Node{label, core.View{Style: core.Style{Opacity: core.Alpha(0),
 							GroupStyle: &core.GroupStyle{Name: group, Hover: &core.Style{Opacity: core.Alpha(1)}, Focus: &core.Style{Opacity: core.Alpha(1)}}},
 							Children: []core.Node{symbol}}},
@@ -177,12 +182,12 @@ func sidebarRow(cx *core.Scope, ref *core.Ref, first sidebarItem, item func() si
 	case first.icon != "":
 		lead = nswidgets.Icon(first.icon, 16, ui.ColorsOf(cx).Accent)
 	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: threadIconGap, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: threadIconGap, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
 		Padding: core.Edges{Left: first.indent}}
 	if first.nested {
 		style.Padding.Left += projectChildIndent
 	}
-	label := core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}}
+	label := core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
 	if lead == nil {
 		label.Style.FontSize = 12
 		label.StyleFunc = func() core.Style { return core.Style{Color: colors.Muted()} }
@@ -194,7 +199,7 @@ func sidebarRow(cx *core.Scope, ref *core.Ref, first sidebarItem, item func() si
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(32), Padding: core.Symmetric(0, 8),
 			CornerRadius: 8, Cursor: core.CursorDefault},
 		StyleFunc: func() core.Style {
-			s := core.Style{Selected: &core.Style{Background: ui.Alpha(colors.Ink(), 0.1)}, FocusVisible: ui.FocusRing(cx, -2)}
+			s := core.Style{Selected: &core.Style{Background: ui.Alpha(colors.Ink(), 0.1)}, FocusVisible: ui.FocusRing(-2)}
 			switch {
 			case showingActions() && project:
 				s.Padding.Right = actionInset + 2*(actionSize+actionGap)

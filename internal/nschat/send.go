@@ -41,13 +41,13 @@ func (v View) sendButton(cx *core.Scope, has, disabled func() bool, send func())
 				return core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 2.5, Background: colors.Canvas()}
 			}}
 		}
-		return ui.Tooltip{TextFunc: label, Style: core.Style{FlexShrink: 0}, Trigger: core.View{TestID: id, Role: core.RoleButton, LabelFunc: label, Disabled: off,
+		return ui.Tooltip{TextFunc: label, Style: core.Style{FlexShrink: core.NoShrink}, Trigger: core.View{TestID: id, Role: core.RoleButton, LabelFunc: label, Disabled: off,
 			OnPress: func(core.PressEvent) {
 				if !off() {
 					press()
 				}
 			},
-			Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 15, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 15, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				if off() {
 					return core.Style{Background: colors.Chosen()}

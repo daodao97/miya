@@ -39,19 +39,26 @@ func desktopSettingsPage(cx *core.Scope, category, query *core.Signal[string], c
 			Role: core.RoleTab, Label: pane.Title, TestID: "settings-nav-" + pane.ID, Selected: active,
 			OnPress: func(core.PressEvent) { choose(pane.ID) },
 			Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Padding: core.Symmetric(6, 9),
-				MinWidth: core.Pt(55), MinHeight: core.Pt(49), FlexShrink: 0, CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
+				MinWidth: core.Pt(55), MinHeight: core.Pt(49), FlexShrink: core.NoShrink, CornerRadius: 8, BorderCurve: core.BorderCurveContinuous},
 			StyleFunc: func() core.Style {
-				style := core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
+				style := core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(-2)}
 				if active() {
 					style.Background = colors.Chosen()
 				}
 				return style
 			},
-			Children: []core.Node{ui.Icon(pane.Icon, 19, tint), ui.Text(pane.Title, 11, ui.Medium, tint)},
+			Children: []core.Node{
+				core.Icon{SVGFunc: pane.Icon, StyleFunc: func() core.Style {
+					return core.Style{Width: core.Pt(19), Height: core.Pt(19), FlexShrink: core.NoShrink, Color: tint()}
+				}},
+				core.Text{Content: pane.Title, StyleFunc: func() core.Style {
+					return core.Style{FontSize: 11, FontWeight: ui.Medium, Color: tint()}
+				}},
+			},
 		})
 	}
 	toolbar := core.View{
-		Style: core.Style{FlexShrink: 0, Padding: core.Edges{Top: 10, Right: 16, Bottom: 10, Left: 16}, Borders: core.Edges{Bottom: 1}},
+		Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Edges{Top: 10, Right: 16, Bottom: 10, Left: 16}, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Panel(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
@@ -83,7 +90,7 @@ func desktopSettingsPage(cx *core.Scope, category, query *core.Signal[string], c
 								}
 							}
 							return tr("Search settings")
-						}, Style: core.Style{FontSize: 23, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(120)}},
+						}, Style: core.Style{FontSize: 23, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(120)}},
 						ui.Input{TestID: "settings-search", Label: tr("Search settings"), Placeholder: tr("Search settings"),
 							Value: query.Get, OnChange: query.Set, Style: core.Style{Width: core.Pt(180), MaxWidth: core.Pct(100)}},
 						core.Show{When: func() bool { return dialog }, Then: func(*core.Scope) core.Node {
@@ -143,7 +150,7 @@ func settingsGroups(cx *core.Scope, categories []ui.SettingsCategory, selected, 
 			var controls []core.Node
 			if group.Title != "" && group.Title != category.Title {
 				title := settingsSectionTitle(group.Title)
-				title.Style.FlexGrow, title.Style.FlexShrink, title.Style.MinWidth = 1, 1, core.Pt(0)
+				title.Style.FlexGrow, title.Style.FlexShrink, title.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 				controls = append(controls, title)
 			}
 			if query == "" {
@@ -188,6 +195,6 @@ func settingsField(label string, input core.Node) core.Node {
 
 func settingsInlineField(label string, input ui.Input) core.Node {
 	title := core.Text{Content: label, Style: core.Style{Width: core.Pt(135), MinWidth: core.Pt(0), FontSize: 12, FontWeight: ui.Medium}}
-	input.Style = input.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)})
+	input.Style = input.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{title, input}}
 }

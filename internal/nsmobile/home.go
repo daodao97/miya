@@ -19,19 +19,19 @@ func (m *App) home(cx *core.Scope) core.Node {
 	noProjects := core.NewMemo(cx, live(m, func() bool { return len(m.State.Projects) == 0 }))
 	connected := core.NewMemo(cx, live(m, func() bool { return m.Connected }))
 	state := chat.NewConversationState(cx)
-	return core.View{TestID: "mobile-home", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+	return core.View{TestID: "mobile-home", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
 		m.homeHeader(cx),
 		core.Show{When: noProjects.Get, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}, Children: []core.Node{
+			return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}, Children: []core.Node{
 				core.Show{When: connected.Get, Then: func(cx *core.Scope) core.Node {
 					return nswidgets.MutedText(cx, func() string { return tr("No projects on this desktop yet") })
 				}, Else: func(cx *core.Scope) core.Node { return ui.Spinner{} }},
 			}}
 		}},
 		core.Show{When: func() bool { return !noProjects.Get() }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
 				m.homeIntro(cx),
-				core.View{Style: core.Style{FlexShrink: 0, Padding: core.Edges{Top: 6, Left: 12, Right: 12, Bottom: 10}}, Children: []core.Node{m.composer(cx, state)}},
+				core.View{Style: core.Style{FlexShrink: core.NoShrink, Padding: core.Edges{Top: 6, Left: 12, Right: 12, Bottom: 10}}, Children: []core.Node{m.composer(cx, state)}},
 			}}
 		}},
 	}}
@@ -49,7 +49,7 @@ func (m *App) homeIntro(cx *core.Scope) core.Node {
 		}
 		return b.String()
 	}))
-	return core.Scroll{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100)}, Children: []core.Node{
+	return core.Scroll{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)}, Children: []core.Node{
 		core.View{Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(220), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, Padding: core.All(24)}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node { return nswidgets.AgentIcon(agent.Get(), 46) }),
 			core.Text{TestID: "home-title", Content: tr("Let’s build"), Style: core.Style{FontSize: 28, FontWeight: 600}},
@@ -58,7 +58,7 @@ func (m *App) homeIntro(cx *core.Scope) core.Node {
 				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44), MaxWidth: core.Pct(100), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.Text{TestID: "home-project", ContentFunc: live(m, func() string { return m.SelectedProject().Name }), MaxLines: 1, StyleFunc: func() core.Style {
-						return core.Style{FontSize: 24, Color: colors.Muted(), FlexShrink: 1, MinWidth: core.Pt(0)}
+						return core.Style{FontSize: 24, Color: colors.Muted(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 					}},
 					nswidgets.Icon("chevron-down", 16, colors.Muted),
 				}},

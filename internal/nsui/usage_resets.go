@@ -80,7 +80,7 @@ func (d *desktopUsage) resetSection(cx *core.Scope, r quota.Reading, compact boo
 		nodes = append(nodes, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{nswidgets.Icon("refresh", 13, colors.Muted),
 				core.Text{Content: fmt.Sprintf(tr("%d reset cards"), r.Resets.AvailableCount), MaxLines: 1,
-					Style: core.Style{FontSize: 12, FontWeight: 500, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+					Style: core.Style{FontSize: 12, FontWeight: 500, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 				button}})
 		text, details := usageResetExpiryText(r.Resets)
 		if compact {

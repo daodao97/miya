@@ -57,7 +57,7 @@ func (d *desktopComposer) composerPopover(id, label string, align core.Align, wi
 				}
 			},
 			Style:     core.Style{Group: "picker", CornerRadius: ui.RadiusControl, Disabled: &core.Style{Opacity: core.Alpha(0.45)}},
-			StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+			StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 			Trigger: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5,
 				Height: core.Pt(28), MinWidth: core.Pt(28), Padding: core.Symmetric(0, 7), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous},
 				StyleFunc: func() core.Style {
@@ -88,7 +88,7 @@ func menuItem(cx *core.Scope, testID string, label func() string, lead core.Node
 		children = append(children, lead)
 	}
 	children = append(children,
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: body},
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: body},
 		core.View{StyleFunc: func() core.Style { return core.Style{Display: displayWhen(selected())} }, Children: []core.Node{nswidgets.Icon("check", 14, colors.Muted)}})
 	return core.View{TestID: testID, Role: core.RoleButton, LabelFunc: label, OnPress: func(core.PressEvent) { press() },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(32), Padding: core.Symmetric(5, 9), CornerRadius: 6, BorderCurve: core.BorderCurveContinuous},
@@ -243,7 +243,7 @@ func (d *desktopComposer) suggestions() core.Node {
 				Style: core.Style{FlexGrow: 1, Width: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(82), Padding: core.All(14), CornerRadius: 14,
 					BorderCurve: core.BorderCurveContinuous, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignStart},
 				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Subtle(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}
+					return core.Style{Background: colors.Subtle(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(2)}
 				},
 				Children: []core.Node{nswidgets.Icon(s.icon, 20, colors.Faint), menuText(title, core.Style{FontSize: 11}, colors.Ink, 2)}})
 		}

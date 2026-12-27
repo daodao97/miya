@@ -22,7 +22,7 @@ import (
 
 func (m *App) conversation(cx *core.Scope) core.Node {
 	state := chat.NewConversationState(cx)
-	return core.View{TestID: "mobile-conversation", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+	return core.View{TestID: "mobile-conversation", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
 		m.threadHeader(cx),
 		nschat.View{TestID: "mobile-transcript", State: state,
 			Thread: live(m, func() model.Thread { t, _ := m.PendingSendThread(m.Viewer.Current()); return t }),
@@ -153,7 +153,7 @@ func (m *App) composerBox(cx *core.Scope, state *chat.ConversationState) core.No
 			})()
 		},
 		StyleFunc: func() core.Style {
-			st := core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: colors.Line()}
+			st := core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: colors.Line()}
 			if look.Get().ink {
 				st.Background = colors.Ink()
 			}
@@ -173,7 +173,7 @@ func (m *App) composerBox(cx *core.Scope, state *chat.ConversationState) core.No
 	}
 	tool := func(id, label string, icon core.Node, press func()) core.Node {
 		return core.View{TestID: id, Role: core.RoleButton, Label: label, OnPress: func(core.PressEvent) { m.act(press)() },
-			Style:    core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style:    core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			Children: []core.Node{icon}}
 	}
 	options := func() { m.optionsAgent = m.Agent(); m.pages.Open("options") }
@@ -285,16 +285,16 @@ func (m *App) composerBox(cx *core.Scope, state *chat.ConversationState) core.No
 							})()
 						},
 						StyleFunc: func() core.Style {
-							return core.Style{Width: core.Pt(64), Height: core.Pt(44), CornerRadius: 22, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: colors.Hover()}
+							return core.Style{Width: core.Pt(64), Height: core.Pt(44), CornerRadius: 22, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: colors.Hover()}
 						},
 						Children: []core.Node{core.Text{Content: tr("Steer"), MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 12, FontWeight: 600, Color: colors.Ink()} }}}}
 				}},
 				core.Show{When: func() bool { return effort.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "composer-effort", Role: core.RoleButton, Label: tr("Model settings"), OnPress: func(core.PressEvent) { m.act(options)() },
-						Style:    core.Style{MinHeight: core.Pt(44), Padding: core.Edges{Left: 4, Right: 4}, JustifyContent: core.JustifyCenter, FlexShrink: 0},
+						Style:    core.Style{MinHeight: core.Pt(44), Padding: core.Edges{Left: 4, Right: 4}, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 						Children: []core.Node{core.Text{ContentFunc: effort.Get, MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 12, FontWeight: 500, Color: colors.Muted()} }}}}
 				}},
-				core.View{TestID: "voice-hold", Style: core.Style{FlexShrink: 0},
+				core.View{TestID: "voice-hold", Style: core.Style{FlexShrink: core.NoShrink},
 					OnTouch:  func(e core.TouchEvent) { hold(e, !m.Viewer.Current().Busy) },
 					Children: []core.Node{send}},
 			}},
@@ -307,11 +307,11 @@ func (m *App) composerBox(cx *core.Scope, state *chat.ConversationState) core.No
 func (m *App) thumbnails(cx *core.Scope) core.Node {
 	return core.Show{When: live(m, func() bool { return len(m.Images) > 0 }), Then: func(cx *core.Scope) core.Node {
 		colors := nswidgets.ColorsOf(cx)
-		return core.Scroll{Horizontal: true, Style: core.Style{Height: core.Pt(64), FlexShrink: 0}, Children: []core.Node{
+		return core.Scroll{Horizontal: true, Style: core.Style{Height: core.Pt(64), FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Left: 4, Right: 4}}, Children: []core.Node{
 				core.Each(live(m, func() []string { return m.Images }), func(p string) string { return p }, func(cx *core.Scope, p func() string, index func() int) core.Node {
 					return core.View{StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 12, FlexShrink: 0, Background: colors.Bubble()}
+						return core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 12, FlexShrink: core.NoShrink, Background: colors.Bubble()}
 					}, Children: []core.Node{
 						core.Image{SourceFunc: func() core.ImageSource { return core.Src(imageURI(p())) }, Label: tr("Image preview"), ResizeMode: core.Cover, Style: core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 12}},
 						core.View{TestID: "remove-image-" + strconv.Itoa(index()), Role: core.RoleButton, Label: tr("Remove image"),

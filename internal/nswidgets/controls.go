@@ -47,7 +47,7 @@ func IconOf(name string) func() *core.SVG { return func() *core.SVG { return SVG
 // Icon draws Miya's icon called name at size, in tint, or in the inherited
 // text color when tint is nil.
 func Icon(name string, size core.Points, tint func() core.Color) core.Node {
-	base := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: 0}
+	base := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}
 	if tint == nil {
 		return core.Icon{SVG: SVG(name), Style: base}
 	}

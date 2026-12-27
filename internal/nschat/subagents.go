@@ -34,7 +34,7 @@ func subAgentRow(cx *core.Scope, a func() model.SubAgent) core.Node {
 	tint := func() core.Color { return markerColor(colors, a().Status) }
 	return core.View{TestID: "subagent-" + id, Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignStart, MinWidth: core.Pt(0)}, Children: []core.Node{
 		// Markers and the spinner share one width, so names line up.
-		core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			Children: []core.Node{core.Show{When: running.Get,
 				Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 12} },
 				Else: func(*core.Scope) core.Node {

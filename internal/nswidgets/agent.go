@@ -35,7 +35,7 @@ func AgentIcon(agent string, size core.Points) core.Node {
 			uri, _ = agentImages.LoadOrStore(agent, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(spec.PNG))
 		}
 		return core.Image{Source: core.Src(uri.(string)), Label: agent,
-			Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: 0}}
+			Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}}
 	}
 	return Icon("message-circle", size, func() core.Color { return tint })
 }

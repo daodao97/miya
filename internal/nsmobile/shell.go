@@ -89,7 +89,7 @@ func (m *App) shell(cx *core.Scope) core.Node {
 	activation := core.PanActivation{ActiveOffsetX: 12, FailOffsetY: 14}
 	follow := core.AnimatedXY{X: pos}
 	active := m.drawerActive.Get
-	return core.View{TestID: "mobile-shell", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100), Overflow: core.Hidden},
+	return core.View{TestID: "mobile-shell", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100), Overflow: core.Hidden},
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Canvas()} },
 		Children: []core.Node{
 			core.View{TestID: "mobile-main", StyleFunc: func() core.Style {
@@ -97,7 +97,7 @@ func (m *App) shell(cx *core.Scope) core.Node {
 				if active() {
 					radius = 32
 				}
-				return core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100), CornerRadius: radius, Overflow: core.Hidden, Background: colors.Canvas(),
+				return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100), CornerRadius: radius, Overflow: core.Hidden, Background: colors.Canvas(),
 					Animated: &core.AnimatedStyle{TranslateX: shift.Get()}}
 			}, Children: []core.Node{
 				m.page(cx),
@@ -258,13 +258,13 @@ func (m *App) drawerContent(cx *core.Scope) []core.Node {
 		return func() { m.closeDrawerForNavigation(); m.pages.Open(route) }
 	}
 	return []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: 0}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.View{TestID: "desktop-switcher", Role: core.RoleButton, Label: tr("Switch desktop"), OnPress: func(core.PressEvent) { m.act(go2("desktops"))() },
-				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
 					core.Text{Content: "Miya", MaxLines: 1, Style: core.Style{FontSize: 22, FontWeight: 600}},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)}, Children: []core.Node{
 						core.Text{ContentFunc: live(m, m.desktopLabel), MaxLines: 1, StyleFunc: func() core.Style {
-							return core.Style{FontSize: 12, Color: colors.Muted(), FlexShrink: 1, MinWidth: core.Pt(0)}
+							return core.Style{FontSize: 12, Color: colors.Muted(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 						}},
 						nswidgets.Icon("chevron-down", 11, colors.Muted),
 					}},
@@ -282,17 +282,17 @@ func (m *App) drawerContent(cx *core.Scope) []core.Node {
 		core.Show{When: m.drawerSearching.Get, Then: func(cx *core.Scope) core.Node {
 			return base.Input{TestID: "home-search", Label: tr("Search conversations"), Placeholder: tr("Search conversation titles"), Value: m.search.Get, OnChange: m.search.Set,
 				NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
-				Style:     core.Style{MinHeight: core.Pt(44), Padding: core.Symmetric(10, 12), CornerRadius: 12, FontSize: 16, FlexShrink: 0},
+				Style:     core.Style{MinHeight: core.Pt(44), Padding: core.Symmetric(10, 12), CornerRadius: 12, FontSize: 16, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style { return core.Style{Background: colors.Bubble()} }}
 		}},
 		core.Show{When: live(m, func() bool { return m.SendErr != "" }), Then: m.errorText},
 		core.Func(m.drawerQuotas),
 		// The lists scroll only up and down: their content is held to the
 		// drawer's width, so a long title cannot widen it into a sideways scroll.
-		core.Scroll{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100)}, Children: []core.Node{
+		core.Scroll{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)}, Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pct(100), MinWidth: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{m.drawerList(cx)}},
 		}},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: 0}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.View{TestID: "drawer-new-thread", Role: core.RoleButton, Label: tr("New thread"),
 				OnPress: func(core.PressEvent) {
 					m.act(func() {
@@ -304,12 +304,12 @@ func (m *App) drawerContent(cx *core.Scope) []core.Node {
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(48), Padding: core.Symmetric(0, 20), CornerRadius: 24,
-						FlexShrink: 1, MinWidth: core.Pt(0), Background: colors.Ink()}
+						FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Background: colors.Ink()}
 				},
 				Children: []core.Node{
 					nswidgets.Icon("edit", 21, colors.Canvas),
 					core.Text{Content: tr("New thread"), MaxLines: 1, StyleFunc: func() core.Style {
-						return core.Style{FontSize: 16, FontWeight: 600, Color: colors.Canvas(), FlexShrink: 1, MinWidth: core.Pt(0)}
+						return core.Style{FontSize: 16, FontWeight: 600, Color: colors.Canvas(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 					}},
 				}},
 			core.View{Style: core.Style{FlexGrow: 1}},
@@ -377,7 +377,7 @@ func (m *App) drawerRows(cx *core.Scope) core.Node {
 			m.act(func() { m.closeDrawerForNavigation(); m.pages.Open(route) })()
 		}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48)}, Children: []core.Node{
 			nswidgets.Icon(icon, 21, colors.Ink),
-			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 17, FlexShrink: 1, MinWidth: core.Pt(0)}},
+			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 17, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		}}
 	}
 	nodes = append(nodes,
@@ -438,7 +438,7 @@ func (m *App) drawerProject(cx *core.Scope, p model.ProjectSnapshot) core.Node {
 		},
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(44), CornerRadius: 10}, Children: []core.Node{
 			nswidgets.Icon("folder", 18, colors.Muted),
-			core.Text{Content: p.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+			core.Text{Content: p.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			trail,
 		}}}
 	if expanded {
@@ -481,11 +481,11 @@ func (m *App) drawerThread(cx *core.Scope, t model.Thread, prefix string) core.N
 	open := t.ID == m.Open && m.Path == "/thread"
 	children := []core.Node{
 		nswidgets.AgentIcon(model.ThreadAgent(t), 18),
-		core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 16, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+		core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 16, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 	}
 	switch {
 	case len(m.ApprovalsFor(t.ServerID)) > 0:
-		children = append(children, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: 0}, Children: []core.Node{
+		children = append(children, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.NoShrink}, Children: []core.Node{
 			dot(7, colors.WarnInk),
 			core.Text{Content: tr("Pending approval"), MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 12, Color: colors.WarnInk()} }},
 		}})
@@ -511,9 +511,9 @@ func (m *App) drawerThread(cx *core.Scope, t model.Thread, prefix string) core.N
 // state, and More.
 func (m *App) homeHeader(cx *core.Scope) core.Node {
 	colors := nswidgets.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Symmetric(0, 12), Gap: 12, FlexShrink: 0}, Children: []core.Node{
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Symmetric(0, 12), Gap: 12, FlexShrink: core.NoShrink}, Children: []core.Node{
 		m.iconAction(cx, "open-sidebar", tr("Open sidebar"), "layout-sidebar", m.toggleDrawer),
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 3}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 3}, Children: []core.Node{
 			core.Text{TestID: "mobile-title", Content: "Miya", MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: 600}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)}, Children: []core.Node{
 				dot(6, live(m, func() core.Color {
@@ -523,7 +523,7 @@ func (m *App) homeHeader(cx *core.Scope) core.Node {
 					return colors.Muted()
 				})),
 				core.Text{ContentFunc: live(m, m.desktopLabel), MaxLines: 1, StyleFunc: func() core.Style {
-					return core.Style{FontSize: 11, Color: colors.Muted(), FlexShrink: 1, MinWidth: core.Pt(0)}
+					return core.Style{FontSize: 11, Color: colors.Muted(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 				}},
 			}},
 		}},
@@ -535,9 +535,9 @@ func (m *App) homeHeader(cx *core.Scope) core.Node {
 // agent and project (or the connection while it is down), and More.
 func (m *App) threadHeader(cx *core.Scope) core.Node {
 	colors := nswidgets.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(64), Padding: core.Symmetric(0, 12), Gap: 8, FlexShrink: 0}, Children: []core.Node{
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(64), Padding: core.Symmetric(0, 12), Gap: 8, FlexShrink: core.NoShrink}, Children: []core.Node{
 		m.circle(cx, "open-sidebar", tr("Open sidebar"), "layout-sidebar", m.toggleDrawer),
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
 			core.Text{TestID: "mobile-title", MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: 600}, ContentFunc: live(m, func() string {
 				return msgfmt.NativeText(textutil.FirstNonEmpty(m.Title, tr("New conversation")))
 			})},

@@ -27,8 +27,8 @@ func TestRichReferenceChipsCopyCutPasteAndUndo(t *testing.T) {
 		draft = core.NewSignal(cx, initial)
 		return ReferenceEditor{Ref: handle, Commands: func() []model.ComposerChoice { return []model.ComposerChoice{{Name: "review"}} }, Input: core.Input{TestID: "rich", Value: draft.Get, OnChange: draft.Set, AutoFocus: true, Style: core.Style{Height: core.Pt(160)}}}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), nsgotest.Size(800, 400))
-	app.Find("text:@中文😀")
-	if style := app.SpanStyle("text:@中文😀"); style.Color == 0 {
+	app.Find("id:rich-editor-content >> text:@中文😀")
+	if style := app.SpanStyle("id:rich-editor-content >> text:@中文😀"); style.Color == 0 {
 		t.Fatal("chip has no style")
 	}
 	s := handle.Session()

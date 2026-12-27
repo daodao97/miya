@@ -447,8 +447,8 @@ func (p *panel) header(cx *core.Scope) core.Node {
 			Checked:  func() bool { p.surfaces.Get(); return k.single() && p.find(k) != nil },
 			OnSelect: func() { p.openSurface(k) }})
 	}
-	return core.View{Label: tr("Right panel tabs"), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Height: core.Pct(100)}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+	return core.View{Label: tr("Right panel tabs"), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pct(100)}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Each(p.surfaces.Get, func(s *surface) int { return s.id }, func(cx *core.Scope, get func() *surface, _ func() int) core.Node {
 				return p.tab(cx, core.Untracked(cx, get))
 			}),
@@ -466,7 +466,7 @@ func (p *panel) tab(cx *core.Scope, s *surface) core.Node {
 	label := func() string { return p.surfaceLabel(s) }
 	return core.View{TestID: "panel-tab-" + id, Role: core.RoleButton, LabelFunc: label, OnPress: func(core.PressEvent) { p.active.Set(s.id) },
 		StyleFunc: func() core.Style {
-			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(28), MinWidth: core.Pt(72), MaxWidth: core.Pt(176), FlexShrink: 1, Padding: core.Symmetric(0, 8), CornerRadius: 6}
+			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(28), MinWidth: core.Pt(72), MaxWidth: core.Pt(176), FlexShrink: core.Shrink(1), Padding: core.Symmetric(0, 8), CornerRadius: 6}
 			if active() {
 				st.Background = colors.Chosen()
 			}
@@ -479,11 +479,11 @@ func (p *panel) tab(cx *core.Scope, s *surface) core.Node {
 				if active() {
 					ink = colors.Ink()
 				}
-				return core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Color: ink}
+				return core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: ink}
 			}},
 			core.Show{When: func() bool { return p.surfaceDirty(s) }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "panel-dirty-" + id, Label: tr("Unsaved changes. Press ⌘S to save."), StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: 0, Background: colors.WarnInk()}
+					return core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink, Background: colors.WarnInk()}
 				}}
 			}},
 			ui.IconButton{TestID: "panel-close-" + id, Icon: nswidgets.IconOf("x"), LabelFunc: func() string { return tr("Close") + label() },
@@ -498,7 +498,7 @@ func (p *panel) chooser(cx *core.Scope) core.Node {
 	card := func(k surfaceKind) core.Node {
 		return core.View{TestID: "panel-open-" + k.key(), Role: core.RoleButton, Label: k.label(), OnPress: func(core.PressEvent) { p.openSurface(k) },
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(112), FlexGrow: 1, FlexShrink: 1, Width: core.Pt(0), MinWidth: core.Pt(0), Padding: core.All(14), Gap: 4,
+				return core.Style{Height: core.Pt(112), FlexGrow: 1, FlexShrink: core.Shrink(1), Width: core.Pt(0), MinWidth: core.Pt(0), Padding: core.All(14), Gap: 4,
 					CornerRadius: 8, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Panel()}
 			},
 			Children: []core.Node{
@@ -562,7 +562,7 @@ func panelLoading(cx *core.Scope, text string) core.Node {
 // panelBar is the toolbar under the tabs, ruled off from what it controls.
 func panelBar(cx *core.Scope, children ...core.Node) core.Node {
 	colors := nswidgets.ColorsOf(cx)
-	return core.View{Style: core.Style{FlexShrink: 0}, Children: []core.Node{
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(38), Padding: core.Symmetric(0, 10)}, Children: children},
 		core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(1), Background: colors.Line()} }},
 	}}
@@ -570,7 +570,7 @@ func panelBar(cx *core.Scope, children ...core.Node) core.Node {
 
 func panelSmallText(cx *core.Scope, content func() string, tint func(nswidgets.Colors) core.Color) core.Node {
 	colors := nswidgets.ColorsOf(cx)
-	return core.Text{ContentFunc: content, MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 11, FlexShrink: 0, Color: tint(colors)} }}
+	return core.Text{ContentFunc: content, MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 11, FlexShrink: core.NoShrink, Color: tint(colors)} }}
 }
 
 func muted(c nswidgets.Colors) core.Color   { return c.Muted() }
@@ -592,7 +592,7 @@ func (p *panel) browserView(cx *core.Scope, s *surface) core.Node {
 			}},
 			ui.Input{TestID: "browser-address-" + id, Label: tr("Address"), Placeholder: tr("Enter a URL or localhost port"),
 				Value: s.address.Get, OnChange: s.address.Set, OnSubmit: func(string) { p.navigate(s) },
-				AutoFocus: s.loaded.GetUntracked() == "", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+				AutoFocus: s.loaded.GetUntracked() == "", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			if err := s.webErr.Get(); err != "" {
@@ -800,10 +800,10 @@ func (p *panel) treeView(cx *core.Scope) core.Node {
 							nswidgets.Icon("folder", 14, colors.Faint),
 						}
 					} else {
-						lead = []core.Node{core.View{Style: core.Style{Width: core.Pt(12), FlexShrink: 0}}, nswidgets.Icon("file", 14, colors.Muted)}
+						lead = []core.Node{core.View{Style: core.Style{Width: core.Pt(12), FlexShrink: core.NoShrink}}, nswidgets.Icon("file", 14, colors.Muted)}
 					}
 					children := append(lead,
-						core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+						core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 						core.Show{When: func() bool { p.tree.Get(); return e.Dir && p.loading[e.Rel] }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 11} }},
 					)
 					return core.View{TestID: "file-" + e.Rel, Role: core.RoleButton, Label: e.Name,
@@ -947,7 +947,7 @@ func (p *panel) editorView(cx *core.Scope, ed *fileEditor) core.Node {
 		panelBar(cx,
 			nswidgets.ToolButton("arrow-left", tr("Back to file list"), func() { p.selected.Set("") }),
 			core.Text{Content: rel, MaxLines: 1, StyleFunc: func() core.Style {
-				return core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Color: colors.Muted()}
+				return core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: colors.Muted()}
 			}},
 			core.Show{When: func() bool { return previewable && !ed.loading.Get() && ed.err.Get() == "" }, Then: func(cx *core.Scope) core.Node {
 				return ui.IconButton{TestID: "file-preview", Size: 32, IconSize: 17,
@@ -1151,7 +1151,7 @@ func (p *panel) reviewView(cx *core.Scope) core.Node {
 			// The source, not its name, is the selection: names change with
 			// the interface language.
 			ui.Select[projectgit.DiffSource]{TestID: "review-source", Label: tr("Review source"), Options: options, Value: p.source.Get, OnChange: p.chooseSource,
-				Style: core.Style{Width: core.Pt(180), FlexShrink: 1, MinWidth: core.Pt(0)}},
+				Style: core.Style{Width: core.Pt(180), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.Show{When: has, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -1178,14 +1178,14 @@ func (p *panel) reviewView(cx *core.Scope) core.Node {
 				return panelMessage(cx, tr("No changes"), names[p.diff.GetUntracked().Source]+tr(" is empty"))
 			}
 			return core.View{Style: ui.FillRest, Children: []core.Node{
-				core.Scroll{TestID: "changed-files", Style: core.Style{MaxHeight: core.Pt(180), FlexShrink: 0}, Children: []core.Node{
+				core.Scroll{TestID: "changed-files", Style: core.Style{MaxHeight: core.Pt(180), FlexShrink: core.NoShrink}, Children: []core.Node{
 					core.View{Style: core.Style{Padding: core.Symmetric(4, 8), Gap: 1}, Children: []core.Node{
 						core.Each(changed, func(f projectgit.ChangedFile) string { return f.Path }, func(cx *core.Scope, get func() projectgit.ChangedFile, index func() int) core.Node {
 							return p.changedFileRow(cx, get, index)
 						}),
 					}},
 				}},
-				core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(1), FlexShrink: 0, Background: colors.Line()} }},
+				core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink, Background: colors.Line()} }},
 				p.sidesView(cx),
 			}}
 		}),
@@ -1212,9 +1212,9 @@ func (p *panel) changedFileRow(cx *core.Scope, get func() projectgit.ChangedFile
 		},
 		Children: []core.Node{
 			nswidgets.Icon("file", 13, colors.Muted),
-			core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: 0}},
+			core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}},
 			core.Text{Content: strings.TrimSuffix(dir, "/"), MaxLines: 1, StyleFunc: func() core.Style {
-				return core.Style{FontSize: 11, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Color: colors.Muted()}
+				return core.Style{FontSize: 11, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: colors.Muted()}
 			}},
 			panelSmallText(cx, field(func(f projectgit.ChangedFile) string {
 				switch {

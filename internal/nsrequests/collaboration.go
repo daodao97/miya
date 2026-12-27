@@ -48,7 +48,7 @@ func collaborationTaskRow(cx *core.Scope, id string, get func() CollaborationTas
 		OnPress: func(core.PressEvent) { press() },
 		Children: []core.Node{
 			nswidgets.Icon("stack-2", 19, colors.Link),
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
 				core.Text{ContentFunc: func() string { return get().Title }, Style: core.Style{FontSize: 16, FontWeight: 600}},
 				nswidgets.MutedText(cx, state),
 				core.Show{When: func() bool { return subtitle() != "" }, Then: func(cx *core.Scope) core.Node {

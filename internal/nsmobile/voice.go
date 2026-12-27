@@ -258,7 +258,7 @@ func (m *App) voiceStatus(cx *core.Scope) core.Node {
 						default:
 							return tr("Listening… Release to finish")
 						}
-					}), StyleFunc: func() core.Style { return core.Style{FontSize: 13, Color: colors.Muted(), FlexShrink: 1} }},
+					}), StyleFunc: func() core.Style { return core.Style{FontSize: 13, Color: colors.Muted(), FlexShrink: core.Shrink(1)} }},
 				}},
 				core.View{PointerEvents: core.PointerEventsNone, StyleFunc: func() core.Style {
 					return core.Style{MinHeight: core.Pt(33), MaxHeight: core.Pt(max(120, cx.Env().Window().Height*0.4)),

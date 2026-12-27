@@ -111,7 +111,7 @@ func commandPalette(cx *core.Scope, open *core.Signal[bool], entries func() []pa
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Command: ui.Command{Items: items, AutoFocus: true,
 			Placeholder: tr("Search commands, conversations, or workspaces…"), SearchLabel: tr("Search commands"), Label: tr("Search commands"),
-			Empty: tr("No matching commands or conversations"),
+			EmptyText: tr("No matching commands or conversations"),
 			Filter: func(items []base.CommandItem, query string) []base.CommandItem {
 				var out []base.CommandItem
 				for _, it := range items {

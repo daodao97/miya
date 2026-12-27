@@ -191,7 +191,7 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 				}
 				return threadTitle(t)
 			},
-			Style:     core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: 1, MinWidth: core.Pt(0)},
+			Style:     core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style { return core.Style{Color: colors.Ink()} }}},
 		Content: []core.Node{
 			// The conversation stays built while hidden so it keeps its scroll;

@@ -76,11 +76,11 @@ func (p *peerDesktop) screen(cx *core.Scope, ready func() bool) core.Node {
 				p.enqueue(desktop.Input{Kind: "move", X: x, Y: y})
 			}
 		},
-		OnWheel: func(e core.WheelEvent) {
+		OnWheel: func(e core.WheelEvent) bool {
 			if x, y, ok := point(e.Position, false); ok {
 				if e.Modifiers.Alt && zoom.Get() > 1 {
 					pan.Update(func(v core.Point) core.Point { return core.Point{X: v.X - e.Delta.X, Y: v.Y - e.Delta.Y} })
-					return
+					return true
 				}
 				scroll.X -= e.Delta.X
 				scroll.Y -= e.Delta.Y
@@ -90,7 +90,9 @@ func (p *peerDesktop) screen(cx *core.Scope, ready func() bool) core.Node {
 				if dx != 0 || dy != 0 {
 					p.enqueue(desktop.Input{Kind: "scroll", X: x, Y: y, DeltaX: clampPeerDelta(dx), DeltaY: clampPeerDelta(dy)})
 				}
+				return true
 			}
+			return false
 		},
 		OnPinch: func(e core.GestureEvent) {
 			if _, _, ok := point(e.Position, false); ok && e.Value > 0 && press == nil {

@@ -137,7 +137,20 @@ func (r ReferenceEditor) Render(cx *core.Scope) core.Node {
 		s.SetEditable(editable)
 	})
 	// A session plugin consumes only the keys requested by the completion popup.
-	p := &re.Plugin{Key: "miya-composer-keys", HandleKeyDown: func(_ *re.Session, key string) bool {
+	p := &re.Plugin{
+		Key: "miya-composer-keys",
+		TakesEscape: func(*re.State) bool {
+			if r.CaptureKeys == nil || r.OnKey == nil {
+				return false
+			}
+			for _, k := range r.CaptureKeys() {
+				if k == "escape" {
+					return true
+				}
+			}
+			return false
+		},
+		HandleKeyDown: func(_ *re.Session, key string) bool {
 		if r.OnShortcut != nil && r.OnShortcut(key) {
 			return true
 		}
@@ -226,33 +239,22 @@ func (r ReferenceEditor) Render(cx *core.Scope) core.Node {
 		if in.OnBlur != nil {
 			in.OnBlur()
 		}
-	}, TestID: in.TestID, Style: in.Style, StyleFunc: in.StyleFunc, StylesFunc: styles, Ref: r.Ref, NodeViews: map[string]re.NodeView{
-		"reference": referenceChip, "file": referenceChip, "command": referenceChip,
-	}}
+	}, TestID: in.TestID, Style: in.Style, StyleFunc: in.StyleFunc, StylesFunc: styles, Ref: r.Ref,
+		OnContentSizeChange: in.OnContentSizeChange,
+		NodeViews: map[string]re.NodeView{
+			"reference": referenceChip, "file": referenceChip, "command": referenceChip,
+		}}
+	snapshot := func() func() bool {
+		ownerAtRead, rawAtRead := owner, raw
+		return func() bool { return s.Editable() && ownerAtRead == owner && rawAtRead == raw }
+	}
+	pasteFiles, copyText, paste, readClipboard := r.editorClipboard(cx, s, snapshot)
+	onContextMenu := r.contextMenuHandler(cx, s, snapshot, copyText, readClipboard, paste)
+	core.ProvideInputContextMenu(cx, onContextMenu)
 	// Rich editor exposes its native typing sink through Render. Add Miya's
 	// native edit actions here until NSGo offers these props on richeditor.View.
 	root := view.Render(cx).(core.View)
 	root.Disabled = in.Disabled
-	// Report the actual rich content height to the card, as a native input does.
-	for i, n := range root.Children {
-		if scroll, ok := n.(core.Scroll); ok {
-			for j, child := range scroll.Children {
-				if content, ok := child.(core.View); ok {
-					original := content.OnLayout
-					content.OnLayout = func(b core.Bounds) {
-						if original != nil {
-							original(b)
-						}
-						if in.OnContentSizeChange != nil {
-							in.OnContentSizeChange(b.Size)
-						}
-					}
-					scroll.Children[j] = content
-				}
-			}
-			root.Children[i] = scroll
-		}
-	}
 	root.Children = append(root.Children, core.Show{When: func() bool {
 		return focused.Get() && (in.Disabled == nil || !in.Disabled()) && (in.Readonly || in.ReadonlyFunc != nil && in.ReadonlyFunc())
 	}, Then: func(cx *core.Scope) core.Node {
@@ -267,24 +269,29 @@ func (r ReferenceEditor) Render(cx *core.Scope) core.Node {
 		return core.Text{Content: in.Placeholder, ContentFunc: in.PlaceholderFunc, PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(4), Left: core.Pt(4), FontSize: 13, Color: cx.Palette().TextMuted}}
 	}})
 
-	for i, n := range root.Children {
-		if sink, ok := n.(core.Input); ok {
-			sink = r.adaptEditorSink(cx, &root, sink, s, func() func() bool {
-				ownerAtRead, rawAtRead := owner, raw
-				return func() bool { return s.Editable() && ownerAtRead == owner && rawAtRead == raw }
-			})
-			sink.ReadonlyFunc = func() bool { return in.Readonly || in.ReadonlyFunc != nil && in.ReadonlyFunc() }
-			sink.Disabled = in.Disabled
-			compositionChange := sink.OnCompositionChange
-			sink.OnCompositionChange = func(c core.Composition) {
-				composing.Set(c.Composing)
-				if compositionChange != nil {
-					compositionChange(c)
+	var adaptSinks func([]core.Node)
+	adaptSinks = func(nodes []core.Node) {
+		for i, n := range nodes {
+			switch child := n.(type) {
+			case core.Input:
+				sink := r.adaptEditorSink(cx, &root, child, s, pasteFiles, copyText, paste, onContextMenu)
+				sink.ReadonlyFunc = func() bool { return in.Readonly || in.ReadonlyFunc != nil && in.ReadonlyFunc() }
+				sink.Disabled = in.Disabled
+				compositionChange := sink.OnCompositionChange
+				sink.OnCompositionChange = func(c core.Composition) {
+					composing.Set(c.Composing)
+					if compositionChange != nil {
+						compositionChange(c)
+					}
 				}
+				nodes[i] = sink
+			case core.View:
+				adaptSinks(child.Children)
+				nodes[i] = child
 			}
-			root.Children[i] = sink
 		}
 	}
+	adaptSinks(root.Children)
 	return root
 }
 

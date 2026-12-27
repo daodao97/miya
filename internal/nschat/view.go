@@ -164,7 +164,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(height), MinWidth: core.Pt(0)}
 		}, Children: []core.Node{
 			core.Show{When: func() bool { return status.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)},
+				return core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					Children: []core.Node{nswidgets.WorkingLabel(cx, "clock", status.Get)}}
 			}},
 			diffCounts(cx, func() model.DiffLineStats { return latest().DiffStats }, true),
@@ -225,7 +225,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			if showIntro.Get() {
 				padding = core.Edges{Right: 28, Bottom: 10, Left: 28}
 			}
-			return core.Style{FlexShrink: 0, AlignItems: core.AlignCenter, Padding: padding}
+			return core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: padding}
 		}
 		return core.View{TestID: v.TestID, Style: ui.FillRest, Children: []core.Node{
 			body,
@@ -255,8 +255,7 @@ func (v View) transcriptRows(cx *core.Scope, groups func() []msgfmt.MessageGroup
 	}
 	return core.Show{
 		When: func() bool {
-			search := v.State.Search()
-			return len(groups()) > 32 && !(search.IsOpen() && search.Query() != "")
+			return len(groups()) > 32 && !v.State.Search().IsOpen()
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.List{
@@ -299,7 +298,7 @@ func sameGroup(a, b msgfmt.MessageGroup) bool { return reflect.DeepEqual(a, b) }
 func diffCounts(cx *core.Scope, stats func() model.DiffLineStats, showZero bool) core.Node {
 	colors := nswidgets.ColorsOf(cx)
 	return core.Show{When: func() bool { return stats() != (model.DiffLineStats{}) }, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: 0}, Children: []core.Node{
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.Show{When: func() bool { return showZero || stats().Added > 0 }, Then: func(*core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return "+" + strconv.Itoa(stats().Added) },
 					StyleFunc: func() core.Style { return core.Style{FontSize: 11, Color: colors.Success()} }}
@@ -525,7 +524,7 @@ func (v View) attachments(cx *core.Scope, m model.Message) core.Node {
 					v.preview.Set(imagePreview{uri: uri, resolved: true})
 				}
 			},
-			Style:     core.Style{Width: core.Pt(80), Height: core.Pt(80), FlexShrink: 0, CornerRadius: 8, BorderWidth: 1, Overflow: core.Hidden, Cursor: core.CursorPointer},
+			Style:     core.Style{Width: core.Pt(80), Height: core.Pt(80), FlexShrink: core.NoShrink, CornerRadius: 8, BorderWidth: 1, Overflow: core.Hidden, Cursor: core.CursorPointer},
 			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line(), Background: colors.Panel()} },
 			Children: []core.Node{core.Image{SourceFunc: func() core.ImageSource {
 				// A source not resolved yet shows nothing rather than a broken path.

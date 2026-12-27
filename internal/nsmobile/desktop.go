@@ -90,7 +90,7 @@ func (m *App) desktopLive(cx *core.Scope, p *phoneclient.MobileDesktopPage) core
 		}
 	}
 	pinchStart := float32(1)
-	viewport := core.View{TestID: "desktop-viewport", Label: tr("Live Mac screen. Tap, swipe, or pinch to zoom."), Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(44), Overflow: core.Hidden, Background: colors.Canvas()},
+	viewport := core.View{TestID: "desktop-viewport", Label: tr("Live Mac screen. Tap, swipe, or pinch to zoom."), Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(44), Overflow: core.Hidden, Background: colors.Canvas()},
 		OnLayout: func(b core.Bounds) {
 			v := desktopview.Rect{W: float32(b.Size.Width), H: float32(b.Size.Height)}
 			if p.View != v {
@@ -127,8 +127,9 @@ func (m *App) desktopLive(cx *core.Scope, p *phoneclient.MobileDesktopPage) core
 			p.SetZoom(pinchStart * e.Value)
 			m.change()
 		},
-		OnWheel: func(e core.WheelEvent) {
+		OnWheel: func(e core.WheelEvent) bool {
 			input(desktopview.InputEvent{Kind: desktopview.InputScroll, X: float32(e.Position.X), Y: float32(e.Position.Y), DX: -float32(e.Delta.X), DY: -float32(e.Delta.Y)})
+			return true
 		},
 		Children: []core.Node{
 			core.Image{TestID: "desktop-frame", SourceFunc: live(m, func() core.ImageSource { return desktopSource(p.Image) }), ResizeMode: core.Contain, StyleFunc: live(m, func() core.Style {
@@ -204,7 +205,7 @@ func (m *App) desktopKeyboard(cx *core.Scope, p *phoneclient.MobileDesktopPage) 
 	for _, key := range []string{"a", "c", "v", "z", "l"} {
 		keys = append(keys, m.button("desktop-key-"+key, strings.ToUpper(key), nil, func() { m.DesktopKey(p, key) }))
 	}
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(200), FlexShrink: 1}, Children: []core.Node{column(core.Dynamic(func(*core.Scope) core.Node { return field(secret.Get()) }), row(m.button("desktop-send", tr("Send"), live(m, func() bool { return p.Text == "" || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy }), func() { m.DesktopSendText(p) }), m.button("desktop-secret", tr("Password input"), nil, func() { p.Secret = !p.Secret }), m.button("desktop-hide-keyboard", tr("Hide keyboard"), nil, func() { p.Keyboard = false; cx.DismissKeyboard() })), core.Text{ContentFunc: live(m, func() string { return p.Modifier })}, row(keys...))}}
+	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(200), FlexShrink: core.Shrink(1)}, Children: []core.Node{column(core.Dynamic(func(*core.Scope) core.Node { return field(secret.Get()) }), row(m.button("desktop-send", tr("Send"), live(m, func() bool { return p.Text == "" || p.Image == nil || p.Unlock.Locked || p.Unlock.Busy }), func() { m.DesktopSendText(p) }), m.button("desktop-secret", tr("Password input"), nil, func() { p.Secret = !p.Secret }), m.button("desktop-hide-keyboard", tr("Hide keyboard"), nil, func() { p.Keyboard = false; cx.DismissKeyboard() })), core.Text{ContentFunc: live(m, func() string { return p.Modifier })}, row(keys...))}}
 }
 func (m *App) desktopOptions(cx *core.Scope, p *phoneclient.MobileDesktopPage) core.Node {
 	flags := core.NewMemo(cx, live(m, func() [6]bool {
@@ -361,7 +362,7 @@ func (m *App) desktopApps(cx *core.Scope, p *phoneclient.MobileDesktopPage, busy
 			}
 			var leading core.Node
 			if icon := p.AppIcons[app.ID]; icon != nil {
-				leading = core.Image{Source: desktopSource(icon), ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), FlexShrink: 0}}
+				leading = core.Image{Source: desktopSource(icon), ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), FlexShrink: core.NoShrink}}
 			}
 			rows = append(rows, gRow{ID: "desktop-app-" + app.ID, Label: app.Name, Icon: "apps", Leading: leading,
 				Chevron: true, Disabled: busy, Press: func() { m.DesktopLaunchApp(p, app) }})
@@ -388,7 +389,7 @@ func (m *App) desktopWindows(cx *core.Scope, p *phoneclient.MobileDesktopPage, b
 			var leading core.Node
 			if thumbnail := p.Thumbs[key]; thumbnail != nil {
 				leading = core.Image{Source: desktopSource(thumbnail), ResizeMode: core.Contain,
-					Style: core.Style{Width: core.Pt(72), Height: core.Pt(44), FlexShrink: 0, CornerRadius: 4}}
+					Style: core.Style{Width: core.Pt(72), Height: core.Pt(44), FlexShrink: core.NoShrink, CornerRadius: 4}}
 			}
 			rows = append(rows, gRow{ID: "desktop-window-" + key, Label: label, Icon: "layout-sidebar", Leading: leading,
 				Chevron: true, Disabled: busy, Press: func() { m.DesktopSelectWindow(p, window) }})
@@ -525,7 +526,7 @@ func (m *App) desktopFloat(cx *core.Scope) core.Node {
 }
 
 func (m *App) desktopIconButton(id, label, icon string, press func()) core.Node {
-	return core.View{TestID: id, Role: core.RoleButton, Label: label, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, OnPress: func(core.PressEvent) { m.act(press)() }, Children: []core.Node{nswidgets.Icon(icon, 22, nil)}}
+	return core.View{TestID: id, Role: core.RoleButton, Label: label, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, OnPress: func(core.PressEvent) { m.act(press)() }, Children: []core.Node{nswidgets.Icon(icon, 22, nil)}}
 }
 
 func (m *App) desktopButton(id string, label func() string, disabled func() bool, press func()) core.Node {

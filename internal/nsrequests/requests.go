@@ -97,7 +97,7 @@ func approvalBody(cx *core.Scope, v appmodel.ApprovalView) []core.Node {
 	for _, f := range v.Facts {
 		body = append(body, core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignStart, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Text{Content: f.Label, StyleFunc: func() core.Style {
-				return core.Style{FontSize: 12, Color: colors.Muted(), MinWidth: core.Pt(96), FlexShrink: 0}
+				return core.Style{FontSize: 12, Color: colors.Muted(), MinWidth: core.Pt(96), FlexShrink: core.NoShrink}
 			}},
 			core.Text{Content: f.Value, Selectable: core.SelectableOn, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0)}},
 		}})
@@ -314,7 +314,7 @@ func requestCard(cx *core.Scope, id, icon string, tint func() core.Color, title,
 	colors := nswidgets.ColorsOf(cx)
 	head := []core.Node{
 		core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(28), Height: core.Pt(28), FlexShrink: 0, CornerRadius: 7, Background: ui.Mix(tint(), colors.Panel(), 0.86),
+			return core.Style{Width: core.Pt(28), Height: core.Pt(28), FlexShrink: core.NoShrink, CornerRadius: 7, Background: ui.Mix(tint(), colors.Panel(), 0.86),
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 		}, Children: []core.Node{requestIcon(icon, tint)}},
 		core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
@@ -366,7 +366,7 @@ func choiceRow(cx *core.Scope, label, detail string, chosen func() bool, choose 
 				if chosen() {
 					mark = colors.Link()
 				}
-				return core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: 0, Margin: core.Edges{Top: 1}, CornerRadius: 8, BorderWidth: 1, BorderColor: mark,
+				return core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink, Margin: core.Edges{Top: 1}, CornerRadius: 8, BorderWidth: 1, BorderColor: mark,
 					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 			}, Children: []core.Node{core.Show{When: chosen, Then: func(*core.Scope) core.Node {
 				return core.View{StyleFunc: func() core.Style {
@@ -428,7 +428,7 @@ func TouchButton(id string, label func() string, disabled func() bool, press fun
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := nswidgets.ColorsOf(cx)
 		return core.View{TestID: id, Role: core.RoleButton, Label: core.Untracked(cx, label), Disabled: disabled,
-			Style:     core.Style{MinHeight: core.Pt(44), MinWidth: core.Pt(0), FlexShrink: 1, Padding: core.Symmetric(10, 12), CornerRadius: 8, JustifyContent: core.JustifyCenter},
+			Style:     core.Style{MinHeight: core.Pt(44), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Padding: core.Symmetric(10, 12), CornerRadius: 8, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Bubble()} },
 			OnPress: func(core.PressEvent) {
 				if disabled == nil || !disabled() {

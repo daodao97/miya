@@ -15,9 +15,9 @@ func (m *App) conversationActions(cx *core.Scope) core.Node {
 		Style:     core.Style{MaxWidth: core.Pt(540), MinHeight: core.Pt(0), CornerRadii: core.Corners{TopLeft: 28, TopRight: 28}},
 		StyleFunc: func() core.Style { return core.Style{Background: groupedBackground(cx)} },
 		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: 0}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink}, Children: []core.Node{
 				core.Text{Content: tr("Conversation actions"), Role: core.RoleHeader,
-					Style: core.Style{FontSize: 19, FontWeight: 600, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+					Style: core.Style{FontSize: 19, FontWeight: 600, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 				m.navigationAction(cx, "actions-cancel", tr("Cancel"), nswidgets.IconOf("x"), nil, close),
 			}},
 			core.Scroll{StyleFunc: func() core.Style { return actionSheetScrollStyle(cx) }, Children: []core.Node{
@@ -34,7 +34,7 @@ func actionSheetScrollStyle(cx *core.Scope) core.Style {
 	env := cx.Env()
 	safe := env.SafeArea()
 	room := env.Window().Height - safe.Top - safe.Bottom - 96
-	return core.Style{MinHeight: core.Pt(0), FlexShrink: 1, MaxHeight: core.Pt(max(72, room)), Width: core.Pct(100)}
+	return core.Style{MinHeight: core.Pt(0), FlexShrink: core.Shrink(1), MaxHeight: core.Pt(max(72, room)), Width: core.Pct(100)}
 }
 
 func (m *App) actionGroups(cx *core.Scope, close func()) core.Node {

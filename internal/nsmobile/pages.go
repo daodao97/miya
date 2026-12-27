@@ -120,7 +120,7 @@ func (m *App) leave(route string) {
 // page's leading edge and Android's back pops it.
 func (m *App) stack(cx *core.Scope) core.Node {
 	colors := nswidgets.ColorsOf(cx)
-	fill := core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Width: core.Pct(100)}
+	fill := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Width: core.Pct(100)}
 	return m.pages.nav.Stack(fill, func(cx *core.Scope, route string, _ func() int) base.NavPage {
 		if route == "" {
 			return base.NavPage{TestID: "page-root", HeaderHidden: true, HeaderBackTitle: tr("Back"), NoPopOnBack: true, NoPopOnSwipe: true, Style: fill,
@@ -165,14 +165,14 @@ func (m *App) navigationBar(cx *core.Scope, title, backID string, back func(), t
 	// Match the width of both sides so the title stays centered with zero,
 	// one, or two toolbar actions.
 	sideWidth := navigationButtonSize + core.Points(max(0, len(trailing)-1))*(navigationButtonSize+navigationButtonGap)
-	side := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: 0,
+	side := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink,
 		Width: core.Pt(sideWidth), Gap: navigationButtonGap}
 	return core.View{TestID: "page-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
-		Width: core.Pct(100), MinHeight: core.Pt(56), FlexShrink: 0, Gap: 8, Padding: core.Symmetric(6, 12)},
+		Width: core.Pct(100), MinHeight: core.Pt(56), FlexShrink: core.NoShrink, Gap: 8, Padding: core.Symmetric(6, 12)},
 		Children: []core.Node{
 			core.View{Style: side, Children: []core.Node{m.navigationAction(cx, backID, tr("Back"), backIcon, nil, back)}},
 			core.Text{TestID: "page-title", Content: title, MaxLines: 2, Role: core.RoleHeader,
-				Style: core.Style{FontSize: 17, FontWeight: 600, TextAlign: core.TextAlignCenter, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+				Style: core.Style{FontSize: 17, FontWeight: 600, TextAlign: core.TextAlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			core.View{Style: side.Merge(core.Style{JustifyContent: core.JustifyEnd}), Children: trailing},
 		}}
 }

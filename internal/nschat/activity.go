@@ -84,7 +84,7 @@ func (v View) runRow(cx *core.Scope, run func() msgfmt.ActivityRun) core.Node {
 							return ui.Spinner{Size: 12, Tint: colors.Muted, TestID: "activity-run-working"}
 						}},
 					core.Text{ContentFunc: label, StyleFunc: func() core.Style {
-						return core.Style{FontSize: 12, Color: colors.Muted(), FlexShrink: 1, MinWidth: core.Pt(0)}
+						return core.Style{FontSize: 12, Color: colors.Muted(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 					}},
 					diffCounts(cx, func() model.DiffLineStats { return summary.Get().DiffStats }, false),
 					activityChevron(cx, open, colors),
@@ -98,11 +98,11 @@ func (v View) runRow(cx *core.Scope, run func() msgfmt.ActivityRun) core.Node {
 }
 
 func activityButtonStyle(cx *core.Scope, colors nswidgets.Colors) core.Style {
-	return core.Style{CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}
+	return core.Style{CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(2)}
 }
 
 func activityChevron(cx *core.Scope, open func() bool, colors nswidgets.Colors) core.Node {
-	style := core.Style{FlexShrink: 0}
+	style := core.Style{FlexShrink: core.NoShrink}
 	if !ui.ReduceMotion(cx) {
 		style.Transition = core.Transition{Duration: 150 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionTransform}
 	}
@@ -140,15 +140,17 @@ func (v View) activity(cx *core.Scope, message func() model.Message) core.Node {
 	}
 	id := idOf(cx, message)
 	header := []core.Node{
-		ui.IconOf(func() *core.SVG {
+		core.Icon{SVGFunc: func() *core.SVG {
 			if svg, ok := nswidgets.LookupSVG(presented().Icon); ok {
 				return svg
 			}
 			return nswidgets.SVG("terminal-2")
-		}, 14, colors.Muted),
+		}, StyleFunc: func() core.Style {
+			return core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink, Color: colors.Muted()}
+		}},
 		core.Show{When: running, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 12, Tint: colors.Muted} }},
 		core.Text{ContentFunc: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+			Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style {
 				color := colors.Muted()
 				if s := message().Status; s == "failed" || s == "declined" {
@@ -221,11 +223,11 @@ func (v View) activityDetail(cx *core.Scope, p func() model.MessagePresentation,
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 							core.Text{ContentFunc: func() string { symbol, _ := marker(); return symbol }, StyleFunc: func() core.Style {
 								_, ink := marker()
-								return core.Style{FontSize: 12, Color: ink, FlexShrink: 0}
+								return core.Style{FontSize: 12, Color: ink, FlexShrink: core.NoShrink}
 							}},
 							core.Text{ContentFunc: func() string { return step().Step }, StyleFunc: func() core.Style {
 								_, ink := marker()
-								return core.Style{FontSize: 12, Color: ink, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}
+								return core.Style{FontSize: 12, Color: ink, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 							}},
 						}}
 					}),

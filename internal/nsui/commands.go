@@ -160,7 +160,7 @@ func shortcutsDialog(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	for _, s := range shortcutList {
 		rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
 			core.Text{Content: tr(s.title), Style: core.Style{FontSize: 13, FlexGrow: 1, MinWidth: core.Pt(0)}},
-			core.Text{Content: keysLabel(s.keys), StyleFunc: func() core.Style { return core.Style{FontSize: 13, Color: colors.Muted(), FlexShrink: 0} }},
+			core.Text{Content: keysLabel(s.keys), StyleFunc: func() core.Style { return core.Style{FontSize: 13, Color: colors.Muted(), FlexShrink: core.NoShrink} }},
 		}})
 	}
 	return ui.Dialog{Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, TestID: "shortcuts",

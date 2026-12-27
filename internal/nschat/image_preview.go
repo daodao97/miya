@@ -55,7 +55,7 @@ func (v View) imageDialog(cx *core.Scope) core.Node {
 			base.Button{TestID: "message-image-close", Label: tr("Close"), AutoFocus: true,
 				OnPress: func(core.PressEvent) { close() },
 				Style: core.Style{AlignSelf: core.AlignEnd, Width: core.Pt(closeSize), Height: core.Pt(closeSize),
-					CornerRadius: closeSize / 2, FlexShrink: 0, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+					CornerRadius: closeSize / 2, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				StyleFunc: func() core.Style { return core.Style{Background: colors.Panel()} },
 				Children:  []core.Node{nswidgets.Icon("x", 20, colors.Ink)}},
 			core.Dynamic(func(cx *core.Scope) core.Node {

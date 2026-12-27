@@ -74,7 +74,7 @@ func (d *desktopUsage) panelView(cx *core.Scope) core.Node {
 				OnPress: func(core.PressEvent) { d.panelAgent = agent; d.resetOpen = false; d.changed() },
 				Style:   core.Style{Direction: core.Row, Height: core.Pt(30), Padding: core.Symmetric(0, 10), Gap: 6, AlignItems: core.AlignCenter, CornerRadius: 6},
 				StyleFunc: func() core.Style {
-					return core.Style{Hover: &core.Style{Background: colors.Bubble()}, Selected: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
+					return core.Style{Hover: &core.Style{Background: colors.Bubble()}, Selected: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(-2)}
 				},
 				Children: []core.Node{nswidgets.AgentIcon(agentmeta.UsageFor(agent).ID, 14),
 					core.Text{Content: name, Style: core.Style{FontSize: 12, FontWeight: 500},
@@ -102,7 +102,7 @@ func (d *desktopUsage) panelView(cx *core.Scope) core.Node {
 				StyleFunc: func() core.Style { return core.Style{Background: colors.Hover(), Color: colors.Muted()} }}})
 		}
 		footer = append(footer, core.Text{TestID: "usage-status", Content: usagePanelStatus(r, d.busy, now()), MaxLines: 1,
-			Style:     core.Style{FontSize: 11, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+			Style:     core.Style{FontSize: 11, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 			usageIconButton(cx, "usage-refresh", "refresh", tr("Refresh usage"), d.refresh, func() bool { return d.busy }))
 		return core.View{TestID: "usage-panel", Label: tr("Usage panel"),
@@ -134,7 +134,7 @@ func usageIconButton(cx *core.Scope, id, icon, label string, press func(), disab
 }
 
 func usageDivider(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{Height: core.Pt(0.5), FlexShrink: 0}, StyleFunc: func() core.Style {
+	return core.View{Style: core.Style{Height: core.Pt(0.5), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		return core.Style{Background: nswidgets.ColorsOf(cx).Line()}
 	}}
 }
@@ -206,11 +206,11 @@ func usageWindow(cx *core.Scope, w quota.Window, now time.Time, id string) core.
 		return colors.Ink()
 	}
 	nodes := []core.Node{core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(30), Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
-		core.Text{Content: tr(w.Name), MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 12},
+		core.Text{Content: tr(w.Name), MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 12},
 			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 		core.Text{Content: fmt.Sprintf("%.0f%%", used), Label: fmt.Sprintf(tr("%.0f%% used"), used),
-			Style: core.Style{FlexShrink: 0, FontSize: 26, FontWeight: ui.Semibold}, StyleFunc: func() core.Style { return core.Style{Color: ink()} }},
-		core.Text{Content: tr("Used"), Style: core.Style{FlexShrink: 0, FontSize: 11},
+			Style: core.Style{FlexShrink: core.NoShrink, FontSize: 26, FontWeight: ui.Semibold}, StyleFunc: func() core.Style { return core.Style{Color: ink()} }},
+		core.Text{Content: tr("Used"), Style: core.Style{FlexShrink: core.NoShrink, FontSize: 11},
 			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 	}}}
 	bar := []core.Node{core.View{Style: core.Style{Width: core.Pct(float32(used)), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: func() core.Style { return core.Style{Background: ink()} }}}
@@ -228,14 +228,14 @@ func usageWindow(cx *core.Scope, w quota.Window, now time.Time, id string) core.
 		var detail []core.Node
 		if timed {
 			detail = append(detail, ui.Tooltip{Text: tr("Reference usage at a steady pace over the billing cycle, not the actual request rate."),
-				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Trigger: core.Text{TestID: id + "-pace", Content: usagePaceText(used, elapsed), MaxLines: 1,
 					Style: core.Style{FontSize: 10}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}})
 		}
 		if reset != "" {
 			text := reset + tr(" reset")
 			detail = append(detail, ui.Tooltip{Text: text, Trigger: core.Text{TestID: id + "-reset", Content: text, MaxLines: 1,
-				Style: core.Style{FontSize: 10, FlexShrink: 0}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}})
+				Style: core.Style{FontSize: 10, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}})
 		}
 		nodes = append(nodes, core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(16), Gap: 6, AlignItems: core.AlignCenter}, Children: detail})
 	}

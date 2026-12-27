@@ -51,7 +51,7 @@ func (s settingsSelect) Render(cx *core.Scope) core.Node {
 			}
 			return tr("Choose")
 		},
-		MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+		MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			color := colors.Ink()
 			if selected.Get() < 0 {
@@ -75,7 +75,9 @@ func (s settingsSelect) Render(cx *core.Scope) core.Node {
 					Active: &core.Style{Background: colors.Chosen()},
 				}}
 		},
-		Children: []core.Node{title, ui.Icon(lucide.ChevronsUpDown, 14, colors.Muted)},
+		Children: []core.Node{title, core.Icon{SVGFunc: lucide.ChevronsUpDown, StyleFunc: func() core.Style {
+			return core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink, Color: colors.Muted()}
+		}}},
 	}
 
 	return base.Select{
@@ -91,7 +93,7 @@ func (s settingsSelect) Render(cx *core.Scope) core.Node {
 		RootStyle: core.Style{Width: core.Pt(width), AlignSelf: core.AlignStart},
 		Style:     core.Style{Group: "button", CornerRadius: 7, Disabled: ui.Dimmed()},
 		StyleFunc: func() core.Style {
-			return core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{FocusVisible: ui.FocusRing(2)}
 		},
 		Trigger: face,
 		PopupStyle: core.Style{Width: core.Pt(menuWidth), Padding: core.All(4), CornerRadius: 10,
@@ -113,12 +115,14 @@ func (s settingsSelect) Render(cx *core.Scope) core.Node {
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(27),
 					Padding: core.Symmetric(4, 7), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(13), FlexShrink: 0}, Children: []core.Node{
+					core.View{Style: core.Style{Width: core.Pt(13), FlexShrink: core.NoShrink}, Children: []core.Node{
 						core.Show{When: func() bool { return selected.Get() == item.Index }, Then: func(*core.Scope) core.Node {
-							return ui.Icon(lucide.Check, 13, colors.Link)
+							return core.Icon{SVGFunc: lucide.Check, StyleFunc: func() core.Style {
+								return core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink, Color: colors.Link()}
+							}}
 						}},
 					}},
-					core.Text{Content: item.Title, Style: core.Style{FontSize: 13, LineHeight: 17, FlexShrink: 1, MinWidth: core.Pt(0)},
+					core.Text{Content: item.Title, Style: core.Style{FontSize: 13, LineHeight: 17, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Ink()} }},
 				},
 			}

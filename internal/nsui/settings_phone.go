@@ -48,8 +48,8 @@ func phoneSettings(cx *core.Scope, c Host) []ui.SettingsGroup {
 			if c.RemoteHost() {
 				access = tr("The server connection code lets desktop clients act as the server account. Share only with trusted devices. Resetting requires all devices to reconnect.")
 			}
-			code := core.View{Style: core.Style{FlexShrink: 0}, Children: []core.Node{phoneQRCode(st.Link)}}
-			details := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(220), FlexBasis: core.Pt(220), Gap: 10}, Children: []core.Node{
+			code := core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{phoneQRCode(st.Link)}}
+			details := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(220), FlexBasis: core.Pt(220), Gap: 10}, Children: []core.Node{
 				settingsSectionTitle(status), settingsText(cx, func() string { return access }),
 				settingsActions(
 					settingsButton("phone-copy", tr("Copy connection code"), func() { cx.SetClipboard(st.Link) }, nil),

@@ -162,7 +162,7 @@ func (d *desktopComposer) attachmentChips() core.Node {
 				// An image is a framed 64-point tile, its remove button on its
 				// corner and its name in the tooltip.
 				return ui.Tooltip{Text: name, Trigger: core.View{TestID: "attachment-" + path, Label: name,
-					Style:     core.Style{Width: core.Pt(64), Height: core.Pt(64), FlexShrink: 0, CornerRadius: 8, BorderWidth: 1, Overflow: core.Hidden},
+					Style:     core.Style{Width: core.Pt(64), Height: core.Pt(64), FlexShrink: core.NoShrink, CornerRadius: 8, BorderWidth: 1, Overflow: core.Hidden},
 					StyleFunc: frame,
 					Children: []core.Node{
 						core.Image{SourceFunc: func() core.ImageSource { return core.Src(src()) }, ResizeMode: core.Cover, Label: tr("Image preview"), TestID: "attachment-image-" + path,
@@ -180,7 +180,7 @@ func (d *desktopComposer) attachmentChips() core.Node {
 				Children: []core.Node{
 					nswidgets.Icon("file", 13, colors.Muted),
 					core.Text{Content: name, MaxLines: 1, StyleFunc: func() core.Style {
-						return core.Style{FontSize: 12, FlexShrink: 1, MinWidth: core.Pt(0), Color: colors.Ink()}
+						return core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: colors.Ink()}
 					}},
 					remove,
 				}}
