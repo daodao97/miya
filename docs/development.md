@@ -12,6 +12,12 @@ go test ./...
 - **iOS / Android / Linux 服务端**：`./scripts/build-ios.sh`、`./scripts/build-android.sh`、`./scripts/build-server.sh <amd64|arm64>`。
 - **macOS 签名**：正式签名使用 Team ID `XNDA84PBM3`（bundle ID `com.daodao.miya`），本机证书 SHA-1 放在未跟踪的 `.mygo/macos-signing-identity`；切换证书时需核对 designated requirement，必要时重授 TCC 权限。
 
+### iOS 通知图标
+
+[iOS 会在普通通知中显示应用图标](https://developer.apple.com/design/human-interface-guidelines/notifications/)。更换 `resources/icon.png` 后，运行 `go run ./scripts/ios-icon` 生成 `resources/ios/app-icon.png`，再用 `./scripts/build-ios.sh` 构建。
+
+验证升级时，先让旧版收到一条通知，再覆盖安装新版并发送一条新通知。如果主屏幕图标已更新，新通知仍显示旧图标，按 [Apple 工程师的建议](https://developer.apple.com/forums/thread/775787)重启 iPhone，解锁后再用一条新通知复测。
+
 ## 远程桌面验证
 
 Mac 整屏会话使用 ScreenCaptureKit 持续采集，按接收端能力选择 HEVC、H.264 或 JPEG。iOS 和 macOS 可使用 VideoToolbox，Android 和旧版客户端使用 JPEG。单窗口采集始终校验窗口 ID 和进程 ID。省流量模式限制视频长边为 1280 像素，最高 20 帧/秒，视频目标码率为 2.5 Mbps。JPEG 的流量随画面细节变化。
