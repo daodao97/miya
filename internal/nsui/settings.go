@@ -2,6 +2,7 @@ package nsui
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -145,6 +146,7 @@ func generalSettings(cx *core.Scope, c Host, service *settingsService, drafts ma
 			prefs.SaveMessageFontSize(sz)
 			saveFontSizePref(v)
 		}}},
+		settingsSwitch("project-icons", "Show project icons", "", func() bool { return projectIconsShown(c) }, func(on bool) { setProjectIconsShown(c, on) }, nil),
 	}}
 	notifications := ui.SettingsGroup{ID: "notifications", Title: tr("Notifications")}
 	for _, o := range []struct{ key, title, help string }{{"completion", "Task finished", "Notify when a conversation finishes its turn."}, {"waiting", "Waiting for approval", "Notify when an action needs your approval."}} {
@@ -166,9 +168,12 @@ func generalSettings(cx *core.Scope, c Host, service *settingsService, drafts ma
 			}
 		}}})
 	}
-	groups := []ui.SettingsGroup{general, notifications, permissions, {ID: "agents", Title: tr("Agents"), Actions: []core.Node{settingsButton("recheck-agents", tr("Check again"), c.RecheckAgents, Live(c.AgentUpdateBusy))}, Items: []ui.SettingsItem{{ID: "agents", Title: tr("Agents"), Content: settingsColumn(settingsText(cx, func() string {
+	groups := []ui.SettingsGroup{general, translationSettingsGroup(cx, c), notifications, permissions, {ID: "agents", Title: tr("Agents"), Actions: []core.Node{settingsButton("recheck-agents", tr("Check again"), c.RecheckAgents, Live(c.AgentUpdateBusy))}, Items: []ui.SettingsItem{{ID: "agents", Title: tr("Agents"), Content: settingsColumn(settingsText(cx, func() string {
 		return tr("Turn agents on or off for new conversations. Existing conversations keep their agent.")
-	}), agentEnvironmentSettings(cx, c), agentSettings(cx, c, drafts))}}}}
+	}), agentEnvironmentSettings(cx, c), agentSettings(cx, c, drafts))}}}, profileSettingsGroup(cx, c)}
+	if runtime.GOOS == "darwin" {
+		groups = append(groups, chromeCookieSettingsGroup(cx))
+	}
 	return append(groups, service.groups()...)
 }
 

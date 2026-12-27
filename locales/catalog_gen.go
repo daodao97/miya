@@ -17723,6 +17723,16 @@ func (msgs Messages) NsuiBotRules() string {
 	return Catalog.Format(msgs.locale, "nsuiBotRules", nil)
 }
 
+// NsuiBotTemplates says "Templates"
+// in the language the app shows.
+func NsuiBotTemplates() string { return In(messageLocale()).NsuiBotTemplates() }
+
+// NsuiBotTemplates says "Templates"
+// in the language of msgs.
+func (msgs Messages) NsuiBotTemplates() string {
+	return Catalog.Format(msgs.locale, "nsuiBotTemplates", nil)
+}
+
 // NsuiBotTidyMemory says "Tidy memory"
 // in the language the app shows.
 func NsuiBotTidyMemory() string { return In(messageLocale()).NsuiBotTidyMemory() }
@@ -17751,6 +17761,16 @@ func NsuiByModel() string { return In(messageLocale()).NsuiByModel() }
 // in the language of msgs.
 func (msgs Messages) NsuiByModel() string {
 	return Catalog.Format(msgs.locale, "nsuiByModel", nil)
+}
+
+// NsuiDiffTruncated says "Diff truncated."
+// in the language the app shows.
+func NsuiDiffTruncated() string { return In(messageLocale()).NsuiDiffTruncated() }
+
+// NsuiDiffTruncated says "Diff truncated."
+// in the language of msgs.
+func (msgs Messages) NsuiDiffTruncated() string {
+	return Catalog.Format(msgs.locale, "nsuiDiffTruncated", nil)
 }
 
 // NsuiLast30Days says "Last 30 days"
@@ -17811,6 +17831,16 @@ func NsuiNoSkills() string { return In(messageLocale()).NsuiNoSkills() }
 // in the language of msgs.
 func (msgs Messages) NsuiNoSkills() string {
 	return Catalog.Format(msgs.locale, "nsuiNoSkills", nil)
+}
+
+// NsuiPanelWorktreesDesc says "Inspect and integrate Git worktrees"
+// in the language the app shows.
+func NsuiPanelWorktreesDesc() string { return In(messageLocale()).NsuiPanelWorktreesDesc() }
+
+// NsuiPanelWorktreesDesc says "Inspect and integrate Git worktrees"
+// in the language of msgs.
+func (msgs Messages) NsuiPanelWorktreesDesc() string {
+	return Catalog.Format(msgs.locale, "nsuiPanelWorktreesDesc", nil)
 }
 
 // NsuiTranslationFailed says "Translation failed: "

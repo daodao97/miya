@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 
+	"miya/internal/agentui"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -15,6 +16,7 @@ import (
 	"miya/internal/nschat"
 	"miya/internal/nswidgets"
 	"miya/internal/prefs"
+	svcproto "miya/internal/service/protocol"
 	"miya/internal/translate"
 	"miya/locales"
 )
@@ -98,7 +100,32 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 	}
 	translations := map[int]*translationEntry{}
 	translationRev := core.NewSignal(cx, 0)
+	agentPages := &nschat.AgentPages{
+		Connection: func() any { return c.State().Remote },
+		Dark: func() bool {
+			return cx.Env().Dark()
+		},
+		List: Live(func() []agentui.Meta {
+			if page.Get() != "chat" {
+				return nil
+			}
+			st := c.State()
+			return agentui.ForThread(st.AgentUIs, st.ReferenceSource, c.Current())
+		}),
+		Call: func() nschat.PageCall {
+			client := c.State().Remote
+			return func(q agentui.Request) (agentui.Reply, error) {
+				var reply agentui.Reply
+				if client == nil {
+					return reply, svcproto.ErrClosed
+				}
+				err := client.Call("agentUI", q, &reply)
+				return reply, err
+			}
+		},
+	}
 	conversation := nschat.View{TestID: "conversation", Thread: current, State: convState,
+		Pages:           agentPages,
 		ComposerOwner:   conversationKey.Get,
 		MessageFontSize: Live(func() core.Points { return core.Points(prefs.LoadMessageFontSize()) }),
 		OnQuote: func(text string) {
@@ -135,10 +162,18 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 			e := &translationEntry{busy: true, shown: true}
 			translations[m.ID] = e
 			translationRev.Update(func(n int) int { return n + 1 })
+			ts := c.State().Translation.Normalize()
+			agentID := ts.Agent
+			if agentID == "" {
+				agentID = c.Current().Agent
+			}
 			req := translate.Request{
-				Text:    m.Content,
-				Agent:   c.Current().Agent,
-				Project: c.State().Cwd,
+				Text:      m.Content,
+				Lang:      translate.TargetFor(ts.Target).Tag,
+				Agent:     agentID,
+				ProfileID: ts.ProfileID,
+				Model:     ts.Model,
+				Project:   c.State().Cwd,
 			}
 			go func() {
 				out, err := c.Translate(req)
@@ -222,8 +257,27 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 			desktopComposer.diffOpen.Set(false)
 		})
 	})
+	repoStatus := newRepoStatusBar(cx, c)
 	var messagePanel *panel
-	panelHead, panelNode := filePanel(cx, c, panelOpen, func(p *panel) { messagePanel = p })
+	panelHead, panelNode := filePanel(cx, c, panelOpen, func(p *panel) {
+		messagePanel = p
+		p.onRepoChanged = repoStatus.forceRefresh
+	})
+	rightOpen := func() bool {
+		return panelOpen.Get() || agentPages.PanelVisible(true)
+	}
+	rightBody := core.Dynamic(func(cx *core.Scope) core.Node {
+		if agentPages.PanelVisible(true) {
+			return agentPages.PanelView(cx)
+		}
+		return panelNode
+	})
+	rightHead := core.Dynamic(func(cx *core.Scope) core.Node {
+		if agentPages.PanelVisible(true) {
+			return core.Group(nil)
+		}
+		return panelHead
+	})
 	conversation.OnLink = func(raw string) {
 		if _, ok := model.ParseThreadURL(raw); ok {
 			openCollaborationThread(c, raw, desktopComposer.notice)
@@ -241,34 +295,49 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 		Open: open.Get, OnOpenChange: open.Set, ToggleLabel: tr("Toggle sidebar"),
 		Width: width.Get, OnWidthChange: width.Set, ResizeLabel: tr("Resize sidebar"),
 		DefaultWidth: 260, MinWidth: 220, MaxWidth: 420,
-		Right: []core.Node{panelNode}, RightHeader: []core.Node{panelHead}, RightOpen: panelOpen.Get, OnRightOpenChange: panelOpen.Set,
+		Right: []core.Node{rightBody}, RightHeader: []core.Node{rightHead}, RightOpen: rightOpen, OnRightOpenChange: func(v bool) {
+			if !v && agentPages.PanelVisible(true) {
+				agentPages.Dismiss()
+			}
+			panelOpen.Set(v)
+		},
 		RightToggleLabel: tr("Show / Hide right panel"), RightResizeLabel: tr("Resize right panel"),
 		RightWidth: panelWidth.Get, OnRightWidthChange: panelWidth.Set, RightDefaultWidth: 460, RightMinWidth: 320, RightMaxWidth: 960,
 		Sidebar: []core.Node{sidebar(cx, c, shellNav{page: page, expanded: expanded, settings: cmd.openSettings, project: func() { openProject("") }, footer: sidebarFooter})},
-		Header: []core.Node{core.Text{TestID: "current-title", MaxLines: 1,
-			ContentFunc: func() string {
-				switch page.Get() {
-				case "automations":
-					return tr("Automations")
-				case "bots":
-					return tr("Bots")
-				}
-				if name := Live(func() string {
-					if b, ok := c.BotForPath(c.State().Cwd); ok {
-						return b.Name
+		Header: []core.Node{
+			core.Text{TestID: "current-title", MaxLines: 1,
+				ContentFunc: func() string {
+					switch page.Get() {
+					case "automations":
+						return tr("Automations")
+					case "bots":
+						return tr("Bots")
 					}
-					return ""
-				})(); name != "" {
-					return name
-				}
-				t := current()
-				if t.ID == 0 {
-					return tr("New thread")
-				}
-				return threadTitle(t)
-			},
-			Style:     core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			StyleFunc: func() core.Style { return core.Style{Color: colors.Ink()} }}},
+					if name := Live(func() string {
+						if b, ok := c.BotForPath(c.State().Cwd); ok {
+							return b.Name
+						}
+						return ""
+					})(); name != "" {
+						return name
+					}
+					t := current()
+					if t.ID == 0 {
+						return tr("New thread")
+					}
+					return threadTitle(t)
+				},
+				Style:     core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style { return core.Style{Color: colors.Ink()} }},
+			core.Show{When: func() bool { return page.Get() == "chat" }, Then: func(cx *core.Scope) core.Node {
+				return repoStatus.view(cx, func() {
+					panelOpen.Set(true)
+					if messagePanel != nil {
+						messagePanel.openSurface(surfaceReview)
+					}
+				})
+			}},
+		},
 		Content: []core.Node{
 			// The conversation stays built while hidden so it keeps its scroll;
 			// automations exist only while shown, so they poll only then.

@@ -5,8 +5,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"miya/internal/agent/profile"
 	"miya/internal/chat/model"
 	"miya/internal/nswidgets"
+	"miya/internal/textutil"
 )
 
 // The composer's controls keep the original window's look: quiet faces
@@ -150,8 +152,8 @@ func (d *desktopComposer) agentPicker() core.Node {
 						menuText(name, core.Style{FontSize: 13}, colors.Ink, 1), badge(cx, func() string { return id }),
 					}}},
 					func() bool { return agent() == id }, func() {
-						if d.host.Current().ID == 0 && d.host.State().SetAgent != nil {
-							d.host.State().SetAgent(id)
+						if d.host.Current().ID == 0 {
+							d.host.SelectThreadAgent(id)
 						}
 						d.menu.Set("")
 					}))
@@ -161,6 +163,94 @@ func (d *desktopComposer) agentPicker() core.Node {
 	})
 	// The disabled wrapper also blocks the popover's trigger.
 	return core.View{Disabled: fixed, Children: []core.Node{popover}}
+}
+
+// profilePicker lets the user switch between usable profiles for the current
+// agent (new or idle conversation), staying hidden when only one legacy profile exists.
+func (d *desktopComposer) profilePicker() core.Node {
+	type pickerState struct {
+		show      bool
+		label     string
+		unhealthy bool
+		curPID    string
+		usable    []profile.View
+	}
+	state := Live(func() pickerState {
+		cur := d.host.Current()
+		agent := d.host.CurrentAgent()
+		views := d.host.ProfileViews()
+		if len(views) == 0 {
+			return pickerState{}
+		}
+		var usable []profile.View
+		var active profile.View
+		var hasActive bool
+		curPID := d.host.CurrentProfileID()
+		for _, v := range views {
+			if v.ID == curPID {
+				active = v
+				hasActive = true
+			}
+			if v.Agent == agent && !v.Archived && v.Enabled && v.Usable {
+				usable = append(usable, v)
+			}
+		}
+		show := len(usable) > 1 ||
+			(hasActive && !active.Legacy) ||
+			(cur.ID != 0 && curPID != "" && curPID != profile.LegacyID(agent))
+		if !show {
+			return pickerState{}
+		}
+		label := curPID
+		if hasActive {
+			label = textutil.FirstNonEmpty(active.Name, active.ID)
+		}
+		if label == "" {
+			label = tr("Default")
+		}
+		unhealthy := !hasActive || active.Archived || !active.Enabled || !active.Usable
+		return pickerState{show: true, label: label, unhealthy: unhealthy, curPID: curPID, usable: usable}
+	})
+	locked := Live(func() bool {
+		c := d.host.Current()
+		return c.ID != 0 && (c.Busy || c.Loading || c.ReadOnly)
+	})
+	return core.Show{When: func() bool { return state().show }, Then: func(cx *core.Scope) core.Node {
+		popover := d.composerPopover("profile", tr("Profiles"), core.AlignStart, 240, func(cx *core.Scope) []core.Node {
+			colors := nswidgets.ColorsOf(cx)
+			tint := func() core.Color {
+				if state().unhealthy {
+					return colors.Danger()
+				}
+				return colors.Muted()
+			}
+			return []core.Node{
+				menuText(func() string { return state().label }, core.Style{FontSize: 12}, tint, 1),
+				core.View{StyleFunc: func() core.Style { return core.Style{Display: displayWhen(!locked())} }, Children: []core.Node{nswidgets.Icon("chevron-down", 10, colors.Faint)}},
+			}
+		}, func(cx *core.Scope) []core.Node {
+			colors := nswidgets.ColorsOf(cx)
+			return []core.Node{menuHeader(cx, func() string { return tr("Profiles") }), core.Dynamic(func(cx *core.Scope) core.Node {
+				st := state()
+				var rows []core.Node
+				for _, v := range st.usable {
+					v := v
+					title := textutil.FirstNonEmpty(v.Name, v.ID)
+					body := []core.Node{menuText(func() string { return title }, core.Style{FontSize: 13}, colors.Ink, 1)}
+					if sub := profileAuthSummary(v); sub != "" {
+						body = append(body, menuText(func() string { return sub }, core.Style{FontSize: 10}, colors.Muted, 1))
+					}
+					rows = append(rows, menuItem(cx, "pick-profile-"+v.ID, func() string { return title }, nil, body,
+						func() bool { return state().curPID == v.ID }, func() {
+							d.host.SelectThreadProfile(v.ID)
+							d.menu.Set("")
+						}))
+				}
+				return core.Group(rows)
+			})}
+		})
+		return core.View{Disabled: locked, Children: []core.Node{popover}}
+	}}
 }
 
 type permissionChoice struct {

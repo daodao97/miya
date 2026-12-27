@@ -19,6 +19,7 @@ import (
 	"miya/internal/automation"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	"miya/internal/interaction"
 	"miya/internal/memory/manager"
 	"miya/internal/nswidgets"
 	"miya/internal/prefs"
@@ -131,11 +132,39 @@ type Host interface {
 	TranslationLookup([]string) (map[string]string, error)
 	ProfileViews() []profile.View
 	ProfileDefaults() map[string]string
+	ProfileStoreError() string
+	SaveProfile(profile.Edit) (profile.View, error)
+	ArchiveProfile(profileID string, archived bool) error
+	SetProfileProvider(profileID, providerID string, on bool) error
+	ProfileUsage(profileID string) profile.Usage
 	CurrentProfileID() string
+	SelectProfile(profileID string)
+	SelectThreadAgent(agentID string)
 	SelectThreadProfile(string)
 	SetDefaultProfile(agentID, profileID string) error
 	SetProfileEnabled(profileID string, enabled bool) error
 	DeleteProfile(profileID string) error
+	MemoryProfileID() string
+	SetMemoryProfileID(profileID string)
+	AgentModels(string) []agent.ModelOption
+	AvailableAgents() []string
+	ProviderError() string
+	CanEditInBranch(t model.Thread, m model.Message) bool
+	EditInBranch(threadID, messageID int, text string) (int, error)
+	ForkThread(threadID, messageID int) (int, error)
+	AskAside(threadID int, question string) (int, error)
+	RestorePreviewFetch(threadID, messageID int) func() svcproto.RestorePreview
+	RewindWithRestore(threadID, messageID int, text string, restoreFiles bool)
+	SetPanelHandler(func(svcproto.PanelRequest) svcproto.PanelResult)
+	Dispatch(f func())
+	SendPrompt(text string) int
+	ApprovalDetail(a interaction.Request) string
+	WaitingVersion(t model.Thread) int64
+	DismissWaiting(t model.Thread, version int64)
+	BotModelChoices(agentID, profileID string) ([]string, []string)
+	SetQueueSeparate(id, head int, separate bool)
+	SetTranslationSettings(s translate.Settings)
+	SetProjectIconsShown(bool)
 }
 
 // Environment supplies controller creation at the executable's composition
@@ -175,6 +204,7 @@ func appMain(cx *core.Scope) {
 	b := installBridge(cx)
 	cx.SetTheme(nswidgets.Theme())
 	installPlatformServices(cx)
+	restoreChromeCookieSync(cx)
 	sampleIdle(cx)
 	c := environment.NewWindow()
 	// With the background service running, the service serves phones: a

@@ -46,29 +46,30 @@ const (
 	surfaceFiles
 	surfaceReview
 	surfaceRuntime
+	surfaceWorktrees
 )
 
-var surfaceKinds = []surfaceKind{surfaceBrowser, surfaceTerminal, surfaceFiles, surfaceReview, surfaceRuntime}
+var surfaceKinds = []surfaceKind{surfaceBrowser, surfaceTerminal, surfaceFiles, surfaceReview, surfaceRuntime, surfaceWorktrees}
 
 func (k surfaceKind) label() string {
-	return [...]string{tr("Browser"), tr("Terminal"), tr("Files"), tr("Review"), tr("Background tasks")}[k]
+	return [...]string{tr("Browser"), tr("Terminal"), tr("Files"), tr("Review"), tr("Background tasks"), tr("Worktrees")}[k]
 }
 
 func (k surfaceKind) key() string {
-	return [...]string{"browser", "terminal", "files", "review", "runtime"}[k]
+	return [...]string{"browser", "terminal", "files", "review", "runtime", "worktrees"}[k]
 }
 
 func (k surfaceKind) icon() string {
-	return [...]string{"globe", "terminal-2", "folder", "file-diff", "stack-2"}[k]
+	return [...]string{"globe", "terminal-2", "folder", "file-diff", "stack-2", "git-branch"}[k]
 }
 
 func (k surfaceKind) description() string {
-	return [...]string{tr("Open a local app or URL"), tr("Open a terminal in this workspace"), tr("Browse and read workspace files"), tr("Review file changes"), tr("View this conversation's tasks, processes, and services")}[k]
+	return [...]string{tr("Open a local app or URL"), tr("Open a terminal in this workspace"), tr("Browse and read workspace files"), tr("Review file changes"), tr("View this conversation's tasks, processes, and services"), tr("Inspect and integrate Git worktrees")}[k]
 }
 
 // single kinds open one tab; another request shows it again.
 func (k surfaceKind) single() bool {
-	return k == surfaceFiles || k == surfaceReview || k == surfaceRuntime
+	return k == surfaceFiles || k == surfaceReview || k == surfaceRuntime || k == surfaceWorktrees
 }
 
 // surface is one tab. Its signals live as long as the panel.
@@ -159,6 +160,12 @@ type panel struct {
 	sides    *core.Signal[diffSides]
 	// diffGen drops replies of reads a newer one superseded.
 	diffGen int
+
+	namespace      string
+	newFile        *core.Signal[*newFileDraft]
+	worktrees      *core.Signal[worktreeState]
+	worktreeAction *core.Signal[worktreeActionState]
+	onRepoChanged  func(string)
 }
 
 // filePanel keeps each conversation's state for the life of the shell. Switching
@@ -233,7 +240,15 @@ func filePanel(cx *core.Scope, c Host, open *core.Signal[bool], onCurrent ...fun
 			previousID = thread.ID
 		})
 	})
+	c.SetPanelHandler(func(req svcproto.PanelRequest) svcproto.PanelResult {
+		p := shown.GetUntracked()
+		if p == nil {
+			return panelFailure("Panel is unavailable")
+		}
+		return p.handleAgentPanelRequest(req)
+	})
 	cx.Cleanup(func() {
+		c.SetPanelHandler(nil)
 		for _, p := range panels {
 			p.closeAll()
 		}
@@ -272,8 +287,11 @@ func newPanel(cx *core.Scope, ctx context.Context, c Host, open *core.Signal[boo
 		diff:       core.NewSignal[*projectgit.DiffSnapshot](cx, nil),
 		diffErr:    core.NewSignal(cx, ""),
 		diffBusy:   core.NewSignal(cx, false),
-		diffFile:   core.NewSignal(cx, ""),
-		sides:      core.NewSignal(cx, diffSides{}),
+		diffFile:       core.NewSignal(cx, ""),
+		sides:          core.NewSignal(cx, diffSides{}),
+		newFile:        core.NewSignal[*newFileDraft](cx, nil),
+		worktrees:      core.NewSignalFunc(cx, worktreeState{}, nil),
+		worktreeAction: core.NewSignalFunc(cx, worktreeActionState{}, nil),
 	}
 	p.resetWorkspace("")
 	return p
@@ -329,6 +347,9 @@ func (p *panel) resetWorkspace(cwd string) {
 	p.diffBusy.Set(false)
 	p.diffFile.Set("")
 	p.sides.Set(diffSides{})
+	p.newFile.Set(nil)
+	p.worktrees.Set(worktreeState{})
+	p.worktreeAction.Set(worktreeActionState{})
 }
 
 // reload reads the open files and review of a new workspace.
@@ -377,6 +398,8 @@ func (p *panel) openSurface(k surfaceKind) {
 		p.loadDir("")
 	case surfaceReview:
 		p.refreshDiff()
+	case surfaceWorktrees:
+		p.refreshWorktrees()
 	}
 }
 
@@ -521,7 +544,7 @@ func (p *panel) chooser(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Height: core.Pt(10)}},
 			row(surfaceBrowser, surfaceTerminal),
 			row(surfaceFiles, surfaceReview),
-			row(surfaceRuntime),
+			row(surfaceRuntime, surfaceWorktrees),
 		}},
 	}}
 }
@@ -536,6 +559,8 @@ func (p *panel) body(cx *core.Scope, s *surface) core.Node {
 		return p.filesView(cx)
 	case surfaceRuntime:
 		return p.runtimeView(cx, s)
+	case surfaceWorktrees:
+		return p.worktreesView(cx)
 	default:
 		return p.reviewView(cx)
 	}
@@ -773,48 +798,77 @@ func (p *panel) treeView(cx *core.Scope) core.Node {
 		}
 	})
 	rows := func() []treeRow { p.tree.Get(); return p.treeRows() }
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		switch status.Get() {
-		case "error":
-			return panelMessage(cx, tr("Unable to read workspace"), p.dirErr[""])
-		case "loading":
-			return panelLoading(cx, tr("Loading files…"))
-		case "empty":
-			return panelMessage(cx, tr("This folder is empty"), p.cwd.GetUntracked())
-		}
-		return core.Scroll{TestID: "file-tree", Style: ui.FillRest, Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{
-				core.Each(rows, func(r treeRow) string { return r.entry.Rel }, func(cx *core.Scope, get func() treeRow, _ func() int) core.Node {
-					r := core.Untracked(cx, get)
-					e := r.entry
-					var lead []core.Node
-					if e.Dir {
-						lead = []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								p.tree.Get()
-								if p.expanded[e.Rel] {
-									return nswidgets.Icon("chevron-down", 12, colors.Muted)
-								}
-								return nswidgets.Icon("chevron-right", 12, colors.Muted)
-							}),
-							nswidgets.Icon("folder", 14, colors.Faint),
-						}
-					} else {
-						lead = []core.Node{core.View{Style: core.Style{Width: core.Pt(12), FlexShrink: core.NoShrink}}, nswidgets.Icon("file", 14, colors.Muted)}
+	return core.View{Style: ui.FillRest, Children: []core.Node{
+		panelBar(cx,
+			core.Text{Content: tr("Files"), Style: core.Style{FontSize: 12, FontWeight: ui.Semibold, FlexGrow: 1}},
+			ui.IconButton{
+				TestID:   "panel-create-file",
+				Icon:     nswidgets.IconOf("file-plus"),
+				Label:    tr("Create file"),
+				Size:     26,
+				IconSize: 15,
+				Disabled: func() bool {
+					if p.cwd.Get() == "" {
+						return true
 					}
-					children := append(lead,
-						core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
-						core.Show{When: func() bool { p.tree.Get(); return e.Dir && p.loading[e.Rel] }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 11} }},
-					)
-					return core.View{TestID: "file-" + e.Rel, Role: core.RoleButton, Label: e.Name,
-						OnPress: func(core.PressEvent) { p.pressEntry(e) },
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26), CornerRadius: 6,
-							Padding: core.Edges{Left: core.Points(6 + 14*r.depth), Right: 6}},
-						Children: children}
-				}),
-			}},
-		}}
-	})
+					if d := p.newFile.Get(); d != nil && d.busy.Get() {
+						return true
+					}
+					return false
+				},
+				OnPress: func() { p.startNewFile("") },
+			},
+			nswidgets.ToolButton("refresh", tr("Refresh"), func() { p.loadDir("") }),
+		),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if draft := p.newFile.Get(); draft != nil {
+				return p.newFileView(cx, draft)
+			}
+			return core.Group(nil)
+		}),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			switch status.Get() {
+			case "error":
+				return panelMessage(cx, tr("Unable to read workspace"), p.dirErr[""])
+			case "loading":
+				return panelLoading(cx, tr("Loading files…"))
+			case "empty":
+				return panelMessage(cx, tr("This folder is empty"), p.cwd.GetUntracked())
+			}
+			return core.Scroll{TestID: "file-tree", Style: ui.FillRest, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{
+					core.Each(rows, func(r treeRow) string { return r.entry.Rel }, func(cx *core.Scope, get func() treeRow, _ func() int) core.Node {
+						r := core.Untracked(cx, get)
+						e := r.entry
+						var lead []core.Node
+						if e.Dir {
+							lead = []core.Node{
+								core.Dynamic(func(cx *core.Scope) core.Node {
+									p.tree.Get()
+									if p.expanded[e.Rel] {
+										return nswidgets.Icon("chevron-down", 12, colors.Muted)
+									}
+									return nswidgets.Icon("chevron-right", 12, colors.Muted)
+								}),
+								nswidgets.Icon("folder", 14, colors.Faint),
+							}
+						} else {
+							lead = []core.Node{core.View{Style: core.Style{Width: core.Pt(12), FlexShrink: core.NoShrink}}, nswidgets.Icon("file", 14, colors.Muted)}
+						}
+						children := append(lead,
+							core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+							core.Show{When: func() bool { p.tree.Get(); return e.Dir && p.loading[e.Rel] }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 11} }},
+						)
+						return core.View{TestID: "file-" + e.Rel, Role: core.RoleButton, Label: e.Name,
+							OnPress: func(core.PressEvent) { p.pressEntry(e) },
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26), CornerRadius: 6,
+								Padding: core.Edges{Left: core.Points(6 + 14*r.depth), Right: 6}},
+							Children: children}
+					}),
+				}},
+			}}
+		}),
+	}}
 }
 
 func (p *panel) pressEntry(e projectfiles.FileEntry) {
@@ -931,6 +985,9 @@ func (p *panel) saveFile(ed *fileEditor) {
 			ed.saved.Set(text)
 			if p.find(surfaceReview) != nil {
 				p.refreshDiff()
+			}
+			if p.onRepoChanged != nil {
+				p.onRepoChanged(root)
 			}
 		})
 	}()

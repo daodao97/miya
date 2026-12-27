@@ -15,17 +15,52 @@ import (
 func queueView(cx *core.Scope, c Host) core.Node {
 	thread := Live(c.Current)
 	return core.Show{When: func() bool { return len(thread().Queue) > 0 }, Then: func(cx *core.Scope) core.Node {
-		paused := func() bool { t := thread(); return !t.Busy && t.StopRequested }
+		paused := func() bool { t := thread(); return !t.Busy && (t.StopRequested || t.QueueHeld) }
+		canSplit := func() bool {
+			t := thread()
+			st := c.State()
+			return len(t.Queue) > 1 && (st.Remote == nil || st.TurnControls)
+		}
 		return core.View{TestID: "queued-messages", StyleFunc: nswidgets.CardStyle(cx), Children: []core.Node{
-			settingsActions(core.Text{ContentFunc: func() string {
-				pattern := tr("%d queued · Sent together when the current turn ends")
-				if paused() {
-					pattern = tr("%d queued · Sending paused")
-				}
-				return fmt.Sprintf(pattern, len(thread().Queue))
-			}}, core.Show{When: paused, Then: func(cx *core.Scope) core.Node {
-				return ui.Button{Text: tr("Continue sending"), TestID: "resume-queue", OnPress: func() { c.ResumeQueue(c.Current().ID) }}
-			}}),
+			settingsActions(
+				core.Text{
+					Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 12},
+					ContentFunc: func() string {
+						t := thread()
+						count := len(t.Queue)
+						if paused() {
+							return fmt.Sprintf(tr("%d queued · Sending paused"), count)
+						}
+						if t.QueueSeparate {
+							return fmt.Sprintf(tr("%d queued · One per turn"), count)
+						}
+						return fmt.Sprintf(tr("%d queued · Sent together when the current turn ends"), count)
+					},
+				},
+				core.Show{When: canSplit, Then: func(cx *core.Scope) core.Node {
+					label := func() string {
+						if thread().QueueSeparate {
+							return tr("Combine")
+						}
+						return tr("Split turns")
+					}
+					return ui.Button{
+						TestID:  "queue-mode",
+						Text:    label(),
+						Variant: ui.ButtonGhost,
+						Size:    ui.SizeSmall,
+						OnPress: func() {
+							t := c.Current()
+							if t.ID != 0 && len(t.Queue) > 1 {
+								c.SetQueueSeparate(t.ID, t.Queue[0].ID, !t.QueueSeparate)
+							}
+						},
+					}
+				}},
+				core.Show{When: paused, Then: func(cx *core.Scope) core.Node {
+					return ui.Button{Text: tr("Continue sending"), TestID: "resume-queue", Size: ui.SizeSmall, OnPress: func() { c.ResumeQueue(c.Current().ID) }}
+				}},
+			),
 			core.Each(func() []model.QueuedMessage { return thread().Queue }, func(q model.QueuedMessage) int { return q.ID }, func(cx *core.Scope, q func() model.QueuedMessage, index func() int) core.Node {
 				id := strconv.Itoa(core.Untracked(cx, func() int { return q().ID }))
 				return settingsActions(core.Text{TestID: "queue-text-" + id, ContentFunc: func() string {
@@ -45,6 +80,7 @@ func queueView(cx *core.Scope, c Host) core.Node {
 		}}
 	}}
 }
+
 func editQueued(c Host, threadID int, q model.QueuedMessage) {
 	c.RemoveQueued(threadID, q.ID)
 	text, _ := model.SplitReferenceContext(q.Text)

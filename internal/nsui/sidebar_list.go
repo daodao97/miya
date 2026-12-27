@@ -19,7 +19,7 @@ const (
 )
 
 type sidebarItem struct {
-	id, testID, text, icon, agent                       string
+	id, testID, text, icon, agent, projectPath          string
 	nested, automation, loading, busy, unread, expanded bool
 	indent                                              core.Points
 }
@@ -31,11 +31,12 @@ type sidebarSection struct {
 }
 
 type sidebarList struct {
-	sections   func() []sidebarSection
-	selected   func() string
-	choose     func(string)
-	addProject func()
-	menu       func(sidebarItem) ([]core.Node, func())
+	sections    func() []sidebarSection
+	selected    func() string
+	choose      func(string)
+	addProject  func()
+	projectIcon func(*core.Scope, string, string) core.Node
+	menu        func(sidebarItem) ([]core.Node, func())
 }
 
 func (s sidebarList) Render(cx *core.Scope) core.Node {
@@ -102,7 +103,7 @@ func (s sidebarList) Render(cx *core.Scope) core.Node {
 					selected := func() bool { return s.selected() == first.id }
 					onFocus := func() bool { return selected() && focused.Get() }
 					menu, newThread := s.menu(first)
-					return sidebarRow(cx, ref, first, item, selected, onFocus, func() { take(); s.choose(first.id) }, menu, newThread)
+					return sidebarRow(cx, ref, first, item, selected, onFocus, func() { take(); s.choose(first.id) }, menu, newThread, s.projectIcon)
 				})
 			if sec.title == "" {
 				return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{items}}
@@ -158,7 +159,7 @@ func (s sidebarList) Render(cx *core.Scope) core.Node {
 			Style: core.Style{Padding: core.Edges{Right: 10, Bottom: 12, Left: 10}, Gap: 10}, Children: []core.Node{sections, bindings}}}}
 }
 
-func sidebarRow(cx *core.Scope, ref *core.Ref, first sidebarItem, item func() sidebarItem, selected, focused func() bool, choose func(), menu []core.Node, newThread func()) core.Node {
+func sidebarRow(cx *core.Scope, ref *core.Ref, first sidebarItem, item func() sidebarItem, selected, focused func() bool, choose func(), menu []core.Node, newThread func(), projectIcon func(*core.Scope, string, string) core.Node) core.Node {
 	colors := nswidgets.ColorsOf(cx)
 	project := newThread != nil
 	title := func() string { return item().text }
@@ -178,7 +179,11 @@ func sidebarRow(cx *core.Scope, ref *core.Ref, first sidebarItem, item func() si
 			return nswidgets.Icon("clock", threadIconSize, func() core.Color { return nswidgets.AgentTint(item().agent) })
 		})
 	case project:
-		lead = nswidgets.Icon("folder", 16, colors.Faint)
+		if projectIcon != nil && first.projectPath != "" {
+			lead = projectIcon(cx, first.projectPath, first.text)
+		} else {
+			lead = nswidgets.Icon("folder", 16, colors.Faint)
+		}
 	case first.icon != "":
 		lead = nswidgets.Icon(first.icon, 16, ui.ColorsOf(cx).Accent)
 	}

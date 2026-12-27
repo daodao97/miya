@@ -52,8 +52,9 @@ func (v View) runRow(cx *core.Scope, run func() msgfmt.ActivityRun) core.Node {
 		})
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		pages := v.agentPageRows(cx, run)
 		if !batch.Get() {
-			return rows()
+			return core.Group{rows(), pages}
 		}
 		colors := nswidgets.ColorsOf(cx)
 		summary := core.NewMemo(cx, func() msgfmt.ActivitySummary {
@@ -93,6 +94,7 @@ func (v View) runRow(cx *core.Scope, run func() msgfmt.ActivityRun) core.Node {
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{rows()}}
 			}},
+			pages,
 		}}
 	})
 }

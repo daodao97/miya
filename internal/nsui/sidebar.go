@@ -165,6 +165,7 @@ func sidebar(cx *core.Scope, c Host, nav shellNav) core.Node {
 	}
 	// The activity sections fold from their titles. Their state outlives
 	// a section that empties and comes back.
+	icons := newProjectIconCache(cx, c)
 	activityOpen := map[string]*core.Signal[bool]{"waiting": core.NewSignal(cx, true), "running": core.NewSignal(cx, true), "completed": core.NewSignal(cx, true)}
 	sections := core.NewMemoFunc(cx, func() []sidebarSection {
 		moreRev.Get()
@@ -191,7 +192,7 @@ func sidebar(cx *core.Scope, c Host, nav shellNav) core.Node {
 		for _, p := range d.projects {
 			open := p.Path == expanded
 			projects = append(projects, sidebarItem{id: "p:" + p.Path, text: p.Name, testID: "project-" + p.Path,
-				icon: "folder", expanded: open, busy: !open && d.busy[p.Path]})
+				icon: "folder", projectPath: p.Path, expanded: open, busy: !open && d.busy[p.Path]})
 			if p.Path == d.cwd {
 				cwdProject = true
 				if open {
@@ -211,6 +212,9 @@ func sidebar(cx *core.Scope, c Host, nav shellNav) core.Node {
 		})
 	}).Get
 	list := sidebarList{sections: sections, addProject: nav.project,
+		projectIcon: func(cx *core.Scope, path, name string) core.Node {
+			return icons.iconNode(cx, projectmodel.Project{Path: path, Name: name})
+		},
 		selected: func() string {
 			if page := nav.page.Get(); page == "automations" || page == "bots" {
 				return "nav:" + page
@@ -242,10 +246,20 @@ func sidebar(cx *core.Scope, c Host, nav shellNav) core.Node {
 						}
 					}
 				}
-				return []core.Node{
+				items := []core.Node{}
+				if t, ok := data.GetUntracked().find(id); ok {
+					if version := c.WaitingVersion(t); version > 0 {
+						items = append(items,
+							ui.MenuItem{Text: tr("Clear waiting status"), OnSelect: func() { c.DismissWaiting(t, version) }},
+							ui.MenuSeparator{},
+						)
+					}
+				}
+				items = append(items,
 					ui.MenuItem{Text: tr("Archive conversation"), OnSelect: act(c.ArchiveThread)},
 					ui.MenuItem{Text: tr("Delete conversation"), Variant: ui.MenuItemDanger, OnSelect: act(c.DeleteThread)},
-				}, nil
+				)
+				return items, nil
 			}
 			return nil, nil
 		},

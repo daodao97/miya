@@ -87,6 +87,8 @@ type View struct {
 	OnOpenReference func(model.ThreadRef)
 	// OnOpenUIPrompt receives @ToAssistant actions triggered inside native OpenUI blocks.
 	OnOpenUIPrompt func(text string, context any)
+	// Pages coordinates interactive agent-generated pages (show_ui/update_ui/close_ui).
+	Pages *AgentPages
 	// MessageFontSize returns the user-configured desktop body font size (13-16 pt).
 	MessageFontSize func() core.Points
 	// Translation reports cached or in-progress translation state for an assistant message.
@@ -240,13 +242,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 			core.View{StyleFunc: dockStyle, Children: []core.Node{
 				core.View{TestID: "composer-dock", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(maxWidth), MinWidth: core.Pt(0)}, Children: []core.Node{nswidgets.Stack(cx, 8, floating...)}},
 			}},
+			v.agentPageOverlay(cx),
 			imageDialog,
 		}}
 	}
 	return core.Group{chat.FloatingConversation{State: v.State, JumpLabel: tr("↓ Latest"), TestID: v.TestID,
 		Children: []core.Node{transcript(cx)},
 		Composer: []core.Node{nswidgets.Stack(cx, 6, floating...)},
-	}, imageDialog}
+	}, v.agentPageOverlay(cx), imageDialog}
 }
 
 // Retain small transcripts for text selection. Long histories use the same

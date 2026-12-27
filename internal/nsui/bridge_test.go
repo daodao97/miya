@@ -38,14 +38,38 @@ type fakeHost struct {
 	attachments       []string
 	controls          fakeControls
 	sent              []bool
-	rewound           struct {
+	rewound struct {
 		threadID, messageID int
 		text                string
+		restoreFiles        bool
 	}
 	prefetched    []model.ThreadRef
 	refs          map[int]model.ThreadRef
 	canRewind     bool
+	canBranchEdit bool
+	restorePrev   svcproto.RestorePreview
+	branched      struct {
+		threadID, messageID int
+		text                string
+	}
+	forked struct {
+		threadID, messageID int
+	}
+	aside struct {
+		threadID int
+		question string
+	}
+	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
+	profiles     []profile.View
+	profileDefs  map[string]string
+	profileID    string
+	memProfileID string
+	savedProfile *profile.Edit
 	queuedActions []string
+	queueSeparate []string
+	waitingDismissed []int
+	transSettings []translate.Settings
+	projectIcons  *bool
 	collab        *model.CollaborationStatus
 
 	answered     []interaction.Response
@@ -474,10 +498,153 @@ func (f *fakeHost) ProviderModelsFetch(provider.Edit) func(context.Context) ([]s
 }
 func (f *fakeHost) Translate(translate.Request) (string, error)           { return "", nil }
 func (f *fakeHost) TranslationLookup([]string) (map[string]string, error) { return nil, nil }
-func (f *fakeHost) ProfileViews() []profile.View                          { return nil }
-func (f *fakeHost) ProfileDefaults() map[string]string                    { return nil }
-func (f *fakeHost) CurrentProfileID() string                              { return "" }
-func (f *fakeHost) SelectThreadProfile(string)                            {}
-func (f *fakeHost) SetDefaultProfile(string, string) error                { return nil }
-func (f *fakeHost) SetProfileEnabled(string, bool) error                  { return nil }
-func (f *fakeHost) DeleteProfile(string) error                            { return nil }
+func (f *fakeHost) ProfileViews() []profile.View       { return f.profiles }
+func (f *fakeHost) ProfileDefaults() map[string]string { return f.profileDefs }
+func (f *fakeHost) ProfileStoreError() string          { return "" }
+func (f *fakeHost) SaveProfile(e profile.Edit) (profile.View, error) {
+	cp := e
+	f.savedProfile = &cp
+	v := profile.View{ID: e.ID, Name: e.Name, Agent: e.Agent, AuthMode: e.AuthMode, ProviderID: e.ProviderID, Enabled: true, Usable: true}
+	if v.ID == "" {
+		v.ID = "p-" + strconv.Itoa(len(f.profiles)+1)
+	}
+	replaced := false
+	for i := range f.profiles {
+		if f.profiles[i].ID == v.ID {
+			f.profiles[i] = v
+			replaced = true
+		}
+	}
+	if !replaced {
+		f.profiles = append(f.profiles, v)
+	}
+	uiruntime.Invalidate()
+	return v, nil
+}
+func (f *fakeHost) ArchiveProfile(id string, archived bool) error {
+	for i := range f.profiles {
+		if f.profiles[i].ID == id {
+			f.profiles[i].Archived = archived
+		}
+	}
+	uiruntime.Invalidate()
+	return nil
+}
+func (f *fakeHost) SetProfileProvider(string, string, bool) error { return nil }
+func (f *fakeHost) ProfileUsage(string) profile.Usage             { return profile.Usage{} }
+func (f *fakeHost) CurrentProfileID() string                      { return f.profileID }
+func (f *fakeHost) SelectProfile(id string)                       { f.profileID = id; uiruntime.Invalidate() }
+func (f *fakeHost) SelectThreadAgent(id string) {
+	if f.state.SetAgent != nil {
+		f.state.SetAgent(id)
+	}
+}
+func (f *fakeHost) SelectThreadProfile(id string) { f.profileID = id; uiruntime.Invalidate() }
+func (f *fakeHost) SetDefaultProfile(agentID, profileID string) error {
+	if f.profileDefs == nil {
+		f.profileDefs = map[string]string{}
+	}
+	f.profileDefs[agentID] = profileID
+	for i := range f.profiles {
+		if f.profiles[i].Agent == agentID {
+			f.profiles[i].Default = f.profiles[i].ID == profileID
+		}
+	}
+	uiruntime.Invalidate()
+	return nil
+}
+func (f *fakeHost) SetProfileEnabled(id string, on bool) error {
+	for i := range f.profiles {
+		if f.profiles[i].ID == id {
+			f.profiles[i].Enabled = on
+		}
+	}
+	uiruntime.Invalidate()
+	return nil
+}
+func (f *fakeHost) DeleteProfile(id string) error {
+	var keep []profile.View
+	for _, v := range f.profiles {
+		if v.ID != id {
+			keep = append(keep, v)
+		}
+	}
+	f.profiles = keep
+	uiruntime.Invalidate()
+	return nil
+}
+func (f *fakeHost) MemoryProfileID() string        { return f.memProfileID }
+func (f *fakeHost) SetMemoryProfileID(id string)   { f.memProfileID = id; uiruntime.Invalidate() }
+func (f *fakeHost) AgentModels(string) []agent.ModelOption { return nil }
+func (f *fakeHost) AvailableAgents() []string      { return model.Backends }
+func (f *fakeHost) ProviderError() string          { return "" }
+func (f *fakeHost) CanEditInBranch(model.Thread, model.Message) bool { return f.canBranchEdit }
+func (f *fakeHost) EditInBranch(threadID, messageID int, text string) (int, error) {
+	f.branched.threadID = threadID
+	f.branched.messageID = messageID
+	f.branched.text = text
+	id := len(f.threads) + 10
+	f.threads = append(f.threads, model.Thread{ID: id, Title: text})
+	uiruntime.Invalidate()
+	return id, nil
+}
+func (f *fakeHost) ForkThread(threadID, messageID int) (int, error) {
+	f.forked.threadID = threadID
+	f.forked.messageID = messageID
+	id := len(f.threads) + 20
+	f.threads = append(f.threads, model.Thread{ID: id, Title: "Fork"})
+	f.current = id
+	uiruntime.Invalidate()
+	return id, nil
+}
+func (f *fakeHost) AskAside(threadID int, question string) (int, error) {
+	f.aside.threadID = threadID
+	f.aside.question = question
+	id := len(f.threads) + 30
+	f.threads = append(f.threads, model.Thread{ID: id, Title: question})
+	f.current = id
+	uiruntime.Invalidate()
+	return id, nil
+}
+func (f *fakeHost) RestorePreviewFetch(int, int) func() svcproto.RestorePreview {
+	prev := f.restorePrev
+	if !prev.Available && prev.BlockedReason == "" {
+		return nil
+	}
+	return func() svcproto.RestorePreview { return prev }
+}
+func (f *fakeHost) RewindWithRestore(t, m int, text string, restore bool) {
+	f.rewound.threadID = t
+	f.rewound.messageID = m
+	f.rewound.text = text
+	f.rewound.restoreFiles = restore
+	uiruntime.Invalidate()
+}
+func (f *fakeHost) SetPanelHandler(fn func(svcproto.PanelRequest) svcproto.PanelResult) {
+	f.panelHandler = fn
+}
+func (f *fakeHost) Dispatch(fn func()) {
+	if fn != nil {
+		uiruntime.RunOnMain(fn)
+	}
+}
+func (f *fakeHost) SendPrompt(text string) int {
+	f.draft = text
+	return f.SendDraft(false)
+}
+func (f *fakeHost) ApprovalDetail(interaction.Request) string      { return "" }
+func (f *fakeHost) WaitingVersion(model.Thread) int64              { return 1 }
+func (f *fakeHost) DismissWaiting(t model.Thread, _ int64)         { f.waitingDismissed = append(f.waitingDismissed, t.ID); uiruntime.Invalidate() }
+func (f *fakeHost) BotModelChoices(string, string) ([]string, []string) { return nil, nil }
+func (f *fakeHost) SetQueueSeparate(id, head int, separate bool) {
+	f.queueSeparate = append(f.queueSeparate, strconv.Itoa(id)+":"+strconv.Itoa(head)+":"+strconv.FormatBool(separate))
+	uiruntime.Invalidate()
+}
+func (f *fakeHost) SetTranslationSettings(s translate.Settings) {
+	f.transSettings = append(f.transSettings, s)
+	uiruntime.Invalidate()
+}
+func (f *fakeHost) SetProjectIconsShown(v bool) {
+	f.projectIcons = &v
+	uiruntime.Invalidate()
+}

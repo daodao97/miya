@@ -78,7 +78,7 @@ func (d *desktopComposer) wire(v *nschat.View) {
 	v.EditorDisabled = Live(func() bool { t := c.Current(); return t.ReadOnly || t.Loading })
 	v.ComposerVisible = Live(func() bool { return !c.Current().ReadOnly })
 	v.Above = nswidgets.Stack(cx, 10, d.suggestions(), d.problem(), queueView(cx, c), taskStatus(cx, c, d.notice), collaborationStatus(cx, c, d.notice, d.collaborationPanes), d.readOnly(), d.diffDialog(), d.complete.view(), d.commandHint(), noticeLine(cx, d.notice.Get))
-	v.Accessory = controlRow(ui.IconButton{Icon: nswidgets.IconOf("plus"), Label: tr("Add context"), TestID: "attach-files", Size: 28, IconSize: 16, OnPress: d.pickFiles, Disabled: Live(func() bool { return c.Current().Loading })}, d.agentPicker())
+	v.Accessory = controlRow(ui.IconButton{Icon: nswidgets.IconOf("plus"), Label: tr("Add context"), TestID: "attach-files", Size: 28, IconSize: 16, OnPress: d.pickFiles, Disabled: Live(func() bool { return c.Current().Loading })}, d.agentPicker(), d.profilePicker())
 	v.Trailing = controlRow(d.permissionsPicker(),
 		core.Show{When: Live(func() bool { return c.CurrentAgentControls().Caps().Models }), Then: func(cx *core.Scope) core.Node {
 			return d.textPicker("model", tr("Model"), 260, Live(func() string { b := c.CurrentAgentControls(); return b.ModelLabel(b.Model()) }), Live(func() string { return c.CurrentAgentControls().Model() }), func() []model.ComposerChoice {
@@ -167,6 +167,11 @@ func (d *desktopComposer) send(steer bool) {
 		switch command {
 		case "new":
 			c.NewThread()
+		case "fork":
+			clear()
+			if _, err := c.ForkThread(c.Current().ID, 0); err != nil {
+				d.notice.Set(err.Error())
+			}
 		case "model":
 			clear()
 			d.menu.Set("model")
@@ -183,7 +188,18 @@ func (d *desktopComposer) send(steer bool) {
 			b := c.CurrentAgentControls()
 			d.notice.Set(fmt.Sprintf(tr("Model: %s · Thinking: %s · Permissions: %s · Tokens: %d"), b.Model(), b.Effort(), permissionTitle(c.CurrentPermissionPolicy()), c.Current().Tokens))
 		default:
-			if name, _, _ := strings.Cut(command, " "); name == "goal" || name == "fast" || name == "compact" || name == "review" {
+			name, rest, _ := strings.Cut(command, " ")
+			if name == "btw" || name == "aside" {
+				question := strings.TrimSpace(rest)
+				if question == "" {
+					d.notice.Set(tr("Usage: /btw <question>"))
+					return
+				}
+				clear()
+				if _, err := c.AskAside(c.Current().ID, question); err != nil {
+					d.notice.Set(err.Error())
+				}
+			} else if name == "goal" || name == "fast" || name == "compact" || name == "review" {
 				d.notice.Set(c.RunThreadCommand(command))
 			} else {
 				d.notice.Set(tr("Unknown command. Type / to choose a supported command."))

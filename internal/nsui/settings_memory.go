@@ -280,6 +280,33 @@ func (m *settingsMemory) projectSettings(cx *core.Scope) core.Node {
 				r.Settings = &s
 				m.action("memoryConfigure", r, nil)
 			}}})
+		if extAgent := m.list.Settings.ExtractionAgent(); extAgent != "" {
+			var usable []ui.Option[string]
+			for _, pv := range Live(m.c.ProfileViews)() {
+				if pv.Agent == extAgent && !pv.Archived && pv.Enabled && pv.Usable {
+					label := pv.Name
+					if label == "" {
+						label = pv.ID
+					}
+					usable = append(usable, ui.Option[string]{Value: pv.ID, Label: label})
+				}
+			}
+			curPID := Live(m.c.MemoryProfileID)()
+			if len(usable) > 1 || curPID != "" {
+				pOpts := append([]ui.Option[string]{{Value: "", Label: tr("Default profile")}}, usable...)
+				nodes = append(nodes, ui.FormRow{
+					Title: tr("Extraction profile"),
+					Control: settingsSelect{
+						TestID:   "memory-profile",
+						Label:    tr("Extraction profile"),
+						Options:  pOpts,
+						Value:    Live(m.c.MemoryProfileID),
+						Disabled: disabled,
+						OnChange: func(v string) { m.c.SetMemoryProfileID(v) },
+					},
+				})
+			}
+		}
 	}
 	if !m.list.ExtractorAvailable {
 		nodes = append(nodes, ui.FormRow{Title: tr("Automatically extract memories after each turn"), Detail: tr("No available ") + model.AgentName(m.list.Settings.ExtractionAgent()) + tr(". Automatic extraction is unavailable.")})
