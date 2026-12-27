@@ -63,10 +63,9 @@ func (b Adapter) RunCommand(threadID int, command, policy string) (int, string) 
 		var err error
 		if serverID == "" || !t.Resumed {
 			method := "thread/start"
-			params := map[string]any{"cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}
+			params := ThreadParams(cwd, policy, serverID)
 			if serverID != "" {
 				method = "thread/resume"
-				params["threadId"] = serverID
 			}
 			if model != "" {
 				params["model"] = model

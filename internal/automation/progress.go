@@ -13,7 +13,7 @@ import (
 // started by triggers that bring no data of their own back off after a
 // few of those in a row, and an automation with StallAfter stops its
 // triggered runs once that many runs in a row found nothing new, until a
-// person edits it or runs it now. docs/automations.md has the rules.
+// person edits it or runs it now.
 
 const (
 	// backoffAfter is how many triggered runs in a row must find nothing
@@ -54,7 +54,7 @@ func sameReport(a, b Report) bool {
 		}
 		return c.Text()
 	}
-	return a.NeedsUser == b.NeedsUser && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
+	return a.NeedsUser == b.NeedsUser && a.NeedsAcceptance == b.NeedsAcceptance && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
 		slices.Equal(metrics(a.Metrics), metrics(b.Metrics)) && slices.Equal(set(a.Artifacts), set(b.Artifacts))
 }
 

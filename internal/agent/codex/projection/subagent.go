@@ -91,11 +91,17 @@ func codexCallStatus(s string) string {
 	return subagent.Completed
 }
 
+var codexActivityLabels = map[string]string{
+	"started":     "Subagent started",
+	"interacted":  "Subagent input sent",
+	"interrupted": "Subagent interrupted",
+	"completed":   "Subagent completed",
+}
+
 // CodexActivity titles a sub-agent activity, an event in a
 // sub-agent's life rather than a state to follow.
 func CodexActivity(item codex.Item) string {
-	labels := map[string]string{"started": "Subagent started", "interacted": "Subagent input sent", "interrupted": "Subagent interrupted", "completed": "Subagent completed"}
-	s := textutil.FirstNonEmpty(labels[item.Kind], "Sub-agent activity")
+	s := textutil.FirstNonEmpty(codexActivityLabels[item.Kind], "Sub-agent activity")
 	if who := textutil.FirstNonEmpty(item.AgentPath, item.AgentThreadID); who != "" {
 		s += " · " + who
 	}

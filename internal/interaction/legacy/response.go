@@ -26,6 +26,9 @@ func EncodeResponse(a interaction.Request, r interaction.Response) any {
 	case interaction.Questions:
 		answers := map[string]any{}
 		if r.Action != interaction.Skip {
+			for id, values := range r.MultiAnswers {
+				answers[id] = map[string]any{"answers": values}
+			}
 			for id, text := range r.Answers {
 				answers[id] = map[string]any{"answers": []string{text}}
 			}

@@ -32,8 +32,23 @@ func (c *Controller) SetAgentEnvironment(distribution string) {
 	c.forgetInstalls()
 	c.applyClaudeCommand(c.ClaudeCommand)
 	c.applyPiCommand(c.Pi.Command)
+	c.Antigravity.catalog, c.Antigravity.probes, c.Antigravity.profiles = nil, nil, nil
+	c.antigravityAdapter().Discover()
 	// Only idle sessions can change environment. Invalidate the previous client
 	// generation before closing it, so delayed events cannot overwrite new state.
+	for _, rt := range c.codexRuntimes().All() {
+		rt.Generation++
+		if rt.Cancel != nil {
+			rt.Cancel()
+		}
+		if rt.Client != nil {
+			old := rt.Client
+			rt.Client = nil
+			go old.Close()
+		}
+		rt.Connecting = false
+		rt.Ready = false
+	}
 	c.connectionID++
 	if c.connectionCancel != nil {
 		c.connectionCancel()
@@ -46,6 +61,7 @@ func (c *Controller) SetAgentEnvironment(distribution string) {
 	c.Connecting = false
 	c.SetReady(false)
 	c.CheckAgentUpdates()
+	c.refreshAgentAccounts()
 	c.Connect()
 	uiruntime.Invalidate()
 }

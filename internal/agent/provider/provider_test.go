@@ -31,8 +31,9 @@ func TestApplyChooseAndPersist(t *testing.T) {
 	if _, err := c.Apply(Edit{Name: "x", APIKey: "k", Endpoints: []Endpoint{{API: Chat, BaseURL: "https://a/v1"}, {API: Chat, BaseURL: "https://b/v1"}}}); err == nil {
 		t.Fatal("two base URLs for one API were accepted")
 	}
-	// one provider serving both protocols, given out of order
+	// one provider serving multiple protocols, given out of order
 	id, err := c.Apply(Edit{Name: " Kimi ", APIKey: "sk-secret-1234", Models: []string{" k2 ", "k2", ""}, Endpoints: []Endpoint{
+		{API: Gemini, BaseURL: "https://a.example/gemini/"},
 		{API: Responses, BaseURL: "https://a.example/v1/"},
 		{API: Anthropic, BaseURL: "https://a.example/anthropic/"},
 		{API: Chat, BaseURL: ""},
@@ -41,7 +42,11 @@ func TestApplyChooseAndPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := c.Find(id)
-	wantEps := []Endpoint{{API: Anthropic, BaseURL: "https://a.example/anthropic"}, {API: Responses, BaseURL: "https://a.example/v1"}}
+	wantEps := []Endpoint{
+		{API: Anthropic, BaseURL: "https://a.example/anthropic"},
+		{API: Responses, BaseURL: "https://a.example/v1"},
+		{API: Gemini, BaseURL: "https://a.example/gemini"},
+	}
 	if p.Name != "Kimi" || !slices.Equal(p.Endpoints, wantEps) || !slices.Equal(p.Models, []string{"k2"}) {
 		t.Fatalf("provider not normalized: %+v", p)
 	}
@@ -50,7 +55,7 @@ func TestApplyChooseAndPersist(t *testing.T) {
 			t.Fatalf("%s: %v", agent, err)
 		}
 	}
-	for agent, want := range map[string]Endpoint{catalog.Claude: wantEps[0], catalog.Codex: wantEps[1], catalog.Pi: wantEps[0]} {
+	for agent, want := range map[string]Endpoint{catalog.Claude: wantEps[0], catalog.Codex: wantEps[1], catalog.Pi: wantEps[0], catalog.Antigravity: wantEps[2]} {
 		if got, ok := c.For(agent); !ok || got.Endpoint != want || got.APIKey != "sk-secret-1234" {
 			t.Errorf("%s uses %+v, %v; want %+v", agent, got.Endpoint, ok, want)
 		}
@@ -80,7 +85,7 @@ func TestApplyChooseAndPersist(t *testing.T) {
 	if err != nil || len(loaded.Providers) != 1 || loaded.Use[catalog.Codex] != id {
 		t.Fatalf("loaded %+v, %v", loaded, err)
 	}
-	if v := loaded.Views()[0]; v.KeyHint != "1234" || len(v.Endpoints) != 1 {
+	if v := loaded.Views()[0]; v.KeyHint != "1234" || len(v.Endpoints) != 2 {
 		t.Fatalf("view = %+v", v)
 	}
 	view, _ := json.Marshal(loaded.Views())
@@ -215,5 +220,45 @@ func TestFetchModels(t *testing.T) {
 	}
 	if _, err := FetchModels(context.Background(), Provider{APIKey: "bad", Endpoints: []Endpoint{{API: Chat, BaseURL: server.URL + "/v1"}}}); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("bad key: %v", err)
+	}
+}
+
+func TestClaudeArgsForProfileValidationAndVersionIsolation(t *testing.T) {
+	isolate(t)
+	target1 := Target{Provider: Provider{ID: "p1", APIKey: "sk-1", Models: []string{"m1"}}, Endpoint: Endpoint{API: Anthropic, BaseURL: "https://one.example"}}
+	target2 := Target{Provider: Provider{ID: "p1", APIKey: "sk-2", Models: []string{"m2"}}, Endpoint: Endpoint{API: Anthropic, BaseURL: "https://one.example"}}
+
+	if _, err := ClaudeArgsForProfile(target1, "../escape", nil); err == nil {
+		t.Fatal("expected error for path traversal profileID")
+	}
+	if _, err := ClaudeArgsForProfile(target1, "Bad_ID", nil); err == nil {
+		t.Fatal("expected error for invalid profileID")
+	}
+
+	argsA, err := ClaudeArgsForProfile(target1, "claude-work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argsB, err := ClaudeArgsForProfile(target1, "claude-personal", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if argsA[len(argsA)-1] == argsB[len(argsB)-1] {
+		t.Fatalf("distinct profiles shared settings file: %s", argsA[len(argsA)-1])
+	}
+	argsA2, err := ClaudeArgsForProfile(target2, "claude-work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if argsA[len(argsA)-1] == argsA2[len(argsA2)-1] {
+		t.Fatalf("different config versions clobbered same settings file: %s", argsA[len(argsA)-1])
+	}
+}
+
+func TestCodexKeyVarNoHyphenUnderscoreCollision(t *testing.T) {
+	v1 := codexKeyVar(Provider{ID: "foo-bar"})
+	v2 := codexKeyVar(Provider{ID: "foo_bar"})
+	if v1 == v2 {
+		t.Fatalf("codexKeyVar collision between foo-bar and foo_bar: %q", v1)
 	}
 }

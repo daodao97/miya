@@ -4,6 +4,7 @@
 package protocol
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -11,77 +12,114 @@ import (
 	"path/filepath"
 	"time"
 
+	"miya/internal/agent"
 	"miya/internal/agent/account"
 	"miya/internal/agent/cliupdate"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/agentui"
 	"miya/internal/appdir"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	projectmodel "miya/internal/project/model"
+	"miya/internal/translate"
 )
 
 const Version = 2
 
 type Request struct {
-	ID   int64           `json:"id,omitempty"`
-	Op   string          `json:"op"`
-	Args json.RawMessage `json:"args,omitempty"`
+	Context context.Context `json:"-"`
+	ID      int64           `json:"id,omitempty"`
+	Op      string          `json:"op"`
+	Args    json.RawMessage `json:"args,omitempty"`
 }
 
 type Envelope struct {
-	ID       int64           `json:"id,omitempty"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	Event    string          `json:"event,omitempty"`
-	State    *State          `json:"state,omitempty"`
-	Messages *ThreadMessages `json:"messages,omitempty"`
-	Draft    *Draft          `json:"draft,omitempty"`
+	ID           int64           `json:"id,omitempty"`
+	Result       json.RawMessage `json:"result,omitempty"`
+	Error        string          `json:"error,omitempty"`
+	Event        string          `json:"event,omitempty"`
+	State        *State          `json:"state,omitempty"`
+	Messages     *ThreadMessages `json:"messages,omitempty"`
+	Draft        *Draft          `json:"draft,omitempty"`
+	PanelRequest *PanelRequest   `json:"panelRequest,omitempty"`
+}
+
+type AgentSessionState struct {
+	Binary, Problem, Model, Effort string
+	Catalog                        map[string]agent.SessionMetadata `json:"catalog,omitempty"`
+}
+
+type Answer struct {
+	ID       json.RawMessage      `json:"id"`
+	Response interaction.Response `json:"response"`
 }
 
 // State is everything a window shows but the messages.
 type State struct {
-	Collaboration      *model.CollaborationStatus `json:"collaboration,omitempty"`
+	TurnControls   bool                       `json:"turnControls,omitempty"`
+	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
+	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
+	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
 	MemoryRevision     uint64                     `json:"memoryRevision,omitempty"`
-	ReferenceSource    string                     `json:"referenceSource"`
-	FastMode           bool                       `json:"fastMode"`
-	Cwd                string                     `json:"cwd"`
-	Projects           []projectmodel.Project     `json:"projects"`
-	ProjectBusy        map[string]bool            `json:"projectBusy,omitempty"`
-	Threads            []model.Thread             `json:"threads"`
-	Approvals          []interaction.Request      `json:"approvals"`
-	Status             string                     `json:"status"`
-	HistoryStatus      string                     `json:"historyStatus"`
-	Ready              bool                       `json:"ready"`
-	Models             []LegacyModel              `json:"models"`
-	Model              string                     `json:"model"`
-	Effort             string                     `json:"effort"`
-	PermissionPolicy   string                     `json:"permissionPolicy"`
-	Locale             string                     `json:"locale"`
-	ClaudeCommand      string                     `json:"claudeCommand"`
-	ClaudeError        string                     `json:"claudeError"`
-	ClaudeBinary       string                     `json:"claudeBinary"`
-	ClaudeArgs         []string                   `json:"claudeArgs"`
-	ClaudeEnv          []string                   `json:"claudeEnv"`
-	ClaudeModel        string                     `json:"claudeModel"`
-	ClaudeEffort       string                     `json:"claudeEffort"`
-	ClaudeDefaultModel string                     `json:"claudeDefaultModel"`
-	ClaudeModels       []ClaudeModel              `json:"claudeModels,omitempty"`
-	PiCommand          string                     `json:"piCommand,omitempty"`
-	PiError            string                     `json:"piError,omitempty"`
-	PiBinary           string                     `json:"piBinary,omitempty"`
-	PiArgs             []string                   `json:"piArgs,omitempty"`
-	PiEnv              []string                   `json:"piEnv,omitempty"`
-	PiModel            string                     `json:"piModel,omitempty"`
-	PiEffort           string                     `json:"piEffort,omitempty"`
+	BotsRevision       uint64                     `json:"botsRevision,omitempty"`
+	AutomationRevision uint64                     `json:"automationRevision,omitempty"`
+	Bots           []bot.View                 `json:"bots,omitempty"`
+	// TranslationRevision counts the replies translated (translationLookup).
+	TranslationRevision uint64 `json:"translationRevision,omitempty"`
+	// Translation is how replies translate (translationSettings sets it),
+	// Translating the keys of the translations under way.
+	Translation        *translate.Settings    `json:"translation,omitempty"`
+	Translating        []string               `json:"translating,omitempty"`
+	ReferenceSource    string                 `json:"referenceSource"`
+	FastMode           bool                   `json:"fastMode"`
+	Cwd                string                 `json:"cwd"`
+	Projects           []projectmodel.Project `json:"projects"`
+	ProjectIconsShown  *bool                  `json:"projectIconsShown,omitempty"`
+	ProjectBusy        map[string]bool        `json:"projectBusy,omitempty"`
+	Threads            []model.Thread         `json:"threads"`
+	Approvals          []interaction.Request  `json:"approvals"`
+	Status             string                 `json:"status"`
+	HistoryStatus      string                 `json:"historyStatus"`
+	Ready              bool                   `json:"ready"`
+	Models             []LegacyModel          `json:"models"`
+	Model              string                 `json:"model"`
+	Effort             string                 `json:"effort"`
+	PermissionPolicy   string                 `json:"permissionPolicy"`
+	Locale             string                 `json:"locale"`
+	ClaudeCommand      string                 `json:"claudeCommand"`
+	ClaudeError        string                 `json:"claudeError"`
+	ClaudeBinary       string                 `json:"claudeBinary"`
+	ClaudeArgs         []string               `json:"claudeArgs"`
+	ClaudeEnv          []string               `json:"claudeEnv"`
+	ClaudeModel        string                 `json:"claudeModel"`
+	ClaudeEffort       string                 `json:"claudeEffort"`
+	ClaudeDefaultModel string                 `json:"claudeDefaultModel"`
+	ClaudeModels       []ClaudeModel          `json:"claudeModels,omitempty"`
+	PiCommand          string                 `json:"piCommand,omitempty"`
+	PiError            string                 `json:"piError,omitempty"`
+	PiBinary           string                 `json:"piBinary,omitempty"`
+	PiArgs             []string               `json:"piArgs,omitempty"`
+	PiEnv              []string               `json:"piEnv,omitempty"`
+	PiModel            string                 `json:"piModel,omitempty"`
+	PiEffort           string                 `json:"piEffort,omitempty"`
 	// Providers are those configured in Miya, never their keys, and
 	// ProviderUse the one each agent uses.
 	Providers     []provider.View   `json:"providers,omitempty"`
 	ProviderUse   map[string]string `json:"providerUse,omitempty"`
 	ProviderError string            `json:"providerError,omitempty"`
+	// Profiles are credential-free execution identity views synchronized to
+	// windows and mobile clients.
+	Profiles        []profile.View    `json:"profiles,omitempty"`
+	ProfileDefaults map[string]string `json:"profileDefaults,omitempty"`
+	ProfileError    string            `json:"profileError,omitempty"`
+	MemoryProfileID string            `json:"memoryProfileId,omitempty"`
 	// AgentUpdates is discovered and executed on the service host.
 	AgentUpdates     map[string]cliupdate.Info `json:"agentUpdates,omitempty"`
 	AgentEnvironment cliupdate.Environment     `json:"agentEnvironment,omitempty"`
+	// AgentAccounts records which agents have usable credentials on this host.
+	AgentAccounts map[string]bool `json:"agentAccounts"`
 	// AgentEnabled holds the agents the user turned on or off.
 	AgentEnabled map[string]bool     `json:"agentEnabled,omitempty"`
 	Account      account.Display     `json:"account"`
@@ -94,13 +132,9 @@ type State struct {
 	DesktopUnread  map[string]int64          `json:"desktopUnread,omitempty"`
 
 	// Waiting are the conversations that wait for the person, by the key of
-	// DesktopUnread, each with what it waits for (docs/personal-agent.md,
-	// P1.5).
-	Waiting map[string]string `json:"waiting,omitempty"`
-
-	// Bots are the named assistants (docs/personal-agent.md, P4), each with
-	// its standing conversation's session.
-	Bots []bot.Bot `json:"bots,omitempty"`
+	// DesktopUnread, each with what it waits for.
+	Waiting         map[string]string `json:"waiting,omitempty"`
+	WaitingVersions map[string]int64  `json:"waitingVersions,omitempty"`
 }
 
 // ThreadMessages updates a conversation's messages: Order lists them all by
@@ -152,9 +186,31 @@ type Queued struct {
 }
 
 type Rewind struct {
-	Thread  int    `json:"thread"`
-	Message int    `json:"message"`
-	Text    string `json:"text"`
+	Thread       int    `json:"thread"`
+	Message      int    `json:"message"`
+	Text         string `json:"text"`
+	RestoreFiles bool   `json:"restoreFiles,omitempty"`
+}
+
+type RestorePreviewRequest struct {
+	Thread  int `json:"thread"`
+	Message int `json:"message"`
+}
+
+type RestorePreview struct {
+	Available     bool     `json:"available"`
+	Files         []string `json:"files,omitempty"`
+	BlockedReason string   `json:"blockedReason,omitempty"`
+}
+
+type ForkRequest struct {
+	Thread  int `json:"thread"`
+	Message int `json:"message,omitempty"`
+}
+
+type AsideRequest struct {
+	Thread   int    `json:"thread"`
+	Question string `json:"question"`
 }
 
 type Command struct {

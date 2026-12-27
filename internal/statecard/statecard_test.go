@@ -71,6 +71,60 @@ func TestNormalizeKeepsACardShort(t *testing.T) {
 	}
 }
 
+func TestDeliveryNotesDoNotRequestAnAnswer(t *testing.T) {
+	for _, note := range []string{
+		"此会话自动接收结果已暂停。开发继续执行，用户恢复接收后可自动回传。",
+		"当前会话自动接收结果已暂停，恢复后可自动回传。",
+		"自动接收已暂停",
+		"Auto-receive is paused in the original chat.",
+		"Automatic result delivery is paused.",
+	} {
+		card := testCard("bot", "Review the delegated work")
+		card.WaitingFor = note
+		card.Remaining = []string{"Review the report"}
+		got, err := Normalize(card)
+		if err != nil || got.Waiting() || got.WaitingFor != "" || !reflect.DeepEqual(got.Remaining, card.Remaining) {
+			t.Errorf("delivery note %q on write: %+v, %v", note, got, err)
+		}
+
+		// Older versions persisted these notes in waiting_for. Loading the
+		// store must correct the projection without rewriting the file.
+		dir := t.TempDir()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.write(card); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, ok := s.Get(card.Key())
+		if !ok || loaded.Waiting() || strings.Contains(Text(loaded), "Waiting for the person") || strings.Contains(Line(loaded), "Waiting for the person") {
+			t.Errorf("old delivery note surfaced after restart: %+v", loaded)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, fileName(card.Key())))
+		if err != nil || !strings.Contains(string(raw), note) {
+			t.Errorf("loading changed the original file: %s, %v", raw, err)
+		}
+	}
+	for _, request := range []string{
+		"自动接收已暂停，是否继续接收结果？",
+		"此会话自动接收结果已暂停。请确认是否发布",
+		"请批准恢复自动接收结果",
+		"请提供目标分支",
+		"Auto-receive is paused. Choose a release channel.",
+		"Approve deploying v1.2?",
+	} {
+		card, err := Normalize(Card{Purpose: "Release", WaitingFor: request})
+		if err != nil || !card.Waiting() || card.WaitingFor != request {
+			t.Errorf("lost real request %q: %+v, %v", request, card, err)
+		}
+	}
+}
+
 // A conversation has one card, a later one replaces it, and the cards are
 // there again after a restart.
 func TestStoreKeepsOneCardPerConversation(t *testing.T) {

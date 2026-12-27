@@ -30,6 +30,26 @@ type Image struct {
 // Thumbnail bytes travel separately from messages, keeping history deltas
 // small and their desktop source identities intact.
 func File(source string) ([]byte, error) {
+	data, err := readFile(source)
+	if err != nil {
+		return nil, err
+	}
+	return Data(data)
+}
+
+// Original reads the encoded bitmap without downsampling it for the clipboard.
+func Original(source string) ([]byte, error) {
+	data, err := readFile(source)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func readFile(source string) ([]byte, error) {
 	u, err := url.Parse(source)
 	if err != nil || u.Scheme != "file" || u.Host != "" && u.Host != "localhost" || !filepath.IsAbs(u.Path) {
 		return nil, errors.New("Invalid image source")
@@ -43,7 +63,7 @@ func File(source string) ([]byte, error) {
 	if err != nil || len(data) > remote.MaxImageBytes {
 		return nil, errors.New("Unable to read image preview")
 	}
-	return Data(data)
+	return data, nil
 }
 
 func Data(data []byte) ([]byte, error) {

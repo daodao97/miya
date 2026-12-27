@@ -1,6 +1,8 @@
 package automation
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -20,6 +22,9 @@ type Report struct {
 	Metrics   []Metric `json:"metrics,omitempty"`
 	Artifacts []string `json:"artifacts,omitempty"`
 	NeedsUser bool     `json:"needs_user,omitempty"`
+	// NeedsAcceptance marks a report that explicitly requires human acceptance
+	// in Work items even when the run succeeded without errors.
+	NeedsAcceptance bool `json:"needs_acceptance,omitempty"`
 	// UserAction says in a line what the person should do; a result
 	// that has one needs the person.
 	UserAction string `json:"user_action,omitempty"`
@@ -51,9 +56,11 @@ func (c Coverage) Text() string {
 
 // Metric is one measured value of a run, such as an amount or a share.
 type Metric struct {
-	Name  string     `json:"name"`
-	Value flexString `json:"value"`
-	Unit  string     `json:"unit,omitempty"`
+	Name   string     `json:"name"`
+	Value  flexString `json:"value"`
+	Unit   string     `json:"unit,omitempty"`
+	Scope  string     `json:"scope,omitempty"`
+	Sample *int       `json:"sample,omitempty"`
 }
 
 // flexString takes a JSON string or number: agents send either.
@@ -97,7 +104,7 @@ func (r Report) Cleaned() Report {
 		}
 		return out
 	}
-	out := Report{Summary: textutil.ClipRunes(strings.TrimSpace(r.Summary), ReportSummaryLimit), Findings: list(r.Findings), Artifacts: list(r.Artifacts), NeedsUser: r.NeedsUser || strings.TrimSpace(r.UserAction) != "", UserAction: textutil.ClipRunes(strings.TrimSpace(r.UserAction), ReportItemLimit), Auto: r.Auto}
+	out := Report{Summary: textutil.ClipRunes(strings.TrimSpace(r.Summary), ReportSummaryLimit), Findings: list(r.Findings), Artifacts: list(r.Artifacts), NeedsUser: r.NeedsUser || strings.TrimSpace(r.UserAction) != "", NeedsAcceptance: r.NeedsAcceptance, UserAction: textutil.ClipRunes(strings.TrimSpace(r.UserAction), ReportItemLimit), Auto: r.Auto}
 	if c := r.Coverage; c != nil && c.Expected > 0 {
 		missing := list(c.Missing)
 		if len(missing) > 10 {
@@ -107,10 +114,44 @@ func (r Report) Cleaned() Report {
 	}
 	for _, m := range r.Metrics {
 		if strings.TrimSpace(m.Name) != "" && len(out.Metrics) < ReportListLimit {
-			out.Metrics = append(out.Metrics, Metric{Name: textutil.ClipRunes(strings.TrimSpace(m.Name), 100), Value: flexString(textutil.ClipRunes(strings.TrimSpace(string(m.Value)), 100)), Unit: textutil.ClipRunes(strings.TrimSpace(m.Unit), 20)})
+			var sample *int
+			if m.Sample != nil && *m.Sample >= 0 {
+				v := *m.Sample
+				sample = &v
+			}
+			out.Metrics = append(out.Metrics, Metric{
+				Name:   textutil.ClipRunes(strings.TrimSpace(m.Name), 100),
+				Value:  flexString(textutil.ClipRunes(strings.TrimSpace(string(m.Value)), 100)),
+				Unit:   textutil.ClipRunes(strings.TrimSpace(m.Unit), 20),
+				Scope:  textutil.ClipRunes(strings.TrimSpace(m.Scope), 80),
+				Sample: sample,
+			})
 		}
 	}
 	return out
+}
+
+// ReportVersion uniquely identifies this run's immutable report snapshot so
+// stale cards cannot accidentally accept a newer or modified report.
+func (r Run) ReportVersion() string {
+	if r.Report == nil || r.Started.IsZero() {
+		return ""
+	}
+	payload, _ := json.Marshal(struct {
+		Started  int64   `json:"started"`
+		Finished int64   `json:"finished"`
+		Result   string  `json:"result"`
+		Verdict  string  `json:"verdict"`
+		Report   *Report `json:"report"`
+	}{
+		Started:  r.Started.UTC().UnixNano(),
+		Finished: r.Finished.UTC().UnixNano(),
+		Result:   r.Result,
+		Verdict:  r.Verdict,
+		Report:   r.Report,
+	})
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:12])
 }
 
 // LastReport is the result of an automation's latest run that has one.

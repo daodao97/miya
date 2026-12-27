@@ -63,20 +63,7 @@ func AttachmentDisplay(text string, paths []string) (string, []string) {
 	return text, images
 }
 
-// Keep the actual attachment paths for a resend; older transcripts may only
-// retain image URLs, which need to become local paths again.
-func MessageAttachments(m model.Message) []string {
-	paths := append([]string(nil), m.Attachments...)
-	for _, src := range imagePaths(m) {
-		if !slices.Contains(paths, src) {
-			paths = append(paths, src)
-		}
-	}
-	return paths
-}
-
-// MessageFiles are the attachments a prompt shows as files: its images show
-// as images instead.
+// MessageFiles returns non-image attachment paths for chip display.
 func MessageFiles(m model.Message) []string {
 	images := imagePaths(m)
 	var files []string
@@ -88,7 +75,6 @@ func MessageFiles(m model.Message) []string {
 	return files
 }
 
-// imagePaths are the local paths of a message's images.
 func imagePaths(m model.Message) []string {
 	var paths []string
 	for _, src := range m.Images {
@@ -109,16 +95,59 @@ func imagePaths(m model.Message) []string {
 	return paths
 }
 
+// Keep the actual attachment paths for a resend; older transcripts may only
+// retain image URLs, which need to become local paths again.
+func MessageAttachments(m model.Message) []string {
+	paths := append([]string(nil), m.Attachments...)
+	for _, src := range m.Images {
+		if strings.HasPrefix(src, "data:") {
+			src = ImageSource(src)
+		}
+		if strings.HasPrefix(src, "file://") {
+			u, err := url.Parse(src)
+			if err != nil {
+				continue
+			}
+			src = u.Path
+		}
+		if !filepath.IsAbs(src) {
+			continue
+		}
+		found := false
+		for _, path := range paths {
+			found = found || path == src
+		}
+		if !found {
+			paths = append(paths, src)
+		}
+	}
+	return paths
+}
+
+// MessageDraft is a user message's text as the person wrote it in the composer.
+func MessageDraft(m model.Message) string {
+	content := WithoutBotIntro(Message(m).Content)
+	body, _ := model.SplitReferenceContext(content)
+	return withoutAttachmentLabels(body, m.Attachments)
+}
+
 // Remove only attachment display suffixes we can resend as real attachments.
 // Keep the original reference tokens and their send-time context snapshots.
 func MessagePrompt(m model.Message) string {
 	if m.Presentation != nil {
 		m.Content = m.Presentation.Content
 	}
-	text := strings.TrimSpace(model.ImagePlaceholder.ReplaceAllString(chattext.CommandText(userMessageText(m.Content)), ""))
-	paths := MessageAttachments(m)
+	return withoutAttachmentLabels(chattext.CommandText(m.Content), MessageAttachments(m))
+}
+
+func withoutAttachmentLabels(text string, paths []string) string {
+	text = strings.TrimSpace(model.ImagePlaceholder.ReplaceAllString(text, ""))
 	for i := len(paths) - 1; i >= 0; i-- {
-		text = strings.TrimSuffix(text, "\n📎 "+filepath.Base(paths[i]))
+		label := "📎 " + filepath.Base(paths[i])
+		if text == label {
+			return ""
+		}
+		text = strings.TrimSuffix(text, "\n"+label)
 	}
 	return strings.TrimSpace(text)
 }
@@ -214,6 +243,8 @@ type MessageGroup struct {
 	Timestamp     int64
 	ShowTimestamp bool
 	DiffStats     model.DiffLineStats
+	// Files are the files the reply changed (TurnFiles).
+	Files []FileChange
 }
 
 const CollapsedThreadCount = 5
@@ -229,13 +260,17 @@ func DisplayedThreads(all []model.Thread, expanded bool) []model.Thread {
 	return all[:CollapsedThreadCount]
 }
 
-// SplitAutomationThreads sets apart the automation runs that need no
-// attention from a project's other conversations. The Automations page
-// lists every run, so the project list keeps only the runs keep says still
-// matter: running, unread or open.
+// A person can continue a run as a conversation. Keep its automation
+// identity for the run history, but list it like other conversations.
+func automationOnly(t model.Thread) bool {
+	return t.Automation != "" && !t.AutomationUserReply
+}
+
+// SplitAutomationThreads folds unattended runs unless they still need
+// attention (running, unread or open).
 func SplitAutomationThreads(all []model.Thread, keep func(model.Thread) bool) (threads, runs []model.Thread) {
 	for _, t := range all {
-		if t.Automation != "" && !keep(t) {
+		if automationOnly(t) && !keep(t) {
 			runs = append(runs, t)
 		} else {
 			threads = append(threads, t)
@@ -293,8 +328,26 @@ func EmptyThought(m model.Message) bool {
 }
 
 func GroupMessages(messages []model.Message) []MessageGroup {
+	groups, _ := GroupMessagesWithStarts(messages)
+	return groups
+}
+
+// GroupMessagesWithStarts groups messages and also returns the starting index
+// in messages for each group, enabling O(1) tail-only incremental regrouping.
+func GroupMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
+	return groupMessagesWithStarts(messages, false)
+}
+
+// GroupIMMessagesWithStarts groups by speaker. A resumed turn and an
+// ordinary delegation receipt both continue the same assistant's reply.
+func GroupIMMessagesWithStarts(messages []model.Message) ([]MessageGroup, []int) {
+	return groupMessagesWithStarts(messages, true)
+}
+
+func groupMessagesWithStarts(messages []model.Message, im bool) ([]MessageGroup, []int) {
 	var groups []MessageGroup
-	for _, m := range messages {
+	var starts []int
+	for idx, m := range messages {
 		// Old services appended automatic memory cards without an explicit flag.
 		// Keep those historical records out of both desktop and phone timelines.
 		if m.Role == "memory" && (m.Memory == nil || !m.Memory.Explicit) {
@@ -310,6 +363,20 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 			continue
 		}
 		user := m.Role == "user"
+		if im && user {
+			if tasks := DelegationResults(m); len(tasks) > 0 {
+				// A named member speaks in their own bubble, including in a
+				// mixed batch. Keep that receipt as a speaker boundary.
+				m.Delegations = tasks
+				user = false
+				for _, task := range tasks {
+					if task.RoleReply && task.Agent != "" {
+						user = true
+						break
+					}
+				}
+			}
+		}
 		newGroup := len(groups) == 0 || user
 		if !newGroup {
 			last := groups[len(groups)-1]
@@ -321,10 +388,11 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 			if len(last.Messages) > 0 {
 				lastRole = last.Messages[len(last.Messages)-1].Role
 			}
-			newGroup = last.User || (m.Role == "assistant" && lastRole == "assistant" && m.TurnID != "" && last.TurnID != "" && m.TurnID != last.TurnID)
+			newGroup = last.User || (!im && m.Role == "assistant" && lastRole == "assistant" && m.TurnID != "" && last.TurnID != "" && m.TurnID != last.TurnID)
 		}
 		if newGroup {
 			groups = append(groups, MessageGroup{ID: m.ID, User: user, TurnID: m.TurnID})
+			starts = append(starts, idx)
 		}
 		g := &groups[len(groups)-1]
 		if g.TurnID == "" {
@@ -335,6 +403,11 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 	for i := range groups {
 		if !groups[i].User {
 			groups[i].DiffStats = model.TurnDiffStats(groups[i].Messages)
+			groups[i].Files = TurnFiles(groups[i].Messages)
+			if stats := groups[i].DiffStats; stats.Added == 0 && stats.Deleted == 0 {
+				// Claude Code and pi report no diff: count their edits.
+				groups[i].DiffStats = FilesStats(groups[i].Files)
+			}
 		}
 		for _, m := range groups[i].Messages {
 			if m.SentAtMs > 0 {
@@ -349,7 +422,33 @@ func GroupMessages(messages []model.Message) []MessageGroup {
 			groups[i].ShowTimestamp = true
 		}
 	}
-	return groups
+	return groups, starts
+}
+
+// ResponseText joins the assistant's reply between user messages. A provider
+// can split one reply across several turns, each with its own footer.
+func ResponseText(groups []MessageGroup, index int) string {
+	if index < 0 || index >= len(groups) || groups[index].User {
+		return ""
+	}
+	for index > 0 && !groups[index-1].User {
+		index--
+	}
+	var parts []string
+	for _, g := range groups[index:] {
+		if g.User {
+			break
+		}
+		for _, m := range g.Messages {
+			if m.Role != "assistant" {
+				continue
+			}
+			if text := Message(m).Content; strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func MessageGroupText(g MessageGroup) string {
@@ -425,9 +524,10 @@ func FormatElapsed(ms int64) string {
 	return fmt.Sprintf("%dh %dm", minutes/60, minutes%60)
 }
 
-func ThreadWorkingLabel(t model.Thread) string { return ThreadWorkingLabelAt(t, time.Now()) }
+func ThreadWorkingLabel(t model.Thread) string {
+	return ThreadWorkingLabelAt(t, time.Now())
+}
 
-// ThreadWorkingLabelAt lets retained views update elapsed time from their clock.
 func ThreadWorkingLabelAt(t model.Thread, now time.Time) string {
 	if label := ThreadReconnectLabel(t); label != "" {
 		return label
@@ -460,7 +560,10 @@ func responseStartMs(t model.Thread) int64 {
 	return start
 }
 
-var reconnectAttempt = regexp.MustCompile(`\b\d+\s*/\s*\d+\b`)
+var (
+	reconnectAttempt = regexp.MustCompile(`\b\d+\s*/\s*\d+\b`)
+	reconnectPrefix  = regexp.MustCompile(`(?i)^reconnecting(?:\.{3}|…)?(?:\s+\d+\s*/\s*\d+)?\s*(?:[:·—-]\s*)?`)
+)
 
 // Retry status is also understood by older desktop and phone versions: it
 // travels in the existing thread metadata, including updates with no text.
@@ -473,6 +576,42 @@ func ThreadReconnectLabel(t model.Thread) string {
 		label += " " + strings.ReplaceAll(attempt, " ", "")
 	}
 	return label
+}
+
+// ThreadReconnectTiming formats either the remaining countdown until the next
+// retry attempt (when a retry delay was reported) or the elapsed wait time of
+// the current reconnect attempt.
+func ThreadReconnectTiming(t model.Thread, now time.Time) string {
+	if !t.Busy || !strings.HasPrefix(t.Status, "Retrying: ") {
+		return ""
+	}
+	nowMs := now.UnixMilli()
+	if t.ReconnectNextAtMs > 0 {
+		if rem := t.ReconnectNextAtMs - nowMs; rem > 0 {
+			secs := (rem + 999) / 1000
+			return FormatElapsed(secs * 1000)
+		}
+	}
+	if t.ReconnectSinceMs > 0 {
+		if elapsed := nowMs - t.ReconnectSinceMs; elapsed >= 1000 {
+			return FormatElapsed(elapsed)
+		}
+	}
+	return ""
+}
+
+// ThreadReconnectDetail extracts the underlying error reason from a retrying
+// thread status without repeating the "Reconnecting... N/M" prefix.
+func ThreadReconnectDetail(t model.Thread) string {
+	if !t.Busy || !strings.HasPrefix(t.Status, "Retrying: ") {
+		return ""
+	}
+	detail := strings.TrimSpace(strings.TrimPrefix(t.Status, "Retrying: "))
+	detail = strings.TrimSpace(reconnectPrefix.ReplaceAllString(detail, ""))
+	if strings.HasPrefix(detail, "(") && strings.HasSuffix(detail, ")") && strings.Count(detail, "(") == 1 && strings.Count(detail, ")") == 1 {
+		detail = strings.TrimSpace(detail[1 : len(detail)-1])
+	}
+	return detail
 }
 
 // Group only consecutive activities; commentary and answers retain their order.
@@ -518,10 +657,18 @@ func ThreadTokenRateLabel(t model.Thread, elapsedMs int64) string {
 func ConversationTitle(name, preview, existing string) string {
 	return chattext.ClippedTitle(textutil.FirstNonEmpty(
 		chattext.ClippedTitle(name),
-		chattext.ClippedTitle(memory.StripContextPreview(preview)),
-		chattext.ClippedTitle(memory.StripContextPreview(existing)),
+		conversationPreviewTitle(preview),
+		conversationPreviewTitle(existing),
 		"Untitled thread",
 	))
+}
+
+func conversationPreviewTitle(preview string) string {
+	preview = memory.StripContextPreview(preview)
+	if title := model.ClippedThreadMentionTitle(preview); title != "" {
+		return chattext.ClippedTitle(title)
+	}
+	return chattext.ClippedTitle(chattext.ReferenceTitle(preview))
 }
 
 // activityIcon is a Claude tool's own icon, else its kind's.
@@ -541,10 +688,21 @@ func ActivityIcon(m model.Message) string {
 		return "folder"
 	case "WebFetch", "WebSearch":
 		return "globe"
-	case "Task", "Agent":
+	case "Task", "Agent", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
 		return "stack-2"
 	}
 	return MessageIcon(m.Kind)
 }
 
 func tr(s string) string { return locales.T(s) }
+
+// WithoutBotIntro drops legacy Bot intro/charter blocks appended to user
+// messages in conversations written before the Bot feature was removed.
+func WithoutBotIntro(text string) string {
+	for _, marker := range []string{"\n\n[Miya, sent once] ", "\n\n[Miya] In this conversation you are the Bot named "} {
+		if i := strings.Index(text, marker); i >= 0 {
+			text = text[:i]
+		}
+	}
+	return text
+}

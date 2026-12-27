@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	"miya/internal/fsutil"
 )
 
 type tombstone struct {
@@ -42,7 +46,7 @@ type Store struct {
 	mu          sync.Mutex
 	root        string
 	scopes      map[Scope]cached
-	searchIndex map[string]indexedTerms
+	searchIndex map[Scope]*scopeSearchIndex
 	now         func() time.Time
 	// replace is injectable for deterministic persistence-failure tests.
 	replace func(string, []byte) error
@@ -55,16 +59,64 @@ func (s *Store) path(scope Scope) string {
 	if scope.Kind == "user" {
 		return filepath.Join(s.root, "user.json")
 	}
-	if scope.Kind == "bot" {
-		return filepath.Join(s.root, "bots", scope.ProjectKey+"-"+scope.Bot+".json")
-	}
 	return filepath.Join(s.root, "projects", scope.ProjectKey+".json")
 }
-func clone(d document) document {
-	b, _ := json.Marshal(d)
-	var out document
-	_ = json.Unmarshal(b, &out)
+func cloneEntry(e Entry) Entry {
+	e.Sources = slices.Clone(e.Sources)
+	return e
+}
+
+func cloneEntries(in []Entry) []Entry {
+	if in == nil {
+		return nil
+	}
+	out := make([]Entry, len(in))
+	for i, e := range in {
+		out[i] = cloneEntry(e)
+	}
 	return out
+}
+
+func clone(d document) document {
+	d.Entries = cloneEntries(d.Entries)
+	if d.Tombstones != nil {
+		ts := make([]tombstone, len(d.Tombstones))
+		for i, t := range d.Tombstones {
+			t.Digests = slices.Clone(t.Digests)
+			t.Sources = slices.Clone(t.Sources)
+			ts[i] = t
+		}
+		d.Tombstones = ts
+	}
+	if d.Sessions != nil {
+		sessions := make(map[string]recallSession, len(d.Sessions))
+		for k, sess := range d.Sessions {
+			sess.Seen = maps.Clone(sess.Seen)
+			sessions[k] = sess
+		}
+		d.Sessions = sessions
+	}
+	if d.Injections != nil {
+		inj := make([]Injection, len(d.Injections))
+		for i, item := range d.Injections {
+			item.Entries = slices.Clone(item.Entries)
+			inj[i] = item
+		}
+		d.Injections = inj
+	}
+	if d.Jobs != nil {
+		jobs := make([]ExtractionJob, len(d.Jobs))
+		for i, j := range d.Jobs {
+			j.Evidence = slices.Clone(j.Evidence)
+			j.Related = slices.Clone(j.Related)
+			j.Candidates = cloneEntries(j.Candidates)
+			jobs[i] = j
+		}
+		d.Jobs = jobs
+	}
+	d.DisabledSessions = maps.Clone(d.DisabledSessions)
+	d.Consolidation.Offered = slices.Clone(d.Consolidation.Offered)
+	return d
 }
 func (s *Store) load(scope Scope) (document, error) {
 	if !scope.valid() {
@@ -174,31 +226,12 @@ func atomicWrite(path string, b []byte) error {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
-	if base := filepath.Base(dir); base == "projects" || base == "bots" {
+	if filepath.Base(dir) == "projects" {
 		if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
 			return err
 		}
 	}
-	f, err := os.CreateTemp(dir, ".memory-*")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	defer f.Close()
-	if err = f.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err = f.Write(b); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return fsutil.WritePrivateFileSync(path, b)
 }
 func latest(d document) []Entry {
 	out := []Entry{}
@@ -245,13 +278,14 @@ func targetVersion(d document, id string, version uint64) (int, error) {
 func (s *Store) List(scope Scope) ([]Entry, Settings, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := s.load(scope)
+	d, err := s.read(scope)
 	if err != nil {
 		return nil, Settings{}, 0, err
 	}
 	out := latest(d)
+	now := s.now()
 	for i := range out {
-		out[i] = effective(out[i], s.now())
+		out[i] = cloneEntry(effective(out[i], now))
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
 	return out, d.Settings, d.Revision, nil
@@ -262,7 +296,7 @@ func (s *Store) List(scope Scope) ([]Entry, Settings, uint64, error) {
 func (s *Store) AutomaticExtractor(scope Scope, session string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := s.load(scope)
+	d, err := s.read(scope)
 	if err != nil {
 		return "", err
 	}
@@ -305,17 +339,6 @@ func (s *Store) save(scope Scope, m Mutation) (Entry, error) {
 		return Entry{}, err
 	}
 	now := s.now()
-	if scope.Kind == "bot" && m.ID == "" {
-		active := 0
-		for _, e := range latest(d) {
-			if effective(e, now).State == EntryActive {
-				active++
-			}
-		}
-		if active >= MaxBotEntries {
-			return Entry{}, fmt.Errorf("A Bot keeps at most %d memories. Correct or forget one of them first, or fold several into one", MaxBotEntries)
-		}
-	}
 	e := Entry{ID: m.ID, Version: 1, Scope: scope, Kind: m.Kind, Content: m.Content, TaskKey: m.TaskKey, Sources: m.Sources, ObservedAt: m.ObservedAt, ValidUntil: m.ValidUntil, State: EntryActive, CreatedAt: now, UpdatedAt: now}
 	if m.ID != "" {
 		i, err := target(d, m.ID, m.Version)
@@ -339,7 +362,7 @@ func (s *Store) save(scope Scope, m Mutation) (Entry, error) {
 		return Entry{}, err
 	}
 	// Don't expose the slices owned by the caller or the cache.
-	return clone(document{Entries: []Entry{e}}).Entries[0], nil
+	return cloneEntry(e), nil
 }
 func (s *Store) Forget(scope Scope, id string, version uint64) (Entry, error) {
 	s.mu.Lock()

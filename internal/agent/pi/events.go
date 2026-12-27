@@ -16,10 +16,18 @@ import (
 func (b Adapter) Handle(id int, e pinative.Event) {
 	c := b.host
 	switch e.Type {
+	case "extension_ui_request":
+		if e.Dialog != nil {
+			b.dialog(id, *e.Dialog)
+		}
+		return
 	case "agent_start":
 		c.ManagedStarted(id)
 		c.NoteRuntime(c.ThreadWithID(id))
 	case "agent_end":
+		if run := c.Run(id); run != nil {
+			b.dismissDialogs(run, false)
+		}
 		b.endTurn(id, e.Messages)
 		return
 	}
@@ -48,7 +56,7 @@ func (b Adapter) Handle(id int, e pinative.Event) {
 			name, input := ToolCall(e.ToolName, e.Args)
 			c.Upsert(t, model.Message{Role: "tool", Kind: "claudeTool", ItemID: e.ToolCallID, Content: name + "\n" + input, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 		case "tool_execution_end":
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID != e.ToolCallID || t.Messages[i].Role != "tool" {
 					continue
 				}
@@ -61,6 +69,7 @@ func (b Adapter) Handle(id int, e pinative.Event) {
 						t.Messages[i].Content += "\n" + textutil.Bounded(out)
 					}
 				}
+				break
 			}
 		case "auto_retry_start":
 			t.Status = fmt.Sprintf(tr("Retrying (%d/%d)…"), e.Attempt, e.MaxAttempts)
@@ -78,7 +87,7 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 	key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, d.ContentIndex)
 	switch d.Type {
 	case "text_delta":
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Content += d.Delta
 				return
@@ -87,7 +96,7 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 		t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: d.Delta, SentAtMs: now, StartedAtMs: now})
 	case "thinking_start", "thinking_delta":
 		key += ":thinking"
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Content += d.Delta
 				return
@@ -96,9 +105,10 @@ func (b Adapter) delta(t *model.Thread, e pinative.Event, now int64) {
 		c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: key, Content: d.Delta, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 	case "thinking_end":
 		key += ":thinking"
-		for i := range t.Messages {
+		for i := len(t.Messages) - 1; i >= 0; i-- {
 			if t.Messages[i].ItemID == key {
 				t.Messages[i].Status, t.Messages[i].CompletedAtMs = "completed", now
+				break
 			}
 		}
 	}
@@ -150,9 +160,10 @@ func (b Adapter) endTurn(id int, messages []pinative.Message) {
 	if c.ThreadWithID(id).StopRequested {
 		state = dg.Interrupted
 	}
+	snapProfileID := c.Snapshot().ProfileID
 	c.Update(id, func(t *model.Thread) {
 		settle(t, state)
-		pinative.SaveRecord(*t, "")
+		pinative.SaveRecordFor(firstOf(t.ProfileID, snapProfileID), *t, "")
 	})
 	if state == dg.Completed {
 		c.Memories().CompletedTurn(id, "")
@@ -165,6 +176,7 @@ func (b Adapter) endTurn(id int, messages []pinative.Message) {
 func settle(t *model.Thread, state dg.State) {
 	t.Busy, t.TaskStopping = false, false
 	t.CompletedAtMs = time.Now().UnixMilli()
+	t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 	item := "completed"
 	switch state {
 	case dg.Interrupted:
@@ -189,6 +201,7 @@ func settle(t *model.Thread, state dg.State) {
 // Finish handles the end of a conversation's pi process.
 func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 	c := b.host
+	b.dismissDialogs(run, false)
 	c.SetRun(id, nil)
 	t := c.ThreadWithID(id)
 	if t.ID == 0 {
@@ -199,6 +212,7 @@ func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 	if err != nil && !t.StopRequested && !c.Cancelled(err) {
 		state = dg.Failed
 	}
+	snapProfileID := c.Snapshot().ProfileID
 	c.Update(id, func(t *model.Thread) {
 		if err != nil && !t.StopRequested {
 			t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "error", Content: err.Error(), StartedAtMs: time.Now().UnixMilli()})
@@ -209,7 +223,7 @@ func (b Adapter) Finish(id int, run *pinative.Client, err error) {
 		if err != nil && !t.StopRequested {
 			t.Status = err.Error()
 		}
-		pinative.SaveRecord(*t, "")
+		pinative.SaveRecordFor(firstOf(t.ProfileID, snapProfileID), *t, "")
 	})
 	if busy && !c.FinishPausedDelivery(t.ExecutionID, err) {
 		c.ManagedResult(id, state, "")
@@ -224,9 +238,12 @@ func (b Adapter) LoadHistory(t model.Thread) {
 		return
 	}
 	cwd := c.ThreadWorkspace(t.ID)
+	snap := c.Snapshot()
+	profileID := firstOf(t.ProfileID, snap.ProfileID)
+	configDir := snap.ConfigDir
 	c.Update(t.ID, func(t *model.Thread) { t.Loading = true })
 	go func() {
-		messages, err := History(t.ServerID)
+		messages, err := HistoryIn(profileID, configDir, cwd, t.ServerID)
 		c.Dispatch(func() {
 			if c.ThreadWorkspace(t.ID) != cwd || c.ThreadWithID(t.ID).ServerID != t.ServerID {
 				return
@@ -254,21 +271,17 @@ func (b Adapter) LoadHistory(t model.Thread) {
 // ToolCall names a pi tool call as Miya presents Claude Code's, so the
 // conversation shows what ran, what was read or edited.
 func ToolCall(name string, args json.RawMessage) (string, string) {
-	var input map[string]any
-	_ = json.Unmarshal(args, &input)
-	if input == nil {
-		input = map[string]any{}
-	}
 	shown := name
+	needsFilePath := false
 	switch name {
 	case "bash":
 		shown = "Bash"
 	case "read":
-		shown = "Read"
+		shown, needsFilePath = "Read", true
 	case "edit":
-		shown = "Edit"
+		shown, needsFilePath = "Edit", true
 	case "write":
-		shown = "Write"
+		shown, needsFilePath = "Write", true
 	case "grep":
 		shown = "Grep"
 	case "find":
@@ -276,12 +289,22 @@ func ToolCall(name string, args json.RawMessage) (string, string) {
 	case "ls":
 		shown = "LS"
 	}
-	if p, ok := input["path"].(string); ok && (name == "read" || name == "edit" || name == "write") {
+	trimmed := strings.TrimSpace(string(args))
+	if trimmed == "" {
+		return shown, "{}"
+	}
+	if !needsFilePath {
+		return shown, trimmed
+	}
+	var input map[string]any
+	if json.Unmarshal(args, &input) != nil || input == nil {
+		return shown, "{}"
+	}
+	if p, ok := input["path"].(string); ok {
 		input["file_path"] = p
+		if data, err := json.Marshal(input); err == nil {
+			return shown, string(data)
+		}
 	}
-	data, err := json.Marshal(input)
-	if err != nil {
-		return shown, string(args)
-	}
-	return shown, string(data)
+	return shown, trimmed
 }

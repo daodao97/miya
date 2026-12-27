@@ -57,15 +57,20 @@ type agentInstall struct {
 // one for it, otherwise by its executable on PATH or in the usual install
 // directories.
 func (c *Controller) AgentInstall(id string) (path, problem string) {
-	if info, ok := c.agentUpdates[id]; ok && info.Install {
-		return "", ""
+	if info, ok := c.agentUpdates[id]; ok {
+		if info.Install {
+			return "", ""
+		}
+		if info.Missing {
+			return "", tr("CLI not found")
+		}
 	}
 	return c.agentBinary(id)
 }
 
 func (c *Controller) agentBinary(id string) (path, problem string) {
 	if c.Remote != nil {
-		if info, ok := c.agentUpdates[id]; ok {
+		if info, ok := c.agentUpdates[id]; ok && info.Path != "" {
 			return info.Path, ""
 		}
 		if id == agentmeta.Codex {
@@ -73,6 +78,9 @@ func (c *Controller) agentBinary(id string) (path, problem string) {
 				return "codex", ""
 			}
 			return "", ""
+		}
+		if info, ok := c.agentUpdates[id]; ok {
+			return info.Path, ""
 		}
 	}
 	switch id {
@@ -116,6 +124,11 @@ func (c *Controller) RecheckAgents() {
 		c.applyPiCommand(c.Pi.Command)
 		c.applyClaudeCommand(c.ClaudeCommand)
 		c.CheckAgentUpdates()
+		if c.AgentEnabled(agentmeta.Codex) {
+			c.Connect()
+		}
+		c.antigravityAdapter().Reconnect()
+		c.refreshAgentAccounts()
 	} else {
 		c.forward("recheckAgents", nil)
 		c.agentUpdatesAt = time.Now()
@@ -123,7 +136,7 @@ func (c *Controller) RecheckAgents() {
 	uiruntime.Invalidate()
 }
 
-// AgentEnabled is whether new conversations may use the agent.
+// AgentEnabled reports whether the agent is switched on in Settings.
 func (c *Controller) AgentEnabled(id string) bool {
 	if on, ok := c.agents[id]; ok {
 		return on
@@ -133,6 +146,9 @@ func (c *Controller) AgentEnabled(id string) bool {
 		return false
 	}
 	if d.OptIn {
+		if !d.EnableWhenInstalled {
+			return false
+		}
 		if processenv.AgentWSL() != "" && c.Remote == nil {
 			return c.agentUpdates[id].Version != "" && !c.agentUpdates[id].Install
 		}
@@ -157,28 +173,57 @@ func (c *Controller) EnabledAgents() []string {
 	return out
 }
 
+// AvailableAgents lists the enabled agents with usable credentials.
+func (c *Controller) AvailableAgents() []string {
+	out := []string{}
+	for _, id := range agentmeta.IDs() {
+		if c.agentAvailable(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (c *Controller) agentAvailable(id string) bool {
+	// Older services do not report account availability.
+	return c.AgentEnabled(id) && (c.AgentAccounts == nil || c.AgentAccounts[id])
+}
+
 // SetAgentEnabled turns an agent on or off for new conversations. Existing
 // conversations keep their agent. The last enabled agent cannot be turned off.
 func (c *Controller) SetAgentEnabled(id string, on bool) {
-	if _, ok := agentmeta.Lookup(id); !ok {
+	d, ok := agentmeta.Lookup(id)
+	if !ok {
 		return
 	}
-	if !on && c.AgentEnabled(id) && len(c.EnabledAgents()) == 1 {
+	wasEnabled := c.AgentEnabled(id)
+	if !on && wasEnabled && len(c.EnabledAgents()) == 1 {
 		return
 	}
 	if c.agents == nil {
 		c.agents = agentSwitches{}
 	}
 	c.agents[id] = on
+	if wasEnabled != on {
+		if !on {
+			delete(c.AgentAccounts, id)
+		}
+		c.phoneQuotaAgentChanged(d, on)
+	}
 	if c.Remote != nil {
 		c.forward("agentEnabled", map[string]any{"id": id, "enabled": on})
 	} else {
 		prefs.Save(agentSwitchesKey, c.agents.String())
+		if on && c.Ctx != nil {
+			c.BackendFor(id).Discover()
+			c.refreshAgentAccounts()
+		}
 	}
 	if !on && c.Agent != nil && c.Agent() == id && c.SetAgent != nil {
-		c.SetAgent(c.EnabledAgents()[0])
+		c.SetAgent(c.newConversationAgent())
 	}
-	uiruntime.Invalidate()
+	c.syncLegacyProfileEnabled(id, on)
+	c.agentAvailabilityChanged()
 }
 
 // AgentSwitches are the user's explicit choices, for the service state.

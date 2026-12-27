@@ -58,7 +58,6 @@ func (a *automationsState) openForm(v *automation.View) {
 	if v != nil {
 		copy := *v
 		f.id.Set(v.ID)
-		f.botID.Set(v.Bot)
 		f.request.Set(textutil.FirstNonEmpty(v.Request, v.Instructions))
 		f.project.Set(v.Project)
 		f.agent.Set(v.Agent)
@@ -116,7 +115,6 @@ func (a *automationsState) saveForm(run bool) {
 	}
 	next := autoClone(f.draft.Get().Automation)
 	next.ID, next.Request, next.Project, next.Agent, next.Enabled = f.id.Get(), strings.TrimSpace(f.request.Get()), f.project.Get(), f.agent.Get(), f.enabled.Get()
-	next.Bot = f.botID.Get()
 	// Validate before sending, keeping a new record's ID service-owned.
 	id := next.ID
 	if err := next.Normalize(); err != nil {

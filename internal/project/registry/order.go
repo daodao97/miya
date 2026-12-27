@@ -3,9 +3,9 @@ package registry
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 	projectmodel "miya/internal/project/model"
 )
 
@@ -46,22 +46,6 @@ func SaveProjectOrder(projects []projectmodel.Project) {
 	for _, p := range projects {
 		paths = append(paths, p.Path)
 	}
-	data, err := json.Marshal(paths)
-	if err != nil {
-		return
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
 	// Replace atomically so an interrupted write cannot lose the saved order.
-	f, err := os.CreateTemp(filepath.Dir(path), ".quickgui-project-order-*")
-	if err != nil {
-		return
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	closeErr := f.Close()
-	if err == nil && closeErr == nil {
-		_ = os.Rename(f.Name(), path)
-	}
+	_ = fsutil.WritePrivateJSON(path, paths)
 }

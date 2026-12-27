@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	chattext "miya/internal/chat/text"
 	"miya/internal/memory"
@@ -19,17 +18,42 @@ func Message(m model.Message) model.MessagePresentation {
 	if m.Presentation != nil {
 		out := *m.Presentation
 		if m.Role == "user" {
-			out.Content = userMessageText(out.Content)
+			out.Content = memory.StripContext(out.Content)
+		}
+		// Older Antigravity history and cached messages can carry these names.
+		switch out.Icon {
+		case "terminal":
+			out.Icon = "terminal-2"
+		case "lightbulb":
+			out.Icon = "bulb"
+		case "":
+			out.Icon = ActivityIcon(m)
 		}
 		if strings.EqualFold(m.Kind, "reasoning") {
 			out.Content = ReasoningContent(out.Content)
+			if isDefaultReasoningTitle(out.Title) {
+				out.Title = reasoningTitle(m)
+			}
+		}
+		if len(out.Plan) == 0 && isLegacyUpdateStepsTitle(out.Title) {
+			if steps := updateStepsPlan(textutil.FirstNonEmpty(out.Content, m.Content)); len(steps) > 0 {
+				out.Plan = steps
+				out.Title = PlanSummaryLabel(steps)
+				out.Icon = "stack-2"
+				out.Action = ""
+				out.Content = ""
+			}
+		}
+		if len(out.Plan) > 0 && isDefaultPlanTitle(out.Title) {
+			out.Title = PlanSummaryLabel(out.Plan)
 		}
 		return out
 	}
 	out := model.MessagePresentation{Content: m.Content, Title: legacyActivityTitle(m), Icon: ActivityIcon(m), Format: "text"}
 	if m.Role == "user" {
-		out.Content = chattext.CommandText(userMessageText(m.Content))
+		out.Content = chattext.CommandText(memory.StripContext(m.Content))
 	}
+	var claudeToolName string
 	switch strings.ToLower(m.Kind) {
 	case "reasoning":
 		out.Content = ReasoningContent(out.Content)
@@ -45,16 +69,130 @@ func Message(m model.Message) model.MessagePresentation {
 				out.Changes = append(out.Changes, model.PresentedFileChange{Path: change.Path, Diff: change.Diff})
 			}
 		}
+	case "claudetool":
+		name, input := chattext.ToolCall(m)
+		claudeToolName = name
+		if name == "TodoWrite" {
+			if steps := claudeTodoPlan(input); len(steps) > 0 {
+				out.Plan = steps
+				out.Title = PlanSummaryLabel(steps)
+			}
+		}
 	}
 	for _, step := range m.Plan {
-		out.Plan = append(out.Plan, model.PresentedPlanStep{Step: step.Step, Status: step.Status})
+		out.Plan = append(out.Plan, model.PresentedPlanStep{Step: step.Step, Status: normalizePlanStepStatus(step.Status)})
+	}
+	if IsClaudeTaskPlanTool(claudeToolName) && len(out.Plan) > 0 {
+		out.Title = PlanSummaryLabel(out.Plan)
 	}
 	return out
 }
 
-// Native sessions may store the augmented input rather than the typed prompt.
-func userMessageText(text string) string {
-	return bot.StripCharter(memory.StripLegacyContact(memory.StripContext(text)))
+func isDefaultReasoningTitle(title string) bool {
+	switch strings.TrimSpace(title) {
+	case "", "Thought", "Thinking…", tr("Thought"), tr("Thinking…"),
+		locales.TextIn("zh-Hans", "Thought"), locales.TextIn("zh-Hans", "Thinking…"):
+		return true
+	}
+	return false
+}
+
+func isDefaultPlanTitle(title string) bool {
+	switch strings.TrimSpace(title) {
+	case "", "Plan", tr("Plan"), locales.TextIn("zh-Hans", "Plan"):
+		return true
+	}
+	return false
+}
+
+func reasoningTitle(m model.Message) string {
+	if m.Status == "inProgress" || m.Status == "in_progress" {
+		return tr("Thinking…")
+	}
+	if m.StartedAtMs > 0 && m.CompletedAtMs >= m.StartedAtMs+1000 {
+		return tr("Thought for ") + FormatElapsed(m.CompletedAtMs-m.StartedAtMs)
+	}
+	return tr("Thought")
+}
+
+// PlanSummaryLabel summarizes a plan's progress (completed/total plus failed/skipped counts).
+func PlanSummaryLabel(steps []model.PresentedPlanStep) string {
+	if len(steps) == 0 {
+		return tr("Proposed plan")
+	}
+	done, failed, skipped := 0, 0, 0
+	for _, p := range steps {
+		switch strings.ToLower(p.Status) {
+		case "completed", "done":
+			done++
+		case "failed":
+			failed++
+		case "skipped":
+			skipped++
+		}
+	}
+	label := fmt.Sprintf(tr("Plan · %d / %d completed"), done, len(steps))
+	if failed == 1 {
+		label += " · " + tr("1 failed")
+	} else if failed > 1 {
+		label += " · " + fmt.Sprintf(tr("%d failed"), failed)
+	}
+	if skipped == 1 {
+		label += " · " + tr("1 skipped")
+	} else if skipped > 1 {
+		label += " · " + fmt.Sprintf(tr("%d skipped"), skipped)
+	}
+	return label
+}
+
+// ReasoningPreview returns the latest meaningful plain line of a reasoning body
+// for compact single-line live previews while thinking.
+func ReasoningPreview(content string) string {
+	content = ReasoningContent(content)
+	if strings.TrimSpace(content) == "" {
+		return ""
+	}
+	lines := strings.Split(content, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		line = strings.TrimLeft(line, "#>*•- ")
+		line = strings.ReplaceAll(line, "**", "")
+		line = strings.ReplaceAll(line, "__", "")
+		line = strings.ReplaceAll(line, "`", "")
+		line = strings.Join(strings.Fields(line), " ")
+		if line != "" {
+			return textutil.ClipRunes(line, 120)
+		}
+	}
+	return ""
+}
+
+func claudeTodoPlan(input map[string]any) []model.PresentedPlanStep {
+	raw, _ := input["todos"].([]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	steps := make([]model.PresentedPlanStep, 0, len(raw))
+	for _, item := range raw {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		step := textutil.FirstNonEmpty(stringField(entry, "content"), stringField(entry, "step"), stringField(entry, "activeForm"))
+		if step == "" {
+			continue
+		}
+		steps = append(steps, model.PresentedPlanStep{Step: step, Status: normalizePlanStepStatus(stringField(entry, "status"))})
+	}
+	return steps
+}
+
+func stringField(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return strings.TrimSpace(s)
 }
 
 // ReasoningContent removes old status placeholders from summary bodies,
@@ -79,10 +217,7 @@ func legacyActivityTitle(m model.Message) string {
 		}
 		return tr("Handed off to another conversation")
 	case "reasoning":
-		if active {
-			return tr("Thinking…")
-		}
-		return tr("Thought")
+		return reasoningTitle(m)
 	case "commandexecution":
 		if m.Item != nil && len(m.Item.CommandActions) > 0 {
 			a := m.Item.CommandActions[0]
@@ -120,13 +255,11 @@ func legacyActivityTitle(m model.Message) string {
 		return verb + " files"
 	case "plan":
 		if len(m.Plan) > 0 {
-			done := 0
-			for _, p := range m.Plan {
-				if p.Status == "completed" {
-					done++
-				}
+			steps := make([]model.PresentedPlanStep, len(m.Plan))
+			for i, p := range m.Plan {
+				steps[i] = model.PresentedPlanStep{Step: p.Step, Status: p.Status}
 			}
-			return fmt.Sprintf(tr("Plan · %d / %d completed"), done, len(m.Plan))
+			return PlanSummaryLabel(steps)
 		}
 		return tr("Proposed plan")
 	case "mcptoolcall", "dynamictoolcall":

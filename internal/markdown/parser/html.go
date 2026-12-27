@@ -15,10 +15,22 @@ func (d *Document) HTML() string {
 	return w.b.String()
 }
 
+// SafeHTML returns the document as HTML with raw HTML blocks and inline HTML
+// escaped so untrusted Markdown cannot inject executable markup.
+func (d *Document) SafeHTML() string {
+	var w htmlWriter
+	w.d = d
+	w.escapeRawHTML = true
+	w.blocks(0)
+	w.footnotes()
+	return w.b.String()
+}
+
 type htmlWriter struct {
-	d     *Document
-	b     strings.Builder
-	notes []string // footnote labels in the order of their first reference
+	d             *Document
+	b             strings.Builder
+	notes         []string // footnote labels in the order of their first reference
+	escapeRawHTML bool
 }
 
 func (w *htmlWriter) cr() {
@@ -86,7 +98,11 @@ func (w *htmlWriter) block(i int) {
 		w.b.WriteString("</code></pre>\n")
 	case HTMLBlock:
 		w.cr()
-		w.b.WriteString(d.Lines(i))
+		if w.escapeRawHTML {
+			w.b.WriteString(strings.ReplaceAll(d.Lines(i), "<", "&lt;"))
+		} else {
+			w.b.WriteString(d.Lines(i))
+		}
 		w.cr()
 	case MathBlock:
 		w.cr()
@@ -278,7 +294,11 @@ func (w *htmlWriter) inline(in []Inline, from, to int) {
 			}
 			w.b.WriteString(" />")
 		case HTML:
-			w.b.WriteString(n.Text)
+			if w.escapeRawHTML {
+				w.b.WriteString(strings.ReplaceAll(n.Text, "<", "&lt;"))
+			} else {
+				w.b.WriteString(n.Text)
+			}
 		case Math:
 			if n.Display {
 				w.b.WriteString(`<span class="math display">`)

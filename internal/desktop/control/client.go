@@ -24,6 +24,7 @@ type Client struct {
 	token     string
 	transport *http.Transport
 	http      *http.Client
+	dialUDP   func(context.Context) (net.Conn, error)
 }
 
 // desktopHTTPError keeps the status so the page can tell an ended lease (410),
@@ -104,6 +105,7 @@ func (c *Client) doHeader(ctx context.Context, method, path string, body any) ([
 }
 
 type Session struct {
+	VirtualDisplay    bool             `json:"virtualDisplay,omitempty"`
 	WindowOnly        bool             `json:"windowOnly"`
 	Window            *desktop.Window  `json:"window"`
 	Pick              bool             `json:"pick"`
@@ -113,6 +115,7 @@ type Session struct {
 	Display           *desktop.Display `json:"display,omitempty"`
 	InteractiveFrames bool             `json:"interactiveFrames,omitempty"`
 	FrameStream       bool             `json:"frameStream,omitempty"`
+	StreamOptions     bool             `json:"streamOptions,omitempty"`
 }
 
 func (c *Client) Displays(ctx context.Context) ([]desktop.Display, error) {
@@ -212,6 +215,14 @@ func (c *Client) SelectWindow(ctx context.Context, w desktop.Window) error {
 	return err
 }
 
+func (c *Client) FocusWindow(ctx context.Context, w desktop.Window) error {
+	_, err := c.do(ctx, http.MethodPost, "/focus", struct {
+		ID  uint32 `json:"id"`
+		PID int    `json:"pid"`
+	}{w.ID, w.PID})
+	return err
+}
+
 // thumbnail previews one listed window; only menu leases provide it.
 func (c *Client) Thumbnail(ctx context.Context, w desktop.Window) ([]byte, error) {
 	return c.do(ctx, http.MethodGet, fmt.Sprintf("/thumbnail?id=%d&pid=%d", w.ID, w.PID), nil)
@@ -237,6 +248,9 @@ func (c *Client) InteractiveFrame(ctx context.Context, options desktop.FrameOpti
 
 func (c *Client) frameWithOptions(ctx context.Context, options desktop.FrameOptions, interactive bool) ([]byte, bool, error) {
 	path := fmt.Sprintf("/frame?maxEdge=%d&quality=%d", options.MaxEdge, options.Quality)
+	if options.HideCursor {
+		path += "&hideCursor=1"
+	}
 	if interactive {
 		path += "&interactive=1"
 	}
@@ -296,6 +310,12 @@ func (c *Client) Stop() {
 
 // Token is the lease token the client sends.
 func (c *Client) Token() string { return c.token }
+
+// SetUDPDialer enables encrypted UDP + Cauchy RS-FEC frame and split-input
+// streaming over both Tailcat WireGuard tunnels and local LAN UDP pipes.
+func (c *Client) SetUDPDialer(dial func(context.Context) (net.Conn, error)) {
+	c.dialUDP = dial
+}
 
 // Transport is the client's HTTP transport; SetTransport replaces it, as
 // tests do to delay or fail requests.

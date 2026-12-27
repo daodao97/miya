@@ -2,6 +2,7 @@ package cliupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +21,13 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 	if !ok {
 		return nil, fmt.Errorf("unknown agent: %s", id)
 	}
-	p := &plan{pkg: s.packages[0], env: env}
+	if !s.hasInstaller() {
+		return nil, errors.New(tr("CLI not found"))
+	}
+	p := &plan{env: env}
+	if len(s.packages) > 0 {
+		p.pkg = s.packages[0]
+	}
 	t, wsl := processenv.WSL(bin)
 	if id == catalog.Codex && runtime.GOOS == "windows" && !wsl {
 		shell, err := processenv.LookPath("powershell.exe")
@@ -33,23 +40,37 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 			"Invoke-RestMethod https://chatgpt.com/codex/install.ps1 -ErrorAction Stop | Invoke-Expression"}
 		return p, nil
 	}
-	if id == catalog.Claude {
+	if s.installSh != "" || s.installPs1 != "" {
 		p.via = "self"
-		p.scriptURL = "https://claude.ai/install.sh"
+		shellName := s.installShell
+		if shellName == "" {
+			shellName = "bash"
+		}
 		if wsl {
-			p.args = []string{processenv.WSLBinary(t.Distribution, "bash"), "-s"}
+			if s.installSh == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
+			p.scriptURL = s.installSh
+			p.args = []string{processenv.WSLBinary(t.Distribution, shellName), "-s"}
 		} else if runtime.GOOS == "windows" {
+			if s.installPs1 == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
 			shell, err := processenv.LookPath("powershell.exe")
 			if err != nil {
 				return nil, err
 			}
 			p.args = []string{shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"}
-			p.scriptURL = "https://claude.ai/install.ps1"
+			p.scriptURL = s.installPs1
 		} else {
-			shell, err := processenv.LookPath("bash")
+			if s.installSh == "" {
+				return nil, errors.New(tr("CLI not found"))
+			}
+			shell, err := processenv.LookPath(shellName)
 			if err != nil {
 				return nil, err
 			}
+			p.scriptURL = s.installSh
 			p.args = []string{shell, "-s"}
 		}
 		return p, nil
@@ -93,8 +114,8 @@ func installPlan(ctx context.Context, id, bin string, env []string) (*plan, erro
 
 func missingInfo(ctx context.Context, id, bin string, env []string) Info {
 	info := Info{Path: bin, Install: true}
-	if _, ok := specs[id]; !ok {
-		return Info{Path: bin}
+	if !specs[id].hasInstaller() {
+		return Info{Path: bin, Missing: true}
 	}
 	p, err := installPlan(ctx, id, bin, env)
 	if err != nil {

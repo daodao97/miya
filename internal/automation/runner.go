@@ -65,12 +65,6 @@ type Runner struct {
 	WorktreeRoot string
 	// Probe probes a condition off the host's thread; replaced in tests.
 	Probe func(c Condition, dir string) ProbeResult
-	// Report posts a run that notifies, even one kept off the phone, in the
-	// chat of the Bot the automation is given to; nil posts nothing.
-	Report func(a Automation, run Run, title, body string, needsUser bool)
-	// Bot is the agent and access of a Bot, for the runs of an automation
-	// given to it; nil knows no Bots.
-	Bot func(id string) (agent string, access Access, ok bool)
 	// Hold says why an agent's triggered runs should wait, "" when they
 	// may start; nil never holds.
 	Hold func(agent string) string
@@ -192,19 +186,50 @@ func (rn *Runner) Enabled() bool {
 	return rn != nil && (rn.Store.AnyEnabled() || rn.listen && !rn.Store.WebhookDisabled)
 }
 
+// HasDueWithin reports whether an automation is running now or scheduled to
+// fire within window, so the host can prevent idle sleep before it runs.
+func (rn *Runner) HasDueWithin(window time.Duration) bool {
+	if rn == nil {
+		return false
+	}
+	if len(rn.Active) > 0 {
+		return true
+	}
+	now := rn.Now()
+	horizon := now.Add(window)
+	for _, a := range rn.Store.Automations {
+		if !a.Enabled {
+			continue
+		}
+		base := a.Due
+		if base.IsZero() {
+			base = a.Created
+		}
+		next := a.Next(base)
+		if !next.IsZero() && !next.After(horizon) {
+			return true
+		}
+	}
+	return false
+}
+
 // due is the latest scheduled time of a that has come and has no run yet,
 // zero when none has. Times missed while asleep make one run.
 func due(a Automation, now time.Time) time.Time {
+	s, err := ParseCron(a.Schedule)
+	if err != nil {
+		return time.Time{}
+	}
 	base := a.Due
 	if base.IsZero() {
 		base = a.Created
 	}
-	next := a.Next(base)
+	next := s.Next(base)
 	if next.IsZero() || next.After(now) {
 		return time.Time{}
 	}
 	for i := 0; i < 100000; i++ {
-		n := a.Next(next)
+		n := s.Next(next)
 		if n.IsZero() || n.After(now) {
 			break
 		}
@@ -270,16 +295,13 @@ func (rn *Runner) startRun(id string, ev WakeEvent) error {
 	run := Run{Started: now, Round: 1, Rounds: a.Rounds, Result: Running, CatchUp: catchUp,
 		WakeSource: ev.Source, WakeTrigger: ev.Trigger, WakeReason: ev.Reason}
 	thread := 0
-	agent, access, botErr := rn.runAs(a)
 	if info, err := os.Stat(a.Project); err != nil || !info.IsDir() {
 		run.Result, run.Summary, run.Finished = Failed, "Project directory does not exist: "+a.Project, now
-	} else if botErr != nil {
-		run.Result, run.Summary, run.Finished = Failed, botErr.Error(), now
 	} else if a.Worktree {
 		rn.startInWorktree(a, run, prev, ev)
 		return nil
-	} else if thread = rn.Submit(model.SendRequest{Agent: agent, Bot: a.Bot, Project: a.Project, Text: rn.runText(a, prev, ev), Policy: access.Policy(), MemoryControl: true}); thread == 0 {
-		run.Result, run.Summary, run.Finished = Failed, model.AgentName(agent)+" is not ready", now
+	} else if thread = rn.Submit(model.SendRequest{Agent: a.Agent, ProfileID: a.EffectiveProfileID(), Project: a.Project, Text: rn.runText(a, prev, ev), Policy: a.Access.Policy(), MemoryControl: true, From: automationSource(a)}); thread == 0 {
+		run.Result, run.Summary, run.Finished = Failed, model.AgentName(a.Agent)+" is not ready", now
 	}
 	rn.Store.AddRun(id, run)
 	if thread != 0 {
@@ -293,21 +315,6 @@ func (rn *Runner) startRun(id string, ev WakeEvent) error {
 		return errors.New(run.Summary)
 	}
 	return nil
-}
-
-// runAs is the agent and access a run of a has: for an automation given to a
-// Bot, the Bot's agent and the narrower of the two access levels, as the Bot
-// is now.
-func (rn *Runner) runAs(a Automation) (string, Access, error) {
-	if a.Bot == "" {
-		return a.Agent, a.Access, nil
-	}
-	if rn.Bot != nil {
-		if agent, access, ok := rn.Bot(a.Bot); ok {
-			return agent, Narrower(a.Access, access), nil
-		}
-	}
-	return "", "", errors.New("The Bot this automation is given to no longer exists")
 }
 
 // attach makes thread the conversation of a's run in progress, r.
@@ -403,12 +410,18 @@ func (rn *Runner) afterCheck(id string, r *ActiveRun, passed bool, output, reply
 	r.round++
 	rn.updateRun(id, r, func(run *Run) { run.Round = r.round })
 	rn.Persist()
-	if rn.Submit(model.SendRequest{ThreadID: r.Thread, Text: checkMessage(a, r.round-1, output), MemoryControl: true}) == 0 {
+	if rn.Submit(model.SendRequest{ThreadID: r.Thread, Text: checkMessage(a, r.round-1, output), MemoryControl: true, From: automationSource(a)}) == 0 {
 		rn.finish(id, Failed, "Unable to start the next round")
 	}
 }
 
 // checkMessage asks for the next round, with what the check said.
+// automationSource is who an automation's messages to its run say sent
+// them.
+func automationSource(a Automation) *model.MessageSource {
+	return &model.MessageSource{Kind: model.SourceAutomation, Title: a.Name}
+}
+
 func checkMessage(a Automation, round int, output string) string {
 	if strings.TrimSpace(output) == "" {
 		output = "(no output)"
@@ -460,9 +473,6 @@ func (rn *Runner) notice(a Automation, run Run) {
 		rn.Persist()
 		rn.host.Changed()
 		return
-	}
-	if rn.Report != nil && a.Bot != "" {
-		rn.Report(a, run, a.Name+" · "+ResultLabel(run.Result), noticeBody(a, run), run.Result == Failed || run.Report != nil && run.Report.NeedsUser)
 	}
 	if a.NotifyNever {
 		// Not quiet: what the run asks still waits in what needs the person.

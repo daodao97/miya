@@ -5,6 +5,73 @@ import (
 	"time"
 )
 
+func TestResultReadyTracksPendingReadableCompletions(t *testing.T) {
+	m, now := harness(t, 4)
+	in := input("first")
+	in.Notify = true
+	if err := m.Pause(in.From, true); err != nil {
+		t.Fatal(err)
+	}
+	check := func(id string, want bool) {
+		t.Helper()
+		rev, receivers := m.ResultReceivers()
+		if rev != m.Revision() || receivers[in.From] != want || receivers[ref("other")] {
+			t.Fatalf("task %s, want ready=%v, got %v (rev %d)", id, want, receivers, rev)
+		}
+		delete(receivers, in.From)
+		if _, next := m.ResultReceivers(); next[in.From] != want {
+			t.Fatal("a UI read mutated the published view")
+		}
+	}
+	first := create(t, m, in)
+	check(first.ID, false)
+	observe(t, m, Event{TaskID: first.ID, State: Completed, Result: Result{Text: "Review complete"}})
+	check(first.ID, true)
+	in.RequestID = "second"
+	second := create(t, m, in)
+	observe(t, m, Event{TaskID: second.ID, State: Completed, Result: Result{Text: "Tests passed"}})
+	accept := func(id string, value bool) {
+		t.Helper()
+		task, err := m.Read(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ReviewResult(id, task.Revision, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accept(first.ID, true)
+	check(second.ID, true)
+	accept(second.ID, true)
+	check(first.ID, false)
+	accept(first.ID, false)
+	check(first.ID, true)
+	if !m.Paused(in.From) {
+		t.Fatal("review changed delivery preferences")
+	}
+	*now = now.Add(DeliveryTTL)
+	if err := m.ExpireDeliveries(); err != nil {
+		t.Fatal(err)
+	}
+	check(first.ID, false)
+	for _, tc := range []struct {
+		name   string
+		state  State
+		result string
+		notify bool
+	}{
+		{"missing report", Completed, "", true},
+		{"failed", Failed, "diagnostic", true},
+		{"interrupted", Interrupted, "partial", true},
+		{"record only", Completed, "report", false},
+	} {
+		in.RequestID, in.Notify = tc.name, tc.notify
+		task := create(t, m, in)
+		observe(t, m, Event{TaskID: task.ID, State: tc.state, Result: Result{Text: tc.result}})
+		check(task.ID, false)
+	}
+}
+
 func TestNotificationsCoalesceButNeverReplayUncertainSubmissions(t *testing.T) {
 	m, _ := harness(t, 4)
 	in := input("one")
@@ -30,6 +97,9 @@ func TestNotificationsCoalesceButNeverReplayUncertainSubmissions(t *testing.T) {
 	d, err = m.ClaimDelivery(in.From)
 	if err != nil || len(d.TaskIDs) != 2 {
 		t.Fatalf("claim: %+v %v", d, err)
+	}
+	if _, receivers := m.ResultReceivers(); len(receivers) != 0 {
+		t.Fatal("in-flight delivery still flagged as ready", receivers)
 	}
 	if err := m.DeliveryOutcome(d.ID, "", "unknown", "start acknowledgement timed out"); err != nil {
 		t.Fatal(err)

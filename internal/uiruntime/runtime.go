@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// The controller was written against getter/setter pairs. In MyGo's
-// immediate-mode UI the view reads them on every frame, so a signal only
-// needs to hold its value and ask the window for a new frame when it
-// changes. Every setter runs on the main thread (through dispatch), as do
-// the views that read it.
+// CreateSignal wraps a getter/setter pair that triggers a redraw on change.
+// Every setter runs on the UI thread (through RunOnMain / w.Update / handlers).
 func CreateSignal[T any](initial T) (func() T, func(T)) {
 	value := initial
 	return func() T { return value }, func(next T) {
@@ -66,6 +63,16 @@ func CurrentWindow() Window {
 var RunOnMain = func(f func()) {
 	WindowMu.Lock()
 	w := appWindow
+	if w == nil {
+		// With the main window closed, a companion window that is still
+		// open (a workspace's own window) runs the work instead.
+		for _, c := range companions {
+			if cw, ok := c.(Window); ok {
+				w = cw
+				break
+			}
+		}
+	}
 	if w == nil && !InlineDispatch.Load() {
 		Pending = append(Pending, f)
 		WindowMu.Unlock()
@@ -126,7 +133,21 @@ var companions []Invalidator
 func AddCompanionWindow(w Invalidator) (remove func()) {
 	WindowMu.Lock()
 	companions = append(companions, w)
+	var queued []func()
+	var cw Window
+	if appWindow == nil {
+		if win, ok := w.(Window); ok && len(Pending) > 0 {
+			cw = win
+			queued = Pending
+			Pending = nil
+		}
+	}
 	WindowMu.Unlock()
+	if cw != nil {
+		for _, f := range queued {
+			cw.Update(f)
+		}
+	}
 	return func() {
 		WindowMu.Lock()
 		defer WindowMu.Unlock()

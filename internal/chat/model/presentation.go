@@ -7,6 +7,8 @@ type MessagePresentation struct {
 	Title   string                `json:"title,omitempty"`
 	Icon    string                `json:"icon,omitempty"`
 	Format  string                `json:"format,omitempty"` // text, markdown, diff or files
+	Action  string                `json:"action,omitempty"` // read, search, list, edit, execute
+	Paths   []string              `json:"paths,omitempty"`
 	Changes []PresentedFileChange `json:"changes,omitempty"`
 	Plan    []PresentedPlanStep   `json:"plan,omitempty"`
 }

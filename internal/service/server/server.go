@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 
 	"miya/internal/async"
 	"miya/internal/chat/model"
+	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/remote"
 	"miya/internal/selfupdate"
 	svcproto "miya/internal/service/protocol"
@@ -34,6 +36,7 @@ type Service struct {
 	exeTime       time.Time
 	Updates       UpdateBackend
 	updateWorking bool
+	awake         *keepAwake
 
 	// Owned by the executor.
 	IdleSince    time.Time
@@ -44,6 +47,7 @@ type Service struct {
 
 // svcPeer is a connected window.
 type Peer struct {
+	ctx      context.Context
 	conn     net.Conn
 	Wire     *remote.Conn
 	out      chan []byte
@@ -53,10 +57,13 @@ type Peer struct {
 
 	// Owned by the executor: the subscribed conversation and what the
 	// window has of it.
-	Sub       int
-	sent      map[int]uint64
-	order     []int
-	lastState []byte
+	Sub         int
+	sent        map[int]uint64
+	order       []int
+	lastState   []byte
+	panelWindow bool
+
+	panelReplies sync.Map // delivery ID to chan svcproto.PanelResult
 }
 
 func (p *Peer) Write(data []byte) error {
@@ -103,6 +110,9 @@ func (s *Service) Serve(ln net.Listener) {
 }
 
 func (s *Service) HandleConn(p *Peer) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.ctx = ctx
 	if p.Wire != nil {
 		p.out = make(chan []byte, 64)
 		go func() {
@@ -260,6 +270,7 @@ func (s *Service) PublishLoop() {
 }
 
 func (s *Service) publish() {
+	s.updateKeepAwake()
 	st := s.host.SnapshotState()
 	data, err := json.Marshal(svcproto.Envelope{Event: "state", State: &st})
 	if err != nil {
@@ -342,6 +353,7 @@ func (s *Service) watchIdle(every time.Duration) {
 }
 
 func (s *Service) CheckIdle() {
+	s.updateKeepAwake()
 	busy := s.Busy()
 	if s.QuitWhenIdle && !busy {
 		s.Stop()
@@ -358,18 +370,71 @@ func (s *Service) CheckIdle() {
 	}
 }
 
+func (s *Service) updateKeepAwake() {
+	if s.awake == nil {
+		return
+	}
+	needed := s.Busy()
+	if !needed {
+		if ka, ok := s.host.(interface{ ServiceKeepAwake() bool }); ok {
+			needed = ka.ServiceKeepAwake()
+		}
+	}
+	s.awake.Set(needed)
+}
+
 // snapshotState is the state windows show, without messages.
 
 func New(host Host, ex *async.Executor) *Service {
-	return &Service{host: host, exec: ex, peers: map[*Peer]bool{}, Dirty: make(chan struct{}, 1), Quit: make(chan struct{}), IdleTimeout: serviceIdleTimeout}
+	return &Service{host: host, exec: ex, peers: map[*Peer]bool{}, Dirty: make(chan struct{}, 1), Quit: make(chan struct{}), IdleTimeout: serviceIdleTimeout, awake: newKeepAwake()}
 }
 func (s *Service) SetExecutable(path string, at time.Time) { s.exe, s.exeTime = path, at }
-func (s *Service) Stop()                                   { s.quitOnce.Do(func() { s.host.ServiceStop(); close(s.Quit) }) }
+func (s *Service) Stop() {
+	s.quitOnce.Do(func() {
+		s.awake.Release()
+		s.host.ServiceStop()
+		close(s.Quit)
+	})
+}
 func (s *Service) Busy() bool {
 	return s.updateWorking || s.Updates != nil && s.Updates.Busy() || s.host.ServiceBusy()
 }
 func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 	switch req.Op {
+	case svcproto.PanelRegisterOp:
+		p.panelWindow = true
+		return nil, nil
+	case svcproto.PanelResultOp:
+		return nil, p.acceptPanelResult(req.Args)
+	case mcpproto.PanelOp, mcpproto.PanelControlOp:
+		if p == nil || p.ctx == nil || req.ID == 0 {
+			return nil, fmt.Errorf("Invalid panel tool transport")
+		}
+		req.Context = p.ctx
+		action, err := s.host.ServiceRequest(req)
+		if err != nil {
+			return nil, err
+		}
+		panel, ok := action.(svcproto.PanelDispatch)
+		if !ok {
+			return nil, fmt.Errorf("Invalid panel tool action")
+		}
+		return s.preparePanel(p, panel)
+	case mcpproto.UIOp:
+		if p == nil || p.ctx == nil || req.ID == 0 || p.Wire != nil {
+			return nil, fmt.Errorf("Invalid transport for UI")
+		}
+		req.Context = p.ctx
+		return s.host.ServiceRequest(req)
+	case mcpproto.RemoteWorkOp, svcproto.RemoteWorkRunOp:
+		if p == nil || p.ctx == nil || req.ID == 0 || (req.Op == mcpproto.RemoteWorkOp) != (p.Wire == nil) {
+			return nil, fmt.Errorf("Invalid transport for remote work")
+		}
+		req.Context = p.ctx
+		if req.Op == svcproto.RemoteWorkRunOp {
+			req.Context = p.Wire.Context()
+		}
+		return s.host.ServiceRequest(req)
 	case "hello":
 		return svcproto.Hello{Release: selfupdate.Version(), SelfUpdate: s.Updates != nil, Version: svcproto.Version, Exe: s.exe, ExeTime: s.exeTime, PID: os.Getpid(), Busy: s.Busy(), Remote: s.Persistent}, nil
 	case "miyaUpdate":

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"miya/internal/agent/account"
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/cliupdate"
 	codex "miya/internal/agent/codex/native"
@@ -21,16 +22,18 @@ import (
 	integrations "miya/internal/agent/integrations"
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
+	"miya/internal/agentui"
 	"miya/internal/apns"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	threadlist "miya/internal/chat/history"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/desktop/control"
 	"miya/internal/mcp/access"
-	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
 	"miya/internal/prefs"
@@ -42,26 +45,32 @@ import (
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/statecard"
 	"miya/internal/textutil"
+	"miya/internal/translate"
 	"miya/internal/uiruntime"
 )
 
 type Controller struct {
+	phoneReceipts phoneReceipts
+	phoneSessions phoneSessionStore
+	// Unsent attachment paths are local to the window, like the composer.
+	draftAttachments map[int][]string
+
+	uiStore      *agentui.Store
+	panelHandler func(svcproto.PanelRequest) svcproto.PanelResult
 	appmodel.WindowState
 	// CheckAgentCLI and UpgradeAgentCLI read and update an agent CLI's
 	// version, off the main thread: cliupdate.Check and cliupdate.Upgrade
 	// when nil. Tests replace them so that no package manager runs.
 	CheckAgentCLI   func(ctx context.Context, id, bin string, env []string) cliupdate.Info
 	UpgradeAgentCLI func(ctx context.Context, id, bin string, env []string) cliupdate.Info
-	desktopMu       sync.Mutex
-	Desktop         *control.Server
+	desktopMu             sync.Mutex
+	Desktop               *control.Server
+	desktopVoice          *desktopVoiceSession
+	DesktopVoiceCuaAgents func() []string
 	runtimeMu       sync.Mutex
 	runtimePath     string
 	runtime         *tracker.Manager
 	mem             manager.Manager // memory state; reach it through memories
-
-	// bots are the Bots: the store in the service, the service's list in a
-	// window. See bots.go.
-	bots botState
 
 	// cards are the conversations' state cards, in the process that keeps
 	// them: nil in a window of the service. See statecards.go.
@@ -69,10 +78,13 @@ type Controller struct {
 
 	// waiting is the service's list of the conversations that wait for the
 	// person, in a window of the service. See WaitingThreads.
-	waiting map[string]string
+	waiting         map[string]string
+	waitingVersions map[string]int64
 
 	// auto is the automations, in the controller that runs them.
 	Auto *automation.Runner
+
+	bgWg sync.WaitGroup
 	// miyaPending are the answers Miya's own cards wait for.
 	miyaPending map[string]chan bool
 	miyaSerial  int
@@ -92,6 +104,7 @@ type Controller struct {
 	mcpSessionAccess    access.Grants
 	fastMode            bool
 	Push                *notification.Hub
+	desktopUnreadLoaded bool
 	// Pressure tells background model work to hold back; only the
 	// background service has one.
 	Pressure              *pressure.Monitor
@@ -100,6 +113,14 @@ type Controller struct {
 	ClaudeError           string
 	ClaudeArgs, ClaudeEnv []string
 	ClaudeCommand         string
+	Profiles              profile.Config
+	ProfileViewsCache     []profile.View
+	ProfileError          string
+	memoryProfileID       string
+	CodexRuntimes         *CodexRuntimeManager
+	primaryCodexProfileID string
+	claudeProfiles        map[string]*claudeProfileRuntime
+	piProfiles        map[string]*piProfileRuntime
 	// claudeModel and claudeEffort are Claude Code's choices, "" its default.
 	ClaudeModel, ClaudeEffort string
 	// claudeDefaultModel is the model Claude Code uses when none is chosen.
@@ -111,7 +132,10 @@ type Controller struct {
 
 	ClaudeRuns map[int]*claude.Client
 	// Pi is the pi agent's command, choices and running processes.
-	Pi piState
+	Pi                  piState
+	Antigravity         antigravityState
+	AgentAccounts       map[string]bool
+	agentAccountsCancel context.CancelFunc
 	// Providers are the model providers configured in Miya.
 	Providers providerState
 	// agents records which agents the user turned on or off, and installs
@@ -140,10 +164,17 @@ type Controller struct {
 	quotaStatus        string
 	quotaVersion       int
 	quotaCancel        context.CancelFunc
+	phoneQuota         phoneQuotaState
 	DraftPermission    func() string
 	SetDraftPermission func(string)
+	SelectedProfile        func() string
+	SetSelectedProfile     func(string)
+	pendingSwitchThreadID  int
+	pendingSwitchAgent     string
+	pendingSwitchProfileID string
 
 	SetProjects func([]projectmodel.Project)
+	SetBots     func([]bot.View)
 
 	SetThreads func([]model.Thread)
 
@@ -168,15 +199,21 @@ type Controller struct {
 
 	Client *codex.Client
 
-	Serial          int
-	connectionID    int
-	Closed          bool
-	RemoteTerminals atomic.Int64
+	Serial             int
+	connectionID       int
+	Closed             bool
+	RemoteTerminals    atomic.Int64
+	remoteWorkCommands atomic.Int64
 
 	Connecting       bool
 	connectionCancel context.CancelFunc
 
 	DesktopReadPending map[string]int64 // window acknowledgements awaiting a service snapshot
+	idleCompaction     idleCompactionState
+	checkpoints        checkpointControllerState
+	autoResume         autoResumeState
+	botsState          botControllerState
+	uiFollowUpReceipts map[string]map[string]any
 
 	SetRevision func(int)
 }
@@ -197,20 +234,28 @@ func newChatController() *Controller {
 		setProjects(projects)
 		projectregistry.SaveProjectOrder(projects)
 	}
+	c.InitBots("")
 	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
 	c.InstallNotifications()
 	c.Active, c.SetActive = uiruntime.CreateSignal(0)
 	c.Agent, c.SetAgent = uiruntime.CreateSignal("codex")
+	c.SelectedProfile, c.SetSelectedProfile = uiruntime.CreateSignal("")
+	c.memoryProfileID = prefs.Load("memoryProfileID")
 	c.applyClaudeCommand(claude.LoadCommand())
 	c.ClaudeModel, c.ClaudeEffort = prefs.Load("claudeModel"), prefs.Load("claudeEffort")
 	c.claudeDefaultModel = prefs.Load("claudeDefaultModel")
 	c.claudeModels = loadClaudeModels()
 	c.loadPiSettings()
+	c.loadAntigravitySettings()
+	c.Translation = translate.LoadSettings(prefs.Load)
+	c.loadProjectIconPreference()
 	c.loadProviders()
 	c.agents = loadAgentSwitches()
 	c.Draft, c.SetDraft = uiruntime.CreateSignal("")
 	c.Model, c.SetModel = uiruntime.CreateSignal("")
 	c.Effort, c.SetEffort = uiruntime.CreateSignal("")
+	c.loadProfiles()
+	c.CodexRuntimes = NewCodexRuntimeManager()
 	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
 	initialPermissionPolicy := prefs.LoadPermissionPolicy()
 	var setPermissionPolicy func(string)
@@ -250,6 +295,7 @@ func newChatController() *Controller {
 		prefs.Save(lastWorkspaceKey, c.Cwd)
 	}
 	c.ProjectCache = threadlist.Load()
+	c.repairCachedThreadProfiles()
 	c.LoadDesktopUnread()
 	c.AssignCachedThreadIDs()
 	projects := projectregistry.LoadProjects(c.Cwd, integrations.Projects())
@@ -259,7 +305,7 @@ func newChatController() *Controller {
 	}
 	sort.Strings(cachedPaths)
 	for _, path := range cachedPaths {
-		if legacyContactWorkspace(path) {
+		if c.isInternalWorkspace(path) {
 			continue
 		}
 		found := false
@@ -275,7 +321,7 @@ func newChatController() *Controller {
 	}
 	visibleProjects := projects[:0]
 	for _, p := range projects {
-		if !legacyContactWorkspace(p.Path) {
+		if !c.isInternalWorkspace(p.Path) {
 			visibleProjects = append(visibleProjects, p)
 		}
 	}
@@ -284,18 +330,33 @@ func newChatController() *Controller {
 		c.SetThreads(cached)
 		c.SetHistoryStatus("")
 	}
-	c.Ctx, c.Cancel = context.WithCancel(context.Background())
+	baseCtx, baseCancel := context.WithCancel(context.Background())
+	c.Ctx = baseCtx
+	var cancelOnce sync.Once
+	c.Cancel = func() {
+		cancelOnce.Do(func() {
+			c.Closed = true
+			if c.agentAccountsCancel != nil {
+				c.agentAccountsCancel()
+			}
+			baseCancel()
+			if c.CodexRuntimes != nil {
+				c.CodexRuntimes.CloseAll()
+			}
+			if c.Client != nil {
+				c.Client.Close()
+			}
+			c.bgWg.Wait()
+		})
+	}
 	uiruntime.OnCleanup(func() {
 		for _, t := range c.Threads() {
 			c.BackendOf(t).Suspend(t)
 		}
-		c.Closed = true
 		c.Cancel()
-		if c.Client != nil {
-			c.Client.Close()
-		}
 	})
 	c.discoverAll()
+	c.startAgentAccountChecks()
 	return c
 }
 
@@ -307,7 +368,7 @@ func (c *Controller) SelectedPermissionPolicy() string {
 }
 
 func (c *Controller) rememberProject(path string) {
-	if legacyContactWorkspace(path) {
+	if c.isInternalWorkspace(path) {
 		return
 	}
 	if items, added := projectregistry.Remember(c.Projects(), path); added {
@@ -330,11 +391,22 @@ func (c *Controller) RenameProject(path, name string) {
 // project cache. The Codex archive call is intentionally separate so the UI
 // can also remove locally-created threads that have no server ID yet.
 func (c *Controller) removeThreadLocal(id int, serverID string) {
+	delete(c.draftAttachments, id)
+	c.cancelIdleCompaction(id)
+	c.cancelAutoResume(id)
+	if serverID != "" {
+		c.clearActiveTurn(serverID)
+	}
+	target := c.ThreadWithID(id)
+	targetAgent := model.ThreadAgent(target)
+	targetProfile := model.ThreadProfileID(target)
 	project := c.ThreadWorkspace(id)
+	c.checkpointRemoveThread(id, serverID, project)
 	withoutThread := func(items []model.Thread) []model.Thread {
 		filtered := make([]model.Thread, 0, len(items))
 		for _, item := range items {
-			if item.ID == id || (serverID != "" && item.ServerID == serverID) {
+			if item.ID == id || (serverID != "" && item.ServerID == serverID &&
+				(target.ID == 0 || (model.ThreadAgent(item) == targetAgent && model.ThreadProfileID(item) == targetProfile))) {
 				continue
 			}
 			filtered = append(filtered, item)
@@ -374,8 +446,6 @@ func (c *Controller) ArchiveThread(t model.Thread) {
 	c.BackendOf(t).Archive(t)
 }
 
-func (c *Controller) archiveCodexThread(t model.Thread) { c.codexAdapter().Archive(t) }
-
 func (c *Controller) DeleteThread(t model.Thread) {
 	if c.Remote != nil {
 		c.forward("delete", t.ID)
@@ -383,10 +453,9 @@ func (c *Controller) DeleteThread(t model.Thread) {
 	}
 	c.stopFollowUps(t)
 	c.stateCardThreadDeleted(t)
+	c.endAgentUI(t, true)
 	c.BackendOf(t).Delete(t)
 }
-
-func (c *Controller) deleteCodexThread(t model.Thread) { c.codexAdapter().Delete(t) }
 
 func (c *Controller) removeProject(path string, deleteConfig bool) {
 	path, _ = filepath.Abs(path)
@@ -420,7 +489,21 @@ func (c *Controller) DeleteProject(path string) {
 	c.removeProject(path, true)
 }
 
+func (c *Controller) goBg(fn func()) {
+	if c.Closed {
+		return
+	}
+	c.bgWg.Add(1)
+	go func() {
+		defer c.bgWg.Done()
+		fn()
+	}()
+}
+
 func (c *Controller) Dispatch(f func()) {
+	if c.Closed {
+		return
+	}
 	run := c.Run
 	if run == nil {
 		run = uiruntime.RunOnMain
@@ -482,50 +565,101 @@ func (c *Controller) ProjectBusy(path string) bool {
 	return false
 }
 
+func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thread, idx int, fn func(*model.Thread)) {
+	items := append([]model.Thread(nil), src...)
+	old := items[idx]
+	before := threadlist.MetaOf(old)
+	items[idx].Messages = append([]model.Message(nil), old.Messages...)
+	items[idx].Tasks = append([]model.ThreadTask(nil), old.Tasks...)
+	fn(&items[idx])
+	next := &items[idx]
+	if next.ServerID != "" {
+		next.PendingBranch = nil
+	}
+	if next.ExecutionID != "" && len(next.Messages) >= len(old.Messages) {
+		for j := len(old.Messages); j < len(next.Messages); j++ {
+			if next.Messages[j].ExecutionID == "" {
+				next.Messages[j].ExecutionID = next.ExecutionID
+			}
+		}
+	}
+	if next.Automation != "" && !next.AutomationUserReply {
+		// Live input and Miya's saved messages retain senders. A native
+		// history without them can make every automated prompt look human.
+		knownSenders := old.HistoryLoaded && !old.Loading
+		for j := len(old.Messages); j < len(next.Messages); j++ {
+			m := next.Messages[j]
+			if m.From != nil && m.From.Kind == model.SourceAutomation {
+				knownSenders = true
+			}
+			if knownSenders && m.ExecutionID == "" && msgfmt.IsUserPrompt(m) {
+				next.AutomationUserReply = true
+				break
+			}
+		}
+	}
+	if !next.Busy {
+		next.RunKey = ""
+	} else if !old.Busy || old.RunKey == "" || (old.TurnID != "" && next.TurnID != "" && old.TurnID != next.TurnID) {
+		next.RunKey = textutil.NewID()
+	}
+	if len(next.Queue) == 0 {
+		next.QueueSeparate, next.QueueHeld = false, false
+	} else if old.Busy && !next.Busy && next.QueueSeparate && next.Status != "" {
+		next.QueueHeld = true
+	}
+	next.LiveOperation = msgfmt.LiveOperation(*next)
+	notification.UpdateCompletionBody(old, next)
+	if old.ServerID != next.ServerID && old.ServerID != "" {
+		c.stopFollowUps(old)
+		c.rememberForkedReference(old, path)
+	}
+	if old.Busy && !next.Busy || !old.StopRequested && next.StopRequested || old.ServerID != next.ServerID {
+		c.endAgentUI(old, false)
+	}
+	c.stateCardThreadUpdated(old, *next)
+	if active {
+		c.SetThreads(items)
+		if c.ProjectCache != nil && c.Cwd != "" {
+			c.ProjectCache[c.Cwd] = append([]model.Thread(nil), items...)
+		}
+	} else {
+		c.ProjectCache[path] = items
+		if old.Busy != next.Busy {
+			c.updateForegroundPressure(c.Threads())
+		}
+		c.RecordDesktopCompletion(old, *next)
+	}
+	// Streamed text changes no metadata: reorder and write the sidebar's
+	// cache only when what it keeps changed, not for every delta.
+	if threadlist.MetaOf(*next) != before {
+		c.RefreshProjectOrder()
+		threadlist.Persist(c.ProjectCache)
+	}
+	c.stateChanged()
+	if !active && next.Automation == "" && !c.isBotDelegatedCompletion(old, *next) {
+		if n, ok := notification.Completion(old, *next); ok {
+			c.deliverNotice(n, "completion")
+		}
+	}
+	if old.Busy && !next.Busy && len(next.Queue) > 0 {
+		done := next.ID
+		c.Dispatch(func() { c.drainQueue(done) })
+	}
+	c.idleCompactionOnThreadUpdate(old, *next)
+	c.checkpointOnThreadUpdate(old, *next, path)
+	c.autoResumeOnThreadUpdate(old, *next, path)
+	c.botOnThreadUpdate(old, *next, path)
+	if active && len(c.Handoffs) > 0 {
+		c.refreshHandoffs(next.ID)
+	}
+}
+
 func (c *Controller) Update(id int, fn func(*model.Thread)) {
-	items := append([]model.Thread(nil), c.Threads()...)
-	for i := range items {
-		if items[i].ID == id {
-			items[i].Messages = append([]model.Message(nil), items[i].Messages...)
-			items[i].Tasks = append([]model.ThreadTask(nil), items[i].Tasks...)
-			old := items[i]
-			before := threadlist.MetaOf(items[i])
-			wasBusy := items[i].Busy
-			fn(&items[i])
-			if items[i].ExecutionID != "" && len(items[i].Messages) >= len(old.Messages) {
-				for j := len(old.Messages); j < len(items[i].Messages); j++ {
-					if items[i].Messages[j].ExecutionID == "" {
-						items[i].Messages[j].ExecutionID = items[i].ExecutionID
-					}
-				}
-			}
-			notification.UpdateCompletionBody(old, &items[i])
-			if old.ServerID != items[i].ServerID && old.ServerID != "" {
-				c.stopFollowUps(old)
-				c.rememberForkedReference(old, c.Cwd)
-			}
-			c.botThreadUpdated(old, items[i], c.Cwd)
-			c.stateCardThreadUpdated(old, items[i])
-			c.SetThreads(items)
-			if c.ProjectCache != nil && c.Cwd != "" {
-				c.ProjectCache[c.Cwd] = append([]model.Thread(nil), items...)
-			}
-			// Streamed text changes no metadata: reorder and write the sidebar's
-			// cache only when what it keeps changed, not for every delta.
-			if threadlist.MetaOf(items[i]) != before {
-				c.RefreshProjectOrder()
-				threadlist.Persist(c.ProjectCache)
-			}
-			if c.Revision != nil {
-				c.SetRevision(c.Revision() + 1)
-			}
-			if wasBusy && !items[i].Busy && len(items[i].Queue) > 0 {
-				done := items[i].ID
-				c.Dispatch(func() { c.drainQueue(done) })
-			}
-			if len(c.Handoffs) > 0 {
-				c.refreshHandoffs(id)
-			}
+	cur := c.Threads()
+	for i := range cur {
+		if cur[i].ID == id {
+			c.applyThreadUpdate(c.Cwd, true, cur, i, fn)
 			return
 		}
 	}
@@ -536,47 +670,10 @@ func (c *Controller) Update(id int, fn func(*model.Thread)) {
 			continue
 		}
 		for i := range cached {
-			if cached[i].ID != id {
-				continue
+			if cached[i].ID == id {
+				c.applyThreadUpdate(path, false, cached, i, fn)
+				return
 			}
-			items := append([]model.Thread(nil), cached...)
-			old := items[i]
-			items[i].Messages = append([]model.Message(nil), old.Messages...)
-			items[i].Tasks = append([]model.ThreadTask(nil), old.Tasks...)
-			fn(&items[i])
-			if items[i].ExecutionID != "" && len(items[i].Messages) >= len(old.Messages) {
-				for j := len(old.Messages); j < len(items[i].Messages); j++ {
-					if items[i].Messages[j].ExecutionID == "" {
-						items[i].Messages[j].ExecutionID = items[i].ExecutionID
-					}
-				}
-			}
-			notification.UpdateCompletionBody(old, &items[i])
-			if old.ServerID != items[i].ServerID && old.ServerID != "" {
-				c.stopFollowUps(old)
-				c.rememberForkedReference(old, path)
-			}
-			c.botThreadUpdated(old, items[i], path)
-			c.stateCardThreadUpdated(old, items[i])
-			c.ProjectCache[path] = items
-			if old.Busy != items[i].Busy {
-				c.updateForegroundPressure(c.Threads())
-			}
-			c.RecordDesktopCompletion(old, items[i])
-			if threadlist.MetaOf(items[i]) != threadlist.MetaOf(old) {
-				c.RefreshProjectOrder()
-				threadlist.Persist(c.ProjectCache)
-			}
-			if c.Revision != nil {
-				c.SetRevision(c.Revision() + 1)
-			}
-			if n, ok := notification.Completion(old, items[i]); ok {
-				c.deliverNotice(n, "completion")
-			}
-			if old.Busy && !items[i].Busy && len(items[i].Queue) > 0 {
-				c.Dispatch(func() { c.drainQueue(id) })
-			}
-			return
 		}
 	}
 }
@@ -585,25 +682,23 @@ func (c *Controller) RefreshProjectOrder() {
 	if c.Projects == nil || c.SetProjects == nil {
 		return
 	}
-	projects := append([]projectmodel.Project(nil), c.Projects()...)
-	latest := func(path string) int64 {
+	orig := c.Projects()
+	projects := append([]projectmodel.Project(nil), orig...)
+	latest := make(map[string]int64, len(projects))
+	for _, p := range projects {
 		var result int64
-		for _, t := range c.ProjectCache[path] {
+		for _, t := range c.ProjectCache[p.Path] {
 			if t.LastActivityAt > result {
 				result = t.LastActivityAt
 			}
 		}
-		return result
+		latest[p.Path] = result
 	}
 	sort.SliceStable(projects, func(i, j int) bool {
-		li, lj := latest(projects[i].Path), latest(projects[j].Path)
-		if li != lj {
-			return li > lj
-		}
-		return false
+		return latest[projects[i].Path] > latest[projects[j].Path]
 	})
 	for i, project := range projects {
-		if project != c.Projects()[i] {
+		if project != orig[i] {
 			c.SetProjects(projects)
 			return
 		}
@@ -611,84 +706,7 @@ func (c *Controller) RefreshProjectOrder() {
 }
 
 func (c *Controller) Connect() {
-	if c.Remote != nil {
-		c.forward("connect", nil)
-		return
-	}
-	if c.Connecting || c.Ready() {
-		return
-	}
-	c.resetCodexSessions()
-	c.Connecting = true
-	c.connectionID++
-	generation, cwd := c.connectionID, c.Cwd
-	launch := c.codexLaunch()
-	c.Providers.codexApplied, c.Providers.codexStale = launchKey(launch), false
-	if c.connectionCancel != nil {
-		c.connectionCancel()
-	}
-	connectionCtx, cancel := context.WithCancel(c.Ctx)
-	c.connectionCancel = cancel
-	c.SetStatus("Connecting to Codex…")
-	c.SetHistoryStatus("Loading conversations…")
-	go func() {
-		ctx, done := context.WithTimeout(connectionCtx, 15*time.Second)
-		client, err := codex.StartWithEnv(ctx, "", cwd, append(os.Environ(), launch.Env...), append(mcpconfig.CodexArgs(cwd), launch.Args...)...)
-		done()
-		if err != nil {
-			c.Dispatch(func() {
-				if c.connectionID != generation {
-					return
-				}
-				c.Connecting = false
-				c.SetStatus(err.Error())
-				c.SetHistoryStatus("Unable to load conversations: " + err.Error() + ". Reconnect to retry.")
-			})
-			return
-		}
-		go func() {
-			select {
-			case <-connectionCtx.Done():
-				client.Close()
-			case <-client.Done():
-			}
-		}()
-		c.Dispatch(func() {
-			if c.connectionID != generation {
-				go client.Close()
-				return
-			}
-			c.Client = client
-			c.Connecting = false
-			c.SetReady(true)
-			c.SetStatus("Connected · Codex app-server")
-			c.QuotaLimits = account.Limits{}
-			c.refreshQuota()
-			c.loadThreadList(connectionCtx, client, c.Cwd, generation)
-			c.loadModels(connectionCtx, client, generation)
-		})
-		for frame := range client.Events() {
-			f := frame
-			c.Dispatch(func() {
-				if c.Client == client && c.connectionID == generation {
-					c.Handle(f)
-					if f.Method == "turn/completed" {
-						c.codexTurnSettled()
-					}
-				}
-			})
-		}
-		c.Dispatch(func() {
-			if c.Client != client || c.connectionID != generation {
-				return
-			}
-			c.SetReady(false)
-			c.SetApprovals(nil)
-			c.SetStatus(client.Err().Error())
-			c.SetHistoryStatus("Connection lost. Reconnect to retry.")
-			c.resetCodexSessions()
-		})
-	}()
+	c.ConnectProfile(c.DefaultProfileID(catalog.Codex))
 }
 
 func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, cwd string, generation int) {
@@ -700,7 +718,7 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 	}
 	watchdog := time.AfterFunc(20*time.Second, func() {
 		c.Dispatch(func() {
-			if c.Client == client && c.connectionID == generation && c.HistoryStatus() == "Loading conversations…" {
+			if c.Client == client && c.connectionID == generation && c.Cwd == cwd && c.HistoryStatus() == "Loading conversations…" {
 				c.SetHistoryStatus("History request timed out. Reconnect to retry.")
 			}
 		})
@@ -712,16 +730,15 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 		err  error
 	}
 	var received int
-	var firstErr error
 	apply := func(result result) {
+		if result.cwd == cwd {
+			watchdog.Stop()
+		}
 		c.Dispatch(func() {
 			if c.Client != client || c.connectionID != generation {
 				return
 			}
 			received++
-			if result.err != nil && firstErr == nil {
-				firstErr = result.err
-			}
 			if c.ProjectCache == nil {
 				c.ProjectCache = make(map[string][]model.Thread)
 			}
@@ -752,7 +769,9 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 						found = true
 						items[i].Title = msgfmt.ConversationTitle(remote.Name, remote.Preview, items[i].Title)
 						items[i].Age = time.Unix(remote.UpdatedAt, 0).Format("Jan 2")
-						items[i].LastActivityAt = max(items[i].LastActivityAt, remote.UpdatedAt*1000)
+						if !items[i].Busy {
+							items[i].LastActivityAt = max(items[i].LastActivityAt, remote.UpdatedAt*1000)
+						}
 						break
 					}
 				}
@@ -766,26 +785,29 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 			c.ProjectCache[projectPath] = append([]model.Thread(nil), items...)
 			if projectPath == c.Cwd {
 				c.SetThreads(items)
+				if result.err != nil && len(items) == 0 {
+					c.SetHistoryStatus("History unavailable: " + result.err.Error())
+				} else {
+					c.SetHistoryStatus("")
+				}
 			}
 			if received == len(projectPaths) {
 				c.RefreshProjectOrder()
 			}
 			threadlist.Persist(c.ProjectCache)
-			// Any successful project means the blocking loading state is over.
-			if result.err == nil || len(result.data) > 0 {
-				c.SetHistoryStatus("")
-			} else if received == len(projectPaths) && len(c.Threads()) == 0 && firstErr != nil {
-				c.SetHistoryStatus("History unavailable: " + firstErr.Error())
-			}
 		})
 	}
 
 	sem := make(chan struct{}, 4)
 	for _, projectPath := range projectPaths {
-		projectPath := projectPath
 		go func() {
-			if info, err := os.Stat(projectPath); err != nil || !info.IsDir() {
+			info, err := os.Stat(projectPath)
+			if err != nil {
 				apply(result{cwd: projectPath, err: err})
+				return
+			}
+			if !info.IsDir() {
+				apply(result{cwd: projectPath, err: fmt.Errorf("workspace is not a directory: %s", projectPath)})
 				return
 			}
 			sem <- struct{}{}
@@ -795,7 +817,7 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 			var history struct {
 				Data []codex.Thread `json:"data"`
 			}
-			err := client.Call(callCtx, "thread/list", map[string]any{
+			err = client.Call(callCtx, "thread/list", map[string]any{
 				"cwd": projectPath, "limit": threadPageSize, "sortKey": "updated_at",
 				"modelProviders": []string{}, "sourceKinds": []string{"cli", "vscode", "exec", "appServer", "unknown"},
 			}, &history)
@@ -809,49 +831,6 @@ func (c *Controller) loadThreadList(ctx context.Context, client *codex.Client, c
 		<-ctx.Done()
 		watchdog.Stop()
 	}()
-}
-
-func (c *Controller) loadModels(ctx context.Context, client *codex.Client, generation int) {
-	go func() {
-		var models struct {
-			Data []codex.Model `json:"data"`
-		}
-		var config struct {
-			Config struct {
-				Model string `json:"model"`
-			} `json:"config"`
-		}
-		if err := client.Call(ctx, "model/list", map[string]any{"limit": 100}, &models); err != nil {
-			return
-		}
-		_ = client.Call(ctx, "config/read", map[string]any{}, &config)
-		c.Dispatch(func() {
-			if c.Client != client || c.connectionID != generation {
-				return
-			}
-			if list, ok := c.codexProviderModels(); ok {
-				models.Data = list
-			}
-			c.SetModels(models.Data)
-			selected := config.Config.Model
-			if selected == "" {
-				for _, m := range models.Data {
-					if m.IsDefault {
-						selected = m.Model
-						break
-					}
-				}
-			}
-			if selected == "" && len(models.Data) > 0 {
-				selected = models.Data[0].Model
-			}
-			c.SelectModel(selected)
-		})
-	}()
-}
-
-func (c *Controller) readHistory(t model.Thread) {
-	c.Resume(t, nil)
 }
 
 // changeWorkspace changes the selected project while keeping Codex sessions
@@ -881,6 +860,8 @@ func (c *Controller) ChangeWorkspace(path string) error {
 		return nil
 	}
 
+	c.saveDraftAttachments()
+	c.SetAttachments(nil)
 	if c.ProjectCache == nil {
 		c.ProjectCache = make(map[string][]model.Thread)
 	}
@@ -901,7 +882,9 @@ func (c *Controller) ChangeWorkspace(path string) error {
 	}
 	c.ProjectCache[c.Cwd] = cached
 	c.Cwd = abs
-	prefs.Save(lastWorkspaceKey, abs)
+	if !c.isInternalWorkspace(abs) {
+		prefs.Save(lastWorkspaceKey, abs)
+	}
 	c.rememberProject(abs)
 	cachedThreads := append([]model.Thread(nil), c.ProjectCache[abs]...)
 	c.SetThreads(cachedThreads)
@@ -912,7 +895,14 @@ func (c *Controller) ChangeWorkspace(path string) error {
 	}
 	c.SetActive(0)
 	c.SetDraft("")
-	if c.Ready() && c.Client != nil {
+	refreshed := false
+	for _, rt := range c.codexRuntimes().All() {
+		if rt.Ready && rt.Client != nil {
+			c.loadThreadListForProfile(rt.ProfileID, c.parentContext(), rt.Client, abs, rt.Generation)
+			refreshed = true
+		}
+	}
+	if !refreshed && c.Ready != nil && c.Ready() && c.Client != nil {
 		c.loadThreadList(c.Ctx, c.Client, abs, c.connectionID)
 	}
 	c.discoverAll()
@@ -936,7 +926,7 @@ func (c *Controller) SelectModel(value string) {
 }
 
 func (c *Controller) NewThread() {
-	c.bots.draft = ""
+	c.saveDraftAttachments()
 	if c.SetDraftPermission != nil {
 		c.SetDraftPermission("")
 	}
@@ -1000,12 +990,35 @@ func (c *Controller) AttachmentInputs(paths []string) []map[string]any {
 	return inputs
 }
 
+// Keep attachments across conversation switches without copying paths to
+// the service or another window. A deleted thread has no draft to save.
+func (c *Controller) saveDraftAttachments() {
+	id := c.Active()
+	if id == 0 || len(c.Attachments()) == 0 {
+		return
+	}
+	if c.ThreadWithID(id).ID == 0 {
+		// The window can already own a fork's draft while the service
+		// still has its first thread snapshot in flight.
+		if c.Mirror == nil {
+			return
+		}
+		if _, pending := c.Mirror.Drafts[id]; !pending {
+			return
+		}
+	}
+	if c.draftAttachments == nil {
+		c.draftAttachments = make(map[int][]string)
+	}
+	c.draftAttachments[id] = c.Attachments()
+}
+
 func (c *Controller) SelectThread(t model.Thread) {
+	c.saveDraftAttachments()
 	// Viewing history does not count as conversation activity.
 	if latest := c.ThreadWithID(t.ID); latest.ID != 0 {
 		t = latest
 	}
-	c.bots.draft = ""
 	c.SetActive(t.ID)
 	draft := t.Draft
 	if c.Mirror != nil {
@@ -1014,7 +1027,8 @@ func (c *Controller) SelectThread(t model.Thread) {
 		}
 	}
 	c.SetDraft(draft)
-	c.SetAttachments(nil)
+	c.SetAttachments(c.draftAttachments[t.ID])
+	delete(c.draftAttachments, t.ID)
 	if c.Remote != nil {
 		c.forward("open", t.ID)
 		return
@@ -1028,7 +1042,7 @@ func (c *Controller) Resume(t model.Thread, after *model.SendRequest) {
 		c.forward("resume", t.ID)
 		return
 	}
-	c.codexAdapter().Resume(t, after)
+	c.codexAdapterFor(model.ThreadProfileID(t)).Resume(t, after)
 }
 
 func (c *Controller) HistoryMessages(remote codex.Thread) []model.Message {
@@ -1045,17 +1059,22 @@ func (c *Controller) Send() { c.SendDraft(false) }
 // sendDraft submits the window's draft; in a running turn it steers the
 // turn, or waits in the queue when steer is false.
 func (c *Controller) SendDraft(steer bool) int {
-	controls := c.CurrentAgentControls()
-	req := model.SendRequest{Steer: steer, ThreadID: c.Current().ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: c.CurrentAgent(), Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
-	// An empty conversation opened from a Bot starts or continues the
-	// conversation the person talks to the Bot in; the service applies the
-	// Bot's settings.
-	if b, ok := c.CurrentBot(); ok && req.ThreadID == 0 {
-		req.Bot = b.ID
+	agent := c.CurrentAgent()
+	if agent == "" {
+		return 0
 	}
+	cur := c.Current()
+	// A just-created branch can be selected before the service publishes
+	// its metadata. Never submit that draft as a new, unrelated thread.
+	if cur.ID == 0 && c.Active() != 0 {
+		return 0
+	}
+	controls := c.CurrentAgentControls()
+	profileID := c.CurrentProfileID()
+	req := model.SendRequest{Steer: steer, ThreadID: cur.ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, ProfileID: profileID, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
 	id := c.Submit(req)
 	if id != 0 {
-		c.bots.draft = ""
+		c.ClearThreadSwitch()
 		c.SetActive(id)
 		c.RememberDraft("")
 		c.SetAttachments(nil)
@@ -1063,10 +1082,54 @@ func (c *Controller) SendDraft(steer bool) int {
 	return id
 }
 
+// SendPrompt submits an interactive prompt (such as an OpenUI @ToAssistant button)
+// to the active conversation without modifying or clearing the composer's draft or attachments.
+func (c *Controller) SendPrompt(text string) int {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0
+	}
+	agent := c.CurrentAgent()
+	if agent == "" {
+		return 0
+	}
+	cur := c.Current()
+	if cur.ReadOnly || cur.Loading || (cur.ID == 0 && c.Active() != 0) {
+		return 0
+	}
+	controls := c.CurrentAgentControls()
+	req := model.SendRequest{
+		ThreadID:  cur.ID,
+		Text:      text,
+		Agent:     agent,
+		ProfileID: c.CurrentProfileID(),
+		Model:     controls.Model(),
+		Effort:    controls.Effort(),
+		Policy:    c.CurrentPermissionPolicy(),
+	}
+	id := c.Submit(req)
+	if id != 0 {
+		c.ClearThreadSwitch()
+		c.SetActive(id)
+	}
+	return id
+}
+
 func (c *Controller) Stop() { c.StopThread(c.Current().ID) }
+
+// Compare before touching follow-ups, delegation or the adapter.
+func (c *Controller) stopRun(id int, key string) {
+	if key != "" && c.ThreadWithID(id).RunKey == key {
+		c.StopThread(id)
+	}
+}
 
 func (c *Controller) StopThread(id int) {
 	if c.Remote != nil {
+		if c.TurnControls {
+			c.forward("stopRun", svcproto.ThreadValue{Thread: id, Value: c.ThreadWithID(id).RunKey})
+			return
+		}
 		c.forward("stop", id)
 		return
 	}
@@ -1084,8 +1147,6 @@ func (c *Controller) StopThread(id int) {
 	c.Update(t.ID, func(t *model.Thread) { t.StopRequested = true; t.Status = "Stopping…" })
 	c.BackendOf(t).Stop(t)
 }
-
-func (c *Controller) interrupt(t model.Thread) { c.codexAdapter().Interrupt(t) }
 
 func (c *Controller) permissionForThread(t model.Thread) string {
 	if t.PermissionPolicy != "" {

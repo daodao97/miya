@@ -7,6 +7,7 @@ import (
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/claude/native/transcript"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 )
 
 func (b Adapter) LoadHistory(t model.Thread) {
@@ -15,6 +16,12 @@ func (b Adapter) LoadHistory(t model.Thread) {
 		return
 	}
 	cwd := c.ThreadWorkspace(t.ID)
+	snap := c.Snapshot()
+	configDir := snap.ConfigDir
+	profileID := t.ProfileID
+	if profileID == "" {
+		profileID = snap.ProfileID
+	}
 	c.Update(t.ID, func(t *model.Thread) { t.Loading = true })
 	done := make(chan struct{})
 	c.HistoryLoading(done)
@@ -24,15 +31,18 @@ func (b Adapter) LoadHistory(t model.Thread) {
 		// the session; the app's copy remains for sessions it cannot find.
 		var stored model.Thread
 		var err error
-		if path := transcript.Find(cwd, t.ServerID); path != "" {
+		if path := transcript.FindIn(configDir, cwd, t.ServerID); path != "" {
 			stored.Messages, err = transcript.Parse(path)
 			stored.Resumed = true
 		}
 		if len(stored.Messages) == 0 {
 			var data []byte
-			data, err = os.ReadFile(claude.HistoryPath(t.ServerID))
+			data, err = os.ReadFile(claude.HistoryPathFor(profileID, t.ServerID))
 			if err == nil {
 				err = json.Unmarshal(data, &stored)
+				if err == nil {
+					msgfmt.SyncClaudeTaskPlans(stored.Messages)
+				}
 			}
 		}
 		c.Dispatch(func() {

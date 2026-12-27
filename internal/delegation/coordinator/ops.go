@@ -25,25 +25,24 @@ type Command struct {
 
 var commands []Command
 
-func Commands() []Command        { return commands }
-func IsCommand(name string) bool { return commandNames[name] }
+func Commands() []Command { return commands }
 
 type Args struct {
+	RoleID         string `json:"role_id,omitempty"`
 	RequestID      string `json:"request_id,omitempty"`
 	TaskID         string `json:"task_id,omitempty"`
 	Thread         string `json:"thread_id,omitempty"`
 	PreviousTaskID string `json:"previous_task_id,omitempty"`
 	Agent          string `json:"agent,omitempty"`
-	// Bot names a Bot for start_task: the task goes to the Bot's standing
-	// conversation (docs/personal-agent.md, P4).
-	Bot     string `json:"bot,omitempty"`
-	Title   string `json:"title,omitempty"`
+	ProfileID      string `json:"profile_id,omitempty"`
+	Project        string `json:"project,omitempty"`
+	Title          string `json:"title,omitempty"`
 	Task    string `json:"task,omitempty"`
 	Context string `json:"context,omitempty"`
 	Notify  string `json:"notify,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`
-	// Access is read or edit for a new conversation (docs/delegation-access.md).
+	// Access is read or edit for a new conversation (narrowing only).
 	Access      string   `json:"access,omitempty"`
 	WaitSeconds *int     `json:"wait_seconds,omitempty"`
 	Action      string   `json:"action,omitempty"`
@@ -53,7 +52,7 @@ type Args struct {
 	State       dg.State `json:"state,omitempty"`
 }
 
-var commandNames = map[string]bool{"list_agents": true, "start_task": true, "read_task": true, "wait_task": true, "send_thread": true, "cancel_task": true, "resolve_task": true, "watch_task": true, "unwatch_task": true, "list_tasks": true}
+var commandNames = map[string]bool{"list_agents": true, "start_task": true, "tell_task": true, "read_task": true, "wait_task": true, "send_thread": true, "cancel_task": true, "resolve_task": true, "watch_task": true, "unwatch_task": true, "list_tasks": true}
 
 func init() {
 	str := func(description string) map[string]any {
@@ -61,26 +60,39 @@ func init() {
 	}
 	request := str("A unique request key for this operation. Preserve it when retrying the same request.")
 	taskID := str("Exact task_id returned by start_task or send_thread.")
-	for _, name := range []string{"list_agents", "start_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks"} {
+	for _, name := range []string{"list_agents", "start_task", "tell_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks"} {
 		props := map[string]any{}
 		required := []string{}
 		description := ""
 		readonly := false
 		switch name {
 		case "list_agents":
-			description = "List available agents and their native model and thinking choices, and the Bots of this project: named assistants, each with its own role, agent and access."
+			description = "List available agents and their native model and thinking choices."
 			readonly = true
+		case "tell_task":
+			description = "Forward follow-up instructions or revisions to an existing delegated task's worker session by task_id instead of starting a duplicate session. By default, completion resumes this conversation with the updated result."
+			props = map[string]any{
+				"request_id": request,
+				"task_id":    taskID,
+				"task":       str("Follow-up instructions or requested changes for the existing worker session."),
+				"title":      str("Optional updated short display name (defaults to the original task title)."),
+				"notify":     map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"},
+			}
+			required = []string{"request_id", "task_id", "task"}
 		case "start_task", "send_thread":
 			description = "Submit one independent task and return immediately. By default, completion resumes this conversation so you can read the fixed result and continue the user's work. While actively waiting, use wait_task repeatedly and inspect progress; a timeout does not finish your responsibility. Use notify=none only for explicitly record-only work."
 			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("An exact model choice from list_agents."), "effort": str("An exact thinking choice from list_agents.")}
 			required = []string{"request_id", "task"}
 			if name == "start_task" {
-				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit"}, "description": "What the new conversation may do, answered by Miya so it never waits on an approval: read (read only) or edit (change files in the workspace and run local commands, no network). Actions outside the workspace, such as git push or posting, are refused and listed in the result for you to do here. edit needs this conversation to allow edits itself. Omit to use the window's permission choice."}
+				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit", "full"}, "description": "What the new conversation may do without waiting for approval: read (read only, no network), edit (change files in the workspace and run local commands, no network), or full (full access including network/SSH; only allowed when this conversation itself has full access). Under read/edit, actions outside the workspace or requiring network/SSH are refused and listed in the result for you to handle here. Omit to inherit a Bot's permission policy (or the window's permission choice)."}
 				props["agent"] = str("Agent ID from list_agents; defaults to this conversation's agent.")
-				props["bot"] = str("Name of a Bot from list_agents. The task starts a new conversation of the Bot, which works under the Bot's charter, so a Bot takes tasks while it works on others. A Bot has its own agent, model, thinking choice and access: omit agent, model and effort; access can only narrow it to read.")
+				props["profile_id"] = str("Optional profile ID from list_agents profiles list; defaults to the agent's default profile.")
+				props["role_id"] = str("Bot conversations only: use another active bot's ID from list_bots for a project worker with that role, profile and model. Requires project except for read-only group discussions. Omit agent, profile_id, model and effort. Does not share private bot memories or start a direct message.")
+				props["project"] = str("Optional registered project path from list_projects. Only a Bot conversation may start tasks in another registered project.")
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")
 				props["previous_task_id"] = taskID
+				props["profile_id"] = str("Optional profile ID; when provided it must match the target conversation's bound profile.")
 				required = append(required, "thread_id")
 			}
 		case "read_task", "wait_task":
@@ -277,6 +289,7 @@ func List(manager *dg.Manager, caller string, a Args, all bool) (any, error) {
 		v := TaskPublic(task)
 		delete(v, "result")
 		if dg.Terminal(task.State) {
+			v["result_availability"] = task.Result.Availability
 			v["result_summary"] = textutil.ClipRunes(task.Result.Text, 280)
 		}
 		taskNotification(v, snapshot, task.ID, caller)

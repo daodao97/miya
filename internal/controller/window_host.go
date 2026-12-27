@@ -2,13 +2,36 @@ package controller
 
 import (
 	"miya/internal/agent"
+	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	mcpproto "miya/internal/mcp/protocol"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 )
 
-func (c *Controller) CurrentAgentControls() agent.Controls { return c.CurrentBackend() }
+func (c *Controller) CurrentAgentControls() agent.Controls {
+	b, t := c.CurrentBackend(), c.Current()
+	// The outgoing conversation's overrides are cleared on a profile switch.
+	if _, pid := c.threadSwitchTarget(t.ID); !t.AgentConfig.Set || pid != "" {
+		return b
+	}
+	if pi, ok := b.(*piagent.Adapter); ok {
+		t.AgentConfig.Model = pi.ServedModel(t.AgentConfig.Model)
+	}
+	return conversationControls{Controls: b, option: c.conversationModelOptions(t, b), config: t.AgentConfig, update: func(change mcpproto.AgentConfigChange) {
+		if c.Remote != nil {
+			c.forward(conversationConfigOp, struct {
+				Thread int
+				Change mcpproto.AgentConfigChange
+			}{t.ID, change})
+			return
+		}
+		if err := c.setConversationAgentConfig(t, change); err != nil {
+			c.SetStatus(err.Error())
+		}
+	}}
+}
 
 func (c *Controller) AgentModels(id string) []agent.ModelOption {
 	return c.BackendFor(id).ModelOptions()
@@ -25,7 +48,7 @@ func (c *Controller) SavedReferenceTitle(ref model.ThreadRef) (string, bool) {
 	if ref.Source != c.ReferenceSource {
 		return "", false
 	}
-	saved, ok := c.ForkedReferences[ref]
+	saved, ok := c.lookupForkedReference(ref)
 	return saved.Title, ok
 }
 func (c *Controller) ConfigureMirror(remote bool, reconnect func() (*svcclient.Client, svcproto.State, error)) {

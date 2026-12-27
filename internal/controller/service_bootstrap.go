@@ -23,11 +23,13 @@ func runServiceWithOptions(options serverOptions) error {
 		uiruntime.RunOnMain = ex.Push
 		mcpconfig.Enabled = true
 		c := newChatController()
+		c.EnsureDefaultBot()
 		s := NewService(c, ex)
 		running = s
 		s.Persistent = options.Persistent
 		s.Updates = selfupdate.New(exe, options.Persistent, svcproto.Version)
 		c.StartAutomations(automation.Path(), true)
+		c.RestoreInterruptedTurns()
 		s.SetExecutable(exe, at)
 		uiruntime.SetInvalidateHook(s.MarkDirty)
 		DesktopPhone = NewPhoneHost(c, func(p *phoneHost) {

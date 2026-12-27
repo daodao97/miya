@@ -10,14 +10,31 @@ import (
 	"miya/internal/textutil"
 )
 
-func (api *Service) Threads(r mcpproto.Request) mcpproto.ThreadsResult {
+func (api *Service) Threads(r mcpproto.Request) (mcpproto.ThreadsResult, error) {
 	c := api.host
 	caller, ok := api.Caller(r.Tool)
-	project := c.Cwd()
-	if ok {
-		project = c.ThreadWorkspace(caller.ID)
+	if !ok {
+		if r.Project != "" {
+			return mcpproto.ThreadsResult{}, errors.New(mcpproto.CallerUnknown)
+		}
+		return api.mcpThreadsFor(caller, c.Cwd()), nil
 	}
-	return api.mcpThreadsFor(caller, project)
+	return api.threadsForRequest(caller, r.Project)
+}
+
+func (api *Service) threadsForRequest(caller model.Thread, requestedProject string) (mcpproto.ThreadsResult, error) {
+	c := api.host
+	project := c.ThreadWorkspace(caller.ID)
+	if requestedProject != "" && requestedProject != project {
+		if c.BotIDForWorkspace(project) == "" {
+			return mcpproto.ThreadsResult{}, errors.New("ACCESS_DENIED: Only a Bot conversation can list threads in another project")
+		}
+		if !c.IsRegisteredProject(requestedProject) {
+			return mcpproto.ThreadsResult{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+		}
+		project = requestedProject
+	}
+	return api.mcpThreadsFor(caller, project), nil
 }
 
 func (api *Service) mcpThreadsFor(caller model.Thread, project string) mcpproto.ThreadsResult {

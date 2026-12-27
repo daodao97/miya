@@ -182,7 +182,12 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 				case "bots":
 					return tr("Bots")
 				}
-				if name := Live(func() string { b, _ := c.CurrentBot(); return b.Name })(); name != "" {
+				if name := Live(func() string {
+					if b, ok := c.BotForPath(c.State().Cwd); ok {
+						return b.Name
+					}
+					return ""
+				})(); name != "" {
 					return name
 				}
 				t := current()

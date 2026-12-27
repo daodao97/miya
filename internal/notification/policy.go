@@ -158,25 +158,38 @@ func (h *Hub) reactLocked(u Unread, opened bool) {
 	h.persistPolicyLocked()
 }
 
-// NoteOpenedElsewhere counts a conversation the person read on the desktop
-// as opened, so clearing its phone badge later is not a dismissal. key is
-// the desktop unread key, which has no project.
-func (h *Hub) NoteOpenedElsewhere(key string) {
+// NoteOpenedElsewhere records an open, not a dismissal. Clear only completion
+// notices covered by this read, leaving other notifications on the same thread.
+func (h *Hub) NoteOpenedElsewhere(key string, version int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	changed := false
-	for _, d := range h.unread {
+	for id, d := range h.unread {
 		if d == nil {
 			continue
 		}
+		before := len(d.Threads)
 		for k, u := range d.Threads {
-			if (Notice{Thread: u.Thread, ServerID: u.ServerID, Agent: u.Agent}).UnreadKey() != key || !u.Banner && !u.Silenced {
+			if u.desktopKey() != key {
+				continue
+			}
+			if completed := u.completionTime(); completed > 0 {
+				if completed > version {
+					continue
+				}
+				delete(d.Threads, k)
+			} else if u.Banner || u.Silenced {
+				seen := u
+				seen.Banner, seen.Silenced = false, false
+				d.Threads[k] = seen
+			} else {
 				continue
 			}
 			h.reactLocked(u, true)
-			u.Banner, u.Silenced = false, false
-			d.Threads[k] = u
 			changed = true
+		}
+		if len(d.Threads) != before {
+			h.badgeChangedLocked(id, d)
 		}
 	}
 	if changed {

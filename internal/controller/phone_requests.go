@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -21,6 +22,7 @@ import (
 	phoneserver "miya/internal/phone/server"
 	"miya/internal/remote"
 	"miya/internal/thumbnail"
+	"miya/internal/translate"
 )
 
 // phoneSession is one phone connection's state, shared by servePhoneConnection
@@ -30,11 +32,24 @@ type phoneSession struct {
 	c                 *Controller
 	ctx               context.Context
 	send              func(f remote.Frame) bool
+	sendRaw           func(f remote.Frame) bool
 	collaborationJobs chan remote.Request
 	drafts            chan remote.Request
+	translations      chan remote.Request
+	gitJobs           chan remote.Request
+	desktopVoiceJobs  chan remote.Request
 	previews          chan previewRequest
+	seqMu             sync.Mutex
+	sessionID         string
+	seq               uint64
+	ring              []remote.Frame
+	ringBytes         int
+	stateDeltaEnabled bool
+	hasLastStateVal   bool
+	wasLoading        bool
 	deviceID          string
 	lastState         []byte
+	lastStateVal      phoneproto.State
 	sync              *phoneserver.ThreadSync
 	sub               int
 	subscription      remote.Request
@@ -45,6 +60,8 @@ type phoneSession struct {
 	pending           *PhoneSendReq
 	cmdWant           string
 	cmdAgent          string
+	desktopVoiceToken string
+	lastDesktopVoice  []byte
 }
 
 type previewRequest struct {
@@ -55,36 +72,149 @@ type previewRequest struct {
 
 // phoneRequests answer a phone's requests by their Op; unknown ones are ignored.
 var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
-	"desktop-preview":     (*phoneSession).onDesktopPreview,
-	"desktop-action":      (*phoneSession).onDesktopPreview,
-	"desktop-open":        (*phoneSession).onDesktopOpen,
-	"desktop-close":       (*phoneSession).onDesktopClose,
-	"image":               (*phoneSession).onImage,
-	"memory":              (*phoneSession).onMemory,
-	"collaboration":       (*phoneSession).onCollaboration,
-	"automation-draft":    (*phoneSession).onAutomationDraft,
-	"automation-create":   (*phoneSession).onAutomationCreate,
-	"automation-run":      (*phoneSession).onAutomationRun,
-	"automations":         (*phoneSession).onAutomations,
-	"automation-webhook":  (*phoneSession).onAutomationWebhook,
-	"automation-briefing": (*phoneSession).onAutomationBriefing,
-	"automation-review":   (*phoneSession).onAutomationReview,
-	"quota":               (*phoneSession).onQuota,
-	"push":                (*phoneSession).onPush,
-	"activity":            (*phoneSession).onActivity,
-	"read":                (*phoneSession).onRead,
-	"read-all":            (*phoneSession).onRead,
-	"subscribe":           (*phoneSession).onSubscribe,
-	"send":                (*phoneSession).onSend,
-	"prefetch":            (*phoneSession).onPrefetch,
-	"stop":                (*phoneSession).onStop,
-	"task":                (*phoneSession).onTask,
-	"retry":               (*phoneSession).onRetry,
-	"dequeue":             (*phoneSession).onQueueAction,
-	"steer-queued":        (*phoneSession).onQueueAction,
-	"drain-queue":         (*phoneSession).onQueueAction,
-	"respond":             (*phoneSession).onRespond,
-	"commands":            (*phoneSession).onCommands,
+	"resume":               (*phoneSession).onResume,
+	"resync":               (*phoneSession).onResync,
+	"capabilities":         (*phoneSession).onCapabilities,
+	"agent-ui":             (*phoneSession).onAgentUI,
+	"ping":                 (*phoneSession).onPing,
+	"desktop-preview":      (*phoneSession).onDesktopPreview,
+	"desktop-action":       (*phoneSession).onDesktopPreview,
+	"desktop-open":         (*phoneSession).onDesktopOpen,
+	"desktop-close":        (*phoneSession).onDesktopClose,
+	"desktop-voice":        (*phoneSession).onDesktopVoice,
+	"desktop-voice-stop":   (*phoneSession).onDesktopVoiceStop,
+	"image":                (*phoneSession).onImage,
+	"project-git":          (*phoneSession).onProjectGit,
+	"bots":                 (*phoneSession).onBots,
+	"memory":               (*phoneSession).onMemory,
+	"collaboration":        (*phoneSession).onCollaboration,
+	"automation-draft":     (*phoneSession).onAutomationDraft,
+	"translate":            (*phoneSession).onTranslate,
+	"translation-lookup":   (*phoneSession).onTranslationLookup,
+	"translation-settings": (*phoneSession).onTranslationSettings,
+	"project-icons":        (*phoneSession).onProjectIcons,
+	"automation-create":    (*phoneSession).onAutomationCreate,
+	"automation-run":       (*phoneSession).onAutomationRun,
+	"automations":          (*phoneSession).onAutomations,
+	"automation-webhook":   (*phoneSession).onAutomationWebhook,
+	"automation-briefing":  (*phoneSession).onAutomationBriefing,
+	"automation-review":    (*phoneSession).onAutomationReview,
+	"quota":                (*phoneSession).onQuota,
+	"push":                 (*phoneSession).onPush,
+	"activity":             (*phoneSession).onActivity,
+	"read":                 (*phoneSession).onRead,
+	"read-all":             (*phoneSession).onRead,
+	"dismiss-waiting":      (*phoneSession).onDismissWaiting,
+	"subscribe":            (*phoneSession).onSubscribe,
+	"send":                 (*phoneSession).onSend,
+	"send-receipt":         (*phoneSession).onSendReceipt,
+	"prefetch":             (*phoneSession).onPrefetch,
+	"stop-run":             (*phoneSession).onStop,
+	"stop":                 (*phoneSession).onStop,
+	"task":                 (*phoneSession).onTask,
+	"retry":                (*phoneSession).onRetry,
+	"retry-with-profile":   (*phoneSession).onRetry,
+	"dequeue":              (*phoneSession).onQueueAction,
+	"split-queue":          (*phoneSession).onQueueAction,
+	"combine-queue":        (*phoneSession).onQueueAction,
+	"steer-queued":         (*phoneSession).onQueueAction,
+	"drain-queue":          (*phoneSession).onQueueAction,
+	"respond":              (*phoneSession).onRespond,
+	"commands":             (*phoneSession).onCommands,
+}
+
+// onPing replies immediately with a ping frame so a phone returning from the
+// background or changing networks can verify a kept connection within seconds.
+func (ps *phoneSession) onPing(remote.Request) bool {
+	return ps.send(remote.Frame{Type: "ping"})
+}
+
+func (ps *phoneSession) onCapabilities(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	return true
+}
+
+func (ps *phoneSession) onResync(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	ps.lastState = nil
+	ps.hasLastStateVal = false
+	ps.lastRevision = -1
+	return true
+}
+
+func (ps *phoneSession) onResume(r remote.Request) bool {
+	if r.StateDelta {
+		ps.stateDeltaEnabled = true
+	}
+	// If this connection already sent a fresh full state snapshot (e.g. on a
+	// 1000ms-RTT link where Op:"resume" arrived after phoneResumeGraceWait),
+	// never overwrite ps.lastState/ps.seq with stale parked state or replay
+	// older state-delta frames on top of the newer snapshot.
+	if len(ps.lastState) > 0 {
+		_, _ = ps.c.phoneSessions.take(r.SessionID, time.Now())
+		ps.seqMu.Lock()
+		sid := ps.sessionID
+		ps.seqMu.Unlock()
+		sendRaw := ps.sendRaw
+		if sendRaw == nil {
+			sendRaw = ps.send
+		}
+		return sendRaw(remote.Frame{Type: "resumed", SessionID: sid, Error: "superseded"})
+	}
+	parked, ok := ps.c.phoneSessions.take(r.SessionID, time.Now())
+	if ok {
+		if missed, canReplay := parked.framesSince(r.ResumeSeq); canReplay {
+			ps.seqMu.Lock()
+			ps.sessionID = parked.sessionID
+			ps.seq = parked.seq
+			ps.ring = parked.ring
+			ps.ringBytes = parked.ringBytes
+			ps.seqMu.Unlock()
+
+			ps.stateDeltaEnabled = ps.stateDeltaEnabled || parked.stateDeltaEnabled
+			ps.hasLastStateVal = parked.hasLastStateVal
+			ps.lastState = parked.lastState
+			ps.lastStateVal = parked.lastStateVal
+			ps.sync = parked.sync
+			ps.sub = parked.sub
+			ps.subscription = parked.subscription
+			ps.lastRevision = parked.lastRevision
+			ps.lastTaskRevision = parked.lastTaskRevision
+			ps.read = parked.read
+			ps.fetched = parked.fetched
+			ps.deviceID = parked.deviceID
+			ps.ackReplaySeq(r.ResumeSeq)
+
+			sendRaw := ps.sendRaw
+			if sendRaw == nil {
+				sendRaw = ps.send
+			}
+			ps.seqMu.Lock()
+			curSeq := ps.seq
+			ps.seqMu.Unlock()
+			if !sendRaw(remote.Frame{Type: "resumed", SessionID: ps.sessionID, Seq: curSeq}) {
+				return false
+			}
+			for _, f := range missed {
+				if !sendRaw(f) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	ps.seqMu.Lock()
+	sid := ps.sessionID
+	ps.seqMu.Unlock()
+	sendRaw := ps.sendRaw
+	if sendRaw == nil {
+		sendRaw = ps.send
+	}
+	return sendRaw(remote.Frame{Type: "resumed", SessionID: sid, Error: "expired"})
 }
 
 // onDesktopPreview answers a phone's "desktop-preview", "desktop-action" request; false ends the connection.
@@ -150,6 +280,10 @@ func (ps *phoneSession) onDesktopOpen(r remote.Request) bool {
 			}
 		}
 	}
+	if err == nil && reply.Token != "" {
+		ps.desktopVoiceToken = reply.Token
+		ps.lastDesktopVoice = nil
+	}
 	data, _ := json.Marshal(reply)
 	frame := remote.Frame{Type: "desktop-open", Data: data}
 	if err != nil {
@@ -171,8 +305,41 @@ func conversationFreeDesktop(r remote.Request) bool {
 
 // onDesktopClose answers a phone's "desktop-close" request; false ends the connection.
 func (ps *phoneSession) onDesktopClose(r remote.Request) bool {
+	if ps.desktopVoiceToken == r.DesktopToken {
+		ps.desktopVoiceToken = ""
+		ps.lastDesktopVoice = nil
+	}
 	ps.c.desktopControls().Revoke(r.DesktopToken)
 	return true
+}
+
+// onDesktopVoice queues a spoken desktop command for the active lease.
+func (ps *phoneSession) onDesktopVoice(r remote.Request) bool {
+	if r.DesktopToken != "" {
+		ps.desktopVoiceToken = r.DesktopToken
+	}
+	select {
+	case ps.desktopVoiceJobs <- r:
+	default:
+		data, _ := json.Marshal(phoneproto.DesktopVoiceState{Token: r.DesktopToken, RequestID: r.RequestID, Error: "Desktop voice control is busy. Try again shortly."})
+		if !ps.send(remote.Frame{Type: "desktop-voice", RequestID: r.RequestID, Data: data, Error: "Desktop voice control is busy. Try again shortly."}) {
+			return false
+		}
+	}
+	return true
+}
+
+// onDesktopVoiceStop cancels the active ephemeral desktop voice turn.
+func (ps *phoneSession) onDesktopVoiceStop(r remote.Request) bool {
+	st, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() phoneproto.DesktopVoiceState {
+		return ps.c.StopDesktopVoice(r.DesktopToken)
+	})
+	if !ok {
+		return false
+	}
+	data, _ := json.Marshal(st)
+	ps.lastDesktopVoice = data
+	return ps.send(remote.Frame{Type: "desktop-voice", RequestID: r.RequestID, Data: data})
 }
 
 // onImage answers a phone's "image" request; false ends the connection.
@@ -246,6 +413,36 @@ func (ps *phoneSession) onAutomationDraft(r remote.Request) bool {
 	return true
 }
 
+// onTranslationLookup answers a phone's "translation-lookup" request with
+// the translations kept of its keys; false ends the connection.
+func (ps *phoneSession) onTranslationLookup(r remote.Request) bool {
+	data, _ := json.Marshal(phoneproto.TranslationLookupResult{RequestID: r.RequestID, Translations: translationCache().Lookup(r.Keys)})
+	return ps.send(remote.Frame{Type: "translation-lookup", Data: data})
+}
+
+// onTranslationSettings keeps the settings a phone changed; the state it
+// is sent next shows them. False ends the connection.
+func (ps *phoneSession) onTranslationSettings(r remote.Request) bool {
+	var s translate.Settings
+	if json.Unmarshal(r.Translation, &s) != nil {
+		return true
+	}
+	_, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() bool { ps.c.applyTranslationSettings(s); return true })
+	return ok
+}
+
+// onTranslate answers a phone's "translate" request; false ends the connection.
+func (ps *phoneSession) onTranslate(r remote.Request) bool {
+	select {
+	case ps.translations <- r:
+	default:
+		if !ps.send(phoneTranslateFrame(r, "", fmt.Errorf("Translation is busy. Try again shortly."))) {
+			return false
+		}
+	}
+	return true
+}
+
 // onAutomationCreate answers a phone's "automation-create" request; false ends the connection.
 func (ps *phoneSession) onAutomationCreate(r remote.Request) bool {
 	frame, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame { return ps.c.PhoneAutomationCreate(r) })
@@ -257,15 +454,29 @@ func (ps *phoneSession) onAutomationCreate(r remote.Request) bool {
 
 // onAutomationRun answers a phone's "automation-run" request; false ends the connection.
 func (ps *phoneSession) onAutomationRun(r remote.Request) bool {
+	type runPrepared struct {
+		res any
+		err error
+	}
+	prep, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() runPrepared {
+		res, err := ps.c.AutomationOp("automationRunNow", automation.Request{ID: r.AutomationID})
+		return runPrepared{res, err}
+	})
+	if !ok {
+		return false
+	}
+	runErr := prep.err
+	if d, isAsync := prep.res.(async.Reply); isAsync && runErr == nil {
+		_, runErr = d()
+	}
 	frame, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame {
-		_, err := ps.c.AutomationOp("automationRunNow", automation.Request{ID: r.AutomationID})
 		result := phoneproto.AutomationRunResult{RequestID: r.RequestID}
 		list, _ := ps.c.AutomationOp("automationList", automation.Request{})
 		result.List, _ = list.([]automation.View)
 		data, _ := json.Marshal(result)
 		frame := remote.Frame{Type: "automation-run", Data: data}
-		if err != nil {
-			frame.Error = err.Error()
+		if runErr != nil {
+			frame.Error = runErr.Error()
 		}
 		return frame
 	})
@@ -374,6 +585,16 @@ func (ps *phoneSession) onRead(r remote.Request) bool {
 	return true
 }
 
+func (ps *phoneSession) onDismissWaiting(r remote.Request) bool {
+	message, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() string {
+		if err := ps.c.dismissWaiting(r); err != nil {
+			return err.Error()
+		}
+		return ""
+	})
+	return ok && ps.send(remote.Frame{Type: "action", Thread: r.Thread, Error: message})
+}
+
 // onSubscribe answers a phone's "subscribe" request; false ends the connection.
 func (ps *phoneSession) onSubscribe(r remote.Request) bool {
 	// Retry the same thread too: an earlier history read may have failed
@@ -386,21 +607,24 @@ func (ps *phoneSession) onSubscribe(r remote.Request) bool {
 
 // onSend answers a phone's "send" request; false ends the connection.
 func (ps *phoneSession) onSend(r remote.Request) bool {
+	if len(r.RequestID) > 128 {
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: "Invalid send ID"})
+	}
 	if ps.pending != nil {
-		if !ps.send(remote.Frame{Type: "sent", Error: "The previous message is still being sent"}) {
-			return false
-		}
-	} else {
-		paths, err := phoneserver.SaveImages(r.Images)
-		r.Images = nil
-		if err != nil {
-			if !ps.send(remote.Frame{Type: "sent", Error: err.Error()}) {
-				return false
-			}
-		} else {
-			ps.pending = &PhoneSendReq{Req: r, paths: paths, until: time.Now().Add(30 * time.Second)}
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: "The previous message is still being sent"})
+	}
+	if r.RequestID != "" {
+		if ok, reply := ps.c.phoneReceipts.reserve(r.RequestID, phoneSendDigest(r)); !ok {
+			return ps.send(reply)
 		}
 	}
+	paths, err := phoneserver.SaveImages(r.Images)
+	if err != nil {
+		ps.c.phoneReceipts.finish(r.RequestID, 0)
+		return ps.send(remote.Frame{Type: "sent", RequestID: r.RequestID, Error: err.Error()})
+	}
+	r.Images = nil
+	ps.pending = &PhoneSendReq{Req: r, paths: paths, until: time.Now().Add(30 * time.Second)}
 	return true
 }
 
@@ -419,7 +643,11 @@ func (ps *phoneSession) onPrefetch(r remote.Request) bool {
 func (ps *phoneSession) onStop(r remote.Request) bool {
 	async.OnMain(ps.ctx, ps.c.Dispatch, func() bool {
 		if t := ps.c.PhoneThreadFor(r); t.Found {
-			ps.c.StopThread(t.Thread.ID)
+			if r.Op == "stop-run" {
+				ps.c.stopRun(t.Thread.ID, r.RunKey)
+			} else {
+				ps.c.StopThread(t.Thread.ID)
+			}
 		}
 		return true
 	})
@@ -454,22 +682,42 @@ func (ps *phoneSession) onTask(r remote.Request) bool {
 	return true
 }
 
-// onRetry answers a phone's "retry" request; false ends the connection.
+// Resolve the source session before applying a target chosen on the phone.
 func (ps *phoneSession) onRetry(r remote.Request) bool {
-	message, _ := async.OnMain(ps.ctx, ps.c.Dispatch, func() string {
+	reply, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame {
+		f := remote.Frame{Type: "action", Thread: r.Thread, RequestID: r.RequestID}
 		t := ps.c.PhoneThreadFor(r)
 		if !t.Found {
-			return "Conversation is no longer on the desktop"
+			f.Error = "Conversation is no longer on the desktop"
+			return f
 		}
-		if err := ps.c.RetryResponse(appmodel.RetryRequest{ThreadID: t.Thread.ID, MessageID: r.MessageID}); err != nil {
-			return err.Error()
+		req := appmodel.RetryRequest{ThreadID: t.Thread.ID, MessageID: r.MessageID}
+		if r.Op == "retry-with-profile" {
+			if strings.TrimSpace(r.TargetAgent) == "" || strings.TrimSpace(r.TargetProfileID) == "" {
+				f.Error = "Missing retry target"
+				return f
+			}
+			send, err := ps.c.PhoneSendRequest(remote.Request{ProfileID: r.TargetProfileID, Options: r.Options}, nil, r.TargetAgent)
+			if err != nil {
+				f.Error = err.Error()
+				return f
+			}
+			req.Agent, req.ProfileID = send.Agent, r.TargetProfileID
+			req.Model, req.Effort, req.Policy, req.ExplicitSettings = send.Model, send.Effort, send.Policy, send.ExplicitSettings
 		}
-		return ""
+		if err := ps.c.retryResponse(req); err != nil {
+			f.Error = err.Error()
+		} else if r.Op == "retry-with-profile" {
+			f.Thread = t.Thread.ID
+			if ps.sub == f.Thread && (ps.subscription.ServerID == "" || ps.subscription.ServerID == r.ServerID) {
+				// The previous durable ID no longer addresses this conversation.
+				cur := ps.c.ThreadWithID(f.Thread)
+				ps.onSubscribe(remote.Request{Thread: cur.ID, ServerID: cur.ServerID, Agent: model.ThreadAgent(cur), ProfileID: model.ThreadProfileID(cur), Project: t.cwd})
+			}
+		}
+		return f
 	})
-	if !ps.send(remote.Frame{Type: "action", Thread: r.Thread, Error: message}) {
-		return false
-	}
-	return true
+	return ok && ps.send(reply)
 }
 
 // onQueueAction answers a phone's "dequeue", "steer-queued", "drain-queue" request; false ends the connection.
@@ -555,7 +803,7 @@ func (ps *phoneSession) onAutomationReview(r remote.Request) bool {
 		_ = json.Unmarshal(r.Automation, &req)
 	}
 	frame, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() remote.Frame {
-		_, err := ps.c.AutomationOp("automationReview", automation.Request{ID: req.ID, Started: req.Started, Review: req.Review, Action: req.Action, Scope: req.Scope, Note: req.Note})
+		_, err := ps.c.AutomationOp("automationReview", automation.Request{ID: req.ID, Started: req.Started, Review: req.Review, Action: req.Action, Scope: req.Scope, Note: req.Note, Version: req.Version})
 		list, _ := ps.c.AutomationOp("automationList", automation.Request{})
 		frame := remote.Frame{Type: "automation-review"}
 		frame.Data, _ = json.Marshal(list)

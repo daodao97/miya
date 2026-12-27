@@ -16,6 +16,7 @@ import (
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 	"miya/internal/project/worktree"
 	"miya/internal/textutil"
 	"miya/locales"
@@ -24,13 +25,15 @@ import (
 // An automation starts a conversation in a project on a schedule, with the
 // same instructions each time. With a check command, a round that does not
 // pass it is followed by another in the same conversation, up to Rounds.
-// The background service runs them (automation_run.go); docs/automations.md
-// has the design.
+// The background service runs them (internal/automation/runner.go).
 type Automation struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Project string `json:"project"`
-	Agent   string `json:"agent"`
+	// BotID links an automation to the personal agent (Bot) that owns it.
+	BotID     string `json:"botId,omitempty"`
+	Agent     string `json:"agent"`
+	ProfileID string `json:"profileId,omitempty"`
 	// Request is what the person wrote; the agent made the rest of it.
 	Request      string `json:"request,omitempty"`
 	Instructions string `json:"instructions"`
@@ -63,16 +66,15 @@ type Automation struct {
 	// Recheck runs Check again, for a Worktree run that passed and left
 	// changes, in a clean checkout of what a merge would bring (worktree.go).
 	Recheck bool `json:"recheck,omitempty"`
-	// Access is what its runs may do (docs/action-review.md): read, edit or
-	// external. Empty follows the permission picked in the window, as before.
+	// Access is what its runs may do: read, edit, external, or full.
+	// Empty follows the permission picked in the window, as before.
 	Access Access `json:"access,omitempty"`
-	// Bot is the ID of the Bot the automation is given to: each run is a new
-	// conversation of the Bot, under its charter, with its agent and settings,
-	// and at most the Bot's access (docs/personal-agent.md, P4).
-	Bot string `json:"bot,omitempty"`
 	// NotifyNever keeps every run off the phone. A run that fails or needs
 	// the person still waits in what needs them.
 	NotifyNever bool `json:"notifyNever,omitempty"`
+	// RequireAcceptance puts successful reports from this automation into Work
+	// items until manually accepted, without altering check verdicts or approvals.
+	RequireAcceptance bool `json:"requireAcceptance,omitempty"`
 }
 
 // Run is one run of an automation.
@@ -100,6 +102,8 @@ type Run struct {
 	WakeAfter   string `json:"wakeAfter,omitempty"`
 	// Report is the run\'s structured result.
 	Report *Report `json:"report,omitempty"`
+	// AcceptedAt records human acceptance of this report, not a check or release.
+	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
 	// Handled is when the person said they dealt with what the run
 	// asked of them; the run then no longer waits for them.
 	Handled time.Time `json:"handled,omitzero"`
@@ -146,10 +150,31 @@ func VerdictLabel(v string) string {
 	switch v {
 	case VerdictVerified:
 		return tr(" · Verified by the check")
+	case VerdictCheckFailed:
+		return tr(" · Configured check failed")
 	case VerdictUnchecked:
-		return tr(" · Not verified: no check command")
+		return tr(" · Agent statement only")
 	}
 	return ""
+}
+
+// VerificationText returns a standalone label for a run's verification basis,
+// always distinct from human acceptance.
+func VerificationText(r Run, checkCmd string) string {
+	switch r.Verdict {
+	case VerdictVerified:
+		if strings.TrimSpace(checkCmd) != "" {
+			return tr("Configured check passed") + " · " + strings.TrimSpace(checkCmd)
+		}
+		return tr("Configured check passed")
+	case VerdictCheckFailed:
+		if strings.TrimSpace(checkCmd) != "" {
+			return tr("Configured check failed") + " · " + strings.TrimSpace(checkCmd)
+		}
+		return tr("Configured check failed")
+	default:
+		return tr("Agent statement only")
+	}
 }
 
 // CoverageLabel says how much of what it should look at a run covered,
@@ -199,10 +224,21 @@ func ResultLabel(result string) string {
 	return result
 }
 
+// EffectiveProfileID returns the automation's persisted ProfileID, or the
+// deterministic legacy profile ID for its Agent so legacy automations never
+// drift when a newer default profile is selected.
+func (a Automation) EffectiveProfileID() string {
+	if pid := strings.TrimSpace(a.ProfileID); pid != "" {
+		return pid
+	}
+	return model.LegacyProfileID(a.Agent)
+}
+
 // Normalize checks an automation and fills its defaults.
 func (a *Automation) Normalize() error {
 	a.Name = strings.TrimSpace(a.Name)
 	a.Project = strings.TrimSpace(a.Project)
+	a.ProfileID = strings.TrimSpace(a.ProfileID)
 	a.Instructions = strings.TrimSpace(a.Instructions)
 	a.Schedule = strings.Join(strings.Fields(a.Schedule), " ")
 	a.Check = strings.TrimSpace(a.Check)
@@ -364,18 +400,7 @@ func Load(path string) Store {
 }
 
 func (s Store) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsutil.WritePrivateJSONIndent(path, s)
 }
 
 func (s *Store) Find(id string) (int, bool) {

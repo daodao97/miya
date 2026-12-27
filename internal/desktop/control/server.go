@@ -15,25 +15,28 @@ import (
 	"time"
 
 	"miya/internal/desktop"
+	"miya/internal/desktopudp"
 )
 
 const Prefix = "/.miya-desktop/v1"
 const desktopControlIdleTimeout = 30 * time.Minute
 
 type desktopLease struct {
-	token         string
-	ctx           context.Context
-	active        bool
-	expires       time.Time
-	lastFrame     time.Time
-	capturedAt    time.Time
-	lastInput     time.Time
-	stop          func() bool
-	idleTimer     *time.Timer
-	window        *desktop.Window // nil means explicitly requested full desktop
-	onAction      func(desktop.Window, desktop.Action, []desktop.Window)
-	actionPending bool
-	lastWake      time.Time
+	virtual        desktop.Display
+	releaseVirtual func()
+	token          string
+	ctx            context.Context
+	active         bool
+	expires        time.Time
+	lastFrame      time.Time
+	capturedAt     time.Time
+	lastInput      time.Time
+	stop           func() bool
+	idleTimer      *time.Timer
+	window         *desktop.Window // nil means explicitly requested full desktop
+	onAction       func(desktop.Window, desktop.Action, []desktop.Window)
+	actionPending  bool
+	lastWake       time.Time
 	// pick lets a lease opened from the phone menu choose any window or the
 	// full desktop. Authorization leases stay bound to their window.
 	pick                 bool
@@ -43,27 +46,37 @@ type desktopLease struct {
 	display              *desktop.Display
 	displayInputRequired bool
 	streamCancel         context.CancelFunc
+	streamCtx            context.Context
+	dragging             bool
+	dragX, dragY         float64
+	dragWindow           *desktop.Window
+	dragDisplay          *desktop.Display
 }
 
 // desktopNative is what remote control needs from the operating system:
 // internal/desktop in the app, fakes in tests.
 type Native struct {
-	Authorize      func() error
-	Capture        func() ([]byte, error)
-	Input          func(desktop.Input) error
-	Windows        func() ([]desktop.Window, error)
-	Apps           func() ([]desktop.Application, error)
-	OpenApp        func(context.Context, string) error
-	Privacy        func(context.Context) (desktop.Privacy, error)
-	Displays       func() ([]desktop.Display, error)
-	CaptureDisplay func(desktop.Display) ([]byte, error)
-	InputDisplay   func(desktop.Display, desktop.Input) error
-	CaptureWindow  func(desktop.Window) ([]byte, error)
-	CaptureFrame   func(context.Context, *desktop.Display, *desktop.Window, desktop.FrameOptions) ([]byte, error)
-	InputWindow    func(desktop.Window, desktop.Input) error
-	Dialog         func(desktop.Window) (desktop.Dialog, error)
-	PressAction    func(desktop.Window, string) error
-	Wake           func() error
+	CreateVirtualDisplay func(context.Context, int, int) (desktop.Display, func(), error)
+	ResizeVirtualDisplay func(context.Context, uint32, int, int) (desktop.Display, error)
+	Authorize            func() error
+	Capture              func() ([]byte, error)
+	Input                func(desktop.Input) error
+	Windows              func() ([]desktop.Window, error)
+	Apps                 func() ([]desktop.Application, error)
+	OpenApp              func(context.Context, string) error
+	Privacy              func(context.Context) (desktop.Privacy, error)
+	Displays             func() ([]desktop.Display, error)
+	CaptureDisplay       func(desktop.Display) ([]byte, error)
+	InputDisplay         func(desktop.Display, desktop.Input) error
+	CaptureWindow        func(desktop.Window) ([]byte, error)
+	NewFrameSource       func(*desktop.Display, *desktop.Window) desktop.FrameSource
+	CursorShape          func() string
+	CaptureFrame         func(context.Context, *desktop.Display, *desktop.Window, desktop.FrameOptions) ([]byte, error)
+	InputWindow          func(desktop.Window, desktop.Input) error
+	FocusWindow          func(desktop.Window) error
+	Dialog               func(desktop.Window) (desktop.Dialog, error)
+	PressAction          func(desktop.Window, string) error
+	Wake                 func() error
 	// locked reports the console lock screen; nil disables remote unlock.
 	Locked func() (bool, error)
 }
@@ -74,6 +87,8 @@ type Server struct {
 	privacyWork sync.Mutex
 	lease       *desktopLease
 	now         func() time.Time // nil uses the real clock; tests advance lease time
+	OnRevoke    func(token string)
+	UDPHub      *desktopudp.Hub
 	Native
 }
 
@@ -157,11 +172,40 @@ func (d *Server) Revoke(token string) {
 	}
 }
 
+func (d *Server) releaseDragLocked(l *desktopLease) {
+	if !l.dragging {
+		return
+	}
+	in := desktop.Input{Kind: "dragEnd", X: l.dragX, Y: l.dragY}
+	w, disp := l.dragWindow, l.dragDisplay
+	l.dragging, l.dragWindow, l.dragDisplay = false, nil, nil
+	go func() {
+		switch {
+		case w != nil && d.InputWindow != nil:
+			_ = d.InputWindow(*w, in)
+		case disp != nil && d.InputDisplay != nil:
+			_ = d.InputDisplay(*disp, in)
+		case d.Input != nil:
+			_ = d.Input(in)
+		}
+	}()
+}
+
 func (d *Server) revokeLocked(l *desktopLease) {
+	d.releaseDragLocked(l)
 	d.lease = nil
 	l.stop()
+	if l.releaseVirtual != nil {
+		go l.releaseVirtual()
+		l.releaseVirtual = nil
+	}
 	if l.privacy != nil {
 		go l.privacy.Close()
+	}
+	if d.OnRevoke != nil {
+		token := l.token
+		onRevoke := d.OnRevoke
+		go onRevoke(token)
 	}
 }
 
@@ -220,9 +264,11 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(Session{
 			WindowOnly: l.window != nil, Window: l.window, Pick: l.pick,
 			Apps: l.pick && d.Apps != nil && d.OpenApp != nil, Privacy: l.pick && d.Privacy != nil,
-			Displays: l.pick && d.displaysAvailable(), Display: l.display,
+			VirtualDisplay: l.pick && d.displaysAvailable() && d.CreateVirtualDisplay != nil,
+			Displays:       l.pick && d.displaysAvailable(), Display: l.display,
 			InteractiveFrames: l.pick && d.CaptureFrame != nil,
 			FrameStream:       l.pick && d.CaptureFrame != nil,
+			StreamOptions:     l.pick && d.CaptureFrame != nil,
 		})
 		return
 	}
@@ -238,8 +284,16 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveApplications(w, r, token, l, path == "/launch")
 		return
 	}
+	if path == "/focus" {
+		d.serveFocusWindow(w, r, token, l)
+		return
+	}
 	if path == "/privacy" {
 		d.servePrivacy(w, r, token, l)
+		return
+	}
+	if path == "/virtual-display" {
+		d.serveVirtualDisplay(w, r, l)
 		return
 	}
 	if path == "/displays" || path == "/display" {
@@ -319,6 +373,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Unlocking Mac. Please wait.", 409)
 				return
 			}
+			d.releaseDragLocked(l)
 			l.cancelStream()
 			l.window = nil
 			l.display, l.displayInputRequired = nil, false
@@ -342,6 +397,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Checking the authorization result. Please wait.", 409)
 				return
 			}
+			d.releaseDragLocked(l)
 			l.cancelStream()
 			l.window = &candidate
 			l.display, l.displayInputRequired = nil, false
@@ -416,7 +472,7 @@ func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Too many requests", 429)
 			return
 		}
-		data, locked, captureErr := d.captureFrame(r.Context(), l, display, window, options, pick)
+		data, locked, captureErr := d.captureFrame(r.Context(), l, display, window, options, pick, nil)
 		if locked {
 			w.Header().Set(desktopLockedHeader, "1")
 		}

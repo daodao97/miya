@@ -15,7 +15,12 @@ import (
 // History is a pi conversation as Miya shows it: Miya's record, or, when
 // the record has lost its messages, the session file pi keeps.
 func History(id string) ([]model.Message, error) {
-	rec, err := pinative.LoadRecord(id)
+	return HistoryFor("", id)
+}
+
+// HistoryFor reads a pi conversation scoped to profileID.
+func HistoryFor(profileID, id string) ([]model.Message, error) {
+	rec, err := pinative.LoadRecordFor(profileID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -23,6 +28,19 @@ func History(id string) ([]model.Message, error) {
 		return rec.Thread.Messages, nil
 	}
 	return SessionMessages(rec.SessionFile)
+}
+
+// HistoryIn reads a pi conversation scoped to profileID, falling back to pi's
+// native session file under configDir when no Miya record exists yet.
+func HistoryIn(profileID, configDir, cwd, id string) ([]model.Message, error) {
+	messages, err := HistoryFor(profileID, id)
+	if err == nil {
+		return messages, nil
+	}
+	if path := findSessionFileFor(profileID, configDir, cwd, id); path != "" {
+		return SessionMessages(path)
+	}
+	return nil, err
 }
 
 type sessionEntry struct {

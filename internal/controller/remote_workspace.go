@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,14 +13,16 @@ import (
 	"time"
 
 	"miya/internal/agent/integrations"
-	agentusage "miya/internal/agent/quota"
+	"miya/internal/agent/quota"
 	"miya/internal/async"
 	"miya/internal/fsutil"
 	phoneserver "miya/internal/phone/server"
 	projectfiles "miya/internal/project/files"
 	projectgit "miya/internal/project/git"
+	projecticon "miya/internal/project/icon"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/thumbnail"
+	"miya/internal/usagestats"
 )
 
 func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
@@ -25,13 +30,15 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 	// operations still bind their root, so an old tab cannot silently follow
 	// a different client's selected project.
 	if r.Project != "" {
-		known := r.Project == c.Cwd
-		for _, p := range c.Projects() {
-			known = known || p.Path == r.Project
-		}
-		if !known {
+		if !c.hasHostProject(r.Project) {
 			return nil, errors.New("Project is not in the server's project list")
 		}
+	}
+	var enabledAgents []string
+	var quotaTargets []quota.Target
+	if r.Action == "usage" || r.Action == "usage-reset" {
+		enabledAgents = c.EnabledAgents()
+		quotaTargets = c.quotaTargets()
 	}
 	return func() (any, error) {
 		ctx, cancel := context.WithTimeout(c.Ctx, 20*time.Second)
@@ -62,11 +69,20 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return phoneserver.SaveDesktopUploads(r.Images)
 		case "preview":
 			return thumbnail.File(r.Path)
+		case "copy-image":
+			return thumbnail.Original(r.Path)
 		case "usage":
-			return []agentusage.Reading{integrations.Quotas().Read(ctx, "codex"), integrations.Quotas().Read(ctx, "claude")}, nil
+			return integrations.Quotas().ReadTargets(ctx, quotaTargets, r.IncludeUsageAccount, enabledAgents), nil
+		case "usage-stats":
+			return usagestats.ScanLocal(ctx), nil
 		case "usage-reset":
 			if r.Reset == nil {
 				return nil, errors.New("Confirmed reset operation missing")
+			}
+			for _, t := range quotaTargets {
+				if (r.Reset.ProfileID != "" && t.ProfileID == r.Reset.ProfileID) || (r.Reset.Home != "" && t.Home == r.Reset.Home) {
+					return integrations.Quotas().ResetProfile(ctx, t, *r.Reset)
+				}
 			}
 			return integrations.Quotas().Reset(ctx, *r.Reset)
 		}
@@ -74,6 +90,28 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 			return nil, errors.New("Server project not specified")
 		}
 		switch r.Action {
+		case "create-file":
+			return nil, projectfiles.CreateFile(r.Project, r.Path, r.FileName)
+		case "project-icon":
+			var pixels image.Image
+			var template bool
+			if graphic := projecticon.Load(ctx, r.Project, r.ProjectName); graphic != nil {
+				if r.ProjectIconColor {
+					pixels, template = graphic.Image, graphic.Template
+				} else if mask := graphic.Mask(); mask != nil {
+					pixels = mask
+				}
+			}
+			var output bytes.Buffer
+			if pixels != nil {
+				if err := png.Encode(&output, pixels); err != nil {
+					return nil, err
+				}
+			}
+			if r.ProjectIconColor {
+				return svcproto.HostProjectIcon{PNG: output.Bytes(), Template: template}, ctx.Err()
+			}
+			return output.Bytes(), ctx.Err()
 		case "index":
 			return projectfiles.IndexProjectFiles(ctx, r.Project)
 		case "diff":
@@ -81,6 +119,8 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 				return nil, errors.New("Invalid diff source")
 			}
 			return projectgit.CollectDiff(ctx, r.Project, r.Source)
+		case "git-status":
+			return projectgit.CollectRepoStatus(ctx, r.Project)
 		case "sides":
 			if _, err := projectfiles.ProjectPath(r.Project, r.File.Path); err != nil {
 				return nil, err
@@ -118,6 +158,21 @@ func (c *Controller) PrepareHost(r svcproto.HostRequest) (async.Reply, error) {
 		}
 		return nil, errors.New("Unknown server operation")
 	}, nil
+}
+
+func (c *Controller) hasHostProject(path string) bool {
+	if path == "" {
+		return false
+	}
+	if path == c.Cwd {
+		return true
+	}
+	for _, project := range c.Projects() {
+		if project.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Controller) hostCall(r svcproto.HostRequest, out any) error {

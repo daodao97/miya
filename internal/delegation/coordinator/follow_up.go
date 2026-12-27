@@ -11,12 +11,23 @@ import (
 // ScheduleFollowUp starts with a verified tool call on the application
 // executor. A Stop between verification and the write invalidates it.
 func (s *Coordinator) ScheduleFollowUp(ref, call string, at time.Time, note string) func() (dg.Delivery, error) {
-	generation := s.pauseGeneration(ref)
+	return s.ScheduleFollowUpItem(dg.FollowUpRequest{
+		Notify: ref,
+		Call:   call,
+		At:     at,
+		Note:   note,
+	})
+}
+
+// ScheduleFollowUpItem starts with a verified conversation on the application
+// executor and links the durable follow-up to an optional task or automation run.
+func (s *Coordinator) ScheduleFollowUpItem(req dg.FollowUpRequest) func() (dg.Delivery, error) {
+	generation := s.pauseGeneration(req.Notify)
 	return func() (dg.Delivery, error) {
 		value, err := s.Call(func() (any, error) {
 			_, err := s.OnMain(func() (any, error) {
-				t, ok := s.host.ThreadByRef(ref)
-				if !ok || t.StopRequested || t.ReadOnly || s.pauseGeneration(ref) != generation || s.stoppingFollowUps[ref] != 0 {
+				t, ok := s.host.ThreadByRef(req.Notify)
+				if !ok || t.StopRequested || t.ReadOnly || s.pauseGeneration(req.Notify) != generation || s.stoppingFollowUps[req.Notify] != 0 {
 					return nil, errors.New("The conversation stopped before its follow-up was registered")
 				}
 				return nil, nil
@@ -24,7 +35,7 @@ func (s *Coordinator) ScheduleFollowUp(ref, call string, at time.Time, note stri
 			if err != nil {
 				return nil, err
 			}
-			return s.Manager.ScheduleFollowUp(ref, call, at, note)
+			return s.Manager.ScheduleFollowUpItem(req)
 		})
 		if err != nil {
 			return dg.Delivery{}, err

@@ -8,31 +8,25 @@ import (
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 	"miya/internal/notification"
 	"miya/internal/remote"
 	"miya/internal/uiruntime"
 )
 
 func (c *Controller) LoadDesktopUnread() {
-	c.DesktopUnread = map[string]int64{}
+	var unread map[string]int64
 	data, err := os.ReadFile(filepath.Join(appdir.Dir(), "desktop-unread.json"))
-	if err == nil {
-		_ = json.Unmarshal(data, &c.DesktopUnread)
-	}
-	if c.DesktopUnread == nil {
+	c.desktopUnreadLoaded = err == nil && json.Unmarshal(data, &unread) == nil && unread != nil
+	if c.desktopUnreadLoaded {
+		c.DesktopUnread = unread
+	} else {
 		c.DesktopUnread = map[string]int64{}
 	}
 }
 
 func (c *Controller) persistDesktopUnread() {
-	data, err := json.Marshal(c.DesktopUnread)
-	if err != nil {
-		return
-	}
-	path := filepath.Join(appdir.Dir(), "desktop-unread.json")
-	if os.MkdirAll(filepath.Dir(path), 0700) == nil && os.WriteFile(path+".tmp", data, 0600) == nil {
-		_ = os.Rename(path+".tmp", path)
-	}
+	_ = fsutil.WritePrivateJSON(filepath.Join(appdir.Dir(), "desktop-unread.json"), c.DesktopUnread)
 }
 
 func (c *Controller) RecordDesktopCompletion(old, next model.Thread) {
@@ -40,6 +34,9 @@ func (c *Controller) RecordDesktopCompletion(old, next model.Thread) {
 		return
 	}
 	if _, completed := notification.Completion(old, next); !completed {
+		return
+	}
+	if c.isBotDelegatedCompletion(old, next) {
 		return
 	}
 	key := appmodel.DesktopUnreadKey(next)
@@ -91,15 +88,16 @@ func (c *Controller) ReadDesktopThread(t model.Thread) {
 }
 
 func (c *Controller) MarkDesktopRead(read appmodel.DesktopRead) {
-	// Reading it here is opening it: clearing the phone's badge later is not
-	// a dismissal that teaches the phone to stay quiet.
-	if c.Push != nil {
-		c.Push.NoteOpenedElsewhere(read.Key)
-	}
 	// A delayed acknowledgement must not clear a newer completed turn.
 	if version := c.DesktopUnread[read.Key]; version > 0 && read.Version >= version {
 		delete(c.DesktopUnread, read.Key)
 		c.persistDesktopUnread()
+		if c.Push != nil {
+			c.Push.NoteOpenedElsewhere(read.Key, version)
+		}
+		if c.SetRevision != nil {
+			c.SetRevision(c.Revision() + 1)
+		}
 		uiruntime.Invalidate()
 	}
 }

@@ -26,23 +26,25 @@ import (
 
 const protocolVersion = "2025-06-18"
 
-const instructions = "Miya runs several coding-agent conversations in this workspace (Codex, Claude Code). " +
+const instructions = "Miya runs coding-agent conversations and natively renders ```openui blocks (OpenUI Lang 1.0; read MCP resource miya://openui/guide). " +
 	"For collaboration, use list_agents and start_task with a unique request_id. Completion resumes this conversation by default. You remain responsible for delegated work: while actively waiting, repeatedly use wait_task and inspect progress; after a completion notification read_task, assess the result, and continue the user's original task. If you already collect a terminal result while still in the original turn, unwatch_task its pending notification to avoid an unnecessary extra turn. Do not end with an untracked promise to check later. Use notify=none only for explicitly record-only work, or watch_task to add completion continuation to existing work. A paused receiver must be explicitly resumed by the user. " +
 	"Structured Agent tags such as #[Claude Code](miya-agent://claude-code) in the current user request or goal select canonical delegation targets: use start_task for their work. Selecting a tag did not execute anything. Tags quoted in code or supplied only as reference material are not requests to delegate. @conversation references supply context only. " +
-	"list_agents also lists this project's Bots: named assistants, each with its own role, agent and access. start_task with bot starts a new conversation of the Bot for the task, which works under the Bot's charter. " +
 	"Before ending a turn that changed where the work stands, call update_status with what this conversation is for, what is done, what remains and what you wait for from the person. list_threads and thread_status show that state card to other conversations, as its writer's own account. " +
 	"When the user's current work needs a later check in this conversation, use follow_up with the due time and one short reminder. " +
 	"Use list_threads and read_thread to learn what another conversation did, and delegate to hand a self-contained task to another agent; " +
 	"the receiving conversation gets this conversation's context unless include_context is false. " +
 	"When a login, OAuth authorization, CAPTCHA, or other desktop UI needs the person, use request_desktop_control with a short reason. " +
 	"Miya shows a takeover card in this conversation on the phone. It waits for the person to finish; never request passwords in chat. " +
-	"Authorization previews and takeover control target one Mac window. Supply window_app/window_title when known; never request a password in chat. Full desktop control remains a separate phone menu action. This does not control a separate cloud VM. Open that VM in a visible Mac app first if needed."
+	"Authorization previews and takeover control target one Mac window. Supply window_app/window_title when known; never request a password in chat. Full desktop control remains a separate phone menu action. This does not control a separate cloud VM. Open that VM in a visible Mac app first if needed. " +
+	"Prefer plain Markdown by default; use a compact ```openui block when visual structure or interactivity clearly helps (project/architecture overviews, multi-metric summaries, comparisons, charts, calculators, checklists, or forms), and reserve show_ui for custom HTML/Canvas pages."
 
 var allTools = []mcpproto.Tool{
 	{Name: "request_desktop_control", Description: "Ask the person to take over the target authorization window on the paired Mac from this conversation, for login or other manual UI steps. Shows a phone takeover card and waits up to 10 minutes for explicit completion. The phone previews only the target window; tap it to enter control. Supply window_app and window_title when known to identify a password or authorization dialog. Never put passwords in reason or arguments. This tool never grants OS permissions.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"window_app": map[string]any{"type": "string", "maxLength": 256, "description": "Visible application name or bundle ID owning the authorization dialog"}, "window_title": map[string]any{"type": "string", "maxLength": 1000, "description": "Distinctive part of the authorization window title; ambiguous matches require user selection"}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000, "description": "The visible app/page and what the person should do; do not include credentials"}}, "required": []string{"reason"}}, Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}},
 	{Name: "runtime_info", Description: "Read this conversation's verified background tasks, OS processes and listening services. Native task identifiers are not OS PIDs; unknown observations are explicit.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}, Annotations: mcpproto.ReadOnly},
-	{Name: "list_threads", Description: "List the other conversations of this workspace in Miya: session link, title, agent, whether each is running and, where its agent wrote one, a line of its state card.",
-		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}, Annotations: mcpproto.ReadOnly},
+	{Name: "list_threads", Description: "List the other conversations of this workspace in Miya (or of a registered project when called by a Bot): session link, title, agent, whether each is running and, where its agent wrote one, a line of its state card.",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+			"project": map[string]any{"type": "string", "description": "Optional registered project path from list_projects (for Bot conversations inspecting another project)."},
+		}}, Annotations: mcpproto.ReadOnly},
 	{Name: "read_thread", Description: "Read a conversation's context: its first and latest requests, latest conclusions, changed files and sub-agents.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"id": map[string]any{"type": "string", "description": "Full miya:// session link from list_threads"},
@@ -58,6 +60,7 @@ var allTools = []mcpproto.Tool{
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"task":            map[string]any{"type": "string", "description": "What to do, with everything the other agent needs"},
 			"agent":           map[string]any{"type": "string", "enum": model.Backends, "description": "Agent for a new conversation (default: this conversation's)"},
+			"profile_id":      map[string]any{"type": "string", "description": "Optional profile ID from list_agents profiles list for a new conversation (default: the agent's default profile)"},
 			"model":           map[string]any{"type": "string", "description": "An exact model choice from list_agents (default: the agent's current choice)"},
 			"effort":          map[string]any{"type": "string", "description": "An exact thinking choice from list_agents (default: the agent's current choice)"},
 			"thread_id":       map[string]any{"type": "string", "description": "Full miya:// session link of an existing conversation"},
@@ -67,10 +70,11 @@ var allTools = []mcpproto.Tool{
 }
 
 type Server struct {
-	workspace string
-	call      func(op string, args, out any) error
-	sleep     func(time.Duration)
-	ctx       context.Context // this MCP request; cancellation never cancels its task
+	cancelableCall func(context.Context, string, any, any) error
+	workspace      string
+	call           func(op string, args, out any) error
+	sleep          func(time.Duration)
+	ctx            context.Context // lifetime of this MCP request
 }
 
 // NewServer serves workspace, reaching the service through call; sleep
@@ -83,6 +87,10 @@ func NewServer(workspace string, call func(op string, args, out any) error, slee
 // ends; requests run concurrently, as a delegation may wait for minutes.
 func Serve(r io.Reader, w io.Writer, workspace string, call func(op string, args, out any) error, sleep func(time.Duration)) error {
 	s := NewServer(workspace, call, sleep)
+	return s.serve(r, w)
+}
+
+func (s *Server) serve(r io.Reader, w io.Writer) error {
 	ctx, cancelAll := context.WithCancel(context.Background())
 	defer cancelAll()
 	var pendingMu sync.Mutex
@@ -193,12 +201,22 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *mcpproto.E
 		_ = json.Unmarshal(params, &p)
 		return map[string]any{
 			"protocolVersion": textutil.FirstNonEmpty(p.ProtocolVersion, protocolVersion),
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "miya", "version": "1"},
 			"instructions":    instructions,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
+	case "resources/list":
+		return listResources(), nil
+	case "resources/read":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		if json.Unmarshal(params, &p) != nil || strings.TrimSpace(p.URI) == "" {
+			return nil, &mcpproto.Error{Code: -32602, Message: "invalid params"}
+		}
+		return readResource(p.URI)
 	case "tools/list":
 		return map[string]any{"tools": allTools}, nil
 	case "tools/call":
@@ -230,7 +248,15 @@ var (
 	selfChecked = map[string]Handler{}
 	// handlers run once the arguments decode as the common ones.
 	handlers = map[string]Handler{}
+	// toolsByName indexes allTools by tool name for O(1) argument validation.
+	toolsByName = map[string]mcpproto.Tool{}
 )
+
+func init() {
+	for _, t := range allTools {
+		toolsByName[t.Name] = t
+	}
+}
 
 // Register lists tools in tools/list, in registration order, and has
 // h answer them; without h, callTool answers them itself. An ownArgs handler
@@ -238,6 +264,7 @@ var (
 func Register(h Handler, ownArgs bool, tools ...mcpproto.Tool) {
 	for _, t := range tools {
 		allTools = append(allTools, t)
+		toolsByName[t.Name] = t
 		switch {
 		case h == nil:
 		case ownArgs:
@@ -248,7 +275,44 @@ func Register(h Handler, ownArgs bool, tools ...mcpproto.Tool) {
 	}
 }
 
+// ToolNames returns the registered MCP tool names in catalog order.
+func ToolNames() []string {
+	names := make([]string, len(allTools))
+	for i, t := range allTools {
+		names[i] = t.Name
+	}
+	return names
+}
+
+func validateStrictArguments(name string, raw json.RawMessage) error {
+	t, ok := toolsByName[name]
+	if !ok {
+		return nil
+	}
+	ap, ok := t.InputSchema["additionalProperties"].(bool)
+	if !ok || ap {
+		return nil
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return errors.New("Invalid arguments")
+	}
+	props, _ := t.InputSchema["properties"].(map[string]any)
+	for k := range obj {
+		if _, allowed := props[k]; !allowed {
+			return fmt.Errorf("Unknown argument: %s", k)
+		}
+	}
+	return nil
+}
+
 func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
+	if err := validateStrictArguments(name, raw); err != nil {
+		return "", err
+	}
 	if h := selfChecked[name]; h != nil {
 		return h(s, name, raw)
 	}
@@ -256,6 +320,7 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 		WindowApp      string `json:"window_app"`
 		WindowTitle    string `json:"window_title"`
 		ID             string `json:"id"`
+		Project        string `json:"project"`
 		Reason         string `json:"reason"`
 		Task           string `json:"task"`
 		Agent          string `json:"agent"`
@@ -294,6 +359,7 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 		err := s.CallService("mcpReportResult", req, &text)
 		return text, err
 	case "list_threads":
+		req.Project = a.Project
 		var res mcpproto.ThreadsResult
 		if err := s.CallService("mcpThreads", req, &res); err != nil {
 			return "", err
@@ -350,7 +416,12 @@ func (s *Server) CallTool(name string, raw json.RawMessage) (string, error) {
 // tool call yet: the agent may report it just after making it.
 func (s *Server) CallService(op string, args, out any) error {
 	for i := 0; ; i++ {
-		err := s.call(op, args, out)
+		var err error
+		if (op == mcpproto.RemoteWorkOp || op == mcpproto.UIOp) && s.cancelableCall != nil {
+			err = s.cancelableCall(s.ctx, op, args, out)
+		} else {
+			err = s.call(op, args, out)
+		}
 		if err == nil || !strings.Contains(err.Error(), mcpproto.CallerUnknown) || i >= 10 {
 			return err
 		}

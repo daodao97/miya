@@ -69,7 +69,7 @@ func Command() (string, bool) {
 }
 
 // miyaReadOnlyTools are the miya tools an agent may call without asking.
-var ReadOnlyTools = []string{"list_threads", "read_thread", "thread_status", "list_agents", "read_task", "wait_task", "list_tasks", "list_automations", "report_result", "search_memory", "runtime_info", "request_desktop_control", "update_status", "follow_up"}
+var ReadOnlyTools = []string{"list_threads", "read_thread", "thread_status", "list_agents", "read_task", "wait_task", "list_tasks", "list_automations", "list_projects", "list_bots", "report_result", "search_memory", "runtime_info", "request_desktop_control", "update_status", "follow_up"}
 
 // tomlString quotes s as a TOML basic string, whose escapes JSON's are.
 func TomlString(s string) string {
@@ -89,4 +89,29 @@ func agentCommand(exe, cwd string) (string, []string) {
 		return "sh", append([]string{"-c", `exe=$(wslpath -a -- "$1") || exit $?; shift; exec "$exe" "$@"`, "miya-mcp", exe}, args...)
 	}
 	return exe, args
+}
+
+// StdioServer is the ACP representation of a local MCP server.
+type StdioServer struct {
+	Name    string     `json:"name"`
+	Command string     `json:"command"`
+	Args    []string   `json:"args"`
+	Env     []StdioEnv `json:"env"`
+}
+
+type StdioEnv struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func ACPServers(cwd string) []StdioServer {
+	exe, ok := Command()
+	if !ok {
+		return []StdioServer{}
+	}
+	exe, args := agentCommand(exe, cwd)
+	if exe == "sh" {
+		exe = "/bin/sh"
+	}
+	return []StdioServer{{Name: "miya", Command: exe, Args: args, Env: []StdioEnv{}}}
 }

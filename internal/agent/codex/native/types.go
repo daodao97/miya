@@ -2,6 +2,8 @@ package codex
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	tokenusage "miya/internal/chat/usage"
 	"miya/internal/interaction"
@@ -17,7 +19,14 @@ type Model struct {
 		ReasoningEffort string `json:"reasoningEffort"`
 	} `json:"supportedReasoningEfforts"`
 }
+type AsyncQuestion struct {
+	Title   string   `json:"title"`
+	Options []string `json:"options"`
+}
+
 type Item struct {
+	Delivery          string          `json:"delivery,omitempty"`
+	Questions         []AsyncQuestion `json:"questions,omitempty"`
 	Cwd               string          `json:"cwd"`
 	ProcessID         string          `json:"processId"`
 	ID                string          `json:"id"`
@@ -60,16 +69,73 @@ type Item struct {
 		Diff string `json:"diff"`
 	} `json:"changes"`
 }
+type TurnError struct {
+	Message           string          `json:"message"`
+	AdditionalDetails string          `json:"additionalDetails,omitempty"`
+	CodexErrorInfo    json.RawMessage `json:"codexErrorInfo,omitempty"`
+}
+
+// Text returns a single-line human-readable summary combining message,
+// additionalDetails, and codexErrorInfo without duplicating identical text.
+func (e *TurnError) Text() string {
+	if e == nil {
+		return ""
+	}
+	out := strings.TrimSpace(e.Message)
+	if details := strings.TrimSpace(e.AdditionalDetails); details != "" {
+		if out == "" {
+			out = details
+		} else if !strings.Contains(strings.ToLower(out), strings.ToLower(details)) {
+			out += " · " + details
+		}
+	}
+	if info := formatCodexErrorInfo(e.CodexErrorInfo); info != "" {
+		if out == "" {
+			out = info
+		} else if !strings.Contains(strings.ToLower(out), strings.ToLower(info)) {
+			out += " (" + info + ")"
+		}
+	}
+	return out
+}
+
+func formatCodexErrorInfo(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var code string
+	if json.Unmarshal(raw, &code) == nil {
+		code = strings.TrimSpace(code)
+		if code == "" || code == "other" {
+			return ""
+		}
+		return code
+	}
+	var obj map[string]struct {
+		HTTPStatusCode *int `json:"httpStatusCode"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		for k, v := range obj {
+			if v.HTTPStatusCode != nil && *v.HTTPStatusCode > 0 {
+				return fmt.Sprintf("HTTP %d · %s", *v.HTTPStatusCode, k)
+			}
+			if k != "" && k != "other" {
+				return k
+			}
+		}
+	}
+	return ""
+}
+
 type Turn struct {
-	ID          string `json:"id"`
-	Status      string `json:"status"`
-	Items       []Item `json:"items"`
-	StartedAt   int64  `json:"startedAt"`
-	CompletedAt int64  `json:"completedAt"`
-	DurationMS  *int64 `json:"durationMs"`
-	Error       *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	Items       []Item     `json:"items"`
+	StartedAt   int64      `json:"startedAt"`
+	CompletedAt int64      `json:"completedAt"`
+	DurationMS  *int64     `json:"durationMs"`
+	Error       *TurnError `json:"error"`
 }
 type Thread struct {
 	ID        string `json:"id"`
@@ -99,17 +165,15 @@ type Event struct {
 	Plan        []PlanStep      `json:"plan"`
 	TokenUsage  *TokenUsage     `json:"tokenUsage"`
 
-	ThreadID string `json:"threadId"`
-	Name     string `json:"name"`
-	TurnID   string `json:"turnId"`
-	ItemID   string `json:"itemId"`
-	Delta    string `json:"delta"`
-	Item     Item   `json:"item"`
-	Turn     Turn   `json:"turn"`
-	Error    *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	WillRetry bool `json:"willRetry"`
+	ThreadID  string     `json:"threadId"`
+	Name      string     `json:"name"`
+	TurnID    string     `json:"turnId"`
+	ItemID    string     `json:"itemId"`
+	Delta     string     `json:"delta"`
+	Item      Item       `json:"item"`
+	Turn      Turn       `json:"turn"`
+	Error     *TurnError `json:"error"`
+	WillRetry bool       `json:"willRetry"`
 }
 
 // Goal is persisted and scheduled by the Codex app-server.

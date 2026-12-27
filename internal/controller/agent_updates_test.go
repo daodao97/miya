@@ -17,11 +17,14 @@ func updateTestController(t *testing.T) (*Controller, chan func(), string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fixture")
 	}
-	bin := filepath.Join(t.TempDir(), "agent")
+	// An IDE-bundled CLI reports its installed version without a network check.
+	bin := filepath.Join(t.TempDir(), "Antigravity.app", "Contents", "Resources", "bin", "agy")
+	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
+	}
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.2.3\n"), 0700); err != nil {
-		t.Fatal(err)
 	}
 	t.Setenv("CODEX_BINARY", bin)
+	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	q := make(chan func(), 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -63,7 +66,7 @@ func TestAgentUpdateDiscoveryIsAsyncAndDeduplicated(t *testing.T) {
 	// A snapshot must remain stable when another frame changes state.
 	copy := c.AgentUpdates()
 	delete(copy, catalog.Claude)
-	if len(c.agentUpdates) != 3 {
+	if len(c.agentUpdates) != len(catalog.IDs()) {
 		t.Fatal("caller mutated service state")
 	}
 }
@@ -174,5 +177,49 @@ func TestAgentInstallationSerializesAndRefreshesLaunchCommand(t *testing.T) {
 	}
 	if len(q) != 0 {
 		t.Fatal("installation ran twice")
+	}
+}
+
+func TestAntigravityInstallationClearsCacheAndAdoptsCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+	q := make(chan func(), 10)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c := &Controller{Run: func(f func()) { q <- f }}
+	c.Ctx = ctx
+	// Populate missing-binary cache before installation.
+	if path, _ := c.agentBinary(catalog.Antigravity); path != "" {
+		t.Skipf("system-wide agy present at %q", path)
+	}
+	c.agentUpdates = map[string]cliupdate.Info{
+		catalog.Antigravity: {Install: true, Via: "self", Command: "bash < https://antigravity.google/cli/install.sh"},
+	}
+	installedBin := filepath.Join(binDir, "agy")
+	c.UpgradeAgentCLI = func(_ context.Context, id, path string, _ []string) cliupdate.Info {
+		if id != catalog.Antigravity || path != "" {
+			t.Errorf("wrong installation: %q %q", id, path)
+		}
+		if err := os.WriteFile(installedBin, []byte("#!/bin/sh\necho 1.5.30\n"), 0700); err != nil {
+			t.Errorf("write agy fixture: %v", err)
+		}
+		return cliupdate.Info{Path: installedBin, Version: "1.5.30", Via: "self", Command: "agy update"}
+	}
+	c.UpgradeAgent(catalog.Antigravity)
+	if !c.AgentUpdateBusy() || !c.agentUpdates[catalog.Antigravity].Updating {
+		t.Fatal("antigravity installation not marked busy")
+	}
+	finishAgentCheck(t, q)
+	info := c.AgentUpdates()[catalog.Antigravity]
+	if info.Install || info.Updating || info.Version != "1.5.30" || info.Path != installedBin {
+		t.Fatalf("unexpected antigravity update info after install: %+v", info)
+	}
+	if path, problem := c.AgentInstall(catalog.Antigravity); path != installedBin || problem != "" {
+		t.Fatalf("AgentInstall(antigravity) = %q, %q; want %q, empty", path, problem, installedBin)
 	}
 }

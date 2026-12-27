@@ -47,6 +47,14 @@ func nativeFailure(kind error, e objc.ID) error {
 	return fmt.Errorf("%w (%s (%d))", kind, goString(e.Send(sel("domain"))), objc.Send[int](e, sel("code")))
 }
 
+// pointPixelScale can report 1 on a newly registered HiDPI extension.
+func captureScale(filter objc.ID, d Display) float64 {
+	if d.VirtualHiDPI {
+		return 2
+	}
+	return math.Max(1, float64(objc.Send[float32](filter, sel("pointPixelScale"))))
+}
+
 func jpegImage(image objc.ID, quality float64) ([]byte, error) {
 	rep := class("NSBitmapImageRep").Send(sel("alloc")).Send(sel("initWithCGImage:"), image)
 	if rep == 0 {
@@ -143,9 +151,9 @@ func capture(ctx context.Context, d Display, w Window, o CaptureOptions) ([]byte
 					return
 				}
 				if o.NativePixels {
-					backingScale := float64(objc.Send[float32](filter, sel("pointPixelScale")))
-					width *= math.Max(1, backingScale)
-					height *= math.Max(1, backingScale)
+					backingScale := captureScale(filter, d)
+					width *= backingScale
+					height *= backingScale
 				}
 				scale := 1.0
 				if o.MaxDimension > 0 {
@@ -155,7 +163,7 @@ func capture(ctx context.Context, d Display, w Window, o CaptureOptions) ([]byte
 				defer config.Send(sel("release"))
 				config.Send(sel("setWidth:"), uint(math.Max(1, width*scale)))
 				config.Send(sel("setHeight:"), uint(math.Max(1, height*scale)))
-				config.Send(sel("setShowsCursor:"), w.ID == 0)
+				config.Send(sel("setShowsCursor:"), w.ID == 0 && !o.HideCursor)
 				config.Send(sel("setIgnoreShadowsSingleWindow:"), true)
 				config.Send(sel("setIgnoreGlobalClipSingleWindow:"), true)
 				shotBlock := objc.NewBlock(func(_ objc.Block, image, err objc.ID) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	codexagent "miya/internal/agent/codex"
 	codex "miya/internal/agent/codex/native"
 	codexpolicy "miya/internal/agent/codex/policy"
 	codexprojection "miya/internal/agent/codex/projection"
@@ -27,14 +28,22 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 	if t.ReadOnly || t.Loading || t.TaskPending {
 		return 0, "Wait for the current operation to finish before managing goals."
 	}
-	if c.Client == nil || !c.Ready() {
-		return 0, "Connect to Codex first."
-	}
 	if t.ID == 0 && g.Action != "set" {
 		return 0, "This conversation has no goal. Use /goal <goal> to create one."
 	}
 	if len(req.Attachments) > 0 {
 		return 0, "Send attachments separately before setting a goal."
+	}
+	if req.Agent == "" {
+		req.Agent = appmodel.AgentCodex
+	}
+	if err := c.resolveSendProfile(t, &req); err != nil {
+		return 0, err.Error()
+	}
+	profileID := c.normalizeCodexProfileID(req.ProfileID)
+	client := c.codexClientForProfile(profileID)
+	if client == nil || !c.codexReadyForProfile(profileID) {
+		return 0, "Connect to Codex first."
 	}
 	policy := req.Policy
 	if policy == "" {
@@ -42,11 +51,11 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 	}
 	if t.ID == 0 {
 		cwd := textutil.FirstNonEmpty(req.Project, c.Cwd)
-		t = model.Thread{ID: c.NextID(), Agent: appmodel.AgentCodex, PermissionPolicy: policy,
+		t = model.Thread{ID: c.NextID(), Agent: appmodel.AgentCodex, ProfileID: req.ProfileID, PermissionPolicy: policy,
 			Title: msgfmt.ConversationTitle("", g.Objective, ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
-	client, id, cwd := c.Client, t.ID, c.ThreadWorkspace(t.ID)
+	id, cwd := t.ID, c.ThreadWorkspace(t.ID)
 	cGoalRevision := t.GoalRevision
 	c.Update(id, func(t *model.Thread) { t.TaskPending = true })
 	go func() {
@@ -56,9 +65,9 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 		var err error
 		if serverID == "" || !t.Resumed {
 			method := "thread/start"
-			params := map[string]any{"cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}
+			params := codexagent.ThreadParams(cwd, policy, serverID)
 			if serverID != "" {
-				method, params["threadId"] = "thread/resume", serverID
+				method = "thread/resume"
 			}
 			if req.Model != "" {
 				params["model"] = req.Model
@@ -103,7 +112,7 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 			err = client.Call(ctx, method, params, &response)
 		}
 		c.Dispatch(func() {
-			if c.Client != client {
+			if c.codexClientForProfile(profileID) != client {
 				c.Update(id, func(t *model.Thread) { t.TaskPending = false })
 				c.ReturnDraft(id, req.Text, req.Attachments)
 				return
@@ -130,7 +139,9 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 // Fetch separately from history so a goal query cannot delay history loading
 // and let an older turn snapshot overwrite an automatic continuation.
 func (c *Controller) refreshCodexGoal(id int) {
-	t, client := c.ThreadWithID(id), c.Client
+	t := c.ThreadWithID(id)
+	pid := model.ThreadProfileID(t)
+	client := c.codexClientForProfile(pid)
 	if client == nil || t.ServerID == "" {
 		return
 	}
@@ -142,7 +153,7 @@ func (c *Controller) refreshCodexGoal(id int) {
 			return
 		}
 		c.Dispatch(func() {
-			if c.Client != client {
+			if c.codexClientForProfile(pid) != client {
 				return
 			}
 			c.Update(id, func(current *model.Thread) {

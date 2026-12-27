@@ -26,6 +26,7 @@ func tr(s string) string { return locales.T(s) }
 
 type Info struct {
 	Install  bool   `json:"install,omitempty"`
+	Missing  bool   `json:"missing,omitempty"`
 	Path     string `json:"path,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Latest   string `json:"latest,omitempty"`
@@ -39,14 +40,23 @@ type Info struct {
 }
 
 type spec struct {
-	packages []string
-	brew     string
+	packages     []string
+	brew         string
+	manifest     func(goos, goarch string) string
+	installSh    string
+	installShell string
+	installPs1   string
+}
+
+func (s spec) hasInstaller() bool {
+	return len(s.packages) > 0 || s.installSh != "" || s.installPs1 != ""
 }
 
 var specs = map[string]spec{
-	catalog.Codex:  {[]string{"@openai/codex"}, "codex"},
-	catalog.Claude: {[]string{"@anthropic-ai/claude-code"}, "claude-code"},
-	catalog.Pi:     {[]string{"@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"}, "pi-coding-agent"},
+	catalog.Codex:       {packages: []string{"@openai/codex"}, brew: "codex"},
+	catalog.Claude:      {packages: []string{"@anthropic-ai/claude-code"}, brew: "claude-code", installSh: "https://claude.ai/install.sh", installPs1: "https://claude.ai/install.ps1"},
+	catalog.Pi:          {packages: []string{"@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"}, brew: "pi-coding-agent", installSh: "https://pi.dev/install.sh", installShell: "sh", installPs1: "https://pi.dev/install.ps1"},
+	catalog.Antigravity: {manifest: antigravityManifest, installSh: "https://antigravity.google/cli/install.sh", installPs1: "https://antigravity.google/cli/install.ps1"},
 }
 
 type plan struct {
@@ -55,6 +65,8 @@ type plan struct {
 	args             []string
 	env              []string
 	scriptURL        string
+	manifestURL      string
+	timeout          time.Duration
 }
 
 func executable(path string) bool { st, err := os.Stat(path); return err == nil && !st.IsDir() }
@@ -99,8 +111,21 @@ func installedPlan(id, bin string, env []string) *plan {
 		return nil
 	}
 	slash := filepath.ToSlash(real)
+	if s.manifest != nil {
+		st, err := os.Stat(real)
+		if err != nil || !st.Mode().IsRegular() || !filepath.IsAbs(real) || !standalonePath(slash) {
+			return nil
+		}
+		if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(real), ".exe") {
+			return nil
+		}
+		return s.manifestPlan(bin, runtime.GOOS, runtime.GOARCH, env)
+	}
 	makePlan := func(via, pkg string, args ...string) *plan { return &plan{via: via, pkg: pkg, args: args, env: env} }
 	if id == catalog.Claude && (strings.Contains(slash, "/.local/share/claude/versions/") || strings.HasSuffix(strings.ToLower(slash), "/.local/bin/claude.exe")) || id == catalog.Codex && strings.Contains(slash, "/.codex/packages/standalone/") {
+		return makePlan("self", s.packages[0], bin, "update")
+	}
+	if id == catalog.Pi && isManagedPiInstall(real) {
 		return makePlan("self", s.packages[0], bin, "update")
 	}
 	for _, kind := range []string{"Cellar", "Caskroom"} {
@@ -238,6 +263,7 @@ func run(ctx context.Context, args, env []string, prefix string) (string, error)
 func runInput(ctx context.Context, args, env []string, prefix, input string) (string, error) {
 	cmd := processenv.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Env = processenv.Environ(args[0], env...)
+	// With nil Stdin, os/exec connects the command to the null device.
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
@@ -255,8 +281,29 @@ func runInput(ctx context.Context, args, env []string, prefix, input string) (st
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	processenv.Prepare(cmd)
+	detachTTY(cmd)
 	err := cmd.Run()
 	return strings.TrimSpace(string(out.data)), err
+}
+
+func isManagedPiMarker(data []byte) bool {
+	var marker struct{ Kind string }
+	trimmed := strings.TrimPrefix(string(data), "\ufeff")
+	return json.Unmarshal([]byte(trimmed), &marker) == nil && marker.Kind == "pi-managed-install"
+}
+
+func isManagedPiInstall(real string) bool {
+	dir := filepath.Dir(real)
+	candidates := []string{
+		filepath.Join(dir, "managed-install.json"),
+		filepath.Join(filepath.Dir(dir), "install", "managed-install.json"),
+	}
+	for _, markerPath := range candidates {
+		if b, err := os.ReadFile(markerPath); err == nil && isManagedPiMarker(b) {
+			return true
+		}
+	}
+	return false
 }
 func version(ctx context.Context, bin string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -291,6 +338,20 @@ func (p *plan) shown() string {
 var registry = "https://registry.npmjs.org/"
 
 func (p *plan) latest(ctx context.Context) (string, error) {
+	v, err := p.releaseVersion(ctx)
+	if err != nil {
+		return "", err
+	}
+	if v == "" || parseVersion(v) != v {
+		return "", errors.New(tr("No release version found"))
+	}
+	return v, nil
+}
+
+func (p *plan) releaseVersion(ctx context.Context) (string, error) {
+	if p.manifestURL != "" {
+		return fetchReleaseVersion(ctx, p.manifestURL, tr("Release manifest"))
+	}
 	if p.via == "brew" {
 		args := []string{p.args[0], "info", "--json=v2"}
 		if p.cask {
@@ -316,7 +377,11 @@ func (p *plan) latest(ctx context.Context) (string, error) {
 		}
 		return "", errors.New(tr("No Homebrew version found"))
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", registry+p.pkg+"/latest", nil)
+	return fetchReleaseVersion(ctx, registry+p.pkg+"/latest", "Registry")
+}
+
+func fetchReleaseVersion(ctx context.Context, url, source string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
@@ -328,11 +393,14 @@ func (p *plan) latest(ctx context.Context) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Registry: %s", resp.Status)
+		return "", fmt.Errorf("%s: %s", source, resp.Status)
 	}
 	var data struct{ Version string }
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data)
-	return data.Version, err
+	if err != nil {
+		return "", err
+	}
+	return data.Version, nil
 }
 
 func Check(ctx context.Context, id, bin string, env []string) Info {
@@ -349,19 +417,21 @@ func Check(ctx context.Context, id, bin string, env []string) Info {
 		info.Error = err.Error()
 		return info
 	}
-	p := installedPlan(id, bin, env)
+	return checkRelease(ctx, info, installedPlan(id, bin, env))
+}
+
+func checkRelease(ctx context.Context, info Info, p *plan) Info {
 	if p == nil {
 		return info
 	}
 	info.Via, info.Command = p.via, p.shown()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	info.Latest, err = p.latest(ctx)
+	latest, err := p.latest(ctx)
 	if err != nil {
 		info.Error = err.Error()
-	} else if parseVersion(info.Latest) != info.Latest || info.Latest == "" {
-		info.Latest = ""
-		info.Error = tr("No release version found")
+	} else {
+		info.Latest = latest
 	}
 	info.Update = newer(info.Latest, info.Version)
 	return info
@@ -385,7 +455,13 @@ func Upgrade(ctx context.Context, id, bin string, env []string) Info {
 		before.Error = tr("Installation changed; check again")
 		return before
 	}
-	out, err := run(ctx, p.args, p.env, p.prefix)
+	runCtx := ctx
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
+	out, err := run(runCtx, p.args, p.env, p.prefix)
 	after := Check(ctx, id, bin, env)
 	after.Previous = before.Version
 	if err != nil {

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
+	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
@@ -25,15 +25,11 @@ func (c *Controller) PhoneApprovalResponse(r remote.Request) error {
 			return c.RespondMCPAlways(a)
 		}
 		if r.Response != nil {
-			if err := interaction.ValidateResponse(a, *r.Response); err != nil {
-				return err
-			}
-			c.Answer(a, *r.Response)
-			return nil
+			return c.answerPhone(a, *r.Response)
 		}
 		var result any
-		switch a.Method {
-		case "item/tool/requestUserInput":
+		switch a.Kind() {
+		case interaction.Questions:
 			var v struct {
 				Answers map[string]struct {
 					Answers []string `json:"answers"`
@@ -42,20 +38,28 @@ func (c *Controller) PhoneApprovalResponse(r remote.Request) error {
 			if json.Unmarshal(r.Result, &v) != nil || v.Answers == nil {
 				return errors.New("Invalid answer")
 			}
-			// An explicitly empty answer map means Skip, as on desktop.
+			reply := interaction.Response{Action: interaction.Skip}
 			if len(v.Answers) > 0 {
-				if len(v.Answers) != len(a.Questions) {
-					return errors.New("Answer all questions")
-				}
-				for _, q := range a.Questions {
-					answer, ok := v.Answers[q.ID]
-					if !ok || len(answer.Answers) != 1 || strings.TrimSpace(answer.Answers[0]) == "" {
-						return errors.New("Answer all questions")
+				reply.Action = interaction.Submit
+				reply.Answers = map[string]string{}
+				reply.MultiAnswers = map[string][]string{}
+				for id, answer := range v.Answers {
+					q, ok := a.QuestionByID(id)
+					if !ok {
+						return errors.New("Invalid answer")
+					}
+					values := answer.Answers
+					if q.MultiSelect {
+						reply.MultiAnswers[q.ID] = values
+					} else if len(values) == 1 {
+						reply.Answers[q.ID] = values[0]
+					} else {
+						return errors.New("Invalid answer")
 					}
 				}
 			}
-			result = v
-		case "mcpServer/elicitation/request":
+			return c.answerPhone(a, reply)
+		case interaction.Form:
 			var v struct {
 				Action  string         `json:"action"`
 				Content map[string]any `json:"content,omitempty"`
@@ -79,10 +83,37 @@ func (c *Controller) PhoneApprovalResponse(r remote.Request) error {
 			}
 			result = v
 		default:
+			// Some adapters only accept typed approval responses. Older
+			// phones still send their allow flag for this kind of request.
+			if _, legacy := c.ApprovalOwner(a).(agent.LegacyResponder); !legacy && a.Kind() == interaction.Approval {
+				action := interaction.Decline
+				if r.Allow {
+					action = interaction.Allow
+				}
+				c.Answer(a, interaction.Response{Action: action})
+				return nil
+			}
 			result = codex.ApprovalResult(a, r.Allow)
 		}
 		c.Respond(a, result)
 		return nil
 	}
 	return fmt.Errorf("Request already handled or expired")
+}
+
+// A submission that failed locally still has its card. Keep the phone's
+// draft in that case so the user can retry.
+func (c *Controller) answerPhone(a interaction.Request, r interaction.Response) error {
+	if err := interaction.ValidateResponse(a, r); err != nil {
+		return err
+	}
+	c.Answer(a, r)
+	if a.Async && c.Remote == nil {
+		for _, pending := range c.Approvals() {
+			if textutil.SameJSON(pending.ID, a.ID) {
+				return errors.New(textutil.FirstNonEmpty(c.LastSubmitError, "Could not send the answer"))
+			}
+		}
+	}
+	return nil
 }

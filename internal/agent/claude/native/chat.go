@@ -1,19 +1,17 @@
 package claude
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"mime"
-	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"miya/internal/agent/cli"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	"miya/internal/fsutil"
 	"miya/locales"
 )
 
@@ -42,19 +40,40 @@ func HistoryPath(id string) string {
 	return filepath.Join(dir, id+".json")
 }
 
+// HistoryPathFor returns the local history file path for a conversation under
+// profileID. Empty or legacy profileID keeps the original path; non-legacy
+// profiles store under an isolated per-profile subdirectory so identical
+// session IDs across profiles never overwrite one another.
+func HistoryPathFor(profileID, id string) string {
+	pid := strings.TrimSpace(profileID)
+	if pid == "" || pid == "claude-code-default" {
+		return HistoryPath(id)
+	}
+	if id == "" || filepath.Base(id) != id {
+		return ""
+	}
+	if filepath.Base(pid) != pid || strings.Contains(pid, "..") || strings.ContainsAny(pid, `/\`) {
+		return ""
+	}
+	dir := appdir.File("quickgui-claude")
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "profiles", pid, id+".json")
+}
+
 func Input(text string, paths []string) ([]map[string]any, error) {
 	blocks := []map[string]any{{"type": "text", "text": text}}
 	for _, p := range paths {
-		typ := mime.TypeByExtension(filepath.Ext(p))
-		if strings.HasPrefix(typ, "image/") {
-			data, err := os.ReadFile(p)
+		typ, data, isImage, err := cli.ReadImageAttachment(p, 20<<20)
+		if isImage {
+			if errors.Is(err, cli.ErrImageTooLarge) {
+				return nil, fmt.Errorf("Image is too large: %s", filepath.Base(p))
+			}
 			if err != nil {
 				return nil, err
 			}
-			if len(data) > 20*1024*1024 {
-				return nil, fmt.Errorf("Image is too large: %s", filepath.Base(p))
-			}
-			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": typ, "data": base64.StdEncoding.EncodeToString(data)}})
+			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": typ, "data": data}})
 		} else {
 			blocks = append(blocks, map[string]any{"type": "text", "text": "Attached file: " + p})
 		}
@@ -82,10 +101,6 @@ func PermissionMode(policy string) string {
 		return "manual"
 	}
 }
-
-// claudeStallAfter is how long a run may send nothing before the app says
-// it is still waiting.
-const StallAfter = 60 * time.Second
 
 // claudeTextKey is the message a complete text block of a reply fills in.
 // Claude Code sends each block of a reply in its own assistant frame, where
@@ -128,30 +143,15 @@ func blockKey(t *model.Thread, prefix string, index int, text, role string) stri
 }
 
 func SaveHistory(t model.Thread) {
-	p := HistoryPath(t.ServerID)
+	SaveHistoryFor(t.ProfileID, t)
+}
+
+func SaveHistoryFor(profileID string, t model.Thread) {
+	p := HistoryPathFor(profileID, t.ServerID)
 	if p == "" {
 		return
 	}
-	data, err := json.Marshal(t)
-	if err != nil {
-		return
-	}
-	if os.MkdirAll(filepath.Dir(p), 0700) != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".history-*")
-	if err != nil {
-		return
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err = tmp.Write(data); err != nil {
-		tmp.Close()
-		return
-	}
-	if tmp.Close() == nil {
-		_ = os.Rename(name, p)
-	}
+	_ = fsutil.WritePrivateJSON(p, t)
 }
 
 // turnHasOutput reports whether the turn since the last prompt produced a

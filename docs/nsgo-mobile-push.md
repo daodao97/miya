@@ -48,7 +48,7 @@ return checks permission and registers again; token events, including rotations,
 use the existing `push` operation and `notification.Registration`. Native remote
 foreground presentation is zero so the phone can suppress the open conversation
 and show other foreground notices locally. Native opens decode `mygoID`/`mygo`
-from `internal/apns.Payload`, with queued launch opens waiting for pairing and
+from `apns.Payload`, with queued launch opens waiting for pairing and
 state. Background APNs alerts are presented by iOS, avoiding duplicate local
 alerts. Authoritative unread frames own badges; delayed receipt does not restore
 old counts. Android host notices may also use `notification.LiveMessage` JSON.
@@ -113,7 +113,7 @@ For FCM an embedding host must supply Firebase, its service, permission flow,
 `NsgoView.remoteNotification` receipt/open events. It must queue events while no
 view exists and forward cold-launch extras and `onNewIntent`. FCM tokens are
 never sent to the APNs provider. See NSGo's
-[`phone-services.md`](../../nsgo-miya/docs/architecture/phone-services.md) for the
+[`phone-services.md`] for the
 host contract; an unmodified standalone APK does not gain FCM delivery.
 
 ## Validation

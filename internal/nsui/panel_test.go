@@ -35,6 +35,24 @@ func (f *fakeFiles) ReadDir(root, rel string) ([]projectfiles.FileEntry, error) 
 	return f.dirs[rel], nil
 }
 
+func (f *fakeFiles) CreateFile(root, dir, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.texts == nil {
+		f.texts = map[string]string{}
+	}
+	rel := name
+	if dir != "" {
+		rel = dir + "/" + name
+	}
+	f.texts[rel] = ""
+	return nil
+}
+
+func (f *fakeFiles) RepoStatus(context.Context, string) (projectgit.RepoStatus, error) {
+	return projectgit.RepoStatus{}, nil
+}
+
 func (f *fakeFiles) ReadImage(root, rel string) ([]byte, error) { return nil, os.ErrNotExist }
 
 func (f *fakeFiles) ReadText(root, rel string) (string, error) {

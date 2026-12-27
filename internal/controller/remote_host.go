@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"miya/internal/agent"
+	"miya/internal/agent/antigravity"
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/agent/claude/native/transcript"
 	codex "miya/internal/agent/codex/native"
@@ -46,27 +49,45 @@ func (c *Controller) PhoneSnapshot() phoneproto.State {
 }
 
 func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phoneproto.State {
-	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), Quotas: c.PhoneQuotas()}
+	translation := c.Translation
+	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, BotsRevision: c.BotsRevision, AutomationRevision: c.AutomationRevision, BotsSupported: true, Bots: c.BotViews(), TranslationRevision: c.TranslationRevision, Translation: &translation, Translating: translatingKeys(), Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), Quotas: c.PhoneQuotas()}
+	s.TurnControls = true
+	s.SendReceipts = true
+	s.ProfileRetry = true
+	s.AgentUIs = c.uiStore.List()
+	if len(s.Bots) > 0 {
+		s.BotThreads = make(map[string][]model.Thread, len(s.Bots))
+		for _, b := range s.Bots {
+			threads := c.ProjectCache[b.HomePath]
+			if b.HomePath == c.Cwd {
+				threads = c.Threads()
+			}
+			listed := make([]model.Thread, 0, len(threads))
+			for _, t := range threads {
+				listed = append(listed, c.withFollowUps(model.ListThread(t), followUps))
+			}
+			s.BotThreads[b.HomePath] = msgfmt.DisplayedThreads(listed, true)
+		}
+	}
 	s.CompletionUnread = make(map[string]int64, len(c.DesktopUnread))
 	for key, version := range c.DesktopUnread {
 		s.CompletionUnread[key] = version
 	}
-	for key, what := range c.WaitingThreads() {
-		if s.Waiting == nil {
-			s.Waiting = map[string]string{}
-		}
-		s.Waiting[key] = what
-	}
+	s.Waiting, s.WaitingVersions = c.waitingSnapshot()
 	s.Collaboration = c.CollaborationCapabilities()
+	s.ProjectGit = true
+	s.ProjectGitReview = true
+	shown := c.projectIconsVisible()
+	s.ProjectIcons, s.ProjectIconsShown = shown, &shown
 	s.DesktopWindows = s.DesktopControl
+	s.DesktopVoice = s.DesktopControl
 	s.AutomationRun = c.Auto != nil
 	s.AutomationCreate = c.Auto != nil
+	s.Translate = true
 	s.AutomationWebhook = c.Auto != nil
 	s.AutomationBriefing = c.Auto != nil
 	s.AutomationReview = c.Auto != nil
-	if c.Agent != nil {
-		s.Agent = c.Agent()
-	}
+	s.Agent = c.newConversationAgent()
 	if c.Model != nil {
 		s.Model = c.Model()
 	}
@@ -84,7 +105,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 		projects = append([]projectmodel.Project{{Name: filepath.Base(c.Cwd), Path: c.Cwd}}, projects...)
 	}
 	for _, p := range projects {
-		if legacyContactWorkspace(p.Path) {
+		if c.isInternalWorkspace(p.Path) {
 			continue
 		}
 		threads := c.ProjectCache[p.Path]
@@ -103,22 +124,26 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 }
 
 type phoneThread struct {
-	Thread model.Thread
-	Found  bool
-	cwd    string
-	client *codex.Client
+	Thread          model.Thread
+	Found           bool
+	cwd             string
+	client          *codex.Client
+	agyBinary       string
+	agyEnv          []string
+	claudeConfigDir string
+	piConfigDir     string
 }
 
 func (c *Controller) phoneThread(id int) phoneThread {
 	for _, t := range c.Threads() {
 		if t.ID == id {
-			return phoneThread{t, true, c.Cwd, c.Client}
+			return c.phoneThreadSnapshot(t, c.Cwd)
 		}
 	}
 	for path, threads := range c.ProjectCache {
 		for _, t := range threads {
 			if t.ID == id {
-				return phoneThread{t, true, path, c.Client}
+				return c.phoneThreadSnapshot(t, path)
 			}
 		}
 	}
@@ -132,17 +157,18 @@ func (c *Controller) PhoneThreadFor(r remote.Request) phoneThread {
 	}
 	match := func(t model.Thread, path string) bool {
 		return t.ServerID == r.ServerID && (r.Agent == "" || model.ThreadAgent(t) == r.Agent) &&
+			(r.ProfileID == "" || model.ThreadProfileID(t) == r.ProfileID) &&
 			(r.Project == "" || path == r.Project)
 	}
 	for _, t := range c.Threads() {
 		if match(t, c.Cwd) {
-			return phoneThread{t, true, c.Cwd, c.Client}
+			return c.phoneThreadSnapshot(t, c.Cwd)
 		}
 	}
 	for path, threads := range c.ProjectCache {
 		for _, t := range threads {
 			if match(t, path) {
-				return phoneThread{t, true, path, c.Client}
+				return c.phoneThreadSnapshot(t, path)
 			}
 		}
 	}
@@ -172,8 +198,9 @@ func (c *Controller) SendPhonePreview(ctx context.Context, conn phoneConnection,
 				messages, _ = readOnlyHistory(ctx, target)
 			}
 			for _, message := range messages {
-				for _, source := range message.Images {
-					allowed = allowed || source == r.ImageSource
+				if phoneserver.MessageHasImage(message, r.ImageSource) {
+					allowed = true
+					break
 				}
 			}
 		}
@@ -181,7 +208,11 @@ func (c *Controller) SendPhonePreview(ctx context.Context, conn phoneConnection,
 	if !allowed {
 		imageErr = fmt.Errorf("Image is not in the current conversation")
 	} else {
-		img.Data, imageErr = thumbnail.File(r.ImageSource)
+		source := r.ImageSource
+		if canon := phoneproto.CanonicalLocalImageURI(source); canon != "" {
+			source = canon
+		}
+		img.Data, imageErr = thumbnail.File(source)
 	}
 	if imageErr == nil {
 		if transport, ok := conn.(interface{ SendImage(string, []byte) error }); ok {
@@ -213,24 +244,42 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	host, _ := os.Hostname()
 	var lastSent atomic.Int64
 	lastSent.Store(time.Now().UnixNano())
-	send := func(f remote.Frame) bool {
+	sessionID := newPhoneSessionID()
+	var ps *phoneSession
+	sendRaw := func(f remote.Frame) bool {
 		if conn.Send(f) != nil {
 			return false
 		}
 		lastSent.Store(time.Now().UnixNano())
 		return true
 	}
-	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host}
+	send := func(f remote.Frame) bool {
+		if ps != nil {
+			ps.assignAndRecordSeq(&f)
+		}
+		return sendRaw(f)
+	}
+	hello := remote.Frame{Type: "hello", Version: remote.ProtocolVersion, Host: host, SessionID: sessionID, PingReply: true, EchoUDP: true}
 	if transport, ok := conn.(interface{ AttachmentToken() string }); ok {
 		hello.AttachmentToken = transport.AttachmentToken()
 	}
-	if !send(hello) {
+	if transport, ok := conn.(interface{ LANAddrs() []string }); ok {
+		hello.LANAddrs = transport.LANAddrs()
+	}
+	if transport, ok := conn.(interface{ HasDesktopUDP() bool }); ok {
+		hello.DesktopUDP = transport.HasDesktopUDP()
+	}
+	if transport, ok := conn.(interface{ UpdatedLink() string }); ok {
+		hello.UpdatedLink = transport.UpdatedLink()
+	}
+	if !sendRaw(hello) {
 		return
 	}
 	// Conversations are markdown and tool output, which compress well.
 	if conn.CompressSends() != nil {
 		return
 	}
+	c.Dispatch(func() { c.watchPhoneQuotas(ctx) })
 	requests := make(chan remote.Request)
 	collaborationJobs := make(chan remote.Request, 8)
 	collaborationDone := make(chan struct{})
@@ -266,6 +315,23 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 		}
 	}()
 	defer func() { cancel(); <-draftDone }()
+	translations := make(chan remote.Request, 4)
+	translateDone := make(chan struct{})
+	go func() {
+		defer close(translateDone)
+		for {
+			select {
+			case r := <-translations:
+				if !send(c.phoneTranslate(ctx, r)) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-translateDone }()
 	go func() {
 		defer close(requests)
 		defer cancel() // Revoke desktop control immediately when Receive sees EOF.
@@ -315,20 +381,97 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	}()
 	ticker := time.NewTicker(phonePollInterval)
 	defer ticker.Stop()
-	ps := &phoneSession{c: c, ctx: ctx, send: send, collaborationJobs: collaborationJobs, drafts: drafts, previews: previews, lastRevision: -1}
+	currentPoll := phonePollInterval
+	gitJobs := make(chan remote.Request, 4)
+	desktopVoiceJobs := make(chan remote.Request, 2)
+	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, desktopVoiceJobs: desktopVoiceJobs, lastRevision: -1}
+	defer func() {
+		c.phoneSessions.park(ps, time.Now())
+		if p := ps.pending; p != nil {
+			// Serialize abandonment after any queued submission, even if OnMain
+			// returned early because the transport went away.
+			c.Dispatch(func() { c.phoneReceipts.finish(p.Req.RequestID, 0) })
+		}
+	}()
+	gitDone := make(chan struct{})
+	go func() {
+		defer close(gitDone)
+		for {
+			select {
+			case request := <-gitJobs:
+				if ctx.Err() != nil || !send(ps.projectGitFrame(request)) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-gitDone }()
+	desktopVoiceDone := make(chan struct{})
+	go func() {
+		defer close(desktopVoiceDone)
+		for {
+			select {
+			case request := <-desktopVoiceJobs:
+				if ctx.Err() != nil || !send(c.handleDesktopVoice(ctx, request)) {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-desktopVoiceDone }()
 	type snapshot struct {
-		state    phoneproto.State
-		revision int
-		t        phoneThread
-		from     string
-		tasks    *dg.Manager
-		tasksRev uint64
-		loading  bool
+		state        phoneproto.State
+		revision     int
+		t            phoneThread
+		from         string
+		tasks        *dg.Manager
+		tasksRev     uint64
+		loading      bool
+		desktopVoice phoneproto.DesktopVoiceState
+	}
+	handleRequest := func(r remote.Request) bool {
+		if r.StateDelta {
+			ps.stateDeltaEnabled = true
+		}
+		if r.AckSeq > 0 {
+			ps.ackReplaySeq(r.AckSeq)
+		}
+		if h := phoneRequests[r.Op]; h != nil && !h(ps, r) {
+			return false
+		}
+		return true
+	}
+	// When a warm session was recently parked (e.g. across a brief cellular drop),
+	// give the reconnecting phone a short grace window to send Op:"resume" before
+	// computing and pushing a full initial State snapshot.
+	if c.phoneSessions.hasParked(time.Now()) {
+		resumeTimer := time.NewTimer(phoneResumeGraceWait)
+		select {
+		case <-ctx.Done():
+			resumeTimer.Stop()
+			return
+		case r, ok := <-requests:
+			resumeTimer.Stop()
+			if !ok || !handleRequest(r) {
+				return
+			}
+		case <-resumeTimer.C:
+		}
 	}
 	for {
 		want := ps.sub
 		ref := ps.subscription
+		voiceToken := ps.desktopVoiceToken
 		s, ok := async.OnMain(ctx, c.Dispatch, func() snapshot {
+			if ctx.Err() == nil {
+				c.refreshPhoneQuotas(time.Now())
+			}
 			followUps := c.followUpTasks()
 			v := snapshot{state: c.phoneSnapshot(followUps), revision: c.Revision(),
 				loading: c.Connecting || !c.Ready() || c.HistoryStatus() == "Loading conversations…"}
@@ -343,18 +486,40 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 					v.tasksRev = v.tasks.Revision()
 				}
 			}
+			if voiceToken != "" {
+				v.desktopVoice = c.DesktopVoiceSnapshot(voiceToken)
+			}
 			return v
 		})
 		if !ok {
 			return
 		}
 		if data, err := json.Marshal(s.state); err == nil && !bytes.Equal(data, ps.lastState) {
-			if !send(remote.Frame{Type: "state", Data: data}) {
+			wasFirstState := len(ps.lastState) == 0
+			sentOK := true
+			if ps.stateDeltaEnabled && ps.hasLastStateVal && !wasFirstState {
+				deltaJSON, changed, useFull := phoneproto.ComputeStateDelta(ps.lastStateVal, s.state, data)
+				if changed {
+					if useFull {
+						sentOK = send(remote.Frame{Type: "state", Data: data})
+					} else {
+						sentOK = send(remote.Frame{Type: "state-delta", Data: deltaJSON})
+					}
+				}
+			} else {
+				sentOK = send(remote.Frame{Type: "state", Data: data})
+			}
+			if !sentOK {
 				return
 			}
 			ps.lastState = data
-			// A startup list can arrive without a streamed-message revision.
+			ps.lastStateVal = s.state
+			ps.hasLastStateVal = true
+			// A startup list or background project refresh can arrive without a
+			// streamed-message revision; ps.sync.Update deduplicates unchanged
+			// threads so re-checking costs zero wire bytes.
 			ps.lastRevision = -1
+			ps.wasLoading = s.loading
 			if ps.read != nil && ps.read.Status != "" {
 				ps.read, ps.fetched = nil, false
 			}
@@ -396,13 +561,29 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 				}
 			}
 		}
+		if voiceToken != "" && (s.desktopVoice.Active || len(ps.lastDesktopVoice) > 0) {
+			if data, err := json.Marshal(s.desktopVoice); err == nil && !bytes.Equal(data, ps.lastDesktopVoice) {
+				ps.lastDesktopVoice = data
+				if !send(remote.Frame{Type: "desktop-voice", Data: data}) {
+					return
+				}
+			}
+		}
 		if ps.pending != nil {
-			res, ok := async.OnMain(ctx, c.Dispatch, func() phoneSendResult { return ps.pending.Send(c) })
+			pending := ps.pending
+			res, ok := async.OnMain(ctx, c.Dispatch, func() phoneSendResult {
+				res := pending.Send(c)
+				if res.Thread != 0 || res.Err != "" {
+					c.phoneReceipts.finish(pending.Req.RequestID, res.Thread)
+				}
+				return res
+			})
 			if !ok {
 				return
 			}
-			reply := remote.Frame{Type: "sent", Thread: res.Thread, Error: res.Err}
+			reply := remote.Frame{Type: "sent", RequestID: pending.Req.RequestID, Thread: res.Thread, Error: res.Err}
 			if res.Thread == 0 && res.Err == "" && time.Now().After(ps.pending.until) {
+				c.phoneReceipts.finish(pending.Req.RequestID, 0)
 				reply.Error = "Desktop is not ready. Try again shortly."
 			}
 			if res.Thread != 0 || reply.Error != "" {
@@ -427,18 +608,29 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			}
 		}
 		if time.Since(time.Unix(0, lastSent.Load())) > phonePingInterval {
-			if !send(remote.Frame{Type: "ping"}) {
+			if !sendRaw(remote.Frame{Type: "ping"}) {
 				return
 			}
+		}
+		// Adapt snapshot coalescing cadence when weak-network backpressure slows writes.
+		desiredPoll := phonePollInterval
+		if lw, ok := conn.(interface{ LastWriteLatency() time.Duration }); ok {
+			switch d := lw.LastWriteLatency(); {
+			case d >= 250*time.Millisecond:
+				desiredPoll = 1200 * time.Millisecond
+			case d >= 80*time.Millisecond:
+				desiredPoll = 750 * time.Millisecond
+			}
+		}
+		if desiredPoll != currentPoll {
+			currentPoll = desiredPoll
+			ticker.Reset(currentPoll)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case r, ok := <-requests:
-			if !ok {
-				return
-			}
-			if h := phoneRequests[r.Op]; h != nil && !h(ps, r) {
+			if !ok || !handleRequest(r) {
 				return
 			}
 		case <-ticker.C:
@@ -446,20 +638,36 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	}
 }
 
-// readOnlyHistory reads a conversation without resuming it: thread/read for
-// Codex, the session files for Claude Code, Miya's record for pi. Resuming would make this desktop
-// the conversation's writer, a change the phone must never cause.
+func (c *Controller) phoneThreadSnapshot(t model.Thread, cwd string) phoneThread {
+	p := phoneThread{Thread: t, Found: true, cwd: cwd, client: c.Client}
+	switch model.ThreadAgent(t) {
+	case catalog.Codex:
+		p.client = c.codexClientForProfile(model.ThreadProfileID(t))
+	case catalog.Antigravity:
+		st := c.antigravityStateForProfile(model.ThreadProfileID(t))
+		p.agyBinary = st.Binary
+		p.agyEnv = append([]string(nil), st.Env...)
+	case catalog.Claude:
+		p.claudeConfigDir = c.claudeConfigDirForProfile(model.ThreadProfileID(t))
+	case catalog.Pi:
+		p.piConfigDir = c.piSnapshotForProfile(model.ThreadProfileID(t)).ConfigDir
+	}
+	return p
+}
+
+// readOnlyHistory reads or replays history without sending new input or
+// taking ownership of a conversation from another desktop.
 func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, string) {
 	th := t.Thread
 	var messages []model.Message
 	var err error
 	if th.Agent == "claude-code" {
-		if path := transcript.Find(t.cwd, th.ServerID); path != "" {
+		if path := transcript.FindIn(t.claudeConfigDir, t.cwd, th.ServerID); path != "" {
 			messages, err = transcript.Parse(path)
 		}
 		if len(messages) == 0 {
 			var stored model.Thread
-			data, rerr := os.ReadFile(claude.HistoryPath(th.ServerID))
+			data, rerr := os.ReadFile(claude.HistoryPathFor(model.ThreadProfileID(th), th.ServerID))
 			if rerr == nil {
 				rerr = json.Unmarshal(data, &stored)
 			}
@@ -469,9 +677,13 @@ func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, strin
 				err = rerr
 			}
 		}
+	} else if th.Agent == catalog.Antigravity {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		messages, err = antigravity.HistoryWithEnv(cctx, t.agyBinary, t.cwd, model.ThreadProfileID(th), th.ServerID, t.agyEnv)
 	} else if th.Agent == "pi" {
 		// Pi conversations are kept by Miya and pi; Codex never saw them.
-		if messages, err = piagent.History(th.ServerID); err == nil {
+		if messages, err = piagent.HistoryIn(model.ThreadProfileID(th), t.piConfigDir, t.cwd, th.ServerID); err == nil {
 			for i := range messages {
 				if messages[i].Status == "inProgress" {
 					messages[i].Status = "interrupted"
@@ -526,6 +738,8 @@ type phoneHostOf struct{ c *Controller }
 
 func (h phoneHostOf) Serve(ctx context.Context, conn *remote.Conn) { h.c.ServePhone(ctx, conn) }
 
+func (h phoneHostOf) ServeUDP(conn net.Conn) { h.c.ServeDesktopUDP(conn) }
+
 func (h phoneHostOf) Files() http.Handler { return h.c.FileServer() }
 
 func (h phoneHostOf) Dispatch(f func()) { h.c.Dispatch(f) }
@@ -544,9 +758,9 @@ type PhoneSendReq struct {
 // A read-only marker describes a previous resume attempt. Recheck it once per
 // user send, without sending the message until the backend grants ownership.
 func (p *PhoneSendReq) Send(c *Controller) phoneSendResult {
-	if !p.OwnershipChecked && c.Client != nil && c.Ready() {
+	if !p.OwnershipChecked && c.Ready() {
 		target := c.PhoneThreadFor(p.Req)
-		if target.Found && target.Thread.ReadOnly && !target.Thread.Loading && !target.Thread.Busy && model.ThreadAgent(target.Thread) == appmodel.AgentCodex {
+		if target.Found && target.Thread.ReadOnly && !target.Thread.Loading && !target.Thread.Busy && model.ThreadAgent(target.Thread) == appmodel.AgentCodex && c.codexClientForProfile(model.ThreadProfileID(target.Thread)) != nil {
 			p.OwnershipChecked = true
 			c.Resume(target.Thread, nil)
 			return phoneSendResult{}
@@ -572,7 +786,17 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 	}
 	project := r.Project
 	if r.Thread != 0 || r.ServerID != "" {
-		resolved := c.PhoneThreadFor(r)
+		lookup := r
+		// Allow follow-up requests to specify a different target Agent/ProfileID
+		// without breaking lookup of the existing conversation.
+		if r.Thread != 0 {
+			lookup.Agent = ""
+			lookup.ProfileID = ""
+		}
+		resolved := c.PhoneThreadFor(lookup)
+		if !resolved.Found && r.Thread != 0 {
+			resolved = c.phoneThread(r.Thread)
+		}
 		if !resolved.Found {
 			if c.Connecting || !c.Ready() || c.HistoryStatus() == "Loading conversations…" {
 				return phoneSendResult{}
@@ -588,11 +812,22 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 			case t.ReadOnly:
 				return phoneSendResult{Err: "Another Codex process is using this conversation. Read-only access."}
 			}
-			req, err := c.PhoneSendRequest(r, paths, model.ThreadAgent(t))
+			targetAgent := strings.TrimSpace(r.Agent)
+			if targetAgent == "" {
+				targetAgent = model.ThreadAgent(t)
+			}
+			targetProfile := strings.TrimSpace(r.ProfileID)
+			if targetProfile == "" && targetAgent == model.ThreadAgent(t) {
+				targetProfile = model.ThreadProfileID(t)
+			}
+			r.ProfileID = targetProfile
+			req, err := c.PhoneSendRequest(r, paths, targetAgent)
 			if err != nil {
 				return phoneSendResult{Err: err.Error()}
 			}
 			req.ThreadID = t.ID
+			req.Agent = targetAgent
+			req.ProfileID = targetProfile
 			if req.ExplicitSettings && req.Policy != "" {
 				c.Update(t.ID, func(th *model.Thread) { th.PermissionPolicy = req.Policy })
 			}
@@ -611,12 +846,34 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 		return phoneSendResult{}
 	}
 	agent := r.Agent
-	if agent == "" && c.Agent != nil {
-		agent = c.Agent()
+	profileID := strings.TrimSpace(r.ProfileID)
+	if profileID != "" && len(c.Profiles.Profiles) > 0 {
+		p, ok := c.Profiles.Find(profileID)
+		if !ok {
+			return phoneSendResult{Err: fmt.Sprintf("Profile %q not found", profileID)}
+		}
+		if _, err := c.BackendForProfile(profileID); err != nil {
+			return phoneSendResult{Err: err.Error()}
+		}
+		if agent != "" && model.NormalizeAgentID(agent) != p.Agent {
+			return phoneSendResult{Err: fmt.Sprintf("Profile %q does not belong to agent %s", profileID, agent)}
+		}
+		agent = p.Agent
+	}
+	if agent == "" {
+		agent = c.newConversationAgent()
+	}
+	if profileID == "" && (agent == "" || model.RegisteredBackend(agent)) && !c.agentAvailable(agent) {
+		return phoneSendResult{Err: tr("Sign in to an agent")}
 	}
 	req, err := c.PhoneSendRequest(r, paths, agent)
 	if err != nil {
 		return phoneSendResult{Err: err.Error()}
+	}
+	if profileID != "" {
+		req.ProfileID = profileID
+	} else if len(c.Profiles.Profiles) > 0 && agent != "" {
+		req.ProfileID = c.DefaultProfileID(agent)
 	}
 	id := c.Submit(req)
 	return phoneSendResult{Thread: id, Err: c.LastSubmitError}

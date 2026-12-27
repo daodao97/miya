@@ -30,34 +30,49 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 		if !ok {
 			return nil, errors.New(mcpproto.CallerUnknown)
 		}
-		a := automation.Automation{Name: args.Name, Project: c.ThreadWorkspace(caller.ID), Agent: textutil.FirstNonEmpty(args.Agent, model.ThreadAgent(caller)),
-			Instructions: args.Instructions, Schedule: args.Schedule, Check: args.Check, Rounds: args.Rounds, Enabled: true, Access: automation.AccessEdit}
+		callerWorkspace := c.ThreadWorkspace(caller.ID)
+		botID := c.BotIDForWorkspace(callerWorkspace)
+		targetProject := callerWorkspace
+		if args.Project != "" && args.Project != callerWorkspace {
+			if botID == "" {
+				return nil, errors.New("ACCESS_DENIED: Only a Bot conversation can create an automation in another project")
+			}
+			if !c.IsRegisteredProject(args.Project) {
+				return nil, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+			}
+			targetProject = args.Project
+		}
+		argProfileID := strings.TrimSpace(textutil.FirstNonEmpty(args.ProfileID, args.AltProfileID))
+		initAgent := args.Agent
+		initProfileID := argProfileID
+		if initAgent == "" && initProfileID == "" {
+			initAgent = model.ThreadAgent(caller)
+			initProfileID = strings.TrimSpace(caller.ProfileID)
+		}
+		a := automation.Automation{Name: args.Name, Project: targetProject, BotID: botID, Agent: initAgent,
+			ProfileID: initProfileID, Instructions: args.Instructions, Schedule: args.Schedule, Check: args.Check, Rounds: args.Rounds, Enabled: true, Access: automation.AccessEdit}
 		if a.Rounds == 0 {
 			a.Rounds = 3
 		}
 		if args.Worktree != nil {
 			a.Worktree = *args.Worktree
 		}
-		if err := api.applyBot(&a, r, args); err != nil {
-			return nil, err
-		}
 		if err := applyWakeArgs(&a, nil, args); err != nil {
 			return nil, err
 		}
-		if err := a.Normalize(); err != nil {
+		validated, err := c.AutomationOp("automationSave", automation.Request{Automation: &a, Action: "validate"})
+		if err != nil {
 			return nil, err
 		}
-		a.ID = ""
+		if resolved, ok := validated.(automation.Automation); ok {
+			a = resolved
+		}
 		ask := func(trials string) (json.RawMessage, chan bool) {
 			return c.AskUser(caller, "Create automation \""+a.Name+"\"", c.Automations().CardDetail(a, c.Automations().Now())+trials)
 		}
 		return api.confirm(a, a.HasConditions(), ask, "The user did not confirm. No automation was created.", func() (any, error) {
 			v, err := c.OnMain(func() (any, error) {
-				saved, err := c.Automations().Save(a)
-				if err != nil {
-					return nil, err
-				}
-				return automation.ViewOf(saved, nil, false, c.Automations().Now()), nil
+				return c.AutomationOp("automationSave", automation.Request{Automation: &a})
 			})
 			if err != nil {
 				return nil, err
@@ -79,18 +94,10 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.AutomationArgs) (any, error) {
 	c := api.host
 	s := c.Automations()
-	i, ok := s.Store.Find(strings.TrimSpace(args.ID))
-	if !ok {
-		for j, a := range s.Store.Automations {
-			if a.Name == strings.TrimSpace(args.ID) {
-				i, ok = j, true
-			}
-		}
-	}
+	old, ok := findAutomation(s, args.ID)
 	if !ok {
 		return nil, fmt.Errorf("Automation %q not found. Use list_automations to see available automations.", args.ID)
 	}
-	old := s.Store.Automations[i]
 	next := old
 	if args.Name != "" {
 		next.Name = args.Name
@@ -107,8 +114,18 @@ func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.Automatio
 	if args.Rounds != 0 {
 		next.Rounds = args.Rounds
 	}
+	argProfileID := strings.TrimSpace(textutil.FirstNonEmpty(args.ProfileID, args.AltProfileID))
 	if args.Agent != "" {
 		next.Agent = args.Agent
+		if norm := model.NormalizeAgentID(args.Agent); norm != old.Agent && argProfileID == "" {
+			next.ProfileID = ""
+		}
+	}
+	if argProfileID != "" {
+		next.ProfileID = argProfileID
+		if args.Agent == "" {
+			next.Agent = ""
+		}
 	}
 	if args.Enabled != nil {
 		next.Enabled = *args.Enabled
@@ -116,14 +133,15 @@ func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.Automatio
 	if args.Worktree != nil {
 		next.Worktree = *args.Worktree
 	}
-	if err := api.applyBot(&next, r, args); err != nil {
-		return nil, err
-	}
 	if err := applyWakeArgs(&next, &old, args); err != nil {
 		return nil, err
 	}
-	if err := next.Normalize(); err != nil {
+	validated, err := c.AutomationOp("automationSave", automation.Request{Automation: &next, Action: "validate"})
+	if err != nil {
 		return nil, err
+	}
+	if resolved, ok := validated.(automation.Automation); ok {
+		next = resolved
 	}
 	diff := c.Automations().Diff(old, next)
 	if diff == "" {
@@ -150,7 +168,9 @@ func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.Automatio
 	// were saved.
 	try := (len(args.Triggers) > 0 || len(args.Policy) > 0) && next.HasConditions()
 	return api.confirm(next, try, ask, "The user did not confirm. The automation was not changed.", func() (any, error) {
-		if _, err := c.OnMain(func() (any, error) { return c.Automations().Save(next) }); err != nil {
+		if _, err := c.OnMain(func() (any, error) {
+			return c.AutomationOp("automationSave", automation.Request{Automation: &next})
+		}); err != nil {
 			return nil, err
 		}
 		return "Updated \"" + next.Name + "\", " + automation.WakeText(next, nil) + ".", nil

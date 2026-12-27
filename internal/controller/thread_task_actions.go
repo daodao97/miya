@@ -23,6 +23,10 @@ func (c *Controller) TaskAction(threadID int, taskID, action string) string {
 		if task.ID != taskID {
 			continue
 		}
+		if task.Kind == "auto_resume" && (action == "cancel" || action == "dismiss" || action == "stop") {
+			c.cancelAutoResume(threadID)
+			return ""
+		}
 		if task.Kind == "goal" && (action == "pause" || action == "resume" || action == "clear") {
 			_, message := c.CodexGoalCommand(model.SendRequest{ThreadID: threadID, Text: "/goal " + action})
 			return message

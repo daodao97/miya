@@ -55,6 +55,9 @@ func (b Adapter) Suspend(model.Thread) {}
 
 func (b Adapter) RespondNative(a codex.Approval, result any) {
 	c := b.host
+	if a.Async {
+		return
+	}
 	client := c.Snapshot().Client
 	c.RemoveRequest(a.ID)
 	if client == nil {
@@ -90,7 +93,7 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		sandbox := t.NativeSandbox
 		if !t.Resumed {
 			var resumed codex.ThreadResponse
-			err = client.Call(ctx, "thread/resume", map[string]any{"threadId": t.ServerID, "cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}, &resumed)
+			err = client.Call(ctx, "thread/resume", ThreadParams(cwd, policy, t.ServerID), &resumed)
 			if err == nil {
 				err = codexpolicy.Verify(policy, resumed.Sandbox, resumed.ApprovalPolicy)
 			}
@@ -122,7 +125,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 	localTurn := c.Memories().BeginTurn(t, req, pending)
 	c.Update(t.ID, func(t *model.Thread) {
 		t.LastActivityAt = sentAt
-		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: content, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, ItemID: "pending-user", SentAtMs: sentAt, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: content, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, ItemID: "pending-user", SentAtMs: sentAt, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 	})
 	go func() {
 		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
@@ -157,7 +160,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 			})
 			retry := req
 			retry.Steer = false
-			if c.Submit(retry) == 0 {
+			if c.SubmitExpanded(retry) == 0 {
 				c.ReturnDraft(t.ID, req.Text, req.Attachments)
 			}
 		})
@@ -166,5 +169,9 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 }
 
 func (b Adapter) Reply(a interaction.Request, reply interaction.Response) {
+	if a.Async {
+		b.answerAsync(a, reply)
+		return
+	}
 	b.host.Respond(a, codex.EncodeResponse(a, reply))
 }

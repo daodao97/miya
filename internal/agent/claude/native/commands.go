@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
 )
 
@@ -58,7 +59,7 @@ func ReadCatalog(ctx context.Context, binary string, args, env []string, cwd str
 	cmd := processenv.CommandContext(ctx, binary, a...)
 	cmd.Dir = cwd
 	cmd.Env = processenv.Environ(binary, env...)
-	configureProcess(cmd)
+	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	in, err := cmd.StdinPipe()
 	if err != nil {

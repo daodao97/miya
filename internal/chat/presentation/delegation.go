@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
-	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
 	"miya/internal/textutil"
 )
@@ -19,7 +18,7 @@ func IsDelegationCall(m model.Message) bool { return miyaTool(m) == "start_task"
 // miyaTool names a Miya MCP call without decoding its arguments; it runs for
 // every tool row on every frame.
 func miyaTool(m model.Message) string {
-	if m.Role != "tool" {
+	if m.Role != "tool" && m.Role != "activity" {
 		return ""
 	}
 	switch strings.ToLower(m.Kind) {
@@ -28,8 +27,8 @@ func miyaTool(m model.Message) string {
 			return m.Item.Tool
 		}
 	case "claudetool":
-		name, _ := chattext.ToolCall(m)
-		if tool, ok := strings.CutPrefix(name, "mcp__miya__"); ok {
+		name, _, _ := strings.Cut(m.Content, "\n")
+		if tool, ok := strings.CutPrefix(strings.TrimSpace(name), "mcp__miya__"); ok {
 			return tool
 		}
 	}
@@ -46,19 +45,15 @@ func DelegationCall(m model.Message) (requestID string, card model.DelegationCar
 		Title     string `json:"title"`
 		Task      string `json:"task"`
 		Agent     string `json:"agent"`
-		Bot       string `json:"bot"`
 		Thread    string `json:"thread_id"`
 	}
 	_ = json.Unmarshal(call.Arguments, &args)
 	card.Title = textutil.ClipRunes(textutil.FirstNonEmpty(args.Title, textutil.FirstLine(args.Task)), 120)
 	card.Request = textutil.ClipRunes(strings.TrimSpace(args.Task), 1600)
-	card.Agent = textutil.ClipRunes(args.Bot, 80)
-	if card.Agent == "" {
-		if ref, valid := model.ParseThreadURL(args.Thread); valid {
-			card.Agent = model.AgentName(ref.Backend)
-		} else if agent := model.NormalizeAgentID(args.Agent); agent != "" {
-			card.Agent = model.AgentName(agent)
-		}
+	if ref, valid := model.ParseThreadURL(args.Thread); valid {
+		card.Agent = model.AgentName(ref.Backend)
+	} else if agent := model.NormalizeAgentID(args.Agent); agent != "" {
+		card.Agent = model.AgentName(agent)
 	}
 	switch m.Status {
 	case "inProgress", "in_progress", "running":
@@ -89,7 +84,7 @@ func DelegationRead(m model.Message) (string, bool) {
 // FoldedDelegationRead is a read_task call the timeline merged into the
 // receipt it followed.
 func FoldedDelegationRead(m model.Message) bool {
-	return m.Role == "tool" && len(m.Delegations) == 1 && m.Delegations[0].Read
+	return (m.Role == "tool" || m.Role == "activity") && len(m.Delegations) == 1 && m.Delegations[0].Read
 }
 
 // failureText prefers the message of a structured tool error over its JSON.

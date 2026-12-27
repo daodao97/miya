@@ -44,7 +44,8 @@ func delegationTimeline(t model.Thread, from string, manager *dg.Manager) model.
 	for i, m := range t.Messages {
 		if requestID, card, ok := msgfmt.DelegationCall(m); ok {
 			if requestID != "" && card.State != "failed" && card.State != "interrupted" {
-				if task, found := manager.FindRequest(from, requestID); found {
+				if task, notification, found := manager.FindRequestWithNotification(from, requestID); found {
+					card.ResultReady = notification.ResultReady(task.State, task.Result.Availability, !task.AcceptedAt.IsZero())
 					set(i, []model.DelegationCard{taskCard(card, task, 1200, 14)})
 				}
 			}
@@ -78,7 +79,11 @@ func delegationTimeline(t model.Thread, from string, manager *dg.Manager) model.
 
 func taskCard(card model.DelegationCard, task dg.Task, quoteLimit, quoteLines int) model.DelegationCard {
 	card.TaskID, card.Title = task.ID, task.Title
-	if card.Agent == "" && task.Agent != "" {
+	if task.RoleName != "" {
+		card.Agent = task.RoleName
+		card.RoleReply = true
+		quoteLimit, quoteLines = 1200, 14
+	} else if card.Agent == "" && task.Agent != "" {
 		card.Agent = model.AgentName(task.Agent)
 	}
 	card.State, card.Thread = string(task.State), task.Target
@@ -86,9 +91,11 @@ func taskCard(card model.DelegationCard, task dg.Task, quoteLimit, quoteLines in
 	detail := task.Result.Error
 	if !dg.Terminal(task.State) {
 		detail = task.Progress
+		card.Waiting = task.WaitCause == "approval_or_input"
 	}
 	card.Detail = delegationExcerpt(detail, 320, 4)
 	card.Blocked = delegationExcerpt(strings.Join(task.Refused, "\n"), 320, 4)
+	card.Accepted = !task.AcceptedAt.IsZero()
 	card.Expired = task.Result.Availability == dg.ResultExpired
 	return card
 }

@@ -52,19 +52,14 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			var input struct {
 				Questions []struct {
 					Question, Header string
-					Options          []struct{ Label, Description string }
+					MultiSelect      bool
+					Options          []interaction.Option
 				}
 			}
 			_ = json.Unmarshal(f.Request.Input, &input)
 			a.Method = "item/tool/requestUserInput"
 			for _, q := range input.Questions {
-				question := interaction.Question{ID: q.Question, Header: q.Header, Question: q.Question}
-				for _, o := range q.Options {
-					question.Options = append(question.Options, struct {
-						Label       string `json:"label"`
-						Description string `json:"description"`
-					}{Label: o.Label, Description: o.Description})
-				}
+				question := interaction.Question{ID: q.Question, Header: q.Header, Question: q.Question, Options: q.Options, MultiSelect: q.MultiSelect}
 				a.Questions = append(a.Questions, question)
 			}
 		}
@@ -107,6 +102,19 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			transcript.TaskFrame(t, f)
 			return
 		}
+		if f.ParentToolUseID == "" && f.Type == "system" {
+			if f.Subtype == "status" && claude.FrameStatusString(f.Status) == "compacting" {
+				t.Status = "Compacting conversation…"
+				return
+			}
+			if f.Subtype == "compact_boundary" {
+				t.Tokens = 0
+				if t.Status == "Compacting conversation…" {
+					t.Status = "Claude Code is running…"
+				}
+				return
+			}
+		}
 		// A sub-agent's own frames are steps of its Task call, not messages
 		// of the conversation.
 		if f.ParentToolUseID != "" {
@@ -128,43 +136,46 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			if json.Unmarshal(f.Event, &e) != nil {
 				return
 			}
-			if e.Type == "message_start" {
+			switch e.Type {
+			case "message_start":
 				t.ClaudeMessageID = e.Message.ID
 				claudeprojection.RecordClaudeOutput(t, e.Message.ID, e.Message.Usage)
-			}
-			if e.Type == "message_delta" {
+			case "message_delta":
 				claudeprojection.RecordClaudeOutput(t, t.ClaudeMessageID, e.Usage)
-			}
-			thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
-			if e.Type == "content_block_start" && e.ContentBlock.Type == "thinking" {
-				c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.ContentBlock.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
-			}
-			if e.Type == "content_block_delta" && e.Delta.Type == "thinking_delta" && e.Delta.Thinking != "" {
-				for i := range t.Messages {
-					if t.Messages[i].ItemID == thinkingKey {
-						t.Messages[i].Content += e.Delta.Thinking
-						return
-					}
+			case "content_block_start":
+				if e.ContentBlock.Type == "thinking" {
+					thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+					c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.ContentBlock.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
 				}
-				c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.Delta.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
-			}
-			if e.Type == "content_block_stop" {
-				for i := range t.Messages {
+			case "content_block_delta":
+				if e.Delta.Type == "thinking_delta" && e.Delta.Thinking != "" {
+					thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+					for i := len(t.Messages) - 1; i >= 0; i-- {
+						if t.Messages[i].ItemID == thinkingKey {
+							t.Messages[i].Content += e.Delta.Thinking
+							return
+						}
+					}
+					c.Upsert(t, model.Message{Role: "activity", Kind: "reasoning", ItemID: thinkingKey, Content: e.Delta.Thinking, Status: "inProgress", SentAtMs: now, StartedAtMs: now})
+				} else if e.Delta.Type == "text_delta" {
+					key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, e.Index)
+					for i := len(t.Messages) - 1; i >= 0; i-- {
+						if t.Messages[i].ItemID == key {
+							t.Messages[i].Content += e.Delta.Text
+							return
+						}
+					}
+					t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: e.Delta.Text, SentAtMs: now, StartedAtMs: now})
+				}
+			case "content_block_stop":
+				thinkingKey := fmt.Sprintf("%s:thinking:%d", t.ClaudeMessageID, e.Index)
+				for i := len(t.Messages) - 1; i >= 0; i-- {
 					if t.Messages[i].ItemID == thinkingKey {
 						t.Messages[i].Status = "completed"
 						t.Messages[i].CompletedAtMs = now
+						break
 					}
 				}
-			}
-			if e.Type == "content_block_delta" && e.Delta.Type == "text_delta" {
-				key := fmt.Sprintf("%s:%d", t.ClaudeMessageID, e.Index)
-				for i := range t.Messages {
-					if t.Messages[i].ItemID == key {
-						t.Messages[i].Content += e.Delta.Text
-						return
-					}
-				}
-				t.Messages = append(t.Messages, model.Message{ID: c.NextID(), Role: "assistant", Kind: "agentMessage", ItemID: key, Content: e.Delta.Text, SentAtMs: now, StartedAtMs: now})
 			}
 		case "assistant":
 			claudeprojection.RecordClaudeOutput(t, f.Message.ID, f.Message.Usage)
@@ -185,12 +196,15 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 					m := model.Message{Role: "tool", Kind: "claudeTool", ItemID: b.ID, Content: b.Name + "\n" + string(b.Input), Status: "inProgress", Agents: transcript.SubAgents(b.ID, b.Name, b.Input, "inProgress")}
 					subagent.Keep(t, &m)
 					c.Upsert(t, m)
+					if msgfmt.IsClaudeTaskPlanTool(b.Name) {
+						msgfmt.SyncClaudeTaskPlans(t.Messages)
+					}
 				}
 			}
 		case "user":
 			for _, b := range f.Message.Content {
 				if b.Type == "tool_result" {
-					for i := range t.Messages {
+					for i := len(t.Messages) - 1; i >= 0; i-- {
 						if t.Messages[i].ItemID == b.ToolUseID {
 							t.Messages[i].Status = "completed"
 							if b.IsError {
@@ -201,6 +215,10 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 								t.Messages[i].Content += "\n" + textutil.Bounded(shown)
 							}
 							transcript.FinishSubAgents(&t.Messages[i], output, f.ToolUseResult)
+							if msgfmt.IsClaudeTaskPlanMessage(t.Messages[i]) {
+								msgfmt.SyncClaudeTaskPlans(t.Messages)
+							}
+							break
 						}
 					}
 				}
@@ -225,6 +243,7 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 					t.Status = "Waiting for subagents to finish…"
 				} else {
 					t.CompletedAtMs = now
+					t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 					t.Status = ""
 				}
 			}
@@ -248,13 +267,18 @@ func (b Adapter) Handle(id int, f claude.Frame) {
 			}
 			if f.KeepingAlive && !f.WaitingForAgents {
 				claudeprojection.CompleteClaudeTiming(t)
-				claude.SaveHistory(*t)
+				pid := t.ProfileID
+				if pid == "" {
+					pid = c.Snapshot().ProfileID
+				}
+				claude.SaveHistoryFor(pid, *t)
 			}
 			memoryTurnDone = !f.IsError && !emptyResult && !f.WaitingForAgents
 		}
 	})
 	if memoryTurnDone {
 		c.Memories().CompletedTurn(id, f.UUID)
+		b.nameAfterTurn(id)
 	}
 	if f.Type == "result" && f.ParentToolUseID == "" && !f.WaitingForAgents {
 		state := dg.Completed

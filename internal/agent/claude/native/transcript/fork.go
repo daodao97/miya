@@ -2,27 +2,49 @@ package transcript
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 // forkClaudeSessionBefore writes the active branch of a session before its
 // prompt-th user prompt (from 0) as a new session beside it, with new IDs,
 // and returns the new session's ID.
 func ForkBefore(path string, prompt int) (string, error) {
+	return ForkBeforeMessage(path, prompt, "")
+}
+
+// ForkBeforeMessage checks the native UUID when available. A stale ordinal
+// must not silently select a later prompt from another active branch.
+func ForkBeforeMessage(path string, prompt int, uuid string) (string, error) {
+	return forkAt(path, prompt, false, uuid)
+}
+
+// ForkThrough writes the active branch of a session keeping the first
+// promptCount user turns (inclusive, or the entire active branch when
+// promptCount <= 0 or >= total user turns) as a new session beside it, leaving
+// the original session intact.
+func ForkThrough(path string, promptCount int) (string, error) {
+	return forkAt(path, promptCount, true, "")
+}
+
+func forkAt(path string, prompt int, allowWhole bool, uuid string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
 	type line struct {
 		e   Entry
-		raw map[string]any
+		raw []byte
 	}
 	var entries []line
 	for _, l := range bytes.Split(data, []byte("\n")) {
@@ -35,11 +57,7 @@ func ForkBefore(path string, prompt int) (string, error) {
 		default:
 			continue
 		}
-		var raw map[string]any
-		if json.Unmarshal(l, &raw) != nil {
-			continue
-		}
-		entries = append(entries, line{e, raw})
+		entries = append(entries, line{e, l})
 	}
 	byUUID := make(map[string]int, len(entries))
 	for i, l := range entries {
@@ -64,27 +82,40 @@ func ForkBefore(path string, prompt int) (string, error) {
 		chain[i], chain[j] = chain[j], chain[i]
 	}
 	cut, n := -1, 0
-	for i, l := range chain {
-		if l.e.Type != "user" || l.e.IsMeta {
-			continue
+	if allowWhole && prompt <= 0 {
+		cut = len(chain)
+	} else {
+		for i, l := range chain {
+			if l.e.Type != "user" || l.e.IsMeta {
+				continue
+			}
+			var m struct {
+				Content json.RawMessage `json:"content"`
+			}
+			_ = json.Unmarshal(l.e.Message, &m)
+			blocks := Blocks(m.Content)
+			result := false
+			for _, b := range blocks {
+				result = result || b.Type == "tool_result"
+				if b.Type == "text" {
+					_, notification := claude.TaskNotification(b.Text)
+					result = result || notification
+				}
+			}
+			if result || VisibleText(blocks) == "" && !HasImage(blocks) {
+				continue
+			}
+			if n == prompt {
+				if uuid == "" || l.e.UUID == uuid {
+					cut = i
+				}
+				break
+			}
+			n++
 		}
-		var m struct {
-			Content json.RawMessage `json:"content"`
+		if cut < 0 && allowWhole && len(chain) > 0 {
+			cut = len(chain)
 		}
-		_ = json.Unmarshal(l.e.Message, &m)
-		blocks := Blocks(m.Content)
-		result := false
-		for _, b := range blocks {
-			result = result || b.Type == "tool_result"
-		}
-		if result || VisibleText(blocks) == "" && !HasImage(blocks) {
-			continue
-		}
-		if n == prompt {
-			cut = i
-			break
-		}
-		n++
 	}
 	if cut <= 0 {
 		return "", errors.New("This message was not found in Claude Code conversation history")
@@ -96,8 +127,11 @@ func ForkBefore(path string, prompt int) (string, error) {
 		if l.e.Type == "progress" {
 			continue
 		}
+		var raw map[string]any
+		if err := json.Unmarshal(l.raw, &raw); err != nil {
+			continue
+		}
 		uuid := claude.NewSessionID()
-		raw := l.raw
 		raw["uuid"], raw["parentUuid"], raw["sessionId"], raw["isSidechain"] = uuid, parent, id, false
 		if _, ok := raw["session_id"]; ok {
 			raw["session_id"] = id
@@ -125,27 +159,57 @@ func ForkBefore(path string, prompt int) (string, error) {
 // Sessions replaced by a rewind are kept by Claude Code but not listed.
 var supersededMu sync.Mutex
 
-func SupersededPath() string {
+func SupersededPathIn(configDir string) string {
 	dir := appdir.File("quickgui-claude")
 	if dir == "" {
 		return ""
 	}
+	if trimmed := strings.TrimSpace(configDir); trimmed != "" {
+		clean := filepath.Clean(trimmed)
+		if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+			clean = filepath.Clean(resolved)
+		}
+		sum := sha256.Sum256([]byte(clean))
+		return filepath.Join(dir, "superseded-"+hex.EncodeToString(sum[:6])+".json")
+	}
 	return filepath.Join(dir, "superseded.json")
 }
 
-func LoadSuperseded() map[string]bool {
+func SupersededPath() string {
+	return SupersededPathIn("")
+}
+
+func LoadSupersededIn(configDir string) map[string]bool {
 	supersededMu.Lock()
 	defer supersededMu.Unlock()
 	out := map[string]bool{}
-	if data, err := os.ReadFile(SupersededPath()); err == nil {
-		_ = json.Unmarshal(data, &out)
+	path := SupersededPathIn(configDir)
+	if path == "" {
+		return out
+	}
+	if data, err := os.ReadFile(path); err == nil {
+		var part map[string]bool
+		if json.Unmarshal(data, &part) == nil {
+			for k, v := range part {
+				if v {
+					out[k] = true
+				}
+			}
+		}
 	}
 	return out
 }
 
-func MarkSuperseded(id string) {
-	path := SupersededPath()
-	if path == "" || id == "" {
+func LoadSuperseded() map[string]bool {
+	return LoadSupersededIn("")
+}
+
+func MarkSupersededIn(configDir, id string) {
+	if id == "" {
+		return
+	}
+	path := SupersededPathIn(configDir)
+	if path == "" {
 		return
 	}
 	supersededMu.Lock()
@@ -159,6 +223,9 @@ func MarkSuperseded(id string) {
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, data, 0o600)
+	_ = fsutil.WritePrivateFileIfChanged(path, data)
+}
+
+func MarkSuperseded(id string) {
+	MarkSupersededIn("", id)
 }

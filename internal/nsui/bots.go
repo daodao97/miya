@@ -1,28 +1,26 @@
 package nsui
 
 import (
+	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 
-	"miya/internal/automation"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/nswidgets"
 )
 
 func botsPage(cx *core.Scope, c Host, showChat func(), showAutomations func(automationShortcut)) core.Node {
-	editing := core.NewSignal[*bot.Bot](cx, nil)
+	editing := core.NewSignal[*bot.View](cx, nil)
 	profile := core.NewSignal(cx, "")
 	query := core.NewSignal(cx, "")
 	pending := core.NewSignal(cx, false)
 	message := core.NewSignal(cx, "")
-	bots := core.NewMemoFunc(cx, Live(c.Bots), func(a, b []bot.Bot) bool { return reflect.DeepEqual(a, b) })
-	call := func(op string, req bot.Request, done func()) {
+	bots := core.NewMemoFunc(cx, Live(c.BotViews), func(a, b []bot.View) bool { return reflect.DeepEqual(a, b) })
+	runOp := func(fn func() error, done func()) {
 		if pending.Get() {
 			return
 		}
@@ -34,41 +32,27 @@ func botsPage(cx *core.Scope, c Host, showChat func(), showAutomations func(auto
 				message.Set(err.Error())
 				return
 			}
-			done()
+			if done != nil {
+				done()
+			}
 		}
 		if c.State().Remote == nil {
-			_, err := c.BotOp(op, req)
-			finish(err)
+			finish(fn())
 			return
 		}
 		go func() {
-			_, err := c.BotOp(op, req)
+			err := fn()
 			cx.Post(func() { finish(err) })
 		}()
 	}
-	talk := func(b bot.Bot) {
-		if c.State().Cwd != b.Project {
-			if err := c.ChangeWorkspace(b.Project); err != nil {
-				message.Set(err.Error())
-				return
-			}
-		}
-		if t := c.BotThread(b); t.ID != 0 {
-			c.SelectThread(t)
-		} else {
-			c.NewThread()
-			c.SetDraftBot(b.ID)
-		}
-		showChat()
-		if len(b.Reports) > 0 {
-			call("botRead", bot.Request{ID: b.ID}, func() {})
-		}
+	talk := func(b bot.View, fresh bool) {
+		runOp(func() error { return c.OpenBot(b.ID, fresh) }, showChat)
 	}
 	colors := nswidgets.ColorsOf(cx)
 	return core.Scroll{TestID: "bots-page", Style: ui.FillRest, Children: []core.Node{
 		core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(920), AlignSelf: core.AlignCenter, Padding: core.All(24), Gap: 16}, Children: []core.Node{
 			autoRow(autoHeading(tr("Bots")), autoButton("bot-new", "New Bot", func() {
-				editing.Set(&bot.Bot{Agent: c.CurrentAgent(), Project: c.State().Cwd})
+				editing.Set(&bot.View{Agent: c.CurrentAgent()})
 			})),
 			core.Show{When: func() bool { return editing.Get() == nil && profile.Get() == "" }, Then: func(*core.Scope) core.Node {
 				return ui.Input{TestID: "bot-search", Label: tr("Search Bots"), Placeholder: tr("Search Bots"), Value: query.Get, OnChange: query.Set}
@@ -76,8 +60,15 @@ func botsPage(cx *core.Scope, c Host, showChat func(), showAutomations func(auto
 			core.Text{TestID: "bots-error", ContentFunc: message.Get, StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} }},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if draft := editing.Get(); draft != nil {
-					return botForm(cx, c, *draft, pending.Get, func(b bot.Bot) {
-						call("botSave", bot.Request{Bot: b}, func() { editing.Set(nil) })
+					return botForm(cx, c, *draft, pending.Get, func(in bot.CreateInput, upd *bot.UpdateInput) {
+						runOp(func() error {
+							if upd != nil {
+								_, err := c.UpdateBot(*upd)
+								return err
+							}
+							_, err := c.CreateBot(in)
+							return err
+						}, func() { editing.Set(nil) })
 					}, func() { editing.Set(nil) })
 				}
 				items := bots.Get()
@@ -91,46 +82,64 @@ func botsPage(cx *core.Scope, c Host, showChat func(), showAutomations func(auto
 				var nodes []core.Node
 				wanted := strings.ToLower(strings.TrimSpace(query.Get()))
 				for _, b := range items {
-					if wanted != "" && !strings.Contains(strings.ToLower(b.Name+" "+b.Note), wanted) {
+					b := b
+					if wanted != "" && !strings.Contains(strings.ToLower(b.Name+" "+b.Purpose+" "+b.Folder), wanted) {
 						continue
+					}
+					meta := []string{model.AgentName(b.Agent)}
+					if b.Model != "" {
+						meta = append(meta, b.Model)
+					}
+					if b.Paused {
+						meta = append(meta, tr("Paused"))
+					}
+					if b.LookAroundOn {
+						meta = append(meta, tr("Look around"))
+					}
+					if b.EnabledChannels > 0 {
+						meta = append(meta, fmt.Sprintf("%d %s", b.EnabledChannels, tr("Channels")))
 					}
 					row := []core.Node{
 						autoRow(nswidgets.AgentIcon(b.Agent, 20), autoHeading(b.Name)),
-						autoMuted(cx, model.AgentName(b.Agent)+" · "+b.Project),
+						autoMuted(cx, strings.Join(meta, " · ")),
 					}
-					if b.Preview != "" {
-						row = append(row, autoText(b.Preview))
-					}
-					for _, report := range b.Reports {
-						row = append(row, autoRow(autoMuted(cx, report.Title+" · "+report.Summary),
-							autoButton("bot-report-"+report.Session, "Open conversation", func() {
-								if t := c.BotReportThread(report); t.ID != 0 {
-									c.SelectThread(t)
-								} else {
-									message.Set(tr("This conversation is not loaded yet."))
-								}
-							})))
+					if b.Purpose != "" {
+						row = append(row, autoText(b.Purpose))
 					}
 					confirm := core.NewSignal(cx, "")
-					row = append(row, autoRow(
-						autoButton("bot-open-"+b.ID, "Open conversation", func() { talk(b) }),
+					actions := []core.Node{
+						autoButton("bot-open-"+b.ID, "Open conversation", func() { talk(b, false) }),
 						autoButton("bot-profile-"+b.ID, "Bot profile", func() { profile.Set(b.ID) }),
-						autoButton("bot-edit-"+b.ID, "Edit", func() { editing.Set(&b) }),
-						autoButton("bot-reset-"+b.ID, "New conversation", func() { confirm.Set("botReset") }),
-						autoButton("bot-delete-"+b.ID, "Delete", func() { confirm.Set("botDelete") }),
-					), core.Show{When: func() bool { return confirm.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-						return autoRow(
-							autoButton("bot-confirm-"+b.ID, "Confirm", func() { call(confirm.Get(), bot.Request{ID: b.ID}, func() { confirm.Set("") }) }),
-							autoButton("bot-cancel-"+b.ID, "Cancel", func() { confirm.Set("") }),
-						)
-					}})
+						autoButton("bot-edit-"+b.ID, "Edit", func() { copyView := b; editing.Set(&copyView) }),
+						autoButton("bot-reset-"+b.ID, "New conversation", func() { confirm.Set("reset") }),
+					}
+					if !b.Builtin {
+						actions = append(actions, autoButton("bot-delete-"+b.ID, "Delete", func() { confirm.Set("delete") }))
+					}
+					row = append(row, autoRow(actions...))
+					row = append(row, core.Dynamic(func(cx *core.Scope) core.Node {
+						switch confirm.Get() {
+						case "reset":
+							return autoRow(autoMuted(cx, tr("Start a fresh conversation? Previous conversations stay in the sidebar.")),
+								autoButton("bot-reset-confirm-"+b.ID, "Start fresh", func() {
+									confirm.Set("")
+									runOp(func() error { return c.ResetBotChat(b.ID) }, nil)
+								}),
+								autoButton("bot-reset-cancel-"+b.ID, "Cancel", func() { confirm.Set("") }))
+						case "delete":
+							return autoRow(autoMuted(cx, tr("Delete this Bot?")),
+								autoButton("bot-delete-confirm-"+b.ID, "Confirm deletion", func() {
+									confirm.Set("")
+									runOp(func() error { return c.DeleteBot(b.ID, false) }, nil)
+								}),
+								autoButton("bot-delete-cancel-"+b.ID, "Cancel", func() { confirm.Set("") }))
+						}
+						return nil
+					}))
 					nodes = append(nodes, autoCard(cx, row...))
 				}
 				if len(nodes) == 0 {
-					if wanted != "" {
-						return autoMuted(cx, tr("No matching Bots"))
-					}
-					return autoMuted(cx, tr("No Bots yet"))
+					return autoCard(cx, autoMuted(cx, tr("No Bots yet.")))
 				}
 				return autoColumn(nodes...)
 			}),
@@ -138,59 +147,84 @@ func botsPage(cx *core.Scope, c Host, showChat func(), showAutomations func(auto
 	}}
 }
 
-func botForm(cx *core.Scope, c Host, b bot.Bot, busy func() bool, save func(bot.Bot), cancel func()) core.Node {
-	name, note := core.NewSignal(cx, b.Name), core.NewSignal(cx, b.Note)
-	agent, modelID, effort := core.NewSignal(cx, b.Agent), core.NewSignal(cx, b.Model), core.NewSignal(cx, b.Effort)
-	project, reviewer := core.NewSignal(cx, b.Project), core.NewSignal(cx, b.Reviewer)
-	access := core.NewSignal(cx, automation.Access(b.Access))
-	var agents, projects []ui.Option[string]
-	reviewers := []ui.Option[string]{{Value: "", Label: tr("None")}}
+func botForm(cx *core.Scope, c Host, b bot.View, busy func() bool, save func(bot.CreateInput, *bot.UpdateInput), cancel func()) core.Node {
+	name := core.NewSignal(cx, b.Name)
+	purpose := core.NewSignal(cx, b.Purpose)
+	agent := core.NewSignal(cx, b.Agent)
+	modelID := core.NewSignal(cx, b.Model)
+	effort := core.NewSignal(cx, b.Effort)
+	policy := core.NewSignal(cx, b.Policy)
+	paused := core.NewSignal(cx, b.Paused)
+	memoryTidy := core.NewSignal(cx, b.MemoryTidyOn)
+	if agent.Get() == "" {
+		agent.Set(c.CurrentAgent())
+	}
+	var agents []ui.Option[string]
 	for _, id := range model.Backends {
 		agents = append(agents, ui.Option[string]{Value: id, Label: model.AgentName(id)})
 	}
-	seen := map[string]bool{}
-	if get := c.State().Projects; get != nil {
-		for _, p := range get() {
-			projects = append(projects, ui.Option[string]{Value: p.Path, Label: p.Name})
-			seen[p.Path] = true
-		}
+	policies := []ui.Option[string]{
+		{Value: "", Label: tr("Default")},
+		{Value: "on-request", Label: tr("Ask when needed")},
+		{Value: "on-failure", Label: tr("Automatic approval")},
+		{Value: "never", Label: tr("Full access")},
 	}
-	if !seen[b.Project] && b.Project != "" {
-		projects = append(projects, ui.Option[string]{Value: b.Project, Label: b.Project})
+	efforts := []ui.Option[string]{
+		{Value: "", Label: tr("Default effort")},
+		{Value: "low", Label: "Low"},
+		{Value: "medium", Label: "Medium"},
+		{Value: "high", Label: "High"},
 	}
-	for _, v := range c.Bots() {
-		if v.ID != b.ID {
-			reviewers = append(reviewers, ui.Option[string]{Value: v.ID, Label: v.Name})
-		}
+	fields := []core.Node{
+		ui.FormRow{Title: tr("Name"), Control: ui.Input{TestID: "bot-name", Label: tr("Name"), Value: name.Get, OnChange: name.Set}},
+		ui.FormRow{Title: tr("Agent"), Control: settingsSelect{TestID: "bot-agent", Label: tr("Agent"), Options: agents, Value: agent.Get, OnChange: agent.Set}},
+		ui.FormRow{Title: tr("Model"), Control: ui.Input{TestID: "bot-model", Label: tr("Model"), Placeholder: tr("Default"), Value: modelID.Get, OnChange: modelID.Set}},
+		ui.FormRow{Title: tr("Effort"), Control: settingsSelect{TestID: "bot-effort", Label: tr("Effort"), Options: efforts, Value: effort.Get, OnChange: effort.Set}},
+		ui.FormRow{Title: tr("Permissions"), Control: settingsSelect{TestID: "bot-policy", Label: tr("Permissions"), Options: policies, Value: policy.Get, OnChange: policy.Set}},
 	}
-	mounted := core.NewSignalFunc(cx, slices.Clone(b.Projects), slices.Equal[[]string, string])
-	var additional []core.Node
-	for _, p := range projects {
-		additional = append(additional, core.Show{When: func() bool { return p.Value != project.Get() }, Then: func(cx *core.Scope) core.Node {
-			return ui.Switch{Label: p.Label, Checked: func() bool { return slices.Contains(mounted.Get(), p.Value) }, OnChange: func(on bool) {
-				next := slices.DeleteFunc(slices.Clone(mounted.Get()), func(v string) bool { return v == p.Value })
-				if on {
-					next = append(next, p.Value)
-				}
-				mounted.Set(next)
-			}}
-		}})
+	if b.ID == "" {
+		fields = append(fields, ui.FormRow{Title: tr("Instructions"), Control: ui.Input{TestID: "bot-note", Label: tr("Instructions"), Multiline: true, Value: purpose.Get, OnChange: purpose.Set}})
+	} else {
+		fields = append(fields,
+			ui.FormRow{Title: tr("Paused"), Control: ui.Switch{TestID: "bot-paused", Label: tr("Paused"), Checked: paused.Get, OnChange: paused.Set}},
+			ui.FormRow{Title: tr("Memory tidy"), Control: ui.Switch{TestID: "bot-memory-tidy", Label: tr("Memory tidy"), Checked: memoryTidy.Get, OnChange: memoryTidy.Set}},
+		)
 	}
 	return autoCard(cx,
-		base.Input{TestID: "bot-name", Label: tr("Name"), Placeholder: tr("Name"), Value: name.Get, OnChange: name.Set},
-		base.Input{TestID: "bot-charter", Label: tr("Charter"), Placeholder: tr("Charter"), Multiline: true, Value: note.Get, OnChange: note.Set},
-		ui.Select[string]{Label: tr("Project"), Options: projects, Value: project.Get, OnChange: project.Set},
-		ui.Select[string]{Label: tr("Agent"), Options: agents, Value: agent.Get, OnChange: agent.Set},
-		base.Input{Label: tr("Model"), Placeholder: tr("Model"), Value: modelID.Get, OnChange: modelID.Set},
-		base.Input{Label: tr("Effort"), Placeholder: tr("Effort"), Value: effort.Get, OnChange: effort.Set},
-		ui.Select[automation.Access]{Label: tr("Access"), Options: automationAccessOptions(), Value: access.Get, OnChange: access.Set},
-		ui.Select[string]{Label: tr("Reviewer"), Options: reviewers, Value: reviewer.Get, OnChange: reviewer.Set},
-		autoHeading(tr("Other projects")), autoColumn(additional...),
-		autoRow(ui.Button{TestID: "bot-save", Text: tr("Save"), Disabled: busy, OnPress: func() {
-			b.Name, b.Note, b.Agent, b.Model, b.Effort = name.Get(), note.Get(), agent.Get(), modelID.Get(), effort.Get()
-			b.Project, b.Reviewer, b.Access = project.Get(), reviewer.Get(), string(access.Get())
-			b.Projects = slices.DeleteFunc(slices.Clone(mounted.Get()), func(v string) bool { return v == b.Project })
-			save(b)
-		}}, autoButton("bot-form-cancel", "Cancel", cancel)),
+		ui.FormSection{Children: fields},
+		autoRow(
+			ui.Button{TestID: "bot-save", Text: tr("Save"), Variant: ui.ButtonPrimary, Disabled: busy, OnPress: func() {
+				trimmedName := strings.TrimSpace(name.Get())
+				ag := agent.Get()
+				mod := strings.TrimSpace(modelID.Get())
+				eff := effort.Get()
+				pol := policy.Get()
+				if b.ID == "" {
+					save(bot.CreateInput{
+						Name:    trimmedName,
+						Purpose: strings.TrimSpace(purpose.Get()),
+						Agent:   ag,
+						Model:   mod,
+						Effort:  eff,
+						Policy:  pol,
+					}, nil)
+					return
+				}
+				p := paused.Get()
+				mt := memoryTidy.Get()
+				save(bot.CreateInput{}, &bot.UpdateInput{
+					ID:         b.ID,
+					Version:    b.Version,
+					Name:       &trimmedName,
+					Agent:      &ag,
+					Model:      &mod,
+					Effort:     &eff,
+					Policy:     &pol,
+					Paused:     &p,
+					MemoryTidy: &mt,
+				})
+			}},
+			autoButton("bot-cancel", "Cancel", cancel),
+		),
 	)
 }

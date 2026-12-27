@@ -391,6 +391,82 @@ func TestServiceRetryContinuesFailedResponseAfterOutput(t *testing.T) {
 	})
 }
 
+func TestServiceRetryUsesWindowProfileOnlyWhenReady(t *testing.T) {
+	f := newServiceFixture(t)
+	prefs.Save("notifications-completion", "off")
+	th := failedPiThread()
+	th.Messages = th.Messages[:2]
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	pi := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(pi, []byte(fakePiRewind), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var binary string
+	f.serv.Do(func() {
+		f.C.Serial = 100
+		f.C.SetThreads([]model.Thread{th})
+		binary, f.C.ClaudeBinary = f.C.ClaudeBinary, ""
+		f.C.Pi.Binary, f.C.Pi.Env = pi, []string{"TEST_MODE=billing-error"}
+		f.C.Submit(model.SendRequest{ThreadID: th.ID, Text: "Install both", Attachments: []string{path}})
+	})
+	// Use the real socket but inspect the service synchronously. In this
+	// process the service and window share MyGo's single-threaded signals.
+	idle := func() model.Thread {
+		var cur model.Thread
+		f.waitWindow("the turn to finish", func() bool {
+			f.serv.Do(func() { cur = f.C.ThreadWithID(th.ID) })
+			return !cur.Busy
+		})
+		return cur
+	}
+	failed := idle()
+	if len(failed.Messages) != 4 || failed.Messages[3].Content != "402 billing_error" {
+		t.Fatalf("expected the Pi billing error, got %+v", failed.Messages)
+	}
+	client, err := svcclient.Dial(f.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	a := controller.NewMirrorController()
+	defer a.Cancel()
+	a.Remote = client
+	a.SetThreads([]model.Thread{failed})
+	a.Mirror.SetActive(th.ID)
+	a.SetDraft("keep this draft")
+	a.SelectThreadAgent(appmodel.AgentClaude)
+	req := appmodel.RetryRequest{ThreadID: th.ID, MessageID: failed.Messages[3].ID}
+	if err := a.RetryResponse(req); err == nil || a.CurrentAgent() != appmodel.AgentClaude {
+		t.Fatal("an unavailable target must reject the retry without losing the selection")
+	}
+	f.serv.Do(func() {
+		got := f.C.ThreadWithID(th.ID)
+		if got.ServerID != th.ServerID || got.Agent != th.Agent || len(got.Messages) != 4 || got.Messages[3].ID != req.MessageID || len(got.Queue) != 0 || f.C.Pi.Runs[th.ID] == nil {
+			t.Error("a rejected retry changed the failed conversation")
+		}
+		f.C.ClaudeBinary = binary
+	})
+	if err := a.RetryResponse(req); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RetryResponse(req); err == nil {
+		t.Fatal("duplicate retry accepted")
+	}
+	cur := idle()
+	if cur.Agent != appmodel.AgentClaude || len(cur.Messages) != 4 || cur.Messages[3].Content != "partial done" {
+		t.Fatalf("wrong retry destination or reply: %s %+v", cur.Agent, cur.Messages)
+	}
+	if cur.Messages[2].Content != "Install both\n📎 notes.txt" || len(cur.Messages[2].Attachments) != 1 ||
+		cur.Messages[2].Attachments[0] != path || a.Draft() != "keep this draft" || a.CurrentAgent() != th.Agent {
+		t.Errorf("retry lost the original input, changed the draft or kept the pending switch: %+v", cur.Messages[2])
+	}
+	f.serv.Do(func() {
+		if f.C.Pi.Runs[th.ID] != nil {
+			t.Error("the outgoing Pi process is still attached to this conversation")
+		}
+	})
+}
+
 func TestServiceRetryRewindsOnlyTheLastUserMessage(t *testing.T) {
 	f := newServiceFixture(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())

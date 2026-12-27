@@ -160,8 +160,8 @@ func Task(t model.Thread) string {
 
 func Approval(t model.Thread, a interaction.Request) Notice {
 	n := Notice{Thread: strconv.Itoa(t.ID), Title: tr("Miya · Confirmation needed")}
-	switch a.Method {
-	case "item/tool/requestUserInput":
+	switch {
+	case a.Kind() == interaction.Questions:
 		n.Title = tr("Miya · Answer needed")
 		for _, q := range a.Questions {
 			if n.Body = noticePlainText(q.Question); n.Body != "" {
@@ -171,9 +171,9 @@ func Approval(t model.Thread, a interaction.Request) Notice {
 		if n.Body == "" {
 			n.Body = tr("Answer a question to continue the task.")
 		}
-	case "mcpServer/elicitation/request":
+	case a.Kind() == interaction.Form:
 		n.Body = noticePlainText(a.Message)
-	case "claude/permission":
+	case a.Method == "claude/permission":
 		// Claude's Reason is raw tool input, not a user-facing explanation.
 		var input struct {
 			Command string `json:"command"`

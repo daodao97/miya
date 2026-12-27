@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, Boundaries, i18n, and Tests
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+      # Clear XDG_* so os.UserConfigDir() honors t.Setenv("HOME", t.TempDir())
+      # on Linux just as it does on macOS.
+      XDG_CONFIG_HOME: ''
+      XDG_DATA_HOME: ''
+      XDG_CACHE_HOME: ''
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install Linux headless text and process-inspection dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpangocairo-1.0-0 fonts-dejavu-core lsof
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: i18n catalog check
+        run: go tool mygo i18n check
+
+      - name: Architecture, boundary, and i18n tests
+        run: |
+          go test -v ./locales/...
+          go test -v ./internal/service/client/... ./internal/delegation -run 'TestConnect|TestCreateDoesNotDeduplicateIdenticalPromptText'
+          go test -v ./internal/ui -run 'TestCommandPaletteBilingualSearchMatchesEnglishAndChinese'
+          go test -v ./tests/integration -run 'TestViewsDoNotKnowAgents|TestAgentRegistry|TestModelBackendsMatchAgentBackends|TestAgentImplementationsDoNotImportControllerOrViews|TestUITransitiveDependenciesStayProviderNeutral|TestSharedDomainPackagesDoNotImportAgentImplementations|TestUIPackageBoundaries|TestMCPModuleBoundaries|TestMCPServerHandshakeAndTools|TestPhonePackageBoundaries|TestProductSourceCopyUsesEnglishCatalog|TestClaudePermissionModes|TestServiceStatusScriptReadsHelloAndRedactsState|TestInstallMacOSScriptNeverForceKillsMiya|TestInstallMacOSScriptReportsVerificationStates|TestBuildMacOSScriptEnforcesNoCGO|TestDocsAndCodeDocLinksExist|TestServerBuildPackagesServerDoc|TestRootInstructionsStayConciseAndDocsAreLinked'
+
+      - name: Full Go test suite
+        run: go test ./...

@@ -12,9 +12,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/mod/semver"
+
+	"miya/internal/agent/cli"
 	"miya/internal/processenv"
 )
 
@@ -79,13 +83,68 @@ func Binary() (string, error) {
 		return processenv.AgentBinary(p)
 	}
 	if p, err := processenv.AgentBinary("codex"); err == nil {
-		return p, nil
+		return preferNewerStandalone(p), nil
+	}
+	if processenv.AgentWSL() == "" {
+		if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+			candidate := filepath.Join(home, ".codex/packages/standalone/current/bin/codex")
+			if p, err := exec.LookPath(candidate); err == nil {
+				return p, nil
+			}
+		}
 	}
 	const appBinary = "/Applications/Codex.app/Contents/Resources/codex"
 	if info, err := os.Stat(appBinary); err == nil && !info.IsDir() {
 		return appBinary, nil
 	}
 	return "", errors.New("Codex executable not found; install Codex CLI or set CODEX_BINARY")
+}
+
+// A shell PATH can put an older global npm Codex ahead of the standalone
+// install found by a desktop launch. Their app-servers can advertise different
+// models. Compare package metadata without executing either CLI during lookup.
+// Keep PATH precedence for wrappers, unknown layouts and explicit commands.
+func preferNewerStandalone(found string) string {
+	if !filepath.IsAbs(found) {
+		return found
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return found
+	}
+	local := filepath.Join(home, ".local/bin/codex")
+	if found == local {
+		return found
+	}
+	npm, err := filepath.EvalSymlinks(found)
+	if err != nil || !strings.HasSuffix(filepath.ToSlash(npm), "/lib/node_modules/@openai/codex/bin/codex.js") {
+		return found
+	}
+	if _, err := exec.LookPath(local); err != nil {
+		return found
+	}
+	root := filepath.Join(home, ".codex/packages/standalone/current")
+	standalone, err := filepath.EvalSymlinks(local)
+	if err != nil {
+		return found
+	}
+	entry, err := filepath.EvalSymlinks(filepath.Join(root, "bin/codex"))
+	if err != nil || entry != standalone {
+		return found
+	}
+	var pkg struct{ Name, Version string }
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(npm)), "package.json"))
+	if err != nil || json.Unmarshal(data, &pkg) != nil || pkg.Name != "@openai/codex" || !semver.IsValid("v"+pkg.Version) {
+		return found
+	}
+	var release struct{ Variant, Entrypoint, Version string }
+	data, err = os.ReadFile(filepath.Join(root, "codex-package.json"))
+	if err != nil || json.Unmarshal(data, &release) != nil || release.Variant != "codex" ||
+		release.Entrypoint != "bin/codex" ||
+		semver.Compare("v"+release.Version, "v"+pkg.Version) <= 0 {
+		return found
+	}
+	return local
 }
 
 // Start runs the app-server for cwd; args follow app-server, such as -c
@@ -118,27 +177,20 @@ func StartWithEnv(ctx context.Context, binary, cwd string, env []string, args ..
 		return nil, err
 	}
 	cmd := processenv.Command(binary, append([]string{"app-server", "--listen", "stdio://"}, args...)...)
-	configureProcess(cmd)
+	cli.IsolateGroup(cmd)
 	cmd.Dir = cwd
 	// Authentication and provider configuration remain owned by Codex.
 	cmd.Env = processenv.WithPath(env, binary)
-	input, err := cmd.StdinPipe()
-	if err != nil {
+	if err := ensureCodexHome(cmd.Env); err != nil {
 		return nil, err
 	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	stderr := &stderrTail{}
+	stderr := newStderrTail()
 	cmd.Stderr = stderr
 	// A background command Codex started can hold stderr open after Codex exits.
 	cmd.WaitDelay = 2 * time.Second
 	processenv.Prepare(cmd)
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
+	input, output, err := cli.StartStdio(cmd)
+	if err != nil {
 		return nil, err
 	}
 	c := newClient(input)
@@ -187,6 +239,22 @@ func StartWithEnv(ctx context.Context, binary, cwd string, env []string, args ..
 		return nil, err
 	}
 	return c, nil
+}
+
+// Codex CLI refuses to start app-server when CODEX_HOME points to a directory
+// that does not exist yet (for example, a newly created native profile).
+func ensureCodexHome(env []string) error {
+	var home string
+	for _, entry := range env {
+		key, val, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(key, "CODEX_HOME") {
+			home = strings.TrimSpace(val)
+		}
+	}
+	if home == "" || !filepath.IsAbs(home) {
+		return nil
+	}
+	return os.MkdirAll(home, 0o700)
 }
 func newClient(input io.WriteCloser) *Client {
 	return &Client{input: input, pending: make(map[string]chan response), done: make(chan struct{}), events: make(chan Frame, 256)}
@@ -344,11 +412,11 @@ func (c *Client) Close() {
 			case <-time.After(2 * time.Second):
 			}
 			// Ask first, so Codex can flush its rollout and stop its commands.
-			interruptProcess(c.cmd)
+			cli.InterruptGroup(c.cmd)
 			select {
 			case <-c.exited:
 			case <-time.After(3 * time.Second):
-				terminateProcess(c.cmd)
+				cli.TerminateGroup(c.cmd)
 			}
 		}()
 	}

@@ -62,10 +62,13 @@ func RelayURL(raw string) string {
 	}
 	for _, region := range ci.Region {
 		for _, node := range region.Nodes {
-			if node.STUNOnly || node.HostName == "" || node.CertName != "" || node.InsecureForTests {
+			if node.STUNOnly || node.HostName == "" || node.InsecureForTests {
 				continue
 			}
-			return (&url.URL{Scheme: "https", Host: node.HostName, Path: "/"}).String()
+			if node.CertName != "" && !strings.HasPrefix(node.CertName, "sha256-raw:") {
+				continue
+			}
+			return (&url.URL{Scheme: "https", Host: formatRelayHostPort(node.HostName, node.DERPPort), Path: "/"}).String()
 		}
 	}
 	return tailcat.DefaultDERPMapURL
@@ -82,6 +85,11 @@ func hostnameRelayAddr(addr tailcat.Addr) tailcat.Addr {
 	for _, region := range ci.Region {
 		for _, node := range region.Nodes {
 			if node.HostName == "" {
+				continue
+			}
+			// Preserve explicit IPs when HostName is itself an IP literal (such as
+			// an IP-only self-hosted DERP server with sha256-raw cert pinning).
+			if _, err := netip.ParseAddr(node.HostName); err == nil {
 				continue
 			}
 			if ip, err := netip.ParseAddr(node.IPv4); err == nil && ip.Is4() {

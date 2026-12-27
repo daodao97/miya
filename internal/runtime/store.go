@@ -4,10 +4,11 @@ package runtime
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
+
+	"miya/internal/fsutil"
 )
 
 type SessionKey struct{ Source, Backend, SessionID string }
@@ -297,29 +298,10 @@ func (s *Store) Save(path string) error {
 		}
 		records = append(records, v)
 	}
-	data, err := json.Marshal(struct {
+	return fsutil.WritePrivateJSON(path, struct {
 		Version int
 		Records []record
 	}{1, records})
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".runtime-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
 }
 func Load(path string) *Store {
 	s := New()

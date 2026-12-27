@@ -434,12 +434,31 @@ func (f *fakeControls) SetEffort(s string)         { f.effort = s; uiruntime.Inv
 
 func (f *fakeHost) WaitingThreads() appmodel.Waiting { return nil }
 
-func (f *fakeHost) Bots() []bot.Bot                            { return nil }
-func (f *fakeHost) BotOp(string, bot.Request) (bot.Bot, error) { return bot.Bot{}, nil }
-func (f *fakeHost) BotThread(bot.Bot) model.Thread             { return model.Thread{} }
-func (f *fakeHost) BotReportThread(bot.Report) model.Thread    { return model.Thread{} }
-func (f *fakeHost) CurrentBot() (bot.Bot, bool)                { return bot.Bot{}, false }
-func (f *fakeHost) SetDraftBot(string)                         {}
+func (f *fakeHost) BotViews() []bot.View                        { return nil }
+func (f *fakeHost) BotForPath(string) (bot.Bot, bool)           { return bot.Bot{}, false }
+func (f *fakeHost) CreateBot(bot.CreateInput) (bot.View, error) { return bot.View{}, nil }
+func (f *fakeHost) UpdateBot(bot.UpdateInput) (bot.View, error) { return bot.View{}, nil }
+func (f *fakeHost) BotDetail(string) (bot.Detail, error)        { return bot.Detail{}, nil }
+func (f *fakeHost) SaveBotFiles(bot.FilesUpdate) (bot.Detail, error) {
+	return bot.Detail{}, nil
+}
+func (f *fakeHost) UndoBotMemory(string) (bot.Detail, error) { return bot.Detail{}, nil }
+func (f *fakeHost) ResetBotChat(string) error                { return nil }
+func (f *fakeHost) DeleteBot(string, bool) error             { return nil }
+func (f *fakeHost) OpenBot(string, bool) error               { return nil }
+func (f *fakeHost) ConfigureBotLookAround(bot.LookAroundUpdate) (bot.Detail, error) {
+	return bot.Detail{}, nil
+}
+func (f *fakeHost) RunBotLookAroundNow(string) error { return nil }
+func (f *fakeHost) TidyBotMemory(string) (bot.Detail, bot.TidyResult, error) {
+	return bot.Detail{}, bot.TidyResult{}, nil
+}
+func (f *fakeHost) SaveBotChannel(bot.ChannelSaveInput) (bot.Detail, error) {
+	return bot.Detail{}, nil
+}
+func (f *fakeHost) DeleteBotChannel(string, string) (bot.Detail, error) {
+	return bot.Detail{}, nil
+}
 
 func (f *fakeHost) AgentEnvironment() cliupdate.Environment   { return cliupdate.Environment{} }
 func (f *fakeHost) SetAgentEnvironment(string)                {}

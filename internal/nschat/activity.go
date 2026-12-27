@@ -79,7 +79,7 @@ func (v View) runRow(cx *core.Scope, run func() msgfmt.ActivityRun) core.Node {
 				StyleFunc: func() core.Style { return activityButtonStyle(cx, colors) },
 				OnPress:   toggle,
 				Children: []core.Node{
-					core.Show{When: func() bool { return summary.Get().Running || subagent.AnyActive(agents()) },
+					core.Show{When: func() bool { return summary.Get().RunningCount > 0 || subagent.AnyActive(agents()) },
 						Then: func(*core.Scope) core.Node {
 							return ui.Spinner{Size: 12, Tint: colors.Muted, TestID: "activity-run-working"}
 						}},

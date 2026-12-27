@@ -11,41 +11,100 @@ const (
 	MaxFollowUps     = 3
 	MaxFollowUpNote  = 400
 	MaxFollowUpDelay = 30 * 24 * time.Hour
+
+	FollowUpPreset30Min           = "30m"
+	FollowUpPreset2Hours          = "2h"
+	FollowUpPresetTomorrowMorning = "tomorrow_morning"
 )
 
+// FollowUpPresetTime computes the due time for a user-facing preset relative
+// to now (in now's timezone, so tests using a controllable clock are exact).
+func FollowUpPresetTime(now time.Time, preset string) (time.Time, error) {
+	switch preset {
+	case FollowUpPreset30Min:
+		return now.Add(30 * time.Minute), nil
+	case FollowUpPreset2Hours:
+		return now.Add(2 * time.Hour), nil
+	case FollowUpPresetTomorrowMorning:
+		y, m, d := now.Date()
+		return time.Date(y, m, d+1, 9, 0, 0, 0, now.Location()), nil
+	default:
+		return time.Time{}, errCode("INVALID_ARGUMENT", "Unsupported follow-up schedule preset")
+	}
+}
+
 func (m *Manager) ScheduleFollowUp(ref, call string, at time.Time, note string) (Delivery, error) {
-	if _, ok := referenceSource(ref); !ok || call == "" {
+	return m.ScheduleFollowUpItem(FollowUpRequest{
+		Notify: ref,
+		Call:   call,
+		At:     at,
+		Note:   note,
+	})
+}
+
+func (m *Manager) ScheduleFollowUpItem(req FollowUpRequest) (Delivery, error) {
+	if _, ok := referenceSource(req.Notify); !ok || req.Call == "" {
 		return Delivery{}, errCode("CALLER_UNAVAILABLE", "A verified conversation and tool call are required")
 	}
-	note = strings.Join(strings.Fields(note), " ")
+	if req.TaskID != "" && !taskIDPattern.MatchString(req.TaskID) {
+		return Delivery{}, errCode("INVALID_ARGUMENT", "Invalid task reference for follow-up")
+	}
+	note := strings.Join(strings.Fields(req.Note), " ")
 	if note == "" || utf8.RuneCountInString(note) > MaxFollowUpNote {
 		return Delivery{}, errCode("INVALID_ARGUMENT", "Supply a follow-up note of 1 to 400 characters")
 	}
-	id := "delivery-" + digest([]byte("follow_up\n" + ref + "\n" + call))[:32]
-	at = at.UTC()
+	id := "delivery-" + digest([]byte("follow_up\n" + req.Notify + "\n" + req.Call))[:32]
 	var result Delivery
 	err := m.change(func(s *Snapshot) error {
+		now := m.now()
+		at := req.At
+		presetUsed := false
+		if at.IsZero() && req.Preset != "" {
+			var err error
+			at, err = FollowUpPresetTime(now, req.Preset)
+			if err != nil {
+				return err
+			}
+			presetUsed = true
+		}
+		at = at.UTC()
 		if existing, ok := s.Deliveries[id]; ok {
-			if !existing.IsFollowUp() || existing.Notify != ref || !existing.FollowUpAt.Equal(at) || existing.FollowUpNote != note {
+			sameTarget := existing.FollowUpTaskID == req.TaskID &&
+				existing.FollowUpAutomationID == req.AutomationID &&
+				existing.FollowUpRunStarted.Equal(req.RunStarted)
+			sameTime := presetUsed || existing.FollowUpAt.Equal(at)
+			if !existing.IsFollowUp() || existing.Notify != req.Notify || !sameTime || existing.FollowUpNote != note || !sameTarget {
 				return errCode("INVALID_ARGUMENT", "This tool call already scheduled a different follow-up")
 			}
 			result = existing
 			return nil
 		}
-		now := m.now()
 		if !at.After(now) || at.After(now.Add(MaxFollowUpDelay)) {
 			return errCode("INVALID_ARGUMENT", "Choose a follow-up time in the next 30 days")
 		}
 		count := 0
 		for _, d := range s.Deliveries {
-			if d.Notify == ref && d.IsFollowUp() && d.State.Live() && d.Resolution == "" {
+			if d.Notify == req.Notify && d.IsFollowUp() && d.State.Live() && d.Resolution == "" {
 				count++
 			}
 		}
 		if count >= MaxFollowUps {
 			return errCode("LIMIT_REACHED", "A conversation may have at most three outstanding follow-ups")
 		}
-		result = Delivery{ID: id, Notify: ref, State: NotifyPending, CreatedAt: now, FollowUpAt: at, FollowUpNote: note}
+		result = Delivery{
+			ID:                   id,
+			Notify:               req.Notify,
+			State:                NotifyPending,
+			CreatedAt:            now,
+			FollowUpAt:           at,
+			FollowUpNote:         note,
+			FollowUpTaskID:       req.TaskID,
+			FollowUpAutomationID: req.AutomationID,
+			FollowUpRunStarted:   req.RunStarted.UTC(),
+		}
+		if req.RunStarted.IsZero() {
+			result.FollowUpRunStarted = time.Time{}
+		}
 		s.Deliveries[id] = result
 		return nil
 	})

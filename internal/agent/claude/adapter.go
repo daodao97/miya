@@ -12,6 +12,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
+	"miya/internal/interaction/legacy"
 	"miya/internal/uiruntime"
 )
 
@@ -44,7 +45,7 @@ func (b Adapter) Stop(t model.Thread) {
 func (b Adapter) Archive(t model.Thread) {
 	c := b.host
 	b.Stop(t)
-	transcript.MarkSuperseded(t.ServerID)
+	transcript.MarkSupersededIn(c.Snapshot().ConfigDir, t.ServerID)
 	c.RemoveThread(t.ID, t.ServerID)
 }
 
@@ -53,7 +54,11 @@ func (b Adapter) Delete(t model.Thread) { b.Archive(t) }
 func (b Adapter) Suspend(t model.Thread) {
 	b.Stop(t)
 	t.Busy = false
-	claude.SaveHistory(t)
+	pid := t.ProfileID
+	if pid == "" {
+		pid = b.host.Snapshot().ProfileID
+	}
+	claude.SaveHistoryFor(pid, t)
 }
 
 func (b Adapter) RespondNative(a interaction.Request, result any) { b.RespondLegacy(a, result) }
@@ -97,18 +102,19 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		}
 	}
 	cwd, old := c.ThreadWorkspace(t.ID), t.ServerID
+	configDir := c.Snapshot().ConfigDir
 	uiruntime.GoAsync(func() {
 		var forked string
 		var err error
 		if prompt > 0 {
-			if path := transcript.Find(cwd, old); path == "" {
+			if path := transcript.FindIn(configDir, cwd, old); path == "" {
 				err = errors.New(tr("Claude Code conversation history not found"))
 			} else {
 				forked, err = transcript.ForkBefore(path, prompt)
 			}
 		}
 		if err == nil {
-			transcript.MarkSuperseded(old)
+			transcript.MarkSupersededIn(configDir, old)
 		}
 		c.Dispatch(func() {
 			c.FinishRewind(t.ID, m.ID, text, err, func(t *model.Thread) {
@@ -138,7 +144,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 	localTurn := c.Memories().BeginTurn(t, req, pending)
 	c.Update(t.ID, func(t *model.Thread) {
 		t.LastOutputAtMs, t.LastActivityAt = now, now
-		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pending, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 	})
 	project, session := c.ThreadWorkspace(t.ID), c.ThreadRef(t).URL()
 	go func() {
@@ -169,7 +175,7 @@ func (b Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 }
 
 func (b Adapter) Reply(a interaction.Request, reply interaction.Response) {
-	b.host.Respond(a, encodeLegacyResponse(reply))
+	b.host.Respond(a, legacy.EncodeResponse(a, reply))
 }
 
 func (b Adapter) RunCommand(_ int, command, _ string) (int, string) {

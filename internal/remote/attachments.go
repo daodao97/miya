@@ -31,6 +31,21 @@ const (
 
 var errAttachment = errors.New("remote: attachment unavailable or invalid")
 
+// preControlSendError marks an attachment upload failure that occurred before
+// the control-channel Request JSON was written to the peer, guaranteeing the
+// peer never received the message and making automatic retry on reconnect safe.
+type preControlSendError struct{ err error }
+
+func (e preControlSendError) Error() string { return e.err.Error() }
+func (e preControlSendError) Unwrap() error { return e.err }
+
+// IsBeforeControlWrite reports whether err failed during attachment staging
+// before any bytes of the control Request were sent to the desktop.
+func IsBeforeControlWrite(err error) bool {
+	var target preControlSendError
+	return errors.As(err, &target)
+}
+
 type attachment struct {
 	data     []byte
 	size     int
@@ -424,16 +439,16 @@ func (c *Conn) sendRequest(req Request) error {
 	for _, img := range req.Images {
 		id, err := randomAttachmentID(16)
 		if err != nil {
-			return err
+			return preControlSendError{err}
 		}
 		images = append(images, Image{Name: img.Name, ID: id})
 		res, err := c.attachmentRequest(ctx, http.MethodPut, id, img.Data)
 		if err != nil {
-			return err
+			return preControlSendError{err}
 		}
 		res.Body.Close()
 		if res.StatusCode != http.StatusCreated {
-			return fmt.Errorf("remote: attachment upload refused (%d)", res.StatusCode)
+			return preControlSendError{fmt.Errorf("remote: attachment upload refused (%d)", res.StatusCode)}
 		}
 	}
 	req.Images = images

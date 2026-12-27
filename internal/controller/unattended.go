@@ -18,7 +18,7 @@ import (
 
 // setAgentApprovals takes the requests the agents raise. A new one from the
 // conversation of an automation run with an access level is answered here
-// instead of waiting for a person (docs/action-review.md).
+// instead of waiting for a person.
 func (c *Controller) setAgentApprovals(v []interaction.Request) {
 	if c.Remote != nil || c.Approvals == nil {
 		c.SetApprovals(v)
@@ -40,12 +40,13 @@ func (c *Controller) setAgentApprovals(v []interaction.Request) {
 	c.syncReviewApprovals()
 }
 
-// answerUnattended answers a, when its automation run decides it or, in an
-// ordinary conversation, a grant for its project allows it, and reports
-// whether it did.
+// answerUnattended answers a, when its automation run decides it, when a
+// full-access conversation auto-approves a fieldless MCP tool confirmation, or
+// when a grant for its project allows it, and reports whether it did.
 func (c *Controller) answerUnattended(a interaction.Request) bool {
 	_, miyaTool := mcpaccess.MiyaTool(a)
-	if a.Kind() != interaction.Approval && !miyaTool {
+	_, _, mcpToolApproval := mcpaccess.ToolApproval(a)
+	if a.Kind() != interaction.Approval && !miyaTool && !mcpToolApproval {
 		return false
 	}
 	t, ok := c.approvalThread(a)
@@ -53,11 +54,20 @@ func (c *Controller) answerUnattended(a interaction.Request) bool {
 		return false
 	}
 	if t.Automation == "" {
-		if !miyaTool && c.projectGrantAllows(a, t) {
+		if mcpToolApproval && c.permissionForThread(t) == "never" {
 			return c.respondUnattended(a, automation.Answer{Decided: true, Allow: true})
+		}
+		if !miyaTool && !mcpToolApproval && c.projectGrantAllows(a, t) {
+			return c.respondUnattended(a, automation.Answer{Decided: true, Allow: true})
+		}
+		if a.Kind() != interaction.Approval && !miyaTool {
+			return false
 		}
 		answer := c.delegatedAnswer(a, t)
 		return answer.Decided && c.respondUnattended(a, answer)
+	}
+	if a.Kind() != interaction.Approval && !miyaTool && !(mcpToolApproval && c.permissionForThread(t) == "never") {
+		return false
 	}
 	if c.Auto == nil {
 		return false
@@ -126,7 +136,7 @@ func askOf(a interaction.Request) approval.Request {
 // delegatedAnswer answers a request from the conversation of a running
 // delegated task with an access level: local work its level allows goes on,
 // anything else is refused and noted on the task for the delegating
-// conversation (docs/delegation-access.md).
+// conversation.
 func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) automation.Answer {
 	access := t.PermissionPolicy
 	if access != agentpolicy.Read && access != agentpolicy.Edit || c.Collaboration == nil {

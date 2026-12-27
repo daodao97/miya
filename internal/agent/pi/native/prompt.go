@@ -1,13 +1,12 @@
 package pi
 
 import (
-	"bytes"
 	_ "embed"
-	"os"
 	"path/filepath"
 	"slices"
 
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 //go:embed assets/miya-system.md
@@ -28,27 +27,8 @@ func systemPromptArgs(args []string) ([]string, error) {
 
 func ensureSystemPrompt() (string, error) {
 	path := filepath.Join(appdir.Dir(), "pi", "miya-system.md")
-	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, systemPromptSource) {
-		return path, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
 	// Multiple conversations can start together; publish only a complete file.
-	f, err := os.CreateTemp(filepath.Dir(path), ".miya-system-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	_, writeErr := f.Write(systemPromptSource)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return "", writeErr
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := fsutil.WritePrivateFileIfChanged(path, systemPromptSource); err != nil {
 		return "", err
 	}
 	return path, nil

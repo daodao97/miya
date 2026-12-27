@@ -6,9 +6,8 @@ import (
 	agentpolicy "miya/internal/agent/policy"
 )
 
-// Access is what an automation's runs may do without a person
-// (docs/action-review.md). Empty follows the permission picked in the
-// window, as automations did before access levels.
+// Access is what an automation's runs may do without a person.
+// Empty follows the permission picked in the window, as automations did before access levels.
 type Access string
 
 const (
@@ -83,19 +82,4 @@ func recheckText(a Automation) string {
 		return "in a clean checkout before merging"
 	}
 	return "no"
-}
-
-// accessRank orders the access levels from the narrowest.
-var accessRank = map[Access]int{AccessRead: 1, AccessEdit: 2, AccessExternal: 3, AccessFull: 4}
-
-// Narrower is the narrower of two access levels. Empty, which follows the
-// window's choice, yields to the other.
-func Narrower(a, b Access) Access {
-	if a == "" {
-		return b
-	}
-	if b == "" || accessRank[a] <= accessRank[b] {
-		return a
-	}
-	return b
 }

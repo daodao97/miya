@@ -17,6 +17,7 @@ var (
 type CaptureOptions struct {
 	MaxDimension int
 	Quality      float64
+	HideCursor   bool
 	NativePixels bool // account for the target's backing scale before limiting size
 }
 

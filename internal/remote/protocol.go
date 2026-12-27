@@ -27,9 +27,35 @@ const ProtocolVersion = 5
 //	sent    answers a send: Thread took the message, or Error says why not
 //	ping    keeps an idle connection checked
 type Frame struct {
+	RequestID string `json:"requestId,omitempty"`
+	// SessionID in hello identifies a warm phoneSession on the desktop that can
+	// be resumed across brief disconnects via Op:"resume" without resending
+	// full state or conversation history.
+	SessionID string `json:"sessionId,omitempty"`
+	// Seq numbers resumable outbound frames so a reconnecting phone can replay
+	// only missed frames since its last received Seq.
+	Seq uint64 `json:"seq,omitempty"`
 	// AttachmentToken advertises binary attachments in hello. Older peers
 	// ignore it and keep sending inline images; the control version is unchanged.
 	AttachmentToken string `json:"attachmentToken,omitempty"`
+	// PingReply in hello advertises that the desktop immediately replies to
+	// client Op:"ping" requests with a Frame{Type:"ping"} for fast foreground
+	// liveness probes. Older peers ignore it.
+	PingReply bool `json:"pingReply,omitempty"`
+	// EchoUDP in hello advertises that the desktop serves UDP echo probes on
+	// EchoPort for client-side direct-path packet loss detection.
+	EchoUDP bool `json:"echoUDP,omitempty"`
+	// DesktopUDP in hello advertises that the desktop serves low-latency
+	// encrypted UDP datagrams (over both Tailcat and LAN) for remote desktop
+	// media and input.
+	DesktopUDP bool `json:"desktopUDP,omitempty"`
+	// UpdatedLink in hello informs an already-paired phone when the desktop's
+	// DERP relay region changed (for example after configuring a custom DERP)
+	// while keeping the same cryptographic identity.
+	UpdatedLink string `json:"updatedLink,omitempty"`
+	// LANAddrs in hello advertises the desktop's private LAN host:port
+	// addresses for authenticated TLS 1.3 direct connections on the same Wi-Fi.
+	LANAddrs []string `json:"lanAddrs,omitempty"`
 	// Attachment identifies a single-use thumbnail on the private HTTP stream.
 	Attachment string          `json:"attachment,omitempty"`
 	Type       string          `json:"type"`
@@ -64,10 +90,17 @@ type SendOptions struct {
 }
 
 type Request struct {
+	RunKey     string `json:"runKey,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
+	ResumeSeq  uint64 `json:"resumeSeq,omitempty"`
+	AckSeq     uint64 `json:"ackSeq,omitempty"`
+	StateDelta bool   `json:"stateDelta,omitempty"`
 	// Collaboration is an additive, capability-gated user API. Older peers do
 	// not advertise delegationV1 and must never receive this operation.
 	Collaboration json.RawMessage `json:"collaboration,omitempty"`
 	Automation    json.RawMessage `json:"automation,omitempty"`
+	Bot           json.RawMessage `json:"bot,omitempty"`
+	Git           json.RawMessage `json:"git,omitempty"`
 	DesktopAction string          `json:"desktopAction,omitempty"`
 	WindowOnly    bool            `json:"windowOnly,omitempty"`
 	// WindowPick asks for a lease that may choose any window or the full
@@ -94,18 +127,34 @@ type Request struct {
 	// ReadCompletedAtMs acknowledges the completed result received by the phone,
 	// independently of APNs registration and its per-device notification version.
 	ReadCompletedAtMs int64           `json:"readCompletedAtMs,omitempty"`
+	WaitingVersion    int64           `json:"waitingVersion,omitempty"`
 	Push              json.RawMessage `json:"push,omitempty"`
 	Activity          json.RawMessage `json:"activity,omitempty"`
 	Op                string          `json:"op"`
 	Thread            int             `json:"thread"`
 	// ServerID is the durable identity; Thread is a desktop-local number.
 	// Optional for compatibility with phones that only send Thread.
-	ServerID string          `json:"serverId,omitempty"`
-	Project  string          `json:"project,omitempty"`
-	Agent    string          `json:"agent,omitempty"`
-	Text     string          `json:"text,omitempty"`
-	Approval json.RawMessage `json:"approval,omitempty"`
-	Allow    bool            `json:"allow,omitempty"`
+	ServerID  string `json:"serverId,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	ProfileID string `json:"profileId,omitempty"`
+	// A retry identifies the failed session above, independently of its destination.
+	TargetAgent     string `json:"targetAgent,omitempty"`
+	TargetProfileID string `json:"targetProfileId,omitempty"`
+	Text            string `json:"text,omitempty"`
+	// Lang is the language a translate request asks for; older desktops
+	// ignore it and translate into Simplified Chinese. Model is the model of
+	// Agent that translates, its default when empty.
+	Lang  string `json:"lang,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Keys are the translations a translation-lookup asks for
+	// (translate.Key).
+	Keys []string `json:"keys,omitempty"`
+	// Translation is the settings a translation-settings request keeps.
+	Translation       json.RawMessage `json:"translation,omitempty"`
+	ProjectIconsShown *bool           `json:"projectIconsShown,omitempty"`
+	Approval          json.RawMessage `json:"approval,omitempty"`
+	Allow             bool            `json:"allow,omitempty"`
 	// Images go with a send, as attachments of the message.
 	Images []Image `json:"images,omitempty"`
 	// Have is what the phone holds of Thread as it subscribes.

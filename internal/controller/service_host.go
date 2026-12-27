@@ -3,16 +3,19 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"miya/internal/agent/catalog"
-	"miya/internal/agent/integrations"
-	"miya/internal/pressure"
+	"maps"
 	"path/filepath"
 	"time"
 
+	"miya/internal/agent/catalog"
+	"miya/internal/agent/integrations"
 	"miya/internal/agent/login"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/agentui"
 	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	"miya/internal/async"
@@ -20,15 +23,19 @@ import (
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/desktop"
+	"miya/internal/interaction"
 	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/memory"
 	"miya/internal/memory/manager"
 	"miya/internal/notification"
+	"miya/internal/pressure"
+	"miya/internal/remote"
 	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
 	svcproto "miya/internal/service/protocol"
 	serviceserver "miya/internal/service/server"
 	"miya/internal/statecard"
+	"miya/internal/translate"
 	"miya/internal/uiruntime"
 )
 
@@ -36,7 +43,12 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.runtimePath = filepath.Join(appdir.Dir(), "runtime.json")
 	c.Memories().Store = memory.New(filepath.Join(appdir.Dir(), "memory"))
 	s := serviceserver.New(c, ex)
+	c.uiStore = agentui.New(filepath.Join(appdir.Dir(), "agent-ui"), uiruntime.Invalidate)
 	c.Push = notification.NewHub()
+	// A missing or damaged file is not proof that all completions were read.
+	if c.desktopUnreadLoaded {
+		c.Push.ReconcileCompletions(c.DesktopUnread)
+	}
 	c.Pressure = pressure.New(integrations.Quotas().Read, func(agent string) string {
 		// No guess for an agent the catalog does not know; "" is the default.
 		d, ok := catalog.Lookup(agent)
@@ -53,8 +65,8 @@ func NewService(c *Controller, ex *async.Executor) *serviceserver.Service {
 	c.OnDraftReturned = s.DraftReturned
 	c.Memories().Engine = NewMemoryEngine(c)
 	c.Collaboration = NewCollaboration(c, filepath.Join(appdir.Dir(), "delegations"))
-	c.StartBots(bot.Path())
 	c.StartStateCards(statecard.Dir())
+	c.startBotServices()
 	return s
 }
 
@@ -70,11 +82,41 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if err := arg(&request); err != nil {
 			return nil, err
 		}
+		if req.Op == mcpproto.UIOp {
+			return c.agentUITool(req.Context, request)
+		}
+		if req.Op == mcpproto.RemoteWorkOp {
+			return c.MCP().RemoteWork(req.Context, request)
+		}
+		if req.Op == mcpproto.PanelOp || req.Op == mcpproto.PanelControlOp {
+			return c.MCP().Panel(req.Context, req.Op, request)
+		}
 		return c.MCP().Handle(req.Op, request)
 	}
 	var id int
 	var value string
 	switch req.Op {
+	case "agentUI":
+		var q agentui.Request
+		if err := arg(&q); err != nil {
+			return nil, err
+		}
+		return async.Reply(func() (any, error) { return c.uiStore.Client(q) }), nil
+	case conversationConfigOp:
+		var input struct {
+			Thread int
+			Change mcpproto.AgentConfigChange
+		}
+		if err := arg(&input); err != nil {
+			return nil, err
+		}
+		return nil, c.setConversationAgentConfig(c.ThreadWithID(input.Thread), input.Change)
+	case svcproto.RemoteWorkRunOp:
+		var r svcproto.RemoteWorkRun
+		if err := arg(&r); err != nil {
+			return nil, err
+		}
+		return c.prepareRemoteWorkRun(req.Context, r)
 	case desktop.PermissionStatusOp:
 		return async.Reply(func() (any, error) { return desktop.CheckPermissions(), nil }), nil
 	case "accountLogin":
@@ -106,6 +148,145 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		}
 		p := c.providerToFetch(e)
 		return async.Reply(func() (any, error) { return provider.FetchModels(context.Background(), p) }), nil
+	case "profileSave":
+		var e profile.Edit
+		if err := arg(&e); err != nil {
+			return nil, err
+		}
+		return c.SaveProfile(e)
+	case "profileDefault":
+		var in struct {
+			Agent string `json:"agent"`
+			ID    string `json:"id"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetDefaultProfile(in.Agent, in.ID)
+	case "profileArchive":
+		var in struct {
+			ID       string `json:"id"`
+			Archived bool   `json:"archived"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.ArchiveProfile(in.ID, in.Archived)
+	case "profileEnable":
+		var in struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetProfileEnabled(in.ID, in.Enabled)
+	case "profileProvider":
+		var in struct {
+			ProfileID  string `json:"profileId"`
+			ProviderID string `json:"providerId"`
+			On         bool   `json:"on"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.SetProfileProvider(in.ProfileID, in.ProviderID, in.On)
+	case "profileDelete":
+		_ = arg(&value)
+		return nil, c.DeleteProfile(value)
+	case "profileUsage":
+		_ = arg(&value)
+		return c.ProfileUsage(value), nil
+	case "profileConnect":
+		_ = arg(&value)
+		c.ConnectProfile(value)
+		return nil, nil
+	case "memoryProfile":
+		_ = arg(&value)
+		c.SetMemoryProfileID(value)
+		return nil, nil
+	case "botsList":
+		return c.BotViews(), nil
+	case "botDetail":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return c.BotDetail(value)
+	case "botCreate":
+		var in bot.CreateInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.CreateBot(in)
+	case "botUpdate":
+		var in bot.UpdateInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.UpdateBot(in)
+	case "botSaveFiles":
+		var in bot.FilesUpdate
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.SaveBotFiles(in)
+	case "botUndoMemory":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return c.UndoBotMemory(value)
+	case "botNewChat":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return nil, c.ResetBotChat(value)
+	case "botDelete":
+		var in struct {
+			ID          string `json:"id"`
+			RemoveFiles bool   `json:"removeFiles"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return nil, c.DeleteBot(in.ID, in.RemoveFiles)
+	case "botLookAround":
+		var in bot.LookAroundUpdate
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.ConfigureBotLookAround(in)
+	case "botLookNow":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		return nil, c.RunBotLookAroundNow(value)
+	case "botTidyMemory":
+		if err := arg(&value); err != nil {
+			return nil, err
+		}
+		detail, res, err := c.TidyBotMemory(value)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			Detail bot.Detail     `json:"detail"`
+			Result bot.TidyResult `json:"result"`
+		}{Detail: detail, Result: res}, nil
+	case "botSaveChannel":
+		var in bot.ChannelSaveInput
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.SaveBotChannel(in)
+	case "botDeleteChannel":
+		var in struct {
+			BotID     string `json:"botId"`
+			ChannelID string `json:"channelId"`
+		}
+		if err := arg(&in); err != nil {
+			return nil, err
+		}
+		return c.DeleteBotChannel(in.BotID, in.ChannelID)
 	case "host":
 		var r svcproto.HostRequest
 		if err := arg(&r); err != nil {
@@ -115,6 +296,21 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "commands":
 		_ = arg(&value)
 		list, known := c.ClaudeCommandsFor(value)
+		return svcproto.HostCommands{Choices: list, Known: known}, nil
+	case "antigravityDiscover":
+		_ = arg(&value)
+		if value != "" && c.knownProject(value) {
+			defID := c.DefaultProfileID(catalog.Antigravity)
+			antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: defID}.Metadata(value, true)
+			for _, p := range c.Profiles.Profiles {
+				if p.Agent == catalog.Antigravity && p.Enabled && !p.Archived && p.ID != defID {
+					antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: p.ID}.Metadata(value, true)
+				}
+			}
+		}
+	case "piCommands":
+		_ = arg(&value)
+		list, known := c.PiCommandsFor(value)
 		return svcproto.HostCommands{Choices: list, Known: known}, nil
 	case "notification-presence":
 		var present bool
@@ -153,6 +349,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		c.MarkDesktopRead(read)
+	case "dismiss-waiting":
+		var r remote.Request
+		if err := arg(&r); err != nil {
+			return nil, err
+		}
+		return nil, c.dismissWaiting(r)
 	case "collaboration":
 		var r appmodel.CollaborationRequest
 		if err := arg(&r); err != nil {
@@ -171,12 +373,35 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		return c.AutomationOp(req.Op, r)
-	case "botSave", "botDelete", "botReset", "botRead":
-		var r bot.Request
+	case "translate":
+		var r translate.Request
 		if err := arg(&r); err != nil {
 			return nil, err
 		}
-		return c.BotOp(req.Op, r)
+		return c.prepareTranslate(c.Ctx, r)
+	case "translationSettings":
+		var s translate.Settings
+		if err := arg(&s); err != nil {
+			return nil, err
+		}
+		c.applyTranslationSettings(s)
+		return nil, nil
+	case "projectIconsShown":
+		var shown *bool
+		if err := arg(&shown); err != nil {
+			return nil, err
+		}
+		if shown == nil {
+			return nil, fmt.Errorf("missing project icon preference")
+		}
+		c.SetProjectIconsShown(*shown)
+		return nil, nil
+	case "translationLookup":
+		var r translate.Lookup
+		if err := arg(&r); err != nil {
+			return nil, err
+		}
+		return translationCache().Lookup(r.Keys), nil
 	case "prefetch":
 		var ref model.ThreadRef
 		if err := arg(&ref); err != nil {
@@ -193,12 +418,21 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, fmt.Errorf("%s", c.LastSubmitError)
 		}
 		return id, nil
-	case "retry":
+	case "retry", "retryWithProfile":
 		var r appmodel.RetryRequest
 		if err := arg(&r); err != nil {
 			return nil, err
 		}
-		return nil, c.RetryResponse(r)
+		if req.Op == "retryWithProfile" && (r.Agent == "" || r.ProfileID == "") {
+			return nil, fmt.Errorf("Missing retry target")
+		}
+		return nil, c.retryResponse(r)
+	case "stopRun":
+		var a svcproto.ThreadValue
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		c.stopRun(a.Thread, a.Value)
 	case "stop":
 		_ = arg(&id)
 		c.StopThread(id)
@@ -217,6 +451,20 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			c.BackendOf(t).Open(t)
 		case "resume":
 			c.Resume(t, nil)
+		}
+	case "answer":
+		var a svcproto.Answer
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		for _, pending := range c.Approvals() {
+			if string(pending.ID) == string(a.ID) {
+				if err := interaction.ValidateResponse(pending, a.Response); err != nil {
+					return nil, err
+				}
+				c.Answer(pending, a.Response)
+				break
+			}
 		}
 	case "respond":
 		var a struct {
@@ -239,10 +487,40 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if a.Remember {
 			return nil, fmt.Errorf("Request already handled or expired")
 		}
+	case "editInBranch":
+		var a svcproto.Rewind
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		return c.EditInBranch(a.Thread, a.Message, a.Text)
 	case "rewind":
 		var a svcproto.Rewind
 		_ = arg(&a)
-		c.Rewind(a.Thread, a.Message, a.Text)
+		c.RewindWithRestore(a.Thread, a.Message, a.Text, a.RestoreFiles)
+	case "checkpointPreview":
+		var a svcproto.RestorePreviewRequest
+		_ = arg(&a)
+		if fetch := c.RestorePreviewFetch(a.Thread, a.Message); fetch != nil {
+			return fetch(), nil
+		}
+		return svcproto.RestorePreview{}, nil
+	case "fork", "forkDraft":
+		var a svcproto.ForkRequest
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		if req.Op == "forkDraft" && a.Message == 0 {
+			return nil, errors.New(tr("This message can no longer be edited."))
+		}
+		draft, err := c.createFork(a.Thread, a.Message)
+		if req.Op == "forkDraft" {
+			return draft, err
+		}
+		return draft.Thread, err
+	case "aside":
+		var a svcproto.AsideRequest
+		_ = arg(&a)
+		return c.AskAside(a.Thread, a.Question)
 	case "task":
 		var a svcproto.TaskAction
 		if err := json.Unmarshal(req.Args, &a); err != nil {
@@ -307,6 +585,12 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		var a svcproto.Queued
 		_ = arg(&a)
 		c.RemoveQueued(a.Thread, a.ID)
+	case "splitQueue", "combineQueue":
+		var a svcproto.Queued
+		if err := arg(&a); err != nil {
+			return nil, err
+		}
+		c.SetQueueSeparate(a.Thread, a.ID, req.Op == "splitQueue")
 	case "steerQueued":
 		var a svcproto.Queued
 		_ = arg(&a)
@@ -320,12 +604,36 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 	case "piCommand":
 		_ = arg(&value)
 		c.SetPiCommand(value)
+	case "piProfileChoice":
+		var choice piProfileChoice
+		if err := arg(&choice); err != nil {
+			return nil, err
+		}
+		b, err := c.BackendForProfile(choice.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if b.ID() != catalog.Pi {
+			return nil, fmt.Errorf("profile %q is not a Pi profile", choice.ProfileID)
+		}
+		if choice.Model != nil {
+			b.SetModel(*choice.Model)
+		}
+		if choice.Effort != nil {
+			b.SetEffort(*choice.Effort)
+		}
 	case "piModel":
 		_ = arg(&value)
-		c.setPiChoice("piModel", &c.Pi.Model, value)
+		c.setPiModelForProfile(profile.LegacyID(catalog.Pi), value)
 	case "piEffort":
 		_ = arg(&value)
-		c.setPiChoice("piEffort", &c.Pi.Effort, value)
+		c.setPiEffortForProfile(profile.LegacyID(catalog.Pi), value)
+	case "antigravityModel":
+		_ = arg(&value)
+		antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Antigravity)}.SetModel(value)
+	case "antigravityEffort":
+		_ = arg(&value)
+		antigravityAgentHost{agentWorkspace: agentWorkspace{c}, profileID: c.DefaultProfileID(catalog.Antigravity)}.SetEffort(value)
 	case "agentEnabled":
 		var a struct {
 			ID      string `json:"id"`
@@ -374,7 +682,7 @@ func (c *Controller) ServiceBusy() bool {
 	if c.Collaboration != nil && c.Collaboration.Context().Err() == nil && c.Collaboration.Pending() > 0 {
 		return true
 	}
-	if c.RemoteTerminals.Load() > 0 {
+	if c.RemoteTerminals.Load() > 0 || c.remoteWorkCommands.Load() > 0 || translating.Load() > 0 {
 		return true
 	}
 	if c.desktopBusy() {
@@ -405,6 +713,11 @@ func (c *Controller) ServiceBusy() bool {
 }
 
 func (c *Controller) ServiceStop() {
+	c.uiStore.Stop()
+	c.stopIdleCompactions()
+	c.stopCheckpoints()
+	c.stopAutoResumes()
+	c.stopBotRuntime()
 	if c.logins != nil {
 		c.logins.Close()
 	}
@@ -421,8 +734,28 @@ func (c *Controller) ServicePause() {
 	}
 }
 func (c *Controller) ServiceKeepAlive() bool {
-	return DesktopPhone.Connected() || c.Auto.Enabled() ||
+	return DesktopPhone.Connected() || c.Auto.Enabled() || c.hasActiveBotChannels() ||
 		c.Collaboration != nil && c.Collaboration.Manager != nil && c.Collaboration.Manager.HasPendingFollowUps()
+}
+
+const keepAwakeLookahead = 30 * time.Minute
+
+// ServiceKeepAwake reports whether the host should prevent macOS idle sleep:
+// while any turn or operation is active, or when a scheduled automation or
+// follow-up is due within keepAwakeLookahead.
+func (c *Controller) ServiceKeepAwake() bool {
+	if c.ServiceBusy() || c.Auto.HasDueWithin(keepAwakeLookahead) || c.hasAutoResumeDueWithin(keepAwakeLookahead) {
+		return true
+	}
+	horizon := time.Now().Add(keepAwakeLookahead).UnixMilli()
+	for _, tasks := range c.followUpTasks() {
+		for _, task := range tasks {
+			if task.NextRunAtMs > 0 && task.NextRunAtMs <= horizon {
+				return true
+			}
+		}
+	}
+	return false
 }
 func (c *Controller) SnapshotState() svcproto.State {
 	followUps := c.followUpTasks()
@@ -430,6 +763,11 @@ func (c *Controller) SnapshotState() svcproto.State {
 	for _, p := range c.Projects() {
 		if c.ProjectBusy(p.Path) {
 			busy[p.Path] = true
+		}
+	}
+	for _, b := range c.BotViews() {
+		if c.ProjectBusy(b.HomePath) {
+			busy[b.HomePath] = true
 		}
 	}
 	threads := make([]model.Thread, len(c.Threads()))
@@ -452,25 +790,57 @@ func (c *Controller) SnapshotState() svcproto.State {
 		}
 		projectThreads[path] = items
 	}
+	translation := c.Translation
+	waiting, waitingVersions := c.waitingSnapshot()
 	return svcproto.State{
-		Collaboration:   c.CollaborationCapabilities(),
-		ReferenceSource: c.ReferenceSource,
-		MemoryRevision:  c.MemoryRevision,
-		FastMode:        c.fastMode,
-		ProjectBusy:     busy,
-		ProjectThreads:  projectThreads,
-		DesktopUnread:   c.DesktopUnread,
-		Waiting:         c.WaitingThreads(),
-		Bots:            c.Bots(),
-		Cwd:             c.Cwd, Projects: c.Projects(), Threads: threads, Approvals: c.Approvals(),
+		TurnControls:        true,
+		AgentUIs:            c.uiStore.List(),
+		Collaboration:       c.CollaborationCapabilities(),
+		ReferenceSource:     c.ReferenceSource,
+		MemoryRevision:      c.MemoryRevision,
+		BotsRevision:        c.BotsRevision,
+		AutomationRevision:  c.AutomationRevision,
+		Bots:                c.BotViews(),
+		TranslationRevision: c.TranslationRevision,
+		Translation:         &translation,
+		ProjectIconsShown:   c.ProjectIconsShown,
+		Translating:         translatingKeys(),
+		FastMode:            c.fastMode,
+		ProjectBusy:         busy,
+		ProjectThreads:      projectThreads,
+		DesktopUnread:       c.DesktopUnread,
+		Waiting:             waiting,
+		WaitingVersions:     waitingVersions,
+		Cwd:                 c.Cwd, Projects: c.Projects(), Threads: threads, Approvals: c.Approvals(),
 		Status: c.Status(), HistoryStatus: c.HistoryStatus(), Ready: c.Ready(),
 		Models: snapshotModels(c.Models()), Model: c.Model(), Effort: c.Effort(), PermissionPolicy: c.PermissionPolicy(), Locale: c.Locale(),
 		ClaudeCommand: c.ClaudeCommand, ClaudeError: c.ClaudeError, ClaudeBinary: c.ClaudeBinary, ClaudeArgs: c.ClaudeArgs, ClaudeEnv: c.ClaudeEnv, ClaudeModel: c.ClaudeModel, ClaudeEffort: c.ClaudeEffort, ClaudeDefaultModel: c.claudeDefaultModel, ClaudeModels: snapshotClaudeModels(c.claudeModels),
 		PiCommand: c.Pi.Command, PiError: c.Pi.Error, PiBinary: c.Pi.Binary, PiArgs: c.Pi.Args, PiEnv: c.Pi.Env, PiModel: c.Pi.Model, PiEffort: c.Pi.Effort, AgentEnabled: c.AgentSwitches(), AgentUpdates: c.AgentUpdates(), AgentEnvironment: c.AgentEnvironment(),
-		Providers: c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
-		Account: c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
+		AgentAccounts: maps.Clone(c.AgentAccounts),
+		Antigravity:   c.antigravityServiceState(),
+		Providers:     c.ProviderViews(), ProviderUse: c.ProviderUse(), ProviderError: c.ProviderError(),
+		Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), ProfileError: c.ProfileError,
+		MemoryProfileID: c.MemoryProfileID(),
+		Account:         c.AccountState, AccountReset: c.AccountReset, QuotaLimits: c.QuotaLimits, QuotaStatus: c.quotaStatus,
 		Phone: DesktopPhone.Status(),
 	}
+}
+
+func (c *Controller) knownProject(path string) bool {
+	if path == c.Cwd {
+		return true
+	}
+	if _, ok := c.BotForPath(path); ok {
+		return true
+	}
+	if c.Projects != nil {
+		for _, p := range c.Projects() {
+			if p.Path == path {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var _ serviceserver.Host = (*Controller)(nil)

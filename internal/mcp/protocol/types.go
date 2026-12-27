@@ -39,6 +39,7 @@ var ReadOnly = map[string]any{"readOnlyHint": true, "openWorldHint": false}
 type Request struct {
 	TaskID    string `json:"taskId,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
+	Project   string `json:"project,omitempty"`
 	// Tool is the miya tool being called, by which the service finds the
 	// conversation calling it.
 	Tool        string `json:"tool,omitempty"`
@@ -65,6 +66,18 @@ type ThreadInfo struct {
 	Status    string `json:"status"`
 	// Card is the conversation's state card, when it has one.
 	Card *statecard.Card `json:"card,omitempty"`
+}
+
+type ProjectInfo struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Busy    bool   `json:"busy,omitempty"`
+	Threads int    `json:"threads"`
+	Waiting int    `json:"waiting,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	Dirty   int    `json:"dirty,omitempty"`
+	Ahead   int    `json:"ahead,omitempty"`
+	Behind  int    `json:"behind,omitempty"`
 }
 
 type ThreadsResult struct {
@@ -112,17 +125,19 @@ type Error struct {
 type AutomationArgs struct {
 	ID             string  `json:"id,omitempty"`
 	Name           string  `json:"name,omitempty"`
+	Project        string  `json:"project,omitempty"`
 	Schedule       string  `json:"schedule,omitempty"`
 	Instructions   string  `json:"instructions,omitempty"`
 	Check          string  `json:"check,omitempty"`
 	Rounds         int     `json:"rounds,omitempty"`
 	Agent          string  `json:"agent,omitempty"`
+	ProfileID      string  `json:"profile_id,omitempty"`
+	AltProfileID   string  `json:"profileId,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
 	Worktree       *bool   `json:"worktree,omitempty"`
 	StallAfter     *int    `json:"stallAfter,omitempty"`
 	NotifyEveryRun *bool   `json:"notifyEveryRun,omitempty"`
 	Notify         *string `json:"notify,omitempty"`
-	Bot            *string `json:"bot,omitempty"`
 	Recheck        *bool   `json:"recheck,omitempty"`
 	Access         *string `json:"access,omitempty"`
 	// Triggers and Policy are automation.Trigger and automation.WakePolicy

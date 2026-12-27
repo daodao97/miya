@@ -22,13 +22,17 @@ import (
 var claudeArgs = []string{"-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"}
 
 func readClaude(ctx context.Context, binary, home string) ([]quota.Window, error) {
+	return readClaudeWithEnv(ctx, binary, home, nil)
+}
+
+func readClaudeWithEnv(ctx context.Context, binary, home string, extraEnv []string) ([]quota.Window, error) {
 	dir, err := os.MkdirTemp("", "miya-usage-")
 	if err != nil {
 		return nil, errors.New("Unable to create the usage directory")
 	}
 	defer os.RemoveAll(dir)
 	cmd := processenv.CommandContext(ctx, binary, claudeArgs...)
-	cmd.Dir, cmd.Env, cmd.Stderr = dir, cli.CommandEnv("claude", home, binary), io.Discard
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, append(cli.CommandEnv("claude", home, binary), extraEnv...), io.Discard
 	cmd.WaitDelay = time.Second
 	cli.IsolateReader(cmd)
 	var out limitedBuffer

@@ -169,7 +169,7 @@ func TestReadingOnTheDesktopIsNotADismissal(t *testing.T) {
 	h := policyHub(t, t.TempDir())
 	for range LearnAfter {
 		send(t, h, "webhook", false)
-		h.NoteOpenedElsewhere((Notice{Thread: "1"}).UnreadKey())
+		h.NoteOpenedElsewhere((Notice{Thread: "1"}).UnreadKey(), 1)
 		dismiss(h, phoneA)
 	}
 	if len(h.Policy().Rules) != 0 {

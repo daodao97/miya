@@ -46,6 +46,7 @@ type Display struct {
 	Bounds Rect
 	// PixelWidth and PixelHeight are the display mode's size in pixels.
 	PixelWidth, PixelHeight int
+	VirtualHiDPI            bool // require a 2x backing scale for the lease-owned display
 }
 
 // Displays lists the active displays, the main one first, then from left
@@ -64,6 +65,10 @@ type Window struct {
 	// Layer is the window level: 0 for ordinary windows, higher for
 	// panels, menus and the system's alerts above them.
 	Layer int
+	// RegularApp reports whether the owning process is a normal user-facing
+	// application (NSApplicationActivationPolicyRegular on macOS), as opposed
+	// to a background agent, menu-bar helper, or daemon.
+	RegularApp bool
 }
 
 // InputKind is what an Input does.
@@ -75,6 +80,9 @@ const (
 	DoubleClick
 	RightClick
 	Drag // presses at X, Y and releases at ToX, ToY
+	DragStart
+	DragMove
+	DragEnd
 	Scroll
 	Text // types Text, never through the clipboard
 	Key  // presses and releases KeyCode with Modifiers
@@ -115,7 +123,7 @@ func (in Input) validate() error {
 		return errInvalidInput
 	}
 	switch in.Kind {
-	case Move, Click, DoubleClick, RightClick, Drag, Scroll, Key:
+	case Move, Click, DoubleClick, RightClick, Drag, DragStart, DragMove, DragEnd, Scroll, Key:
 	case Text:
 		if in.Text == "" || !utf8.ValidString(in.Text) {
 			return errInvalidInput
@@ -206,3 +214,6 @@ func Wake() error { return wake() }
 // PostToDisplay checks d's identity immediately before posting global input.
 // Pointer coordinates are in global points, within d's bounds.
 func PostToDisplay(d Display, in Input) error { return postToDisplay(d, in) }
+
+// FocusWindow activates w's owning application and brings w to the front.
+func FocusWindow(w Window) error { return focusWindowTarget(w) }

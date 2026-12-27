@@ -28,7 +28,7 @@ func (c *Controller) phoneAutomationDraft(ctx context.Context, r remote.Request)
 		err  error
 	}
 	pending, ok := async.OnMain(ctx, c.Dispatch, func() pendingDraft {
-		work, err := c.prepareAutomationDraft(ctx, automation.Request{Request: r.Text, Project: r.Project, Agent: r.Agent})
+		work, err := c.prepareAutomationDraft(ctx, automation.Request{Request: r.Text, Project: r.Project, Agent: r.Agent, ProfileID: r.ProfileID})
 		return pendingDraft{work, err}
 	})
 	if !ok {
@@ -64,6 +64,10 @@ func (c *Controller) PhoneAutomationCreate(r remote.Request) remote.Frame {
 		return phoneAutomationFormFrame(r, nil, errors.New("No automation to save"))
 	}
 	a.ID, a.Created, a.Due = "", time.Time{}, time.Time{}
+	a, err = c.resolveAutomationProfile(a, false, automation.Automation{})
+	if err != nil {
+		return phoneAutomationFormFrame(r, nil, err)
+	}
 	a, err = c.Auto.SaveWithID(a, id)
 	if err != nil {
 		return phoneAutomationFormFrame(r, nil, err)

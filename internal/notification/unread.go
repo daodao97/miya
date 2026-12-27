@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"miya/internal/apns"
@@ -95,17 +96,70 @@ func (h *Hub) MarkRead(id, key string, version uint64) PhoneState {
 	if u, ok := d.Threads[key]; ok && version != 0 && u.Version <= version {
 		h.reactLocked(u, true)
 		delete(d.Threads, key)
-		d.Revision++
+		h.badgeChangedLocked(id, d)
 		h.persistUnreadLocked()
-		if r, ok := h.devices[id]; ok && !r.Disabled && (r.Token != "" || r.Live) {
-			select {
-			case h.queue <- pushDelivery{Registration: r, BadgeOnly: true}:
-			default:
-				h.lastError = "Notification queue is full"
-			}
-		}
 	}
 	return h.notificationStateLocked(id)
+}
+
+func (h *Hub) badgeChangedLocked(id string, d *deviceUnread) {
+	d.Revision++
+	if r, ok := h.devices[id]; ok && !r.Disabled && (r.Token != "" || r.Live) {
+		select {
+		case h.queue <- pushDelivery{Registration: r, BadgeOnly: true}:
+		default:
+			h.lastError = "Notification queue is full"
+		}
+	}
+}
+
+// The desktop tracks a session across projects and sidebar ID changes.
+func (u Unread) desktopKey() string {
+	return (Notice{Thread: u.Thread, ServerID: u.ServerID, Agent: textutil.FirstNonEmpty(u.Agent, model.AgentCodex)}).UnreadKey()
+}
+
+// Completion embeds the completed turn's time in its ID. This also identifies
+// persisted notices from before desktop reads cleared phone badges.
+func (u Unread) completionTime() int64 {
+	stamp, ok := strings.CutPrefix(u.NoticeID, "miya-"+u.Thread+"-")
+	if !ok {
+		return 0
+	}
+	v, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+// ReconcileCompletions repairs badges left by earlier versions or a restart
+// between the two unread file writes. Only stable conversation IDs survive
+// restarts. Approvals and automation reports have independent read state.
+func (h *Hub) ReconcileCompletions(unread map[string]int64) {
+	if unread == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	changed := false
+	for id, d := range h.unread {
+		if d == nil {
+			continue
+		}
+		before := len(d.Threads)
+		for key, u := range d.Threads {
+			if u.ServerID != "" && u.completionTime() > 0 && unread[u.desktopKey()] == 0 {
+				delete(d.Threads, key)
+			}
+		}
+		if len(d.Threads) != before {
+			h.badgeChangedLocked(id, d)
+			changed = true
+		}
+	}
+	if changed {
+		h.persistUnreadLocked()
+	}
 }
 
 // Notification counts are absolute and recomputed at delivery time. A retry
@@ -149,15 +203,8 @@ func (h *Hub) MarkAllRead(id string, version uint64) PhoneState {
 		}
 	}
 	if changed {
-		d.Revision++
+		h.badgeChangedLocked(id, d)
 		h.persistUnreadLocked()
-		if r, ok := h.devices[id]; ok && !r.Disabled && (r.Token != "" || r.Live) {
-			select {
-			case h.queue <- pushDelivery{Registration: r, BadgeOnly: true}:
-			default:
-				h.lastError = "Notification queue is full"
-			}
-		}
 	}
 	return h.notificationStateLocked(id)
 }

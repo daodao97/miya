@@ -6,7 +6,10 @@ import (
 
 // AllThreads returns conversations across projects, with the open project first.
 func (c *Controller) AllThreads() []model.Thread {
-	out := append([]model.Thread(nil), c.Threads()...)
+	var out []model.Thread
+	if c.Threads != nil {
+		out = append(out, c.Threads()...)
+	}
 	for path, threads := range c.ProjectCache {
 		if path != c.Cwd {
 			out = append(out, threads...)

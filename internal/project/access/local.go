@@ -16,6 +16,10 @@ func (Local) ReadDir(root, rel string) ([]projectfiles.FileEntry, error) {
 	return projectfiles.ReadDirEntries(root, rel)
 }
 
+func (Local) CreateFile(root, dir, name string) error {
+	return projectfiles.CreateFile(root, dir, name)
+}
+
 func (Local) ReadImage(root, rel string) ([]byte, error) {
 	return projectfiles.ReadImageFile(filepath.Join(root, rel))
 }
@@ -31,6 +35,10 @@ func (Local) Diff(ctx context.Context, root string, src projectgit.DiffSource) (
 func (Local) Sides(ctx context.Context, root string, snap projectgit.DiffSnapshot, f projectgit.ChangedFile) (string, string, error) {
 	oldText, newText := projectgit.FileSides(ctx, root, snap, f)
 	return oldText, newText, nil
+}
+
+func (Local) RepoStatus(ctx context.Context, root string) (projectgit.RepoStatus, error) {
+	return projectgit.CollectRepoStatus(ctx, root)
 }
 
 func (Local) Terminal(string) (io.ReadWriteCloser, error) { return nil, nil }

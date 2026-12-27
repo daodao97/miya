@@ -43,6 +43,20 @@ func TestSteerFoldsIntoTheRunningClaudeTurn(t *testing.T) {
 			t.Fatal("the run never took more messages")
 		}
 	}
+	// A switch made just before another window started this turn must wait
+	// for the selected agent, even when the current one accepts steering.
+	if c.Submit(model.SendRequest{ThreadID: id, Agent: appmodel.AgentCodex, Text: "only for Codex", Steer: true}) != id {
+		t.Fatal("cross-agent send refused")
+	}
+	queue := c.ThreadWithID(id).Queue
+	if len(queue) != 1 || queue[0].Agent != appmodel.AgentCodex {
+		t.Fatal("cross-agent send went to the running Claude turn")
+	}
+	c.SteerQueued(id, queue[0].ID)
+	if len(c.ThreadWithID(id).Queue) != 1 {
+		t.Fatal("queued Codex input was steered into Claude")
+	}
+	c.RemoveQueued(id, queue[0].ID)
 	if c.Submit(model.SendRequest{ThreadID: id, Text: "steered please", Steer: true}) != id {
 		t.Fatal("steer refused")
 	}

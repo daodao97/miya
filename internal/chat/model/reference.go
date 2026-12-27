@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"miya/internal/markdown/parser"
+
+	"miya/internal/textutil"
 )
 
 func ParseThreadURL(raw string) (ThreadRef, bool) {
@@ -15,15 +17,41 @@ func ParseThreadURL(raw string) (ThreadRef, bool) {
 		return ThreadRef{}, false
 	}
 	p := strings.Split(u.EscapedPath(), "/")
-	if len(p) != 4 || p[0] != "" || p[1] != "thread" {
+	if len(p) < 4 || p[0] != "" || p[1] != "thread" {
 		return ThreadRef{}, false
 	}
-	sid, err := url.PathUnescape(p[3])
-	r := ThreadRef{Source: u.Host, Backend: p[2], SessionID: sid}
-	return r, err == nil && r.Valid() && r.URL() == raw
+	backend := p[2]
+	var profileID, rawSession string
+	switch len(p) {
+	case 4:
+		rawSession = p[3]
+	case 5:
+		profileID = p[3]
+		rawSession = p[4]
+	default:
+		return ThreadRef{}, false
+	}
+	sid, err := url.PathUnescape(rawSession)
+	if err != nil {
+		return ThreadRef{}, false
+	}
+	r := ThreadRef{
+		Source:    u.Host,
+		Backend:   backend,
+		ProfileID: profileID,
+		SessionID: sid,
+	}
+	return r, r.Valid() && r.URL() == raw
 }
 
-var threadMentionPattern = regexp.MustCompile(`@\[((?:\\.|[^\]\\\r\n])*)\]\((miya://[^\s<>()\[\]]+)\)`)
+const threadMentionPrefix = `@\[((?:\\.|[^\]\\\r\n])*)\]\(`
+
+var (
+	threadMentionPattern = regexp.MustCompile(threadMentionPrefix + `(miya://[^\s<>()\[\]]+)\)`)
+	clippedThreadMention = regexp.MustCompile(`^` + threadMentionPrefix + `miya://[^\s<>()\[\]]*(?:…|\.\.\.)$`)
+	escapeRefTitle       = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
+	unescapeRefTitle     = strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`)
+)
 
 type ThreadMention struct {
 	Start, End int
@@ -35,9 +63,13 @@ func ReferenceText(ref ThreadRef, title string) string {
 	if ref.URL() == "" {
 		return ""
 	}
-	title = strings.Join(strings.Fields(title), " ")
-	title = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(title)
+	title = textutil.Compact(title)
+	title = escapeRefTitle.Replace(title)
 	return "@[" + title + "](" + ref.URL() + ")"
+}
+
+func mayContainMarkdownCode(s string) bool {
+	return strings.ContainsAny(s, "`~<$\t") || strings.Contains(s, "    ")
 }
 
 // Mask code using the same Markdown parser as the message renderer. Replace
@@ -45,38 +77,41 @@ func ReferenceText(ref ThreadRef, title string) string {
 // snapshot must not change the Markdown state of the surrounding sentence.
 func ReferenceCodeMask(s string) []bool {
 	mask := make([]bool, len(s))
-	sanitized := []byte(s)
-	for _, m := range threadMentionPattern.FindAllStringSubmatchIndex(s, -1) {
-		if _, ok := ParseThreadURL(s[m[4]:m[5]]); !ok {
-			continue
+	if mayContainMarkdownCode(s) {
+		sanitized := []byte(s)
+		for _, m := range threadMentionPattern.FindAllStringSubmatchIndex(s, -1) {
+			if _, ok := ParseThreadURL(s[m[4]:m[5]]); !ok {
+				continue
+			}
+			for i := m[0]; i < m[1]; i++ {
+				sanitized[i] = 'x'
+			}
 		}
-		for i := m[0]; i < m[1]; i++ {
-			sanitized[i] = 'x'
+		for _, m := range agentMentionPattern.FindAllStringSubmatchIndex(s, -1) {
+			if _, ok := ParseAgentURL(s[m[4]:m[5]]); !ok {
+				continue
+			}
+			for i := m[0]; i < m[1]; i++ {
+				sanitized[i] = 'x'
+			}
 		}
-	}
-	for _, m := range agentMentionPattern.FindAllStringSubmatchIndex(s, -1) {
-		if _, ok := ParseAgentURL(s[m[4]:m[5]]); !ok {
-			continue
+		doc := parser.New(parser.ExtMath)
+		doc.Set(string(sanitized))
+		mark := func(start, end int) {
+			for i := max(0, start); i < min(len(mask), end); i++ {
+				mask[i] = true
+			}
 		}
-		for i := m[0]; i < m[1]; i++ {
-			sanitized[i] = 'x'
-		}
-	}
-	doc := parser.Parse(string(sanitized))
-	mark := func(start, end int) {
-		for i := max(0, start); i < min(len(mask), end); i++ {
-			mask[i] = true
-		}
-	}
-	for i := 0; i < doc.Len(); i++ {
-		block := doc.Block(i)
-		if block.Kind == parser.CodeBlock || block.Kind == parser.HTMLBlock || block.Kind == parser.MathBlock {
-			mark(block.Start, block.End)
-			continue
-		}
-		for _, inline := range doc.Inlines(i) {
-			if inline.Kind == parser.Code || inline.Kind == parser.HTML || inline.Kind == parser.Math {
-				mark(inline.Start, inline.End)
+		for i := 0; i < doc.Len(); i++ {
+			block := doc.Block(i)
+			if block.Kind == parser.CodeBlock || block.Kind == parser.HTMLBlock || block.Kind == parser.MathBlock {
+				mark(block.Start, block.End)
+				continue
+			}
+			for _, inline := range doc.Inlines(i) {
+				if inline.Kind == parser.Code || inline.Kind == parser.HTML || inline.Kind == parser.Math {
+					mark(inline.Start, inline.End)
+				}
 			}
 		}
 	}
@@ -107,10 +142,19 @@ func ThreadMentions(text string) []ThreadMention {
 		if !ok {
 			continue
 		}
-		title := strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`).Replace(text[m[2]:m[3]])
+		title := unescapeRefTitle.Replace(text[m[2]:m[3]])
 		out = append(out, ThreadMention{Start: m[0], End: m[1], Ref: ref, Title: title})
 	}
 	return out
+}
+
+// ClippedThreadMentionTitle recovers the label when a native preview or a
+// cached title was shortened inside its leading conversation URL.
+func ClippedThreadMentionTitle(preview string) string {
+	if match := clippedThreadMention.FindStringSubmatch(strings.TrimSpace(preview)); match != nil {
+		return strings.TrimSpace(unescapeRefTitle.Replace(match[1]))
+	}
+	return ""
 }
 
 const ContextEnvelopeOpen = "\n\n<miya-thread-context version=\"2\">\n"
@@ -129,7 +173,7 @@ func SplitReferenceContext(text string) (string, []ReferenceSnapshot) {
 	}
 	contentStart := start + len(ContextEnvelopeOpen)
 	closeAt := strings.Index(text[contentStart:], ContextEnvelopeClose)
-	if closeAt < 0 || ReferenceCodeMask(text[:start] + "\n\nsnapshot")[start+2] {
+	if closeAt < 0 || ReferenceCodeMask(text[:start]+"\n\nsnapshot")[start+2] {
 		return text, nil
 	}
 	contentEnd := contentStart + closeAt
@@ -216,7 +260,7 @@ func AgentMentions(text string) []AgentMention {
 		if !ok {
 			continue
 		}
-		title := strings.NewReplacer(`\\`, `\`, `\[`, `[`, `\]`, `]`).Replace(text[m[2]:m[3]])
+		title := unescapeRefTitle.Replace(text[m[2]:m[3]])
 		out = append(out, AgentMention{m[0], m[1], agent, title})
 	}
 	return out

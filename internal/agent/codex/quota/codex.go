@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"miya/internal/processenv"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,6 +47,11 @@ func readCodex(ctx context.Context, binary, home string) (quota.Reading, error) 
 }
 
 func withCodex(ctx context.Context, binary, home string, run func(*codexRPC) error) error {
+	if dir := strings.TrimSpace(home); dir != "" && filepath.IsAbs(dir) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := processenv.CommandContext(ctx, binary, "app-server", "--listen", "stdio://")
@@ -121,6 +126,7 @@ func (rpc *codexRPC) read() (quota.Reading, error) {
 	if identityReply.Account.Type != "chatgpt" {
 		return r, errors.New("This sign-in method does not provide subscription quota")
 	}
+	r.SignedIn = true
 	var result struct {
 		Limits    codexLimits                  `json:"rateLimits"`
 		ByID      map[string]codexLimits       `json:"rateLimitsByLimitId"`
@@ -157,22 +163,8 @@ func codexWindows(limits codexLimits) []quota.Window {
 		if w == nil || w.Used == nil {
 			continue
 		}
-		name := []string{"Short cycle", "Long cycle"}[i]
-		if w.Mins > 0 {
-			switch {
-			case w.Mins%1440 == 0:
-				name = fmt.Sprintf("%d days", w.Mins/1440)
-			case w.Mins%60 == 0:
-				name = fmt.Sprintf("%d hours", w.Mins/60)
-			default:
-				name = fmt.Sprintf("%d minutes", w.Mins)
-			}
-		}
-		reset := ""
-		if w.Reset > 0 {
-			reset = time.Unix(w.Reset, 0).Local().Format("01-02 15:04")
-		}
-		windows = append(windows, quota.Window{Name: name, Used: quota.Percent(*w.Used), Reset: reset, DurationMins: w.Mins, ResetsAt: w.Reset})
+		name := quota.WindowDurationName(w.Mins, []string{"Short cycle", "Long cycle"}[i])
+		windows = append(windows, quota.Window{Name: name, Used: quota.Percent(*w.Used), Reset: quota.FormatResetTime(w.Reset), DurationMins: w.Mins, ResetsAt: w.Reset})
 	}
 	return windows
 }

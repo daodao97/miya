@@ -1,9 +1,27 @@
 package notification
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRegistrationUsesHubStorageDir(t *testing.T) {
+	other := t.TempDir()
+	t.Setenv("MIYA_ISOLATED_DIR", other)
+	dir := t.TempDir()
+	h := NewQueueHub(dir)
+	if err := h.Register(Registration{ID: strings.Repeat("a", 32), Live: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "push-devices.json")); !os.IsNotExist(err) {
+		t.Fatal("registering a device touched the application directory outside the hub")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "push-devices.json")); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // A phone that registers again under a new device ID, with the APNs token it
 // had, replaces its old registration and that registration's unread state;

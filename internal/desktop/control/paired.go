@@ -40,6 +40,9 @@ func OpenPaired(ctx context.Context, workspace *remote.Conn) (*Client, <-chan st
 		return nil, nil, err
 	}
 	client := NewClient(workspace.DialFiles, token)
+	if workspace.HasDesktopUDP() {
+		client.SetUDPDialer(workspace.DialDesktopUDP)
+	}
 	go func() {
 		defer client.CloseIdleConnections()
 		defer closeStream()

@@ -3,14 +3,17 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 
 	"miya/internal/async"
 	"miya/internal/automation"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/interaction"
+	mcpproto "miya/internal/mcp/protocol"
 	"miya/internal/memory/manager"
 	"miya/internal/statecard"
 )
@@ -36,19 +39,17 @@ type Host interface {
 	NoteDelegation(model.Thread, int, string)
 	PrepareRuntime(model.ThreadRef, string) (async.Reply, error)
 	Memories() *manager.Manager
-	// ThreadBot is the ID and own project of the Bot a conversation belongs
-	// to, or empty.
-	ThreadBot(model.Thread) (id, home string)
-	// BotOf resolves a Bot's name in the caller's project to its ID and agent.
-	BotOf(caller model.Thread, name string) (id, agent string, err error)
 	Collaboration() *coordinator.Coordinator
 	StartCollaboration(model.Thread, string, coordinator.Args) (any, error)
 	PrepareDelegation(model.Thread, coordinator.Args) (dg.StartInput, error)
+	ApplicationConfig() any
+	AgentConfig(model.Thread, *mcpproto.AgentConfigChange) (any, error)
 	AgentList(model.Thread) map[string]any
 	Automations() *automation.Runner
 	AutomationOp(string, automation.Request) (any, error)
 	AskUser(model.Thread, string, string) (json.RawMessage, chan bool)
 	WaitUser(json.RawMessage, chan bool) bool
+	WaitUserContext(context.Context, json.RawMessage, chan bool) bool
 	OnMain(func() (any, error)) (any, error)
 	Dispatch(func())
 	Approvals() []interaction.Request
@@ -57,6 +58,15 @@ type Host interface {
 	// the conversation's own tool call wrote.
 	StateCard(model.Thread) (statecard.Card, bool)
 	WriteStateCard(model.Thread, model.Message, statecard.Card) (statecard.Card, error)
+	// Bot helpers for cross-project discovery and Markdown bot memory.
+	BotIDForWorkspace(string) string
+	IsRegisteredProject(string) bool
+	RegisteredProjects() []mcpproto.ProjectInfo
+	BotsList() []bot.View
+	ForgetBotMemory(workspace, fact string) (bool, error)
+	BotRules(workspace string) ([]string, error)
+	AddBotRule(workspace, rule string) ([]string, bool, error)
+	RemoveBotRule(workspace, selector string) ([]string, string, bool, error)
 }
 
 type Service struct{ host Host }

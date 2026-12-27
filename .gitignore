@@ -11,8 +11,10 @@
 .env
 .env.*
 !.env.example
+/antigravity_tokens.json
 
-# Local workspaces; NSGo development uses the go.mod replacement to ../nsgo
+# Local workspaces
 /go.work
 /go.work.sum
 .mygo
+examples/

@@ -8,281 +8,175 @@ import (
 	"time"
 )
 
-func valid(name string) Bot {
-	return Bot{Name: name, Agent: "claude-code", Project: "/work/app"}
-}
-
-func TestNormalize(t *testing.T) {
-	b := Bot{Name: "  Release \n helper ", Agent: " codex ", Project: "/work/app", Access: "edit"}
-	if err := b.Normalize(); err != nil {
-		t.Fatal(err)
-	}
-	if b.Name != "Release helper" || b.Agent != "codex" || b.ID == "" {
-		t.Fatalf("normalized to %+v", b)
-	}
-	for name, bad := range map[string]Bot{
-		"no name":    {Agent: "codex", Project: "/work/app"},
-		"no agent":   {Name: "A", Project: "/work/app"},
-		"no project": {Name: "A", Agent: "codex", Project: "app"},
-		"access":     {Name: "A", Agent: "codex", Project: "/work/app", Access: "admin"},
-		"long name":  {Name: strings.Repeat("a", maxName+1), Agent: "codex", Project: "/work/app"},
-	} {
-		if err := bad.Normalize(); err == nil {
-			t.Errorf("%s: accepted %+v", name, bad)
-		}
-	}
-}
-
-func TestPutKeepsTheStandingConversation(t *testing.T) {
-	var s Store
-	b, err := s.Put(valid("Ops"))
+func TestStoreCreateUpdateFilesAndUndo(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "bots")
+	store, err := NewStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.SetSession(b.ID, "session-1") || s.SetSession(b.ID, "session-1") {
-		t.Fatal("SetSession should report a change once")
-	}
-	s.SetPreview(b.ID, "done")
 
-	// An edit from a window cannot name the session.
-	b.Name, b.Note, b.Session = "Ops lead", "Watch the deploys", "forged"
-	got, err := s.Put(b)
+	view, err := store.Create(CreateInput{
+		Name:    "Scout",
+		Purpose: "Tracks pull requests and CI across my repos.",
+		Agent:   "claude-code",
+		Policy:  "on-request",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Session != "session-1" || got.Preview != "done" || got.Name != "Ops lead" || len(s.Bots) != 1 {
-		t.Fatalf("edit gave %+v in %d Bots", got, len(s.Bots))
+	if view.Folder != "scout" {
+		t.Fatalf("folder = %q, want scout", view.Folder)
+	}
+	if !view.FirstRun {
+		t.Fatal("expected FirstRun=true on new bot")
+	}
+	if !strings.Contains(view.Purpose, "Tracks pull requests") {
+		t.Fatalf("purpose = %q", view.Purpose)
+	}
+	if !store.IsHomePath(view.HomePath) {
+		t.Fatalf("expected IsHomePath(%q) = true", view.HomePath)
+	}
+	if store.IsHomePath(filepath.Dir(root)) {
+		t.Fatal("parent dir must not match IsHomePath")
 	}
 
-	// Another agent cannot continue the old conversation.
-	b.Agent = "codex"
-	if got, err = s.Put(b); err != nil {
-		t.Fatal(err)
-	}
-	if got.Session != "" || got.Preview != "" {
-		t.Fatalf("changing the agent kept the conversation: %+v", got)
-	}
-}
-
-func TestPutRefusesASecondBotOfTheSameName(t *testing.T) {
-	var s Store
-	if _, err := s.Put(valid("Ops")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Put(valid("ops")); err == nil {
-		t.Fatal("a second Bot named ops was accepted")
-	}
-	if len(s.Bots) != 1 {
-		t.Fatalf("%d Bots", len(s.Bots))
-	}
-}
-
-func TestResetAndDelete(t *testing.T) {
-	var s Store
-	b, _ := s.Put(valid("Ops"))
-	s.SetSession(b.ID, "session-1")
-	s.SetPreview(b.ID, "done")
-	if !s.Reset(b.ID) || s.Bots[0].Session != "" || s.Bots[0].Preview != "" {
-		t.Fatalf("reset left %+v", s.Bots[0])
-	}
-	// The conversation the person left stays the Bot's.
-	if got := s.Bots[0].Others; len(got) != 1 || got[0] != "session-1" {
-		t.Fatalf("after reset the other conversations are %v", got)
-	}
-	if s.Reset("missing") || s.Delete("missing") {
-		t.Fatal("an unknown Bot was changed")
-	}
-	if !s.Delete(b.ID) || len(s.Bots) != 0 {
-		t.Fatalf("delete left %d Bots", len(s.Bots))
-	}
-}
-
-func TestSaveLeavesOutTheRunningThread(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "bots.json")
-	var s Store
-	b, _ := s.Put(valid("Ops"))
-	s.SetSession(b.ID, "session-1")
-	s.Bots[0].Thread = 7
-	if err := s.Save(path); err != nil {
-		t.Fatal(err)
-	}
-	if s.Bots[0].Thread != 7 {
-		t.Fatal("Save changed the store")
-	}
-	got := Load(path)
-	if len(got.Bots) != 1 || got.Bots[0].Thread != 0 || got.Bots[0].Session != "session-1" || got.Bots[0].Name != "Ops" {
-		t.Fatalf("loaded %+v", got.Bots)
-	}
-}
-
-func TestLoadSkipsWhatItCannotUse(t *testing.T) {
-	dir := t.TempDir()
-	if got := Load(filepath.Join(dir, "missing.json")); len(got.Bots) != 0 {
-		t.Fatalf("a missing file gave %+v", got.Bots)
-	}
-	path := filepath.Join(dir, "bots.json")
-	data := `{"bots":[{"id":"a1","name":"Ops","agent":"codex","project":"/work/app"},{"id":"b2","agent":"codex","project":"/work/app"}]}`
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Load(path); len(got.Bots) != 1 || got.Bots[0].ID != "a1" {
-		t.Fatalf("loaded %+v", got.Bots)
-	}
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Load(path); len(got.Bots) != 0 {
-		t.Fatalf("a damaged file gave %+v", got.Bots)
-	}
-}
-
-func TestMatchFindsABotByItsSession(t *testing.T) {
-	var s Store
-	b, _ := s.Put(valid("Ops"))
-	if _, ok := s.Match("claude-code", "/work/app", ""); ok {
-		t.Fatal("a Bot with no session matched")
-	}
-	s.SetSession(b.ID, "session-1")
-	if i, ok := s.Match("claude-code", "/work/app", "session-1"); !ok || s.Bots[i].ID != b.ID {
-		t.Fatal("the Bot's session did not match")
-	}
-	if _, ok := s.Match("codex", "/work/app", "session-1"); ok {
-		t.Fatal("another agent's session matched")
-	}
-	if _, ok := s.Match("claude-code", "/work/other", "session-1"); ok {
-		t.Fatal("another project's session matched")
-	}
-}
-
-func TestCharterAndPreview(t *testing.T) {
-	text := Charter(Bot{Name: "Ops", Note: "Watch the deploys"})
-	if !strings.HasPrefix(text, "\n\n") || !strings.Contains(text, `"Ops"`) || !strings.HasSuffix(text, "Watch the deploys") {
-		t.Fatalf("charter %q", text)
-	}
-	if text := Charter(Bot{Name: "Ops"}); strings.Contains(text, "in the person's words") {
-		t.Fatalf("charter without a note quotes one: %q", text)
-	}
-	if got := PreviewOf("  first\n\nsecond  "); got != "first second" {
-		t.Fatalf("preview %q", got)
-	}
-	long := PreviewOf(strings.Repeat("字", 300))
-	if n := len([]rune(long)); n != previewRunes+1 || !strings.HasSuffix(long, "…") {
-		t.Fatalf("long preview has %d runes", n)
-	}
-}
-
-// A Bot keeps its other conversations, newest first: the ones the person
-// left and the ones delegated tasks started. They follow a session the agent
-// moves, and an edit from a window cannot name them.
-func TestOtherConversations(t *testing.T) {
-	var s Store
-	b, _ := s.Put(valid("Ops"))
-	if s.AddOther(b.ID, "") || s.AddOther("missing", "task-1") {
-		t.Fatal("an empty session or an unknown Bot took a conversation")
-	}
-	if !s.AddOther(b.ID, "task-1") || s.AddOther(b.ID, "task-1") {
-		t.Fatal("AddOther should report a change once")
-	}
-	s.SetSession(b.ID, "talk-1")
-	s.AddOther(b.ID, "task-2")
-	if got := s.Bots[0].Others; len(got) != 2 || got[0] != "task-2" || got[1] != "task-1" {
-		t.Fatalf("others = %v, want newest first", got)
-	}
-	if s.AddOther(b.ID, "talk-1") {
-		t.Fatal("the person's conversation was added as another")
-	}
-	for _, session := range []string{"talk-1", "task-1", "task-2"} {
-		if i, ok := s.Match("claude-code", "/work/app", session); !ok || s.Bots[i].ID != b.ID {
-			t.Fatalf("%s did not match the Bot", session)
+	// Ensure AGENTS.md and CLAUDE.md are NOT written inside bot home.
+	for _, forbidden := range []string{"AGENTS.md", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(view.HomePath, forbidden)); !os.IsNotExist(err) {
+			t.Fatalf("did not expect %s in bot home", forbidden)
 		}
 	}
-	if !s.Rename(b.ID, "task-1", "task-1b") || !s.Rename(b.ID, "talk-1", "talk-1b") || s.Rename(b.ID, "gone", "x") || s.Rename(b.ID, "task-2", "task-2") {
-		t.Fatal("Rename reported the wrong changes")
-	}
-	if s.Bots[0].Session != "talk-1b" || s.Bots[0].Others[1] != "task-1b" {
-		t.Fatalf("after the renames %+v", s.Bots[0])
+
+	// Duplicate name is rejected case-insensitively.
+	if _, err := store.Create(CreateInput{Name: "scout"}); err != ErrNameExists {
+		t.Fatalf("duplicate create err = %v, want ErrNameExists", err)
 	}
 
-	edit := s.Bots[0]
-	edit.Others = []string{"forged"}
-	if got, _ := s.Put(edit); len(got.Others) != 2 || got.Others[0] != "task-2" {
-		t.Fatalf("an edit set the other conversations to %v", got.Others)
-	}
-	edit.Agent = "codex"
-	if got, _ := s.Put(edit); len(got.Others) != 0 {
-		t.Fatalf("another agent kept the other conversations %v", got.Others)
-	}
-
-	for i := range maxOthers + 5 {
-		s.AddOther(b.ID, strings.Repeat("t", i+1))
-	}
-	if got := s.Bots[0].Others; len(got) != maxOthers || got[0] != strings.Repeat("t", maxOthers+5) {
-		t.Fatalf("%d other conversations kept, want the newest %d", len(got), maxOthers)
-	}
-}
-
-// A Bot may work in other projects besides its own: absolute paths, each
-// once, never its own again. Its conversations there are its own too.
-func TestOtherProjects(t *testing.T) {
-	b := Bot{Name: "Ops", Agent: "codex", Project: "/work/relay", Projects: []string{" /work/subapi ", "/work/relay", "/work/subapi", ""}}
-	if err := b.Normalize(); err != nil {
+	// Save files & forget memory line & undo.
+	mem := "# Memory\n\n- [2026-12-07] Prefer terse PR summaries.\n- [2026-12-07] Run go test before shipping.\n"
+	soul := "# Scout\n\nWatches CI and summarizes failures.\n"
+	detail, err := store.SaveFiles(FilesUpdate{ID: view.ID, Soul: &soul, Memory: &mem})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Projects) != 1 || b.Projects[0] != "/work/subapi" {
-		t.Fatalf("projects = %q", b.Projects)
+	if !detail.Bot.CanUndoMem {
+		t.Fatal("expected CanUndoMem=true after memory write")
 	}
-	if !b.WorksIn("/work/relay") || !b.WorksIn("/work/subapi") || b.WorksIn("/work/other") || b.WorksIn("") {
-		t.Fatal("WorksIn")
+	if detail.Bot.Purpose != "Watches CI and summarizes failures." {
+		t.Fatalf("updated purpose = %q", detail.Bot.Purpose)
 	}
-	if bad := (Bot{Name: "A", Agent: "codex", Project: "/work/a", Projects: []string{"relative"}}); bad.Normalize() == nil {
-		t.Fatal("a relative project was accepted")
+
+	forgot, err := store.ForgetMemory(view.ID, "terse pr summaries")
+	if err != nil || !forgot {
+		t.Fatalf("ForgetMemory = %v, %v", forgot, err)
 	}
-	var s Store
-	saved, _ := s.Put(b)
-	s.AddOther(saved.ID, "task-in-subapi")
-	if _, ok := s.Match("codex", "/work/subapi", "task-in-subapi"); !ok {
-		t.Fatal("a conversation in another project of the Bot did not match")
+	afterForget, err := store.Detail(view.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if text := Charter(saved); !strings.Contains(text, "/work/relay, /work/subapi") {
-		t.Fatalf("the charter does not name the projects: %q", text)
+	if strings.Contains(afterForget.Memory, "terse PR summaries") {
+		t.Fatalf("expected fact removed, got:\n%s", afterForget.Memory)
 	}
-	if text := Charter(Bot{Name: "Solo", Project: "/work/a"}); strings.Contains(text, "these projects") {
-		t.Fatalf("a Bot of one project lists projects: %q", text)
+	if !strings.Contains(afterForget.Memory, "Run go test") {
+		t.Fatalf("expected other fact kept, got:\n%s", afterForget.Memory)
+	}
+
+	undone, err := store.UndoMemory(view.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(undone.Memory, "terse PR summaries") {
+		t.Fatalf("expected UndoMemory to restore fact, got:\n%s", undone.Memory)
+	}
+
+	// Reload from disk preserves bot and home lookup.
+	reloaded, err := NewStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := reloaded.ByHomePath(view.HomePath)
+	if !ok || b.ID != view.ID {
+		t.Fatalf("ByHomePath after reload = %+v, %v", b, ok)
+	}
+
+	// MarkFirstRunDone clears FirstRun.
+	if err := reloaded.MarkFirstRunDone(view.ID); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = reloaded.Get(view.ID)
+	if b.FirstRun {
+		t.Fatal("expected FirstRun=false after MarkFirstRunDone")
+	}
+
+	// Version guard catches stale updates.
+	paused := true
+	if _, err := reloaded.Update(UpdateInput{ID: view.ID, Version: 1, Paused: &paused}); err != ErrVersion {
+		t.Fatalf("stale update err = %v, want ErrVersion", err)
+	}
+	updated, err := reloaded.Update(UpdateInput{ID: view.ID, Version: b.Version, Paused: &paused})
+	if err != nil || !updated.Paused {
+		t.Fatalf("Update = %+v, %v", updated, err)
+	}
+
+	// Delete with removeFiles cleans up home directory.
+	if err := reloaded.Delete(view.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(view.HomePath); !os.IsNotExist(err) {
+		t.Fatalf("expected home folder deleted, stat err = %v", err)
 	}
 }
 
-// A Bot posts what it did on its own: one report per conversation, newest
-// first, a bounded number, read once the person sees them. An edit from a
-// window keeps them.
-func TestReports(t *testing.T) {
-	var s Store
-	b, _ := s.Put(valid("Ops"))
-	at := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
-	if s.AddReport(b.ID, Report{Title: "no conversation"}) || s.AddReport("missing", Report{Session: "s"}) {
-		t.Fatal("a report without a conversation or a Bot was posted")
+func TestTurnContextPreambleAndIncrementalUpdates(t *testing.T) {
+	tc := NewTurnContext()
+	b := Bot{ID: "bot_1", Name: "Scout", FirstRun: true}
+	files := HomeFiles{
+		Soul:   "# Scout\n\nHelps triage bugs.\n",
+		Memory: "# Memory\n\n- [2026-12-07] Use ``` fences safely.\n",
+		Topics: []string{"release.md"},
+		Skills: []string{"triage"},
 	}
-	s.AddReport(b.ID, Report{Session: "s1", Title: "first", At: at})
-	s.AddReport(b.ID, Report{Session: "s2", Title: "second", At: at})
-	s.AddReport(b.ID, Report{Session: "s1", Title: "first again", At: at})
-	got := s.Bots[0].Reports
-	if len(got) != 2 || got[0].Title != "first again" || got[1].Title != "second" || s.Bots[0].Unread() != 2 {
-		t.Fatalf("reports = %+v", got)
+
+	first := tc.Prepare("sess-1", b, files, true)
+	if !strings.Contains(first, "You are Scout") || !strings.Contains(first, "## First run") || !strings.Contains(first, "communication & coordination layer") {
+		t.Fatalf("first preamble missing expected sections:\n%s", first)
 	}
-	if !s.ReadReports(b.ID) || s.ReadReports(b.ID) || s.Bots[0].Unread() != 0 {
-		t.Fatal("ReadReports should mark them read once")
+	if !strings.Contains(first, "````text") {
+		t.Fatalf("expected 4-backtick fence for memory containing triple backticks:\n%s", first)
 	}
-	edit := s.Bots[0]
-	edit.Reports = nil
-	if kept, _ := s.Put(edit); len(kept.Reports) != 2 {
-		t.Fatalf("an edit dropped the reports: %+v", kept.Reports)
+
+	// Second turn with identical files produces no redundant note.
+	if second := tc.Prepare("sess-1", b, files, false); second != "" {
+		t.Fatalf("expected empty delta when unchanged, got:\n%s", second)
 	}
-	for i := range maxReports + 3 {
-		s.AddReport(b.ID, Report{Session: strings.Repeat("x", i+1), Title: "t"})
+
+	// Editing MEMORY.md triggers only a MEMORY.md delta.
+	files.Memory += "- [2026-12-07] Always check CI logs first.\n"
+	third := tc.Prepare("sess-1", b, files, false)
+	if !strings.Contains(third, "MEMORY.md changed") || strings.Contains(third, "SOUL.md changed") {
+		t.Fatalf("unexpected delta:\n%s", third)
 	}
-	if n := len(s.Bots[0].Reports); n != maxReports {
-		t.Fatalf("%d reports kept, want %d", n, maxReports)
+
+	// Rebind preserves session state across native ID assignment.
+	tc.Rebind("sess-1", "native-1")
+	if fourth := tc.Prepare("native-1", b, files, false); fourth != "" {
+		t.Fatalf("expected empty delta after rebind, got:\n%s", fourth)
 	}
-	if got := Summary(strings.Repeat("字", 400)); len([]rune(got)) != summaryRunes+1 {
-		t.Fatalf("summary has %d runes", len([]rune(got)))
+}
+
+func TestCapMemoryIndexAndAppend(t *testing.T) {
+	folder := t.TempDir()
+	for i := 0; i < 5; i++ {
+		if err := AppendMemoryFact(folder, "fact line", time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(folder, MemoryFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	capped := CapMemoryIndex(string(raw), 3)
+	if !strings.Contains(capped, "more lines in MEMORY.md not loaded") {
+		t.Fatalf("expected truncation summary, got:\n%s", capped)
 	}
 }

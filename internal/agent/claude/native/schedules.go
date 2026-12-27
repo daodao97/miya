@@ -52,6 +52,7 @@ func (s *scheduleTracker) apply(f *Frame) {
 	if f.ParentToolUseID != "" {
 		return
 	}
+	changed := false
 	if f.Type == "assistant" {
 		for _, b := range f.Message.Content {
 			if b.Type == "tool_use" && (b.Name == "CronCreate" || b.Name == "CronDelete" || b.Name == "CronList" || b.Name == "ScheduleWakeup") {
@@ -88,11 +89,13 @@ func (s *scheduleTracker) apply(f *Frame) {
 			case "CronCreate":
 				if result.ID != "" {
 					s.set(ScheduledTask{ID: result.ID, Prompt: in.Prompt, Cron: in.Cron, Status: "waiting", NextFireAt: int64(result.NextFireAt), Recurring: result.Recurring})
+					changed = true
 				}
 			case "CronDelete":
 				for i := range s.tasks {
 					if s.tasks[i].ID == in.ID {
 						s.tasks[i].Status, s.tasks[i].NextFireAt = "stopped", 0
+						changed = true
 					}
 				}
 			case "ScheduleWakeup":
@@ -100,13 +103,17 @@ func (s *scheduleTracker) apply(f *Frame) {
 					for i := range s.tasks {
 						if s.tasks[i].ID == "wakeup" {
 							s.tasks[i].Status, s.tasks[i].NextFireAt = "completed", 0
+							changed = true
 						}
 					}
 				} else if result.ScheduledFor > 0 {
 					s.set(ScheduledTask{ID: "wakeup", Prompt: in.Prompt, Detail: in.Reason, Status: "waiting", NextFireAt: int64(result.ScheduledFor), Recurring: true})
+					changed = true
 				}
 			case "CronList":
-				s.list(f.ToolUseResult)
+				if s.list(f.ToolUseResult) {
+					changed = true
+				}
 			}
 		}
 	}
@@ -124,6 +131,7 @@ func (s *scheduleTracker) apply(f *Frame) {
 				if s.tasks[i].CreatedAt > 0 && now-s.tasks[i].CreatedAt >= int64(7*24*time.Hour/time.Millisecond) {
 					s.tasks[i].Recurring = false
 				}
+				changed = true
 			}
 		}
 	}
@@ -137,16 +145,17 @@ func (s *scheduleTracker) apply(f *Frame) {
 				if s.tasks[i].Recurring && s.tasks[i].UnrescheduledWakeups < 2 {
 					s.tasks[i].Status = "waiting"
 				}
+				changed = true
 			}
 		}
 	}
-	if s.known {
+	if s.known && (changed || f.Type == "result") {
 		f.SchedulesKnown = true
 		f.Schedules = append([]ScheduledTask(nil), s.tasks...)
 	}
 }
 
-func (s *scheduleTracker) list(raw json.RawMessage) {
+func (s *scheduleTracker) list(raw json.RawMessage) bool {
 	var result struct {
 		Jobs []struct {
 			ID, Prompt, Cron string
@@ -155,7 +164,7 @@ func (s *scheduleTracker) list(raw json.RawMessage) {
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(raw, &result) != nil || result.Jobs == nil {
-		return
+		return false
 	}
 	s.known = true
 	for i := range s.tasks {
@@ -168,4 +177,5 @@ func (s *scheduleTracker) list(raw json.RawMessage) {
 			s.set(ScheduledTask{ID: j.ID, Prompt: j.Prompt, Cron: j.Cron, NextFireAt: int64(j.NextFireAt), Recurring: j.Recurring, Status: "waiting"})
 		}
 	}
+	return true
 }

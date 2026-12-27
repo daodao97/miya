@@ -3,9 +3,12 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
+
+	"miya/internal/desktop"
 )
 
 // Launching apps belongs to menu leases. An authorization window cannot use
@@ -123,4 +126,67 @@ func (d *Server) serveApplications(w http.ResponseWriter, r *http.Request, token
 		return
 	}
 	http.Error(w, "This app is no longer available. Refresh the app list.", http.StatusNotFound)
+}
+
+// serveFocusWindow activates an existing running app or window in front during
+// a full-desktop session, without ending or interrupting the live stream.
+func (d *Server) serveFocusWindow(w http.ResponseWriter, r *http.Request, token string, l *desktopLease) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	d.mu.Lock()
+	allowed := d.valid(token) == l && l.pick
+	d.mu.Unlock()
+	if !allowed {
+		http.Error(w, "App switching is not available in this view", http.StatusForbidden)
+		return
+	}
+	if d.FocusWindow == nil {
+		http.Error(w, "Update Miya on your Mac to switch apps", http.StatusNotImplemented)
+		return
+	}
+	var target desktop.Window
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&target) != nil || target.PID <= 0 || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "Invalid window", http.StatusBadRequest)
+		return
+	}
+	if err := d.Authorize(); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if d.Locked != nil {
+		locked, err := d.Locked()
+		if err != nil {
+			http.Error(w, "Unable to read Mac lock status", http.StatusServiceUnavailable)
+			return
+		}
+		if locked {
+			http.Error(w, "Mac is locked. Unlock it first.", http.StatusLocked)
+			return
+		}
+	}
+	d.mu.Lock()
+	if d.valid(token) != l || r.Context().Err() != nil {
+		d.mu.Unlock()
+		http.Error(w, "Remote control ended", http.StatusGone)
+		return
+	}
+	if l.unlocking || l.launching {
+		d.mu.Unlock()
+		http.Error(w, "The desktop is busy. Try again later.", http.StatusConflict)
+		return
+	}
+	d.mu.Unlock()
+	if err := d.FocusWindow(target); err != nil {
+		if errors.Is(err, desktop.ErrWindowUnavailable) {
+			http.Error(w, "The window closed. Refresh the list.", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

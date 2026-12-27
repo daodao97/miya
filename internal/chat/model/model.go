@@ -9,14 +9,16 @@ import (
 )
 
 type Message struct {
-	Delegations    []DelegationCard     `json:"delegations,omitempty"`
-	Presentation   *MessagePresentation `json:"presentation,omitempty"`
-	ExecutionID    string               `json:"executionId,omitempty"`
-	MemoryControl  bool                 `json:"memoryControl,omitempty"`
-	MemoryTurnID   string               `json:"memoryTurnId,omitempty"`
-	Memory         *MemoryNotice        `json:"memory,omitempty"`
-	HandoffTitle   string               `json:"handoffTitle,omitempty"`
-	Parts          []MessagePart        `json:"parts,omitempty"`
+	Delegations   []DelegationCard     `json:"delegations,omitempty"`
+	Presentation  *MessagePresentation `json:"presentation,omitempty"`
+	ExecutionID   string               `json:"executionId,omitempty"`
+	MemoryControl bool                 `json:"memoryControl,omitempty"`
+	MemoryTurnID  string               `json:"memoryTurnId,omitempty"`
+	Memory        *MemoryNotice        `json:"memory,omitempty"`
+	HandoffTitle  string               `json:"handoffTitle,omitempty"`
+	// From is who sent a user message the person did not write.
+	From           *MessageSource `json:"from,omitempty"`
+	Parts          []MessagePart  `json:"parts,omitempty"`
 	Images         []string
 	Attachments    []string `json:"attachments,omitempty"`
 	Kind           string
@@ -44,21 +46,46 @@ const StatusStopped = "Stopped"
 // stopped it.
 func (t Thread) StoppedByUser() bool { return t.Status == StatusStopped }
 
+// ProfileSession records one agent profile's native session and how many
+// messages in Thread.Messages it has already seen, so a conversation can
+// switch between agents or profiles and hand off unseen context.
+type ProfileSession struct {
+	Agent     string `json:"agent"`
+	ProfileID string `json:"profileId"`
+	ServerID  string `json:"serverId,omitempty"`
+	SeenCount int    `json:"seenCount,omitempty"`
+}
+
+// AgentConfig overrides model choices for ordinary turns of one conversation.
+type AgentConfig struct {
+	Set    bool   `json:"set"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
 type Thread struct {
-	ExecutionID          string `json:"executionId,omitempty"`
-	LaunchModel          string `json:"launchModel,omitempty"`
-	LaunchEffort         string `json:"launchEffort,omitempty"`
-	ClaudeGeneration     uint64 `json:"-"`
-	MemoryDisabled       bool   `json:"memoryDisabled,omitempty"`
-	MemoryEpoch          uint64 `json:"memoryEpoch,omitempty"`
-	CompletionNoticeBody string `json:"completionNoticeBody,omitempty"`
+	// LiveOperation is a non-sensitive summary for clients without messages.
+	LiveOperation string `json:"liveOperation,omitempty"`
+
+	AgentConfig          AgentConfig               `json:"agentConfig,omitzero"`
+	ExecutionID          string                    `json:"executionId,omitempty"`
+	LaunchModel          string                    `json:"launchModel,omitempty"`
+	LaunchEffort         string                    `json:"launchEffort,omitempty"`
+	ClaudeGeneration     uint64                    `json:"-"`
+	MemoryDisabled       bool                      `json:"memoryDisabled,omitempty"`
+	MemoryEpoch          uint64                    `json:"memoryEpoch,omitempty"`
+	CompletionNoticeBody string                    `json:"completionNoticeBody,omitempty"`
 	Agent                string
+	ProfileID            string                    `json:"profileId,omitempty"`
+	ProfileSessions      map[string]ProfileSession `json:"profileSessions,omitempty"`
 	Tasks                []ThreadTask `json:",omitempty"`
 	TaskPending          bool         `json:",omitempty"`
 	TaskStopping         bool         `json:",omitempty"`
 	GoalRevision         uint64       `json:"-"`
-	// Automation is the automation that started the conversation.
+	// Automation identifies what started the conversation. AutomationUserReply
+	// lets clients without message history tell when a person continued it.
 	Automation                  string `json:",omitempty"`
+	AutomationUserReply         bool   `json:"automationUserReply,omitempty"`
 	ClaudeMessageID             string
 	Usage                       *tokenusage.Usage
 	TurnOutputTokens            *int           `json:",omitempty"`
@@ -74,13 +101,22 @@ type Thread struct {
 	StartedAtMs, CompletedAtMs  int64
 	LastActivityAt              int64
 	LastOutputAtMs              int64
+	ReconnectSinceMs            int64 `json:"reconnectSinceMs,omitempty"`
+	ReconnectNextAtMs           int64 `json:"reconnectNextAtMs,omitempty"`
 	Loaded, Busy, StopRequested bool
 	ReadOnly                    bool
 	Resumed                     bool
 	// NativeSandbox is the sandbox Codex resolved when this connection last
 	// started or resumed the thread.
 	NativeSandbox json.RawMessage `json:"-"`
+	// PendingBranch holds the first send's fork point on the host while
+	// the user edits the draft. It never travels with the sidebar or history.
+	PendingBranch *EditBranch `json:"-"`
 	Messages      []Message
+	// RunKey is assigned before an adapter has a native turn ID.
+	RunKey        string `json:"runKey,omitempty"`
+	QueueSeparate bool   `json:"queueSeparate,omitempty"`
+	QueueHeld     bool   `json:"queueHeld,omitempty"`
 	// Queue waits for the running turn to end.
 	Queue []QueuedMessage `json:"queue,omitempty"`
 	// BackgroundTasks is live native work still running after a model reply.

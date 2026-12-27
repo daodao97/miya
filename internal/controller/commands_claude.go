@@ -1,10 +1,11 @@
 package controller
 
 import (
-	"strings"
 	"time"
 
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
+	"miya/internal/agent/profile"
 	"miya/internal/chat/model"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/uiruntime"
@@ -74,24 +75,16 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 		}()
 		return
 	}
-	binary, args, env, ctx := c.ClaudeBinary, c.ClaudeArgs, c.ClaudeEnv, c.Ctx
-	go func() {
+	snap := c.claudeSnapshotForProfile(profile.LegacyID(catalog.Claude))
+	binary, args, env, ctx := snap.Binary, append([]string(nil), snap.Args...), append([]string(nil), snap.Env...), c.Ctx
+	if binary == "" || snap.Error != "" {
+		delete(c.claudeCmdLoading, cwd)
+		c.setClaudeCommands(cwd, nil, claudeCommandsFailed)
+		return
+	}
+	c.goBg(func() {
 		cat, err := claude.ReadCatalog(ctx, binary, args, env, cwd)
-		list := cat.Commands
-		choices := make([]model.ComposerChoice, 0, len(list))
-		for _, cmd := range list {
-			if cmd.Name == "" {
-				continue
-			}
-			detail := strings.TrimSpace(cmd.Description)
-			if r := []rune(detail); len(r) > 140 {
-				detail = string(r[:140]) + "…"
-			}
-			if cmd.ArgumentHint != "" {
-				detail = cmd.ArgumentHint + "  " + detail
-			}
-			choices = append(choices, model.ComposerChoice{Name: cmd.Name, Detail: detail, ArgumentHint: cmd.ArgumentHint})
-		}
+		choices := claudeCatalogChoices(cat.Commands)
 		c.Dispatch(func() {
 			delete(c.claudeCmdLoading, cwd)
 			if err == nil {
@@ -106,7 +99,7 @@ func (c *Controller) loadClaudeCommands(cwd string) {
 			}
 			c.setClaudeCommands(cwd, choices, keep)
 		})
-	}()
+	})
 }
 
 func (c *Controller) setClaudeCommands(cwd string, choices []model.ComposerChoice, keep time.Duration) {

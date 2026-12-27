@@ -13,8 +13,32 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
+	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
+	"miya/internal/openui"
 )
+
+func claudeLaunchArgs(userArgs []string, cwd string) []string {
+	hint := openui.PromptHint + "\n\n" + interaction.DecisionPrompt("AskUserQuestion")
+	args := append([]string(nil), userArgs...)
+	// Claude uses the last --append-system-prompt, including the equals form.
+	promptAt := -1
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--append-system-prompt" && i+1 < len(args):
+			i++
+			promptAt = i
+		case strings.HasPrefix(args[i], "--append-system-prompt="):
+			promptAt = i
+		}
+	}
+	if promptAt >= 0 {
+		args[promptAt] += "\n\n" + hint
+	} else {
+		args = append(args, "--append-system-prompt", hint)
+	}
+	return append(args, mcpconfig.ClaudeArgs(cwd)...)
+}
 
 func (b Adapter) Send(req model.SendRequest) int {
 	c := b.host
@@ -27,6 +51,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		b.LoadHistory(t)
 		return id
 	}
+	snap := c.Snapshot()
 	cwd := c.Cwd()
 	if t.ID != 0 {
 		cwd = c.ThreadWorkspace(t.ID)
@@ -34,7 +59,11 @@ func (b Adapter) Send(req model.SendRequest) int {
 		if req.Project != "" {
 			cwd = req.Project
 		}
-		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Claude, PermissionPolicy: policy, ServerID: claude.NewSessionID(), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
+		profileID := req.ProfileID
+		if profileID == "" {
+			profileID = snap.ProfileID
+		}
+		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Claude, ProfileID: profileID, PermissionPolicy: policy, ServerID: claude.NewSessionID(), Title: msgfmt.ConversationTitle("", chattext.PromptTitle(text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
 	if t.ServerID == "" {
@@ -65,7 +94,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		t.LastActivityAt = now
 		t.Status = "Claude Code is running…"
 		shown, images := msgfmt.AttachmentDisplay(text, paths)
-		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 		name, _, _ := strings.Cut(text, " ")
 		if name == "/loop" || name == "/proactive" {
 			model.SetThreadTask(t, model.ThreadTask{ID: "loop:pending", Kind: "loop", Title: strings.TrimSpace(strings.TrimPrefix(text, name)), Status: "starting"})
@@ -116,7 +145,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 	}
 	go func() {
 		beforeInput := func(ctx context.Context) error {
-			return c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Claude, ServerID: t.ServerID}).URL(), executionEpoch)
+			return c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Claude, ProfileID: t.ProfileID, ServerID: t.ServerID}).URL(), executionEpoch)
 		}
 		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
 		content, err := claude.Input(composer.CollaborationTaggedInput(mem.Text(text), req.Parts), paths)
@@ -142,7 +171,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			mem.Finish(err == nil)
 			return
 		}
-		run, err := claude.Start(c.Context(), claude.Options{Binary: c.Snapshot().Binary, Args: append(append(append([]string(nil), c.Snapshot().Args...), mcpconfig.ClaudeArgs(cwd)...), addDirArgs(req.Dirs)...), Env: append(append([]string(nil), c.Snapshot().Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
+		run, err := claude.Start(c.Context(), claude.Options{Binary: snap.Binary, Args: claudeLaunchArgs(snap.Args, cwd), Env: append(append([]string(nil), snap.Env...), mcpconfig.ClaudeEnv()...), Cwd: cwd, SessionID: t.ServerID, Resume: t.Resumed, PermissionMode: claude.PermissionMode(policy), Model: req.Model, Effort: req.Effort, Content: content, BeforeInput: beforeInput}, func(f claude.Frame) {
 			c.Dispatch(func() {
 				if c.ThreadWorkspace(id) == cwd && c.ThreadWithID(id).ClaudeGeneration == generation {
 					b.Handle(id, f)
@@ -179,14 +208,4 @@ func (b Adapter) Send(req model.SendRequest) int {
 		})
 	}()
 	return id
-}
-
-// addDirArgs opens a Bot's other projects to Claude Code when its process
-// starts.
-func addDirArgs(dirs []string) []string {
-	var out []string
-	for _, d := range dirs {
-		out = append(out, "--add-dir", d)
-	}
-	return out
 }

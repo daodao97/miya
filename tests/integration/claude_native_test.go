@@ -174,8 +174,11 @@ func TestClaudeCommandSettingPersistsAndResolves(t *testing.T) {
 	if c.ClaudeError != "" || c.ClaudeBinary != bin || len(c.ClaudeArgs) != 2 || !strings.HasSuffix(c.ClaudeArgs[1], "/client-settings.json") || strings.HasPrefix(c.ClaudeArgs[1], "~") {
 		t.Fatalf("resolved %q %q %q", c.ClaudeBinary, c.ClaudeArgs, c.ClaudeError)
 	}
-	if transcript.ConfigDir() != "/cfg/work" {
-		t.Fatalf("config dir %q", transcript.ConfigDir())
+	if c.ClaudeConfigDir() != "/cfg/work" {
+		t.Fatalf("config dir %q", c.ClaudeConfigDir())
+	}
+	if transcript.ConfigOverride != "" {
+		t.Fatalf("unexpected global transcript.ConfigOverride mutation: %q", transcript.ConfigOverride)
 	}
 	if got := claude.LoadCommand(); got != c.ClaudeCommand {
 		t.Fatalf("saved %q", got)

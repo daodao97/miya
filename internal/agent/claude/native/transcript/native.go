@@ -17,30 +17,37 @@ import (
 
 	claude "miya/internal/agent/claude/native"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/chat/subagent"
 	chattext "miya/internal/chat/text"
 	"miya/internal/memory"
 	"miya/internal/processenv"
 	"miya/internal/textutil"
-	"miya/locales"
 )
 
 const SummaryReadLimit = 256 << 10
 
-// claudeConfigOverride is the CLAUDE_CONFIG_DIR of the Claude Code command.
+// ConfigOverride is the CLAUDE_CONFIG_DIR override used when no explicit
+// per-profile config directory is supplied.
 var ConfigOverride string
 
-func ConfigDir() string {
+// ConfigDirFor resolves the effective Claude config directory for an explicit
+// overrideDir (or falls back to ConfigOverride / CLAUDE_CONFIG_DIR / ~/.claude).
+func ConfigDirFor(overrideDir string) string {
+	dirOverride := strings.TrimSpace(overrideDir)
+	if dirOverride == "" {
+		dirOverride = ConfigOverride
+	}
 	if processenv.AgentWSL() != "" {
-		override := ConfigOverride
+		override := dirOverride
 		if override == "" {
 			override = os.Getenv("CLAUDE_CONFIG_DIR")
 		}
 		dir, _ := processenv.WSLConfigDir("claude", override)
 		return dir
 	}
-	if ConfigOverride != "" {
-		return ConfigOverride
+	if dirOverride != "" {
+		return dirOverride
 	}
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		return dir
@@ -52,11 +59,15 @@ func ConfigDir() string {
 	return filepath.Join(home, ".claude")
 }
 
-// claudeProjectDir is where Claude Code keeps a working directory's sessions:
-// its path with every character but letters and digits made a dash.
-func ProjectDir(cwd string) string {
+func ConfigDir() string {
+	return ConfigDirFor("")
+}
+
+// ProjectDirIn returns Claude Code's project session directory under explicit
+// configDir (or default ConfigDir when configDir is empty).
+func ProjectDirIn(configDir, cwd string) string {
 	cwd = processenv.WSLProjectPath(cwd)
-	root := ConfigDir()
+	root := ConfigDirFor(configDir)
 	if root == "" || cwd == "" {
 		return ""
 	}
@@ -71,10 +82,19 @@ func ProjectDir(cwd string) string {
 	return filepath.Join(root, "projects", b.String())
 }
 
+// claudeProjectDir is where Claude Code keeps a working directory's sessions:
+// its path with every character but letters and digits made a dash.
+func ProjectDir(cwd string) string {
+	return ProjectDirIn("", cwd)
+}
+
 type Session struct {
 	ID, Title, Cwd string
 	UpdatedAt      time.Time
 	Path           string
+	// Named is whether Title is a name given to the session, by the person
+	// or a model, rather than its first prompt.
+	Named bool
 }
 
 // claudeEntry is the part of a line the app reads.
@@ -234,19 +254,21 @@ func Summarize(path string) (Session, bool) {
 		// Sessions without a prompt hold nothing to show.
 		return Session{}, false
 	}
+	s.Named = aiTitle != "" || custom != "" || summary != ""
 	s.Title = chattext.ClippedTitle(textutil.FirstNonEmpty(custom, chattext.ReferenceTitle(aiTitle), chattext.ReferenceTitle(summary), prompt, "Claude Code conversation"))
 	return s, true
 }
 
-// listClaudeSessions finds the CLI's sessions of a working directory, the
-// latest first.
-func List(cwd string) []Session {
-	dir := ProjectDir(cwd)
+// ListIn finds the CLI's sessions of a working directory under configDir,
+// the latest first.
+func ListIn(configDir, cwd string) []Session {
+	dir := ProjectDirIn(configDir, cwd)
 	if dir == "" {
 		return nil
 	}
 	paths, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	superseded := LoadSuperseded()
+	superseded := LoadSupersededIn(configDir)
+	expectedCwd := filepath.Clean(processenv.WSLProjectPath(cwd))
 	var out []Session
 	for _, path := range paths {
 		if superseded[strings.TrimSuffix(filepath.Base(path), ".jsonl")] {
@@ -254,7 +276,7 @@ func List(cwd string) []Session {
 		}
 		s, ok := Summarize(path)
 		// The directory name is lossy: two folders can share it.
-		if !ok || s.Cwd != "" && filepath.Clean(s.Cwd) != filepath.Clean(processenv.WSLProjectPath(cwd)) {
+		if !ok || s.Cwd != "" && filepath.Clean(s.Cwd) != expectedCwd {
 			continue
 		}
 		out = append(out, s)
@@ -263,23 +285,35 @@ func List(cwd string) []Session {
 	return out
 }
 
-// findClaudeSession is a session's file: under its working directory, else
-// under any project.
-func Find(cwd, id string) string {
+// listClaudeSessions finds the CLI's sessions of a working directory, the
+// latest first.
+func List(cwd string) []Session {
+	return ListIn("", cwd)
+}
+
+// FindIn locates a session file under configDir for cwd (or any project in
+// configDir).
+func FindIn(configDir, cwd, id string) string {
 	if id == "" || filepath.Base(id) != id {
 		return ""
 	}
-	if dir := ProjectDir(cwd); dir != "" {
+	if dir := ProjectDirIn(configDir, cwd); dir != "" {
 		if p := filepath.Join(dir, id+".jsonl"); fileExists(p) {
 			return p
 		}
 	}
-	if root := ConfigDir(); root != "" {
+	if root := ConfigDirFor(configDir); root != "" {
 		if matches, _ := filepath.Glob(filepath.Join(root, "projects", "*", id+".jsonl")); len(matches) > 0 {
 			return matches[0]
 		}
 	}
 	return ""
+}
+
+// findClaudeSession is a session's file: under its working directory, else
+// under any project.
+func Find(cwd, id string) string {
+	return FindIn("", cwd, id)
 }
 
 func fileExists(path string) bool {
@@ -337,8 +371,11 @@ func Parse(path string) ([]model.Message, error) {
 			ID      string          `json:"id"`
 			Content json.RawMessage `json:"content"`
 		}
-		_ = json.Unmarshal(e.Message, &m)
-		blocks := Blocks(m.Content)
+		var blocks []Block
+		if len(e.Message) > 0 {
+			_ = json.Unmarshal(e.Message, &m)
+			blocks = Blocks(m.Content)
+		}
 		switch e.Type {
 		case "system":
 			TaskFrame(&model.Thread{Messages: out}, claude.Frame{Subtype: e.Subtype, TaskID: e.TaskID, ToolUseID: e.ToolUseID, Status: e.Status, Patch: e.Patch, Summary: e.Summary})
@@ -409,7 +446,6 @@ func Parse(path string) ([]model.Message, error) {
 			}
 		}
 	}
+	msgfmt.SyncClaudeTaskPlans(out)
 	return out, nil
 }
-
-func tr(s string) string { return locales.T(s) }

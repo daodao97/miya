@@ -23,8 +23,8 @@ func init() {
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"purpose":     text(fmt.Sprintf("One sentence on what this conversation is for (maximum %d characters).", statecard.MaxText)),
 			"done":        items(statecard.MaxItems, "What is finished, one short line each."),
-			"remaining":   items(statecard.MaxItems, "What is left to do, one short line each. Leave it out when nothing remains."),
-			"waiting_for": text("The question or decision you wait for from the person. Leave it out when you wait for nothing."),
+			"remaining":   items(statecard.MaxItems, "What is left to do, including pending delegated work and result review. Leave it out when nothing remains."),
+			"waiting_for": text("Only the specific decision, approval or input you requested from the person. This field alerts them. Omit it for background work, paused auto-receive (receiving_paused), or pending result delivery."),
 			"checked":     items(statecard.MaxItems, "What you checked yourself and how, such as a test command and its result. Miya keeps it as your own account."),
 			"references":  items(statecard.MaxReferences, "Commits, pull requests, files and session links that hold the detail."),
 		}, "required": []string{"purpose"}, "additionalProperties": false},

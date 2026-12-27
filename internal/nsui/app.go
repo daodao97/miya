@@ -105,12 +105,21 @@ type Host interface {
 	DeleteThread(t model.Thread)
 	DesktopThreadUnread(t model.Thread) bool
 	WaitingThreads() appmodel.Waiting
-	Bots() []bot.Bot
-	BotOp(string, bot.Request) (bot.Bot, error)
-	BotThread(bot.Bot) model.Thread
-	BotReportThread(bot.Report) model.Thread
-	CurrentBot() (bot.Bot, bool)
-	SetDraftBot(string)
+	BotViews() []bot.View
+	BotForPath(path string) (bot.Bot, bool)
+	CreateBot(bot.CreateInput) (bot.View, error)
+	UpdateBot(bot.UpdateInput) (bot.View, error)
+	BotDetail(id string) (bot.Detail, error)
+	SaveBotFiles(bot.FilesUpdate) (bot.Detail, error)
+	UndoBotMemory(id string) (bot.Detail, error)
+	ResetBotChat(id string) error
+	DeleteBot(id string, removeFiles bool) error
+	OpenBot(id string, fresh bool) error
+	ConfigureBotLookAround(bot.LookAroundUpdate) (bot.Detail, error)
+	RunBotLookAroundNow(id string) error
+	TidyBotMemory(id string) (bot.Detail, bot.TidyResult, error)
+	SaveBotChannel(bot.ChannelSaveInput) (bot.Detail, error)
+	DeleteBotChannel(botID, channelID string) (bot.Detail, error)
 	ReadDesktopThread(t model.Thread)
 	MirroredHistory(id int) bool
 	WorkspaceFiles() projectaccess.Files

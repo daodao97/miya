@@ -32,8 +32,12 @@ func (s *backgroundTracker) snapshot() []BackgroundTask {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
-func (s *backgroundTracker) apply(f *Frame) {
-	defer func() { f.BackgroundTasks = s.snapshot() }()
+func (s *backgroundTracker) apply(f *Frame) (changed bool) {
+	defer func() {
+		if changed || (f.Type == "result" && len(s.tasks) > 0) {
+			f.BackgroundTasks = s.snapshot()
+		}
+	}()
 	if s.tasks == nil {
 		s.tasks = map[string]BackgroundTask{}
 		s.tools = map[string]BackgroundTask{}
@@ -56,7 +60,9 @@ func (s *backgroundTracker) apply(f *Frame) {
 		for _, b := range f.Message.Content {
 			if b.Type == "text" {
 				if notification, ok := TaskNotification(b.Text); ok {
-					s.apply(&notification)
+					if s.apply(&notification) {
+						changed = true
+					}
 				}
 			}
 			if b.Type != "tool_result" {
@@ -77,15 +83,16 @@ func (s *backgroundTracker) apply(f *Frame) {
 				tool.ID = result.BackgroundTaskID
 				tool.Status = "running"
 				s.tasks[tool.ID] = tool
+				changed = true
 			}
 		}
 	}
 	if f.Type != "system" {
-		return
+		return changed
 	}
 	if f.Subtype == "background_tasks_changed" {
 		if !validBackgroundSnapshot(f) {
-			return
+			return changed
 		}
 		next := map[string]BackgroundTask{}
 		for _, entry := range f.Tasks {
@@ -111,28 +118,29 @@ func (s *backgroundTracker) apply(f *Frame) {
 		}
 		s.tasks = next
 		s.known = true
-		return
+		changed = true
+		return changed
 	}
 	if f.Subtype != "task_started" && f.Subtype != "task_progress" && f.Subtype != "task_updated" && f.Subtype != "task_notification" {
-		return
+		return changed
 	}
 	t, exists := s.tasks[f.TaskID]
 	tool, isBash := s.tools[f.ToolUseID]
 	if !exists && !isBash && (f.TaskType == "" || f.TaskType == "local_agent" || f.TaskType == "remote_agent") {
-		return
+		return changed
 	}
 	f.BackgroundWork = true
 	if f.TaskID == "" {
-		return
+		return changed
 	}
 	if old, ok := s.retired[f.TaskID]; ok && f.Subtype == "task_started" {
 		if f.RunID == "" || f.RunID <= old {
-			return
+			return changed
 		}
 		delete(s.retired, f.TaskID)
 	}
 	if exists && t.RunID != "" && f.RunID != "" && f.RunID < t.RunID {
-		return
+		return changed
 	}
 	if !exists {
 		t = tool
@@ -176,6 +184,8 @@ func (s *backgroundTracker) apply(f *Frame) {
 		s.retired[t.ID] = t.RunID
 	}
 	s.tasks[t.ID] = t
+	changed = true
+	return changed
 }
 
 // Runtime returns immutable native task data and this CLI's dedicated OS root.

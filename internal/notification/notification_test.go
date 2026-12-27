@@ -1,9 +1,13 @@
 package notification
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"miya/internal/appdir"
 	"miya/internal/chat/model"
 )
 
@@ -66,5 +70,44 @@ func TestStoppedTurnIsSilentRegardlessOfLocale(t *testing.T) {
 	UpdateCompletionBody(old, &next)
 	if next.CompletionNoticeBody != "" {
 		t.Fatalf("stopped turn got a completion body: %q", next.CompletionNoticeBody)
+	}
+}
+
+func TestPushStorageUsesPrivatePermissionsAndExpiresAfter90Days(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	h := &Hub{
+		storageDir: appdir.Dir(),
+		devices:    map[string]Registration{},
+		unread:     map[string]*deviceUnread{},
+		queue:      make(chan pushDelivery, 8),
+	}
+	devID := "0123456789abcdef0123456789abcdef"
+	token := strings.Repeat("a", 64)
+	if err := h.Register(Registration{ID: devID, Token: token}); err != nil {
+		t.Fatal(err)
+	}
+	h.Publish(Notice{ID: "n1", Thread: "1", Category: "completion:/tmp/p", Topic: "p"})
+
+	for _, name := range []string{"push-devices.json", "push-unread.json", "push-policy.json"} {
+		info, err := os.Stat(filepath.Join(appdir.Dir(), name))
+		if err != nil {
+			t.Fatalf("missing %s: %v", name, err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Errorf("%s permissions = %o, want 0600", name, info.Mode().Perm())
+		}
+	}
+	if len(h.queue) != 1 {
+		t.Fatalf("active registration did not enqueue delivery: %d", len(h.queue))
+	}
+	<-h.queue
+
+	// Registrations inactive for >90 days are skipped.
+	r := h.devices[devID]
+	r.Updated = time.Now().Add(-91 * 24 * time.Hour)
+	h.devices[devID] = r
+	h.Publish(Notice{ID: "n2", Thread: "2", Category: "completion:/tmp/p", Topic: "p"})
+	if len(h.queue) != 0 {
+		t.Fatalf("expired (>90d) registration still received delivery: %d", len(h.queue))
 	}
 }

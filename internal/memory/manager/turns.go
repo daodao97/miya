@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/memory"
 	"miya/internal/textutil"
@@ -71,7 +72,11 @@ func (mg *Manager) CompletedTurn(id int, backendTurn string) {
 	if t.StopRequested || t.MemoryDisabled || t.Automation != "" {
 		return
 	}
-	scope, err := memory.ProjectScope(mg.Host.Workspace(id))
+	workspace := mg.Host.Workspace(id)
+	if bot.IsHomePath(workspace) {
+		return
+	}
+	scope, err := memory.ProjectScope(workspace)
 	if err != nil {
 		return
 	}

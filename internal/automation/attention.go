@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"miya/internal/textutil"
 )
 
 // What across all automations waits for the person: the pages list it
@@ -27,19 +29,20 @@ type Attention struct {
 }
 
 const (
-	AttentionStalled   = "stalled"
-	AttentionNeedsUser = "needs_user"
-	AttentionMerge     = "merge"
-	AttentionFailed    = "failed"
-	AttentionTrigger   = "trigger"
-	AttentionPartial   = "partial"
-	AttentionSilent    = "silent"
-	AttentionRecheck   = "recheck"
-	AttentionReview    = "review"
+	AttentionStalled    = "stalled"
+	AttentionNeedsUser  = "needs_user"
+	AttentionMerge      = "merge"
+	AttentionFailed     = "failed"
+	AttentionTrigger    = "trigger"
+	AttentionPartial    = "partial"
+	AttentionSilent     = "silent"
+	AttentionRecheck    = "recheck"
+	AttentionReview     = "review"
+	AttentionAcceptance = "acceptance"
 )
 
 // attentionRank orders kinds by how soon they need the person.
-var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionTrigger: 2, AttentionSilent: 2}
+var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionAcceptance: 1, AttentionTrigger: 2, AttentionSilent: 2}
 
 // AttentionLabel says a kind in a few words.
 func AttentionLabel(kind string) string {
@@ -62,6 +65,8 @@ func AttentionLabel(kind string) string {
 		return tr("Covered only part")
 	case AttentionSilent:
 		return tr("Trigger has gone quiet")
+	case AttentionAcceptance:
+		return tr("Awaiting acceptance")
 	}
 	return kind
 }
@@ -105,15 +110,17 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 			}
 			switch {
 			case r.Report != nil && r.Report.NeedsUser && !handled:
-				addRun(AttentionNeedsUser, textOr(r.Report.UserAction, r.Summary))
+				addRun(AttentionNeedsUser, textutil.FirstNonEmpty(r.Report.UserAction, r.Summary))
 			case WorktreePending(r) && r.Recheck == RecheckFailed:
-				add(AttentionRecheck, textOr(lastLine(r.RecheckOutput), WorktreeLabel(r)), at)
+				add(AttentionRecheck, textutil.FirstNonEmpty(lastLine(r.RecheckOutput), WorktreeLabel(r)), at)
 			case WorktreePending(r) && !r.Changes.Empty():
 				add(AttentionMerge, WorktreeLabel(r), at)
 			case r.Result == Failed && !handled:
 				addRun(AttentionFailed, r.Summary)
 			case r.Report != nil && r.Report.Coverage.Partial() && !handled:
 				addRun(AttentionPartial, r.Report.Coverage.Text())
+			case r.Result == Passed && r.Report != nil && (v.RequireAcceptance || r.Report.NeedsAcceptance) && r.AcceptedAt.IsZero() && !handled:
+				addRun(AttentionAcceptance, textutil.FirstNonEmpty(r.Report.Summary, r.Summary))
 			}
 		}
 		if v.Enabled {
@@ -122,7 +129,7 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 				if t.Disabled {
 					continue
 				}
-				text := textOr(v.TriggerTexts[t.ID], DescribeTrigger(t, nil))
+				text := textutil.FirstNonEmpty(v.TriggerTexts[t.ID], DescribeTrigger(t, nil))
 				if st.Errors >= probeErrorNotice {
 					add(AttentionTrigger, text+": "+st.Error, st.LastProbe)
 					continue
@@ -169,4 +176,43 @@ func (rn *Runner) MarkHandled(id string, started time.Time) error {
 	rn.Persist()
 	rn.host.Changed()
 	return nil
+}
+
+// AcceptReport never changes the check verdict, attention or publication state.
+func (rn *Runner) AcceptReport(id string, started time.Time, accept bool) error {
+	return rn.AcceptReportVersion(id, started, "", accept)
+}
+
+// AcceptReportVersion records or undoes human acceptance for one exact report
+// snapshot. When version is supplied, a mismatch rejects stale cards so they
+// cannot accidentally accept a newer or modified report. Acceptance only
+// updates AcceptedAt and never implies merge, discard, publish or execution
+// authorization.
+func (rn *Runner) AcceptReportVersion(id string, started time.Time, version string, accept bool) error {
+	if started.IsZero() {
+		return errors.New("Run not found")
+	}
+	for i := range rn.Store.Runs[id] {
+		r := &rn.Store.Runs[id][i]
+		if !r.Started.Equal(started) {
+			continue
+		}
+		if r.Finished.IsZero() || r.Result != Passed || r.Report == nil {
+			return errors.New("No completed report to accept")
+		}
+		if version != "" && r.ReportVersion() != version {
+			return errors.New("STALE_REVISION: The report changed; refresh before accepting")
+		}
+		if accept == !r.AcceptedAt.IsZero() {
+			return nil
+		}
+		r.AcceptedAt = time.Time{}
+		if accept {
+			r.AcceptedAt = rn.Now()
+		}
+		rn.Persist()
+		rn.host.Changed()
+		return nil
+	}
+	return errors.New("Run not found")
 }

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"strings"
+	"time"
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/chat/composer"
@@ -18,7 +19,29 @@ type CommandCatalog struct {
 	LoadingMessage string
 }
 
-var hostCommands = map[string]bool{"new": true, "model": true, "permissions": true, "mention": true, "diff": true, "status": true}
+var hostCommands = map[string]bool{"new": true, "model": true, "permissions": true, "mention": true, "diff": true, "status": true, "fork": true, "btw": true}
+
+var hostComposerCommands = func() []model.ComposerChoice {
+	var out []model.ComposerChoice
+	for _, cmd := range composer.ComposerCommands {
+		if hostCommands[cmd.Name] {
+			out = append(out, cmd)
+		}
+	}
+	return out
+}()
+
+// NativeCommands builds a CommandCatalog merging Miya's host commands ahead of
+// native choices reported by an agent.
+func NativeCommands(choices []model.ComposerChoice, known bool, loadingMessage string) CommandCatalog {
+	return CommandCatalog{
+		Choices:        MergeCommands(hostComposerCommands, choices),
+		PhoneChoices:   choices,
+		Known:          known,
+		Native:         true,
+		LoadingMessage: loadingMessage,
+	}
+}
 
 func (c CommandCatalog) TakesCommand(command string) bool {
 	name, _, _ := strings.Cut(strings.TrimSpace(command), " ")
@@ -73,3 +96,11 @@ func DefaultCommands(id string) CommandCatalog {
 func CommandKey(id, project string) string { return id + "\x00" + project }
 
 func IsHostCommand(name string) bool { return hostCommands[name] }
+
+// SessionMetadata is the model and command catalog reported by an agent session.
+type SessionMetadata struct {
+	Models          []ModelOption          `json:"models,omitempty"`
+	ModelsUpdatedAt time.Time              `json:"modelsUpdatedAt,omitzero"`
+	Commands        []model.ComposerChoice `json:"commands,omitempty"`
+	Known           bool                   `json:"known,omitempty"`
+}

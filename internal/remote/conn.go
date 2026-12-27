@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/tailscale/tailcat"
 )
 
 // MaxLine bounds one message once decompressed; anything larger is refused
@@ -30,19 +32,66 @@ type Conn struct {
 	localAttachments *attachmentSession
 	attachmentClient *attachmentClient
 	dialPort         func(context.Context, uint16) (net.Conn, error)
+	dialUDP          func(context.Context) (net.Conn, error)
+	lanAddrs         func() []string
+	updatedLink      string
+	hasDesktopUDP    bool
+	tailcatClient    *tailcat.Client
+	transport        string
+	lanAddr          string
 	c                net.Conn
 	r                *bufio.Reader
-	wmu              sync.Mutex
+	wmu              priorityMutex
 	fw               *flate.Writer
 	written          atomic.Int64
+	lastActive       atomic.Int64
+	lastInbound      atomic.Int64
+	lastWriteNs      atomic.Int64
 	once             sync.Once
 	onClose          func()
 }
 
+// Transport reports how the connection reached the desktop ("lan" or "tailcat").
+func (c *Conn) Transport() string { return c.transport }
+
+// LANAddr returns the winning LAN host:port when Transport() == "lan".
+func (c *Conn) LANAddr() string { return c.lanAddr }
+
+// LANAddrs returns the server's current private LAN host:port addresses when
+// this Conn was accepted by a Bridge with LAN direct enabled.
+func (c *Conn) LANAddrs() []string {
+	if c == nil || c.lanAddrs == nil {
+		return nil
+	}
+	return c.lanAddrs()
+}
+
+// UpdatedLink returns the desktop's new miya:// link when its DERP relay
+// changed while keeping the same pairing keys.
+func (c *Conn) UpdatedLink() string {
+	if c == nil {
+		return ""
+	}
+	return c.updatedLink
+}
+
+// HasDesktopUDP reports whether this connection's bridge serves encrypted UDP
+// datagrams for remote desktop media and input.
+func (c *Conn) HasDesktopUDP() bool {
+	return c != nil && (c.hasDesktopUDP || c.dialUDP != nil)
+}
+
 func newConn(c net.Conn, onClose func()) *Conn {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Conn{ctx: ctx, cancel: cancel, c: c, r: bufio.NewReaderSize(c, 64<<10), onClose: onClose}
+	conn := &Conn{ctx: ctx, cancel: cancel, c: c, r: bufio.NewReaderSize(c, 64<<10), onClose: onClose}
+	now := time.Now().UnixNano()
+	conn.lastActive.Store(now)
+	conn.lastInbound.Store(now)
+	return conn
 }
+
+// NewPipeConn wraps an existing net.Conn (such as net.Pipe) as a remote.Conn.
+func NewPipeConn(c net.Conn) *Conn { return newConn(c, nil) }
 
 // countWriter counts the bytes that reach the tunnel.
 type countWriter struct {
@@ -57,16 +106,45 @@ func (cw countWriter) Write(p []byte) (int, error) {
 }
 
 func (c *Conn) Send(v any) error {
-	if req, ok := v.(Request); ok {
-		return c.sendRequest(req)
+	switch m := v.(type) {
+	case Request:
+		return c.sendRequest(m)
+	case *Request:
+		if m != nil {
+			return c.sendRequest(*m)
+		}
+	case Frame:
+		return c.sendJSONLane(m, frameWriteLane(m))
+	case *Frame:
+		if m != nil {
+			return c.sendJSONLane(*m, frameWriteLane(*m))
+		}
 	}
-	if req, ok := v.(*Request); ok && req != nil {
-		return c.sendRequest(*req)
-	}
-	return c.sendJSON(v)
+	return c.sendJSONLane(v, LaneInteractive)
 }
 
 func (c *Conn) sendJSON(v any) error {
+	switch m := v.(type) {
+	case Request:
+		return c.sendJSONLane(m, requestWriteLane(m))
+	case *Request:
+		if m != nil {
+			return c.sendJSONLane(*m, requestWriteLane(*m))
+		}
+	case Frame:
+		return c.sendJSONLane(m, frameWriteLane(m))
+	case *Frame:
+		if m != nil {
+			return c.sendJSONLane(*m, frameWriteLane(*m))
+		}
+	}
+	return c.sendJSONLane(v, LaneInteractive)
+}
+
+func (c *Conn) sendJSONLane(v any, lane WriteLane) error {
+	if c == nil || c.c == nil {
+		return net.ErrClosed
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -75,22 +153,34 @@ func (c *Conn) sendJSON(v any) error {
 		return ErrLineTooLong
 	}
 	data = append(data, '\n')
-	c.wmu.Lock()
+	c.wmu.Lock(lane)
 	defer c.wmu.Unlock()
-	c.c.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	started := time.Now()
+	c.c.SetWriteDeadline(started.Add(30 * time.Second))
 	if c.fw != nil {
 		if _, err := c.fw.Write(data); err != nil {
 			return err
 		}
-		return c.fw.Flush()
+		if err := c.fw.Flush(); err != nil {
+			return err
+		}
+		now := time.Now()
+		c.lastActive.Store(now.UnixNano())
+		c.lastWriteNs.Store(now.Sub(started).Nanoseconds())
+		return nil
 	}
 	_, err = io.Copy(countWriter{c.c, &c.written}, bytes.NewReader(data))
+	if err == nil {
+		now := time.Now()
+		c.lastActive.Store(now.UnixNano())
+		c.lastWriteNs.Store(now.Sub(started).Nanoseconds())
+	}
 	return err
 }
 
 // CompressSends compresses what Send sends from now on.
 func (c *Conn) CompressSends() error {
-	c.wmu.Lock()
+	c.wmu.Lock(LaneUrgent)
 	defer c.wmu.Unlock()
 	if c.fw != nil {
 		return nil
@@ -119,6 +209,10 @@ func (c *Conn) Receive(v any) error {
 		if len(line)+len(chunk) > MaxLine {
 			return ErrLineTooLong
 		}
+		if err == nil && len(line) == 0 {
+			line = chunk
+			break
+		}
 		line = append(line, chunk...)
 		if err == nil {
 			break
@@ -130,14 +224,44 @@ func (c *Conn) Receive(v any) error {
 	if err := json.Unmarshal(line, v); err != nil {
 		return err
 	}
+	now := time.Now().UnixNano()
+	c.lastActive.Store(now)
+	c.lastInbound.Store(now)
 	if req, ok := v.(*Request); ok {
 		return c.receiveImages(req)
 	}
 	return nil
 }
 
+// LastInbound reports when the last complete frame or request arrived from the
+// peer, unaffected by local outbound writes.
+func (c *Conn) LastInbound() time.Time {
+	if c == nil {
+		return time.Time{}
+	}
+	ns := c.lastInbound.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// LastWriteLatency reports the duration of the most recent socket write so
+// senders can coalesce non-urgent snapshots when a weak network link backs up.
+func (c *Conn) LastWriteLatency() time.Duration {
+	if c == nil {
+		return 0
+	}
+	return time.Duration(c.lastWriteNs.Load())
+}
+
 // SetReadDeadline bounds the next Receive, as a heartbeat check.
-func (c *Conn) SetReadDeadline(t time.Time) error { return c.c.SetReadDeadline(t) }
+func (c *Conn) SetReadDeadline(t time.Time) error {
+	if c == nil || c.c == nil {
+		return nil
+	}
+	return c.c.SetReadDeadline(t)
+}
 
 // Context ends when the control connection closes, including a reconnect.
 func (c *Conn) Context() context.Context { return c.ctx }
@@ -166,16 +290,24 @@ const FilesPort = 4244
 const ServicePort = 4245
 const TerminalPort = 4246
 
-// DialPhone opens a separate phone-protocol stream inside the paired tunnel.
-// Closing it leaves the workspace connection and its tunnel open.
-func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
+// EchoPort is a UDP echo port inside the desktop's Tailcat overlay so clients
+// can measure full-size direct-path packet loss and fall back to DERP relay.
+const EchoPort uint16 = 4247
+
+func (c *Conn) dialStream(ctx context.Context, port uint16, kind string) (net.Conn, error) {
 	if err := c.ctx.Err(); err != nil {
 		return nil, err
 	}
 	if c.dialPort == nil {
-		return nil, errors.New("remote: phone transport unavailable")
+		return nil, errors.New("remote: " + kind + " transport unavailable")
 	}
-	nc, err := c.dialPort(ctx, Port)
+	return c.dialPort(ctx, port)
+}
+
+// DialPhone opens a separate phone-protocol stream inside the paired tunnel.
+// Closing it leaves the workspace connection and its tunnel open.
+func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
+	nc, err := c.dialStream(ctx, Port, "phone")
 	if err != nil {
 		return nil, err
 	}
@@ -183,13 +315,7 @@ func (c *Conn) DialPhone(ctx context.Context) (*Conn, error) {
 }
 
 func (c *Conn) DialTerminal(ctx context.Context) (*Conn, error) {
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.dialPort == nil {
-		return nil, errors.New("remote: terminal transport unavailable")
-	}
-	nc, err := c.dialPort(ctx, TerminalPort)
+	nc, err := c.dialStream(ctx, TerminalPort, "terminal")
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +325,21 @@ func (c *Conn) DialTerminal(ctx context.Context) (*Conn, error) {
 // DialFiles reuses this connection's tunnel and identity. It never binds a
 // public listening socket or consumes another phone key slot.
 func (c *Conn) DialFiles(ctx context.Context) (net.Conn, error) {
+	return c.dialStream(ctx, FilesPort, "file")
+}
+
+// DialDesktopUDP opens a connected, end-to-end encrypted datagram socket for
+// remote desktop media and input over either Tailcat WireGuard UDP or
+// TLS-1.3-EKM-authenticated LAN AES-256-GCM UDP.
+func (c *Conn) DialDesktopUDP(ctx context.Context) (net.Conn, error) {
+	if c == nil {
+		return nil, errUDPUnavailable
+	}
 	if err := c.ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.dialPort == nil {
-		return nil, errors.New("remote: file transport unavailable")
+	if c.dialUDP == nil {
+		return nil, errUDPUnavailable
 	}
-	return c.dialPort(ctx, FilesPort)
+	return c.dialUDP(ctx)
 }

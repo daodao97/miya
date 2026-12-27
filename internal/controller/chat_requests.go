@@ -1,12 +1,13 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
+	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	"miya/internal/interaction"
 	svcclient "miya/internal/service/client"
@@ -34,8 +35,11 @@ func (c *Controller) Respond(a codex.Approval, result any) {
 	// A stale card may have been resolved by interruption while the UI was open.
 	found := false
 	for _, v := range c.Approvals() {
-		if string(v.ID) == string(a.ID) {
+		if string(v.ID) == string(a.ID) &&
+			(a.ProfileID == "" || v.ProfileID == a.ProfileID) &&
+			(a.Generation == 0 || v.Generation == a.Generation) {
 			found = true
+			break
 		}
 	}
 	if !found {
@@ -86,10 +90,16 @@ func (c *Controller) respondMiya(a codex.Approval, result any) {
 
 // waitUser waits off the main thread for the answer to a card.
 func (c *Controller) waitUser(id json.RawMessage, ch chan bool) bool {
+	return c.waitUserContext(context.Background(), id, ch)
+}
+
+func (c *Controller) waitUserContext(ctx context.Context, id json.RawMessage, ch chan bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, svcclient.CardTimeout)
+	defer cancel()
 	select {
 	case ok := <-ch:
 		return ok
-	case <-time.After(svcclient.CardTimeout):
+	case <-ctx.Done():
 		c.Dispatch(func() {
 			delete(c.miyaPending, string(id))
 			c.removeRequest(id)
@@ -98,38 +108,10 @@ func (c *Controller) waitUser(id json.RawMessage, ch chan bool) bool {
 	}
 }
 
-// approvalThread is the conversation an approval waits in, Codex's by its
-// thread id and Claude Code's by the conversation in its request id.
+// approvalThread is the conversation an approval waits in, resolved across all
+// workspaces by embedded thread ID (Claude, Pi, Miya) or backend session ID.
 func (c *Controller) approvalThread(a codex.Approval) (model.Thread, bool) {
-	if claudeApproval(a) {
-		var s string
-		_ = json.Unmarshal(a.ID, &s)
-		var id int
-		if _, err := fmt.Sscanf(s, "claude:%d:", &id); err != nil {
-			return model.Thread{}, false
-		}
-		t := c.ThreadWithID(id)
-		return t, t.ID != 0
-	}
-	if a.ThreadID == "" {
-		return model.Thread{}, false
-	}
-	for _, t := range c.Threads() {
-		if t.ServerID == a.ThreadID {
-			return t, true
-		}
-	}
-	for path, threads := range c.ProjectCache {
-		if path == c.Cwd {
-			continue
-		}
-		for _, t := range threads {
-			if t.ServerID == a.ThreadID {
-				return t, true
-			}
-		}
-	}
-	return model.Thread{}, false
+	return appmodel.MatchApprovalThread(c.AllThreads(), a)
 }
 
 // threadAwaitsUser reports whether a conversation waits for an approval or
@@ -141,7 +123,7 @@ func (c *Controller) ThreadAwaitsUser(t model.Thread) bool {
 	for _, a := range c.Approvals() {
 		// A review does not hold up the run that asked: it already ended
 		// the call, and the decision comes as a new wake.
-		if _, review := reviewOfApproval(a); review {
+		if _, review := reviewOfApproval(a); review || a.Async {
 			continue
 		}
 		if at, ok := c.approvalThread(a); ok && at.ID == t.ID {
@@ -157,5 +139,12 @@ func (c *Controller) Answer(a interaction.Request, reply interaction.Response) {
 		c.Respond(a, codex.EncodeResponse(a, reply))
 		return
 	}
-	c.ApprovalOwner(a).Reply(a, reply)
+	backend := c.ApprovalOwner(a)
+	if c.Remote != nil {
+		if _, legacy := backend.(agent.LegacyResponder); !legacy || a.Async {
+			c.forward("answer", svcproto.Answer{ID: a.ID, Response: reply})
+			return
+		}
+	}
+	backend.Reply(a, reply)
 }

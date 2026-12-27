@@ -281,10 +281,27 @@ func (m *Manager) Recover() error {
 }
 
 func (m *Manager) NotificationText(d Delivery) string {
-	if d.IsFollowUp() {
-		return "[Miya follow-up] The reminder you scheduled for this conversation is due. Continue the user's original task within the existing scope.\n\n" + d.FollowUpNote
-	}
 	s := m.view.Load()
+	if d.IsFollowUp() {
+		var b strings.Builder
+		b.WriteString("[Miya follow-up] The reminder you scheduled for this conversation is due. Continue the user's original task within the existing scope.")
+		if d.FollowUpTaskID != "" {
+			if t, ok := s.Tasks[d.FollowUpTaskID]; ok {
+				fmt.Fprintf(&b, "\nOriginal work item: %s (task_id: %s). Use read_task or tell_task with this task_id so the updated result returns to the same work item.", t.Title, t.ID)
+			} else {
+				fmt.Fprintf(&b, "\nOriginal work item task_id: %s.", d.FollowUpTaskID)
+			}
+		}
+		if d.FollowUpAutomationID != "" {
+			if !d.FollowUpRunStarted.IsZero() {
+				fmt.Fprintf(&b, "\nOriginal automation: %s (run started: %s). Continue checking this run in this conversation.", d.FollowUpAutomationID, d.FollowUpRunStarted.UTC().Format("2006-01-02T15:04:05Z"))
+			} else {
+				fmt.Fprintf(&b, "\nOriginal automation: %s.", d.FollowUpAutomationID)
+			}
+		}
+		b.WriteString("\n\n" + d.FollowUpNote)
+		return b.String()
+	}
 	var b strings.Builder
 	b.WriteString(model.DelegationNoticeHeading + " Read each fixed result with read_task, assess the findings, and continue the user's original task. Report issues, apply authorized fixes, and verify the outcome as needed; do not stop at acknowledging completion. Execution state alone does not establish correctness.\n")
 	for _, id := range d.TaskIDs {

@@ -42,28 +42,56 @@ type QueuedMessage struct {
 	SendRequest
 }
 
+// MessageSource is who sent a message the person did not write: another
+// conversation, an automation, or Miya continuing after an error.
+type MessageSource struct {
+	// Kind is SourceThread, SourceAutomation or SourceRetry.
+	Kind string `json:"kind"`
+	// Title names the automation, or the conversation when Ref cannot.
+	Title string `json:"title,omitempty"`
+	// Ref is the sending conversation's reference URL (ThreadRef.URL).
+	Ref string `json:"ref,omitempty"`
+}
+
+// The kinds of MessageSource.
+const (
+	SourceThread     = "thread"
+	SourceAutomation = "automation"
+	SourceRetry      = "retry"
+)
+
+// EditBranch identifies the native fork point for the first send of an
+// independent branch. HistoryNote carries the preceding conversation when
+// the agent cannot reliably locate that point in its native session.
+type EditBranch struct {
+	SessionID string
+	Message   Message
+	// PromptIndex is zero-based. Both are zero for mixed histories
+	// that cannot be mapped to a single session.
+	PromptIndex, PromptCount int
+	HistoryNote              string
+}
+
 // SendRequest is one message to send, with what the window chose for it.
 type SendRequest struct {
-	ExecutionID string `json:"executionId,omitempty"`
-	Origin      string `json:"origin,omitempty"`
+	EditBranch  *EditBranch `json:"-"`
+	ExecutionID string      `json:"executionId,omitempty"`
+	Origin      string      `json:"origin,omitempty"`
+	// From is who sends the message when the person does not.
+	From *MessageSource `json:"from,omitempty"`
 	// Internal/MCP/automation messages do not become automatic memories.
 	MemoryControl bool `json:"memoryControl,omitempty"`
-	// Charter is the charter of the Bot whose conversation takes the message.
-	// The service sets it as it sends; it follows the message to the agent and
-	// stays out of the visible conversation.
-	Charter string `json:"charter,omitempty"`
-	// BotID is that Bot, set with Charter: its memory is recalled with the
-	// project's.
-	BotID string `json:"botId,omitempty"`
-	// BotHome is that Bot's own project, where its memory belongs, and Dirs
-	// the Bot's other projects the agent may also work in.
-	BotHome string   `json:"botHome,omitempty"`
-	Dirs    []string `json:"dirs,omitempty"`
+	// TurnNote is a transient, host-generated context note (such as a concurrent
+	// edit overlap alert) sent to the agent without appearing in the user bubble.
+	TurnNote string `json:"-"`
+	// GroupRecipients are host-resolved for the accepted moderator turn only.
+	GroupRecipients []string `json:"-"`
 	// ThreadID is the conversation, 0 to start one of Agent.
-	ThreadID int
-	Agent    string
-	Text     string
-	Parts    []MessagePart `json:"parts,omitempty"`
+	ThreadID  int
+	Agent     string
+	ProfileID string `json:"profileId,omitempty"`
+	Text      string
+	Parts     []MessagePart `json:"parts,omitempty"`
 	// Project is a new conversation's project, "" the open one.
 	Project     string
 	Attachments []string
@@ -76,7 +104,20 @@ type SendRequest struct {
 	// KeepSessionSettings is used by native task controls, which must work
 	// even after the user has changed the next message's launch settings.
 	KeepSessionSettings bool
-	// Bot is the Bot the message is for. With no ThreadID it goes to the
-	// Bot's standing conversation, starting it when there is none.
-	Bot string `json:"bot,omitempty"`
+}
+
+// UseBranchHistory supplies prior turns to a fresh session when a native
+// branch cannot be made. Preserve any other notes prepared for this send.
+func (req *SendRequest) UseBranchHistory() {
+	if req.EditBranch == nil {
+		return
+	}
+	note := req.EditBranch.HistoryNote
+	req.EditBranch = nil
+	if note != "" {
+		if req.TurnNote != "" {
+			note += "\n\n" + req.TurnNote
+		}
+		req.TurnNote = note
+	}
 }

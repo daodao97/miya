@@ -64,7 +64,7 @@ type Hub struct {
 
 func NewHub() *Hub {
 	h := &Hub{storageDir: appdir.Dir(), devices: map[string]Registration{}, queue: make(chan pushDelivery, 128)}
-	if b, e := os.ReadFile(filepath.Join(appdir.Dir(), "push-devices.json")); e == nil {
+	if b, e := os.ReadFile(filepath.Join(h.storageDir, "push-devices.json")); e == nil {
 		_ = json.Unmarshal(b, &h.devices)
 	}
 	if h.devices == nil {
@@ -134,14 +134,17 @@ func (h *Hub) Register(r Registration) error {
 	if unreadChanged {
 		h.persistUnreadLocked()
 	}
+	if h.storageDir == "" {
+		return nil
+	}
 	b, e := json.Marshal(h.devices)
 	if e != nil {
 		return e
 	}
-	if e = os.MkdirAll(appdir.Dir(), 0700); e != nil {
+	if e = os.MkdirAll(h.storageDir, 0700); e != nil {
 		return e
 	}
-	path := filepath.Join(appdir.Dir(), "push-devices.json")
+	path := filepath.Join(h.storageDir, "push-devices.json")
 	if e = os.WriteFile(path+".tmp", b, 0600); e != nil {
 		return e
 	}

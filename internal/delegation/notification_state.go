@@ -36,6 +36,12 @@ func (s NotifyState) InFlight() bool { return s == NotifySubmitting || s == Noti
 // Started reports whether the notification can no longer be withdrawn.
 func (s NotifyState) Started() bool { return s.InFlight() || s == NotifyDelivered }
 
+// ResultReady describes a readable completion still awaiting delivery to
+// this receiver. It neither requests an answer nor acknowledges delivery.
+func (s NotifyState) ResultReady(state State, availability string, accepted bool) bool {
+	return s == NotifyPending && state == Completed && availability == ResultAvailable && !accepted
+}
+
 func (s NotifyState) validDelivery() bool {
 	switch s {
 	case NotifyPending, NotifySubmitting, NotifyDelivered, NotifyCancelled, NotifyExpired, NotifyNeedsAttention:

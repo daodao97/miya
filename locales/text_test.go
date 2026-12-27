@@ -2,8 +2,10 @@ package locales
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +54,29 @@ func TestGeneratedAccessorsFollowInterfaceLanguage(t *testing.T) {
 	SetCurrent("zh-Hans")
 	if PhoneUnread() != "未读" || In("en-GB").PhoneUnread() != "Unread" {
 		t.Fatal("generated accessors did not follow the selected or explicit locale")
+	}
+}
+
+func TestCatalogGenCoversAllCatalogKeys(t *testing.T) {
+	var en map[string]json.RawMessage
+	data, err := files.ReadFile("en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &en); err != nil {
+		t.Fatal(err)
+	}
+	gen, err := os.ReadFile("catalog_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(gen)
+	for key := range en {
+		if strings.HasPrefix(key, "@") {
+			continue
+		}
+		if !strings.Contains(text, `"`+key+`"`) {
+			t.Errorf("locales/catalog_gen.go is out of date: missing key %q (run `go generate ./locales`)", key)
+		}
 	}
 }

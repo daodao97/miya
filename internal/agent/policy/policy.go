@@ -1,7 +1,7 @@
 package policy
 
-// Read and Edit are set only by automations that declare an access level
-// (docs/action-review.md); the composer and settings offer the other three.
+// Read and Edit are set only by automations and delegations that declare an
+// access level; the composer and settings offer the other three.
 // Normalize keeps them so later messages of such a run keep its level.
 const (
 	Read = "read"

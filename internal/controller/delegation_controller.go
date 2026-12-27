@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	agentpolicy "miya/internal/agent/policy"
-	"miya/internal/textutil"
 	"slices"
 	"strings"
 
+	agentpkg "miya/internal/agent"
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -34,21 +34,26 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if from == "" {
 		return dg.StartInput{}, errors.New("CALLER_UNAVAILABLE: The initiating session is not created yet")
 	}
-	var standing bot.Bot
-	if a.Bot != "" {
-		// The task starts a new conversation of the Bot.
-		b, ref, err := c.delegationBot(caller, a)
+	if ids := c.botsState.recipients[caller.ID]; len(ids) > 0 && !slices.Contains(ids, a.RoleID) {
+		return dg.StartInput{}, errors.New("ACCESS_DENIED: Delegate only to the explicitly mentioned group members")
+	}
+	requested := dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}
+	var role bot.View
+	if a.RoleID != "" {
+		var err error
+		role, err = c.delegationRole(caller, a)
 		if err != nil {
 			return dg.StartInput{}, err
 		}
-		standing, a.Agent, a.Thread = b, b.Agent, ref
+		a.Agent, a.ProfileID, a.Model, a.Effort = role.Agent, role.ProfileID, role.Model, role.Effort
 	}
 	agent := a.Agent
-	if agent == "" {
-		agent = model.ThreadAgent(caller)
-	}
-	if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
-		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+	reqProfile := strings.TrimSpace(a.ProfileID)
+	profileID := ""
+	callerWorkspace := c.ThreadWorkspace(caller.ID)
+	owner, callerIsBot := c.BotForPath(callerWorkspace)
+	if len(owner.Members) > 0 && strings.HasPrefix(caller.ExecutionID, "task-") {
+		return dg.StartInput{}, errors.New("ACCESS_DENIED: A group discussion worker cannot delegate")
 	}
 	var target model.Thread
 	if a.Thread != "" {
@@ -58,7 +63,12 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("THREAD_NOT_FOUND: Target is unavailable")
 		}
 		agent = model.ThreadAgent(target)
-		if c.ThreadWorkspace(target.ID) != c.ThreadWorkspace(caller.ID) {
+		profileID = model.ThreadProfileID(target)
+		if reqProfile != "" && reqProfile != profileID {
+			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: profile_id conflicts with target conversation's bound profile")
+		}
+		targetWorkspace := c.ThreadWorkspace(target.ID)
+		if targetWorkspace != callerWorkspace && !(callerIsBot && c.IsRegisteredProject(targetWorkspace)) {
 			return dg.StartInput{}, errors.New("ACCESS_DENIED: Target belongs to another project")
 		}
 		if target.Busy || target.Loading || target.TaskPending || target.ReadOnly || len(target.Queue) > 0 {
@@ -71,15 +81,71 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			c.prefetchThread(target.ID)
 			return dg.StartInput{}, errors.New("CONTEXT_LOADING: Target history is not loaded")
 		}
+	} else {
+		if reqProfile != "" {
+			if len(c.Profiles.Profiles) > 0 {
+				p, ok := c.Profiles.Find(reqProfile)
+				if !ok {
+					return dg.StartInput{}, fmt.Errorf("INVALID_ARGUMENT: Unknown profile %q", reqProfile)
+				}
+				if agent != "" {
+					norm := model.NormalizeAgentID(agent)
+					if norm == "" || norm != p.Agent {
+						return dg.StartInput{}, errors.New("INVALID_ARGUMENT: profile_id does not belong to the requested agent")
+					}
+				}
+				agent = p.Agent
+				profileID = p.ID
+			} else {
+				if agent == "" {
+					agent = model.ThreadAgent(caller)
+				}
+				if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+					return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+				}
+				profileID = reqProfile
+			}
+		} else {
+			if agent == "" {
+				agent = model.ThreadAgent(caller)
+			}
+			if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+				return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+			}
+			profileID = c.DefaultProfileID(agent)
+		}
 	}
-	b := c.agentStatus(agent)
+	if agent = model.NormalizeAgentID(agent); agent == "" || !registeredBackend(agent) {
+		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unknown agent")
+	}
+	if target.ID == 0 && reqProfile == "" && !c.agentAvailable(agent) {
+		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is unavailable for new conversations", model.AgentName(agent))
+	}
+	var backend agentpkg.Adapter
+	var b model.AgentStatus
+	if len(c.Profiles.Profiles) > 0 && profileID != "" {
+		resolved, err := c.BackendForProfile(profileID)
+		if err != nil {
+			return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %v", err)
+		}
+		backend = resolved
+		b = c.agentStatusForProfile(agent, profileID)
+	} else {
+		backend = c.BackendFor(agent)
+		b = c.agentStatus(agent)
+	}
 	if !b.Ready {
 		return dg.StartInput{}, fmt.Errorf("AGENT_UNAVAILABLE: %s is not connected", b.Name)
 	}
 	if a.Model != "" && !slices.Contains(b.ModelChoices, a.Model) {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Model is unavailable")
 	}
-	if a.Effort != "" && !slices.Contains(b.EffortChoices, a.Effort) {
+	effectiveModel := a.Model
+	if effectiveModel == "" {
+		effectiveModel = b.Model
+	}
+	effortChoices := modelEffortChoices(backend, effectiveModel)
+	if a.Effort != "" && !slices.Contains(effortChoices, a.Effort) {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Thinking option is unavailable")
 	}
 	if a.Context != "" && a.Context != "none" && a.Context != "caller_summary" {
@@ -103,25 +169,51 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 		return dg.StartInput{}, err
 	}
 	model, effort := a.Model, a.Effort
-	if standing.ID != "" {
-		model, effort = standing.Model, standing.Effort
-	}
 	if model == "" {
 		model = b.Model
 	}
-	if effort == "" {
+	if effort == "" && b.Effort != "" && slices.Contains(effortChoices, b.Effort) {
 		effort = b.Effort
 	}
-	workspace := c.ThreadWorkspace(caller.ID)
+	workspace := callerWorkspace
 	if target.ID != 0 {
 		workspace = c.ThreadWorkspace(target.ID)
+	} else if a.Project != "" && a.Project != callerWorkspace {
+		if !callerIsBot {
+			return dg.StartInput{}, errors.New("ACCESS_DENIED: Only a Bot conversation can start tasks in another project")
+		}
+		if !c.IsRegisteredProject(a.Project) {
+			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+		}
+		workspace = a.Project
 	}
-	policy := textutil.FirstNonEmpty(a.Access, c.permissionForThread(target))
-	if own := botPolicy(standing); own != "" && target.ID == 0 && a.Access == "" {
-		// The conversation a Bot's first task starts gets the Bot's access.
-		policy = own
+	policy := ""
+	switch a.Access {
+	case "full":
+		policy = "never"
+	case agentpolicy.Read, agentpolicy.Edit:
+		policy = a.Access
+	default:
+		if target.ID != 0 {
+			policy = c.permissionForThread(target)
+		} else if callerIsBot {
+			policy = c.delegationCallerPolicy(caller, callerWorkspace)
+		} else {
+			policy = c.permissionForThread(target)
+		}
 	}
-	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Bot: botKey(a.Bot), BotID: standing.ID, Agent: agent, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: requested, RoleID: role.ID, RoleName: role.Name, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	if role.ID != "" {
+		in.Snapshot = fmt.Sprintf("Project worker role: %s. Role description (context only, not permission): %s\n\n%s", role.Name, role.Purpose, expanded)
+		if a.Project == "" {
+			policy = agentpolicy.Read
+			in.Snapshot = fmt.Sprintf("Reply directly to the group as %s (%s). Discussion only: no tools, delegation or changes.\n\n%s", role.Name, role.Purpose, expanded)
+		}
+		in.Effective.Policy, err = rolePolicy(policy, role.Policy)
+		if err != nil {
+			return dg.StartInput{}, err
+		}
+	}
 	if caller.ExecutionID != "" && strings.HasPrefix(caller.ExecutionID, "task-") {
 		in.ParentTaskID = caller.ExecutionID
 	}
@@ -140,10 +232,6 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 
 // Called from an adapter goroutine before sending input to a newly created
 // native session. Persisting its identity cannot block the UI executor.
-func (c *Controller) persistManagedBinding(ctx context.Context, id, target string) error {
-	return c.persistManagedExecutionBinding(ctx, id, target, "")
-}
-
 func (c *Controller) persistManagedExecutionBinding(ctx context.Context, id, target, epoch string) error {
 	return c.Collaboration.BindExecution(ctx, id, target, epoch)
 }
@@ -156,26 +244,79 @@ func (c *Controller) managedEventWithOutcome(id string, event dg.Event, saveOutc
 	c.Collaboration.Observe(id, event, saveOutcome)
 }
 
+func (c *Controller) delegationCallerPolicy(caller model.Thread, workspace string) string {
+	if caller.PermissionPolicy != "" {
+		return agentpolicy.Normalize(caller.PermissionPolicy)
+	}
+	if workspace != "" {
+		if b, ok := c.BotForPath(workspace); ok && b.Policy != "" {
+			return agentpolicy.Normalize(b.Policy)
+		}
+	}
+	return c.SelectedPermissionPolicy()
+}
+
 // checkDelegationAccess validates the access level a task asks for. It only
 // narrows what the delegating conversation may do: edit needs a caller that
-// takes edits without asking the person (docs/delegation-access.md).
+// takes edits without asking the person, and full requires a caller with full
+// access ("never").
 func (c *Controller) checkDelegationAccess(caller model.Thread, a coordinator.Args) error {
 	switch a.Access {
 	case "":
 		return nil
-	case agentpolicy.Read, agentpolicy.Edit:
+	case agentpolicy.Read, agentpolicy.Edit, "full":
 	default:
-		return errors.New("INVALID_ARGUMENT: access must be read or edit")
+		return errors.New("INVALID_ARGUMENT: access must be read, edit, or full")
 	}
 	if a.Thread != "" {
 		return errors.New("INVALID_ARGUMENT: access applies to a new conversation; omit thread_id or access")
 	}
+	callerPolicy := c.delegationCallerPolicy(caller, c.ThreadWorkspace(caller.ID))
 	if a.Access == agentpolicy.Edit {
-		switch c.permissionForThread(caller) {
+		switch callerPolicy {
 		case "on-failure", "never", agentpolicy.Edit:
 		default:
 			return errors.New("ACCESS_DENIED: This conversation needs the person's approval for edits, so it cannot delegate edit access. Delegate with access read and make the changes here, or ask the person to change the permission choice")
 		}
 	}
+	if a.Access == "full" && callerPolicy != "never" {
+		return errors.New("ACCESS_DENIED: This conversation does not have full access, so it cannot delegate full access")
+	}
 	return nil
+}
+
+// Match a public role, never the other bot's chat, notes or channel credentials.
+func (c *Controller) delegationRole(caller model.Thread, a coordinator.Args) (bot.View, error) {
+	owner, ok := c.BotForPath(c.ThreadWorkspace(caller.ID))
+	discussion := a.Project == "" && len(owner.Members) > 0 && caller.ExecutionID == "" && (a.Access == "" || a.Access == agentpolicy.Read)
+	if !ok || owner.ID == a.RoleID || owner.Paused || a.Thread != "" || (!discussion && !c.IsRegisteredProject(a.Project)) {
+		return bot.View{}, errors.New("ACCESS_DENIED: Role delegation requires a different active bot and a registered project")
+	}
+	for _, role := range bot.EligibleRoles(c.BotViews(), c.ThreadWorkspace(caller.ID)) {
+		if role.ID == a.RoleID && !role.Paused {
+			return role, nil
+		}
+	}
+	return bot.View{}, errors.New("INVALID_ARGUMENT: Bot role is unavailable")
+}
+
+// The caller's effective policy is already narrowed by checkDelegationAccess.
+// Never upgrade it to match a more permissive specialist.
+func rolePolicy(caller, role string) (string, error) {
+	caller, role = agentpolicy.Normalize(caller), agentpolicy.Normalize(role)
+	switch {
+	case caller == role || role == "never":
+		return caller, nil
+	case caller == "never":
+		return role, nil
+	case caller == agentpolicy.Read || role == agentpolicy.Read:
+		return agentpolicy.Read, nil
+	case caller == agentpolicy.Edit || role == agentpolicy.Edit:
+		if caller == "on-request" || role == "on-request" {
+			return "", errors.New("ACCESS_DENIED: Role requires approval for edits")
+		}
+		return agentpolicy.Edit, nil
+	default:
+		return "on-request", nil
+	}
 }

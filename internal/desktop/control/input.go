@@ -32,7 +32,14 @@ func (d *Server) performInput(ctx context.Context, l *desktopLease, display *des
 	if time.Since(l.capturedAt) > 10*time.Second {
 		return &HTTPError{Status: 409, Message: "Wait for a new desktop frame before continuing"}
 	}
-	if time.Since(l.lastInput) < 20*time.Millisecond {
+	minInterval := 20 * time.Millisecond
+	switch in.Kind {
+	case "move", "dragMove", "scroll":
+		minInterval = 10 * time.Millisecond
+	case "dragEnd":
+		minInterval = 0
+	}
+	if minInterval > 0 && time.Since(l.lastInput) < minInterval {
 		return &HTTPError{Status: 429, Message: "Input is too frequent"}
 	}
 	if l.actionPending {
@@ -40,6 +47,19 @@ func (d *Server) performInput(ctx context.Context, l *desktopLease, display *des
 	}
 	if l.unlocking || l.launching {
 		return &HTTPError{Status: http.StatusConflict, Message: "The desktop is busy. Try again later."}
+	}
+	// A static display can sleep between heartbeats. Do not dispatch a
+	// queued gesture or text to the lock screen during that interval.
+	if d.unlockAllowed(window, l.pick) {
+		locked, err := d.Locked()
+		if err != nil || locked {
+			l.capturedAt = time.Time{}
+			d.releaseDragLocked(l)
+			if err != nil {
+				return &HTTPError{Status: http.StatusServiceUnavailable, Message: "Unable to read Mac lock status"}
+			}
+			return &HTTPError{Status: http.StatusLocked, Message: "Mac is locked. Unlock it first."}
+		}
 	}
 	l.lastInput = time.Now()
 	// Revoke and dispatch are serialized: no event can begin after revocation.
@@ -66,11 +86,32 @@ func (d *Server) performInput(ctx context.Context, l *desktopLease, display *des
 		err = d.Input(in)
 	}
 	if err != nil {
+		if in.Kind == "dragEnd" {
+			l.dragging, l.dragWindow, l.dragDisplay = false, nil, nil
+		}
 		if errors.Is(err, desktop.ErrDisplayUnavailable) {
 			l.capturedAt = time.Time{}
 			return &HTTPError{Status: 409, Message: err.Error()}
 		}
 		return &HTTPError{Status: 403, Message: err.Error()}
+	}
+	switch in.Kind {
+	case "dragStart", "dragMove":
+		l.dragging, l.dragX, l.dragY = true, in.X, in.Y
+		if window != nil {
+			copyW := *window
+			l.dragWindow = &copyW
+		} else {
+			l.dragWindow = nil
+		}
+		if display != nil {
+			copyD := *display
+			l.dragDisplay = &copyD
+		} else {
+			l.dragDisplay = nil
+		}
+	case "dragEnd":
+		l.dragging, l.dragWindow, l.dragDisplay = false, nil, nil
 	}
 	if acted && l.onAction != nil {
 		d.trackWindowActionLocked(l, action, before)

@@ -26,7 +26,7 @@ func TestPhoneQuotasOnlyAccountUsage(t *testing.T) {
 		t.Fatalf("unexpected quotas: %+v", quotas)
 	}
 	windows := quotas[0].Windows
-	if windows[0].UsedPercent != 0 || windows[0].Label != "5-hour quota" || windows[1].UsedPercent != 81 || windows[1].ResetsAt != reset {
+	if windows[0].UsedPercent != 0 || windows[0].Label != "5 hours" || windows[1].Label != "7 days" || windows[1].UsedPercent != 81 || windows[1].ResetsAt != reset {
 		t.Fatalf("zero usage, ordering or reset lost: %+v", windows)
 	}
 	b, err := json.Marshal(quotas)

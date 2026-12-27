@@ -12,6 +12,8 @@ import (
 	"github.com/tailscale/tailcat"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
+
+	"miya/internal/fsutil"
 )
 
 type savedIdentity struct {
@@ -114,7 +116,7 @@ func saveIdentity(dir string, server *tailcat.Server) error {
 	if err != nil {
 		return errors.New("Unable to save connection identity")
 	}
-	return writeFile(identityPath(dir), data)
+	return fsutil.WritePrivateFile(identityPath(dir), data)
 }
 
 // ForgetIdentity revokes the current QR code. Call it only after closing the
@@ -130,30 +132,4 @@ func ForgetIdentity(ctx context.Context, dir string) error {
 		return nil
 	}
 	return err
-}
-
-// writeFile replaces path atomically with a private file.
-func writeFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
 }

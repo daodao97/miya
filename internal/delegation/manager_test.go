@@ -274,3 +274,22 @@ func TestRefusedActionsAreKeptAndNotified(t *testing.T) {
 		t.Fatalf("notice:\n%s", text)
 	}
 }
+
+func TestCreateDoesNotDeduplicateIdenticalPromptText(t *testing.T) {
+	m, _ := harness(t, 4)
+	firstIn := input("req-codex")
+	firstIn.Agent = "codex"
+	first := create(t, m, firstIn)
+
+	secondIn := input("req-claude")
+	secondIn.Agent = "claude-code"
+	second := create(t, m, secondIn)
+
+	thirdIn := input("req-codex-2")
+	thirdIn.Agent = "codex"
+	third := create(t, m, thirdIn)
+
+	if first.ID == second.ID || first.ID == third.ID || second.ID == third.ID {
+		t.Fatalf("identical prompts with distinct request IDs must not deduplicate: %q %q %q", first.ID, second.ID, third.ID)
+	}
+}

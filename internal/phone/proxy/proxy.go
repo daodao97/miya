@@ -29,8 +29,10 @@ type PhoneFileProxy struct {
 	URL         string
 	WebHost     string
 	webToken    string
-	localRoot   *os.Root
-	preview     atomic.Pointer[filePreview]
+	localRoot     *os.Root
+	preview       atomic.Pointer[filePreview]
+	mobilePreview bool
+	singleFile    bool
 }
 
 type filePreview struct{ path, text string }
@@ -68,7 +70,7 @@ func NewPhoneFileProxy(conn *remote.Conn, project string) (*PhoneFileProxy, erro
 // NewRemoteFileProxy gives the viewer access to one desktop file. The browser
 // cannot change the desktop path or pass through its own authorization.
 func NewRemoteFileProxy(conn *remote.Conn, desktopPath string) (*PhoneFileProxy, error) {
-	p := new(PhoneFileProxy)
+	p := &PhoneFileProxy{singleFile: true}
 	p.conn.Store(conn)
 	target := "/" + desktopPath[strings.LastIndexAny(desktopPath, "/\\")+1:]
 	err := p.startHandler("", func(origin, cookieName string) http.Handler {
@@ -228,7 +230,7 @@ func (p *PhoneFileProxy) startHandler(webOrigin string, handler func(origin, coo
 			http.ServeContent(w, r, "preview.html", time.Time{}, strings.NewReader(preview.text))
 			return
 		}
-		serve.ServeHTTP(w, r)
+		p.serveWithMobilePreview(w, r, serve)
 	})}
 	go p.server.Serve(ln)
 	return nil

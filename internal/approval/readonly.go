@@ -27,6 +27,11 @@ var readOnlySubcommands = map[string][]string{
 	"go":  {"list", "version", "env", "doc"},
 }
 
+var (
+	readOnlyGitValueFlags = map[string]bool{"-C": true, "--git-dir": true, "--work-tree": true}
+	ghWriteReads          = map[string]bool{"checkout": true, "clone": true, "download": true}
+)
+
 // ReadOnlyCommand reports whether every part of a shell command only reads:
 // programs that read, without redirecting output into a file. It errs
 // toward no; a read automation is refused what it is not sure of.
@@ -44,7 +49,7 @@ func ReadOnlyCommand(command string) bool {
 		if readOnlyPrograms[program] {
 			for _, a := range args {
 				for _, bad := range readOnlyExceptions[program] {
-					if a == bad || strings.HasPrefix(a, bad) && (bad == "-i" || strings.HasPrefix(a, bad+"=")) {
+					if a == bad || strings.HasPrefix(a, bad+"=") || (len(bad) == 2 && strings.HasPrefix(a, bad) && !strings.HasPrefix(a, "--")) {
 						return false
 					}
 				}
@@ -52,8 +57,8 @@ func ReadOnlyCommand(command string) bool {
 			continue
 		}
 		if program == "gh" {
-			sub := subcommands(args, map[string]bool{"-R": true, "--repo": true})
-			if len(sub) < 2 || indexOf(ghReads[sub[0]], sub[1]) < 0 || sub[1] == "checkout" {
+			sub := subcommands(args, ghValueFlags)
+			if len(sub) < 2 || indexOf(ghReads[sub[0]], sub[1]) < 0 || ghWriteReads[sub[1]] {
 				return false
 			}
 			continue
@@ -62,9 +67,27 @@ func ReadOnlyCommand(command string) bool {
 		if !known {
 			return false
 		}
-		sub := subcommands(args, map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true})
+		if program == "git" {
+			// -c overrides git config (e.g. core.fsmonitor / diff.external),
+			// and --output writes diff/patch output to disk without '>'.
+			for _, a := range args {
+				if a == "-c" || strings.HasPrefix(a, "-c") && len(a) > 2 && !strings.HasPrefix(a, "--") ||
+					a == "--output" || strings.HasPrefix(a, "--output=") {
+					return false
+				}
+			}
+		}
+		sub := subcommands(args, readOnlyGitValueFlags)
 		if len(sub) == 0 || indexOf(reads, sub[0]) < 0 {
 			return false
+		}
+		if program == "go" && sub[0] == "env" {
+			// go env -w / -u mutates the persistent Go environment file.
+			for _, a := range args {
+				if a == "-w" || a == "-u" || strings.HasPrefix(a, "-w=") || strings.HasPrefix(a, "-u=") {
+					return false
+				}
+			}
 		}
 	}
 	return true

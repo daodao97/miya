@@ -46,10 +46,7 @@ func (c *Controller) rememberForkedReference(t model.Thread, project string) {
 	}
 	c.ForkedReferences[ref] = referenceSession{Ref: ref, Title: appmodel.ThreadRefTitle(t), Project: project}
 	if t.HistoryLoaded {
-		if c.threadHistory == nil {
-			c.threadHistory = map[string][]model.Message{}
-		}
-		c.threadHistory[ref.URL()] = append([]model.Message(nil), t.Messages...)
+		c.setCachedThreadHistory(ref, append([]model.Message(nil), t.Messages...))
 	}
 	if c.ReferenceDir == "" {
 		return
@@ -59,11 +56,7 @@ func (c *Controller) rememberForkedReference(t model.Thread, project string) {
 		sessions = append(sessions, session)
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].Ref.URL() < sessions[j].Ref.URL() })
-	data, err := json.Marshal(sessions)
-	if err == nil {
-		err = fsutil.AtomicWriteFile(filepath.Join(c.ReferenceDir, "reference-sessions.json"), data)
-	}
-	if err != nil && c.SetStatus != nil {
+	if err := fsutil.WritePrivateJSON(filepath.Join(c.ReferenceDir, "reference-sessions.json"), sessions); err != nil && c.SetStatus != nil {
 		c.SetStatus("Unable to save original conversation reference: " + err.Error())
 	}
 }

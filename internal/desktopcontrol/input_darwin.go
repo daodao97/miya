@@ -5,6 +5,7 @@ package desktopcontrol
 import (
 	"errors"
 	"fmt"
+	"math"
 	"structs"
 	"sync"
 	"time"
@@ -29,6 +30,10 @@ const (
 	cgMouseEventClickState = 1
 	cgHIDEventTap          = 0
 	cgScrollEventUnitPixel = 0
+
+	cgScrollWheelEventIsContinuous    = 88
+	cgScrollWheelEventPointDeltaAxis1 = 96
+	cgScrollWheelEventPointDeltaAxis2 = 97
 
 	// textChunk keeps each Unicode event under the system's length limit.
 	textChunk = 20
@@ -56,6 +61,10 @@ var (
 	cgEventPostToPid                func(pid int32, ev uintptr)
 
 	errEvent = errors.New("desktopcontrol: the system refused to create the event")
+
+	lastClickMu sync.Mutex
+	lastClickAt time.Time
+	lastClickPt cgPoint
 )
 
 func loadInput() error {
@@ -151,10 +160,23 @@ func postGuarded(in Input, pid int, front func() bool) error {
 	switch in.Kind {
 	case Move:
 		mouse(cgEventMouseMoved, at, cgMouseButtonLeft, 0)
+	case DragStart:
+		mouse(cgEventMouseMoved, at, cgMouseButtonLeft, 0)
+		mouse(cgEventLeftMouseDown, at, cgMouseButtonLeft, 1)
+	case DragMove:
+		mouse(cgEventLeftMouseDragged, at, cgMouseButtonLeft, 1)
+	case DragEnd:
+		mouse(cgEventLeftMouseUp, at, cgMouseButtonLeft, 1)
 	case Click, DoubleClick, RightClick, Drag:
 		down, up, button := uint32(cgEventLeftMouseDown), uint32(cgEventLeftMouseUp), uint32(cgMouseButtonLeft)
 		if in.Kind == RightClick {
 			down, up, button = cgEventRightMouseDown, cgEventRightMouseUp, cgMouseButtonRight
+		}
+		if in.Kind == DoubleClick && recentClickMatches(at) {
+			mouse(cgEventMouseMoved, at, button, 0)
+			mouse(down, at, button, 2)
+			mouse(up, at, button, 2)
+			break
 		}
 		mouse(cgEventMouseMoved, at, button, 0)
 		mouse(down, at, button, 1)
@@ -167,6 +189,11 @@ func postGuarded(in Input, pid int, front func() bool) error {
 			at = cgPoint{X: in.ToX, Y: in.ToY}
 		}
 		mouse(up, at, button, 1)
+		if in.Kind == Click {
+			recordClick(at)
+		} else {
+			clearClick()
+		}
 		if in.Kind == DoubleClick {
 			mouse(down, at, button, 2)
 			mouse(up, at, button, 2)
@@ -177,6 +204,11 @@ func postGuarded(in Input, pid int, front func() bool) error {
 		if ev == 0 {
 			return errEvent
 		}
+		// Mark continuous pixel deltas so AppKit, Electron and embedded scroll
+		// views respond smoothly even to small touch scroll increments.
+		cgEventSetIntegerValueField(ev, cgScrollWheelEventIsContinuous, 1)
+		cgEventSetIntegerValueField(ev, cgScrollWheelEventPointDeltaAxis1, int64(in.DeltaY))
+		cgEventSetIntegerValueField(ev, cgScrollWheelEventPointDeltaAxis2, int64(in.DeltaX))
 		// A posted mouse move may still be queued. Bind the wheel event to
 		// the requested point instead of the cursor position at creation.
 		cgEventSetLocation(ev, at)
@@ -223,4 +255,28 @@ func postToDisplay(d Display, in Input) error {
 		return errInvalidInput
 	}
 	return post(in, 0)
+}
+
+func recordClick(at cgPoint) {
+	lastClickMu.Lock()
+	lastClickAt = time.Now()
+	lastClickPt = at
+	lastClickMu.Unlock()
+}
+
+func clearClick() {
+	lastClickMu.Lock()
+	lastClickAt = time.Time{}
+	lastClickMu.Unlock()
+}
+
+// recentClickMatches reports whether a client already sent the first click of
+// this double click, so macOS receives clickState 1 then 2 instead of three clicks.
+func recentClickMatches(at cgPoint) bool {
+	lastClickMu.Lock()
+	defer lastClickMu.Unlock()
+	matched := !lastClickAt.IsZero() && time.Since(lastClickAt) < 500*time.Millisecond &&
+		math.Hypot(at.X-lastClickPt.X, at.Y-lastClickPt.Y) <= 10
+	lastClickAt = time.Time{}
+	return matched
 }

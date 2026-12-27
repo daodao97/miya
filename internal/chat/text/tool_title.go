@@ -28,18 +28,30 @@ var toolInputs struct {
 }
 
 func decodeToolInput(rest string) map[string]any {
+	// Claude tool messages store compact JSON on the first line followed by
+	// optional stdout. Extract just the JSON object so large outputs are neither
+	// hashed on every frame nor pinned in the cache map.
+	src := rest
+	if first, _, hasNL := strings.Cut(rest, "\n"); hasNL {
+		trimmed := strings.TrimSpace(first)
+		if len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' {
+			src = trimmed
+		}
+	}
 	toolInputs.Lock()
-	input, ok := toolInputs.m[rest]
+	input, ok := toolInputs.m[src]
 	toolInputs.Unlock()
 	if ok {
 		return input
 	}
-	_ = json.NewDecoder(strings.NewReader(rest)).Decode(&input)
+	dec := json.NewDecoder(strings.NewReader(src))
+	_ = dec.Decode(&input)
 	toolInputs.Lock()
 	if toolInputs.m == nil || len(toolInputs.m) >= 512 {
 		toolInputs.m = map[string]map[string]any{}
 	}
-	toolInputs.m[rest] = input
+	// Cache under the exact lookup key so subsequent calls hit O(1) without re-decoding.
+	toolInputs.m[src] = input
 	toolInputs.Unlock()
 	return input
 }
@@ -95,7 +107,10 @@ func ToolTitle(m model.Message) string {
 		prefix, detail = verb(tr("Searched "), tr("Searching ")), InputString(input, "query")
 	case "Task", "Agent":
 		prefix, detail = verb(tr("Subtask · "), tr("Running subtask · ")), InputString(input, "description", "prompt")
-	case "TodoWrite":
+	case "TodoWrite", "TaskCreate", "TaskUpdate":
+		if detail := InputString(input, "subject"); detail != "" {
+			return verb(tr("Updated tasks")+" · ", tr("Updating tasks")+" · ") + textutil.FirstLine(detail)
+		}
 		return verb(tr("Updated tasks"), tr("Updating tasks"))
 	}
 	if detail != "" {

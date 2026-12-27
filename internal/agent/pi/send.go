@@ -2,7 +2,9 @@ package pi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
+	mcpconfig "miya/internal/mcp/config"
 )
 
 func (b Adapter) Send(req model.SendRequest) int {
@@ -43,11 +46,19 @@ func (b Adapter) Send(req model.SendRequest) int {
 		if req.Project != "" {
 			cwd = req.Project
 		}
-		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Pi, PermissionPolicy: req.Policy, Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
+		profileID := req.ProfileID
+		if profileID == "" {
+			profileID = snap.ProfileID
+		}
+		t = model.Thread{ID: c.NextID(), Agent: agentmeta.Pi, ProfileID: profileID, PermissionPolicy: req.Policy, Title: msgfmt.ConversationTitle("", chattext.PromptTitle(req.Text), ""), Project: filepath.Base(cwd), Loaded: true, HistoryLoaded: true}
 		c.AddThread(cwd, t)
 	}
 	id := t.ID
 	existing := c.Run(id)
+	if req.EditBranch != nil && (existing != nil || t.ServerID != "") {
+		// An edit is only the first send of an independent conversation.
+		return 0
+	}
 	steering := existing != nil && existing.Streaming()
 	if existing == nil {
 		t.MemoryEpoch++
@@ -71,7 +82,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		t.LastOutputAtMs, t.LastActivityAt = now, now
 		t.Status = tr("Pi is running…")
 		shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
-		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
+		t.Messages = append(t.Messages, model.Message{ID: pendingUserID, Role: "user", Content: shown, Images: images, Attachments: append([]string(nil), req.Attachments...), Parts: req.Parts, From: req.From, SentAtMs: now, MemoryTurnID: localTurn, MemoryControl: req.MemoryControl || req.KeepSessionSettings})
 	})
 	proposedEpoch := "pi:new"
 	if existing != nil {
@@ -104,13 +115,11 @@ func (b Adapter) Send(req model.SendRequest) int {
 			}
 		})
 	}
-	modelID := firstOf(req.Model, defaultModel(snap))
+	modelID := firstOf(servedModel(snap, req.Model), defaultModel(snap))
 	thinking := req.Effort
 	go func() {
-		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
-		text, images, err := pinative.Input(composer.CollaborationTaggedInput(mem.Text(req.Text), req.Parts), req.Attachments)
+		suffix, images, err := pinative.Input("", req.Attachments)
 		if err != nil {
-			mem.Finish(false)
 			reject(err)
 			return
 		}
@@ -119,9 +128,8 @@ func (b Adapter) Send(req model.SendRequest) int {
 		run := existing
 		serverID := t.ServerID
 		if run == nil {
-			run, serverID, err = b.start(ctx, id, cwd, t, modelID, thinking)
+			run, serverID, err = b.start(ctx, cwd, t, modelID, thinking, &req)
 			if err != nil {
-				mem.Finish(false)
 				reject(err)
 				return
 			}
@@ -138,11 +146,16 @@ func (b Adapter) Send(req model.SendRequest) int {
 			if executionEpoch == "pi:new" {
 				executionEpoch = c.ReserveExecutionEpoch(req.ExecutionID, run.Epoch())
 			}
-			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ServerID: serverID}).URL(), executionEpoch)
+			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ProfileID: t.ProfileID, ServerID: serverID}).URL(), executionEpoch)
 		}
-		if err == nil {
-			err = run.Prompt(ctx, text, images)
+		if err != nil {
+			reject(err)
+			return
 		}
+		// Only a fresh session needs the prior messages in its turn note.
+		mem := c.Memories().PrepareInput(t, req, cwd, c.ThreadRef(t).URL())
+		text := composer.CollaborationTaggedInput(mem.Text(req.Text), req.Parts)
+		err = run.Prompt(ctx, text+suffix, images)
 		mem.Finish(err == nil)
 		if err != nil {
 			reject(err)
@@ -153,10 +166,16 @@ func (b Adapter) Send(req model.SendRequest) int {
 
 // start launches pi for a conversation and learns its session before the
 // first prompt, so the conversation can be addressed while the turn runs.
-func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, modelID, thinking string) (*pinative.Client, string, error) {
+// A nil request resumes an existing session for a failed-turn retry.
+func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID, thinking string, req *model.SendRequest) (*pinative.Client, string, error) {
 	c := b.host
+	id := t.ID
 	snap := c.Snapshot()
-	opts := pinative.Options{Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
+	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
+	if servers := mcpconfig.ACPServers(cwd); len(servers) > 0 {
+		launch, _ := json.Marshal(servers[0])
+		opts.Env = append(append([]string(nil), opts.Env...), "MIYA_PI_UI_SERVER="+string(launch))
+	}
 	if snap.Provider.Usable() {
 		ext, err := pinative.EnsureExtension()
 		if err != nil {
@@ -166,18 +185,39 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 	} else {
 		opts.Model = modelID
 	}
-	if t.ServerID != "" {
-		if rec, err := pinative.LoadRecord(t.ServerID); err == nil {
+	profileID := firstOf(t.ProfileID, snap.ProfileID)
+	branching := req != nil && req.EditBranch != nil
+	if branching && req.EditBranch.PromptIndex > 0 {
+		rec, err := pinative.LoadRecordFor(profileID, req.EditBranch.SessionID)
+		if err == nil {
+			if stat, err := os.Stat(rec.SessionFile); err == nil && stat.Mode().IsRegular() {
+				opts.SessionFile = rec.SessionFile
+			}
+		}
+	} else if t.ServerID != "" {
+		if rec, err := pinative.LoadRecordFor(profileID, t.ServerID); err == nil {
 			opts.SessionFile = rec.SessionFile
+		}
+		if opts.SessionFile == "" {
+			opts.SessionFile = findSessionFileFor(profileID, snap.ConfigDir, cwd, t.ServerID)
 		}
 	}
 	var run *pinative.Client
+	started := make(chan struct{})
 	ready := make(chan struct{})
 	run, err := pinative.Start(c.Context(), opts, func(e pinative.Event) {
-		<-ready
+		// During a fork, source events and the RPC replies needed to
+		// register the branch share a reader. Don't block it on registration.
+		if branching {
+			<-started
+		} else {
+			<-ready
+		}
 		c.Dispatch(func() {
 			if c.Run(id) == run && c.ThreadWorkspace(id) == cwd {
 				b.Handle(id, e)
+			} else if branching && e.Dialog != nil {
+				go run.ReplyDialog(e.Dialog.ID, nil)
 			}
 		})
 	}, func(err error) {
@@ -188,10 +228,18 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 			}
 		})
 	})
+	close(started)
 	if err != nil {
 		return nil, "", err
 	}
 	state, err := run.State(ctx)
+	// Never bind a fresh session in place of a missing rewind target.
+	if err == nil && req == nil && state.SessionID != t.ServerID {
+		err = errors.New(tr("Original message for retry not found"))
+	}
+	if err == nil && branching {
+		state, err = startEditBranch(ctx, run, req, state, opts.SessionFile)
+	}
 	if err != nil {
 		close(ready)
 		go run.Stop()
@@ -213,7 +261,7 @@ func (b Adapter) start(ctx context.Context, id int, cwd string, t model.Thread, 
 			if state.Model != nil {
 				t.LaunchModel = state.Model.ID
 			}
-			pinative.SaveRecord(*t, state.SessionFile)
+			pinative.SaveRecordFor(firstOf(t.ProfileID, profileID), *t, state.SessionFile)
 		})
 		c.NoteRuntime(c.ThreadWithID(id))
 		registered <- true

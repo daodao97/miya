@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"miya/internal/appmodel"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/uiruntime"
 )
@@ -155,7 +154,7 @@ func TestComposerPausedQueue(t *testing.T) {
 	}
 }
 func TestComposerEditsSentPrompt(t *testing.T) {
-	content := "Original prompt\n📎 /tmp/file.txt" + bot.Charter(bot.Bot{Name: "Ops"})
+	content := "Original prompt\n📎 /tmp/file.txt"
 	h := newFakeHost(model.Thread{ID: 9, HistoryLoaded: true, Messages: []model.Message{{ID: 1, Role: "user", Content: content, TurnID: "t1"}}})
 	h.canRewind = true
 	app := startDesktop(t, h)

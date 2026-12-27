@@ -116,6 +116,9 @@ func TestLiveSystemPromptOverride(t *testing.T) {
 	defer cancel()
 	c, err := Start(ctx, Options{
 		Binary: binary, Cwd: cwd, Env: []string{"PI_CODING_AGENT_DIR=" + t.TempDir()},
+		// Pi 1.9 requires explicit trust to load this temporary project's
+		// skill and append prompt. Limit that trust to this test process.
+		Args:      []string{"--approve"},
 		Provider:  Provider{BaseURL: server.URL, Token: "local-test-key"},
 		Extension: ext, Models: []string{"miya-prompt-test"}, Model: "miya-prompt-test",
 	}, func(e Event) {

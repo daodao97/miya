@@ -171,6 +171,7 @@ func windows() ([]Window, error) {
 				if name := goString(app.Send(sel("localizedName"))); name != "" {
 					w.App = name
 				}
+				w.RegularApp = objc.Send[int](app, sel("activationPolicy")) == 0
 			}
 			out = append(out, w)
 		}

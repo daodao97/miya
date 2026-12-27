@@ -6,12 +6,35 @@ import (
 )
 
 func TestInputValidation(t *testing.T) {
-	for _, in := range []Input{{Kind: "click", X: .3, Y: .7}, {Kind: "drag", ToX: 1, ToY: 1}, {Kind: "text", Text: "中文 🐈 password"}, {Kind: "key", Key: "l", Modifier: "command"}, {Kind: "scroll", DeltaY: -1000}} {
+	for _, in := range []Input{
+		{Kind: "click", X: .3, Y: .7},
+		{Kind: "drag", ToX: 1, ToY: 1},
+		{Kind: "dragStart", X: .2, Y: .4},
+		{Kind: "dragMove", X: .5, Y: .6},
+		{Kind: "dragEnd", X: .8, Y: .8},
+		{Kind: "text", Text: "中文 🐈 password"},
+		{Kind: "key", Key: "l", Modifier: "command"},
+		{Kind: "key", Key: "w", Modifier: "command"},
+		{Kind: "key", Key: "space", Modifier: "command"},
+		{Kind: "key", Key: "z", Modifier: "command,shift"},
+		{Kind: "scroll", DeltaY: -1000},
+	} {
 		if err := in.Validate(); err != nil {
 			t.Fatalf("valid input rejected: %+v: %v", in, err)
 		}
 	}
-	for _, in := range []Input{{Kind: "launch"}, {Kind: "click", X: math.NaN()}, {Kind: "click", Y: math.Inf(1)}, {Kind: "drag", ToX: 1.1}, {Kind: "key", Key: "unknown"}, {Kind: "key", Key: "a", Modifier: "arbitrary"}, {Kind: "scroll", DeltaY: 1001}, {Kind: "text"}, {Kind: "text", Text: string([]byte{0xff})}} {
+	for _, in := range []Input{
+		{Kind: "launch"},
+		{Kind: "click", X: math.NaN()},
+		{Kind: "click", Y: math.Inf(1)},
+		{Kind: "drag", ToX: 1.1},
+		{Kind: "key", Key: "unknown"},
+		{Kind: "key", Key: "a", Modifier: "arbitrary"},
+		{Kind: "key", Key: "a", Modifier: "command,arbitrary"},
+		{Kind: "scroll", DeltaY: 1001},
+		{Kind: "text"},
+		{Kind: "text", Text: string([]byte{0xff})},
+	} {
 		if err := in.Validate(); err == nil {
 			t.Fatalf("invalid input accepted: %+v", in)
 		}

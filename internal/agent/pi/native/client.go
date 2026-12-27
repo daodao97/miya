@@ -6,27 +6,28 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"miya/internal/agent/cli"
+	"miya/internal/interaction"
 	"miya/internal/processenv"
+	"miya/internal/textutil"
 )
 
 // ProviderName is the provider Miya's extension registers.
 const ProviderName = "miya-claude"
 
 type Options struct {
-	Binary string
+	Dialogs bool // route extension dialogs to the event handler
+	Binary  string
 	// Args go before Miya's own options, Env is added to the environment.
 	Args, Env []string
 	Cwd       string
@@ -121,7 +122,7 @@ type Event struct {
 	PartialResult *ToolResult     `json:"partialResult,omitempty"`
 	IsError       bool            `json:"isError,omitempty"`
 
-	Method string `json:"method,omitempty"`
+	Dialog *Dialog `json:"-"`
 
 	ErrorMessage string `json:"errorMessage,omitempty"`
 	FinalError   string `json:"finalError,omitempty"`
@@ -131,11 +132,12 @@ type Event struct {
 
 // State is get_state's answer.
 type State struct {
-	SessionFile string `json:"sessionFile"`
-	SessionID   string `json:"sessionId"`
-	SessionName string `json:"sessionName"`
-	IsStreaming bool   `json:"isStreaming"`
-	Model       *struct {
+	SessionFile  string `json:"sessionFile"`
+	SessionID    string `json:"sessionId"`
+	SessionName  string `json:"sessionName"`
+	MessageCount int    `json:"messageCount"`
+	IsStreaming  bool   `json:"isStreaming"`
+	Model        *struct {
 		ID       string `json:"id"`
 		Provider string `json:"provider"`
 	} `json:"model"`
@@ -153,13 +155,15 @@ func Input(text string, paths []string) (string, []Image, error) {
 	var images []Image
 	var files []string
 	for _, p := range paths {
-		typ := mime.TypeByExtension(filepath.Ext(p))
-		if strings.HasPrefix(typ, "image/") {
-			data, err := os.ReadFile(p)
+		typ, data, isImage, err := cli.ReadImageAttachment(p, 20<<20)
+		if isImage {
+			if errors.Is(err, cli.ErrImageTooLarge) {
+				return "", nil, fmt.Errorf("Image is too large: %s", filepath.Base(p))
+			}
 			if err != nil {
 				return "", nil, err
 			}
-			images = append(images, Image{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: strings.Split(typ, ";")[0]})
+			images = append(images, Image{Type: "image", Data: data, MimeType: typ})
 			continue
 		}
 		files = append(files, p)
@@ -172,6 +176,7 @@ func Input(text string, paths []string) (string, []Image, error) {
 
 // Client is one running pi process.
 type Client struct {
+	dialogs   bool
 	binary    string
 	pid       int
 	epoch     string
@@ -197,6 +202,13 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 	if err != nil {
 		return nil, fmt.Errorf("prepare pi system prompt: %w", err)
 	}
+	if o.Dialogs {
+		path, err := extensionFile("miya-questions.ts", questionSource)
+		if err != nil {
+			return nil, fmt.Errorf("prepare pi questions: %w", err)
+		}
+		o.Args = append(o.Args, "--extension", path)
+	}
 	o.Binary, err = processenv.PinWSL(parent, o.Binary)
 	if err != nil {
 		return nil, err
@@ -206,28 +218,17 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 	cmd := processenv.CommandContext(ctx, o.Binary, args...)
 	cmd.Dir = o.Cwd
 	cmd.Env = processenv.Environ(o.Binary, env...)
-	configureProcess(cmd)
+	cli.IsolateReader(cmd)
 	cmd.WaitDelay = 2 * time.Second
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		in.Close()
-		cancel()
-		return nil, err
-	}
-	stderr := &tail{max: 4096}
+	stderr := cli.NewTailBuffer(4096)
 	cmd.Stderr = stderr
 	processenv.Prepare(cmd)
-	if err = cmd.Start(); err != nil {
-		in.Close()
+	in, out, err := cli.StartStdio(cmd)
+	if err != nil {
 		cancel()
 		return nil, err
 	}
-	c := &Client{binary: o.Binary, pid: cmd.Process.Pid, epoch: fmt.Sprintf("pi:%d:%d", cmd.Process.Pid, time.Now().UnixNano()), in: in, cancel: cancel, done: make(chan struct{}), pending: map[string]chan Event{}}
+	c := &Client{dialogs: o.Dialogs, binary: o.Binary, pid: cmd.Process.Pid, epoch: fmt.Sprintf("pi:%d:%d", cmd.Process.Pid, time.Now().UnixNano()), in: in, cancel: cancel, done: make(chan struct{}), pending: map[string]chan Event{}}
 	go func() {
 		defer close(c.done)
 		defer cancel()
@@ -262,7 +263,18 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 
 // launch is pi's command line and the variables Miya adds for its extension.
 func launch(o Options) (args, env []string) {
-	args = append(append([]string(nil), o.Args...), "--mode", "rpc")
+	args, env = launchIn(o, "--mode", "rpc")
+	if o.Dialogs {
+		// Pi accepts repeated append flags, including user-supplied prompt files.
+		args = append(args, "--append-system-prompt", interaction.DecisionPrompt("miya_ask_question"))
+	}
+	return args, env
+}
+
+// launchIn is launch with mode, pi's options of how it runs, in place of
+// a conversation's RPC.
+func launchIn(o Options, mode ...string) (args, env []string) {
+	args = append(append([]string(nil), o.Args...), mode...)
 	env = append([]string(nil), o.Env...)
 	if o.Provider.Usable() && o.Extension != "" {
 		models, _ := json.Marshal(o.Models)
@@ -292,7 +304,23 @@ func launch(o Options) (args, env []string) {
 
 func (c *Client) receive(line []byte, onEvent func(Event)) {
 	var e Event
-	if json.Unmarshal(processenv.ProtocolPaths(line, c.binary, false), &e) != nil {
+	data := processenv.ProtocolPaths(line, c.binary, false)
+	// Extension dialogs use a string "message", unlike agent messages.
+	if bytes.Contains(data, []byte(`"extension_ui_request"`)) {
+		var d Dialog
+		if json.Unmarshal(data, &d) == nil && d.Type == "extension_ui_request" {
+			switch d.Method {
+			case "confirm", "select", "input", "editor":
+				if c.dialogs && onEvent != nil {
+					onEvent(Event{Type: d.Type, ID: d.ID, Dialog: &d})
+				} else {
+					go c.ReplyDialog(d.ID, nil)
+				}
+			}
+			return
+		}
+	}
+	if json.Unmarshal(data, &e) != nil {
 		return
 	}
 	switch e.Type {
@@ -309,17 +337,32 @@ func (c *Client) receive(line []byte, onEvent func(Event)) {
 		c.streaming.Store(true)
 	case "agent_end":
 		c.streaming.Store(false)
-	case "extension_ui_request":
-		// Miya has no dialogs for extensions yet: dismiss them rather than
-		// leave the agent waiting on one nobody sees.
-		switch e.Method {
-		case "select", "confirm", "input", "editor":
-			go c.write(map[string]any{"type": "extension_ui_response", "id": e.ID, "cancelled": true})
-		}
 	}
 	if onEvent != nil {
 		onEvent(e)
 	}
+}
+
+type Dialog struct {
+	Type, ID, Method, Title, Message, Placeholder, Prefill string
+	Options                                                []string
+	Timeout                                                int64
+}
+
+// A nil answer cancels the dialog. Confirm returns a boolean, even for No.
+func (c *Client) ReplyDialog(id string, answer any) error {
+	response := map[string]any{"type": "extension_ui_response", "id": id}
+	switch v := answer.(type) {
+	case nil:
+		response["cancelled"] = true
+	case bool:
+		response["confirmed"] = v
+	case string:
+		response["value"] = v
+	default:
+		return errors.New("invalid pi dialog answer")
+	}
+	return c.write(response)
 }
 
 func (c *Client) failPending() {
@@ -363,7 +406,7 @@ func (c *Client) Call(ctx context.Context, cmd map[string]any) (Event, error) {
 			return Event{}, errors.New("pi exited")
 		}
 		if !e.Success {
-			return e, errors.New("pi: " + firstNonEmpty(e.Error, "command "+e.Command+" failed"))
+			return e, errors.New("pi: " + textutil.FirstNonEmpty(e.Error, "command "+e.Command+" failed"))
 		}
 		return e, nil
 	case <-ctx.Done():
@@ -442,42 +485,10 @@ func (c *Client) Alive() bool {
 	}
 }
 
-// tail keeps the end of what a process writes.
-type tail struct {
-	mu  sync.Mutex
-	buf []byte
-	max int
-}
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > t.max {
-		t.buf = t.buf[len(t.buf)-t.max:]
-	}
-	return len(p), nil
-}
-
-func (t *tail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
-}
-
 func lastLines(s string, n int) string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

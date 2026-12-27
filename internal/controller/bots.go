@@ -1,133 +1,216 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
+	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
 	"miya/internal/automation"
 	"miya/internal/bot"
+	botchannel "miya/internal/bot/channel"
 	"miya/internal/chat/model"
-	msgfmt "miya/internal/chat/presentation"
+	dg "miya/internal/delegation"
+	mcpproto "miya/internal/mcp/protocol"
+	"miya/internal/memory/manager"
+	projectgit "miya/internal/project/git"
+	"miya/internal/textutil"
+	"miya/internal/uiruntime"
 )
 
-// botState is the Bots where a controller keeps them. The service owns the
-// store. A window has the list the service sent, and the Bot its empty
-// conversation is for.
-type botState struct {
-	store bot.Store
-	path  string
-	// pending are the conversations the person started with a Bot whose
-	// agent has not named the session yet: thread ID to Bot ID.
-	pending map[int]string
-	// tasks are the Bot's other conversations waiting for their session: the
-	// ones delegated tasks started, and the ones the person left for a new one.
-	tasks map[int]string
-	// reviews are the automatic reviews of conversations since the person
-	// last wrote in them (bots_review.go).
-	reviews map[int]reviewState
-	mirror  []bot.Bot
-	draft   string
+type botControllerState struct {
+	store      *bot.Store
+	secrets    *bot.SecretStore
+	turns      *bot.TurnContext
+	channels   *botchannel.Manager
+	tidyStop   func()
+	turnSeq    atomic.Uint64
+	recipients map[int][]string // explicit group addressees for the active turn
 }
 
-// StartBots loads the Bots kept at path. The service calls it; a window gets
-// the Bots with the service's state.
-func (c *Controller) StartBots(path string) {
-	c.bots.store, c.bots.path = bot.Load(path), path
-	c.bots.pending, c.bots.tasks = map[int]string{}, map[int]string{}
-}
-
-// Bots lists the Bots, each with its standing conversation's thread while
-// the session is not known.
-func (c *Controller) Bots() []bot.Bot {
-	if c.Remote != nil {
-		return c.bots.mirror
+func (c *Controller) initBotSignals() {
+	if c.Bots == nil || c.SetBots == nil {
+		c.Bots, c.SetBots = uiruntime.CreateSignal([]bot.View{})
 	}
-	out := append([]bot.Bot(nil), c.bots.store.Bots...)
-	for thread, id := range c.bots.pending {
-		for i := range out {
-			if out[i].ID == id {
-				out[i].Thread = thread
+}
+
+// InitBots opens the bot store at root (defaulting to bot.DefaultDir()) and
+// loads existing bots into controller state.
+func (c *Controller) InitBots(root string) {
+	c.initBotSignals()
+	if c.Remote != nil {
+		return
+	}
+	if root == "" {
+		root = bot.DefaultDir()
+	}
+	store, err := bot.NewStore(root)
+	if err != nil {
+		log.Printf("miya: bots store: %v", err)
+		return
+	}
+	c.botsState.store = store
+	c.botsState.secrets = bot.NewSecretStore(store.Root())
+	c.botsState.turns = bot.NewTurnContext()
+	c.SetBots(store.List())
+}
+
+// EnsureDefaultBot seeds the built-in Miya coordinator bot on fresh setups so
+// users have a ready-to-use cross-project assistant out of the box.
+func (c *Controller) EnsureDefaultBot() {
+	if c.Remote != nil || c.botsState.store == nil {
+		return
+	}
+	agent := ""
+	if avail := c.AvailableAgents(); len(avail) > 0 {
+		agent = avail[0]
+		if cur := c.CurrentAgent(); cur != "" {
+			for _, id := range avail {
+				if id == cur {
+					agent = cur
+					break
+				}
 			}
 		}
 	}
-	return out
+	if agent == "" {
+		agent = textutil.FirstNonEmpty(c.CurrentAgent(), model.AgentCodex)
+	}
+	pid := ""
+	if len(c.Profiles.Profiles) > 0 && agent != "" {
+		pid = c.DefaultProfileID(agent)
+	}
+	pol := agentpolicy.Normalize(c.SelectedPermissionPolicy())
+	if _, created, err := c.botsState.store.EnsureDefault(agent, pid, pol); err != nil {
+		log.Printf("miya: ensure default bot: %v", err)
+	} else if created {
+		c.botsChanged()
+	}
 }
 
-// BotOp changes the Bots where they are kept: botSave adds or edits one,
-// botDelete removes it, botReset makes the next message start a new
-// conversation, keeping the old one the Bot's. A window's call waits for the
-// service.
-func (c *Controller) BotOp(op string, r bot.Request) (bot.Bot, error) {
+func (c *Controller) ensureBotStore() (*bot.Store, error) {
+	if c.botsState.store != nil {
+		return c.botsState.store, nil
+	}
+	store, err := bot.NewStore(bot.DefaultDir())
+	if err != nil {
+		return nil, err
+	}
+	c.botsState.store = store
+	if c.botsState.turns == nil {
+		c.botsState.turns = bot.NewTurnContext()
+	}
+	return store, nil
+}
+
+func (c *Controller) botsChanged() {
+	if c.botsState.store != nil && c.SetBots != nil {
+		c.SetBots(c.botsState.store.List())
+	}
+	c.BotsRevision++
+	c.stateChanged()
+}
+
+// BotModelChoices returns the available model and thinking effort IDs for a
+// bot's configured agent/profile so settings can offer lightweight overrides.
+func (c *Controller) BotModelChoices(agentID, profileID string) ([]string, []string) {
+	agentID = model.NormalizeAgentID(agentID)
+	if agentID == "" {
+		return nil, nil
+	}
+	if len(c.Profiles.Profiles) > 0 && strings.TrimSpace(profileID) != "" {
+		if b, err := c.BackendForProfile(profileID); err == nil && b != nil {
+			return b.ModelChoices(), b.EffortChoices()
+		}
+	}
+	if b := c.BackendFor(agentID); b != nil {
+		return b.ModelChoices(), b.EffortChoices()
+	}
+	return nil, nil
+}
+
+// BotViews returns all configured bots on this host (or mirrored from service).
+func (c *Controller) BotViews() []bot.View {
 	if c.Remote != nil {
-		var out bot.Bot
-		err := c.Remote.Call(op, r, &out)
-		return out, err
+		if c.Bots != nil {
+			return append([]bot.View(nil), c.Bots()...)
+		}
+		return nil
 	}
-	var out bot.Bot
-	switch op {
-	case "botSave":
-		b := r.Bot
-		if err := b.Normalize(); err != nil {
-			return bot.Bot{}, err
-		}
-		if !registeredBackend(b.Agent) {
-			return bot.Bot{}, errors.New(tr("Choose an agent for the Bot"))
-		}
-		for _, p := range b.AllProjects() {
-			if !c.knownProject(p) {
-				return bot.Bot{}, errors.New(tr("Add the project to Miya before giving it a Bot"))
-			}
-		}
-		old, existed := bot.Bot{}, false
-		if i, ok := c.bots.store.Find(b.ID); ok {
-			old, existed = c.bots.store.Bots[i], true
-		}
-		saved, err := c.bots.store.Put(b)
-		if err != nil {
-			return bot.Bot{}, err
-		}
-		if existed && (old.Agent != saved.Agent || old.Project != saved.Project) {
-			c.forgetBotThread(saved.ID)
-		}
-		out = saved
-	case "botRead":
-		if !c.bots.store.ReadReports(r.ID) {
-			return bot.Bot{}, nil
-		}
-	case "botDelete", "botReset":
-		ok := false
-		if op == "botDelete" {
-			ok = c.bots.store.Delete(r.ID)
-		} else {
-			ok = c.bots.store.Reset(r.ID)
-		}
-		if !ok {
-			return bot.Bot{}, errors.New(tr("This Bot no longer exists"))
-		}
-		if op == "botDelete" {
-			c.forgetBotThread(r.ID)
-		} else {
-			c.leaveBotThread(r.ID)
-		}
-	default:
-		return bot.Bot{}, fmt.Errorf("unknown Bot operation %q", op)
+	if c.botsState.store != nil {
+		return c.botsState.store.List()
 	}
-	err := c.saveBots()
-	if c.Revision != nil {
-		c.SetRevision(c.Revision() + 1)
+	if c.Bots != nil {
+		return append([]bot.View(nil), c.Bots()...)
 	}
-	return out, err
+	return nil
 }
 
-func (c *Controller) knownProject(path string) bool {
-	if path == c.Cwd {
+// isBotHomePath reports whether path lives under the bots home root (either
+// this controller's store root or the default appdir bots root).
+func (c *Controller) isBotHomePath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if c.botsState.store != nil && c.botsState.store.IsHomePath(path) {
 		return true
 	}
+	return bot.IsHomePath(path)
+}
+
+func (c *Controller) isInternalWorkspace(path string) bool {
+	return legacyContactWorkspace(path) || c.isBotHomePath(path) || isDesktopVoiceWorkspace(path)
+}
+
+// BotForPath returns the bot owning workspace path, if any.
+func (c *Controller) BotForPath(path string) (bot.Bot, bool) {
+	if path == "" {
+		return bot.Bot{}, false
+	}
+	if c.botsState.store != nil {
+		return c.botsState.store.ByHomePath(path)
+	}
+	// Mirror windows can match against mirrored BotViews.
+	clean := filepath.Clean(path)
+	for _, v := range c.BotViews() {
+		if filepath.Clean(v.HomePath) == clean {
+			return bot.Bot{
+				ID: v.ID, Builtin: v.Builtin, Version: v.Version, Name: v.Name, Avatar: v.Avatar, Folder: v.Folder, Members: v.Members,
+				Agent: v.Agent, ProfileID: v.ProfileID, Model: v.Model, Effort: v.Effort, Policy: v.Policy,
+				Paused: v.Paused, FirstRun: v.FirstRun, HomeServerID: v.HomeServerID,
+				HomeAgent: v.HomeAgent, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+			}, true
+		}
+	}
+	return bot.Bot{}, false
+}
+
+// BotIDForWorkspace returns the bot ID owning workspace path, or "" if not a bot home.
+func (c *Controller) BotIDForWorkspace(path string) string {
+	b, ok := c.BotForPath(path)
+	if !ok {
+		return ""
+	}
+	return b.ID
+}
+
+// IsRegisteredProject reports whether path is an explicit non-internal project in Miya.
+func (c *Controller) IsRegisteredProject(path string) bool {
+	if path == "" || c.isInternalWorkspace(path) {
+		return false
+	}
+	clean := filepath.Clean(path)
 	if c.Projects != nil {
 		for _, p := range c.Projects() {
-			if p.Path == path {
+			if filepath.Clean(p.Path) == clean {
 				return true
 			}
 		}
@@ -135,250 +218,626 @@ func (c *Controller) knownProject(path string) bool {
 	return false
 }
 
-func (c *Controller) saveBots() error {
-	if c.bots.path == "" {
+// RegisteredProjects returns all registered code projects on this machine for
+// MCP tools, enriched with waiting-thread counts and live Git status.
+func (c *Controller) RegisteredProjects() []mcpproto.ProjectInfo {
+	if c.Projects == nil {
 		return nil
 	}
-	return c.bots.store.Save(c.bots.path)
-}
-
-// forgetBotThread drops a Bot's conversations that wait for their session.
-func (c *Controller) forgetBotThread(id string) {
-	for thread, pending := range c.bots.pending {
-		if pending == id {
-			delete(c.bots.pending, thread)
-		}
-	}
-	for thread, task := range c.bots.tasks {
-		if task == id {
-			delete(c.bots.tasks, thread)
-		}
-	}
-}
-
-// leaveBotThread keeps the conversation the person started with a Bot, still
-// waiting for its session, among the Bot's other conversations.
-func (c *Controller) leaveBotThread(id string) {
-	for thread, pending := range c.bots.pending {
-		if pending == id {
-			delete(c.bots.pending, thread)
-			if c.bots.tasks == nil {
-				c.bots.tasks = map[int]string{}
-			}
-			c.bots.tasks[thread] = id
-		}
-	}
-}
-
-// BotThread is the conversation the person talks to a Bot in, among the
-// loaded ones, or the zero Thread.
-func (c *Controller) BotThread(b bot.Bot) model.Thread {
-	if b.Thread != 0 {
-		return c.ThreadWithID(b.Thread)
-	}
-	if b.Session == "" {
-		return model.Thread{}
-	}
-	threads := c.ProjectCache[b.Project]
-	if b.Project == c.Cwd && c.Threads != nil {
-		threads = c.Threads()
-	}
-	for _, t := range threads {
-		if t.ServerID == b.Session && model.ThreadAgent(t) == b.Agent {
-			return t
-		}
-	}
-	return model.Thread{}
-}
-
-// SetDraftBot makes the window's empty conversation a message to a Bot.
-func (c *Controller) SetDraftBot(id string) { c.bots.draft = id }
-
-// CurrentBot is the Bot whose standing conversation is open, or the one the
-// window's empty conversation is for.
-func (c *Controller) CurrentBot() (bot.Bot, bool) {
-	cur := c.Current()
-	if cur.ID == 0 && c.bots.draft == "" {
-		return bot.Bot{}, false
-	}
-	for _, b := range c.Bots() {
-		if cur.ID == 0 {
-			// The first message starts the conversation in the Bot's project.
-			if b.ID == c.bots.draft && b.Project == c.Cwd {
-				return b, true
-			}
-		} else if c.BotThread(b).ID == cur.ID {
-			return b, true
-		}
-	}
-	return bot.Bot{}, false
-}
-
-// botRequest points a message for a Bot at its standing conversation. When
-// the Bot has none it returns the ID of the Bot the message starts one for,
-// with that Bot's agent, project and settings in the request.
-func (c *Controller) botRequest(req model.SendRequest) (model.SendRequest, string, error) {
-	for _, b := range c.Bots() {
-		if b.ID != req.Bot {
+	projects := c.Projects()
+	out := make([]mcpproto.ProjectInfo, 0, len(projects))
+	for _, p := range projects {
+		if c.isInternalWorkspace(p.Path) {
 			continue
 		}
-		req.Model, req.Effort, req.ExplicitSettings = b.Model, b.Effort, false
-		if t := c.BotThread(b); t.ID != 0 {
-			// The conversation keeps the permission it was started with.
-			req.ThreadID, req.Policy = t.ID, ""
-			return req, "", nil
+		threads := c.projectThreads(p.Path)
+		busy := false
+		waiting := 0
+		for _, t := range threads {
+			if t.Busy || t.Loading {
+				busy = true
+			}
+			if c.ThreadAwaitsUser(t) {
+				waiting++
+			}
 		}
-		if b.Session != "" {
-			// Never start a second conversation over one that is only not loaded.
-			return req, "", errors.New(tr("This Bot's conversation is not loaded yet. Try again in a moment, or start a new conversation from the Bot's menu"))
-		}
-		req.Agent, req.Project = b.Agent, b.Project
-		if policy := botPolicy(b); policy != "" {
-			req.Policy = policy
-		}
-		return req, b.ID, nil
+		out = append(out, mcpproto.ProjectInfo{
+			Name:    p.Name,
+			Path:    p.Path,
+			Busy:    busy,
+			Threads: len(threads),
+			Waiting: waiting,
+		})
 	}
-	return req, "", errors.New(tr("This Bot no longer exists"))
+	if len(out) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+		defer cancel()
+		var wg sync.WaitGroup
+		for i := range out {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				st, err := projectgit.CollectRepoStatus(ctx, out[idx].Path)
+				if err != nil || !st.IsRepo {
+					return
+				}
+				out[idx].Branch = st.HeadLabel()
+				out[idx].Dirty = st.TotalChanges()
+				out[idx].Ahead = st.Ahead
+				out[idx].Behind = st.Behind
+			}(i)
+		}
+		wg.Wait()
+	}
+	return out
 }
 
-// botPolicy is the permission a Bot's access level gives the conversation it
-// starts, empty to follow the permission picked in the window.
-func botPolicy(b bot.Bot) string { return automation.Access(b.Access).Policy() }
-
-// startBotThread sends the message that starts a conversation of a Bot and
-// records the conversation as the Bot's: the one the person talks to it in,
-// or, for a delegated task, another one. SubmitExpanded adds the charter.
-func (c *Controller) startBotThread(id string, req model.SendRequest, task bool) int {
-	if _, ok := c.bots.store.Find(id); !ok {
-		return 0
+func (c *Controller) CreateBot(in bot.CreateInput) (bot.View, error) {
+	if c.Remote != nil {
+		var view bot.View
+		err := c.Remote.Call("botCreate", in, &view)
+		return view, err
 	}
-	thread := c.SubmitExpanded(req)
-	if thread == 0 {
-		return 0
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return bot.View{}, err
 	}
-	if !task {
-		c.leaveBotThread(id)
+	if in.Agent != "" {
+		in.Agent = model.NormalizeAgentID(in.Agent)
 	}
-	if t := c.ThreadWithID(thread); t.ServerID != "" && task {
-		c.bots.store.AddOther(id, t.ServerID)
-	} else if t.ServerID != "" {
-		c.bots.store.SetSession(id, t.ServerID)
-	} else if task {
-		if c.bots.tasks == nil {
-			c.bots.tasks = map[int]string{}
+	in.ProfileID = strings.TrimSpace(in.ProfileID)
+	if len(c.Profiles.Profiles) > 0 {
+		if in.ProfileID != "" {
+			p, ok := c.Profiles.Find(in.ProfileID)
+			if !ok {
+				return bot.View{}, fmt.Errorf("profile %q not found", in.ProfileID)
+			}
+			if _, err := c.BackendForProfile(in.ProfileID); err != nil {
+				return bot.View{}, err
+			}
+			if in.Agent != "" && in.Agent != p.Agent {
+				return bot.View{}, fmt.Errorf("profile %q does not belong to agent %s", in.ProfileID, in.Agent)
+			}
+			in.Agent = p.Agent
+		} else if in.Agent != "" {
+			in.ProfileID = c.DefaultProfileID(in.Agent)
 		}
-		c.bots.tasks[thread] = id
-	} else {
-		if c.bots.pending == nil {
-			c.bots.pending = map[int]string{}
-		}
-		c.bots.pending[thread] = id
 	}
-	if err := c.saveBots(); err != nil && c.SetStatus != nil {
-		c.SetStatus(err.Error())
+	if in.Policy != "" {
+		in.Policy = agentpolicy.Normalize(in.Policy)
 	}
-	if c.Revision != nil {
-		c.SetRevision(c.Revision() + 1)
+	view, err := store.Create(in)
+	if err != nil {
+		return bot.View{}, err
 	}
-	return thread
+	c.botsChanged()
+	return view, nil
 }
 
-// botThreadUpdated keeps a Bot's record of its conversations as one in
-// project changes: the session once the agent names it or moves it, and the
-// start of each finished reply in the conversation the person talks to the
-// Bot in. Update announces the change.
-func (c *Controller) botThreadUpdated(old, t model.Thread, project string) {
-	if len(c.bots.store.Bots) == 0 {
-		return
+func (c *Controller) UpdateBot(in bot.UpdateInput) (bot.View, error) {
+	if c.Remote != nil {
+		var view bot.View
+		err := c.Remote.Call("botUpdate", in, &view)
+		return view, err
 	}
-	id, current, changed := "", false, false
-	if waiting, ok := c.bots.pending[t.ID]; ok {
-		id, current = waiting, true
-		if t.ServerID != "" {
-			delete(c.bots.pending, t.ID)
-			changed = c.bots.store.SetSession(id, t.ServerID)
-		}
-	} else if waiting, ok := c.bots.tasks[t.ID]; ok {
-		id = waiting
-		if t.ServerID != "" {
-			delete(c.bots.tasks, t.ID)
-			changed = c.bots.store.AddOther(id, t.ServerID)
-		}
-	} else if i, ok := c.bots.store.Match(model.ThreadAgent(old), project, old.ServerID); ok {
-		b := c.bots.store.Bots[i]
-		id, current = b.ID, b.Session == old.ServerID
-		if t.ServerID != "" {
-			changed = c.bots.store.Rename(id, old.ServerID, t.ServerID)
-		}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return bot.View{}, err
 	}
-	if _, ok := c.bots.store.Find(id); !ok {
-		delete(c.bots.pending, t.ID)
-		delete(c.bots.tasks, t.ID)
-		return
+	if in.Agent != nil && *in.Agent != "" {
+		norm := model.NormalizeAgentID(*in.Agent)
+		in.Agent = &norm
 	}
-	if current && old.Busy && !t.Busy {
-		if preview := bot.PreviewOf(msgfmt.LastReply(t.Messages)); preview != "" {
-			changed = c.bots.store.SetPreview(id, preview) || changed
-		}
-		if i, ok := c.bots.store.Find(id); ok {
-			c.reviewTurn(c.bots.store.Bots[i], t)
-		}
-	}
-	// A task the Bot finished is posted in its chat. Runs of automations are
-	// posted by the runner, which knows when one found nothing new.
-	if !current && old.Busy && !t.Busy && t.ServerID != "" && t.ExecutionID != "" && t.Automation == "" {
-		title := strings.Join(strings.Fields(t.Title), " ")
-		if title == "" {
-			title = tr("Finished a task")
-		}
-		changed = c.bots.store.AddReport(id, bot.Report{Session: t.ServerID, Project: project, Kind: "task", Title: title, Summary: bot.Summary(msgfmt.LastReply(t.Messages)), At: time.Now()}) || changed
-	}
-	if changed {
-		if err := c.saveBots(); err != nil && c.SetStatus != nil {
-			c.SetStatus(err.Error())
-		}
-	}
-}
-
-// ThreadBot is the ID and own project of the Bot a conversation belongs to,
-// or empty: MCP tools use it for the Bot's memory.
-func (c *Controller) ThreadBot(t model.Thread) (string, string) {
-	if b, ok := c.botOf(t, ""); ok {
-		return b.ID, b.Project
-	}
-	return "", ""
-}
-
-// botOf is the Bot a conversation belongs to: the one a message names, or
-// the one whose conversations include it.
-func (c *Controller) botOf(t model.Thread, id string) (bot.Bot, bool) {
-	if id == "" && t.ID != 0 {
-		if id = c.bots.pending[t.ID]; id == "" {
-			id = c.bots.tasks[t.ID]
-		}
-		if id == "" {
-			if i, ok := c.bots.store.Match(model.ThreadAgent(t), c.ThreadWorkspace(t.ID), t.ServerID); ok {
-				return c.bots.store.Bots[i], true
+	if len(c.Profiles.Profiles) > 0 {
+		if in.ProfileID != nil {
+			pid := strings.TrimSpace(*in.ProfileID)
+			in.ProfileID = &pid
+			if pid != "" {
+				p, ok := c.Profiles.Find(pid)
+				if !ok {
+					return bot.View{}, fmt.Errorf("profile %q not found", pid)
+				}
+				if _, err := c.BackendForProfile(pid); err != nil {
+					return bot.View{}, err
+				}
+				if in.Agent != nil && *in.Agent != "" && *in.Agent != p.Agent {
+					return bot.View{}, fmt.Errorf("profile %q does not belong to agent %s", pid, *in.Agent)
+				}
+				agentCopy := p.Agent
+				in.Agent = &agentCopy
+			}
+		} else if in.Agent != nil && *in.Agent != "" {
+			if existing, ok := store.Get(in.ID); ok && existing.Agent != *in.Agent {
+				pid := c.DefaultProfileID(*in.Agent)
+				in.ProfileID = &pid
 			}
 		}
 	}
-	if i, ok := c.bots.store.Find(id); ok {
-		return c.bots.store.Bots[i], true
+	if in.Policy != nil && *in.Policy != "" {
+		norm := agentpolicy.Normalize(*in.Policy)
+		in.Policy = &norm
 	}
-	return bot.Bot{}, false
-}
-
-// BotReportThread is the conversation of a Bot's report among the loaded
-// ones, or the zero Thread.
-func (c *Controller) BotReportThread(r bot.Report) model.Thread {
-	threads := c.ProjectCache[r.Project]
-	if r.Project == c.Cwd && c.Threads != nil {
-		threads = c.Threads()
+	view, err := store.Update(in)
+	if err != nil {
+		return bot.View{}, err
 	}
-	for _, t := range threads {
-		if t.ServerID == r.Session && r.Session != "" {
-			return t
+	if b, ok := store.Get(in.ID); ok && b.LookAround.AutomationID != "" && c.Auto != nil {
+		if in.Agent != nil || in.ProfileID != nil {
+			if idx, found := c.Auto.Store.Find(b.LookAround.AutomationID); found {
+				autoCopy := c.Auto.Store.Automations[idx]
+				autoCopy.Agent = textFirst(b.Agent, model.AgentCodex)
+				autoCopy.ProfileID = b.ProfileID
+				if autoCopy.ProfileID == "" && b.Agent != "" {
+					autoCopy.ProfileID = model.LegacyProfileID(b.Agent)
+				}
+				_, _ = c.AutomationOp("automationSave", automation.Request{Automation: &autoCopy})
+			}
+		}
+		if in.Paused != nil {
+			_, _ = c.AutomationOp("automationToggle", automation.Request{ID: b.LookAround.AutomationID, Enabled: b.LookAround.Enabled && !b.Paused})
 		}
 	}
-	return model.Thread{}
+	if in.Paused != nil {
+		c.syncBotChannels()
+	}
+	c.botsChanged()
+	return view, nil
+}
+
+func (c *Controller) BotDetail(id string) (bot.Detail, error) {
+	if c.Remote != nil {
+		var detail bot.Detail
+		err := c.Remote.Call("botDetail", id, &detail)
+		return detail, err
+	}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	detail, err := store.Detail(id)
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	return c.enrichBotDetail(detail), nil
+}
+
+func (c *Controller) SaveBotFiles(in bot.FilesUpdate) (bot.Detail, error) {
+	if c.Remote != nil {
+		var detail bot.Detail
+		err := c.Remote.Call("botSaveFiles", in, &detail)
+		return detail, err
+	}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	detail, err := store.SaveFiles(in)
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	c.botsChanged()
+	return c.enrichBotDetail(detail), nil
+}
+
+func (c *Controller) UndoBotMemory(id string) (bot.Detail, error) {
+	if c.Remote != nil {
+		var detail bot.Detail
+		err := c.Remote.Call("botUndoMemory", id, &detail)
+		return detail, err
+	}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	detail, err := store.UndoMemory(id)
+	if err != nil {
+		return bot.Detail{}, err
+	}
+	c.botsChanged()
+	return c.enrichBotDetail(detail), nil
+}
+
+func (c *Controller) ForgetBotMemory(workspace, fact string) (bool, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return false, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return false, bot.ErrNotFound
+	}
+	forgot, err := store.ForgetMemory(b.ID, fact)
+	if err != nil {
+		return false, err
+	}
+	if forgot {
+		c.botsChanged()
+	}
+	return forgot, nil
+}
+
+func (c *Controller) BotRules(workspace string) ([]string, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, bot.ErrNotFound
+	}
+	return bot.ReadRules(store.HomePath(b)), nil
+}
+
+func (c *Controller) AddBotRule(workspace, rule string) ([]string, bool, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, false, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, false, bot.ErrNotFound
+	}
+	rules, added, err := store.AddRule(b.ID, rule)
+	if err != nil {
+		return nil, false, err
+	}
+	if added {
+		c.botsChanged()
+	}
+	return rules, added, nil
+}
+
+func (c *Controller) RemoveBotRule(workspace, selector string) ([]string, string, bool, error) {
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return nil, "", false, err
+	}
+	b, ok := store.ByHomePath(workspace)
+	if !ok {
+		return nil, "", false, bot.ErrNotFound
+	}
+	rules, removedText, removed, err := store.RemoveRule(b.ID, selector)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if removed {
+		c.botsChanged()
+	}
+	return rules, removedText, removed, nil
+}
+
+func (c *Controller) ResetBotChat(id string) error {
+	if c.Remote != nil {
+		return c.Remote.Call("botNewChat", id, nil)
+	}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return err
+	}
+	if b, ok := store.Get(id); ok && b.HomeServerID != "" && c.botsState.turns != nil {
+		c.botsState.turns.Forget(b.HomeServerID)
+	}
+	if err := store.SetHomeThread(id, "", ""); err != nil {
+		return err
+	}
+	c.botsChanged()
+	return nil
+}
+
+func (c *Controller) DeleteBot(id string, removeFiles bool) error {
+	if c.Remote != nil {
+		return c.Remote.Call("botDelete", struct {
+			ID          string `json:"id"`
+			RemoveFiles bool   `json:"removeFiles"`
+		}{ID: id, RemoveFiles: removeFiles}, nil)
+	}
+	store, err := c.ensureBotStore()
+	if err != nil {
+		return err
+	}
+	b, ok := store.Get(id)
+	if !ok {
+		return bot.ErrNotFound
+	}
+	home := store.HomePath(b)
+	for _, t := range c.projectThreads(home) {
+		if t.Busy {
+			c.StopThread(t.ID)
+		}
+		if c.botsState.turns != nil {
+			c.botsState.turns.Forget(botTurnKey(t))
+		}
+	}
+	if b.LookAround.AutomationID != "" && c.Auto != nil {
+		c.Auto.Delete(b.LookAround.AutomationID)
+	}
+	if err := store.Delete(id, removeFiles); err != nil {
+		return err
+	}
+	if c.botsState.secrets != nil {
+		_ = c.botsState.secrets.DeleteBot(id)
+	}
+	c.syncBotChannels()
+	delete(c.ProjectCache, home)
+	c.botsChanged()
+	return nil
+}
+
+// OpenBot switches the active workspace to the bot's home directory and opens
+// its primary Home Chat (or prepares a new chat with the bot's defaults).
+func (c *Controller) OpenBot(id string, fresh bool) error {
+	var target bot.View
+	found := false
+	for _, v := range c.BotViews() {
+		if v.ID == id {
+			target = v
+			found = true
+			break
+		}
+	}
+	if !found {
+		return bot.ErrNotFound
+	}
+	if fresh {
+		if err := c.ResetBotChat(id); err != nil {
+			return err
+		}
+		target.HomeServerID = ""
+		target.HomeAgent = ""
+	}
+	if err := c.ChangeWorkspace(target.HomePath); err != nil {
+		return err
+	}
+	if !fresh && target.HomeServerID != "" {
+		for _, t := range c.Threads() {
+			if t.ServerID == target.HomeServerID && (target.HomeAgent == "" || model.ThreadAgent(t) == target.HomeAgent) {
+				c.SelectThread(t)
+				return nil
+			}
+		}
+	}
+	c.NewThread()
+	if target.ProfileID != "" {
+		c.SelectProfile(target.ProfileID)
+	} else if target.Agent != "" && c.SetAgent != nil && c.AgentEnabled(target.Agent) {
+		c.SetAgent(target.Agent)
+	}
+	if target.Policy != "" && c.SetDraftPermission != nil {
+		c.SetDraftPermission(target.Policy)
+	}
+	return nil
+}
+
+func botTurnKey(t model.Thread) string {
+	if t.ServerID != "" {
+		return t.ServerID
+	}
+	if t.ID != 0 {
+		return fmt.Sprintf("thread-%d", t.ID)
+	}
+	return ""
+}
+
+// prepareBotTurn injects the Bot Preamble (or compact incremental delta) into
+// req.TurnNote and enforces paused state and bot defaults.
+func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd string) (botID, tempKey string, err error) {
+	if c.Remote != nil || cwd == "" || req == nil || c.botsState.store == nil {
+		return "", "", nil
+	}
+	b, ok := c.botsState.store.ByHomePath(cwd)
+	if !ok {
+		return "", "", nil
+	}
+	if b.Paused {
+		return "", "", errors.New("This bot is paused. Resume it before sending messages.")
+	}
+	if len(b.Members) > 0 && req.Origin == "delegation" {
+		// A discussion reply uses the assigned role, not the moderator's preamble.
+		return "", "", nil
+	}
+	if t.ID == 0 {
+		if req.ProfileID == "" {
+			if b.ProfileID != "" {
+				req.ProfileID = b.ProfileID
+			} else if b.Agent != "" {
+				req.ProfileID = profile.LegacyID(b.Agent)
+			}
+		}
+		if req.Agent == "" && b.Agent != "" {
+			req.Agent = b.Agent
+		}
+		if req.Model == "" && b.Model != "" {
+			req.Model = b.Model
+		}
+		if req.Effort == "" && b.Effort != "" {
+			req.Effort = b.Effort
+		}
+		if req.Policy == "" && b.Policy != "" {
+			req.Policy = b.Policy
+		}
+	}
+	// Pure slash commands go directly to the agent without preamble injection.
+	if manager.Command(req.Text) {
+		return b.ID, "", nil
+	}
+	if c.botsState.turns == nil {
+		c.botsState.turns = bot.NewTurnContext()
+	}
+	sessionKey := botTurnKey(t)
+	if sessionKey == "" {
+		seq := c.botsState.turnSeq.Add(1)
+		sessionKey = fmt.Sprintf("bot-pending-%d", seq)
+		tempKey = sessionKey
+	}
+	files := bot.ReadHomeFiles(c.botsState.store.HomePath(b))
+	recentTasks := c.botRecentTasks(c.botsState.store.HomePath(b))
+	note := c.botsState.turns.PrepareWithTasks(sessionKey, b, files, b.FirstRun, recentTasks)
+	if len(b.Members) > 0 {
+		views := c.BotViews()
+		visible, _ := model.SplitReferenceContext(req.Text)
+		req.GroupRecipients = bot.Mentioned(views, visible)
+		note += "\n\n" + bot.GroupNote(views, cwd, req.GroupRecipients)
+	}
+	if note != "" {
+		if req.TurnNote == "" {
+			req.TurnNote = note
+		} else {
+			req.TurnNote = note + "\n\n" + req.TurnNote
+		}
+	}
+	return b.ID, tempKey, nil
+}
+
+func (c *Controller) botRecentTasks(home string) []bot.RecentTask {
+	if c.Collaboration == nil || c.Collaboration.Manager == nil || home == "" {
+		return nil
+	}
+	threadRefs := map[string]bool{}
+	for _, t := range c.projectThreads(home) {
+		if ref := c.ThreadRef(t).URL(); ref != "" {
+			threadRefs[ref] = true
+		}
+	}
+	if len(threadRefs) == 0 {
+		return nil
+	}
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	snap := c.Collaboration.Manager.View()
+	var matched []dg.Task
+	for _, task := range snap.Tasks {
+		if !threadRefs[task.From] {
+			continue
+		}
+		if dg.Terminal(task.State) && !task.FinishedAt.IsZero() && task.FinishedAt.Before(cutoff) {
+			continue
+		}
+		matched = append(matched, task)
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	sort.Slice(matched, func(i, j int) bool {
+		a, b := matched[i], matched[j]
+		if dg.Terminal(a.State) != dg.Terminal(b.State) {
+			return !dg.Terminal(a.State)
+		}
+		return a.CreatedAt.After(b.CreatedAt)
+	})
+	if len(matched) > 8 {
+		matched = matched[:8]
+	}
+	out := make([]bot.RecentTask, 0, len(matched))
+	for _, t := range matched {
+		proj := filepath.Base(strings.TrimRight(t.Workspace, string(filepath.Separator)))
+		if proj == "." || proj == string(filepath.Separator) {
+			proj = ""
+		}
+		out = append(out, bot.RecentTask{
+			ID:       t.ID,
+			Title:    textutil.FirstNonEmpty(t.Title, t.Prompt),
+			Project:  proj,
+			RoleName: t.RoleName,
+			State:    string(t.State),
+			Waiting:  t.State == dg.NeedsAttention || t.WaitCause == "approval_or_input",
+			Accepted: !t.AcceptedAt.IsZero(),
+		})
+	}
+	return out
+}
+
+func (c *Controller) finishBotTurnSend(botID, tempKey string, threadID int) {
+	if botID == "" || threadID == 0 || c.botsState.store == nil {
+		return
+	}
+	t := c.ThreadWithID(threadID)
+	if t.ID == 0 {
+		return
+	}
+	newKey := botTurnKey(t)
+	if tempKey != "" && newKey != "" && c.botsState.turns != nil {
+		c.botsState.turns.Rebind(tempKey, newKey)
+	}
+	if t.ServerID != "" && (c.botsState.channels == nil || !c.botsState.channels.IsIsolatedThread(t.ID)) {
+		if b, ok := c.botsState.store.Get(botID); ok && b.HomeServerID == "" {
+			if err := c.botsState.store.SetHomeThread(botID, t.ServerID, model.ThreadAgent(t)); err == nil {
+				c.botsChanged()
+			}
+		}
+	}
+}
+
+func (c *Controller) botOnThreadUpdate(old, next model.Thread, cwd string) {
+	if c.Remote != nil || c.botsState.store == nil || next.ID == 0 {
+		return
+	}
+	b, ok := c.botsState.store.ByHomePath(cwd)
+	if !ok {
+		return
+	}
+	if !next.Busy {
+		delete(c.botsState.recipients, next.ID)
+	}
+	if len(b.Members) > 0 && next.IsDelegatedRun() {
+		return
+	}
+	if old.ServerID == "" && next.ServerID != "" {
+		if c.botsState.turns != nil {
+			c.botsState.turns.Rebind(fmt.Sprintf("thread-%d", next.ID), next.ServerID)
+		}
+		if b.HomeServerID == "" && (c.botsState.channels == nil || !c.botsState.channels.IsIsolatedThread(next.ID)) {
+			if err := c.botsState.store.SetHomeThread(b.ID, next.ServerID, model.ThreadAgent(next)); err == nil {
+				c.botsChanged()
+			}
+		}
+	}
+	if old.Busy && !next.Busy && !next.StopRequested && b.FirstRun && botTurnSucceeded(next) {
+		if err := c.botsState.store.MarkFirstRunDone(b.ID); err == nil {
+			c.botsChanged()
+		}
+	}
+	c.notifyBotChannelSettled(old, next)
+}
+
+func botTurnSucceeded(t model.Thread) bool {
+	lastUser := -1
+	for i := len(t.Messages) - 1; i >= 0; i-- {
+		if t.Messages[i].Role == "user" {
+			lastUser = i
+			break
+		}
+	}
+	hasReply := false
+	for i := lastUser + 1; i < len(t.Messages); i++ {
+		m := t.Messages[i]
+		if m.Role == "error" || m.Status == "failed" {
+			return false
+		}
+		if m.Role == "assistant" && strings.TrimSpace(m.Content) != "" {
+			hasReply = true
+		}
+	}
+	return hasReply
+}
+
+// isBotDelegatedCompletion reports whether a settled turn belongs to a worker
+// task delegated by a Bot with completion wakeup enabled. When true, the Bot
+// itself will be woken to synthesize and reply, so Miya suppresses duplicate
+// "worker finished" completion notifications and unread badges (approval and
+// waiting requests are still surfaced immediately).
+func (c *Controller) isBotDelegatedCompletion(old, next model.Thread) bool {
+	execID := strings.TrimSpace(next.ExecutionID)
+	if execID == "" {
+		execID = strings.TrimSpace(old.ExecutionID)
+	}
+	if execID == "" || c.Collaboration == nil || c.Collaboration.Manager == nil {
+		return false
+	}
+	task, err := c.Collaboration.Manager.Read(execID)
+	if err != nil || task.From == "" {
+		return false
+	}
+	if caller, ok := c.ThreadByReference(task.From); ok {
+		return c.BotIDForWorkspace(c.ThreadWorkspace(caller.ID)) != ""
+	}
+	return false
 }

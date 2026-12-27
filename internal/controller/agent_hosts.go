@@ -31,53 +31,62 @@ func (h agentWorkspace) PermissionForThread(t model.Thread) string { return h.pe
 
 var _ agent.Workspace = agentWorkspace{}
 
-type codexAgentHost struct{ agentWorkspace }
+type codexAgentHost struct {
+	agentWorkspace
+	profileID string
+}
 
 func (h codexAgentHost) Snapshot() codexagent.State {
-	c := h.Controller
-	s := codexagent.State{Client: c.Client}
-	if c.Ready != nil {
-		s.Ready = c.Ready()
-	}
-	if c.Status != nil {
-		s.Status = c.Status()
-	}
-	if c.Model != nil {
-		s.Model = c.Model()
-	}
-	if c.Effort != nil {
-		s.Effort = c.Effort()
-	}
-	if c.Models != nil {
-		s.ModelsKnown = true
-		s.Models = c.Models()
-	}
-	return s
+	return h.Controller.codexSnapshotForProfile(h.profileID)
 }
-func (h codexAgentHost) SelectEffort(v string)                         { h.setCodexEffort(v) }
+func (h codexAgentHost) Connect() { h.ConnectProfile(h.profileID) }
+func (h codexAgentHost) RemoveRequest(id json.RawMessage) {
+	h.removeRequestForProfile(h.profileID, id)
+}
+func (h codexAgentHost) SelectModel(v string) {
+	pid := h.Controller.normalizeCodexProfileID(h.profileID)
+	rt := h.Controller.codexRuntimes().Ensure(pid)
+	rt.Model = v
+	rt.Effort = ""
+	for _, m := range rt.Models {
+		if m.Model == v {
+			rt.Effort = SavedCodexEffort(m)
+			break
+		}
+	}
+	if h.Controller.isPrimaryCodexProfile(pid) && h.Controller.SetModel != nil && h.Controller.SetEffort != nil {
+		h.Controller.SelectModel(v)
+	}
+}
+func (h codexAgentHost) SelectEffort(v string) {
+	pid := h.Controller.normalizeCodexProfileID(h.profileID)
+	rt := h.Controller.codexRuntimes().Ensure(pid)
+	rt.Effort = v
+	if h.Controller.isPrimaryCodexProfile(pid) {
+		h.setCodexEffort(v)
+	}
+}
 func (h codexAgentHost) GoalCommand(r model.SendRequest) (int, string) { return h.CodexGoalCommand(r) }
 func (h codexAgentHost) SetFastMode(v bool)                            { h.fastMode = v }
 
 var _ codexagent.Host = codexAgentHost{}
 
-type claudeAgentHost struct{ agentWorkspace }
+type claudeAgentHost struct {
+	agentWorkspace
+	profileID string
+}
 
 func (h claudeAgentHost) Snapshot() claudeagent.State {
-	c := h.Controller
-	return claudeagent.State{Binary: c.ClaudeBinary, Error: c.ClaudeError, Command: c.ClaudeCommand, Model: c.ClaudeModel, Effort: c.ClaudeEffort, DefaultModel: c.claudeDefaultModel, Models: c.claudeModels, Args: c.claudeLaunchArgs(), Env: c.ClaudeEnv}
+	return h.Controller.claudeSnapshotForProfile(h.profileID)
 }
 func (h claudeAgentHost) Run(id int) *claude.Client           { return h.ClaudeRuns[id] }
 func (h claudeAgentHost) Discover()                           { h.loadClaudeSessions() }
 func (h claudeAgentHost) RemoveThread(id int, session string) { h.removeThreadLocal(id, session) }
-func (h claudeAgentHost) SetCommand(v string)                 { h.SetClaudeCommand(v) }
-func (h claudeAgentHost) SetModel(v string)                   { h.setClaudeModel(v) }
-func (h claudeAgentHost) SetEffort(v string)                  { h.setClaudeEffort(v) }
+func (h claudeAgentHost) SetCommand(v string)                 { h.setClaudeCommandForProfile(h.profileID, v) }
+func (h claudeAgentHost) SetModel(v string)                   { h.setClaudeModelForProfile(h.profileID, v) }
+func (h claudeAgentHost) SetEffort(v string)                  { h.setClaudeEffortForProfile(h.profileID, v) }
 func (h claudeAgentHost) Commands(project string, load bool) ([]model.ComposerChoice, bool) {
-	if load {
-		return h.ClaudeCommandsFor(project)
-	}
-	list, known := h.ClaudeCmdCache[project]
-	return list.Choice, known
+	return h.claudeHostCommands(h.profileID, project, load)
 }
 
 var _ claudeagent.Host = claudeAgentHost{}
@@ -126,16 +135,17 @@ func (h claudeAgentHost) ManagedStarted(id int)      { h.managedClaudeStarted(id
 func (h claudeAgentHost) ManagedResult(id int, state dg.State, turn string) {
 	h.managedClaudeResult(id, state, turn)
 }
-func (h claudeAgentHost) NoteModel(model string) { h.NoteClaudeModel(model) }
-func (h claudeAgentHost) RefreshModels()         { h.RefreshClaudeModels() }
+func (h claudeAgentHost) NoteModel(model string) { h.NoteClaudeModelForProfile(h.profileID, model) }
+func (h claudeAgentHost) RefreshModels()         { h.RefreshClaudeModelsForProfile(h.profileID) }
 
 func (c *Controller) codexAdapter() *codexagent.Adapter {
-	return codexagent.New(codexAgentHost{agentWorkspace{c}})
+	return c.codexAdapterFor("")
 }
 func (h codexAgentHost) RemoveThread(id int, session string) { h.removeThreadLocal(id, session) }
 func (h codexAgentHost) FindThread(session string) model.Thread {
+	pid := h.Controller.normalizeCodexProfileID(h.profileID)
 	for _, t := range h.Controller.Threads() {
-		if t.ServerID != "" && t.ServerID == session {
+		if t.ServerID != "" && t.ServerID == session && model.ThreadAgent(t) == model.AgentCodex && model.ThreadProfileID(t) == pid {
 			return t
 		}
 	}
@@ -144,14 +154,20 @@ func (h codexAgentHost) FindThread(session string) model.Thread {
 			continue
 		}
 		for _, t := range threads {
-			if t.ServerID != "" && t.ServerID == session && model.ThreadAgent(t) == model.AgentCodex {
+			if t.ServerID != "" && t.ServerID == session && model.ThreadAgent(t) == model.AgentCodex && model.ThreadProfileID(t) == pid {
 				return t
 			}
 		}
 	}
 	return model.Thread{}
 }
-func (h codexAgentHost) NoteRuntime(t model.Thread)          { h.noteRuntime(t) }
-func (h codexAgentHost) AccountUpdated(f codexnative.Frame)  { h.quotaFrame(f); h.RefreshAccount() }
+func (h codexAgentHost) NoteRuntime(t model.Thread) { h.noteRuntime(t) }
+func (h codexAgentHost) AccountUpdated(f codexnative.Frame) {
+	pid := h.Controller.normalizeCodexProfileID(h.profileID)
+	if h.Controller.isPrimaryCodexProfile(pid) {
+		h.quotaFrame(f)
+		h.RefreshAccount()
+	}
+}
 func (h codexAgentHost) BeforeInputFailed(id, reason string) { h.managedBeforeInputFailed(id, reason) }
 func (h codexAgentHost) RefreshGoal(id int)                  { h.refreshCodexGoal(id) }

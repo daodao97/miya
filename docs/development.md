@@ -1,157 +1,57 @@
-# 开发指南
+# 开发与发布运维
 
-从源码构建、测试、隔离运行和代码结构。使用说明见 [README](../README.md)。
-
-## 准备
-
-需要 Git、[go.mod](../go.mod) 指定的 Go 1.27.3 或兼容的更新工具链，以及 Python 3。各平台还需准备对应的构建环境。
+## 构建与测试
 
 ```sh
-git clone https://github.com/daodao97/miya.git
-cd miya
-go mod download
-```
-
-项目使用 Go 和 MyGo。`go.mod` 已固定 MyGo fork 的版本，普通构建会自动下载依赖，无需另外克隆 `../mygo`。
-
-## 构建
-
-### macOS
-
-```sh
-./scripts/build-macos.sh
-# 或指定平台
-./scripts/build-macos.sh -platform darwin/arm64
-```
-
-脚本默认构建本机架构，输出 `build/darwin-<架构>/Miya.app`，不生成 DMG。本地默认使用 ad-hoc 签名；需要固定开发签名时，设置 `MIYA_SIGNING_IDENTITY`。安装或覆盖旧版本前，按[安装与后台服务升级](install-and-upgrade.md)完成验签、备份、窗口重开和后台版本核验。
-
-### Windows 和 Linux 桌面端
-
-```sh
-# 在 Windows 上构建 NSIS 安装程序
-go tool mygo build -platform windows/amd64
-# 在 Linux 上构建 DEB 和 RPM
-go tool mygo build -platform linux/amd64
-```
-
-将 `amd64` 换成 `arm64` 可构建 ARM 版本。产物位于 `build/windows-<架构>/` 和 `build/linux-<架构>/`。MyGo 会在 Windows 上按需下载 NSIS，安装程序默认不签名。
-
-### iOS
-
-需要 macOS 和 Xcode。先构建模拟器版本：
-
-```sh
-MIYA_IOS_PLATFORM=ios/simulator ./scripts/build-ios.sh
-```
-
-真机构建需要配置自己的 Apple 开发团队、签名证书和 provisioning profile，再执行：
-
-```sh
-./scripts/build-ios.sh
-```
-
-### Android
-
-需要 JDK 17、Android SDK 和 NDK，并配置 `ANDROID_HOME`。CI 使用的 NDK 版本见[工作流](../.github/workflows/package.yml)。
-
-```sh
-./scripts/build-android.sh
-# 构建后通过 adb 安装并启动到已连接设备：
-./scripts/build-android.sh --install
-```
-
-脚本构建 arm64 APK，输出到 `build/android*/`；未配置 keystore 时使用调试签名。
-
-### Linux 服务端
-
-```sh
-./scripts/build-server.sh amd64
-# ARM 服务器：
-./scripts/build-server.sh arm64
-```
-
-产物位于 `build/server/linux-<架构>/`，包含二进制、安装脚本和校验文件，同时生成 `.tar.gz` 压缩包。服务端不需要图形会话，部署、配对和 systemd 管理见[服务器文档](server.md)。
-
-## GitHub Actions 打包
-
-推送代码到 `main` 或在 GitHub 的 **Actions → Package → Run workflow** 手动运行后，可从运行详情的 **Artifacts** 下载产物。推送 `v1.2.3` 这类版本标签会用标签设置版本，打包成功后生成带安装包和远程更新清单的 Release 草稿。
-
-| 平台 | 产物 |
-| --- | --- |
-| macOS | Apple Silicon 和 Intel 通用 DMG |
-| Windows | amd64 / arm64 NSIS 安装程序 |
-| Linux 桌面端 | amd64 / arm64 DEB、RPM |
-| Linux 服务端 | amd64 / arm64 安装压缩包 |
-| iOS | 配置签名后生成 IPA，否则生成模拟器 ZIP |
-| Android | arm64 APK |
-
-标签构建使用 `MYGO_UPDATER_PRIVATE_KEY` 签名 macOS 和 Windows 的 MyGo 原生更新包，并把每种架构的包和清单加入 Release 草稿。MyGo 的更新签名使用 `mygo.json` 中的公钥。macOS Developer ID 仍用于签名应用和 DMG。
-
-Android 标签构建使用 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD` 为正式 APK 签名。手机侧边抽屉在 GitHub 发布新版正式 APK 后会显示升级图标。此前安装调试签名包的用户首次切换需要重新安装，使用正式密钥签名的后续版本可覆盖安装。
-
-### 发布到 TestFlight
-
-发布 `v*` 标签对应的 GitHub Release 后，**Release TestFlight** 会自动在 `main` 触发 **Package**，使用 Release 标签对应的提交打包 iOS 并发布到 **Public Beta**。推标签生成 Release 草稿时只打包，点 **Publish release** 后才触发 TestFlight。
-
-也可以在 **Actions → Package → Run workflow** 选择 `main`，将 `testflight` 设为 `internal` 或 `public`，手动发布到 App Store Connect 应用 **Miya Agent** 的 **Internal Testers** 或 **Public Beta** 测试组。`testflight_sha` 留空时使用 `main` 的提交。`testflight` 保留默认值 `none` 时打包所有平台。
-
-TestFlight 的版本号固定为工作流中的 `TESTFLIGHT_VERSION`（目前为 `0.1.0`），构建号使用递增的 **Package** 运行编号。同一次运行重试会复用已经上传的构建。如果同版本已有构建在审核，新构建会先上传，等审核结束后重新运行失败的发布任务即可。Apple 要求审核时，公开测试任务会提交审核。
-
-公开测试构建获批后，重新运行公开分发任务即可发布版本、构建号和过期时间到 `miya-testflight` 的 `update-ios.json`。iOS 在有可用的新构建时显示抽屉升级图标，点击打开 TestFlight。
-
-`testflight` 环境仅允许 `main` 部署，保存 `ASC_KEY_ID`、`ASC_ISSUER_ID` 和 `ASC_PRIVATE_KEY` 三项 App Store Connect API Secrets。
-
-## 测试与隔离运行
-
-```sh
+go vet ./...
+go tool mygo i18n check
 go test ./...
 ```
 
-在 macOS 上可用隔离实例验证界面和后台，不覆盖已安装应用：
+- **macOS**：`./scripts/build-macos.sh`；授权安装用 `./scripts/install-macos.py`；隔离验证用 `./scripts/run-isolated.sh`（独立 Miya 数据目录 `~/Library/Application Support/Miya-dev`，但共享 `~/.codex` 与 `~/.claude`，不要在正式版和隔离版同时打开同一会话）。
+- **iOS / Android / Linux 服务端**：`./scripts/build-ios.sh`、`./scripts/build-android.sh`、`./scripts/build-server.sh <amd64|arm64>`。
+- **macOS 签名**：正式签名使用 Team ID `XNDA84PBM3`（bundle ID `com.daodao.miya`），本机证书 SHA-1 放在未跟踪的 `.mygo/macos-signing-identity`；切换证书时需核对 designated requirement，必要时重授 TCC 权限。
+
+### iOS 通知图标
+
+[iOS 会在普通通知中显示应用图标](https://developer.apple.com/design/human-interface-guidelines/notifications/)。更换 `resources/icon.png` 后，运行 `go run ./scripts/ios-icon` 生成 `resources/ios/app-icon.png`，再用 `./scripts/build-ios.sh` 构建。
+
+验证升级时，先让旧版收到一条通知，再覆盖安装新版并发送一条新通知。如果主屏幕图标已更新，新通知仍显示旧图标，按 [Apple 工程师的建议](https://developer.apple.com/forums/thread/775787)重启 iPhone，解锁后再用一条新通知复测。
+
+## 远程桌面验证
+
+Mac 整屏会话使用 ScreenCaptureKit 持续采集，按接收端能力选择 HEVC、H.264 或 JPEG。iOS 和 macOS 可使用 VideoToolbox，Android 和旧版客户端使用 JPEG。单窗口采集始终校验窗口 ID 和进程 ID。省流量模式限制视频长边为 1280 像素，最高 20 帧/秒，视频目标码率为 2.5 Mbps。JPEG 的流量随画面细节变化。
+
+默认通过配对连接上的 WebSocket 传输。实验性 WebRTC 需要在 **Mac 后台进程** 的环境中设置 `MIYA_DESKTOP_WEBRTC=1`，并由新版手机通过局域网 IPv4 直连。协商和输入仍走原有加密连接，压缩帧使用 Pion 的有序 DataChannel。双方只使用配对连接的地址及临时 UDP 端口，无外部 STUN 或 TURN 服务。协商失败时回到 WebSocket。虚拟屏使用非公开的 CoreGraphics 接口，仅在运行时接口检查通过后显示创建入口。
 
 ```sh
-./scripts/run-isolated.sh
-./scripts/run-isolated.sh status
-./scripts/run-isolated.sh stop
+go test -race ./internal/desktop/... ./internal/desktopcontrol ./internal/desktopvideo ./internal/desktoprtc
+go test ./internal/mobile ./internal/ui ./tests/integration -run 'Desktop|Takeover|RemoteControl'
+MIYA_VIDEO_TEST=1 go test ./internal/desktopvideo -count=1 -bench VideoToolbox1080p -benchtime=180x
+MIYA_DESKTOP_STREAM_METRICS=1 go test ./internal/desktop/control -run 'TestDesktopStreamTransportMetrics|TestFixedStreamMetrics' -count=1 -v
 ```
 
-隔离实例默认把 Miya 数据写入 `~/Library/Application Support/Miya-dev`，但仍共享 `~/.codex` 和 `~/.claude`。不要在两个实例中同时打开同一个 Agent 对话。更多说明见[独立验证](install-and-upgrade.md#独立验证不覆盖已安装应用)。
+前两项验证协议与交互。第三项测合成画面的编解码。第四项分别测预编码 JPEG 传输和 1080p HEVC 编码、传输、解码全程。HEVC 测试使用固定的 60 Hz 合成画面，预热 30 帧后统计 300 帧，分别验证 WebSocket 和 WebRTC 实际协商结果。
 
-## 运行架构
+以下可选测试需在具备录屏权限且已解锁的 Mac 上运行。它们读取当前屏幕，在本机内存中完成采集、编码和解码，不保存画面或发送系统输入。
 
-```mermaid
-flowchart LR
-    Desktop[桌面窗口] <--> Service[Miya 后台服务]
-    Mobile[手机 App] <-->|Tailcat 加密连接| Service
-    Remote[远程电脑] <-->|Tailcat 加密连接| Service
-    Service --> Codex[Codex]
-    Service --> Claude[Claude Code]
-    Service --> Pi[Pi]
-    Codex & Claude & Pi -. miya MCP .-> Service
+```sh
+MIYA_DESKTOP_CAPTURE_PROBE=1 go test ./internal/desktop ./internal/desktop/control -run 'TestNativeDesktopStream|TestLiveStreamMetrics' -p 1 -count=1 -v
 ```
 
-同一个可执行文件承担不同入口：
+虚拟屏测试会短暂更改系统显示器布局，可能移动窗口。仅在获得使用者同意后运行。它通过本机加密连接创建并选择 800×1732 点的扩展屏，验证首帧的 2 倍缩放、1600×3464 解码尺寸及撤销后原显示器集合和主屏的恢复。
 
-| 入口 | 职责 |
-| --- | --- |
-| 默认启动 | 显示桌面窗口并连接后台 |
-| `-server` | 由本机窗口管理的后台服务 |
-| `-serve` | 持续运行的无界面服务器 |
-| `-mcp` | 为 Agent 提供委派、记忆、自动化等工具 |
+```sh
+MIYA_DESKTOP_VIRTUAL_PROBE=1 go test ./internal/desktop/control -run '^TestLiveVirtualDisplay$' -count=1 -v
+```
 
-窗口、后台和 MCP 是独立进程。替换应用文件后，运行中的后台不会立即变成新版；新窗口会安排旧后台在空闲后退出并重连。不要通过批量结束 Miya 进程来升级。
+真机联调可为 Mac 后台进程设置 `MIYA_DESKTOP_STREAM_METRICS=1`。画面更新时每隔约 5 秒输出本机发送帧率、有效载荷带宽、采集与编码合计耗时 P95、写入耗时 P95，以及手机最近上报的解码和位图更新平均耗时。写入耗时不代表网络往返，位图更新不表示屏幕已显示。关闭变量即可停止记录。
 
-## 代码导航
+静止时没有持续的视频帧。评估时分别记录首帧时间、画面运动期间的更新频率、帧间隔 P95 和带宽。本机回环结果不包含真实 Wi-Fi 和手机渲染。真机验收还应检查切换网络、切回前台、锁屏后恢复、显示器断开、授权窗口关闭，以及结束会话后临时屏的移除。
 
-| 目录 | 内容 |
-| --- | --- |
-| `internal/agent/` | Agent 契约、适配器和原生协议 |
-| `internal/controller/` | 工作空间、业务调度和组件组装 |
-| `internal/service/` | 前后台协议、客户端、服务端和工作空间连接 |
-| `internal/desktop/`、`internal/mobile/` | 桌面与手机界面 |
-| `internal/chat/`、`internal/ui/`、`internal/widgets/` | 会话展示与共享界面组件 |
-| `internal/remote/`、`internal/phone/` | 加密连接与手机通信 |
-| `internal/automation/`、`internal/delegation/`、`internal/memory/` | 自动化、任务委派和共享记忆 |
-| `locales/` | 多语言文案 |
-| `scripts/`、`tests/` | 构建脚本和测试 |
+## 发布与 APNs 注意事项
+
+- 推送 `v*` 标签后会自动正式发布 GitHub Release，并在发布完成后直接派发 `main` 分支的 TestFlight 公开测试构建；若手动在 GitHub 发布草稿 Release，仍会由 [.github/workflows/testflight-release.yml](../.github/workflows/testflight-release.yml) 触发 TestFlight（主构建配置见 [.github/workflows/package.yml](../.github/workflows/package.yml)）。
+- 若同版本已有构建在 Apple 审核中，需等审核结束后重跑发布任务；公开测试获批后重跑公开分发任务更新 `update-ios.json`。
+- 正式签名 Android APK 与调试签名包不可覆盖安装，首次切换需卸载重装。
+- APNs 发送端配置：`go run ./scripts/apns setup -team XNDA84PBM3 -environment <sandbox|production> /path/to/AuthKey_KEYID.p8`（可用 `go run ./scripts/apns status` 核验）。

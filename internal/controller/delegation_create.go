@@ -11,33 +11,61 @@ import (
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
+	"miya/internal/textutil"
 )
 
 func (c *Controller) startCollaboration(caller model.Thread, name string, a coordinator.Args) (any, error) {
 	s := c.Collaboration
 	from := c.ThreadRef(caller).URL()
+	if name == "tell_task" {
+		if !s.Manager.CanAccess(from, a.TaskID) {
+			return nil, errors.New("ACCESS_DENIED: Task is not visible to this conversation")
+		}
+		prev, err := s.Manager.Read(a.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if prev.Target == "" {
+			return nil, errors.New("THREAD_NOT_FOUND: Task has not started a worker conversation yet")
+		}
+		a.Thread = prev.Target
+		a.PreviousTaskID = prev.ID
+		if a.Title == "" {
+			a.Title = prev.Title
+		}
+		if a.ProfileID == "" {
+			a.ProfileID = prev.ProfileID
+		}
+		name = "send_thread"
+	}
+	if a.RoleID != "" && (name != "start_task" || a.Agent != "" || a.ProfileID != "" || a.Model != "" || a.Effort != "") {
+		return nil, errors.New("INVALID_ARGUMENT: role_id supplies its own execution settings")
+	}
 	if err := s.Manager.CheckCreateRequest(from, a.RequestID); err != nil {
 		return nil, err
 	}
 	// Retry lookup precedes mutable admission checks: the original target may
 	// now be busy, gone, or use a different global default configuration.
 	if previous, ok := s.Manager.FindRequest(from, a.RequestID); ok {
+		if (a.Project != "" && previous.Workspace != a.Project) || (a.RoleID != "" && a.Project == "" && previous.Workspace != c.ThreadWorkspace(caller.ID)) {
+			return nil, errors.New("REQUEST_CONFLICT: Project changed")
+		}
+		profileID := strings.TrimSpace(a.ProfileID)
+		if profileID == "" {
+			profileID = previous.ProfileID
+		}
 		agent := a.Agent
 		if agent == "" {
-			agent = model.ThreadAgent(caller)
-		}
-		if name == "send_thread" {
-			agent = previous.Agent
-		}
-		target := a.Thread
-		if a.Bot != "" {
-			// The Bot's agent and conversation were settled at the first acceptance.
-			agent = previous.Agent
-			if !previous.NewSession {
-				target = previous.Target
+			if profileID != "" && profileID == previous.ProfileID {
+				agent = previous.Agent
+			} else {
+				agent = model.ThreadAgent(caller)
 			}
 		}
-		in := dg.StartInput{From: from, RequestID: a.RequestID, Target: target, Bot: botKey(a.Bot), ParentTaskID: previous.ParentTaskID, PreviousTaskID: a.PreviousTaskID, Agent: model.NormalizeAgentID(agent), Workspace: previous.Workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: previous.Snapshot, Requested: dg.Config{Model: a.Model, Effort: a.Effort}, Effective: previous.Config, Notify: a.Notify == "on_finish"}
+		if name == "send_thread" || a.RoleID != "" {
+			agent = previous.Agent
+		}
+		in := dg.StartInput{RoleID: a.RoleID, RoleName: previous.RoleName, From: from, RequestID: a.RequestID, Target: a.Thread, ParentTaskID: previous.ParentTaskID, PreviousTaskID: a.PreviousTaskID, Agent: model.NormalizeAgentID(agent), ProfileID: profileID, Workspace: previous.Workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: previous.Snapshot, Requested: dg.Config{Model: a.Model, Effort: a.Effort, Policy: a.Access}, Effective: previous.Config, Notify: a.Notify == "on_finish"}
 		// An omitted default belongs to the first acceptance, including tasks
 		// accepted before automatic completion became the default.
 		if a.Notify == "" {
@@ -79,14 +107,18 @@ func (c *Controller) PrepareTaskRecheck(caller, id string) (any, error) {
 	if task.Agent == appmodel.AgentClaude {
 		return c.Collaboration.RecheckRecorded(id), nil
 	}
-	if task.Agent != appmodel.AgentCodex || task.NativeTurnID == "" || c.Client == nil {
+	if task.Agent != appmodel.AgentCodex || task.NativeTurnID == "" {
 		return nil, errors.New("RECHECK_UNAVAILABLE: No verifiable native execution evidence is available")
 	}
 	ref, ok := model.ParseThreadURL(task.Target)
 	if !ok {
 		return nil, errors.New("Invalid native task identity")
 	}
-	client := c.Client
+	profileID := textutil.FirstNonEmpty(task.ProfileID, ref.EffectiveProfileID())
+	client := c.codexClientForProfile(profileID)
+	if client == nil {
+		return nil, errors.New("RECHECK_UNAVAILABLE: No verifiable native execution evidence is available")
+	}
 	s := c.Collaboration
 	return async.Reply(func() (any, error) {
 		var result struct {
@@ -106,7 +138,7 @@ func (c *Controller) PrepareTaskRecheck(caller, id string) (any, error) {
 		}
 		live, liveErr := s.OnMain(func() (any, error) {
 			target, ok := c.ThreadByReference(task.Target)
-			return ok && c.Client == client && target.ExecutionID == task.ID && target.TurnID == task.NativeTurnID && target.Busy && task.SessionEpoch == client.RuntimeEpoch(), nil
+			return ok && c.codexClientForProfile(profileID) == client && target.ExecutionID == task.ID && target.TurnID == task.NativeTurnID && target.Busy && task.SessionEpoch == client.RuntimeEpoch(), nil
 		})
 		if liveErr != nil {
 			return nil, liveErr

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"miya/internal/appdir"
+	"miya/internal/fsutil"
 )
 
 // A card holds what cannot be looked up, in a few lines.
@@ -84,6 +85,42 @@ func (c Card) Key() string { return Key(c.Backend, c.Session) }
 // person. An outdated card says nothing about now.
 func (c Card) Waiting() bool { return c.WaitingFor != "" && !c.Stale }
 
+// Older agents sometimes put a delivery notice in waiting_for. Only discard
+// a known status followed entirely by informational clauses. Keep any extra
+// question or instruction, even one about resuming delivery itself.
+func (c Card) withoutDeliveryNotice() Card {
+	if c.WaitingFor == "" {
+		return c
+	}
+	parts := strings.FieldsFunc(c.WaitingFor, func(r rune) bool { return strings.ContainsRune("。，；.,;", r) })
+	if len(parts) == 0 {
+		return c
+	}
+	status := strings.ToLower(strings.TrimSpace(parts[0]))
+	for _, prefix := range []string{"此会话", "本会话", "当前会话", "原会话"} {
+		if rest, ok := strings.CutPrefix(status, prefix); ok {
+			status = strings.TrimSpace(rest)
+			break
+		}
+	}
+	switch status {
+	case "自动接收已暂停", "自动接收结果已暂停", "自动接收任务结果已暂停", "结果自动回传已暂停",
+		"auto-receive paused", "auto-receive is paused", "auto-receive is paused in the original chat",
+		"automatic result delivery is paused", "receiving results is paused":
+	default:
+		return c
+	}
+	for _, part := range parts[1:] {
+		switch strings.TrimSpace(part) {
+		case "开发继续执行", "任务继续执行", "恢复后可自动回传", "用户恢复接收后可自动回传":
+		default:
+			return c
+		}
+	}
+	c.WaitingFor = ""
+	return c
+}
+
 // Normalize folds the whitespace of what the author wrote and drops empty
 // items. A card that is too long is refused, not cut: the author shortens it.
 func Normalize(c Card) (Card, error) {
@@ -111,7 +148,7 @@ func Normalize(c Card) (Card, error) {
 	if c.References, err = list("references", c.References, MaxReferences, MaxReference); err != nil {
 		return Card{}, err
 	}
-	return c, nil
+	return c.withoutDeliveryNotice(), nil
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -163,7 +200,7 @@ func Open(dir string) (*Store, error) {
 		if json.Unmarshal(data, &c) != nil || c.Key() == "" || e.Name() != fileName(c.Key()) {
 			continue
 		}
-		s.cards[c.Key()] = c
+		s.cards[c.Key()] = c.withoutDeliveryNotice()
 	}
 	return s, nil
 }
@@ -192,6 +229,7 @@ func (s *Store) Put(c Card) error {
 	if s == nil {
 		return ErrNoStore
 	}
+	c = c.withoutDeliveryNotice()
 	key := c.Key()
 	if key == "" {
 		return errors.New("The conversation has no session yet")
@@ -218,6 +256,25 @@ func (s *Store) SetStale(key string, stale bool) (bool, error) {
 		return false, nil
 	}
 	c.Stale = stale
+	if err := s.write(c); err != nil {
+		return false, err
+	}
+	s.cards[key] = c
+	return true, nil
+}
+
+// DismissWaiting clears the question on the card the user saw.
+func (s *Store) DismissWaiting(key string, version int64) (bool, error) {
+	if s == nil || version <= 0 {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.cards[key]
+	if !c.Waiting() || c.WrittenAtMs != version {
+		return false, nil
+	}
+	c.WaitingFor = ""
 	if err := s.write(c); err != nil {
 		return false, err
 	}
@@ -275,28 +332,7 @@ func (s *Store) remove(key string) error {
 
 // write replaces the card's file whole, so a reader never sees half of one.
 func (s *Store) write(c Card) error {
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.dir, ".card-*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(s.dir, fileName(c.Key())))
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	return err
+	return fsutil.WritePrivateJSONIndent(filepath.Join(s.dir, fileName(c.Key())), c)
 }
 
 // Line is the card in one line, for a list of conversations.

@@ -3,8 +3,10 @@ package appmodel
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
+	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
@@ -61,10 +63,7 @@ func DescribeApproval(threads []model.Thread, a interaction.Request) ApprovalVie
 	if a.GrantRoot != "" {
 		v.Facts = append(v.Facts, ApprovalFact{tr("Requested root"), a.GrantRoot})
 	}
-	for _, t := range threads {
-		if a.ThreadID == "" || t.ServerID != a.ThreadID {
-			continue
-		}
+	if t, ok := MatchApprovalThread(threads, a); ok {
 		v.Thread = t.Title
 		if a.Method == "item/fileChange/requestApproval" {
 			for _, m := range t.Messages {
@@ -73,11 +72,79 @@ func DescribeApproval(threads []model.Thread, a interaction.Request) ApprovalVie
 				}
 			}
 		}
-		break
 	}
 	v.Summary, v.Code = strings.TrimSpace(v.Summary), strings.TrimSpace(v.Code)
 	v.Changes = bounded(v.Changes, maxChanges)
 	return v
+}
+
+// MatchApprovalThread finds the conversation that raised a request, matching
+// local thread IDs embedded in request IDs (Claude, Pi, Miya) and backend
+// session IDs with profile disambiguation.
+func MatchApprovalThread(threads []model.Thread, a interaction.Request) (model.Thread, bool) {
+	if id, ok := approvalLocalThreadID(a); ok {
+		for _, t := range threads {
+			if t.ID == id {
+				return t, true
+			}
+		}
+	}
+	if a.ThreadID == "" {
+		return model.Thread{}, false
+	}
+	aProfile := strings.TrimSpace(a.ProfileID)
+	aAgent := strings.TrimSpace(a.Agent)
+	var fallback model.Thread
+	for _, t := range threads {
+		if t.ServerID != a.ThreadID {
+			continue
+		}
+		if aProfile != "" && model.ThreadProfileID(t) != aProfile {
+			continue
+		}
+		if aAgent != "" && aAgent != "miya" && model.ThreadAgent(t) != aAgent {
+			if fallback.ID == 0 {
+				fallback = t
+			}
+			continue
+		}
+		return t, true
+	}
+	if fallback.ID != 0 {
+		return fallback, true
+	}
+	return model.Thread{}, false
+}
+
+func approvalLocalThreadID(a interaction.Request) (int, bool) {
+	var s string
+	if json.Unmarshal(a.ID, &s) != nil || s == "" {
+		return 0, false
+	}
+	var prefix string
+	switch a.Owner() {
+	case model.AgentClaude:
+		prefix = "claude:"
+	case agentmeta.Pi:
+		prefix = "pi:"
+	case "miya":
+		prefix = "miya:"
+	default:
+		return 0, false
+	}
+	rest, ok := strings.CutPrefix(s, prefix)
+	if !ok {
+		return 0, false
+	}
+	raw, _, ok := strings.Cut(rest, ":")
+	if !ok || raw == "" {
+		return 0, false
+	}
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 // describeClaudeTool reads Claude Code's tool input, so the card names the

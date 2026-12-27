@@ -7,6 +7,9 @@ import sys
 
 agent = "codex" if "app-server" in sys.argv else "claude"
 home = Path(os.environ["CODEX_HOME" if agent == "codex" else "CLAUDE_CONFIG_DIR"])
+if agent == "codex" and not home.is_dir():
+    print(f'Error: CODEX_HOME points to "{home}", but that path does not exist', file=sys.stderr)
+    sys.exit(1)
 signed = home / "fixture-signed-in"
 mode = os.environ.get("LOGIN_FIXTURE_MODE", "success")
 email = home.name + "@example.invalid"

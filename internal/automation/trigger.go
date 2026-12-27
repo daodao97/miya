@@ -16,7 +16,6 @@ import (
 // fires. Every way of waking makes a WakeEvent, which goes through the same
 // pipeline (wake.go): it is matched, deduplicated, held back by the
 // automation's WakePolicy, recorded, and, when it gets through, starts a run.
-// docs/automations.md has the design.
 
 // Trigger kinds. A Schedule is the automation's own field, not a trigger.
 const (

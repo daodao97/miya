@@ -29,10 +29,12 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 	}()
 	// The run's conversation may be in a background project.
 	here := c.ThreadWorkspace(id) == cwd
+	snap := c.Snapshot()
+	configDir, profileID := snap.ConfigDir, snap.ProfileID
 	if here {
 		sid := c.ThreadWithID(id).ServerID
 		go func() {
-			path := transcript.Find(cwd, sid)
+			path := transcript.FindIn(configDir, cwd, sid)
 			if path == "" {
 				return
 			}
@@ -57,10 +59,14 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 		return
 	}
 	c.Update(id, func(t *model.Thread) {
+		wasBusy := t.Busy
 		t.BackgroundTasks = nil
 		t.Busy = false
 		t.TaskStopping = false
 		t.CompletedAtMs = time.Now().UnixMilli()
+		if wasBusy {
+			t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
+		}
 		// A result frame can report an API error even when the CLI exits
 		// successfully. Keep that turn's error after the process is reaped.
 		resultError := ""
@@ -105,7 +111,11 @@ func (b Adapter) Finish(id int, cwd string, err error) {
 			}
 		}
 		claudeprojection.CompleteClaudeTiming(t)
-		claude.SaveHistory(*t)
+		pid := t.ProfileID
+		if pid == "" {
+			pid = profileID
+		}
+		claude.SaveHistoryFor(pid, *t)
 	})
 	pending := []interaction.Request{}
 	prefix := fmt.Sprintf("\"claude:%d:", id)

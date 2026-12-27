@@ -23,10 +23,9 @@ type commands struct {
 	step func(step int)
 }
 
-// bindCommands gives the window its menu bar on macOS and its shortcuts,
-// as docs/keyboard-shortcuts.md lists them. The menu bar holds New
-// conversation and Settings there, with their shortcuts; elsewhere the
-// window binds them itself.
+// bindCommands gives the window its menu bar on macOS and its shortcuts.
+// The menu bar holds New conversation and Settings there, with their shortcuts;
+// elsewhere the window binds them itself.
 func bindCommands(cx *core.Scope, cmd commands) {
 	if runtime.GOOS == "darwin" {
 		// An effect, so the menu follows the language.

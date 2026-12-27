@@ -34,3 +34,43 @@ func TestWindowsCodexInstallUsesOfficialInstaller(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsAntigravityInstallUsesOfficialInstaller(t *testing.T) {
+	tools := t.TempDir()
+	t.Setenv("PATH", tools)
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
+	shell := put(t, filepath.Join(tools, "powershell.exe"), "fixture")
+	p, err := installPlan(context.Background(), catalog.Antigravity, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.via != "self" || !strings.EqualFold(p.args[0], shell) ||
+		p.scriptURL != "https://antigravity.google/cli/install.ps1" ||
+		!slices.Equal(p.args[1:], []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"}) {
+		t.Fatalf("unexpected Antigravity Windows installer: %+v", p)
+	}
+	info := Check(context.Background(), catalog.Antigravity, "", nil)
+	if !info.Install || info.Missing || info.Error != "" || info.Via != "self" || info.Command != p.shown() {
+		t.Fatalf("Antigravity install unavailable in settings: %+v", info)
+	}
+}
+
+func TestWindowsPiInstallUsesOfficialInstaller(t *testing.T) {
+	tools := t.TempDir()
+	t.Setenv("PATH", tools)
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
+	shell := put(t, filepath.Join(tools, "powershell.exe"), "fixture")
+	p, err := installPlan(context.Background(), catalog.Pi, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.via != "self" || !strings.EqualFold(p.args[0], shell) ||
+		p.scriptURL != "https://pi.dev/install.ps1" ||
+		!slices.Equal(p.args[1:], []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"}) {
+		t.Fatalf("unexpected Pi Windows installer: %+v", p)
+	}
+	info := Check(context.Background(), catalog.Pi, "", nil)
+	if !info.Install || info.Missing || info.Error != "" || info.Via != "self" || info.Command != p.shown() {
+		t.Fatalf("Pi install unavailable in settings: %+v", info)
+	}
+}

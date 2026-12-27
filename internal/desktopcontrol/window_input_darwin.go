@@ -270,6 +270,10 @@ func postToWindow(w Window, in Input) error {
 		if in.Kind == Move && !windowIsFront(w, at, true) {
 			return
 		}
+		if in.Kind == DragEnd {
+			err = postGuarded(in, 0, nil)
+			return
+		}
 		if !windowIsFront(w, at, pointer) {
 			if !focusWindow(bounds, w.PID) {
 				err = ErrWindowUnavailable
@@ -288,6 +292,37 @@ func postToWindow(w Window, in Input) error {
 			return
 		}
 		err = postGuarded(in, w.PID, func() bool { return windowIsFront(w, at, false) })
+	})
+	return err
+}
+
+func focusWindowTarget(w Window) error {
+	if w.PID <= 0 {
+		return ErrWindowUnavailable
+	}
+	if err := loadAX(); err != nil {
+		return err
+	}
+	if !axIsProcessTrusted() {
+		return ErrAccessibility
+	}
+	var err error
+	withPool(func() {
+		if w.ID != 0 {
+			bounds, ok := currentBounds(w)
+			if !ok {
+				err = ErrWindowUnavailable
+				return
+			}
+			if !focusWindow(bounds, w.PID) {
+				err = ErrWindowUnavailable
+			}
+			return
+		}
+		app := class("NSRunningApplication").Send(sel("runningApplicationWithProcessIdentifier:"), int32(w.PID))
+		if app == 0 || !objc.Send[bool](app, sel("activateWithOptions:"), uint(nsApplicationActivateIgnoringOtherApps)) {
+			err = ErrWindowUnavailable
+		}
 	})
 	return err
 }

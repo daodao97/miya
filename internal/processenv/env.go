@@ -104,7 +104,7 @@ func installDirs(home string) []string {
 	}
 	dirs := []string{ManagedBinDir()}
 	if filepath.IsAbs(home) {
-		for _, dir := range []string{".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".cargo/bin", "go/bin"} {
+		for _, dir := range []string{".local/bin", ".pi/agent/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".cargo/bin", "go/bin"} {
 			dirs = append(dirs, filepath.Join(home, dir))
 		}
 	}

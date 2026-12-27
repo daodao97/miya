@@ -4,9 +4,11 @@ import (
 	"strings"
 	"time"
 
+	"miya/internal/agent/catalog"
 	claude "miya/internal/agent/claude/native"
 	piagent "miya/internal/agent/pi"
 	pinative "miya/internal/agent/pi/native"
+	"miya/internal/agent/profile"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/prefs"
@@ -22,15 +24,22 @@ type piState struct {
 
 	provider   pinative.Provider
 	providerAt time.Time
+
+	commands piCommandCache
 }
 
-type piAgentHost struct{ agentWorkspace }
+type piAgentHost struct {
+	agentWorkspace
+	profileID string
+}
 
 var _ piagent.Host = piAgentHost{}
 
-func (h piAgentHost) Snapshot() piagent.State {
-	c := h.Controller
-	return piagent.State{Binary: c.Pi.Binary, Error: c.Pi.Error, Command: c.Pi.Command, Args: c.Pi.Args, Env: c.Pi.Env, Model: c.Pi.Model, Effort: c.Pi.Effort, Provider: c.piProvider(), ClaudeModel: textFirst(c.ClaudeModel, c.claudeDefaultModel)}
+func (h piAgentHost) Snapshot() piagent.State { return h.Controller.piSnapshotForProfile(h.profileID) }
+
+// piSnapshot is how pi runs here: its command, provider and models.
+func (c *Controller) piSnapshot() piagent.State {
+	return c.piSnapshotForProfile("")
 }
 func (h piAgentHost) Run(id int) *pinative.Client { return h.Pi.Runs[id] }
 func (h piAgentHost) SetRun(id int, run *pinative.Client) {
@@ -43,11 +52,14 @@ func (h piAgentHost) SetRun(id int, run *pinative.Client) {
 	}
 	h.Pi.Runs[id] = run
 }
-func (h piAgentHost) SetCommand(v string) { h.SetPiCommand(v) }
-func (h piAgentHost) SetModel(v string)   { h.setPiChoice("piModel", &h.Pi.Model, v) }
-func (h piAgentHost) SetEffort(v string)  { h.setPiChoice("piEffort", &h.Pi.Effort, v) }
+func (h piAgentHost) SetCommand(v string) { h.setPiCommandForProfile(h.profileID, v) }
+func (h piAgentHost) Commands(project string, load bool) ([]model.ComposerChoice, bool) {
+	return h.piHostCommands(h.profileID, project, load)
+}
+func (h piAgentHost) SetModel(v string)  { h.setPiModelForProfile(h.profileID, v) }
+func (h piAgentHost) SetEffort(v string) { h.setPiEffortForProfile(h.profileID, v) }
 func (h piAgentHost) ReserveExecutionEpoch(id, epoch string) string {
-	return claudeAgentHost(h).ReserveExecutionEpoch(id, epoch)
+	return claudeAgentHost{agentWorkspace: h.agentWorkspace, profileID: h.profileID}.ReserveExecutionEpoch(id, epoch)
 }
 func (h piAgentHost) NoteRuntime(t model.Thread) { h.noteRuntime(t) }
 
@@ -57,6 +69,7 @@ func (h piAgentHost) ManagedStarted(id int) { h.managedClaudeStarted(id) }
 func (h piAgentHost) ManagedResult(id int, state dg.State, turn string) {
 	h.managedClaudeResult(id, state, turn)
 }
+func (h piAgentHost) Discover()                           { h.loadPiSessions() }
 func (h piAgentHost) RemoveThread(id int, session string) { h.removeThreadLocal(id, session) }
 
 // piProvider is the Claude Code provider pi reuses. The settings files are
@@ -82,6 +95,7 @@ func (c *Controller) applyPiCommand(line string) {
 		c.Pi.Binary, c.Pi.Error = "", err.Error()
 	}
 	c.forgetInstalls()
+	c.invalidateProfileRuntimes()
 	uiruntime.Invalidate()
 }
 
@@ -91,10 +105,19 @@ func (c *Controller) SetPiCommand(line string) {
 		return
 	}
 	c.applyPiCommand(line)
+	c.updateProfileField(profile.LegacyID(catalog.Pi), func(p *profile.Profile) {
+		p.Command = c.Pi.Command
+		p.ConfigDir = envValue(c.Pi.Env, "PI_CODING_AGENT_DIR")
+		p.Env = envSliceToMap(c.Pi.Env)
+	})
 	prefs.Save("piCommand", c.Pi.Command)
+	c.refreshAgentAccounts()
+	if c.Ctx != nil {
+		c.loadPiSessions()
+	}
 }
 
-func (c *Controller) setPiChoice(key string, field *string, v string) {
+func (c *Controller) setAgentChoice(key string, field *string, v string) {
 	*field = v
 	if c.Remote != nil {
 		c.forward(key, v)

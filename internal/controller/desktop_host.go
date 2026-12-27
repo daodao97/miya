@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"time"
 
 	"miya/internal/async"
 	"miya/internal/desktop"
 	"miya/internal/desktop/control"
+	"miya/internal/desktopudp"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 	"miya/internal/textutil"
@@ -21,8 +23,23 @@ func (c *Controller) desktopControls() *control.Server {
 		c.Desktop = &control.Server{Native: control.Native{Authorize: desktop.Authorize, Capture: desktop.Capture, Input: desktop.SendInput, Windows: desktop.Windows, Apps: desktop.Applications, OpenApp: desktop.OpenApplication, Privacy: desktop.StartPrivacy, CaptureWindow: desktop.CaptureWindow, InputWindow: desktop.SendWindowInput, Dialog: desktop.WindowDialog, PressAction: desktop.PressWindowAction, Wake: desktop.WakeDisplay, Locked: desktop.ScreenLocked}}
 		c.Desktop.Displays, c.Desktop.CaptureDisplay, c.Desktop.InputDisplay = desktop.Displays, desktop.CaptureDisplay, desktop.SendDisplayInput
 		c.Desktop.CaptureFrame = desktop.CaptureFrame
+		c.Desktop.NewFrameSource = desktop.NewFrameSource
+		c.Desktop.CursorShape = desktop.CursorShape
+		if desktop.VirtualDisplayAvailable() {
+			c.Desktop.CreateVirtualDisplay = desktop.CreateVirtualDisplay
+			c.Desktop.ResizeVirtualDisplay = desktop.ResizeVirtualDisplay
+		}
+		c.Desktop.FocusWindow = desktop.FocusWindow
+		c.Desktop.UDPHub = desktopudp.NewHub()
+		c.Desktop.OnRevoke = func(token string) {
+			c.Dispatch(func() { c.CleanupDesktopVoice(token) })
+		}
 	}
 	return c.Desktop
+}
+
+func (c *Controller) ServeDesktopUDP(conn net.Conn) {
+	c.desktopControls().ServeUDP(conn)
 }
 
 func (c *Controller) desktopBusy() bool {

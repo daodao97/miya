@@ -1,0 +1,62 @@
+--- a/ui/touch.go
++++ b/ui/touch.go
+@@ -406,7 +406,14 @@
+ 			if s == nil || s.flags&flagDisabled != 0 {
+ 				continue
+ 			}
+-			return s.flags&interactive != 0
++			if s.flags&interactive != 0 {
++				return true
++			}
++			// Styled text inside an inline control shares its hit area.
++			// Keep looking through its runs before retargeting the finger.
++			if s.node == nil || len(s.node.frags) == 0 {
++				return false
++			}
+ 		}
+ 		return false
+ 	}
+--- a/ui/touch_test.go
++++ b/ui/touch_test.go
+@@ -832,6 +832,41 @@
+ 	}
+ }
+ 
++func TestTouchOnStyledInlineLink(t *testing.T) {
++	const url = "https://example.com/"
++	var link *node
++	var scroll ScrollState
++	tt := coreNewTester(func(c *context) {
++		coreScroll(c).Fill().TrackScroll(&scroll).Children(func() {
++			coreRichText(c).Children(func() {
++				coreText(c, "Open ")
++				link = coreLink(c, "", url)
++				link.Children(func() {
++					coreRichText(c, Span{Text: "the website", Weight: 600})
++				})
++			})
++			coreBox(c).FillWidth().Height(500).Shrink(0).Clicked()
++		})
++	}, 300, 200)
++	x, y := center(link.frags[0])
++	tt.FingerDown(x, y)
++	tt.FingerUp(x, y)
++	tt.Frame()
++	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != url {
++		t.Fatalf("tap on the link opened %v, want %q", got, url)
++	}
++
++	tt.Advance(time.Second)
++	tt.FingerDown(x, y)
++	tt.FingerMove(x, y-20)
++	tt.FingerMove(x, y-50)
++	tt.FingerUp(x, y-50)
++	tt.Frame()
++	if got := tt.OpenedURLs(); len(got) != 1 || scroll.Y <= 0 {
++		t.Fatalf("pan starting on the link opened %v and scrolled to %v", got, scroll.Y)
++	}
++}
++
+ // Selected read-only text has handles, as an input's selection does: a long
+ // press selects a word, and dragging the end handle takes the selection on.
+ func TestReadOnlySelectionHandles(t *testing.T) {

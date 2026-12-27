@@ -30,6 +30,7 @@ func LaunchAgentPlist(exe string) []byte {
 	<key>Label</key><string>%s</string>
 	<key>ProgramArguments</key><array><string>%s</string><string>-server</string></array>
 	<key>RunAtLoad</key><true/>
+	<key>AbandonProcessGroup</key><true/>
 	<key>ProcessType</key><string>Background</string>
 	<key>StandardOutPath</key><string>%s</string>
 	<key>StandardErrorPath</key><string>%s</string>

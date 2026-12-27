@@ -9,7 +9,7 @@ import (
 )
 
 // Ask is an approval request from the conversation of an automation run,
-// as the agent sent it (docs/action-review.md).
+// as the agent sent it.
 type Ask = approval.Request
 
 // Answer is what Miya answers an Ask with when no person is asked.

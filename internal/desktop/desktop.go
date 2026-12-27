@@ -3,8 +3,10 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -13,19 +15,43 @@ var ErrDisplayUnavailable = errors.New("The selected display is unavailable. Sel
 
 // FrameOptions controls the output of a live remote capture.
 type FrameOptions struct {
-	MaxEdge int
-	Quality int // JPEG quality as a percentage
+	MaxEdge       int
+	Quality       int // JPEG quality as a percentage
+	HideCursor    bool
+	DataSaver     bool
+	Codec         string // empty for independent JPEG frames
+	TargetBitrate int    // dynamic encoder target bps (0 = automatic)
+	ForceKeyFrame bool   // immediate IDR keyframe request (e.g. PLI)
+}
+
+func (o FrameOptions) FPS() int {
+	if o.DataSaver {
+		return 20
+	}
+	if o.Codec != "" {
+		return 60
+	}
+	return 30
+}
+
+// FrameSource belongs to one target on one stream. A nil frame without error
+// denotes an unchanged, still valid target. Changes is nil for polling sources.
+type FrameSource interface {
+	Next(context.Context, FrameOptions) ([]byte, error)
+	Changes() <-chan struct{}
+	Close()
 }
 
 // UUID keeps a reconnected/replaced screen from inheriting another display's
 // control session when CoreGraphics reuses a numeric display ID.
 type Display struct {
-	ID     uint32 `json:"id"`
-	UUID   string `json:"uuid"`
-	Name   string `json:"name"`
-	Main   bool   `json:"main"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID      uint32 `json:"id"`
+	UUID    string `json:"uuid"`
+	Name    string `json:"name"`
+	Main    bool   `json:"main"`
+	Virtual bool   `json:"virtual,omitempty"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
 }
 
 // A window identity includes its owner: window numbers may be reused after an
@@ -84,6 +110,34 @@ type Input struct {
 	Modifier string  `json:"modifier,omitempty"`
 }
 
+func validDesktopModifier(m string) bool {
+	if m == "" {
+		return true
+	}
+	parts := strings.Split(m, ",")
+	if len(parts) > 4 {
+		return false
+	}
+	for _, part := range parts {
+		if part != "command" && part != "control" && part != "shift" && part != "option" {
+			return false
+		}
+	}
+	return true
+}
+
+func validDesktopKey(key string) bool {
+	switch key {
+	case "enter", "tab", "escape", "backspace", "delete", "space", "home", "end", "pageUp", "pageDown", "left", "right", "up", "down":
+		return true
+	}
+	if len(key) == 1 {
+		b := key[0]
+		return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+	}
+	return false
+}
+
 // Coordinates are relative to the captured display, independent of Retina
 // scale and the phone's zoom. Reject malformed events before native dispatch.
 func (in Input) Validate() error {
@@ -91,26 +145,25 @@ func (in Input) Validate() error {
 	if !unit(in.X) || !unit(in.Y) || !unit(in.ToX) || !unit(in.ToY) {
 		return errors.New("Invalid screen coordinates")
 	}
-	if in.Modifier != "" && in.Modifier != "command" && in.Modifier != "control" && in.Modifier != "shift" && in.Modifier != "option" {
+	if !validDesktopModifier(in.Modifier) {
 		return errors.New("Invalid modifier key")
 	}
-	if in.Modifier != "" && in.Kind != "key" {
+	hasModifier := in.Modifier != ""
+	if hasModifier && in.Kind != "key" {
 		return errors.New("Modifier keys are only supported for keyboard actions")
 	}
 	switch in.Kind {
-	case "click", "doubleClick", "rightClick", "drag", "move":
+	case "click", "doubleClick", "rightClick", "drag", "dragStart", "dragMove", "dragEnd", "move":
 	case "scroll":
 		if in.DeltaX < -1000 || in.DeltaX > 1000 || in.DeltaY < -1000 || in.DeltaY > 1000 {
 			return errors.New("Scroll distance is too large")
 		}
 	case "text":
-		if !utf8.ValidString(in.Text) || len(in.Text) == 0 || len(in.Text) > 4096 || in.Modifier != "" {
+		if !utf8.ValidString(in.Text) || len(in.Text) == 0 || len(in.Text) > 4096 || hasModifier {
 			return errors.New("Enter 1–4096 bytes of text at a time")
 		}
 	case "key":
-		switch in.Key {
-		case "enter", "tab", "escape", "backspace", "delete", "left", "right", "up", "down", "a", "c", "v", "z", "l":
-		default:
+		if !validDesktopKey(in.Key) {
 			return errors.New("Unsupported key")
 		}
 	default:

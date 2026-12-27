@@ -4,13 +4,18 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
+	"miya/internal/agent/catalog"
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/agent/profile"
+	"miya/internal/agent/provider"
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
@@ -107,9 +112,7 @@ func NewLocalWindowController() *Controller {
 		uiruntime.OnCleanup(func() { c.Cancel(); c.Remote.Close() })
 		return c
 	}
-	// Without the service this window owns the Bots itself.
 	c := newChatController()
-	c.StartBots(bot.Path())
 	c.StartStateCards(statecard.Dir())
 	return c
 }
@@ -136,8 +139,10 @@ func NewMirrorController() *Controller {
 	c := &Controller{WindowState: appmodel.WindowState{ProjectCache: map[string][]model.Thread{}}, Mirror: &svcclient.Mirror{Messages: map[int][]model.Message{}, Drafts: map[int]string{}}}
 	c.Ctx, c.Cancel = context.WithCancel(context.Background())
 	c.Agent, c.SetAgent = uiruntime.CreateSignal(c.Adapters()[0].ID())
+	c.SelectedProfile, c.SetSelectedProfile = uiruntime.CreateSignal("")
 	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
 	c.Projects, c.SetProjects = uiruntime.CreateSignal([]projectmodel.Project{})
+	c.Bots, c.SetBots = uiruntime.CreateSignal([]bot.View{})
 	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
 	c.InstallNotifications()
 	c.Active, c.Mirror.SetActive = uiruntime.CreateSignal(0)
@@ -199,6 +204,9 @@ func (c *Controller) AttachService(cl *svcclient.Client, st svcproto.State) {
 		}
 	})
 	c.forward("subscribe", c.Active())
+	if c.panelHandler != nil {
+		c.forward(svcproto.PanelRegisterOp, nil)
+	}
 	c.watchService(cl)
 	c.StartNotificationPresence(cl)
 }
@@ -214,6 +222,10 @@ func (c *Controller) serviceEvent(cl *svcclient.Client, m svcproto.Envelope) {
 		c.applyMessages(*m.Messages)
 	case m.Draft != nil:
 		c.RestoreDraft(m.Draft.Thread, m.Draft.Text, m.Draft.Attachments)
+	case m.PanelRequest != nil && c.panelHandler != nil:
+		result := c.panelHandler(*m.PanelRequest)
+		result.ID = m.PanelRequest.ID
+		go cl.Notify(svcproto.PanelResultOp, result)
 	}
 }
 
@@ -272,11 +284,16 @@ func (c *Controller) ApplyState(s svcproto.State) {
 		projects[path] = threads
 	}
 	projects[s.Cwd] = s.Threads
+	if c.ReferenceSource != s.ReferenceSource {
+		c.draftAttachments = nil
+	}
 	c.Mirror.ResetForSource(c.ReferenceSource == s.ReferenceSource)
-	selectionChanged := false
 	known := false
 	for _, p := range s.Projects {
 		known = known || p.Path == windowCwd
+	}
+	for _, b := range s.Bots {
+		known = known || b.HomePath == windowCwd
 	}
 	for path, threads := range projects {
 		known = known || path == windowCwd
@@ -293,12 +310,25 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.CollaborationRemote = s.Collaboration
 	c.ReferenceSource = s.ReferenceSource
 	c.MemoryRevision = s.MemoryRevision
+	c.BotsRevision = s.BotsRevision
+	c.AutomationRevision = s.AutomationRevision
+	if c.SetBots != nil {
+		c.SetBots(s.Bots)
+	}
+	c.TurnControls = s.TurnControls
+	c.AgentUIs = s.AgentUIs
+	c.TranslationRevision = s.TranslationRevision
+	c.ProjectIconsShown = s.ProjectIconsShown
+	if s.Translation != nil {
+		c.Translation = *s.Translation
+	}
+	c.Translating = s.Translating
 	c.fastMode = s.FastMode
 	c.Cwd = windowCwd
 	c.ProjectCache = projects
 	c.DesktopUnread = s.DesktopUnread
 	c.waiting = s.Waiting
-	c.bots.mirror = s.Bots
+	c.waitingVersions = s.WaitingVersions
 	for key, version := range c.DesktopReadPending {
 		if s.DesktopUnread[key] != version {
 			delete(c.DesktopReadPending, key)
@@ -319,9 +349,6 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 	c.SetProjects(s.Projects)
 	c.SetThreads(threads)
-	if selectionChanged {
-		c.SetActive(active)
-	}
 	c.SetApprovals(s.Approvals)
 	c.SetStatus(s.Status)
 	c.SetHistoryStatus(s.HistoryStatus)
@@ -339,10 +366,31 @@ func (c *Controller) ApplyState(s svcproto.State) {
 		c.forgetInstalls()
 	}
 	c.Pi.Command, c.Pi.Error, c.Pi.Binary, c.Pi.Args, c.Pi.Env = s.PiCommand, s.PiError, s.PiBinary, s.PiArgs, s.PiEnv
+	modelChoicesChanged := c.Pi.Model != s.PiModel || c.Pi.Effort != s.PiEffort ||
+		c.Providers.use[catalog.Pi] != s.ProviderUse[catalog.Pi] ||
+		!slices.EqualFunc(c.Providers.views, s.Providers, func(a, b provider.View) bool {
+			return a.ID == b.ID && slices.Equal(a.Models, b.Models)
+		})
 	c.Pi.Model, c.Pi.Effort = s.PiModel, s.PiEffort
+	c.applyAntigravityServiceState(s.Antigravity)
 	c.Providers.views, c.Providers.use, c.Providers.err = s.Providers, s.ProviderUse, s.ProviderError
+	profilesChanged := !maps.Equal(c.Profiles.Defaults, s.ProfileDefaults) ||
+		!slices.EqualFunc(c.ProfileViewsCache, s.Profiles, func(a, b profile.View) bool {
+			return a.ID == b.ID && a.Name == b.Name && a.Agent == b.Agent &&
+				a.Enabled == b.Enabled && a.Archived == b.Archived && a.Legacy == b.Legacy &&
+				a.AuthMode == b.AuthMode && a.ProviderID == b.ProviderID && a.ProviderName == b.ProviderName &&
+				a.ReuseClaudeProfileID == b.ReuseClaudeProfileID && a.Model == b.Model && a.Effort == b.Effort &&
+				a.Default == b.Default && a.Usable == b.Usable && a.Reason == b.Reason
+		})
+	c.ProfileViewsCache = append([]profile.View(nil), s.Profiles...)
+	c.Profiles.Defaults = maps.Clone(s.ProfileDefaults)
+	c.ProfileError = s.ProfileError
+	c.memoryProfileID = s.MemoryProfileID
 	c.agentUpdates = s.AgentUpdates
 	c.agentEnvironment = s.AgentEnvironment
+	availabilityChanged := modelChoicesChanged || profilesChanged || (c.AgentAccounts == nil) != (s.AgentAccounts == nil) ||
+		!maps.Equal(c.AgentAccounts, s.AgentAccounts) || !maps.Equal(c.agents, s.AgentEnabled)
+	c.AgentAccounts = s.AgentAccounts
 	c.agents = agentSwitches{}
 	for id, on := range s.AgentEnabled {
 		c.agents[id] = on
@@ -360,9 +408,11 @@ func (c *Controller) ApplyState(s svcproto.State) {
 			c.NewThread()
 		}
 	}
-	// No revision bump: a state carries no messages (applyMessages bumps it),
-	// and the view's group cache keys on the thread, its busy flag and turn
-	// itself. Bumping here regrouped the open conversation at every push.
+	// Bump only when agent choices changed. Ordinary state pushes carry no
+	// messages and should not regroup the open conversation.
+	if availabilityChanged {
+		c.agentAvailabilityChanged()
+	}
 }
 
 func (c *Controller) applyMessages(m svcproto.ThreadMessages) {
@@ -405,6 +455,8 @@ func (c *Controller) remoteWorkspace(path string) error {
 	if res.Error != "" {
 		return errors.New(res.Error)
 	}
+	c.saveDraftAttachments()
+	c.SetAttachments(nil)
 	if res.Cwd != c.Cwd {
 		// The reply can precede its state push. Move both project lists
 		// together so cross-project activity never loses the incoming
@@ -447,4 +499,11 @@ func (c *Controller) PhoneControls() (st svcproto.PhoneStatus, act func(string),
 		return c.Mirror.Phone, func(a string) { c.forward("phone", a) }, true
 	}
 	return svcproto.PhoneStatus{}, nil, false
+}
+
+func (c *Controller) SetPanelHandler(handler func(svcproto.PanelRequest) svcproto.PanelResult) {
+	c.panelHandler = handler
+	if c.Remote != nil && handler != nil {
+		c.forward(svcproto.PanelRegisterOp, nil)
+	}
 }

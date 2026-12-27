@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/agent/integrations"
 	"miya/internal/appmodel"
 	"miya/internal/async"
 	"miya/internal/automation"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/notification"
@@ -59,8 +60,50 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 	switch op {
 	case "automationList":
 		views := []automation.View{}
+		allowedRoots := c.allowedArtifactRoots()
+		var followUpsByRun map[string][]automation.RunFollowUp
+		if c.Collaboration != nil && c.Collaboration.Manager != nil {
+			for _, d := range c.Collaboration.Manager.FollowUps() {
+				if d.FollowUpAutomationID == "" {
+					continue
+				}
+				if followUpsByRun == nil {
+					followUpsByRun = map[string][]automation.RunFollowUp{}
+				}
+				key := autoFollowUpKey(d.FollowUpAutomationID, d.FollowUpRunStarted)
+				followUpsByRun[key] = append(followUpsByRun[key], automation.RunFollowUp{
+					ID:     d.ID,
+					Notify: d.Notify,
+					At:     d.FollowUpAt,
+					Note:   d.FollowUpNote,
+					State:  string(d.State),
+					Reason: d.Reason,
+				})
+			}
+		}
 		for _, a := range s.Store.Automations {
-			views = append(views, s.View(a, now))
+			v := s.View(a, now)
+			for _, run := range v.Runs {
+				runKey := run.Started.UnixNano()
+				if run.Report != nil && len(run.Report.Artifacts) > 0 {
+					ws := automation.Workspace(v.Project, run)
+					liveOnly := run.Worktree == nil || run.WorktreeState != automation.WorktreeKept
+					resolved := toAutomationArtifacts(ResolveWorkArtifacts(allowedRoots, ws, run.Report.Artifacts, liveOnly))
+					if len(resolved) > 0 {
+						if v.RunArtifacts == nil {
+							v.RunArtifacts = map[int64][]automation.ReportArtifact{}
+						}
+						v.RunArtifacts[runKey] = resolved
+					}
+				}
+				if fus := followUpsByRun[autoFollowUpKey(v.ID, run.Started)]; len(fus) > 0 {
+					if v.RunFollowUps == nil {
+						v.RunFollowUps = map[int64][]automation.RunFollowUp{}
+					}
+					v.RunFollowUps[runKey] = fus
+				}
+			}
+			views = append(views, v)
 		}
 		return views, nil
 	case "automationWebhook":
@@ -84,12 +127,31 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		if r.Automation == nil {
 			return nil, errors.New("No automation to save")
 		}
-		if err := c.checkAutomationBot(r.Automation); err != nil {
-			return nil, err
+		var old automation.Automation
+		idx, exists := s.Store.Find(r.Automation.ID)
+		if exists {
+			old = s.Store.Automations[idx]
 		}
-		a, err := c.Auto.Save(*r.Automation)
+		next, err := c.resolveAutomationProfile(*r.Automation, exists, old)
 		if err != nil {
 			return nil, err
+		}
+		if r.Action == "validate" {
+			validated := next
+			if err := validated.Normalize(); err != nil {
+				return nil, err
+			}
+			if !exists {
+				validated.ID = ""
+			}
+			return validated, nil
+		}
+		a, err := c.Auto.Save(next)
+		if err != nil {
+			return nil, err
+		}
+		if a.Enabled {
+			c.warmAutomationProfile(a)
 		}
 		return s.View(a, now), nil
 	case "automationToggle":
@@ -103,14 +165,16 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 			a.Due = now
 		}
 		a.Enabled = r.Enabled
+		if a.Enabled {
+			c.warmAutomationProfile(*a)
+		}
 		c.Auto.Changed()
 		return nil, nil
 	case "automationDelete":
 		s.Delete(r.ID)
 		return nil, nil
 	case "automationRunNow":
-		_, err := c.Auto.Wake(automation.WakeEvent{Automation: r.ID, Source: automation.SourceManual})
-		return nil, err
+		return c.prepareAutomationRunNow(r.ID)
 	case "automationWake":
 		return c.Auto.Ingress(r.ID, r.Trigger, "", false, r.Data, r.Dedupe)
 	case "automationWorktree":
@@ -119,6 +183,8 @@ func (c *Controller) AutomationOp(op string, r automation.Request) (any, error) 
 		switch r.Action {
 		case "approve", "deny":
 			return nil, c.Auto.DecideReview(r.Review, r.Action == "approve", r.Scope, r.Note)
+		case "accept-report", "undo-accept-report":
+			return nil, s.AcceptReportVersion(r.ID, r.Started, r.Version, r.Action == "accept-report")
 		case "handled":
 			return nil, c.Auto.MarkHandled(r.ID, r.Started)
 		case "revoke":
@@ -143,9 +209,38 @@ func (c *Controller) prepareAutomationDraft(ctx context.Context, r automation.Re
 	if agent == "" {
 		return nil, errors.New("Agent must be codex or claude-code")
 	}
-	cfg, now := c.claudeCLI(), c.Auto.Now()
+	draftProfileID := strings.TrimSpace(r.ProfileID)
+	if len(c.Profiles.Profiles) > 0 {
+		if draftProfileID != "" {
+			p, ok := c.Profiles.Find(draftProfileID)
+			if !ok {
+				return nil, fmt.Errorf("profile %q not found", draftProfileID)
+			}
+			if _, err := c.BackendForProfile(draftProfileID); err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(r.Agent) != "" && agent != p.Agent {
+				return nil, fmt.Errorf("profile %q does not belong to agent %s", draftProfileID, agent)
+			}
+			agent = p.Agent
+		} else {
+			draftProfileID = c.DefaultProfileID(agent)
+		}
+	}
+	agents := integrations.DraftAgents{Claude: c.claudeCLI()}
+	if agent == catalog.Claude && draftProfileID != "" {
+		agents.Claude = c.claudeCLIForProfile(draftProfileID)
+	}
+	codexPID := c.DefaultProfileID(catalog.Codex)
+	if agent == catalog.Codex && draftProfileID != "" {
+		codexPID = draftProfileID
+	}
+	if bin, launch, _, err := c.codexLaunchForProfile(codexPID); err == nil {
+		agents.CodexBinary, agents.CodexArgs, agents.CodexEnv = bin, launch.Args, launch.Env
+	}
+	now := c.Auto.Now()
 	return async.Reply(func() (any, error) {
-		d, err := integrations.DraftAutomation(ctx, cfg, agent, project, request, now)
+		d, err := integrations.DraftAutomationWithAgents(ctx, agents, agent, project, request, now)
 		if err != nil {
 			return nil, err
 		}
@@ -153,6 +248,7 @@ func (c *Controller) prepareAutomationDraft(ctx context.Context, r automation.Re
 		if err != nil {
 			return nil, err
 		}
+		a.ProfileID = draftProfileID
 		// A command nobody ran is not offered: the draft shows what its
 		// test run found, and one that cannot run is not a draft.
 		trials, err := automation.TryConditions(a)
@@ -170,20 +266,7 @@ type automationHost struct{ c *Controller }
 
 func (h automationHost) Dispatch(f func()) { h.c.Dispatch(f) }
 
-// Submit starts or continues a run's conversation. The first message of a
-// run of an automation given to a Bot starts a conversation of the Bot, with
-// its model and thinking choice; SubmitExpanded adds the Bot's charter.
-func (h automationHost) Submit(r model.SendRequest) int {
-	if r.Bot != "" && r.ThreadID == 0 {
-		if i, ok := h.c.bots.store.Find(r.Bot); ok {
-			b := h.c.bots.store.Bots[i]
-			r.Model, r.Effort = b.Model, b.Effort
-			return h.c.startBotThread(r.Bot, r, true)
-		}
-		r.Bot = ""
-	}
-	return h.c.Submit(r)
-}
+func (h automationHost) Submit(r model.SendRequest) int { return h.c.Submit(r) }
 
 func (h automationHost) Thread(id int) model.Thread { return h.c.ThreadWithID(id) }
 
@@ -212,6 +295,7 @@ func (h automationHost) AddWorkspace(path string) {
 func (h automationHost) RemoveWorkspace(path string) { h.c.removeProject(path, false) }
 
 func (h automationHost) Changed() {
+	h.c.AutomationRevision++
 	h.c.syncReviewApprovals()
 	if h.c.Revision != nil {
 		h.c.SetRevision(h.c.Revision() + 1)
@@ -223,8 +307,6 @@ func (h automationHost) Changed() {
 func (c *Controller) StartAutomations(path string, schedule bool) {
 	c.Auto = automation.NewRunner(automationHost{c}, path)
 	c.Auto.Hold = c.Pressure.Agent
-	c.Auto.Bot = c.automationBot
-	c.Auto.Report = c.botAutomationReport
 	// Reviews still waiting from before wait among the approvals again.
 	c.syncReviewApprovals()
 	done := make(<-chan struct{})
@@ -232,6 +314,69 @@ func (c *Controller) StartAutomations(path string, schedule bool) {
 		done = c.Ctx.Done()
 	}
 	c.Auto.Start(done, schedule)
+	if schedule {
+		for _, a := range c.Auto.Store.Automations {
+			if a.Enabled {
+				c.warmAutomationProfile(a)
+			}
+		}
+	}
+}
+
+func (c *Controller) warmAutomationProfile(a automation.Automation) {
+	if c.Remote != nil || c.Ctx == nil || c.Ctx.Err() != nil || len(c.Profiles.Profiles) == 0 {
+		return
+	}
+	if a.Agent != catalog.Codex {
+		return
+	}
+	pid := a.EffectiveProfileID()
+	if _, err := c.BackendForProfile(pid); err == nil && !c.codexReadyForProfile(pid) {
+		c.ConnectProfile(pid)
+	}
+}
+
+func (c *Controller) prepareAutomationRunNow(id string) (any, error) {
+	if c.Auto == nil {
+		return nil, errors.New("Automations require the Miya background service")
+	}
+	i, ok := c.Auto.Store.Find(id)
+	if !ok {
+		return nil, errors.New("Automation not found")
+	}
+	a := c.Auto.Store.Automations[i]
+	if a.Agent == catalog.Codex && c.Remote == nil && c.Ctx != nil && c.Ctx.Err() == nil && len(c.Profiles.Profiles) > 0 {
+		pid := a.EffectiveProfileID()
+		if _, err := c.BackendForProfile(pid); err == nil && !c.codexReadyForProfile(pid) {
+			c.ConnectProfile(pid)
+			if waitCh := c.codexRuntimes().ConnectWaitChannel(pid); waitCh != nil {
+				ctx := c.Ctx
+				return async.Reply(func() (any, error) {
+					timer := time.NewTimer(15 * time.Second)
+					defer timer.Stop()
+					select {
+					case <-waitCh:
+					case <-timer.C:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					runErr, ok := async.OnMain(ctx, c.Dispatch, func() error {
+						if c.Auto == nil {
+							return errors.New("Automations require the Miya background service")
+						}
+						_, err := c.Auto.Wake(automation.WakeEvent{Automation: id, Source: automation.SourceManual})
+						return err
+					})
+					if !ok {
+						return nil, ctx.Err()
+					}
+					return nil, runErr
+				}), nil
+			}
+		}
+	}
+	_, err := c.Auto.Wake(automation.WakeEvent{Automation: id, Source: automation.SourceManual})
+	return nil, err
 }
 
 // autoRunReport is the result of a run whose agent reported none: its last
@@ -246,51 +391,36 @@ func autoRunReport(t model.Thread) *automation.Report {
 	return &r
 }
 
-// automationBot is the agent and access of a Bot, for the runs of the
-// automations given to it.
-func (c *Controller) automationBot(id string) (string, automation.Access, bool) {
-	if i, ok := c.bots.store.Find(id); ok {
-		b := c.bots.store.Bots[i]
-		return b.Agent, automation.Access(b.Access), true
+func (c *Controller) resolveAutomationProfile(a automation.Automation, exists bool, old automation.Automation) (automation.Automation, error) {
+	a.ProfileID = strings.TrimSpace(a.ProfileID)
+	normAgent := model.NormalizeAgentID(textutil.FirstNonEmpty(a.Agent, model.AgentCodex))
+	if len(c.Profiles.Profiles) == 0 {
+		return a, nil
 	}
-	return "", "", false
-}
-
-// checkAutomationBot keeps an automation given to a Bot in the Bot's project
-// and with the Bot's agent.
-func (c *Controller) checkAutomationBot(a *automation.Automation) error {
-	if a.Bot == "" {
-		return nil
+	if a.ProfileID != "" {
+		p, ok := c.Profiles.Find(a.ProfileID)
+		if !ok {
+			return automation.Automation{}, fmt.Errorf("profile %q not found", a.ProfileID)
+		}
+		if !exists || a.ProfileID != old.ProfileID {
+			if _, err := c.BackendForProfile(a.ProfileID); err != nil {
+				return automation.Automation{}, err
+			}
+		}
+		if strings.TrimSpace(a.Agent) != "" && normAgent != p.Agent {
+			return automation.Automation{}, fmt.Errorf("profile %q does not belong to agent %s", a.ProfileID, normAgent)
+		}
+		a.Agent = p.Agent
+		return a, nil
 	}
-	i, ok := c.bots.store.Find(a.Bot)
-	if !ok {
-		return errors.New(tr("This Bot no longer exists"))
+	if exists {
+		if normAgent == old.Agent {
+			a.ProfileID = old.ProfileID
+			return a, nil
+		}
 	}
-	b := c.bots.store.Bots[i]
-	if !b.WorksIn(a.Project) {
-		return errors.New("An automation given to a Bot runs in one of the Bot's projects")
+	if normAgent != "" {
+		a.ProfileID = c.DefaultProfileID(normAgent)
 	}
-	a.Agent = b.Agent
-	return nil
-}
-
-// botAutomationReport posts a run of an automation given to a Bot in the
-// Bot's chat.
-func (c *Controller) botAutomationReport(a automation.Automation, run automation.Run, title, body string, needsUser bool) {
-	session := run.ServerID
-	if session == "" {
-		session = c.ThreadWithID(run.Thread).ServerID
-	}
-	if session == "" {
-		session = "run:" + a.ID + ":" + run.Started.Format(time.RFC3339)
-	}
-	if !c.bots.store.AddReport(a.Bot, bot.Report{Session: session, Project: a.Project, Kind: "automation", Title: title, Summary: bot.Summary(body), NeedsUser: needsUser, At: time.Now()}) {
-		return
-	}
-	if err := c.saveBots(); err != nil && c.SetStatus != nil {
-		c.SetStatus(err.Error())
-	}
-	if c.Revision != nil {
-		c.SetRevision(c.Revision() + 1)
-	}
+	return a, nil
 }

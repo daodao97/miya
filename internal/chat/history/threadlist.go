@@ -6,10 +6,10 @@ package history
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 )
 
 type Cache struct {
@@ -20,16 +20,25 @@ func CachePath() string { return appdir.File("quickgui-thread-cache.json") }
 
 // threadMeta is what the sidebar's cache keeps of a conversation.
 type Meta struct {
-	MemoryDisabled                              bool
-	ID                                          int
-	ServerID, Title, Agent, Project, Age        string
-	LastActivityAt                              int64
-	Resumed                                     bool
-	LaunchModel, LaunchEffort, PermissionPolicy string
+	AgentConfig                                     model.AgentConfig
+	Automation                                      string
+	AutomationUserReply                             bool
+	MemoryDisabled                                  bool
+	ID                                              int
+	ServerID, Title, Agent, ProfileID, Project, Age string
+	LastActivityAt                                  int64
+	Resumed                                         bool
+	LaunchModel, LaunchEffort, PermissionPolicy     string
 }
 
 func MetaOf(t model.Thread) Meta {
-	return Meta{MemoryDisabled: t.MemoryDisabled, ID: t.ID, ServerID: t.ServerID, Title: t.Title, Agent: t.Agent, Project: t.Project, Age: t.Age, LastActivityAt: t.LastActivityAt, Resumed: t.Resumed, LaunchModel: t.LaunchModel, LaunchEffort: t.LaunchEffort, PermissionPolicy: t.PermissionPolicy}
+	return Meta{
+		AgentConfig: t.AgentConfig, MemoryDisabled: t.MemoryDisabled,
+		Automation: t.Automation, AutomationUserReply: t.AutomationUserReply,
+		ID: t.ID, ServerID: t.ServerID, Title: t.Title, Agent: t.Agent, ProfileID: t.ProfileID,
+		Project: t.Project, Age: t.Age, LastActivityAt: t.LastActivityAt, Resumed: t.Resumed,
+		LaunchModel: t.LaunchModel, LaunchEffort: t.LaunchEffort, PermissionPolicy: t.PermissionPolicy,
+	}
 }
 
 func Write(projects map[string][]model.Thread) {
@@ -45,22 +54,17 @@ func Write(projects map[string][]model.Thread) {
 	for project, threads := range projects {
 		for _, thread := range threads {
 			metadata[project] = append(metadata[project], model.Thread{
+				Automation: thread.Automation, AutomationUserReply: thread.AutomationUserReply,
+				AgentConfig:    thread.AgentConfig,
 				MemoryDisabled: thread.MemoryDisabled,
-				ID:             thread.ID, ServerID: thread.ServerID, Title: thread.Title, Agent: thread.Agent,
+				ID:             thread.ID, ServerID: thread.ServerID, Title: thread.Title, Agent: thread.Agent, ProfileID: thread.ProfileID,
 				Resumed: model.ThreadAgent(thread) != model.AgentCodex && thread.Resumed,
 				Project: thread.Project, Age: thread.Age, LastActivityAt: thread.LastActivityAt,
 				LaunchModel: thread.LaunchModel, LaunchEffort: thread.LaunchEffort, PermissionPolicy: thread.PermissionPolicy,
 			})
 		}
 	}
-	data, err := json.Marshal(Cache{Projects: metadata})
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
-	_ = os.WriteFile(path, data, 0600)
+	_ = fsutil.WritePrivateJSON(path, Cache{Projects: metadata})
 }
 
 // persistThreadListCache writes the sidebar's cache; tests replace it.

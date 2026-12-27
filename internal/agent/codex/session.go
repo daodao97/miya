@@ -9,7 +9,30 @@ import (
 	codexprojection "miya/internal/agent/codex/projection"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	"miya/internal/interaction"
+	"miya/internal/openui"
 )
+
+// ThreadInstructions also apply to whole-thread forks without policy overrides.
+func ThreadInstructions() string {
+	return openui.PromptHint + "\n\n" + interaction.DecisionPrompt("request_user_input_async (or request_user_input if async is unavailable)")
+}
+
+// ThreadParams applies the same instructions and policy on start and resume,
+// including command-only sessions and recovery after a lost connection.
+func ThreadParams(cwd, policy, threadID string) map[string]any {
+	params := map[string]any{
+		"cwd":                   cwd,
+		"sandbox":               codexpolicy.SandboxForPolicy(policy),
+		"approvalPolicy":        codexpolicy.ApprovalForPolicy(policy),
+		"approvalsReviewer":     codexpolicy.ReviewerForPolicy(policy),
+		"developerInstructions": ThreadInstructions(),
+	}
+	if threadID != "" {
+		params["threadId"] = threadID
+	}
+	return params
+}
 
 func (b Adapter) Archive(t model.Thread) {
 	c := b.host
@@ -79,7 +102,7 @@ func (b Adapter) Resume(t model.Thread, after *model.SendRequest) {
 		ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
 		defer cancel()
 		var result codex.ThreadResponse
-		err := client.Call(ctx, "thread/resume", map[string]any{"threadId": t.ServerID, "cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}, &result)
+		err := client.Call(ctx, "thread/resume", ThreadParams(cwd, policy, t.ServerID), &result)
 		readOnly := codex.IsWriterConflict(err)
 		if readOnly {
 			// Another Codex process owns the writer. Read the persisted rollout through

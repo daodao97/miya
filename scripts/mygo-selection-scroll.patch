@@ -1,0 +1,19 @@
+--- a/ui/textselect.go
++++ b/ui/textselect.go
+@@ -511,1 +511,12 @@
+-// drag notes that the pointer drags at at, in the window, selecting in
++// Miya's message list reserves extra bottom padding for the floating
++// composer. Both edge scrolling and touch handles need the visible area.
++func (e *engine) selectionViewport(id nodeID) Rect {
++	b := e.absRect(id)
++	if x := e.ext[id]; x != nil && x.virt != nil {
++		_, top, _, bottom := e.style(id).edges()
++		b.H = max(0, b.H-max(0, bottom-top))
++	}
++	return b
++}
++
++// drag notes that the pointer drags at at, in the window, selecting in
+@@ -524,1 +535,1 @@
+-		b, p := e.absRect(id), e.unpose(id, at)
++		b, p := e.selectionViewport(id), e.unpose(id, at)

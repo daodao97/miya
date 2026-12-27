@@ -11,7 +11,7 @@ import (
 
 // A review an automation sent to the person is also a card among the
 // approvals, so it waits where every other approval waits, on the desktop
-// and the phone (docs/action-review.md).
+// and the phone.
 const reviewApprovalPrefix = "miya:review:"
 
 // reviewOfApproval is the review a card stands for.

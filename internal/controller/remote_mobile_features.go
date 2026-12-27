@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"miya/internal/agent"
 	"miya/internal/agent/account"
 	agentmeta "miya/internal/agent/catalog"
+	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -16,62 +18,88 @@ import (
 )
 
 func (c *Controller) phoneAgentOptions() []phoneproto.AgentOptions {
-	var out []phoneproto.AgentOptions
-	for _, b := range c.Adapters() {
-		if !c.AgentEnabled(b.ID()) {
-			continue
-		}
-		a := phoneproto.AgentOptions{Agent: b.ID(), Current: remote.SendOptions{Model: b.Model(), Effort: b.Effort(), Policy: c.SelectedPermissionPolicy()}}
-		a.Descriptor = agentmeta.For(b.ID())
-		if !a.Descriptor.NativeCommands {
-			a.Commands = b.Commands(c.Cwd, false).PhoneChoices
-		}
-		for _, option := range b.ModelOptions() {
-			a.Models = append(a.Models, phoneproto.ModelOption{Value: option.Value, Label: option.Label, Efforts: option.Efforts, DefaultEffort: option.DefaultEffort})
-		}
-		out = append(out, a)
+	out := []phoneproto.AgentOptions{}
+	for _, id := range c.AvailableAgents() {
+		out = append(out, c.phoneOptionsForAgent(id))
 	}
 	return out
 }
 
-func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agent string) (model.SendRequest, error) {
-	if agent == "" {
-		agent = appmodel.AgentCodex
+func (c *Controller) phoneOptionsForAgent(id string) phoneproto.AgentOptions {
+	b := c.BackendFor(id)
+	a := phoneproto.AgentOptions{Agent: id, Current: remote.SendOptions{Model: b.Model(), Effort: b.Effort(), Policy: c.SelectedPermissionPolicy()}, Descriptor: agentmeta.For(id)}
+	if !a.Descriptor.NativeCommands {
+		a.Commands = b.Commands(c.Cwd, false).PhoneChoices
 	}
-	if !model.RegisteredBackend(agent) {
+	for _, option := range b.ModelOptions() {
+		a.Models = append(a.Models, phoneproto.ModelOption{Value: option.Value, Label: option.Label, Efforts: option.Efforts, DefaultEffort: option.DefaultEffort})
+	}
+	return a
+}
+
+func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID string) (model.SendRequest, error) {
+	if agentID == "" {
+		agentID = appmodel.AgentCodex
+	}
+	if !model.RegisteredBackend(agentID) {
 		return model.SendRequest{}, errors.New("Unsupported agent")
 	}
-	req := model.SendRequest{Agent: agent, Text: r.Text, Attachments: paths, Steer: r.Steer}
+	req := model.SendRequest{Agent: agentID, Text: r.Text, Attachments: paths, Steer: r.Steer}
 	if r.Options == nil {
 		return req, nil
 	}
-	for _, a := range c.phoneAgentOptions() {
-		if a.Agent != agent {
-			continue
+	backend := c.BackendFor(agentID)
+	pid := strings.TrimSpace(r.ProfileID)
+	if pid != "" {
+		if pb, err := c.BackendForProfile(pid); err == nil {
+			backend = pb
 		}
-		var model *phoneproto.ModelOption
-		for i := range a.Models {
-			if a.Models[i].Value == r.Options.Model {
-				model = &a.Models[i]
-				break
+	}
+	if backend.Caps().Models {
+		options := backend.ModelOptions()
+		modelVal := r.Options.Model
+		selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
+			return option.Value == modelVal
+		})
+		if selected < 0 {
+			nonDefaultProfile := pid != "" && pid != c.DefaultProfileID(agentID)
+			if nonDefaultProfile {
+				// Mobile caches options per agent (default profile) rather than per
+				// profile; fall back to the target profile's default model instead
+				// of blocking send when switching or targeting a custom profile.
+				modelVal = ""
+				selected = slices.IndexFunc(options, func(option agent.ModelOption) bool {
+					return option.Value == ""
+				})
+			} else {
+				return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
 			}
 		}
-		if model == nil {
-			return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
+		effort := r.Options.Effort
+		var allowedEfforts []string
+		if selected >= 0 {
+			allowedEfforts = options[selected].Efforts
 		}
-		if r.Options.Effort != "" && !slices.Contains(model.Efforts, r.Options.Effort) {
-			return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+		if len(allowedEfforts) == 0 {
+			allowedEfforts = backend.EffortChoices()
 		}
-		switch r.Options.Policy {
-		case "", "on-request", "on-failure", "never":
-		default:
-			return req, errors.New("Invalid permission mode")
+		if effort != "" && !slices.Contains(allowedEfforts, effort) {
+			if agentID != agentmeta.Antigravity {
+				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+			}
+			// Phones can have saved a level from an older Antigravity catalog.
+			effort = ""
 		}
-		req.Model, req.Effort, req.Policy = r.Options.Model, r.Options.Effort, r.Options.Policy
-		req.ExplicitSettings = true
-		return req, nil
+		req.Model, req.Effort = modelVal, effort
 	}
-	return req, errors.New("Agent settings are not ready")
+	switch r.Options.Policy {
+	case "", "on-request", "on-failure", "never":
+	default:
+		return req, errors.New("Invalid permission mode")
+	}
+	req.Policy = r.Options.Policy
+	req.ExplicitSettings = true
+	return req, nil
 }
 
 func (c *Controller) PhoneQueueAction(r remote.Request) error {
@@ -85,6 +113,8 @@ func (c *Controller) PhoneQueueAction(r remote.Request) error {
 	switch r.Op {
 	case "dequeue":
 		c.RemoveQueued(target.Thread.ID, r.QueuedID)
+	case "split-queue", "combine-queue":
+		c.SetQueueSeparate(target.Thread.ID, r.QueuedID, r.Op == "split-queue")
 	case "steer-queued":
 		c.SteerQueued(target.Thread.ID, r.QueuedID)
 	case "drain-queue":
@@ -96,14 +126,112 @@ func (c *Controller) PhoneQueueAction(r remote.Request) error {
 }
 
 func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
-	q := c.QuotaLimits.RateLimits
-	if v, ok := c.QuotaLimits.ByID[appmodel.CodexAccountLimitID]; ok {
+	if len(c.Profiles.Profiles) > 0 {
+		return c.phoneProfileQuotas()
+	}
+	var quotas []phoneproto.AgentQuota
+	for _, d := range agentmeta.Usage() {
+		if d.ID == appmodel.AgentCodex {
+			if q := c.phoneCodexQuota(); len(q.Windows) != 0 {
+				quotas = append(quotas, q)
+			}
+			continue
+		}
+		if !c.AgentEnabled(d.ID) {
+			continue
+		}
+		if windows := phoneQuotaWindows(c.phoneQuota.windows[d.UsageID]); len(windows) != 0 {
+			quotas = append(quotas, phoneproto.AgentQuota{Agent: d.ID, Windows: windows})
+		}
+	}
+	return quotas
+}
+
+func (c *Controller) phoneProfileQuotas() []phoneproto.AgentQuota {
+	var quotas []phoneproto.AgentQuota
+	for _, d := range agentmeta.Usage() {
+		if !c.AgentEnabled(d.ID) {
+			continue
+		}
+		profiles := c.sortedNativeUsageProfiles(d.ID)
+		var active []phoneproto.AgentProfileQuota
+		for _, p := range profiles {
+			var windows []phoneproto.QuotaWindow
+			var plan string
+			if d.ID == appmodel.AgentCodex {
+				if rt, ok := c.codexRuntimes().Get(p.ID); ok {
+					windows = phoneCodexWindowsFromLimits(rt.QuotaLimits)
+				}
+				if len(windows) == 0 && c.isPrimaryCodexProfile(p.ID) {
+					windows = phoneCodexWindowsFromLimits(c.QuotaLimits)
+				}
+				if len(windows) > 0 {
+					plan = c.phoneQuota.profilePlans[p.ID]
+					if plan == "" && c.isPrimaryCodexProfile(p.ID) && c.AccountState.Identity != nil {
+						plan = strings.TrimSpace(c.AccountState.Identity.PlanType)
+					}
+				}
+			}
+			if len(windows) == 0 {
+				windows = phoneQuotaWindows(c.phoneQuota.profileWindows[p.ID])
+				plan = c.phoneQuota.profilePlans[p.ID]
+			}
+			if len(windows) == 0 && p.Legacy {
+				windows = phoneQuotaWindows(c.phoneQuota.windows[d.UsageID])
+			}
+			if len(windows) == 0 {
+				continue
+			}
+			name := strings.TrimSpace(p.Name)
+			if name == "" {
+				name = p.ID
+			}
+			active = append(active, phoneproto.AgentProfileQuota{
+				ProfileID:   p.ID,
+				ProfileName: name,
+				Plan:        plan,
+				Windows:     windows,
+			})
+		}
+		if len(active) == 0 {
+			if d.ID == appmodel.AgentCodex {
+				if q := c.phoneCodexQuota(); len(q.Windows) != 0 {
+					quotas = append(quotas, q)
+				}
+			}
+			continue
+		}
+		q := phoneproto.AgentQuota{Agent: d.ID, Windows: active[0].Windows}
+		if len(active) > 1 {
+			q.Profiles = active
+		}
+		quotas = append(quotas, q)
+	}
+	return quotas
+}
+
+func phoneQuotaWindows(src []quota.Window) []phoneproto.QuotaWindow {
+	var out []phoneproto.QuotaWindow
+	for _, w := range src {
+		if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
+			continue
+		}
+		out = append(out, phoneproto.QuotaWindow{
+			Label: quota.WindowLabel(w.Name), UsedPercent: quota.Percent(w.Used), ResetsAt: max(0, w.ResetsAt),
+		})
+	}
+	return out
+}
+
+func phoneCodexWindowsFromLimits(limits account.Limits) []phoneproto.QuotaWindow {
+	q := limits.RateLimits
+	if v, ok := limits.ByID[appmodel.CodexAccountLimitID]; ok {
 		q = &v
 	}
 	if q == nil {
 		return nil
 	}
-	windows := appmodel.ComposerQuotaWindows(c.QuotaLimits)
+	windows := appmodel.ComposerQuotaWindows(limits)
 	// Preserve additional account windows without using model-specific buckets.
 	for _, w := range []*account.QuotaWindow{q.Primary, q.Secondary} {
 		if w == nil {
@@ -119,19 +247,34 @@ func (c *Controller) PhoneQuotas() []phoneproto.AgentQuota {
 			windows = append(windows, w)
 		}
 	}
-	quota := phoneproto.AgentQuota{Agent: appmodel.AgentCodex}
-	for i, w := range windows {
+	var out []phoneproto.QuotaWindow
+	for _, w := range windows {
 		if math.IsNaN(w.UsedPercent) || math.IsInf(w.UsedPercent, 0) {
 			continue
 		}
-		v := phoneproto.QuotaWindow{Label: strings.TrimSuffix(account.QuotaLabel(w, i), tr("Quota")), UsedPercent: math.Max(0, math.Min(100, w.UsedPercent))}
+		var minutes int64
+		if w.WindowDurationMins != nil {
+			minutes = int64(*w.WindowDurationMins)
+		}
+		fallback := "Short cycle"
+		if w == q.Secondary {
+			fallback = "Long cycle"
+		}
+		v := phoneproto.QuotaWindow{
+			Label: quota.WindowLabel(quota.WindowDurationName(minutes, fallback)), UsedPercent: quota.Percent(w.UsedPercent),
+		}
 		if w.ResetsAt != nil && *w.ResetsAt > 0 {
 			v.ResetsAt = *w.ResetsAt
 		}
-		quota.Windows = append(quota.Windows, v)
+		out = append(out, v)
 	}
-	if len(quota.Windows) == 0 {
-		return nil
+	return out
+}
+
+func (c *Controller) phoneCodexQuota() phoneproto.AgentQuota {
+	windows := phoneCodexWindowsFromLimits(c.QuotaLimits)
+	if len(windows) == 0 {
+		return phoneproto.AgentQuota{}
 	}
-	return []phoneproto.AgentQuota{quota}
+	return phoneproto.AgentQuota{Agent: appmodel.AgentCodex, Windows: windows}
 }

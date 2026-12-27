@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sync"
@@ -44,5 +45,20 @@ func Run() error {
 		}
 		return err
 	}
-	return Serve(os.Stdin, os.Stdout, workspace, call, time.Sleep)
+	s := NewServer(workspace, call, time.Sleep)
+	// A dedicated connection propagates cancellation to the service without dropping other calls.
+	s.cancelableCall = func(ctx context.Context, op string, args, out any) error {
+		c, err := svcclient.Dial(sock)
+		if err != nil {
+			return errors.New("Miya background service is not running. Open Miya first.")
+		}
+		defer c.Close()
+		stop := context.AfterFunc(ctx, c.Close)
+		defer stop()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return c.Call(op, args, out)
+	}
+	return s.serve(os.Stdin, os.Stdout)
 }

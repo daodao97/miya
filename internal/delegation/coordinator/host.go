@@ -34,10 +34,13 @@ type Host interface {
 	// a delegated input must not borrow.
 	TargetUnavailable(t model.Thread) bool
 	Agent(id string) model.AgentStatus
+	// AgentProfile returns the status of a specific profile (or the agent's
+	// default profile when profileID is empty).
+	AgentProfile(agentID, profileID string) model.AgentStatus
 	// StopRun asks a conversation's agent to stop its turn.
 	StopRun(t model.Thread)
-	// CodexEpoch is the connected Codex runtime's epoch, false without one.
-	CodexEpoch() (string, bool)
+	// CodexEpoch is the connected Codex runtime's epoch for profileID, false without one.
+	CodexEpoch(profileID string) (string, bool)
 	// PrepareRecheck checks that a task's native outcome can be rechecked and
 	// returns an async.Reply that does it off the controller's thread.
 	PrepareRecheck(caller, id string) (any, error)

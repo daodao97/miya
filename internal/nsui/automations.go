@@ -14,7 +14,6 @@ import (
 
 	"miya/internal/async"
 	"miya/internal/automation"
-	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/nswidgets"
 	"miya/internal/textutil"
@@ -23,8 +22,9 @@ import (
 type automationRoute struct{ page, id string }
 
 type automationShortcut struct {
-	detail string
-	duty   *bot.Bot
+	detail  string
+	project string
+	agent   string
 }
 
 // All page state belongs to the engine. Service calls capture their inputs
@@ -50,11 +50,12 @@ func automationsPage(cx *core.Scope, c Host, start ...automationShortcut) core.N
 	a.form = newAutomationForm(cx)
 	if len(start) != 0 {
 		entry := start[0]
-		if b := entry.duty; b != nil {
+		if entry.project != "" {
 			a.openForm(nil)
-			a.form.project.Set(b.Project)
-			a.form.agent.Set(b.Agent)
-			a.form.botID.Set(b.ID)
+			a.form.project.Set(entry.project)
+			if entry.agent != "" {
+				a.form.agent.Set(entry.agent)
+			}
 		} else if entry.detail != "" {
 			a.route.Set(automationRoute{"detail", entry.detail})
 		}

@@ -120,3 +120,64 @@ func TestNotificationEchoesRegisteredDesktop(t *testing.T) {
 		t.Fatal("accepted an invalid desktop ID")
 	}
 }
+
+func TestReconcileCompletionsRepairsPersistedBadges(t *testing.T) {
+	h := policyHub(t, t.TempDir(), phoneA, phoneB)
+	for _, n := range []Notice{
+		{ID: "miya-1-100", Thread: "1", ServerID: "read", Project: "/old"},
+		{ID: "miya-2-200", Thread: "2", ServerID: "read", Project: "/new"},
+		{ID: "miya-3-300", Thread: "3", ServerID: "pending", Project: "/p"},
+		{ID: "miya-wait-abc", Thread: "4", ServerID: "approval"},
+		{ID: "miya-auto-task-400", Thread: "5", ServerID: "automation"},
+		{ID: "miya-6-500", Thread: "6"},
+	} {
+		h.Publish(n)
+	}
+	drain(h)
+	h.ReconcileCompletions(nil)
+	if len(h.queue) != 0 {
+		t.Fatal("unavailable desktop state triggered a reset")
+	}
+	key := (Notice{Agent: model.AgentCodex, ServerID: "pending"}).UnreadKey()
+	unread := map[string]int64{key: 300}
+	h.ReconcileCompletions(unread)
+	h.ReconcileCompletions(unread)
+	if len(h.queue) != 2 {
+		t.Fatalf("want one correction per phone, got %d", len(h.queue))
+	}
+	for range 2 {
+		if n, ok := h.NextDelivery(); !ok || !n.Payload.Silent || n.Payload.Badge == nil || *n.Payload.Badge != 4 {
+			t.Fatalf("bad correction: %+v", n.Payload)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(h.storageDir, "push-unread.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Hub
+	if err := json.Unmarshal(data, &restored.unread); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{phoneA, phoneB} {
+		s := restored.State(id)
+		if s.Revision != 7 || len(s.Unread) != 4 || s.Unread[0].ServerID != "pending" {
+			t.Fatalf("unexpected persisted state: %+v", s)
+		}
+	}
+}
+
+func TestDesktopReadPreservesNewerAndIndependentNotices(t *testing.T) {
+	h := policyHub(t, t.TempDir())
+	n := Notice{Thread: "7", ServerID: "session", Agent: model.AgentCodex}
+	key := n.UnreadKey()
+	n.Project = "/project"
+	for _, id := range []string{"miya-7-201", "miya-wait-abc", "miya-auto-task-123"} {
+		n.ID = id
+		h.Publish(n)
+		drain(h)
+		h.NoteOpenedElsewhere(key, 200)
+		if len(h.State(phoneA).Unread) != 1 || len(h.queue) != 0 {
+			t.Fatalf("old completion read cleared %s", id)
+		}
+	}
+}

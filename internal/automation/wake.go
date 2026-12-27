@@ -356,18 +356,15 @@ func (rn *Runner) probeIfDue(a Automation, t Trigger, now time.Time) {
 	})
 }
 
-// afterProbe updates a condition with what its probe found and wakes the
-// automation when the condition turns met, or stays met past RepeatHours.
-// A met condition rearms once it recovers.
-func (rn *Runner) afterProbe(id, tid string, res ProbeResult) {
+func (rn *Runner) conditionTriggerState(id, tid string) (Automation, Trigger, string, TriggerState, time.Time, bool) {
 	i, ok := rn.Store.Find(id)
 	if !ok {
-		return
+		return Automation{}, Trigger{}, "", TriggerState{}, time.Time{}, false
 	}
 	a := rn.Store.Automations[i]
 	t, ok := a.Trigger(tid)
 	if !ok || t.Condition == nil {
-		return
+		return Automation{}, Trigger{}, "", TriggerState{}, time.Time{}, false
 	}
 	key, now := TriggerKey(id, tid), rn.Now()
 	if rn.Store.Triggers == nil {
@@ -375,6 +372,17 @@ func (rn *Runner) afterProbe(id, tid string, res ProbeResult) {
 	}
 	st := rn.Store.Triggers[key]
 	st.LastProbe = now
+	return a, t, key, st, now, true
+}
+
+// afterProbe updates a condition with what its probe found and wakes the
+// automation when the condition turns met, or stays met past RepeatHours.
+// A met condition rearms once it recovers.
+func (rn *Runner) afterProbe(id, tid string, res ProbeResult) {
+	a, t, key, st, now, ok := rn.conditionTriggerState(id, tid)
+	if !ok {
+		return
+	}
 	if res.Err != "" {
 		st.Errors++
 		st.Error = textutil.ClipRunes(res.Err, 300)

@@ -7,14 +7,21 @@ import (
 	"miya/internal/interaction"
 )
 
+func (c *Controller) claudeAdapterFor(profileID string) *claudeagent.Adapter {
+	return claudeagent.New(claudeAgentHost{agentWorkspace: agentWorkspace{c}, profileID: profileID})
+}
 func (c *Controller) claudeAdapter() *claudeagent.Adapter {
-	return claudeagent.New(claudeAgentHost{agentWorkspace{c}})
+	return c.claudeAdapterFor("")
 }
-func (c *Controller) LoadClaudeHistory(t model.Thread) { c.claudeAdapter().LoadHistory(t) }
+func (c *Controller) LoadClaudeHistory(t model.Thread) {
+	c.claudeAdapterFor(model.ThreadProfileID(t)).LoadHistory(t)
+}
 func (c *Controller) FinishClaude(id int, cwd string, err error) {
-	c.claudeAdapter().Finish(id, cwd, err)
+	c.claudeAdapterFor(model.ThreadProfileID(c.ThreadWithID(id))).Finish(id, cwd, err)
 }
-func (c *Controller) HandleClaude(id int, f claudenative.Frame) { c.claudeAdapter().Handle(id, f) }
+func (c *Controller) HandleClaude(id int, f claudenative.Frame) {
+	c.claudeAdapterFor(model.ThreadProfileID(c.ThreadWithID(id))).Handle(id, f)
+}
 func (c *Controller) RespondClaude(a interaction.Request, r any) bool {
 	return c.claudeAdapter().RespondLegacy(a, r)
 }

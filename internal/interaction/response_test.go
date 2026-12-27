@@ -26,3 +26,31 @@ func TestEmptyFormConfirmationSurvivesJSON(t *testing.T) {
 		t.Fatal("required fields were bypassed by an empty confirmation")
 	}
 }
+
+func TestQuestionSelectionsAndOptionalWriteIn(t *testing.T) {
+	choice := Question{ID: "checks", MultiSelect: true, OptionsOnly: true, Options: []Option{{Label: "A, B"}, {Label: "C"}}}
+	a := Request{Category: Questions, Questions: []Question{choice, {ID: "comment", Optional: true}}}
+	d := NewQuestionDraft(a.Questions)
+	if d.Progress(a.Questions).Complete {
+		t.Fatal("preselected an answer")
+	}
+	d.Choose(choice, "A, B")
+	d.Choose(choice, "C")
+	d.Choose(choice, "C")
+	if !d.Progress(a.Questions).Complete {
+		t.Fatal("optional comment blocked submission")
+	}
+	r := d.Response(a.Questions)
+	if err := ValidateResponse(a, r); err != nil || len(r.Answers) != 0 || len(r.MultiAnswers["checks"]) != 1 || r.MultiAnswers["checks"][0] != "A, B" {
+		t.Fatalf("wrong answer: %+v %v", r, err)
+	}
+	for _, bad := range [][]string{nil, {"C", "C"}, {"unlisted"}} {
+		r.MultiAnswers["checks"] = bad
+		if ValidateResponse(a, r) == nil {
+			t.Fatalf("accepted invalid answer: %+v", r)
+		}
+	}
+	if ValidateResponse(a, Response{Action: Submit, Answers: map[string]string{"checks": "C"}}) == nil {
+		t.Fatal("accepted a scalar for a multi-select")
+	}
+}

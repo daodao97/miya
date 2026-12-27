@@ -15,8 +15,10 @@ import (
 	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	"miya/internal/statecard"
 )
 
 // Drive the real phone-serving loop without a relay or native sockets.
@@ -49,20 +51,28 @@ func (c *testPhoneConnection) Receive(v any) error {
 
 func serveTestPhone(t *testing.T, c *controller.Controller) (*testPhoneConnection, *async.Executor) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	conn := &testPhoneConnection{ctx: ctx, requests: make(chan remote.Request, 8), frames: make(chan remote.Frame, 32)}
 	ex := async.NewExecutor()
-	quit, done, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	quit, exited := make(chan struct{}), make(chan struct{})
 	c.Run = ex.Push
 	go func() { defer close(exited); ex.Loop(quit) }()
+	t.Cleanup(func() {
+		close(quit)
+		<-exited
+	})
+	return connectTestPhone(t, c), ex
+}
+
+func connectTestPhone(t *testing.T, c *controller.Controller) *testPhoneConnection {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn := &testPhoneConnection{ctx: ctx, requests: make(chan remote.Request, 8), frames: make(chan remote.Frame, 32)}
+	done := make(chan struct{})
 	go func() { defer close(done); c.ServePhoneConnection(ctx, conn) }()
 	t.Cleanup(func() {
 		cancel()
 		<-done
-		close(quit)
-		<-exited
 	})
-	return conn, ex
+	return conn
 }
 
 func (c *testPhoneConnection) nextThread(t *testing.T) phoneproto.ThreadDelta {
@@ -86,6 +96,79 @@ func (c *testPhoneConnection) nextThread(t *testing.T) phoneproto.ThreadDelta {
 			return phoneproto.ThreadDelta{}
 		}
 	}
+}
+
+func TestPhoneDismissesWaitingCardWithoutSending(t *testing.T) {
+	c := serverController(t.TempDir(), "")
+	dir := t.TempDir()
+	c.StartStateCards(dir)
+	thread := model.Thread{ID: 32, ServerID: "waiting-card", Title: "Waiting conversation"}
+	c.SetThreads([]model.Thread{thread})
+	card, err := c.WriteStateCard(thread, model.Message{}, statecard.Card{Purpose: "Review changes", WaitingFor: "Send feedback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := appmodel.DesktopUnreadKey(thread)
+	conn, ex := serveTestPhone(t, c)
+	next := func(kind string) remote.Frame {
+		t.Helper()
+		for {
+			select {
+			case frame := <-conn.frames:
+				if frame.Type == kind {
+					return frame
+				}
+			case <-conn.ctx.Done():
+				t.Fatalf("phone did not receive %q", kind)
+				return remote.Frame{}
+			}
+		}
+	}
+	snapshot := func() phoneproto.State {
+		t.Helper()
+		var state phoneproto.State
+		if err := json.Unmarshal(next("state").Data, &state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	dismiss := func(version int64) {
+		t.Helper()
+		conn.requests <- remote.Request{Op: "dismiss-waiting", Thread: 99, ServerID: thread.ServerID, Agent: card.Backend, WaitingVersion: version}
+		if f := next("action"); f.Error != "" {
+			t.Fatal(f.Error)
+		}
+	}
+	if state := snapshot(); state.WaitingVersions[key] != card.WrittenAtMs || state.Waiting[key] != card.WaitingFor {
+		t.Fatal("phone did not receive a dismissible waiting card")
+	}
+	dismiss(card.WrittenAtMs - 1)
+	if saved, _ := storedStateCards(t, dir).Get(card.Key()); !saved.Waiting() {
+		t.Fatal("a stale dismissal cleared the card")
+	}
+	ex.Do(func() { c.SetApprovals([]interaction.Request{{ID: json.RawMessage(`1`), ThreadID: thread.ServerID}}) })
+	if state := snapshot(); state.WaitingVersions[key] != 0 || !appmodel.Waiting(state.Waiting).Has(thread) {
+		t.Fatal("an open approval must keep the conversation waiting")
+	}
+	dismiss(card.WrittenAtMs)
+	if saved, _ := storedStateCards(t, dir).Get(card.Key()); !saved.Waiting() {
+		t.Fatal("dismissal bypassed an open approval")
+	}
+	ex.Do(func() { c.SetApprovals(nil) })
+	snapshot()
+	dismiss(card.WrittenAtMs)
+	if state := snapshot(); len(state.Waiting) != 0 || len(state.WaitingVersions) != 0 {
+		t.Fatal("dismissal did not clear the shared waiting state")
+	}
+	saved, ok := storedStateCards(t, dir).Get(card.Key())
+	if !ok || saved.Waiting() || saved.Stale || saved.Purpose != card.Purpose {
+		t.Fatalf("dismissal did not preserve the rest of the card: %+v", saved)
+	}
+	ex.Do(func() {
+		if th := c.ThreadWithID(thread.ID); th.Busy || len(th.Messages) != 0 {
+			t.Error("dismissal changed the conversation")
+		}
+	})
 }
 
 func TestPhoneSubscriptionRecoversWhenStartupListArrives(t *testing.T) {
@@ -146,5 +229,77 @@ func TestPhoneRetrySameSubscriptionReadsHistoryAgain(t *testing.T) {
 	d := conn.nextThread(t)
 	if d.Thread.Status != "" || !d.Thread.HistoryLoaded || len(d.Changed) != 2 {
 		t.Fatalf("retry reused the cached history-read failure: %+v", d)
+	}
+}
+
+func TestPhoneRetrySwitchesProfileAndFollowsNewSession(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	bin, err := filepath.Abs("testdata/codex-server.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_BINARY", bin)
+	c := serverController(t.TempDir(), "")
+	c.Ctx, c.Cancel = context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		c.Cancel()
+		if c.Client != nil {
+			c.Client.Close()
+		}
+	})
+	conn, ex := serveTestPhone(t, c)
+	ex.Do(c.Connect)
+	for ready := false; !ready; {
+		if conn.ctx.Err() != nil {
+			t.Fatal("Codex fixture did not connect")
+		}
+		time.Sleep(5 * time.Millisecond)
+		ex.Do(func() { ready = c.Ready() && c.HistoryStatus() == "" && len(c.Models()) > 0 })
+	}
+	th := failedPiThread()
+	ex.Do(func() {
+		c.Serial = 100
+		c.SetThreads([]model.Thread{th})
+	})
+	r := remote.Request{Op: "subscribe", Thread: th.ID, ServerID: th.ServerID, Agent: th.Agent, ProfileID: model.ThreadProfileID(th)}
+	conn.requests <- r
+	if d := conn.nextThread(t); d.Thread.ServerID != th.ServerID {
+		t.Fatalf("unexpected initial subscription: %+v", d)
+	}
+	retry := func(r remote.Request) remote.Frame {
+		t.Helper()
+		conn.requests <- r
+		for {
+			select {
+			case f := <-conn.frames:
+				if f.Type == "action" && f.RequestID == r.RequestID {
+					return f
+				}
+			case <-conn.ctx.Done():
+				t.Fatal("no phone retry acknowledgement")
+			}
+		}
+	}
+	r.Op, r.RequestID, r.MessageID = "retry-with-profile", "retry-1", 13
+	r.TargetAgent, r.TargetProfileID = appmodel.AgentCodex, model.LegacyProfileID(appmodel.AgentCodex)
+	r.Options = &remote.SendOptions{Model: "fixture", Effort: "high", Policy: "invalid"}
+	if f := retry(r); f.Error == "" {
+		t.Fatal("accepted an invalid permission policy")
+	}
+	r.RequestID, r.Options.Policy = "retry-2", "on-request"
+	if f := retry(r); f.Error != "" || f.Thread != th.ID {
+		t.Fatalf("phone retry failed: %+v", f)
+	}
+	d := conn.nextThread(t)
+	if !d.Reset || d.Thread.ID != th.ID || d.Thread.Agent != r.TargetAgent || d.Thread.ProfileID != r.TargetProfileID ||
+		d.Thread.LaunchModel != "fixture" || d.Thread.LaunchEffort != "high" {
+		t.Fatalf("phone did not follow the switched profile: %+v", d)
+	}
+	for d.Thread.Busy {
+		d = conn.nextThread(t)
+	}
+	if d.Thread.ServerID == "" || d.Thread.ServerID == th.ServerID || d.Thread.Agent != appmodel.AgentCodex {
+		t.Fatalf("phone did not receive the Codex session: %+v", d)
 	}
 }

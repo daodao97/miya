@@ -2,6 +2,8 @@ package codex
 
 import (
 	"encoding/json"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +13,33 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/textutil"
 )
+
+var retryDelayPattern = regexp.MustCompile(`(?i)\b(?:in|after|wait(?:ing)?(?:\s+for)?)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?|m|min|mins|minutes?)\b`)
+
+func parseRetryDelay(text string) time.Duration {
+	m := retryDelayPattern.FindStringSubmatch(text)
+	if len(m) < 3 {
+		return 0
+	}
+	val, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || val <= 0 {
+		return 0
+	}
+	unit := strings.ToLower(m[2])
+	switch {
+	case strings.HasPrefix(unit, "ms"), strings.HasPrefix(unit, "millisecond"):
+		return time.Duration(val * float64(time.Millisecond))
+	case strings.HasPrefix(unit, "m"):
+		return time.Duration(val * float64(time.Minute))
+	default:
+		return time.Duration(val * float64(time.Second))
+	}
+}
+
+func clearReconnect(t *model.Thread) {
+	t.ReconnectSinceMs = 0
+	t.ReconnectNextAtMs = 0
+}
 
 func (b Adapter) Handle(f codex.Frame) {
 	c := b.host
@@ -38,6 +67,9 @@ func (b Adapter) Handle(f codex.Frame) {
 	if e.Item.Type == "commandExecution" || e.Item.Type == "dynamicToolCall" || e.Item.Type == "mcpToolCall" || f.Method == "turn/started" || f.Method == "item/commandExecution/outputDelta" || f.Method == "item/commandExecution/terminalInteraction" || f.Method == "turn/completed" {
 		c.NoteRuntime(target)
 	}
+	if f.Method == "item/completed" && e.Item.Type == "agentMessage" && e.Item.Delivery == "async" && len(e.Item.Questions) > 0 {
+		b.askAsync(target, e)
+	}
 	completedMemory := false
 	c.Update(target.ID, func(t *model.Thread) {
 		// Only fresh model output proves an upstream reconnection succeeded.
@@ -46,10 +78,12 @@ func (b Adapter) Handle(f codex.Frame) {
 			switch f.Method {
 			case "item/agentMessage/delta", "item/plan/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded":
 				t.Status = "Working…"
+				clearReconnect(t)
 			case "item/started", "item/completed":
 				switch e.Item.Type {
 				case "agentMessage", "reasoning", "plan":
 					t.Status = "Working…"
+					clearReconnect(t)
 				}
 			}
 		}
@@ -61,21 +95,27 @@ func (b Adapter) Handle(f codex.Frame) {
 			t.GoalRevision++
 			codexprojection.ApplyGoal(t, nil)
 		case "thread/closed":
+			b.expireAsync(e.ThreadID, "")
 			model.ResetConnectionSession(t)
 			t.Status = ""
+			clearReconnect(t)
 		case "thread/name/updated", "thread/updated":
 			if strings.TrimSpace(e.Name) != "" {
 				t.Title = strings.TrimSpace(e.Name)
 			}
 		case "turn/started":
+			b.expireAsync(e.ThreadID, e.Turn.ID)
 			if t.TurnID != e.Turn.ID {
 				msgfmt.ResetTurnOutput(t)
 			}
 			now := time.Now().UnixMilli()
-			t.LastActivityAt = now
+			if !t.Busy || t.LastActivityAt == 0 {
+				t.LastActivityAt = now
+			}
 			t.TurnID = e.Turn.ID
 			t.Busy = true
 			t.Status = "Working…"
+			clearReconnect(t)
 			t.StartedAtMs = now
 			if start, _ := codexprojection.CodexTurnTimes(e.Turn); start > 0 {
 				t.StartedAtMs = start
@@ -97,7 +137,7 @@ func (b Adapter) Handle(f codex.Frame) {
 				e.Delta = "\n"
 			}
 
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID == e.ItemID && t.Messages[i].TurnID == e.TurnID {
 					if kind == "reasoning" {
 						t.Messages[i].Content = msgfmt.ReasoningContent(t.Messages[i].Content)
@@ -116,7 +156,7 @@ func (b Adapter) Handle(f codex.Frame) {
 				t.MemoryEpoch++
 			}
 			if e.Item.Type == "userMessage" {
-				for i := range t.Messages {
+				for i := len(t.Messages) - 1; i >= 0; i-- {
 					// The server sends started and completed as separate events.
 					// Reconcile both with the optimistic composer message; otherwise
 					// every normal send is rendered twice as a user bubble.
@@ -147,7 +187,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			if m.StartedAtMs == 0 {
 				m.StartedAtMs = now
 			}
-			for i := range t.Messages {
+			for i := len(t.Messages) - 1; i >= 0; i-- {
 				if t.Messages[i].ItemID == m.ItemID && t.Messages[i].TurnID == m.TurnID {
 					if f.Method == "item/completed" || t.Messages[i].Content == "" {
 						// Completion may omit a summary that already arrived in deltas.
@@ -192,6 +232,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			if end > 0 {
 				t.CompletedAtMs = end
 			}
+			t.LastActivityAt = max(t.LastActivityAt, t.CompletedAtMs)
 			for i := range t.Messages {
 				m := &t.Messages[i]
 				if m.TurnID == e.Turn.ID && m.Status == "inProgress" {
@@ -206,6 +247,7 @@ func (b Adapter) Handle(f codex.Frame) {
 			}
 			t.Busy = false
 			t.TurnID = ""
+			clearReconnect(t)
 			// Completion must preserve a user's queue pause. A new send or an
 			// explicit ResumeQueue clears it; otherwise the update drains queued
 			// messages immediately after an interrupted turn.
@@ -225,26 +267,36 @@ func (b Adapter) Handle(f codex.Frame) {
 				}
 			}
 			if e.Turn.Error != nil {
-				t.Status = e.Turn.Error.Message
-				c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: e.Turn.Error.Message, TurnID: e.Turn.ID, ItemID: "turn-error", Status: "failed"})
+				text := e.Turn.Error.Text()
+				t.Status = text
+				c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: text, TurnID: e.Turn.ID, ItemID: "turn-error", Status: "failed"})
 			} else if e.Turn.Status == "failed" {
 				c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: t.Status, TurnID: e.Turn.ID, ItemID: "turn-error", Status: "failed"})
 			}
-			b.clearApprovals(e.ThreadID, e.Turn.ID)
+			b.clearApprovals(e.ThreadID, e.Turn.ID, completedMemory)
 		case "error":
 			if e.TurnID != "" && t.TurnID != "" && e.TurnID != t.TurnID {
 				return
 			}
 			if e.Error != nil {
-				t.Status = e.Error.Message
+				text := e.Error.Text()
+				t.Status = text
 				if e.WillRetry {
-					t.Status = "Retrying: " + t.Status
+					now := time.Now().UnixMilli()
+					t.Status = "Retrying: " + text
+					t.ReconnectSinceMs = now
+					if delay := parseRetryDelay(text); delay > 0 {
+						t.ReconnectNextAtMs = now + delay.Milliseconds()
+					} else {
+						t.ReconnectNextAtMs = 0
+					}
 				} else {
+					clearReconnect(t)
 					turnID := e.TurnID
 					if turnID == "" {
 						turnID = t.TurnID
 					}
-					c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: e.Error.Message, TurnID: turnID, ItemID: "turn-error", Status: "failed"})
+					c.Upsert(t, model.Message{Role: "error", Kind: "error", Content: text, TurnID: turnID, ItemID: "turn-error", Status: "failed"})
 				}
 			}
 		}
@@ -255,11 +307,11 @@ func (b Adapter) Handle(f codex.Frame) {
 	c.ManagedCodexOutput(target, f.Method, e)
 }
 
-func (b Adapter) clearApprovals(thread, turn string) {
+func (b Adapter) clearApprovals(thread, turn string, keepAsync bool) {
 	c := b.host
 	out := []codex.Approval{}
 	for _, a := range c.Approvals() {
-		if a.ThreadID != thread || a.TurnID != turn {
+		if a.ThreadID != thread || a.TurnID != turn || (a.Async && keepAsync) {
 			out = append(out, a)
 		}
 	}
