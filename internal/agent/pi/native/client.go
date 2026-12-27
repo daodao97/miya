@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"miya/internal/agent/cli"
+	"miya/internal/interaction"
 	"miya/internal/processenv"
 	"miya/internal/textutil"
 )
@@ -262,7 +263,12 @@ func Start(parent context.Context, o Options, onEvent func(Event), onDone func(e
 
 // launch is pi's command line and the variables Miya adds for its extension.
 func launch(o Options) (args, env []string) {
-	return launchIn(o, "--mode", "rpc")
+	args, env = launchIn(o, "--mode", "rpc")
+	if o.Dialogs {
+		// Pi accepts repeated append flags, including user-supplied prompt files.
+		args = append(args, "--append-system-prompt", interaction.DecisionPrompt("miya_ask_question"))
+	}
+	return args, env
 }
 
 // launchIn is launch with mode, pi's options of how it runs, in place of

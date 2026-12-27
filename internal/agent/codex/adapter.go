@@ -12,7 +12,6 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
-	"miya/internal/openui"
 	"miya/internal/uiruntime"
 )
 
@@ -94,7 +93,7 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		sandbox := t.NativeSandbox
 		if !t.Resumed {
 			var resumed codex.ThreadResponse
-			err = client.Call(ctx, "thread/resume", map[string]any{"threadId": t.ServerID, "cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy), "developerInstructions": openui.PromptHint}, &resumed)
+			err = client.Call(ctx, "thread/resume", ThreadParams(cwd, policy, t.ServerID), &resumed)
 			if err == nil {
 				err = codexpolicy.Verify(policy, resumed.Sandbox, resumed.ApprovalPolicy)
 			}

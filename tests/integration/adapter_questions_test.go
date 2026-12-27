@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,9 +19,51 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/controller"
 	"miya/internal/interaction"
+	"miya/internal/openui"
 	"miya/internal/remote"
 	"miya/internal/widgets"
 )
+
+func TestCodexDecisionPromptOnStartAndResume(t *testing.T) {
+	c, d, log := codexResumeFixture(t)
+	id := c.Submit(model.SendRequest{Agent: catalog.Codex, Text: "hello"})
+	if id == 0 {
+		t.Fatal(c.LastSubmitError)
+	}
+	waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
+	sendCodexPhoneMessage(t, c, d, "after restart")
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started, resumed bool
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var req struct {
+			Method string
+			Params struct{ DeveloperInstructions string }
+		}
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			t.Fatal(err)
+		}
+		switch req.Method {
+		case "thread/start":
+			started = true
+		case "thread/resume":
+			resumed = true
+		default:
+			continue
+		}
+		prompt := req.Params.DeveloperInstructions
+		for _, want := range []string{openui.PromptHint, "request_user_input_async", "separate option", "without a follow-up question"} {
+			if strings.Count(prompt, want) != 1 {
+				t.Errorf("%s: expected one copy of %q in %q", req.Method, want, prompt)
+			}
+		}
+	}
+	if !started || !resumed {
+		t.Fatalf("missing thread setup: start=%t resume=%t", started, resumed)
+	}
+}
 
 func TestCodexAsyncQuestion(t *testing.T) {
 	c, d := queueController(t)

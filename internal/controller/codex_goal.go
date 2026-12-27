@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	codexagent "miya/internal/agent/codex"
 	codex "miya/internal/agent/codex/native"
 	codexpolicy "miya/internal/agent/codex/policy"
 	codexprojection "miya/internal/agent/codex/projection"
@@ -64,9 +65,9 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 		var err error
 		if serverID == "" || !t.Resumed {
 			method := "thread/start"
-			params := map[string]any{"cwd": cwd, "sandbox": codexpolicy.SandboxForPolicy(policy), "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy)}
+			params := codexagent.ThreadParams(cwd, policy, serverID)
 			if serverID != "" {
-				method, params["threadId"] = "thread/resume", serverID
+				method = "thread/resume"
 			}
 			if req.Model != "" {
 				params["model"] = req.Model

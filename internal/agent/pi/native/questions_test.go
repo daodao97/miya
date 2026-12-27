@@ -7,10 +7,29 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"miya/internal/interaction"
 )
+
+func TestQuestionPromptOnlyForInteractiveRPC(t *testing.T) {
+	base := []string{"--system-prompt", "Custom base", "--append-system-prompt", "custom.md"}
+	o := Options{Args: base, SessionFile: "/session.jsonl"}
+	plain, _ := launch(o)
+	o.Dialogs = true
+	interactive, _ := launch(o)
+	want := append(slices.Clone(base), "--mode", "rpc", "--session", o.SessionFile)
+	if !slices.Equal(plain, want) {
+		t.Fatalf("unexpected prompt in non-interactive RPC: %q", plain)
+	}
+	want = append(want, "--append-system-prompt", interaction.DecisionPrompt("miya_ask_question"))
+	if !slices.Equal(interactive, want) {
+		t.Fatalf("interactive prompt arguments: %q", interactive)
+	}
+}
 
 // Exercise Pi's actual extension loader, model tool schema and both RPC
 // directions with a local Anthropic-compatible fixture.
@@ -28,6 +47,7 @@ func TestLivePiQuestion(t *testing.T) {
 		}
 		var body struct {
 			Tools    []struct{ Name string }
+			System   []struct{ Text string }
 			Messages json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -44,6 +64,15 @@ func TestLivePiQuestion(t *testing.T) {
 			t.Error("Pi did not offer miya_ask_question")
 			http.Error(w, "missing tool", 400)
 			return
+		}
+		var prompt strings.Builder
+		for _, block := range body.System {
+			prompt.WriteString(block.Text)
+		}
+		for _, want := range []string{"MIYA_CUSTOM_APPEND", interaction.DecisionPrompt("miya_ask_question")} {
+			if strings.Count(prompt.String(), want) != 1 {
+				t.Errorf("expected one copy of %q in provider system prompt", want)
+			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		emit := func(name, data string) { fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data) }
@@ -68,7 +97,11 @@ func TestLivePiQuestion(t *testing.T) {
 	defer cancel()
 	dialogs := make(chan *Dialog, 1)
 	done := make(chan error, 1)
-	c, err := Start(ctx, Options{Binary: binary, Dialogs: true, Cwd: t.TempDir(), Env: []string{"PI_CODING_AGENT_DIR=" + t.TempDir()}, Provider: Provider{BaseURL: server.URL, Token: "local-test-key"}, Extension: ext, Models: []string{"miya-test"}, Model: "miya-test"}, func(e Event) {
+	c, err := Start(ctx, Options{
+		Binary: binary, Dialogs: true, Cwd: t.TempDir(), Env: []string{"PI_CODING_AGENT_DIR=" + t.TempDir()},
+		Args:     []string{"--append-system-prompt", "MIYA_CUSTOM_APPEND"},
+		Provider: Provider{BaseURL: server.URL, Token: "local-test-key"}, Extension: ext, Models: []string{"miya-test"}, Model: "miya-test",
+	}, func(e Event) {
 		if e.Dialog != nil {
 			dialogs <- e.Dialog
 		}

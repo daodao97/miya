@@ -13,26 +13,29 @@ import (
 	msgfmt "miya/internal/chat/presentation"
 	chattext "miya/internal/chat/text"
 	dg "miya/internal/delegation"
+	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/openui"
 )
 
 func claudeLaunchArgs(userArgs []string, cwd string) []string {
+	hint := openui.PromptHint + "\n\n" + interaction.DecisionPrompt("AskUserQuestion")
 	args := append([]string(nil), userArgs...)
-	merged := false
+	// Claude uses the last --append-system-prompt, including the equals form.
+	promptAt := -1
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--append-system-prompt" && i+1 < len(args):
-			args[i+1] = args[i+1] + "\n\n" + openui.PromptHint
-			merged = true
 			i++
+			promptAt = i
 		case strings.HasPrefix(args[i], "--append-system-prompt="):
-			args[i] = args[i] + "\n\n" + openui.PromptHint
-			merged = true
+			promptAt = i
 		}
 	}
-	if !merged {
-		args = append(args, "--append-system-prompt", openui.PromptHint)
+	if promptAt >= 0 {
+		args[promptAt] += "\n\n" + hint
+	} else {
+		args = append(args, "--append-system-prompt", hint)
 	}
 	return append(args, mcpconfig.ClaudeArgs(cwd)...)
 }

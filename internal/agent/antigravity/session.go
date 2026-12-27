@@ -15,12 +15,14 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/antigravity/native"
 	"miya/internal/chat/model"
+	"miya/internal/interaction"
 	mcpconfig "miya/internal/mcp/config"
 	"miya/internal/openui"
 	"miya/internal/processenv"
 )
 
-const systemPrompt = "You are a coding assistant in Miya. Follow the user's instructions and the project's conventions. Preserve unrelated changes, verify your work, and report limitations accurately. Use the Miya MCP tools for conversation references, delegation, and memory when needed. " + openui.PromptHint
+var systemPrompt = "You are a coding assistant in Miya. Follow the user's instructions and the project's conventions. Preserve unrelated changes, verify your work, and report limitations accurately. Use the Miya MCP tools for conversation references, delegation, and memory when needed. " +
+	openui.PromptHint + "\n\n" + interaction.DecisionPrompt("ask_question")
 
 func agentPath(binary, path string) string {
 	if processenv.IsWSL(binary) {

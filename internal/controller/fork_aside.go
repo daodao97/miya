@@ -11,6 +11,7 @@ import (
 
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/claude/native/transcript"
+	codexagent "miya/internal/agent/codex"
 	codex "miya/internal/agent/codex/native"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/chat/model"
@@ -137,7 +138,8 @@ func (c *Controller) createFork(threadID, messageID int) (svcproto.Draft, error)
 				ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
 				defer cancel()
 				var res codex.ThreadResponse
-				if err := client.Call(ctx, "thread/fork", map[string]any{"threadId": srcServerID}, &res); err != nil || res.Thread.ID == "" || res.Thread.ID == srcServerID {
+				params := map[string]any{"threadId": srcServerID, "developerInstructions": codexagent.ThreadInstructions()}
+				if err := client.Call(ctx, "thread/fork", params, &res); err != nil || res.Thread.ID == "" || res.Thread.ID == srcServerID {
 					return
 				}
 				c.Dispatch(func() {

@@ -1,53 +1,35 @@
 package claude
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"miya/internal/interaction"
 	"miya/internal/openui"
 )
 
-func TestClaudeLaunchArgsInjectsAndMergesOpenUIHint(t *testing.T) {
-	// Default: appends --append-system-prompt with openui.PromptHint.
-	args := claudeLaunchArgs([]string{"--settings", "/tmp/s.json"}, t.TempDir())
-	found := false
-	for i := 0; i < len(args)-1; i++ {
-		if args[i] == "--append-system-prompt" && args[i+1] == openui.PromptHint {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("missing default --append-system-prompt in %q", args)
-	}
-
-	// Custom user --append-system-prompt: merges both prompts cleanly without duplicating the flag.
-	merged := claudeLaunchArgs([]string{"--append-system-prompt", "Reply in Chinese"}, t.TempDir())
-	count := 0
-	for i := 0; i < len(merged)-1; i++ {
-		if merged[i] == "--append-system-prompt" {
-			count++
-			if !strings.Contains(merged[i+1], "Reply in Chinese") || !strings.Contains(merged[i+1], openui.PromptHint) {
-				t.Fatalf("merged prompt lost user or openui content: %q", merged[i+1])
+func TestClaudeLaunchArgsMergePromptHints(t *testing.T) {
+	const flag = "--append-system-prompt"
+	hints := openui.PromptHint + "\n\n" + interaction.DecisionPrompt("AskUserQuestion")
+	for _, tc := range []struct {
+		name       string
+		args, want []string
+	}{
+		{"default", []string{"--settings", "/tmp/s.json"}, []string{"--settings", "/tmp/s.json", flag, hints}},
+		{"separate", []string{flag, "Reply in Chinese"}, []string{flag, "Reply in Chinese\n\n" + hints}},
+		{"equals", []string{flag + "=Be concise"}, []string{flag + "=Be concise\n\n" + hints}},
+		{"repeated", []string{flag, "First", flag + "=Last"}, []string{flag, "First", flag + "=Last\n\n" + hints}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := slices.Clone(tc.args)
+			got := claudeLaunchArgs(tc.args, t.TempDir())
+			if !slices.Equal(tc.args, original) {
+				t.Fatal("launch changed the saved arguments")
 			}
-		}
-	}
-	if count != 1 {
-		t.Fatalf("expected 1 --append-system-prompt flag, got %d in %q", count, merged)
-	}
-
-	// Custom --append-system-prompt=... form: preserves flag format and appends openui.PromptHint.
-	eq := claudeLaunchArgs([]string{"--append-system-prompt=Be concise"}, t.TempDir())
-	matchedEq := false
-	for _, a := range eq {
-		if strings.HasPrefix(a, "--append-system-prompt=") {
-			if !strings.Contains(a, "Be concise") || !strings.Contains(a, openui.PromptHint) {
-				t.Fatalf("merged = prompt lost content: %q", a)
+			if len(got) < len(tc.want) || !slices.Equal(got[:len(tc.want)], tc.want) || strings.Count(strings.Join(got, "\n"), hints) != 1 {
+				t.Fatalf("unexpected prompt arguments: %q", got)
 			}
-			matchedEq = true
-		}
-	}
-	if !matchedEq {
-		t.Fatalf("missing merged --append-system-prompt= arg in %q", eq)
+		})
 	}
 }
