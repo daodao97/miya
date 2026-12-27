@@ -30,6 +30,7 @@ type CollaborationTaskView struct {
 	Notification    string    `json:"notification"`
 	DeliveryReason  string    `json:"delivery_reason"`
 	DeliveryID      string    `json:"delivery_id"`
+	AcceptedAt      time.Time `json:"accepted_at,omitzero"`
 	Result          dg.Result `json:"result"`
 }
 
@@ -196,6 +197,42 @@ func (p *CollaborationPanel) Read(id string, call CollaborationCall) {
 			return
 		}
 		p.Details[id] = task
+	})
+}
+
+func (p *CollaborationPanel) SubmitReview(task CollaborationTaskView, accept bool, call CollaborationCall) {
+	if p.Pending != nil || p.Busy || task.ID == "" || task.Revision == 0 {
+		return
+	}
+	ref, ok := model.ParseThreadURL(p.From)
+	if !ok || ref.Source == "" {
+		return
+	}
+	p.Busy = true
+	p.Err = ""
+	p.actionGeneration++
+	gen := p.actionGeneration
+	call(appmodel.CollaborationRequest{
+		Operation: "review_result",
+		From:      p.From,
+		Arguments: CollaborationArgsJSON(appmodel.ResultReview{
+			Source:   ref.Source,
+			ID:       task.ID,
+			Revision: task.Revision,
+			Accept:   accept,
+		}),
+	}, func(_ json.RawMessage, err error) {
+		if p.actionGeneration != gen {
+			return
+		}
+		p.Busy = false
+		if err != nil {
+			p.Err = err.Error()
+			return
+		}
+		p.LoadedAt = time.Time{}
+		p.Loaded = false
+		p.Read(task.ID, call)
 	})
 }
 

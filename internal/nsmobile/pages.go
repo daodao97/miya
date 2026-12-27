@@ -103,6 +103,8 @@ func pageTitle(route string) string {
 		return tr("Web services")
 	case "delegations":
 		return tr("Agent tasks")
+	case "bots":
+		return tr("Bots")
 	case "projects":
 		return tr("Select project")
 	}
@@ -241,6 +243,8 @@ func (m *App) pageContent(cx *core.Scope, route string) core.Node {
 		return m.automationsSheet(cx, route)
 	case "delegations":
 		return m.delegationsSheet(cx)
+	case "bots":
+		return m.botsSheet(cx)
 	case "desktops":
 		return m.desktopsView(cx)
 	case "settings":

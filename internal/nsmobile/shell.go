@@ -330,7 +330,7 @@ func (m *App) drawerList(cx *core.Scope) core.Node {
 
 func (m *App) drawerKey() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%v\x00%s\x00%s\x00%d\x00%s\x00", m.drawerSearching.Get(), m.search.Get(), m.ExpandedProject, m.Open, m.Path)
+	fmt.Fprintf(&b, "%v\x00%s\x00%s\x00%d\x00%s\x00%v\x00%d\x00", m.drawerSearching.Get(), m.search.Get(), m.ExpandedProject, m.Open, m.Path, m.State.BotsSupported, len(m.State.Bots))
 	thread := func(t model.Thread) {
 		fmt.Fprintf(&b, "%d:%s:%s:%v:%v:%v:%d\x01", t.ID, t.Title, model.ThreadAgent(t), t.Busy, m.CompletionUnread(t), m.ThreadWaiting(t), len(m.ApprovalsFor(t.ServerID)))
 	}
@@ -380,8 +380,11 @@ func (m *App) drawerRows(cx *core.Scope) core.Node {
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 17, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		}}
 	}
+	nodes = append(nodes, nav("automations", "clock", tr("Automations"), "automations"))
+	if m.State.BotsSupported && len(m.State.Bots) > 0 {
+		nodes = append(nodes, nav("bots", "message-circle", tr("Bots"), "bots"))
+	}
 	nodes = append(nodes,
-		nav("automations", "clock", tr("Automations"), "automations"),
 		core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 16, Bottom: 12}}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
 	)
 	waiting, running, completed := m.SidebarActivityThreads()

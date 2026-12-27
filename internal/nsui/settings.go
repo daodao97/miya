@@ -58,7 +58,8 @@ func settingsContent(cx *core.Scope, c Host, usage *desktopUsage, service *setti
 					})}},
 				}}},
 				{ID: "account", Title: tr("Account"), Icon: nswidgets.IconOf("user-circle"), Groups: account.groups()},
-				{ID: "usage", Title: tr("Usage"), Icon: nswidgets.IconOf("pi"), Groups: usage.groups()},
+				{ID: "usage", Title: tr("Usage"), Icon: nswidgets.IconOf("chart-bar"), Groups: usage.groups()},
+				{ID: "extensions", Title: tr("Extensions"), Icon: nswidgets.IconOf("apps"), Groups: extensionsSettings(cx)},
 				{ID: "phone", Title: tr("Phone"), Icon: nswidgets.IconOf("device-mobile"), Groups: append(phoneSettings(cx, c), phoneNotificationGroup(cx, c))},
 				{ID: "memory", Title: tr("Memory"), Icon: nswidgets.IconOf("bulb"), Description: tr("Saved locally and shared by Codex and Claude. Current instructions and project files take priority. Forgetting removes Miya's content, but not agent history or backups."), Groups: memory.groups()},
 				{ID: "webhook", Title: tr("Webhook"), Icon: nswidgets.IconOf("webhook"), Groups: []ui.SettingsGroup{webhookSettings(c)}},
@@ -128,6 +129,7 @@ func settingsPreference(cx *core.Scope, key string) (func() string, func(string)
 func generalSettings(cx *core.Scope, c Host, service *settingsService, drafts map[string]*settingsDraft) []ui.SettingsGroup {
 	interfaceLanguage, saveLanguage := settingsPreference(cx, "interfaceLanguage")
 	appearance, saveAppearance := settingsPreference(cx, "appearance")
+	fontSizePref, saveFontSizePref := settingsPreference(cx, "messageFontSize")
 	general := ui.SettingsGroup{ID: "general", Title: tr("General"), Items: []ui.SettingsItem{
 		{ID: "language", Title: tr("Interface language"), Description: tr("Changes apply immediately on this device."), Control: settingsSelect{TestID: "interface-language", Label: tr("Interface language"), Options: []ui.Option[string]{{Value: "", Label: tr("Follow system")}, {Value: "zh-Hans", Label: display.Self.Name(language.SimplifiedChinese)}, {Value: "en", Label: display.Self.Name(language.English)}}, Value: func() string { return prefs.NormalizeInterfaceLanguage(interfaceLanguage()) }, OnChange: func(v string) {
 			saved := v
@@ -138,6 +140,11 @@ func generalSettings(cx *core.Scope, c Host, service *settingsService, drafts ma
 			cx.SetLocale(v)
 		}}},
 		{ID: "appearance", Title: tr("Appearance"), Control: settingsSelect{TestID: "appearance", Label: tr("Appearance"), Options: []ui.Option[string]{{Value: "", Label: tr("System")}, {Value: "light", Label: tr("Light")}, {Value: "dark", Label: tr("Dark")}}, Value: func() string { return prefs.NormalizeAppearance(appearance()) }, OnChange: func(v string) { saveAppearance(v); setSettingsAppearance(cx, v) }}},
+		{ID: "message-font-size", Title: tr("Message font size"), Description: tr("Adjust conversation text size on desktop."), Control: settingsSelect{TestID: "message-font-size", Label: tr("Message font size"), Options: []ui.Option[string]{{Value: "13", Label: "13 px"}, {Value: "14", Label: "14 px"}, {Value: "15", Label: "15 px"}, {Value: "16", Label: "16 px"}}, Value: func() string { return fmt.Sprintf("%.0f", prefs.NormalizeMessageFontSize(fontSizePref())) }, OnChange: func(v string) {
+			sz := prefs.NormalizeMessageFontSize(v)
+			prefs.SaveMessageFontSize(sz)
+			saveFontSizePref(v)
+		}}},
 	}}
 	notifications := ui.SettingsGroup{ID: "notifications", Title: tr("Notifications")}
 	for _, o := range []struct{ key, title, help string }{{"completion", "Task finished", "Notify when a conversation finishes its turn."}, {"waiting", "Waiting for approval", "Notify when an action needs your approval."}} {

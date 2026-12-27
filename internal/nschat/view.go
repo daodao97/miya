@@ -85,10 +85,18 @@ type View struct {
 	ImageSource     func(*core.Scope, string) func() string
 	ReferenceTitle  func(model.ThreadRef) string
 	OnOpenReference func(model.ThreadRef)
-	State           *chat.ConversationState
-	TestID          string
-	activityOpen    map[activityDisclosure]bool
-	preview         *core.Signal[imagePreview]
+	// OnOpenUIPrompt receives @ToAssistant actions triggered inside native OpenUI blocks.
+	OnOpenUIPrompt func(text string, context any)
+	// MessageFontSize returns the user-configured desktop body font size (13-16 pt).
+	MessageFontSize func() core.Points
+	// Translation reports cached or in-progress translation state for an assistant message.
+	Translation  func(model.Message) (text string, busy bool, shown bool)
+	OnTranslate  func(model.Message)
+	OnQuote      func(string)
+	State        *chat.ConversationState
+	TestID       string
+	activityOpen map[activityDisclosure]bool
+	preview      *core.Signal[imagePreview]
 }
 
 // maxWidth is the column the conversation keeps to on wide windows.
@@ -419,6 +427,26 @@ func (v View) groupRow(cx *core.Scope, group func() msgfmt.MessageGroup, inlineF
 
 func (v View) responseActions(cx *core.Scope, group func() msgfmt.MessageGroup) core.Node {
 	var extra []core.Node
+	if v.OnQuote != nil {
+		extra = append(extra, chat.IconAction{Label: tr("Quote"), Icon: nswidgets.IconOf("message-circle"),
+			OnPress: func() {
+				if text := strings.TrimSpace(msgfmt.MessageGroupText(group())); text != "" {
+					v.OnQuote(text)
+				}
+			}, TestID: "quote"})
+	}
+	if v.OnTranslate != nil {
+		extra = append(extra, chat.IconAction{Label: tr("Translate"), Icon: nswidgets.IconOf("language"),
+			OnPress: func() {
+				msgs := group().Messages
+				for i := len(msgs) - 1; i >= 0; i-- {
+					if msgs[i].Role == "assistant" && strings.TrimSpace(msgs[i].Content) != "" {
+						v.OnTranslate(msgs[i])
+						return
+					}
+				}
+			}, TestID: "translate"})
+	}
 	if v.OnHandoff != nil {
 		extra = append(extra, chat.IconAction{Label: tr("Hand off to a new conversation"), Icon: nswidgets.IconOf("arrow-right"),
 			OnPress: v.OnHandoff, TestID: "handoff"})
@@ -491,12 +519,19 @@ func (v View) userMessage(cx *core.Scope, m func() model.Message) core.Node {
 			return v.attachments(cx, core.Untracked(cx, m))
 		}),
 		core.Show{When: func() bool { return body() != "" }, Then: func(cx *core.Scope) core.Node {
-			style := core.Style{FontSize: 13, LineHeight: 19}
-			if !cx.Env().Desktop() {
-				style.FontSize, style.LineHeight = phoneMessageSize, phoneMessageLineHeight
-			}
 			return chat.Bubble{Children: []core.Node{
-				core.Text{TestID: "prompt-" + idOf(cx, m), Selectable: core.SelectableOn, Style: style, ContentFunc: body},
+				core.Text{TestID: "prompt-" + idOf(cx, m), Selectable: core.SelectableOn, StyleFunc: func() core.Style {
+					if !cx.Env().Desktop() {
+						return core.Style{FontSize: phoneMessageSize, LineHeight: phoneMessageLineHeight}
+					}
+					sz := core.Points(13)
+					if v.MessageFontSize != nil {
+						if custom := v.MessageFontSize(); custom > 0 {
+							sz = custom
+						}
+					}
+					return core.Style{FontSize: sz, LineHeight: sz * 1.48}
+				}, ContentFunc: body},
 			}}
 		}},
 	}}
@@ -554,7 +589,8 @@ func imageURI(src string) string {
 }
 
 // assistant is a reply's Markdown, streamed while the turn writes it: only
-// the block being written renders again.
+// the block being written renders again. Fenced ```openui blocks render
+// natively through the OpenUI runtime without a WebView.
 func (v View) assistant(cx *core.Scope, m func() model.Message) core.Node {
 	streaming := core.NewMemo(cx, func() bool {
 		t := v.Thread()
@@ -563,12 +599,81 @@ func (v View) assistant(cx *core.Scope, m func() model.Message) core.Node {
 	})
 	id := "reply-" + idOf(cx, m)
 	content := func() string { return model.ImagePlaceholder.ReplaceAllString(msgfmt.Message(m()).Content, "") }
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		return ui.TextView{TestID: id, MarkdownFunc: content, OnLinkPress: v.openLink(cx),
-			OnImagePress: v.previewMarkdownImage,
-			Styles:       transcriptMarkdownStyles(cx),
-			Options:      textview.Options{Streaming: streaming.Get()}, Selectable: true, NoCodeBlockScrollbar: true}
+	hasOpenUI := core.NewMemo(cx, func() bool {
+		return len(splitOpenUIFences(content(), streaming.Get())) > 0
 	})
+	fontSize := core.NewMemo(cx, func() core.Points {
+		if v.MessageFontSize != nil && cx.Env().Desktop() {
+			return v.MessageFontSize()
+		}
+		return 0
+	})
+	body := core.Dynamic(func(cx *core.Scope) core.Node {
+		fontSize.Get()
+		styles := v.markdownStyles(cx)
+		if !hasOpenUI.Get() {
+			return ui.TextView{TestID: id, MarkdownFunc: content, OnLinkPress: v.openLink(cx),
+				OnImagePress: v.previewMarkdownImage,
+				Styles:       styles,
+				Options:      textview.Options{Streaming: streaming.Get()}, Selectable: true, NoCodeBlockScrollbar: true}
+		}
+		segs := splitOpenUIFences(content(), streaming.Get())
+		children := make([]core.Node, 0, len(segs))
+		for idx, seg := range segs {
+			idx, seg := idx, seg
+			if seg.openUI {
+				children = append(children, v.openUIBlock(cx, fmt.Sprintf("%s-openui-%d", id, idx), func() string {
+					if cur := splitOpenUIFences(content(), streaming.Get()); idx < len(cur) && cur[idx].openUI {
+						return cur[idx].text
+					}
+					return seg.text
+				}, func() bool {
+					if cur := splitOpenUIFences(content(), streaming.Get()); idx < len(cur) && cur[idx].openUI {
+						return cur[idx].streaming
+					}
+					return false
+				}))
+				continue
+			}
+			children = append(children, ui.TextView{
+				MarkdownFunc: func() string {
+					if cur := splitOpenUIFences(content(), streaming.Get()); idx < len(cur) && !cur[idx].openUI {
+						return cur[idx].text
+					}
+					return seg.text
+				},
+				OnLinkPress: v.openLink(cx), OnImagePress: v.previewMarkdownImage,
+				Styles: styles, Options: textview.Options{Streaming: streaming.Get()}, Selectable: true, NoCodeBlockScrollbar: true,
+			})
+		}
+		return core.View{TestID: id, Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: children}
+	})
+	if v.Translation == nil {
+		return body
+	}
+	colors := nswidgets.ColorsOf(cx)
+	return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+		body,
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			translated, busy, shown := v.Translation(m())
+			if !busy && (!shown || strings.TrimSpace(translated) == "") {
+				return nil
+			}
+			if busy && strings.TrimSpace(translated) == "" {
+				return nswidgets.WorkingLabel(cx, "language", func() string { return tr("Translating…") })
+			}
+			return core.View{
+				TestID: "translation-" + idOf(cx, m),
+				Style:  core.Style{Padding: core.All(12), CornerRadius: 10, Borders: core.Edges{Left: 2}, Gap: 4, MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Subtle(), BorderColors: core.EdgeColors{Left: colors.Link()}}
+				},
+				Children: []core.Node{
+					ui.TextView{Markdown: translated, Styles: v.markdownStyles(cx), Selectable: true, NoCodeBlockScrollbar: true},
+				},
+			}
+		}),
+	}}
 }
 
 func (v View) errorCard(cx *core.Scope, m func() model.Message) core.Node {

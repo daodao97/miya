@@ -52,6 +52,7 @@ func (m *App) openProjectFile(project, file string) {
 		m.SendErr = tr("Unable to open project files") + ": " + err.Error()
 		return
 	}
+	proxy.EnableMobilePreview()
 	if !single && file != "" {
 		proxy.URL += "?path=" + url.QueryEscape((&url.URL{Path: "/" + file}).EscapedPath())
 	}

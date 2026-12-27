@@ -14,6 +14,7 @@ import (
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
@@ -25,6 +26,7 @@ import (
 	projectaccess "miya/internal/project/access"
 	"miya/internal/runtime/tracker"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/translate"
 	"miya/internal/uiruntime"
 )
 
@@ -470,3 +472,12 @@ func (f *fakeHost) EnableProvider(string, string, bool) error { return nil }
 func (f *fakeHost) ProviderModelsFetch(provider.Edit) func(context.Context) ([]string, error) {
 	return nil
 }
+func (f *fakeHost) Translate(translate.Request) (string, error)           { return "", nil }
+func (f *fakeHost) TranslationLookup([]string) (map[string]string, error) { return nil, nil }
+func (f *fakeHost) ProfileViews() []profile.View                          { return nil }
+func (f *fakeHost) ProfileDefaults() map[string]string                    { return nil }
+func (f *fakeHost) CurrentProfileID() string                              { return "" }
+func (f *fakeHost) SelectThreadProfile(string)                            {}
+func (f *fakeHost) SetDefaultProfile(string, string) error                { return nil }
+func (f *fakeHost) SetProfileEnabled(string, bool) error                  { return nil }
+func (f *fakeHost) DeleteProfile(string) error                            { return nil }

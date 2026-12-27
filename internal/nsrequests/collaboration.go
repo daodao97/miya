@@ -161,6 +161,12 @@ func CollaborationContent(cx *core.Scope, c CollaborationHost, p *CollaborationP
 					if !dg.Terminal(t.State) {
 						actions = append(actions, button("cancel", tr("Cancel task"), func() bool { return locked() || get().CancelRequested }, func() { submit("cancel_task", args()) }))
 					}
+					if t.State == dg.Completed && t.Revision > 0 && t.AcceptedAt.IsZero() {
+						actions = append(actions,
+							button("accept-result", tr("Accept result"), locked, func() { p.SubmitReview(t, true, call) }),
+							button("request-revision", tr("Request changes"), locked, func() { p.SubmitReview(t, false, call) }),
+						)
+					}
 					if t.Notification == "watching" || t.Notification == "pending" {
 						actions = append(actions, button("unwatch", tr("Keep result only"), locked, func() { submit("unwatch_task", args()) }))
 					} else if !dg.Terminal(t.State) && t.Resolution != dg.ResolutionAbandoned {

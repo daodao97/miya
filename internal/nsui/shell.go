@@ -2,6 +2,7 @@ package nsui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -13,6 +14,8 @@ import (
 	"miya/internal/interaction"
 	"miya/internal/nschat"
 	"miya/internal/nswidgets"
+	"miya/internal/prefs"
+	"miya/internal/translate"
 	"miya/locales"
 )
 
@@ -88,11 +91,71 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 	conversationKey := core.NewMemo(cx, Live(func() string {
 		return fmt.Sprintf("%s:%s:%d", c.State().ReferenceSource, c.State().Cwd, c.Current().ID)
 	}))
+	type translationEntry struct {
+		text  string
+		busy  bool
+		shown bool
+	}
+	translations := map[int]*translationEntry{}
+	translationRev := core.NewSignal(cx, 0)
 	conversation := nschat.View{TestID: "conversation", Thread: current, State: convState,
-		ComposerOwner: conversationKey.Get,
-		OnRetry:       func(r appmodel.RetryRequest) { _ = c.RetryResponse(r) },
-		OnReload:      func() { c.SelectThread(c.Current()) },
-		OnStop:        c.Stop,
+		ComposerOwner:   conversationKey.Get,
+		MessageFontSize: Live(func() core.Points { return core.Points(prefs.LoadMessageFontSize()) }),
+		OnQuote: func(text string) {
+			lines := strings.Split(strings.TrimSpace(text), "\n")
+			for i, l := range lines {
+				lines[i] = "> " + l
+			}
+			quoted := strings.Join(lines, "\n") + "\n\n"
+			if getDraft := c.State().Draft; getDraft != nil {
+				if cur := getDraft(); cur != "" {
+					quoted += cur
+				}
+			}
+			c.RememberDraft(quoted)
+		},
+		Translation: func(m model.Message) (string, bool, bool) {
+			translationRev.Get()
+			if e := translations[m.ID]; e != nil {
+				return e.text, e.busy, e.shown
+			}
+			return "", false, false
+		},
+		OnTranslate: func(m model.Message) {
+			if e := translations[m.ID]; e != nil {
+				if e.busy {
+					return
+				}
+				if e.text != "" {
+					e.shown = !e.shown
+					translationRev.Update(func(n int) int { return n + 1 })
+					return
+				}
+			}
+			e := &translationEntry{busy: true, shown: true}
+			translations[m.ID] = e
+			translationRev.Update(func(n int) int { return n + 1 })
+			req := translate.Request{
+				Text:    m.Content,
+				Agent:   c.Current().Agent,
+				Project: c.State().Cwd,
+			}
+			go func() {
+				out, err := c.Translate(req)
+				cx.Post(func() {
+					e.busy = false
+					if err != nil {
+						e.text = tr("Translation failed: ") + err.Error()
+					} else {
+						e.text = out
+					}
+					translationRev.Update(func(n int) int { return n + 1 })
+				})
+			}()
+		},
+		OnRetry:  func(r appmodel.RetryRequest) { _ = c.RetryResponse(r) },
+		OnReload: func() { c.SelectThread(c.Current()) },
+		OnStop:   c.Stop,
 		MemoryNotice: func(cx *core.Scope, notice model.MemoryNotice) core.Node {
 			return desktopMemoryNotice(cx, c, notice)
 		},
@@ -115,6 +178,14 @@ func root(cx *core.Scope, c Host, sidebarFooter ...core.Node) core.Node {
 	desktopComposer := newDesktopComposer(cx, c)
 	desktopComposer.active = func() bool { return page.Get() == "chat" && !settingsOpen.Get() && !paletteOpen.Get() }
 	desktopComposer.wire(&conversation)
+	conversation.OnOpenUIPrompt = func(text string, _ any) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return
+		}
+		c.RememberDraft(text)
+		desktopComposer.send(false)
+	}
 	conversation.OnComposerShortcut = func(key string) bool {
 		// NSGo's rich editor owns modified keys while focused. Forward shell
 		// actions explicitly so typing in the composer does not swallow them.

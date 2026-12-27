@@ -40,6 +40,26 @@ func (m *App) conversation(cx *core.Scope) core.Node {
 				resolve := liveImage(m)
 				return func() string { return resolve(src) }
 			}, OnLink: m.openMessageLink,
+			OnOpenUIPrompt: func(text string, _ any) {
+				text = strings.TrimSpace(text)
+				if text == "" {
+					return
+				}
+				m.act(func() {
+					m.Draft = text
+					m.Send()
+				})()
+			},
+			OnQuote: func(text string) {
+				lines := strings.Split(strings.TrimSpace(text), "\n")
+				for i, l := range lines {
+					lines[i] = "> " + l
+				}
+				quoted := strings.Join(lines, "\n") + "\n\n"
+				m.act(func() {
+					m.Draft = quoted + m.Draft
+				})()
+			},
 			Composer: m.composer(cx, state),
 		},
 	}}

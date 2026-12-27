@@ -17427,6 +17427,58 @@ func (msgs Messages) NsToggleSidebar() string {
 	return Catalog.Format(msgs.locale, "nsToggleSidebar", nil)
 }
 
+// NschatQuote says "Quote"
+// in the language the app shows.
+func NschatQuote() string { return In(messageLocale()).NschatQuote() }
+
+// NschatQuote says "Quote"
+// in the language of msgs.
+func (msgs Messages) NschatQuote() string {
+	return Catalog.Format(msgs.locale, "nschatQuote", nil)
+}
+
+// NschatRenderingInteractiveView says "Rendering interactive view…"
+// in the language the app shows.
+func NschatRenderingInteractiveView() string {
+	return In(messageLocale()).NschatRenderingInteractiveView()
+}
+
+// NschatRenderingInteractiveView says "Rendering interactive view…"
+// in the language of msgs.
+func (msgs Messages) NschatRenderingInteractiveView() string {
+	return Catalog.Format(msgs.locale, "nschatRenderingInteractiveView", nil)
+}
+
+// NschatTranslate says "Translate"
+// in the language the app shows.
+func NschatTranslate() string { return In(messageLocale()).NschatTranslate() }
+
+// NschatTranslate says "Translate"
+// in the language of msgs.
+func (msgs Messages) NschatTranslate() string {
+	return Catalog.Format(msgs.locale, "nschatTranslate", nil)
+}
+
+// NschatTranslating says "Translating…"
+// in the language the app shows.
+func NschatTranslating() string { return In(messageLocale()).NschatTranslating() }
+
+// NschatTranslating says "Translating…"
+// in the language of msgs.
+func (msgs Messages) NschatTranslating() string {
+	return Catalog.Format(msgs.locale, "nschatTranslating", nil)
+}
+
+// NschatUnableToRenderSVG says "Unable to render SVG"
+// in the language the app shows.
+func NschatUnableToRenderSVG() string { return In(messageLocale()).NschatUnableToRenderSVG() }
+
+// NschatUnableToRenderSVG says "Unable to render SVG"
+// in the language of msgs.
+func (msgs Messages) NschatUnableToRenderSVG() string {
+	return Catalog.Format(msgs.locale, "nschatUnableToRenderSVG", nil)
+}
+
 // NsgoPhoneDisableNotifications says "Disable notifications"
 // in the language the app shows.
 func NsgoPhoneDisableNotifications() string {
@@ -17571,6 +17623,16 @@ func (msgs Messages) NsuiAccessibilityRestartService() string {
 	return Catalog.Format(msgs.locale, "nsuiAccessibilityRestartService", nil)
 }
 
+// NsuiAdjustDesktopFontSize says "Adjust conversation text size on desktop."
+// in the language the app shows.
+func NsuiAdjustDesktopFontSize() string { return In(messageLocale()).NsuiAdjustDesktopFontSize() }
+
+// NsuiAdjustDesktopFontSize says "Adjust conversation text size on desktop."
+// in the language of msgs.
+func (msgs Messages) NsuiAdjustDesktopFontSize() string {
+	return Catalog.Format(msgs.locale, "nsuiAdjustDesktopFontSize", nil)
+}
+
 // NsuiBotDeleteConfirm says "Delete this Bot?"
 // in the language the app shows.
 func NsuiBotDeleteConfirm() string { return In(messageLocale()).NsuiBotDeleteConfirm() }
@@ -17669,6 +17731,106 @@ func NsuiBotTidyMemory() string { return In(messageLocale()).NsuiBotTidyMemory()
 // in the language of msgs.
 func (msgs Messages) NsuiBotTidyMemory() string {
 	return Catalog.Format(msgs.locale, "nsuiBotTidyMemory", nil)
+}
+
+// NsuiByAgent says "By agent"
+// in the language the app shows.
+func NsuiByAgent() string { return In(messageLocale()).NsuiByAgent() }
+
+// NsuiByAgent says "By agent"
+// in the language of msgs.
+func (msgs Messages) NsuiByAgent() string {
+	return Catalog.Format(msgs.locale, "nsuiByAgent", nil)
+}
+
+// NsuiByModel says "By model"
+// in the language the app shows.
+func NsuiByModel() string { return In(messageLocale()).NsuiByModel() }
+
+// NsuiByModel says "By model"
+// in the language of msgs.
+func (msgs Messages) NsuiByModel() string {
+	return Catalog.Format(msgs.locale, "nsuiByModel", nil)
+}
+
+// NsuiLast30Days says "Last 30 days"
+// in the language the app shows.
+func NsuiLast30Days() string { return In(messageLocale()).NsuiLast30Days() }
+
+// NsuiLast30Days says "Last 30 days"
+// in the language of msgs.
+func (msgs Messages) NsuiLast30Days() string {
+	return Catalog.Format(msgs.locale, "nsuiLast30Days", nil)
+}
+
+// NsuiLast7Days says "Last 7 days"
+// in the language the app shows.
+func NsuiLast7Days() string { return In(messageLocale()).NsuiLast7Days() }
+
+// NsuiLast7Days says "Last 7 days"
+// in the language of msgs.
+func (msgs Messages) NsuiLast7Days() string {
+	return Catalog.Format(msgs.locale, "nsuiLast7Days", nil)
+}
+
+// NsuiLast90Days says "Last 90 days"
+// in the language the app shows.
+func NsuiLast90Days() string { return In(messageLocale()).NsuiLast90Days() }
+
+// NsuiLast90Days says "Last 90 days"
+// in the language of msgs.
+func (msgs Messages) NsuiLast90Days() string {
+	return Catalog.Format(msgs.locale, "nsuiLast90Days", nil)
+}
+
+// NsuiNoLocalUsageRecords says "No local usage records found for this period."
+// in the language the app shows.
+func NsuiNoLocalUsageRecords() string { return In(messageLocale()).NsuiNoLocalUsageRecords() }
+
+// NsuiNoLocalUsageRecords says "No local usage records found for this period."
+// in the language of msgs.
+func (msgs Messages) NsuiNoLocalUsageRecords() string {
+	return Catalog.Format(msgs.locale, "nsuiNoLocalUsageRecords", nil)
+}
+
+// NsuiNoMCPServers says "No MCP servers found"
+// in the language the app shows.
+func NsuiNoMCPServers() string { return In(messageLocale()).NsuiNoMCPServers() }
+
+// NsuiNoMCPServers says "No MCP servers found"
+// in the language of msgs.
+func (msgs Messages) NsuiNoMCPServers() string {
+	return Catalog.Format(msgs.locale, "nsuiNoMCPServers", nil)
+}
+
+// NsuiNoSkills says "No skills found"
+// in the language the app shows.
+func NsuiNoSkills() string { return In(messageLocale()).NsuiNoSkills() }
+
+// NsuiNoSkills says "No skills found"
+// in the language of msgs.
+func (msgs Messages) NsuiNoSkills() string {
+	return Catalog.Format(msgs.locale, "nsuiNoSkills", nil)
+}
+
+// NsuiTranslationFailed says "Translation failed: "
+// in the language the app shows.
+func NsuiTranslationFailed() string { return In(messageLocale()).NsuiTranslationFailed() }
+
+// NsuiTranslationFailed says "Translation failed: "
+// in the language of msgs.
+func (msgs Messages) NsuiTranslationFailed() string {
+	return Catalog.Format(msgs.locale, "nsuiTranslationFailed", nil)
+}
+
+// NsuiUsageStats says "Usage statistics"
+// in the language the app shows.
+func NsuiUsageStats() string { return In(messageLocale()).NsuiUsageStats() }
+
+// NsuiUsageStats says "Usage statistics"
+// in the language of msgs.
+func (msgs Messages) NsuiUsageStats() string {
+	return Catalog.Format(msgs.locale, "nsuiUsageStats", nil)
 }
 
 // OffE3de5a says "Off"

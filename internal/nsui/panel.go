@@ -1185,7 +1185,9 @@ func (p *panel) reviewView(cx *core.Scope) core.Node {
 						}),
 					}},
 				}},
-				core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink, Background: colors.Line()} }},
+				core.View{StyleFunc: func() core.Style {
+					return core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink, Background: colors.Line()}
+				}},
 				p.sidesView(cx),
 			}}
 		}),

@@ -151,58 +151,58 @@ func (r ReferenceEditor) Render(cx *core.Scope) core.Node {
 			return false
 		},
 		HandleKeyDown: func(_ *re.Session, key string) bool {
-		if r.OnShortcut != nil && r.OnShortcut(key) {
-			return true
-		}
-		names := map[string]string{"Enter": "enter", "Tab": "tab", "ArrowUp": "up", "ArrowDown": "down", "Escape": "escape"}
-		if r.CaptureKeys != nil && r.OnKey != nil {
-			for _, k := range r.CaptureKeys() {
-				if names[key] == k {
-					r.OnKey(k)
-					return true
+			if r.OnShortcut != nil && r.OnShortcut(key) {
+				return true
+			}
+			names := map[string]string{"Enter": "enter", "Tab": "tab", "ArrowUp": "up", "ArrowDown": "down", "Escape": "escape"}
+			if r.CaptureKeys != nil && r.OnKey != nil {
+				for _, k := range r.CaptureKeys() {
+					if names[key] == k {
+						r.OnKey(k)
+						return true
+					}
 				}
 			}
-		}
-		if key == "Enter" && cx.Env().Desktop() {
-			if in.OnSubmit != nil {
-				in.OnSubmit(raw)
-			}
-			return true
-		}
-		if key == "Enter" || key == "Shift-Enter" {
-			s.TypeText("\n", nil)
-			return true
-		}
-		if key == "Mod-Enter" && in.OnSubmit != nil {
-			if in.OnKeyPress != nil {
-				in.OnKeyPress("mod+enter")
-			}
-			return true
-		}
-		if key == "Mod-z" {
-			return s.Run(re.Undo)
-		}
-		if key == "Mod-Shift-z" {
-			return s.Run(re.Redo)
-		}
-		if key == "Mod-a" {
-			return s.Run(re.SelectAll)
-		}
-		// The native typing sink has no draft text of its own to delete.
-		switch key {
-		case "Backspace", "Shift-Backspace", "Delete":
-			if s.State().Selection.Empty() {
-				dir := -1
-				if key == "Delete" {
-					dir = 1
+			if key == "Enter" && cx.Env().Desktop() {
+				if in.OnSubmit != nil {
+					in.OnSubmit(raw)
 				}
-				s.MoveChar(dir, true)
+				return true
 			}
-			s.Run(re.DeleteSelection)
-			return true
-		}
-		return false
-	}}
+			if key == "Enter" || key == "Shift-Enter" {
+				s.TypeText("\n", nil)
+				return true
+			}
+			if key == "Mod-Enter" && in.OnSubmit != nil {
+				if in.OnKeyPress != nil {
+					in.OnKeyPress("mod+enter")
+				}
+				return true
+			}
+			if key == "Mod-z" {
+				return s.Run(re.Undo)
+			}
+			if key == "Mod-Shift-z" {
+				return s.Run(re.Redo)
+			}
+			if key == "Mod-a" {
+				return s.Run(re.SelectAll)
+			}
+			// The native typing sink has no draft text of its own to delete.
+			switch key {
+			case "Backspace", "Shift-Backspace", "Delete":
+				if s.State().Selection.Empty() {
+					dir := -1
+					if key == "Delete" {
+						dir = 1
+					}
+					s.MoveChar(dir, true)
+				}
+				s.Run(re.DeleteSelection)
+				return true
+			}
+			return false
+		}}
 	st := s.State()
 	keyed, err := re.NewState(re.StateConfig{Schema: st.Schema, Doc: st.Doc, Selection: st.Selection, Plugins: append([]*re.Plugin{p}, st.Plugins...)})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"miya/internal/agent"
 	"miya/internal/agent/cliupdate"
 	"miya/internal/agent/login"
+	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
 	"miya/internal/agent/quota"
 	"miya/internal/appmodel"
@@ -26,6 +27,7 @@ import (
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/service/workspaces"
+	"miya/internal/translate"
 	"miya/internal/uiruntime"
 )
 
@@ -125,6 +127,15 @@ type Host interface {
 	WorkspaceFiles() projectaccess.Files
 	ReadRuntime(ctx context.Context, ref model.ThreadRef, project string) (tracker.ConversationRuntime, error)
 	Runtimes() *tracker.Manager
+	Translate(translate.Request) (string, error)
+	TranslationLookup([]string) (map[string]string, error)
+	ProfileViews() []profile.View
+	ProfileDefaults() map[string]string
+	CurrentProfileID() string
+	SelectThreadProfile(string)
+	SetDefaultProfile(agentID, profileID string) error
+	SetProfileEnabled(profileID string, enabled bool) error
+	DeleteProfile(profileID string) error
 }
 
 // Environment supplies controller creation at the executable's composition
