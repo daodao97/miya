@@ -604,8 +604,8 @@ func (fl *FirstLaunch) cancelRemote() {
 	fl.remoteBusy = false
 }
 
-// ConnectRemote validates and connects to a remote Miya workspace, then
-// completes onboarding directly into that workspace.
+// A workspace grant can open the remote workspace immediately. An agent
+// grant keeps onboarding local so the user can choose their own project.
 func (fl *FirstLaunch) ConnectRemote() {
 	if fl.remoteBusy {
 		return
@@ -615,12 +615,25 @@ func (fl *FirstLaunch) ConnectRemote() {
 		fl.remoteErr = tr("Paste a connection code.")
 		return
 	}
-	if _, err := workspaces.IDFromLink(link); err != nil {
+	hub := fl.app.EnsureDesktopWorkspaces()
+	next := hub.Store.Clone()
+	item, err := next.Remember(link, fl.remoteName)
+	if err != nil {
 		fl.remoteErr = err.Error()
 		return
 	}
-	hub := fl.app.EnsureDesktopWorkspaces()
-	item := workspaces.Workspace{Name: strings.TrimSpace(fl.remoteName), Link: link}
+	if item.AgentOnly() {
+		if cl := fl.app.C.State().Remote; cl != nil && !cl.Connected() {
+			fl.remoteErr = tr("Could not connect to the Miya background service.")
+			return
+		}
+		if fl.remoteErr = hub.addComputer(next, item); fl.remoteErr != "" {
+			return
+		}
+		fl.remoteLink = ""
+		fl.GoToProject()
+		return
+	}
 	fl.cancelRemote()
 	fl.remoteBusy = true
 	fl.remoteErr = ""

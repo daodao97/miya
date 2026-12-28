@@ -1,6 +1,6 @@
 --- a/ui/touch.go
 +++ b/ui/touch.go
-@@ -501,10 +501,13 @@
+@@ -608,10 +608,13 @@
  		f.textDown()
  		f.catchBounces()
  		if f.fl.on {
@@ -15,5 +15,5 @@
 +				return true
 +			}
  		}
- 		if t.holds = f.longPressTarget(x, y); t.holds != 0 {
- 			f.holdTimer = e.schedule(f.longPressDelay(), f.longPress)
+ 		t.clicks = max(ev.Clicks, 1)
+ 		presses := f.pressedAt(x, y)

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/async"
+	"miya/internal/interaction"
 	mcpproto "miya/internal/mcp/protocol"
 	projectfiles "miya/internal/project/files"
 	projectmodel "miya/internal/project/model"
@@ -48,17 +50,21 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 		}
 		items := []destination{}
 		for _, w := range store.Items {
-			if w.ID != workspaces.Local {
+			if w.ID != workspaces.Local && !w.AgentOnly() {
 				items = append(items, destination{ID: w.ID, Name: w.Name})
 			}
 		}
 		return items, nil
 	}
 	target, ok := store.Find(args.Workspace)
-	if !ok || target.ID == workspaces.Local {
+	if !ok || target.ID == workspaces.Local || target.AgentOnly() {
 		return nil, errors.New("Choose a paired computer returned by remote_work with action workspaces")
 	}
 	if args.Action != "write" && args.Action != "run" {
+		return async.Reply(func() (any, error) { return callRemoteWork(ctx, target, args) }), nil
+	}
+	scope := interaction.ScopeKey("remote_work", caller.ID, target.ID, filepath.Clean(args.Project), args.Action)
+	if api.host.RememberedApprovalScope(scope) {
 		return async.Reply(func() (any, error) { return callRemoteWork(ctx, target, args) }), nil
 	}
 	detail := args.Project
@@ -71,7 +77,7 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 	} else {
 		detail += fmt.Sprintf("\nNew content: %d bytes", len(*args.Text))
 	}
-	id, decision := api.host.AskUser(caller, "Remote "+args.Action+" on "+target.Name, detail)
+	id, decision := api.host.AskUserScoped(caller, "Remote "+args.Action+" on "+target.Name, detail, scope)
 	return async.Reply(func() (any, error) {
 		if !api.host.WaitUserContext(ctx, id, decision) {
 			return nil, errors.New("Remote work was canceled or declined")

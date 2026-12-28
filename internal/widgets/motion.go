@@ -105,10 +105,8 @@ func EnterPose(e ui.Element, from s.Transform, a ui.Animation) {
 // Disclosure is the motion of what a disclosure shows: the section grows
 // open from its top and fades in, and closes back up, as an outline
 // view's rows. Give it to the element shown while open, in a parent that
-// stays. What follows it in its column slides with it only with a
-// transition of its own, Follow or RowMotion, on the same spring; without
-// one it jumps to its place, so give it to the siblings after the section,
-// and to the section's column where that column's siblings follow it.
+// stays. Collapse changes the space it takes on every frame. Leave the
+// position of following siblings to layout so they move with its edge.
 var Disclosure = s.Of(
 	s.Enter(s.Opacity(0), s.Collapse(true)),
 	s.Exit(s.Opacity(0), s.Collapse(true)),
@@ -119,10 +117,8 @@ var Disclosure = s.Of(
 	}),
 )
 
-// Follow moves an element to where the layout puts it on the spring of
-// Disclosure and RowMotion, so that it slides as something before it opens,
-// closes, comes or goes, rather than jumping there. Moving with a scroll
-// or a resized window is not a change and does not animate.
+// Follow smooths a discrete change of position in the layout. Using it
+// after an already animating Disclosure makes it lag behind the fold.
 var Follow = ui.Animate(&ui.Transition{Animation: SpringSmooth, Position: true})
 
 // RowMotion is a row of a list built in a Column: rows added grow in,

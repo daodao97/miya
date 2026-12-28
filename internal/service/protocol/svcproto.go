@@ -33,9 +33,13 @@ type Request struct {
 	ID      int64           `json:"id,omitempty"`
 	Op      string          `json:"op"`
 	Args    json.RawMessage `json:"args,omitempty"`
+
+	// Only the server may attach the return stream of an agent connection.
+	AgentStream AgentStream `json:"-"`
 }
 
 type Envelope struct {
+	AgentEvent   *AgentEvent     `json:"agentEvent,omitempty"`
 	ID           int64           `json:"id,omitempty"`
 	Result       json.RawMessage `json:"result,omitempty"`
 	Error        string          `json:"error,omitempty"`
@@ -58,14 +62,14 @@ type Answer struct {
 
 // State is everything a window shows but the messages.
 type State struct {
-	TurnControls   bool                       `json:"turnControls,omitempty"`
-	AgentUIs       []agentui.Meta             `json:"agentUIs,omitempty"`
-	Antigravity    *AgentSessionState         `json:"antigravity,omitempty"`
-	Collaboration  *model.CollaborationStatus `json:"collaboration,omitempty"`
+	TurnControls       bool                       `json:"turnControls,omitempty"`
+	AgentUIs           []agentui.Meta             `json:"agentUIs,omitempty"`
+	Antigravity        *AgentSessionState         `json:"antigravity,omitempty"`
+	Collaboration      *model.CollaborationStatus `json:"collaboration,omitempty"`
 	MemoryRevision     uint64                     `json:"memoryRevision,omitempty"`
 	BotsRevision       uint64                     `json:"botsRevision,omitempty"`
 	AutomationRevision uint64                     `json:"automationRevision,omitempty"`
-	Bots           []bot.View                 `json:"bots,omitempty"`
+	Bots               []bot.View                 `json:"bots,omitempty"`
 	// TranslationRevision counts the replies translated (translationLookup).
 	TranslationRevision uint64 `json:"translationRevision,omitempty"`
 	// Translation is how replies translate (translationSettings sets it),
@@ -294,9 +298,14 @@ func MessageFingerprint(m model.Message) uint64 {
 // PhoneStatus is what the settings show of the phone connection; the
 // service sends it to its windows.
 type PhoneStatus struct {
-	Enabled bool   `json:"enabled,omitempty"`
-	Busy    bool   `json:"busy,omitempty"`
-	Link    string `json:"link,omitempty"`
-	Peers   int    `json:"peers,omitempty"`
-	Message string `json:"message,omitempty"`
+	AgentSharingSupported bool   `json:"agentSharingSupported,omitempty"`
+	AgentEnabled          bool   `json:"agentEnabled,omitempty"`
+	AgentBusy             bool   `json:"agentBusy,omitempty"`
+	AgentLink             string `json:"agentLink,omitempty"`
+	AgentMessage          string `json:"agentMessage,omitempty"`
+	Enabled               bool   `json:"enabled,omitempty"`
+	Busy                  bool   `json:"busy,omitempty"`
+	Link                  string `json:"link,omitempty"`
+	Peers                 int    `json:"peers,omitempty"`
+	Message               string `json:"message,omitempty"`
 }

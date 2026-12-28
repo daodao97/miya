@@ -602,20 +602,35 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 				})
 			})
 			// Background tasks banner.
-			ui.Dynamic(func() {
+			type backgroundTasksKey struct {
+				count   int
+				summary string
+				tooltip string
+			}
+			ui.DynamicOn(func() backgroundTasksKey {
 				t := getThread()
-				if len(t.BackgroundTasks) > 0 && !t.Busy {
-					ui.Row().Key("background-tasks").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(4, app.listPadding())).Children(func() {
-						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.Gap(4)).Children(func() {
-							widgets.WorkingLabel("clock", fmt.Sprintf(tr("Background tasks running (%d) · Waiting for results"), len(t.BackgroundTasks)))
-							names := make([]string, 0, len(t.BackgroundTasks))
-							for _, task := range t.BackgroundTasks {
-								names = append(names, textutil.ClipRunes(strings.Join(strings.Fields(task.Description), " "), 100))
-							}
-							ui.Text(strings.Join(names, " · ")).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted), mygostyle.MaxLines(2)).Tooltip(strings.Join(names, "\n"))
-						})
-					})
+				if len(t.BackgroundTasks) == 0 || t.Busy {
+					return backgroundTasksKey{}
 				}
+				names := make([]string, 0, len(t.BackgroundTasks))
+				for _, task := range t.BackgroundTasks {
+					names = append(names, textutil.ClipRunes(strings.Join(strings.Fields(task.Description), " "), 100))
+				}
+				return backgroundTasksKey{
+					count:   len(t.BackgroundTasks),
+					summary: strings.Join(names, " · "),
+					tooltip: strings.Join(names, "\n"),
+				}
+			}, func(k backgroundTasksKey) {
+				if k.count == 0 {
+					return
+				}
+				ui.Row().Key("background-tasks").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(4, app.listPadding())).Children(func() {
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(app.ContentWidth()), mygostyle.Gap(4)).Children(func() {
+						widgets.WorkingLabel("clock", fmt.Sprintf(tr("Background tasks running (%d) · Waiting for results"), k.count))
+						ui.Text(k.summary).Style(mygostyle.FontSize(12), mygostyle.TextColor(widgets.Muted), mygostyle.MaxLines(2)).Tooltip(k.tooltip)
+					})
+				})
 			})
 			// Turn status row. Keep the row and its trailing accessory mounted
 			// across 1-second ticks and streaming updates so popovers anchored
@@ -750,18 +765,41 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 								})
 							}
 						})
-						ui.Dynamic(func() {
+						ui.DynamicOn(func() model.DiffLineStats {
 							t := getThread()
 							groups := getGroups()
 							_, completedGroup := turnFooterStatus(t, groups, name != "")
-							if completedGroup >= 0 {
-								if len(groups[completedGroup].Files) == 0 {
-									diffStatsView(groups[completedGroup].DiffStats, true)
-								}
-								app.responseActions(groups[completedGroup], func() string {
-									return msgfmt.ResponseText(groups, completedGroup)
-								})
+							if completedGroup < 0 || len(groups[completedGroup].Files) > 0 {
+								return model.DiffLineStats{}
 							}
+							return groups[completedGroup].DiffStats
+						}, func(stats model.DiffLineStats) {
+							diffStatsView(stats, true)
+						})
+						type actionsKey struct {
+							show    bool
+							groupID int
+						}
+						ui.DynamicOn(func() actionsKey {
+							t := getThread()
+							groups := getGroups()
+							_, completedGroup := turnFooterStatus(t, groups, name != "")
+							if completedGroup < 0 {
+								return actionsKey{}
+							}
+							return actionsKey{show: true, groupID: groups[completedGroup].ID}
+						}, func(k actionsKey) {
+							if !k.show {
+								return
+							}
+							app.responseActions(msgfmt.MessageGroup{ID: k.groupID}, func() string {
+								groups := peekGroups()
+								_, completedGroup := turnFooterStatus(ui.Untrack(getThread), groups, name != "")
+								if completedGroup < 0 || completedGroup >= len(groups) {
+									return ""
+								}
+								return msgfmt.ResponseText(groups, completedGroup)
+							})
 						})
 						trailing := ui.Row().Key("trailing").Style(mygostyle.MinWidth(0), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center))
 						trailing.Style(mygostyle.Dynamic(func() mygostyle.Attr {
@@ -1074,6 +1112,7 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 				})
 			})
 			if showGenerated {
+				app.generatedImagesView(func() msgfmt.ActivityRun { return item.Get().run })
 				app.generatedRows(func() msgfmt.ActivityRun { return item.Get().run }, rows)
 			}
 		})
@@ -1171,9 +1210,9 @@ func (app *View) responseActions(g msgfmt.MessageGroup, responseText func() stri
 	ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(gap), widgets.CrossFade).Children(func() {
 		b := widgets.Quiet().Key("copy").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), copyPad, mygostyle.Justify(copyAlign)).Label(tr("Copy response")).Tooltip(tr("Copy response"))
 		b.Children(func() {
-			ui.Dynamic(func() {
+			ui.DynamicOn(func() bool { return app.isCopied(g.ID) }, func(copied bool) {
 				name, tint := "copy", widgets.Muted
-				if app.isCopied(g.ID) {
+				if copied {
 					name, tint = "check", widgets.Success
 				}
 				widgets.Icon(name, 15, tint).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
@@ -1308,7 +1347,7 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		app.assistantText(msgfmt.MessageViewKey(m), func() string { return m.Content }, func() bool { return !streaming || m.Status == "completed" }, rows)
 		return
 	}
-	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0
+	hasDetails := strings.TrimSpace(m.Content) != "" || len(presented.Plan) > 0 || len(presented.Changes) > 0 || len(m.Agents) > 0 || len(m.Images) > 0
 	isExpanded := func() bool { return hasDetails && app.isOpen(m.ID) }
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6)).Children(func() {
 		title := msgfmt.NativeText(presented.Title)
@@ -1412,6 +1451,21 @@ func (app *View) activityDetail(m model.Message, presentation model.MessagePrese
 			subAgentList(m.Agents)
 			// An adapter leaves the content empty when the list says it all.
 			if strings.TrimSpace(m.Content) != "" {
+				app.activityBody(presentation)
+			}
+		})
+		return
+	}
+	if len(m.Images) > 0 {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(8)).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(8)).Children(func() {
+				for i, src := range m.Images {
+					ui.Box().Key(i).Children(func() {
+						app.imageThumbnail(src)
+					})
+				}
+			})
+			if strings.TrimSpace(presentation.Content) != "" {
 				app.activityBody(presentation)
 			}
 		})

@@ -8,6 +8,9 @@ import (
 // RunThreadCommand routes an explicit command through the selected workspace
 // adapter and selects the conversation returned by it.
 func (c *Controller) RunThreadCommand(command string) string {
+	if c.CurrentAgentDevice().ID != "" {
+		return tr("Native commands are unavailable for paired agents")
+	}
 	id, message := c.ThreadCommand(c.Current().ID, c.CurrentAgent(), command, c.CurrentPermissionPolicy())
 	if id != 0 {
 		c.SetActive(id)

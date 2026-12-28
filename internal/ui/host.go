@@ -113,6 +113,8 @@ type Host interface {
 	Connect()
 	Current() model.Thread
 	CurrentAgent() string
+	CurrentAgentDevice() model.AgentDevice
+	SelectPairedAgent(model.AgentDevice, svcproto.AgentOption)
 	CurrentAgentControls() agent.Controls
 	CurrentPermissionPolicy() string
 	DeleteProject(path string)

@@ -356,6 +356,7 @@ func mobileMain() {
 		uiruntime.RunOnMain(func() {
 			if _, err := remote.ParseLink(raw); err == nil {
 				m.Connect(raw)
+				m.Refresh()
 			}
 		})
 	})
@@ -1587,6 +1588,7 @@ func (m *App) scan() {
 	go func() {
 		raw, err := scanner.Scan(context.Background(), scanner.Options{Prompt: tr("Scan the QR code in Miya on your desktop"), CancelLabel: tr("Cancel")})
 		uiruntime.RunOnMain(func() {
+			defer m.Refresh()
 			m.scanning = false
 			if err != nil {
 				m.err = scanError(err)
@@ -1892,12 +1894,12 @@ func (m *App) pairView() {
 				widgets.Icon("terminal-2", 30, p.ink)
 			})
 			ui.Text(tr("Connect to Miya")).Style(mygostyle.FontSize(m.Font(26)), mygostyle.FontWeight(700), mygostyle.Margin(6, 0, 0, 0))
-			ui.Text(tr("Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code.")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.TextColor(p.muted), mygostyle.LineHeight(1.5))
+			ui.Text(tr("On your computer, open Miya → Settings → Connections, choose Allow remote workspace, then scan the QR code.")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.TextColor(p.muted), mygostyle.LineHeight(1.5))
 			scan := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(50), mygostyle.Radius(mobileRadiusCard), mygostyle.Background(p.link), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(8)).Label(tr("Scan to connect"))
 			scan.Children(func() {
-				if m.scanning {
+				ui.Show(func() bool { m.revision().Get(); return m.scanning }, func() {
 					ui.Spinner().Style(mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
-				}
+				})
 				ui.Text(tr("Scan to connect")).Style(mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
 			})
 			scan.OnClick(func() {
@@ -1910,6 +1912,7 @@ func (m *App) pairView() {
 
 				m.pairInput.restore(input)
 				input.OnSubmit(func() {
+					defer m.Refresh()
 					if strings.TrimSpace(m.Paste) != "" {
 						m.pair(m.Paste)
 					}
@@ -1933,9 +1936,11 @@ func (m *App) pairView() {
 					})
 				})
 			})
-			if m.err != "" {
-				ui.Text(m.err).Key("pair-error").Style(mygostyle.TextColor(p.danger), mygostyle.FontSize(m.Font(14)), mygostyle.LineHeight(1.4)).Style(widgets.Reveal)
-			}
+			ui.DynamicOn(func() string { m.revision().Get(); return m.err }, func(message string) {
+				if message != "" {
+					ui.Text(message).Key("pair-error").Style(mygostyle.TextColor(p.danger), mygostyle.FontSize(m.Font(14)), mygostyle.LineHeight(1.4)).Style(widgets.Reveal)
+				}
+			})
 			if m.desktopLoadFailed {
 				m.secondaryActionButton("reload-desktops", tr("Reload desktops"), false).OnClick(func() {
 					defer m.Refresh()
@@ -2256,7 +2261,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 				}, m.drawerBots)
 				m.drawerActivity()
 				m.drawerRecent()
-				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(6, 0, 4, 0)).Style(widgets.Follow)
+				ui.Text(tr("Projects")).Key("projects-title").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(0, 10), mygostyle.Margin(6, 0, 4, 0))
 				ui.Watch(func() bool {
 					m.revision().Get()
 					return !m.projectsExpanded && len(m.State.Projects) > 0

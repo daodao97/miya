@@ -115,7 +115,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 			}
 		})
 	}
-	modelID := firstOf(servedModel(snap, req.Model), defaultModel(snap))
+	modelID := snap.TurnModel(req.Model)
 	thinking := req.Effort
 	go func() {
 		suffix, images, err := pinative.Input("", req.Attachments)

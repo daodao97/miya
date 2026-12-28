@@ -43,7 +43,7 @@ func settingsPanes() []settingsPane {
 		AgentsSettingsTab:     {tr("Agents"), "terminal-2"},
 		AccountSettingsTab:    {tr("Account"), "user-circle"},
 		UsageSettingsTab:      {tr("Usage"), "chart-bar"},
-		PhoneSettingsTab:      {tr("Phone"), "device-mobile"},
+		PhoneSettingsTab:      {tr("Connections"), "devices"},
 		MemorySettingsTab:     {tr("Memory"), "bulb"},
 		ExtensionsSettingsTab: {tr("Extensions"), "stack-2"},
 		AdvancedSettingsTab:   {tr("Advanced"), "server"},

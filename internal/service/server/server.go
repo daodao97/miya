@@ -53,7 +53,10 @@ type Peer struct {
 	out      chan []byte
 	queued   atomic.Int64
 	inflight atomic.Int32
-	wmu      sync.Mutex
+	// A paired transport does not receive the window feed until it has
+	// identified itself as a regular window, even during the handshake.
+	remoteWindow atomic.Bool
+	wmu          sync.Mutex
 
 	// Owned by the executor: the subscribed conversation and what the
 	// window has of it.
@@ -62,6 +65,9 @@ type Peer struct {
 	order       []int
 	lastState   []byte
 	panelWindow bool
+	agentGrant  bool // set by the listener before the first request
+	agentOnly   bool
+	agentStream *agentStream
 
 	panelReplies sync.Map // delivery ID to chan svcproto.PanelResult
 }
@@ -270,6 +276,18 @@ func (s *Service) PublishLoop() {
 }
 
 func (s *Service) publish() {
+	s.publishState()
+	for _, p := range s.peerList() {
+		if p.Wire != nil && !p.remoteWindow.Load() {
+			continue
+		}
+		if p.Sub != 0 {
+			s.publishMessages(p)
+		}
+	}
+}
+
+func (s *Service) publishState() {
 	s.updateKeepAwake()
 	st := s.host.SnapshotState()
 	data, err := json.Marshal(svcproto.Envelope{Event: "state", State: &st})
@@ -277,13 +295,13 @@ func (s *Service) publish() {
 		return
 	}
 	for _, p := range s.peerList() {
+		if p.Wire != nil && !p.remoteWindow.Load() {
+			continue
+		}
 		if !bytes.Equal(p.lastState, data) {
 			if p.Write(data) == nil {
 				p.lastState = data
 			}
-		}
-		if p.Sub != 0 {
-			s.publishMessages(p)
 		}
 	}
 }
@@ -334,6 +352,9 @@ func (s *Service) DraftReturned(id int, text string, attachments []string) {
 		return
 	}
 	for _, p := range s.peerList() {
+		if p.Wire != nil && !p.remoteWindow.Load() {
+			continue
+		}
 		_ = p.Write(data)
 	}
 }
@@ -400,7 +421,35 @@ func (s *Service) Busy() bool {
 	return s.updateWorking || s.Updates != nil && s.Updates.Busy() || s.host.ServiceBusy()
 }
 func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
+	if p != nil && p.agentOnly {
+		return s.handleAgent(p, req)
+	}
+	if p != nil && p.agentGrant && req.Op != svcproto.AgentHelloOp {
+		return nil, fmt.Errorf("%s", svcproto.AgentOnlyMessage)
+	}
+	// A connectivity check stops after hello. Do not subscribe that probe to
+	// snapshots or drafts, even when it holds full workspace permissions.
+	if p != nil && p.Wire != nil && req.Op != "hello" && req.Op != svcproto.AgentHelloOp {
+		p.remoteWindow.Store(true)
+	}
 	switch req.Op {
+	case svcproto.AgentHelloOp:
+		if p == nil || p.Wire == nil || p.ctx == nil || p.remoteWindow.Load() || req.ID == 0 {
+			return nil, fmt.Errorf("Agent connection requires a paired device")
+		}
+		p.agentOnly = true
+		return s.handleAgent(p, req)
+	case svcproto.AgentTurnOp, svcproto.AgentCatalogOp, svcproto.AgentToolReplyOp:
+		return nil, fmt.Errorf("Expected a dedicated agent connection")
+	case svcproto.PairedSubmitOp:
+		if p == nil || p.Wire != nil || req.ID == 0 {
+			return nil, fmt.Errorf("Choose the agent device from the project computer")
+		}
+		res, err := s.host.ServiceRequest(req)
+		if err == nil {
+			s.publishState()
+		}
+		return res, err
 	case svcproto.PanelRegisterOp:
 		p.panelWindow = true
 		return nil, nil
@@ -464,6 +513,11 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		result, err := s.host.ServiceRequest(req)
 		if req.Op == "desktop-read" {
 			s.MarkDirty()
+		} else if err == nil {
+			switch req.Op {
+			case "submit", "dequeue", "splitQueue", "combineQueue", "steerQueued", "drainQueue":
+				s.publishState()
+			}
 		}
 		return result, err
 	}

@@ -407,10 +407,24 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 			return nil, err
 		}
 		c.PrefetchReference(ref)
-	case "submit":
+	case svcproto.AgentCatalogOp:
+		if req.Context == nil {
+			return nil, errors.New("Paired connection required")
+		}
+		return c.pairedCatalog(), nil
+	case svcproto.AgentTurnOp:
+		var turn svcproto.AgentTurn
+		if err := arg(&turn); err != nil {
+			return nil, err
+		}
+		return c.preparePairedTurn(req.Context, turn, req.AgentStream)
+	case "submit", svcproto.PairedSubmitOp:
 		var r model.SendRequest
 		if err := arg(&r); err != nil {
 			return nil, err
+		}
+		if (r.AgentDevice.ID != "") != (req.Op == svcproto.PairedSubmitOp) {
+			return nil, errors.New("Agent device does not match the selected conversation")
 		}
 		id := c.Submit(r)
 		if id == 0 && c.LastSubmitError != "" {
@@ -477,7 +491,15 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		for _, ap := range c.Approvals() {
 			if string(ap.ID) == string(a.ID) {
 				if a.Remember {
-					return nil, c.RespondMCPAlways(ap)
+					if ap.Kind() == interaction.Form {
+						return nil, c.RespondMCPAlways(ap)
+					}
+					reply := interaction.Response{Action: interaction.Allow, Remember: true}
+					if err := interaction.ValidateResponse(ap, reply); err != nil {
+						return nil, err
+					}
+					c.Answer(ap, reply)
+					return nil, nil
 				}
 				c.Respond(ap, result)
 				break
@@ -681,7 +703,7 @@ func (c *Controller) ServiceBusy() bool {
 	if c.Collaboration != nil && c.Collaboration.Context().Err() == nil && c.Collaboration.Pending() > 0 {
 		return true
 	}
-	if c.RemoteTerminals.Load() > 0 || c.remoteWorkCommands.Load() > 0 || translating.Load() > 0 {
+	if c.RemoteTerminals.Load() > 0 || c.remoteWorkCommands.Load() > 0 || c.pairedWorkers.Load() > 0 || translating.Load() > 0 {
 		return true
 	}
 	if c.desktopBusy() {
@@ -733,7 +755,7 @@ func (c *Controller) ServicePause() {
 	}
 }
 func (c *Controller) ServiceKeepAlive() bool {
-	return DesktopPhone.Connected() || c.Auto.Enabled() || c.hasActiveBotChannels() ||
+	return DesktopPhone.Connected() || DesktopPhone.SharingAgents() || c.Auto.Enabled() || c.hasActiveBotChannels() ||
 		c.Collaboration != nil && c.Collaboration.Manager != nil && c.Collaboration.Manager.HasPendingFollowUps()
 }
 
@@ -784,7 +806,11 @@ func (c *Controller) SnapshotState() svcproto.State {
 		items := make([]model.Thread, len(cached))
 		for i, t := range cached {
 			t = model.ListThread(t)
-			t.Queue = nil
+			// Another window can be working in a registered project or bot.
+			// Cache-only entries are for search and must not send queued text.
+			if len(t.Queue) != 0 && !c.knownProject(path) {
+				t.Queue = nil
+			}
 			items[i] = c.withFollowUps(t, followUps)
 		}
 		projectThreads[path] = items

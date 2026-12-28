@@ -2,9 +2,11 @@ package integration
 
 import (
 	"encoding/json"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,6 +102,59 @@ func TestCopyCheckmarkResetsAutomatically(t *testing.T) {
 	tt.Frame()
 	if app.Copied[2] {
 		t.Fatal("copy checkmark did not reset after feedback TTL")
+	}
+}
+
+func TestComposerTypingDoesNotFlickerTurnFooterIcons(t *testing.T) {
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	now := time.Now().UnixMilli()
+	c.SetThreads([]model.Thread{{
+		ID: 1, ServerID: "t1", Title: "Flicker test", Loaded: true, HistoryLoaded: true, Resumed: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "user", Content: "Hi"},
+			{ID: 2, Role: "assistant", Content: "Hello there", Status: "completed", StartedAtMs: now - 14000, CompletedAtMs: now},
+		},
+	}})
+	c.SetActive(1)
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	snapshotRect := func(label string) []color.RGBA {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%q missing: %v", label, tt.Texts())
+		}
+		img := tt.Image()
+		x0, y0 := int(r.X), int(r.Y)
+		x1, y1 := int(r.X+r.W), int(r.Y+r.H)
+		pixels := make([]color.RGBA, 0, (x1-x0)*(y1-y0))
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				pixels = append(pixels, img.RGBAAt(x, y))
+			}
+		}
+		return pixels
+	}
+
+	copySettled := snapshotRect("Copy response")
+	handoffSettled := snapshotRect("Hand off to a new conversation")
+
+	for _, ch := range []string{"h", "e", "l", "l", "o"} {
+		tt.Type(ch)
+		for range 3 {
+			tt.Frame()
+			if got := snapshotRect("Copy response"); !slices.Equal(got, copySettled) {
+				t.Fatalf("Copy response icon flickered after typing %q (draft=%q)", ch, c.State().Draft())
+			}
+			if got := snapshotRect("Hand off to a new conversation"); !slices.Equal(got, handoffSettled) {
+				t.Fatalf("Hand off icon flickered after typing %q (draft=%q)", ch, c.State().Draft())
+			}
+		}
+	}
+	if got := c.State().Draft(); got != "hello" {
+		t.Fatalf("draft = %q, want %q", got, "hello")
 	}
 }
 

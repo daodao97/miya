@@ -101,13 +101,22 @@ func (app *App) approvalView(a interaction.Request) {
 		return
 	}
 	v := app.C.DescribeApproval(a)
-	src := app.approvalSource(a)
-	subtitle := widgets.RequestAgent(a)
-	if !src.FromOther && v.Thread != "" {
-		subtitle += " · " + v.Thread
+	source := func() approvalSource {
+		app.track()
+		return app.approvalSource(a)
 	}
-	app.requestCard(a, v.Icon, widgets.WarnInk, v.Title, func() string { return subtitle }, func() approvalSource { return src }, func() {
-		approvalBody(v)
+	subtitle := func() string {
+		src := source()
+		sub := widgets.RequestAgent(a)
+		if !src.FromOther {
+			if thread := strings.TrimSpace(app.C.DescribeApproval(a).Thread); thread != "" {
+				sub += " · " + thread
+			}
+		}
+		return sub
+	}
+	app.requestCard(a, v.Icon, widgets.WarnInk, v.Title, subtitle, source, func() {
+		app.approvalBody(a, v)
 	}, func() {
 		allow, deny := tr("Allow once"), tr("Deny")
 		if a.Kind() == interaction.DesktopControl {
@@ -118,6 +127,12 @@ func (app *App) approvalView(a interaction.Request) {
 			defer app.Bump()
 			app.C.Answer(a, interaction.Response{Action: interaction.Decline})
 		})
+		if a.AllowSession && a.Kind() != interaction.DesktopControl {
+			ui.Button(tr("Always allow in this conversation")).Key("always-allow").OnClick(func() {
+				defer app.Bump()
+				app.C.Answer(a, interaction.Response{Action: interaction.Allow, Remember: true})
+			})
+		}
 		ui.PrimaryButton(allow).Key("allow").Tooltip(allow + " · " + ShortcutKeys(ui.Cmd, "↵")).OnClick(func() {
 			defer app.Bump()
 			app.C.Answer(a, interaction.Response{Action: interaction.Allow})
@@ -127,14 +142,23 @@ func (app *App) approvalView(a interaction.Request) {
 
 // approvalBody puts the agent's reason first, as prose, then exactly what
 // would run or change, in monospace so it reads and copies verbatim.
-func approvalBody(v appmodel.ApprovalView) {
+func (app *App) approvalBody(a interaction.Request, v appmodel.ApprovalView) {
 	if v.Summary != "" {
 		ui.Text(v.Summary).Style(s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.45)).Selectable()
 	}
 	if v.Code != "" {
 		codeBlock(v.Code, 160)
 	}
-	if v.Changes != "" {
+	if v.LiveChanges {
+		ui.DynamicOn(func() string {
+			app.track()
+			return app.C.DescribeApproval(a).Changes
+		}, func(changes string) {
+			if changes != "" {
+				codeBlock(changes, 220)
+			}
+		})
+	} else if v.Changes != "" {
 		codeBlock(v.Changes, 220)
 	}
 	if len(v.Facts) > 0 {
@@ -150,8 +174,8 @@ func approvalBody(v appmodel.ApprovalView) {
 }
 
 func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, title string, subtitle func() string, source func() approvalSource, body, footer func()) {
-	// Callers key each card by its request: one arriving rises in, and one
-	// answered fades where it stood.
+	// Callers key each card by its request and animate its arrival/exit on
+	// the outer item wrapper so state updates never replay the reveal.
 	card := ui.Column().Style(
 		s.Width(s.Fill),
 		s.Background(widgets.Panel),
@@ -165,14 +189,30 @@ func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, ti
 		s.Radius(16),
 		s.Overflow(s.Clip),
 		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.06)}),
-	).Style(widgets.Reveal)
+	)
 	card.Children(func() {
-		ui.Dynamic(func() {
+		type sourceBannerKey struct {
+			fromOther bool
+			hasThread bool
+			threadID  int
+			target    string
+		}
+		ui.DynamicOn(func() sourceBannerKey {
 			src := source()
 			if !src.FromOther {
+				return sourceBannerKey{}
+			}
+			return sourceBannerKey{
+				fromOther: true,
+				hasThread: src.HasThread,
+				threadID:  src.Thread.ID,
+				target:    src.summary(a),
+			}
+		}, func(k sourceBannerKey) {
+			if !k.fromOther {
 				return
 			}
-			target := src.summary(a)
+			target := k.target
 			ui.Column().Key("source-banner").Style(s.Width(s.Fill)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Background(widgets.WarnBg), s.Padding(7, 10, 7, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
 					widgets.Icon("alert-circle", 14, widgets.WarnInk)
@@ -183,7 +223,7 @@ func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, ti
 					} else {
 						ui.Spacer()
 					}
-					if src.HasThread {
+					if k.hasThread {
 						tip := tr("Open conversation")
 						if target != "" {
 							tip += " · " + target
@@ -197,7 +237,9 @@ func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, ti
 							widgets.Icon("arrow-up-right", 13, widgets.LinkInk)
 						})
 						jump.OnClick(func() {
-							app.SelectThread(src.Thread)
+							if src := app.approvalSource(a); src.HasThread {
+								app.SelectThread(src.Thread)
+							}
 						})
 					}
 				})
@@ -211,8 +253,8 @@ func (app *App) requestCard(a interaction.Request, icon string, tint s.Color, ti
 				})
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
-					ui.Dynamic(func() {
-						if sub := subtitle(); sub != "" {
+					ui.DynamicOn(subtitle, func(sub string) {
+						if sub != "" {
 							ui.Text(sub).Style(s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 						}
 					})
@@ -408,9 +450,12 @@ func (app *App) elicitationView(a interaction.Request) {
 	if subtitle == "" {
 		subtitle = widgets.RequestAgent(a)
 	}
-	src := app.approvalSource(a)
+	source := func() approvalSource {
+		app.track()
+		return app.approvalSource(a)
+	}
 	// MCP forms are submitted as structured content; never infer consent from defaults.
-	app.requestCard(a, icon, widgets.LinkInk, title, func() string { return subtitle }, func() approvalSource { return src }, func() {
+	app.requestCard(a, icon, widgets.LinkInk, title, func() string { return subtitle }, source, func() {
 		if a.Message != "" {
 			ui.Text(a.Message).Style(s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.45)).Selectable()
 		}
@@ -423,12 +468,17 @@ func (app *App) elicitationView(a interaction.Request) {
 		if rememberable {
 			widgets.MutedText(tr("Allowed only in the current conversation. Permission must be granted again after the background service exits.")).Style(s.Width(s.Fill)).Style(s.Wrap(true))
 		}
-		if msg := app.formErrors[id]; msg != "" {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
-				widgets.Icon("alert-circle", 14, widgets.Danger)
-				ui.Text(msg).Style(s.TextColor(widgets.Danger), s.FontSize(12), s.Grow(1), s.MinWidth(0))
-			})
-		}
+		ui.DynamicOn(func() string {
+			app.track()
+			return app.formErrors[id]
+		}, func(msg string) {
+			if msg != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Start)).Children(func() {
+					widgets.Icon("alert-circle", 14, widgets.Danger)
+					ui.Text(msg).Style(s.TextColor(widgets.Danger), s.FontSize(12), s.Grow(1), s.MinWidth(0))
+				})
+			}
+		})
 	}, func() {
 		widgets.Quiet().Key("cancel").Label(tr("Cancel request")).Children(func() {
 			ui.Text(tr("Cancel request")).Style(s.TextColor(widgets.Muted))
@@ -441,18 +491,17 @@ func (app *App) elicitationView(a interaction.Request) {
 			defer app.Bump()
 			finish(interaction.Response{Action: interaction.Decline})
 		})
-		ui.Button(tr("Always allow in this conversation")).Key("always-allow").OnClick(func() {
-			defer app.Bump()
-			if rememberable {
+		if rememberable {
+			ui.Button(tr("Always allow in this conversation")).Key("always-allow").OnClick(func() {
+				defer app.Bump()
 				if err := app.C.RespondMCPAlways(a); err != nil {
 					app.formErrors[id] = err.Error()
 				} else {
 					delete(app.forms, id)
 					delete(app.formErrors, id)
 				}
-				return
-			}
-		})
+			})
+		}
 		label := tr("Confirm")
 		if rememberable {
 			label = tr("Allow once")
@@ -500,19 +549,31 @@ func formFields(schema phoneproto.FormSchema, fields map[string]string) {
 				}
 				switch {
 				case len(field.Enum) > 0:
-					for _, raw := range field.Enum {
-						var value any
-						_ = json.Unmarshal(raw, &value)
-						choiceRow(fmt.Sprint(value), "", fields[key] == string(raw)).OnClick(func() {
-							fields[key] = string(raw)
+					rev := ui.NewSignal(0)
+					ui.DynamicOn(rev.Get, func(int) {
+						ui.Column().Key("enum").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+							for _, raw := range field.Enum {
+								var value any
+								_ = json.Unmarshal(raw, &value)
+								choiceRow(fmt.Sprint(value), "", fields[key] == string(raw)).OnClick(func() {
+									fields[key] = string(raw)
+									rev.Set(rev.Peek() + 1)
+								})
+							}
 						})
-					}
+					})
 				case field.Type == "boolean":
-					for _, option := range []struct{ value, label string }{{"true", tr("Yes")}, {"false", tr("No")}} {
-						choiceRow(option.label, "", fields[key] == option.value).OnClick(func() {
-							fields[key] = option.value
+					rev := ui.NewSignal(0)
+					ui.DynamicOn(rev.Get, func(int) {
+						ui.Column().Key("boolean").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+							for _, option := range []struct{ value, label string }{{"true", tr("Yes")}, {"false", tr("No")}} {
+								choiceRow(option.label, "", fields[key] == option.value).OnClick(func() {
+									fields[key] = option.value
+									rev.Set(rev.Peek() + 1)
+								})
+							}
 						})
-					}
+					})
 				default:
 					value := ui.NewSignal(fields[key])
 					ui.TextInput(value).Key("value").Style(s.Width(s.Fill)).Label(name).OnChange(func() {

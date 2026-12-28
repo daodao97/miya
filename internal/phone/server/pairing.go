@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	qrcode "github.com/skip2/go-qrcode"
-
 	"miya/internal/icloudsync"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
@@ -39,115 +37,105 @@ type Pairing struct {
 	// services to serve windows and terminals over the paired bridge and retry
 	// a failed start. Persistent deployments also set SaveLink, which returns
 	// where it saved their pairing link.
-	Service    func(ctx context.Context, conn *remote.Conn)
-	Terminal   func(ctx context.Context, conn *remote.Conn)
-	SaveLink   func(link string) (path string, err error)
-	bridge     *remote.Bridge
-	link       string
-	qr         [][]bool
-	peers      int
-	busy       bool
-	enabled    bool
-	message    string
-	generation int
+	Service      func(ctx context.Context, conn *remote.Conn)
+	Terminal     func(ctx context.Context, conn *remote.Conn)
+	SaveLink     func(link string) (path string, err error)
+	AgentService func(context.Context, *remote.Conn)
+
+	full, agents pairingEndpoint
 }
 
-// NewPairing is an idle bridge for host's phones.
+// Each grant has a separate listener, lifetime, preference and identity.
+// All changes to these fields are serialized on the host's main thread.
+type pairingEndpoint struct {
+	bridge        *remote.Bridge
+	link, message string
+	peers         int
+	busy, enabled bool
+	generation    int
+	cancel        context.CancelFunc
+}
+
 func NewPairing(host Host) *Pairing { return &Pairing{host: host} }
 
-// Close disconnects phones as the app quits, leaving the saved setting.
+func (e *pairingEndpoint) detach() *remote.Bridge {
+	e.generation++
+	if e.cancel != nil {
+		e.cancel()
+	}
+	b := e.bridge
+	*e = pairingEndpoint{generation: e.generation}
+	return b
+}
+
+// Close leaves the two saved preferences intact.
 func (p *Pairing) Close() {
-	p.generation++
-	if b := p.bridge; b != nil {
-		p.bridge = nil
-		b.Close()
+	for _, e := range []*pairingEndpoint{&p.full, &p.agents} {
+		if b := e.detach(); b != nil {
+			b.Close()
+		}
 	}
 }
 
-// Start turns the bridge on and keeps it on at the next launch.
-func (p *Pairing) Start() {
-	if p.bridge != nil || p.busy {
+func (p *Pairing) Start() { p.start(&p.full) }
+func (p *Pairing) Stop()  { p.stop(&p.full) }
+func (p *Pairing) Reset() { p.reset(&p.full) }
+
+func (p *Pairing) start(e *pairingEndpoint) {
+	agentOnly := e == &p.agents
+	if e.bridge != nil || e.busy || (agentOnly && p.AgentService == nil) {
 		return
 	}
 	dir := Dir()
 	if dir == "" {
-		p.message = "Unable to determine data directory"
+		e.message = "Unable to determine data directory"
 		return
 	}
-	p.enabled = true
-	PersistEnabled(true)
-	p.busy, p.message = true, ""
-	p.generation++
-	gen := p.generation
-	host := p.host
+	if err := persistEnabled(agentOnly, true); err != nil {
+		e.message = "Unable to save connection settings"
+		return
+	}
+	e.enabled, e.busy, e.message = true, true, ""
+	e.generation++
+	gen, host := e.generation, p.host
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	e.cancel = cancel
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
-		options := remote.Options{
-			StateDir: dir,
-			Serve:    host.Serve,
-			Files:    host.Files(),
-			OnPeers: func(n int) {
-				host.RunOnMain(func() {
-					if p.generation == gen {
-						p.peers = n
-						host.Invalidate()
-					}
-				})
-			},
-		}
-		if p.Service != nil {
-			options.Service = p.Service
-			options.Terminal = p.Terminal
-		}
-		if udpHost, ok := host.(interface{ ServeUDP(net.Conn) }); ok {
-			options.DesktopUDP = udpHost.ServeUDP
-		}
-		b, err := remote.Start(ctx, options)
-		var link string
-		var qr [][]bool
-		if err == nil {
-			link = b.Link()
-			if code, qerr := qrcode.New(link, qrcode.Medium); qerr == nil {
-				qr = code.Bitmap()
-			}
+		var b *remote.Bridge
+		var err error
+		if agentOnly {
+			b, err = remote.StartAgentBridge(ctx, dir, p.AgentService)
+		} else {
+			b, err = p.startFull(ctx, dir, gen)
 		}
 		host.RunOnMain(func() {
-			if p.generation != gen {
+			if e.generation != gen {
 				if b != nil {
 					go b.Close()
 				}
 				return
 			}
-			p.busy = false
+			e.busy, e.cancel = false, nil
 			if err != nil {
-				p.message = "Unable to enable mobile connections: " + err.Error()
-				if p.Service != nil {
+				e.message = "Unable to enable mobile connections: " + err.Error()
+				if agentOnly {
+					e.message = "Unable to start agent sharing"
+				}
+				if agentOnly || p.Service != nil {
 					log.Printf("miya: Tailcat startup failed: %v; retrying", err)
 					time.AfterFunc(5*time.Second, func() {
 						host.Dispatch(func() {
-							if p.enabled && p.generation == gen {
-								p.Start()
+							if e.enabled && e.generation == gen {
+								p.start(e)
 							}
 						})
 					})
 				}
 			} else {
-				p.bridge, p.link, p.qr = b, link, qr
-				hostName, _ := os.Hostname()
-				lanAddrs := b.LANAddrs()
-				go func(link, name string, addrs []string) {
-					if err := icloudsync.PublishDesktop(link, strings.TrimSuffix(name, ".local"), addrs); err != nil && !errors.Is(err, icloudsync.ErrUnavailable) {
-						log.Printf("miya: iCloud Keychain publish: %v", err)
-					}
-				}(link, hostName, lanAddrs)
-				if p.Service != nil && p.SaveLink != nil {
-					if path, err := p.SaveLink(link); err != nil {
-						p.message = err.Error()
-						log.Printf("miya: cannot save pairing link: %v", err)
-					} else {
-						log.Printf("miya: Tailcat ready; pairing link saved in %s", path)
-					}
+				e.bridge, e.link = b, b.Link()
+				if !agentOnly {
+					p.publishFull(b)
 				}
 			}
 			host.Invalidate()
@@ -155,82 +143,133 @@ func (p *Pairing) Start() {
 	}()
 }
 
-// Stop disconnects phones and stays off at the next launch. The identity is
-// kept, so turning it on again shows the same QR code.
-func (p *Pairing) Stop() {
-	p.generation++
-	p.enabled = false
-	PersistEnabled(false)
-	if b := p.bridge; b != nil {
-		go b.Close()
+func (p *Pairing) startFull(ctx context.Context, dir string, gen int) (*remote.Bridge, error) {
+	host := p.host
+	options := remote.Options{
+		StateDir: dir,
+		Serve:    host.Serve,
+		Files:    host.Files(),
+		OnPeers: func(n int) {
+			host.RunOnMain(func() {
+				if p.full.generation == gen {
+					p.full.peers = n
+					host.Invalidate()
+				}
+			})
+		},
 	}
-	p.bridge, p.link, p.qr, p.peers, p.busy, p.message = nil, "", nil, 0, false, ""
+	if p.Service != nil {
+		options.Service, options.Terminal = p.Service, p.Terminal
+	}
+	if udpHost, ok := host.(interface{ ServeUDP(net.Conn) }); ok {
+		options.DesktopUDP = udpHost.ServeUDP
+	}
+	return remote.Start(ctx, options)
 }
 
-// Reset revokes the current QR code: phones holding it can no longer
-// connect, and a new one is shown.
-func (p *Pairing) Reset() {
-	if p.busy {
+func (p *Pairing) publishFull(b *remote.Bridge) {
+	link := b.Link()
+	hostName, _ := os.Hostname()
+	lanAddrs := b.LANAddrs()
+	go func() {
+		if err := icloudsync.PublishDesktop(link, strings.TrimSuffix(hostName, ".local"), lanAddrs); err != nil && !errors.Is(err, icloudsync.ErrUnavailable) {
+			log.Printf("miya: iCloud Keychain publish: %v", err)
+		}
+	}()
+	if p.Service != nil && p.SaveLink != nil {
+		if path, err := p.SaveLink(link); err != nil {
+			p.full.message = err.Error()
+			log.Printf("miya: cannot save pairing link: %v", err)
+		} else {
+			log.Printf("miya: Tailcat ready; pairing link saved in %s", path)
+		}
+	}
+}
+
+// Stop keeps the identity. Only reset revokes a previously shared code.
+func (p *Pairing) stop(e *pairingEndpoint) {
+	if b := e.detach(); b != nil {
+		go b.Close()
+	}
+	if err := persistEnabled(e == &p.agents, false); err != nil {
+		e.message = "Unable to save connection settings"
+	}
+}
+
+func (p *Pairing) reset(e *pairingEndpoint) {
+	if e.busy || e.bridge == nil {
 		return
 	}
-	p.generation++
-	b := p.bridge
-	oldLink := p.link
-	p.bridge, p.link, p.qr, p.peers, p.busy, p.message = nil, "", nil, 0, true, ""
-	dir := Dir()
-	host := p.host
+	dir, agentOnly := Dir(), e == &p.agents
+	if dir == "" {
+		return
+	}
+	if agentOnly {
+		dir = remote.AgentStateDir(dir)
+	}
+	oldLink := e.link
+	b := e.detach()
+	e.busy, e.enabled = true, true
+	gen, host := e.generation, p.host
 	go func() {
-		if oldLink != "" {
+		b.Close()
+		if !agentOnly && oldLink != "" {
 			if oldID, err := workspaces.IDFromLink(oldLink); err == nil {
 				if err := icloudsync.RetireDesktop(oldID); err != nil && !errors.Is(err, icloudsync.ErrUnavailable) {
 					log.Printf("miya: iCloud Keychain retire: %v", err)
 				}
 			}
 		}
-		if b != nil {
-			b.Close()
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
 		err := remote.ForgetIdentity(ctx, dir)
 		host.RunOnMain(func() {
-			p.busy = false
-			if err != nil {
-				p.message = "Unable to reset connection: " + err.Error()
-				host.Invalidate()
+			if gen != e.generation {
 				return
 			}
-			p.Start()
+			e.busy = false
+			if err != nil {
+				e.message = "Unable to reset connection: " + err.Error()
+			} else {
+				p.start(e)
+			}
+			host.Invalidate()
 		})
 	}()
 }
 
-// Status is what the settings show of the connection; a nil Pairing is off.
 func (p *Pairing) Status() svcproto.PhoneStatus {
 	if p == nil {
 		return svcproto.PhoneStatus{}
 	}
-	s := svcproto.PhoneStatus{Enabled: p.enabled, Busy: p.busy, Peers: p.peers, Message: p.message}
-	if p.bridge != nil {
-		s.Link = p.link
+	e, a := &p.full, &p.agents
+	return svcproto.PhoneStatus{
+		Enabled: e.enabled, Busy: e.busy, Link: e.link, Peers: e.peers, Message: e.message,
+		AgentSharingSupported: p.AgentService != nil, AgentEnabled: a.enabled, AgentBusy: a.busy,
+		AgentLink: a.link, AgentMessage: a.message,
 	}
-	return s
 }
 
-// Connected reports whether a phone is connected.
-func (p *Pairing) Connected() bool { return p != nil && p.peers > 0 }
+func (p *Pairing) Connected() bool     { return p != nil && p.full.peers > 0 }
+func (p *Pairing) SharingAgents() bool { return p != nil && p.agents.enabled }
 
-// Do runs a settings action: start, stop or reset.
 func (p *Pairing) Do(action string) {
 	if p == nil {
 		return
 	}
+	e := &p.full
+	if strings.HasPrefix(action, "agent-") {
+		if p.AgentService == nil {
+			return
+		}
+		e, action = &p.agents, strings.TrimPrefix(action, "agent-")
+	}
 	switch action {
 	case "start":
-		p.Start()
+		p.start(e)
 	case "stop":
-		p.Stop()
+		p.stop(e)
 	case "reset":
-		p.Reset()
+		p.reset(e)
 	}
 }

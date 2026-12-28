@@ -312,6 +312,9 @@ func (m *App) desktopRemoveDialog() {
 }
 
 func (m *App) shareDesktopLink(raw string) {
+	if remote.IsAgentOnlyLink(raw) {
+		return
+	}
 	addr, err := remote.ParseLink(raw)
 	if err == nil {
 		err = mygo.Share(mygo.ShareOptions{URL: remote.Link(addr)})

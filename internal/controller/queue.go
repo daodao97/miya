@@ -64,7 +64,7 @@ func (c *Controller) ResumeQueue(id int) {
 
 // A later request must not change how earlier instructions execute.
 func sameQueueSettings(a, b model.SendRequest) bool {
-	return a.Agent == b.Agent && a.ProfileID == b.ProfileID && a.Project == b.Project &&
+	return a.AgentDevice == b.AgentDevice && a.Agent == b.Agent && a.ProfileID == b.ProfileID && a.Project == b.Project &&
 		a.ExecutionID == b.ExecutionID && a.Origin == b.Origin && a.TurnNote == b.TurnNote &&
 		a.Model == b.Model && a.Effort == b.Effort && a.Policy == b.Policy &&
 		a.ExplicitSettings == b.ExplicitSettings && a.KeepSessionSettings == b.KeepSessionSettings

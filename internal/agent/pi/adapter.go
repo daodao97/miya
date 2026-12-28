@@ -263,6 +263,12 @@ func (b Adapter) ServedModel(v string) string {
 	return servedModel(b.host.Snapshot(), v)
 }
 
+// TurnModel resolves a provider default even for an ephemeral process
+// with no previous session or selected model.
+func (s State) TurnModel(requested string) string {
+	return firstOf(servedModel(s, requested), defaultModel(s))
+}
+
 func (b Adapter) ModelChoices() []string {
 	s := b.host.Snapshot()
 	out := []string{""}

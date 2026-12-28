@@ -34,6 +34,1434 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// PairedNewName says "Agent computer %d"
+// in the language the app shows.
+func PairedNewName() string {
+	return Catalog.Say("pairedNewName", nil)
+}
+
+// PairedNewName says "Agent computer %d"
+// in the language of msgs.
+func (msgs Messages) PairedNewName() string {
+	return Catalog.Format(msgs.locale, "pairedNewName", nil)
+}
+
+// PairedGrantHelp says "This code pairs an agent computer without switching your workspace."
+// in the language the app shows.
+func PairedGrantHelp() string {
+	return Catalog.Say("pairedGrantHelp", nil)
+}
+
+// PairedGrantHelp says "This code pairs an agent computer without switching your workspace."
+// in the language of msgs.
+func (msgs Messages) PairedGrantHelp() string {
+	return Catalog.Format(msgs.locale, "pairedGrantHelp", nil)
+}
+
+// SharingCopiedAgent says "Agent code copied"
+// in the language the app shows.
+func SharingCopiedAgent() string {
+	return Catalog.Say("sharingCopiedAgent", nil)
+}
+
+// SharingCopiedAgent says "Agent code copied"
+// in the language of msgs.
+func (msgs Messages) SharingCopiedAgent() string {
+	return Catalog.Format(msgs.locale, "sharingCopiedAgent", nil)
+}
+
+// SharingCopiedWorkspace says "Workspace code copied"
+// in the language the app shows.
+func SharingCopiedWorkspace() string {
+	return Catalog.Say("sharingCopiedWorkspace", nil)
+}
+
+// SharingCopiedWorkspace says "Workspace code copied"
+// in the language of msgs.
+func (msgs Messages) SharingCopiedWorkspace() string {
+	return Catalog.Format(msgs.locale, "sharingCopiedWorkspace", nil)
+}
+
+// SharingStopTip says "Disconnect now. Turning sharing back on restores this code."
+// in the language the app shows.
+func SharingStopTip() string {
+	return Catalog.Say("sharingStopTip", nil)
+}
+
+// SharingStopTip says "Disconnect now. Turning sharing back on restores this code."
+// in the language of msgs.
+func (msgs Messages) SharingStopTip() string {
+	return Catalog.Format(msgs.locale, "sharingStopTip", nil)
+}
+
+// SharingResetTip says "The old code will stop working for every device that uses it."
+// in the language the app shows.
+func SharingResetTip() string {
+	return Catalog.Say("sharingResetTip", nil)
+}
+
+// SharingResetTip says "The old code will stop working for every device that uses it."
+// in the language of msgs.
+func (msgs Messages) SharingResetTip() string {
+	return Catalog.Format(msgs.locale, "sharingResetTip", nil)
+}
+
+// PairedManager says "Manage paired computers…"
+// in the language the app shows.
+func PairedManager() string {
+	return Catalog.Say("pairedManager", nil)
+}
+
+// PairedManager says "Manage paired computers…"
+// in the language of msgs.
+func (msgs Messages) PairedManager() string {
+	return Catalog.Format(msgs.locale, "pairedManager", nil)
+}
+
+// PairedComputers says "Paired computers"
+// in the language the app shows.
+func PairedComputers() string {
+	return Catalog.Say("pairedComputers", nil)
+}
+
+// PairedComputers says "Paired computers"
+// in the language of msgs.
+func (msgs Messages) PairedComputers() string {
+	return Catalog.Format(msgs.locale, "pairedComputers", nil)
+}
+
+// PairedClose says "Close paired computers"
+// in the language the app shows.
+func PairedClose() string {
+	return Catalog.Say("pairedClose", nil)
+}
+
+// PairedClose says "Close paired computers"
+// in the language of msgs.
+func (msgs Messages) PairedClose() string {
+	return Catalog.Format(msgs.locale, "pairedClose", nil)
+}
+
+// PairedAdd says "Add computer"
+// in the language the app shows.
+func PairedAdd() string {
+	return Catalog.Say("pairedAdd", nil)
+}
+
+// PairedAdd says "Add computer"
+// in the language of msgs.
+func (msgs Messages) PairedAdd() string {
+	return Catalog.Format(msgs.locale, "pairedAdd", nil)
+}
+
+// PairedName says "Computer name"
+// in the language the app shows.
+func PairedName() string {
+	return Catalog.Say("pairedName", nil)
+}
+
+// PairedName says "Computer name"
+// in the language of msgs.
+func (msgs Messages) PairedName() string {
+	return Catalog.Format(msgs.locale, "pairedName", nil)
+}
+
+// PairedPair says "Pair computer"
+// in the language the app shows.
+func PairedPair() string {
+	return Catalog.Say("pairedPair", nil)
+}
+
+// PairedPair says "Pair computer"
+// in the language of msgs.
+func (msgs Messages) PairedPair() string {
+	return Catalog.Format(msgs.locale, "pairedPair", nil)
+}
+
+// PairedPaste says "Paste a code to pair without switching workspaces."
+// in the language the app shows.
+func PairedPaste() string {
+	return Catalog.Say("pairedPaste", nil)
+}
+
+// PairedPaste says "Paste a code to pair without switching workspaces."
+// in the language of msgs.
+func (msgs Messages) PairedPaste() string {
+	return Catalog.Format(msgs.locale, "pairedPaste", nil)
+}
+
+// PairedConnected says "Connectable"
+// in the language the app shows.
+func PairedConnected() string {
+	return Catalog.Say("pairedConnected", nil)
+}
+
+// PairedConnected says "Connectable"
+// in the language of msgs.
+func (msgs Messages) PairedConnected() string {
+	return Catalog.Format(msgs.locale, "pairedConnected", nil)
+}
+
+// PairedUnavailable says "Unavailable"
+// in the language the app shows.
+func PairedUnavailable() string {
+	return Catalog.Say("pairedUnavailable", nil)
+}
+
+// PairedUnavailable says "Unavailable"
+// in the language of msgs.
+func (msgs Messages) PairedUnavailable() string {
+	return Catalog.Format(msgs.locale, "pairedUnavailable", nil)
+}
+
+// PairedNoConnection says "Cannot connect"
+// in the language the app shows.
+func PairedNoConnection() string {
+	return Catalog.Say("pairedNoConnection", nil)
+}
+
+// PairedNoConnection says "Cannot connect"
+// in the language of msgs.
+func (msgs Messages) PairedNoConnection() string {
+	return Catalog.Format(msgs.locale, "pairedNoConnection", nil)
+}
+
+// PairedUpdate says "Update required"
+// in the language the app shows.
+func PairedUpdate() string {
+	return Catalog.Say("pairedUpdate", nil)
+}
+
+// PairedUpdate says "Update required"
+// in the language of msgs.
+func (msgs Messages) PairedUpdate() string {
+	return Catalog.Format(msgs.locale, "pairedUpdate", nil)
+}
+
+// PairedReady says "Service ready"
+// in the language the app shows.
+func PairedReady() string {
+	return Catalog.Say("pairedReady", nil)
+}
+
+// PairedReady says "Service ready"
+// in the language of msgs.
+func (msgs Messages) PairedReady() string {
+	return Catalog.Format(msgs.locale, "pairedReady", nil)
+}
+
+// PairedAgentsOnly says "Agents only"
+// in the language the app shows.
+func PairedAgentsOnly() string {
+	return Catalog.Say("pairedAgentsOnly", nil)
+}
+
+// PairedAgentsOnly says "Agents only"
+// in the language of msgs.
+func (msgs Messages) PairedAgentsOnly() string {
+	return Catalog.Format(msgs.locale, "pairedAgentsOnly", nil)
+}
+
+// PairedNoAgent says "No available agents"
+// in the language the app shows.
+func PairedNoAgent() string {
+	return Catalog.Say("pairedNoAgent", nil)
+}
+
+// PairedNoAgent says "No available agents"
+// in the language of msgs.
+func (msgs Messages) PairedNoAgent() string {
+	return Catalog.Format(msgs.locale, "pairedNoAgent", nil)
+}
+
+// PairedNames says ", "
+// in the language the app shows.
+func PairedNames() string {
+	return Catalog.Say("pairedNames", nil)
+}
+
+// PairedNames says ", "
+// in the language of msgs.
+func (msgs Messages) PairedNames() string {
+	return Catalog.Format(msgs.locale, "pairedNames", nil)
+}
+
+// PairedEmpty says "No paired computers"
+// in the language the app shows.
+func PairedEmpty() string {
+	return Catalog.Say("pairedEmpty", nil)
+}
+
+// PairedEmpty says "No paired computers"
+// in the language of msgs.
+func (msgs Messages) PairedEmpty() string {
+	return Catalog.Format(msgs.locale, "pairedEmpty", nil)
+}
+
+// PairedRename says "Rename computer"
+// in the language the app shows.
+func PairedRename() string {
+	return Catalog.Say("pairedRename", nil)
+}
+
+// PairedRename says "Rename computer"
+// in the language of msgs.
+func (msgs Messages) PairedRename() string {
+	return Catalog.Format(msgs.locale, "pairedRename", nil)
+}
+
+// PairedAlias says "This name appears only on this computer."
+// in the language the app shows.
+func PairedAlias() string {
+	return Catalog.Say("pairedAlias", nil)
+}
+
+// PairedAlias says "This name appears only on this computer."
+// in the language of msgs.
+func (msgs Messages) PairedAlias() string {
+	return Catalog.Format(msgs.locale, "pairedAlias", nil)
+}
+
+// PairedRemoveStart says "Remove pairing…"
+// in the language the app shows.
+func PairedRemoveStart() string {
+	return Catalog.Say("pairedRemoveStart", nil)
+}
+
+// PairedRemoveStart says "Remove pairing…"
+// in the language of msgs.
+func (msgs Messages) PairedRemoveStart() string {
+	return Catalog.Format(msgs.locale, "pairedRemoveStart", nil)
+}
+
+// PairedRemoveTitle says "Remove this pairing?"
+// in the language the app shows.
+func PairedRemoveTitle() string {
+	return Catalog.Say("pairedRemoveTitle", nil)
+}
+
+// PairedRemoveTitle says "Remove this pairing?"
+// in the language of msgs.
+func (msgs Messages) PairedRemoveTitle() string {
+	return Catalog.Format(msgs.locale, "pairedRemoveTitle", nil)
+}
+
+// PairedRemoveBody says "This computer will forget the connection code. Remote files and chats will stay intact. Other devices will stay paired."
+// in the language the app shows.
+func PairedRemoveBody() string {
+	return Catalog.Say("pairedRemoveBody", nil)
+}
+
+// PairedRemoveBody says "This computer will forget the connection code. Remote files and chats will stay intact. Other devices will stay paired."
+// in the language of msgs.
+func (msgs Messages) PairedRemoveBody() string {
+	return Catalog.Format(msgs.locale, "pairedRemoveBody", nil)
+}
+
+// PairedRemove says "Remove pairing"
+// in the language the app shows.
+func PairedRemove() string {
+	return Catalog.Say("pairedRemove", nil)
+}
+
+// PairedRemove says "Remove pairing"
+// in the language of msgs.
+func (msgs Messages) PairedRemove() string {
+	return Catalog.Format(msgs.locale, "pairedRemove", nil)
+}
+
+// PairedCheck says "Check connection"
+// in the language the app shows.
+func PairedCheck() string {
+	return Catalog.Say("pairedCheck", nil)
+}
+
+// PairedCheck says "Check connection"
+// in the language of msgs.
+func (msgs Messages) PairedCheck() string {
+	return Catalog.Format(msgs.locale, "pairedCheck", nil)
+}
+
+// PairedSaveFailure says "Could not save paired computers."
+// in the language the app shows.
+func PairedSaveFailure() string {
+	return Catalog.Say("pairedSaveFailure", nil)
+}
+
+// PairedSaveFailure says "Could not save paired computers."
+// in the language of msgs.
+func (msgs Messages) PairedSaveFailure() string {
+	return Catalog.Format(msgs.locale, "pairedSaveFailure", nil)
+}
+
+// PairedInvalid says "Invalid connection code"
+// in the language the app shows.
+func PairedInvalid() string {
+	return Catalog.Say("pairedInvalid", nil)
+}
+
+// PairedInvalid says "Invalid connection code"
+// in the language of msgs.
+func (msgs Messages) PairedInvalid() string {
+	return Catalog.Format(msgs.locale, "pairedInvalid", nil)
+}
+
+// PairedOldConnect says "Once connected, this server's projects and conversations appear in the sidebar."
+// in the language the app shows.
+func PairedOldConnect() string {
+	return Catalog.Say("pairedOldConnect", nil)
+}
+
+// PairedOldConnect says "Once connected, this server's projects and conversations appear in the sidebar."
+// in the language of msgs.
+func (msgs Messages) PairedOldConnect() string {
+	return Catalog.Format(msgs.locale, "pairedOldConnect", nil)
+}
+
+// PairedWaitConnect says "Wait for the connection to finish."
+// in the language the app shows.
+func PairedWaitConnect() string {
+	return Catalog.Say("pairedWaitConnect", nil)
+}
+
+// PairedWaitConnect says "Wait for the connection to finish."
+// in the language of msgs.
+func (msgs Messages) PairedWaitConnect() string {
+	return Catalog.Format(msgs.locale, "pairedWaitConnect", nil)
+}
+
+// PairedWaitTasks says "Wait for this computer’s agent tasks to finish."
+// in the language the app shows.
+func PairedWaitTasks() string {
+	return Catalog.Say("pairedWaitTasks", nil)
+}
+
+// PairedWaitTasks says "Wait for this computer’s agent tasks to finish."
+// in the language of msgs.
+func (msgs Messages) PairedWaitTasks() string {
+	return Catalog.Format(msgs.locale, "pairedWaitTasks", nil)
+}
+
+// PairedCloseTerms says "Close this computer’s terminals first."
+// in the language the app shows.
+func PairedCloseTerms() string {
+	return Catalog.Say("pairedCloseTerms", nil)
+}
+
+// PairedCloseTerms says "Close this computer’s terminals first."
+// in the language of msgs.
+func (msgs Messages) PairedCloseTerms() string {
+	return Catalog.Format(msgs.locale, "pairedCloseTerms", nil)
+}
+
+// PairedWaitUnsaved says "Save or clear unsent drafts and edits on this computer first."
+// in the language the app shows.
+func PairedWaitUnsaved() string {
+	return Catalog.Say("pairedWaitUnsaved", nil)
+}
+
+// PairedWaitUnsaved says "Save or clear unsent drafts and edits on this computer first."
+// in the language of msgs.
+func (msgs Messages) PairedWaitUnsaved() string {
+	return Catalog.Format(msgs.locale, "pairedWaitUnsaved", nil)
+}
+
+// PairedWaitSwitch says "Switch away from this workspace and close its windows first."
+// in the language the app shows.
+func PairedWaitSwitch() string {
+	return Catalog.Say("pairedWaitSwitch", nil)
+}
+
+// PairedWaitSwitch says "Switch away from this workspace and close its windows first."
+// in the language of msgs.
+func (msgs Messages) PairedWaitSwitch() string {
+	return Catalog.Format(msgs.locale, "pairedWaitSwitch", nil)
+}
+
+// PairedOnlyMobile says "This code shares agents only. Use it in Miya on a computer."
+// in the language the app shows.
+func PairedOnlyMobile() string {
+	return Catalog.Say("pairedOnlyMobile", nil)
+}
+
+// PairedOnlyMobile says "This code shares agents only. Use it in Miya on a computer."
+// in the language of msgs.
+func (msgs Messages) PairedOnlyMobile() string {
+	return Catalog.Format(msgs.locale, "pairedOnlyMobile", nil)
+}
+
+// PairedOnlyWorkspace says "This code shares agents only. Use it in Paired computers."
+// in the language the app shows.
+func PairedOnlyWorkspace() string {
+	return Catalog.Say("pairedOnlyWorkspace", nil)
+}
+
+// PairedOnlyWorkspace says "This code shares agents only. Use it in Paired computers."
+// in the language of msgs.
+func (msgs Messages) PairedOnlyWorkspace() string {
+	return Catalog.Format(msgs.locale, "pairedOnlyWorkspace", nil)
+}
+
+// SharingTab says "Connections"
+// in the language the app shows.
+func SharingTab() string {
+	return Catalog.Say("sharingTab", nil)
+}
+
+// SharingTab says "Connections"
+// in the language of msgs.
+func (msgs Messages) SharingTab() string {
+	return Catalog.Format(msgs.locale, "sharingTab", nil)
+}
+
+// SharingTitle says "Remote connections"
+// in the language the app shows.
+func SharingTitle() string {
+	return Catalog.Say("sharingTitle", nil)
+}
+
+// SharingTitle says "Remote connections"
+// in the language of msgs.
+func (msgs Messages) SharingTitle() string {
+	return Catalog.Format(msgs.locale, "sharingTitle", nil)
+}
+
+// SharingScope says "Connection permissions"
+// in the language the app shows.
+func SharingScope() string {
+	return Catalog.Say("sharingScope", nil)
+}
+
+// SharingScope says "Connection permissions"
+// in the language of msgs.
+func (msgs Messages) SharingScope() string {
+	return Catalog.Format(msgs.locale, "sharingScope", nil)
+}
+
+// SharingOnly says "Share agents only"
+// in the language the app shows.
+func SharingOnly() string {
+	return Catalog.Say("sharingOnly", nil)
+}
+
+// SharingOnly says "Share agents only"
+// in the language of msgs.
+func (msgs Messages) SharingOnly() string {
+	return Catalog.Format(msgs.locale, "sharingOnly", nil)
+}
+
+// SharingFull says "Allow remote workspace"
+// in the language the app shows.
+func SharingFull() string {
+	return Catalog.Say("sharingFull", nil)
+}
+
+// SharingFull says "Allow remote workspace"
+// in the language of msgs.
+func (msgs Messages) SharingFull() string {
+	return Catalog.Format(msgs.locale, "sharingFull", nil)
+}
+
+// SharingLegacy says "Update the Miya background service to generate an agent-only code."
+// in the language the app shows.
+func SharingLegacy() string {
+	return Catalog.Say("sharingLegacy", nil)
+}
+
+// SharingLegacy says "Update the Miya background service to generate an agent-only code."
+// in the language of msgs.
+func (msgs Messages) SharingLegacy() string {
+	return Catalog.Format(msgs.locale, "sharingLegacy", nil)
+}
+
+// SharingAgentTitle says "Use this computer’s agents"
+// in the language the app shows.
+func SharingAgentTitle() string {
+	return Catalog.Say("sharingAgentTitle", nil)
+}
+
+// SharingAgentTitle says "Use this computer’s agents"
+// in the language of msgs.
+func (msgs Messages) SharingAgentTitle() string {
+	return Catalog.Format(msgs.locale, "sharingAgentTitle", nil)
+}
+
+// SharingAgentDetail says "Another computer can use your signed-in agents and quota on its own projects. This code does not grant access to your…"
+// in the language the app shows.
+func SharingAgentDetail() string {
+	return Catalog.Say("sharingAgentDetail", nil)
+}
+
+// SharingAgentDetail says "Another computer can use your signed-in agents and quota on its own projects. This code does not grant access to your…"
+// in the language of msgs.
+func (msgs Messages) SharingAgentDetail() string {
+	return Catalog.Format(msgs.locale, "sharingAgentDetail", nil)
+}
+
+// SharingFullWarning says "Workspace sharing is also on. Reset its code to revoke existing workspace access."
+// in the language the app shows.
+func SharingFullWarning() string {
+	return Catalog.Say("sharingFullWarning", nil)
+}
+
+// SharingFullWarning says "Workspace sharing is also on. Reset its code to revoke existing workspace access."
+// in the language of msgs.
+func (msgs Messages) SharingFullWarning() string {
+	return Catalog.Format(msgs.locale, "sharingFullWarning", nil)
+}
+
+// SharingAgentGenerate says "Generate agent code"
+// in the language the app shows.
+func SharingAgentGenerate() string {
+	return Catalog.Say("sharingAgentGenerate", nil)
+}
+
+// SharingAgentGenerate says "Generate agent code"
+// in the language of msgs.
+func (msgs Messages) SharingAgentGenerate() string {
+	return Catalog.Format(msgs.locale, "sharingAgentGenerate", nil)
+}
+
+// SharingAgentEnabled says "Agent sharing is on"
+// in the language the app shows.
+func SharingAgentEnabled() string {
+	return Catalog.Say("sharingAgentEnabled", nil)
+}
+
+// SharingAgentEnabled says "Agent sharing is on"
+// in the language of msgs.
+func (msgs Messages) SharingAgentEnabled() string {
+	return Catalog.Format(msgs.locale, "sharingAgentEnabled", nil)
+}
+
+// SharingAgentHow says "On the other computer, open Paired computers → Add computer and paste this code."
+// in the language the app shows.
+func SharingAgentHow() string {
+	return Catalog.Say("sharingAgentHow", nil)
+}
+
+// SharingAgentHow says "On the other computer, open Paired computers → Add computer and paste this code."
+// in the language of msgs.
+func (msgs Messages) SharingAgentHow() string {
+	return Catalog.Format(msgs.locale, "sharingAgentHow", nil)
+}
+
+// SharingFullGenerate says "Generate workspace code"
+// in the language the app shows.
+func SharingFullGenerate() string {
+	return Catalog.Say("sharingFullGenerate", nil)
+}
+
+// SharingFullGenerate says "Generate workspace code"
+// in the language of msgs.
+func (msgs Messages) SharingFullGenerate() string {
+	return Catalog.Format(msgs.locale, "sharingFullGenerate", nil)
+}
+
+// SharingFullTitle says "Workspace and mobile access"
+// in the language the app shows.
+func SharingFullTitle() string {
+	return Catalog.Say("sharingFullTitle", nil)
+}
+
+// SharingFullTitle says "Workspace and mobile access"
+// in the language of msgs.
+func (msgs Messages) SharingFullTitle() string {
+	return Catalog.Format(msgs.locale, "sharingFullTitle", nil)
+}
+
+// SharingFullDetail says "This code grants access to your projects, chats, files, terminal, remote desktop and signed-in agents. Share it only …"
+// in the language the app shows.
+func SharingFullDetail() string {
+	return Catalog.Say("sharingFullDetail", nil)
+}
+
+// SharingFullDetail says "This code grants access to your projects, chats, files, terminal, remote desktop and signed-in agents. Share it only …"
+// in the language of msgs.
+func (msgs Messages) SharingFullDetail() string {
+	return Catalog.Format(msgs.locale, "sharingFullDetail", nil)
+}
+
+// SharingFullHow says "Scan with Miya on your phone, or copy the code to another computer. Resetting requires all devices using this code to…"
+// in the language the app shows.
+func SharingFullHow() string {
+	return Catalog.Say("sharingFullHow", nil)
+}
+
+// SharingFullHow says "Scan with Miya on your phone, or copy the code to another computer. Resetting requires all devices using this code to…"
+// in the language of msgs.
+func (msgs Messages) SharingFullHow() string {
+	return Catalog.Format(msgs.locale, "sharingFullHow", nil)
+}
+
+// SharingFullEnabled says "Workspace sharing is on"
+// in the language the app shows.
+func SharingFullEnabled() string {
+	return Catalog.Say("sharingFullEnabled", nil)
+}
+
+// SharingFullEnabled says "Workspace sharing is on"
+// in the language of msgs.
+func (msgs Messages) SharingFullEnabled() string {
+	return Catalog.Format(msgs.locale, "sharingFullEnabled", nil)
+}
+
+// SharingStart says "Generating connection code…"
+// in the language the app shows.
+func SharingStart() string {
+	return Catalog.Say("sharingStart", nil)
+}
+
+// SharingStart says "Generating connection code…"
+// in the language of msgs.
+func (msgs Messages) SharingStart() string {
+	return Catalog.Format(msgs.locale, "sharingStart", nil)
+}
+
+// SharingAgentCopy says "Copy agent code"
+// in the language the app shows.
+func SharingAgentCopy() string {
+	return Catalog.Say("sharingAgentCopy", nil)
+}
+
+// SharingAgentCopy says "Copy agent code"
+// in the language of msgs.
+func (msgs Messages) SharingAgentCopy() string {
+	return Catalog.Format(msgs.locale, "sharingAgentCopy", nil)
+}
+
+// SharingReset says "Reset code"
+// in the language the app shows.
+func SharingReset() string {
+	return Catalog.Say("sharingReset", nil)
+}
+
+// SharingReset says "Reset code"
+// in the language of msgs.
+func (msgs Messages) SharingReset() string {
+	return Catalog.Format(msgs.locale, "sharingReset", nil)
+}
+
+// SharingStop says "Stop sharing"
+// in the language the app shows.
+func SharingStop() string {
+	return Catalog.Say("sharingStop", nil)
+}
+
+// SharingStop says "Stop sharing"
+// in the language of msgs.
+func (msgs Messages) SharingStop() string {
+	return Catalog.Format(msgs.locale, "sharingStop", nil)
+}
+
+// SharingOnboard says "This also enables remote workspace access. To share only agents, use Settings → Connections instead."
+// in the language the app shows.
+func SharingOnboard() string {
+	return Catalog.Say("sharingOnboard", nil)
+}
+
+// SharingOnboard says "This also enables remote workspace access. To share only agents, use Settings → Connections instead."
+// in the language of msgs.
+func (msgs Messages) SharingOnboard() string {
+	return Catalog.Format(msgs.locale, "sharingOnboard", nil)
+}
+
+// PairedProfileArgs says "This profile specifies extra tools or a session. Choose a profile without these launch options."
+// in the language the app shows.
+func PairedProfileArgs() string {
+	return Catalog.Say("pairedProfileArgs", nil)
+}
+
+// PairedProfileArgs says "This profile specifies extra tools or a session. Choose a profile without these launch options."
+// in the language of msgs.
+func (msgs Messages) PairedProfileArgs() string {
+	return Catalog.Format(msgs.locale, "pairedProfileArgs", nil)
+}
+
+// PairedReferences says "Paired agents can reference project files only. Remove agent and conversation mentions."
+// in the language the app shows.
+func PairedReferences() string {
+	return Catalog.Say("pairedReferences", nil)
+}
+
+// PairedReferences says "Paired agents can reference project files only. Remove agent and conversation mentions."
+// in the language of msgs.
+func (msgs Messages) PairedReferences() string {
+	return Catalog.Format(msgs.locale, "pairedReferences", nil)
+}
+
+// PairedAgentDevice says "Agent computer"
+// in the language the app shows.
+func PairedAgentDevice() string {
+	return Catalog.Say("pairedAgentDevice", nil)
+}
+
+// PairedAgentDevice says "Agent computer"
+// in the language of msgs.
+func (msgs Messages) PairedAgentDevice() string {
+	return Catalog.Format(msgs.locale, "pairedAgentDevice", nil)
+}
+
+// PairedThisComputer says "This computer"
+// in the language the app shows.
+func PairedThisComputer() string {
+	return Catalog.Say("pairedThisComputer", nil)
+}
+
+// PairedThisComputer says "This computer"
+// in the language of msgs.
+func (msgs Messages) PairedThisComputer() string {
+	return Catalog.Format(msgs.locale, "pairedThisComputer", nil)
+}
+
+// PairedRunOn says "Run agent on "
+// in the language the app shows.
+func PairedRunOn() string {
+	return Catalog.Say("pairedRunOn", nil)
+}
+
+// PairedRunOn says "Run agent on "
+// in the language of msgs.
+func (msgs Messages) PairedRunOn() string {
+	return Catalog.Format(msgs.locale, "pairedRunOn", nil)
+}
+
+// PairedLoading says "Loading agents…"
+// in the language the app shows.
+func PairedLoading() string {
+	return Catalog.Say("pairedLoading", nil)
+}
+
+// PairedLoading says "Loading agents…"
+// in the language of msgs.
+func (msgs Messages) PairedLoading() string {
+	return Catalog.Format(msgs.locale, "pairedLoading", nil)
+}
+
+// PairedNotice says "The agent receives your messages, files it reads and command output. Writes and commands require approval on the proj…"
+// in the language the app shows.
+func PairedNotice() string {
+	return Catalog.Say("pairedNotice", nil)
+}
+
+// PairedNotice says "The agent receives your messages, files it reads and command output. Writes and commands require approval on the proj…"
+// in the language of msgs.
+func (msgs Messages) PairedNotice() string {
+	return Catalog.Format(msgs.locale, "pairedNotice", nil)
+}
+
+// PairedOffline says "Cannot reach the agent computer. Check that it is online and paired, then retry."
+// in the language the app shows.
+func PairedOffline() string {
+	return Catalog.Say("pairedOffline", nil)
+}
+
+// PairedOffline says "Cannot reach the agent computer. Check that it is online and paired, then retry."
+// in the language of msgs.
+func (msgs Messages) PairedOffline() string {
+	return Catalog.Format(msgs.locale, "pairedOffline", nil)
+}
+
+// PairedServiceUpdate says "The remote Miya service needs an update to run paired agents. If Miya is already up to date, retry once background ta…"
+// in the language the app shows.
+func PairedServiceUpdate() string {
+	return Catalog.Say("pairedServiceUpdate", nil)
+}
+
+// PairedServiceUpdate says "The remote Miya service needs an update to run paired agents. If Miya is already up to date, retry once background ta…"
+// in the language of msgs.
+func (msgs Messages) PairedServiceUpdate() string {
+	return Catalog.Format(msgs.locale, "pairedServiceUpdate", nil)
+}
+
+// PairedRemoved says "The agent computer is no longer paired. Check your workspaces."
+// in the language the app shows.
+func PairedRemoved() string {
+	return Catalog.Say("pairedRemoved", nil)
+}
+
+// PairedRemoved says "The agent computer is no longer paired. Check your workspaces."
+// in the language of msgs.
+func (msgs Messages) PairedRemoved() string {
+	return Catalog.Format(msgs.locale, "pairedRemoved", nil)
+}
+
+// PairedSignIn says "Sign in to Codex, Claude Code or Pi on this computer first."
+// in the language the app shows.
+func PairedSignIn() string {
+	return Catalog.Say("pairedSignIn", nil)
+}
+
+// PairedSignIn says "Sign in to Codex, Claude Code or Pi on this computer first."
+// in the language of msgs.
+func (msgs Messages) PairedSignIn() string {
+	return Catalog.Format(msgs.locale, "pairedSignIn", nil)
+}
+
+// PairedMissingAccount says "This account is unavailable on the paired computer"
+// in the language the app shows.
+func PairedMissingAccount() string {
+	return Catalog.Say("pairedMissingAccount", nil)
+}
+
+// PairedMissingAccount says "This account is unavailable on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedMissingAccount() string {
+	return Catalog.Format(msgs.locale, "pairedMissingAccount", nil)
+}
+
+// PairedRefresh says "Refresh models"
+// in the language the app shows.
+func PairedRefresh() string {
+	return Catalog.Say("pairedRefresh", nil)
+}
+
+// PairedRefresh says "Refresh models"
+// in the language of msgs.
+func (msgs Messages) PairedRefresh() string {
+	return Catalog.Format(msgs.locale, "pairedRefresh", nil)
+}
+
+// PairedRefreshFirst says "Refresh models from the agent computer first"
+// in the language the app shows.
+func PairedRefreshFirst() string {
+	return Catalog.Say("pairedRefreshFirst", nil)
+}
+
+// PairedRefreshFirst says "Refresh models from the agent computer first"
+// in the language of msgs.
+func (msgs Messages) PairedRefreshFirst() string {
+	return Catalog.Format(msgs.locale, "pairedRefreshFirst", nil)
+}
+
+// PairedInput says "Message… @ Project files"
+// in the language the app shows.
+func PairedInput() string {
+	return Catalog.Say("pairedInput", nil)
+}
+
+// PairedInput says "Message… @ Project files"
+// in the language of msgs.
+func (msgs Messages) PairedInput() string {
+	return Catalog.Format(msgs.locale, "pairedInput", nil)
+}
+
+// PairedQueue says "Enter to queue"
+// in the language the app shows.
+func PairedQueue() string {
+	return Catalog.Say("pairedQueue", nil)
+}
+
+// PairedQueue says "Enter to queue"
+// in the language of msgs.
+func (msgs Messages) PairedQueue() string {
+	return Catalog.Format(msgs.locale, "pairedQueue", nil)
+}
+
+// PairedRequireLocal says "Open the project on this computer to use a paired agent"
+// in the language the app shows.
+func PairedRequireLocal() string {
+	return Catalog.Say("pairedRequireLocal", nil)
+}
+
+// PairedRequireLocal says "Open the project on this computer to use a paired agent"
+// in the language of msgs.
+func (msgs Messages) PairedRequireLocal() string {
+	return Catalog.Format(msgs.locale, "pairedRequireLocal", nil)
+}
+
+// PairedOnlySendLocal says "Send from the project computer to use this paired agent"
+// in the language the app shows.
+func PairedOnlySendLocal() string {
+	return Catalog.Say("pairedOnlySendLocal", nil)
+}
+
+// PairedOnlySendLocal says "Send from the project computer to use this paired agent"
+// in the language of msgs.
+func (msgs Messages) PairedOnlySendLocal() string {
+	return Catalog.Format(msgs.locale, "pairedOnlySendLocal", nil)
+}
+
+// PairedNoCommands says "Native commands are unavailable for paired agents"
+// in the language the app shows.
+func PairedNoCommands() string {
+	return Catalog.Say("pairedNoCommands", nil)
+}
+
+// PairedNoCommands says "Native commands are unavailable for paired agents"
+// in the language of msgs.
+func (msgs Messages) PairedNoCommands() string {
+	return Catalog.Format(msgs.locale, "pairedNoCommands", nil)
+}
+
+// PairedWriteApproval says "Allow this paired agent to write to the project?"
+// in the language the app shows.
+func PairedWriteApproval() string {
+	return Catalog.Say("pairedWriteApproval", nil)
+}
+
+// PairedWriteApproval says "Allow this paired agent to write to the project?"
+// in the language of msgs.
+func (msgs Messages) PairedWriteApproval() string {
+	return Catalog.Format(msgs.locale, "pairedWriteApproval", nil)
+}
+
+// PairedCommandApproval says "Run this command on the project computer? It can access files outside the project."
+// in the language the app shows.
+func PairedCommandApproval() string {
+	return Catalog.Say("pairedCommandApproval", nil)
+}
+
+// PairedCommandApproval says "Run this command on the project computer? It can access files outside the project."
+// in the language of msgs.
+func (msgs Messages) PairedCommandApproval() string {
+	return Catalog.Format(msgs.locale, "pairedCommandApproval", nil)
+}
+
+// PairedChooseLocal says "Choose a local project and an available paired agent"
+// in the language the app shows.
+func PairedChooseLocal() string {
+	return Catalog.Say("pairedChooseLocal", nil)
+}
+
+// PairedChooseLocal says "Choose a local project and an available paired agent"
+// in the language of msgs.
+func (msgs Messages) PairedChooseLocal() string {
+	return Catalog.Format(msgs.locale, "pairedChooseLocal", nil)
+}
+
+// PairedChooseDirectory says "Choose a local project folder below the home or filesystem root"
+// in the language the app shows.
+func PairedChooseDirectory() string {
+	return Catalog.Say("pairedChooseDirectory", nil)
+}
+
+// PairedChooseDirectory says "Choose a local project folder below the home or filesystem root"
+// in the language of msgs.
+func (msgs Messages) PairedChooseDirectory() string {
+	return Catalog.Format(msgs.locale, "pairedChooseDirectory", nil)
+}
+
+// PairedDeleteFailed says "Could not delete the local conversation history"
+// in the language the app shows.
+func PairedDeleteFailed() string {
+	return Catalog.Say("pairedDeleteFailed", nil)
+}
+
+// PairedDeleteFailed says "Could not delete the local conversation history"
+// in the language of msgs.
+func (msgs Messages) PairedDeleteFailed() string {
+	return Catalog.Format(msgs.locale, "pairedDeleteFailed", nil)
+}
+
+// PairedReadFailed says "Could not load the local history for this paired conversation"
+// in the language the app shows.
+func PairedReadFailed() string {
+	return Catalog.Say("pairedReadFailed", nil)
+}
+
+// PairedReadFailed says "Could not load the local history for this paired conversation"
+// in the language of msgs.
+func (msgs Messages) PairedReadFailed() string {
+	return Catalog.Format(msgs.locale, "pairedReadFailed", nil)
+}
+
+// PairedSaveFailed says "Could not save the local conversation history"
+// in the language the app shows.
+func PairedSaveFailed() string {
+	return Catalog.Say("pairedSaveFailed", nil)
+}
+
+// PairedSaveFailed says "Could not save the local conversation history"
+// in the language of msgs.
+func (msgs Messages) PairedSaveFailed() string {
+	return Catalog.Format(msgs.locale, "pairedSaveFailed", nil)
+}
+
+// PairedAttachments says "Paired agents can only read text files inside the selected project"
+// in the language the app shows.
+func PairedAttachments() string {
+	return Catalog.Say("pairedAttachments", nil)
+}
+
+// PairedAttachments says "Paired agents can only read text files inside the selected project"
+// in the language of msgs.
+func (msgs Messages) PairedAttachments() string {
+	return Catalog.Format(msgs.locale, "pairedAttachments", nil)
+}
+
+// PairedInteractive says "Paired agents require an interactive conversation on the project computer"
+// in the language the app shows.
+func PairedInteractive() string {
+	return Catalog.Say("pairedInteractive", nil)
+}
+
+// PairedInteractive says "Paired agents require an interactive conversation on the project computer"
+// in the language of msgs.
+func (msgs Messages) PairedInteractive() string {
+	return Catalog.Format(msgs.locale, "pairedInteractive", nil)
+}
+
+// PairedImmutable says "Start a new conversation to change the agent computer or account"
+// in the language the app shows.
+func PairedImmutable() string {
+	return Catalog.Say("pairedImmutable", nil)
+}
+
+// PairedImmutable says "Start a new conversation to change the agent computer or account"
+// in the language of msgs.
+func (msgs Messages) PairedImmutable() string {
+	return Catalog.Format(msgs.locale, "pairedImmutable", nil)
+}
+
+// PairedTooLong says "The message is too long to send to a paired computer"
+// in the language the app shows.
+func PairedTooLong() string {
+	return Catalog.Say("pairedTooLong", nil)
+}
+
+// PairedTooLong says "The message is too long to send to a paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedTooLong() string {
+	return Catalog.Format(msgs.locale, "pairedTooLong", nil)
+}
+
+// PairedInterrupted says "The previous paired turn was interrupted"
+// in the language the app shows.
+func PairedInterrupted() string {
+	return Catalog.Say("pairedInterrupted", nil)
+}
+
+// PairedInterrupted says "The previous paired turn was interrupted"
+// in the language of msgs.
+func (msgs Messages) PairedInterrupted() string {
+	return Catalog.Format(msgs.locale, "pairedInterrupted", nil)
+}
+
+// PairedNoProvider says "This agent does not support paired projects"
+// in the language the app shows.
+func PairedNoProvider() string {
+	return Catalog.Say("pairedNoProvider", nil)
+}
+
+// PairedNoProvider says "This agent does not support paired projects"
+// in the language of msgs.
+func (msgs Messages) PairedNoProvider() string {
+	return Catalog.Format(msgs.locale, "pairedNoProvider", nil)
+}
+
+// PairedBadInput says "Invalid paired agent turn"
+// in the language the app shows.
+func PairedBadInput() string {
+	return Catalog.Say("pairedBadInput", nil)
+}
+
+// PairedBadInput says "Invalid paired agent turn"
+// in the language of msgs.
+func (msgs Messages) PairedBadInput() string {
+	return Catalog.Format(msgs.locale, "pairedBadInput", nil)
+}
+
+// PairedBadProfile says "This agent or profile is no longer available on the paired computer"
+// in the language the app shows.
+func PairedBadProfile() string {
+	return Catalog.Say("pairedBadProfile", nil)
+}
+
+// PairedBadProfile says "This agent or profile is no longer available on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedBadProfile() string {
+	return Catalog.Format(msgs.locale, "pairedBadProfile", nil)
+}
+
+// PairedUnsupportedModel says "This model is unavailable on the paired computer"
+// in the language the app shows.
+func PairedUnsupportedModel() string {
+	return Catalog.Say("pairedUnsupportedModel", nil)
+}
+
+// PairedUnsupportedModel says "This model is unavailable on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedUnsupportedModel() string {
+	return Catalog.Format(msgs.locale, "pairedUnsupportedModel", nil)
+}
+
+// PairedUnsupportedEffort says "This model does not offer the selected reasoning effort"
+// in the language the app shows.
+func PairedUnsupportedEffort() string {
+	return Catalog.Say("pairedUnsupportedEffort", nil)
+}
+
+// PairedUnsupportedEffort says "This model does not offer the selected reasoning effort"
+// in the language of msgs.
+func (msgs Messages) PairedUnsupportedEffort() string {
+	return Catalog.Format(msgs.locale, "pairedUnsupportedEffort", nil)
+}
+
+// PairedNoCodex says "Could not load the paired Codex profile"
+// in the language the app shows.
+func PairedNoCodex() string {
+	return Catalog.Say("pairedNoCodex", nil)
+}
+
+// PairedNoCodex says "Could not load the paired Codex profile"
+// in the language of msgs.
+func (msgs Messages) PairedNoCodex() string {
+	return Catalog.Format(msgs.locale, "pairedNoCodex", nil)
+}
+
+// PairedNoPiProvider says "Could not load the paired Pi provider"
+// in the language the app shows.
+func PairedNoPiProvider() string {
+	return Catalog.Say("pairedNoPiProvider", nil)
+}
+
+// PairedNoPiProvider says "Could not load the paired Pi provider"
+// in the language of msgs.
+func (msgs Messages) PairedNoPiProvider() string {
+	return Catalog.Format(msgs.locale, "pairedNoPiProvider", nil)
+}
+
+// PairedFailedTools says "Could not start the project tool service"
+// in the language the app shows.
+func PairedFailedTools() string {
+	return Catalog.Say("pairedFailedTools", nil)
+}
+
+// PairedFailedTools says "Could not start the project tool service"
+// in the language of msgs.
+func (msgs Messages) PairedFailedTools() string {
+	return Catalog.Format(msgs.locale, "pairedFailedTools", nil)
+}
+
+// PairedFailedTemp says "Unable to prepare an isolated working directory"
+// in the language the app shows.
+func PairedFailedTemp() string {
+	return Catalog.Say("pairedFailedTemp", nil)
+}
+
+// PairedFailedTemp says "Unable to prepare an isolated working directory"
+// in the language of msgs.
+func (msgs Messages) PairedFailedTemp() string {
+	return Catalog.Format(msgs.locale, "pairedFailedTemp", nil)
+}
+
+// PairedFailedDir says "Unable to prepare the agent folder"
+// in the language the app shows.
+func PairedFailedDir() string {
+	return Catalog.Say("pairedFailedDir", nil)
+}
+
+// PairedFailedDir says "Unable to prepare the agent folder"
+// in the language of msgs.
+func (msgs Messages) PairedFailedDir() string {
+	return Catalog.Format(msgs.locale, "pairedFailedDir", nil)
+}
+
+// PairedClaudeToolError says "Could not configure Claude project tools"
+// in the language the app shows.
+func PairedClaudeToolError() string {
+	return Catalog.Say("pairedClaudeToolError", nil)
+}
+
+// PairedClaudeToolError says "Could not configure Claude project tools"
+// in the language of msgs.
+func (msgs Messages) PairedClaudeToolError() string {
+	return Catalog.Format(msgs.locale, "pairedClaudeToolError", nil)
+}
+
+// PairedClaudeStartError says "Claude Code did not start on the paired computer"
+// in the language the app shows.
+func PairedClaudeStartError() string {
+	return Catalog.Say("pairedClaudeStartError", nil)
+}
+
+// PairedClaudeStartError says "Claude Code did not start on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedClaudeStartError() string {
+	return Catalog.Format(msgs.locale, "pairedClaudeStartError", nil)
+}
+
+// PairedClaudeRunError says "Claude Code could not complete this turn. Check the paired account and model"
+// in the language the app shows.
+func PairedClaudeRunError() string {
+	return Catalog.Say("pairedClaudeRunError", nil)
+}
+
+// PairedClaudeRunError says "Claude Code could not complete this turn. Check the paired account and model"
+// in the language of msgs.
+func (msgs Messages) PairedClaudeRunError() string {
+	return Catalog.Format(msgs.locale, "pairedClaudeRunError", nil)
+}
+
+// PairedClaudeExit says "Claude Code exited. Check its version, model and sign-in on the paired computer"
+// in the language the app shows.
+func PairedClaudeExit() string {
+	return Catalog.Say("pairedClaudeExit", nil)
+}
+
+// PairedClaudeExit says "Claude Code exited. Check its version, model and sign-in on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedClaudeExit() string {
+	return Catalog.Format(msgs.locale, "pairedClaudeExit", nil)
+}
+
+// PairedClaudeReplyError says "Claude Code stopped accepting tool replies"
+// in the language the app shows.
+func PairedClaudeReplyError() string {
+	return Catalog.Say("pairedClaudeReplyError", nil)
+}
+
+// PairedClaudeReplyError says "Claude Code stopped accepting tool replies"
+// in the language of msgs.
+func (msgs Messages) PairedClaudeReplyError() string {
+	return Catalog.Format(msgs.locale, "pairedClaudeReplyError", nil)
+}
+
+// PairedCodexStartError says "Codex did not start on the paired computer. Check its CLI and profile"
+// in the language the app shows.
+func PairedCodexStartError() string {
+	return Catalog.Say("pairedCodexStartError", nil)
+}
+
+// PairedCodexStartError says "Codex did not start on the paired computer. Check its CLI and profile"
+// in the language of msgs.
+func (msgs Messages) PairedCodexStartError() string {
+	return Catalog.Format(msgs.locale, "pairedCodexStartError", nil)
+}
+
+// PairedCodexToolError says "The paired Codex did not confirm isolated project tools. Update Codex and check the selected model"
+// in the language the app shows.
+func PairedCodexToolError() string {
+	return Catalog.Say("pairedCodexToolError", nil)
+}
+
+// PairedCodexToolError says "The paired Codex did not confirm isolated project tools. Update Codex and check the selected model"
+// in the language of msgs.
+func (msgs Messages) PairedCodexToolError() string {
+	return Catalog.Format(msgs.locale, "pairedCodexToolError", nil)
+}
+
+// PairedCodexExit says "The paired Codex process exited before completing the turn"
+// in the language the app shows.
+func PairedCodexExit() string {
+	return Catalog.Say("pairedCodexExit", nil)
+}
+
+// PairedCodexExit says "The paired Codex process exited before completing the turn"
+// in the language of msgs.
+func (msgs Messages) PairedCodexExit() string {
+	return Catalog.Format(msgs.locale, "pairedCodexExit", nil)
+}
+
+// PairedCodexTurnError says "Codex could not accept this turn. Check the paired account and model"
+// in the language the app shows.
+func PairedCodexTurnError() string {
+	return Catalog.Say("pairedCodexTurnError", nil)
+}
+
+// PairedCodexTurnError says "Codex could not accept this turn. Check the paired account and model"
+// in the language of msgs.
+func (msgs Messages) PairedCodexTurnError() string {
+	return Catalog.Format(msgs.locale, "pairedCodexTurnError", nil)
+}
+
+// PairedCodexReplyError says "Could not return the project result to Codex"
+// in the language the app shows.
+func PairedCodexReplyError() string {
+	return Catalog.Say("pairedCodexReplyError", nil)
+}
+
+// PairedCodexReplyError says "Could not return the project result to Codex"
+// in the language of msgs.
+func (msgs Messages) PairedCodexReplyError() string {
+	return Catalog.Format(msgs.locale, "pairedCodexReplyError", nil)
+}
+
+// PairedCodexRunError says "Codex did not complete this turn. Check the paired account and model"
+// in the language the app shows.
+func PairedCodexRunError() string {
+	return Catalog.Say("pairedCodexRunError", nil)
+}
+
+// PairedCodexRunError says "Codex did not complete this turn. Check the paired account and model"
+// in the language of msgs.
+func (msgs Messages) PairedCodexRunError() string {
+	return Catalog.Format(msgs.locale, "pairedCodexRunError", nil)
+}
+
+// PairedPiStartError says "Pi did not start on the paired computer"
+// in the language the app shows.
+func PairedPiStartError() string {
+	return Catalog.Say("pairedPiStartError", nil)
+}
+
+// PairedPiStartError says "Pi did not start on the paired computer"
+// in the language of msgs.
+func (msgs Messages) PairedPiStartError() string {
+	return Catalog.Format(msgs.locale, "pairedPiStartError", nil)
+}
+
+// PairedPiToolError says "Could not configure Pi project tools"
+// in the language the app shows.
+func PairedPiToolError() string {
+	return Catalog.Say("pairedPiToolError", nil)
+}
+
+// PairedPiToolError says "Could not configure Pi project tools"
+// in the language of msgs.
+func (msgs Messages) PairedPiToolError() string {
+	return Catalog.Format(msgs.locale, "pairedPiToolError", nil)
+}
+
+// PairedPiExit says "The paired Pi process exited before completing the turn"
+// in the language the app shows.
+func PairedPiExit() string {
+	return Catalog.Say("pairedPiExit", nil)
+}
+
+// PairedPiExit says "The paired Pi process exited before completing the turn"
+// in the language of msgs.
+func (msgs Messages) PairedPiExit() string {
+	return Catalog.Format(msgs.locale, "pairedPiExit", nil)
+}
+
+// PairedPiRunError says "Pi could not complete this turn. Check the paired account and model"
+// in the language the app shows.
+func PairedPiRunError() string {
+	return Catalog.Say("pairedPiRunError", nil)
+}
+
+// PairedPiRunError says "Pi could not complete this turn. Check the paired account and model"
+// in the language of msgs.
+func (msgs Messages) PairedPiRunError() string {
+	return Catalog.Format(msgs.locale, "pairedPiRunError", nil)
+}
+
+// PairedPiVersion says "Pi could not start with isolated tools. Check its version and profile"
+// in the language the app shows.
+func PairedPiVersion() string {
+	return Catalog.Say("pairedPiVersion", nil)
+}
+
+// PairedPiVersion says "Pi could not start with isolated tools. Check its version and profile"
+// in the language of msgs.
+func (msgs Messages) PairedPiVersion() string {
+	return Catalog.Format(msgs.locale, "pairedPiVersion", nil)
+}
+
+// PairedClosed says "The paired agent connection ended unexpectedly"
+// in the language the app shows.
+func PairedClosed() string {
+	return Catalog.Say("pairedClosed", nil)
+}
+
+// PairedClosed says "The paired agent connection ended unexpectedly"
+// in the language of msgs.
+func (msgs Messages) PairedClosed() string {
+	return Catalog.Format(msgs.locale, "pairedClosed", nil)
+}
+
 // BotAvatarLabel says "Avatar"
 // in the language the app shows.
 func BotAvatarLabel() string {
@@ -13642,13 +15070,13 @@ func (msgs Messages) OpenMiya7d2399() string {
 	return Catalog.Format(msgs.locale, "openMiya_7d2399", nil)
 }
 
-// OpenMiyaOnYourDesktopEnableMobileD6762d says "Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code."
+// OpenMiyaOnYourDesktopEnableMobileD6762d says "On your computer, open Miya → Settings → Connections, choose Allow remote workspace, then scan the QR code."
 // in the language the app shows.
 func OpenMiyaOnYourDesktopEnableMobileD6762d() string {
 	return Catalog.Say("openMiyaOnYourDesktopEnableMobile_d6762d", nil)
 }
 
-// OpenMiyaOnYourDesktopEnableMobileD6762d says "Open Miya on your desktop, enable mobile connections in Settings → Phone, then scan the QR code."
+// OpenMiyaOnYourDesktopEnableMobileD6762d says "On your computer, open Miya → Settings → Connections, choose Allow remote workspace, then scan the QR code."
 // in the language of msgs.
 func (msgs Messages) OpenMiyaOnYourDesktopEnableMobileD6762d() string {
 	return Catalog.Format(msgs.locale, "openMiyaOnYourDesktopEnableMobile_d6762d", nil)
@@ -18430,16 +19858,16 @@ func (msgs Messages) TheCallingConversationIsAmbiguousStaggerCalls7784fd() strin
 	return Catalog.Format(msgs.locale, "theCallingConversationIsAmbiguousStaggerCalls_7784fd", nil)
 }
 
-// TheConnectionCodeGrantsViewingAccessKeep17101e says "The connection code grants viewing access. Keep it private. Resetting requires your phone to scan again."
+// PairedDesktopAccess says "This code also lets another computer use your workspace and signed-in agents. Share it only with trusted devices. Res…"
 // in the language the app shows.
-func TheConnectionCodeGrantsViewingAccessKeep17101e() string {
-	return Catalog.Say("theConnectionCodeGrantsViewingAccessKeep_17101e", nil)
+func PairedDesktopAccess() string {
+	return Catalog.Say("pairedDesktopAccess", nil)
 }
 
-// TheConnectionCodeGrantsViewingAccessKeep17101e says "The connection code grants viewing access. Keep it private. Resetting requires your phone to scan again."
+// PairedDesktopAccess says "This code also lets another computer use your workspace and signed-in agents. Share it only with trusted devices. Res…"
 // in the language of msgs.
-func (msgs Messages) TheConnectionCodeGrantsViewingAccessKeep17101e() string {
-	return Catalog.Format(msgs.locale, "theConnectionCodeGrantsViewingAccessKeep_17101e", nil)
+func (msgs Messages) PairedDesktopAccess() string {
+	return Catalog.Format(msgs.locale, "pairedDesktopAccess", nil)
 }
 
 // TheConversationNoLongerExistsOrIsD38dfb says "The conversation no longer exists or is unavailable"

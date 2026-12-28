@@ -176,6 +176,9 @@ func (c *Controller) ClearThreadSwitch() {
 // SelectThreadAgent selects a target agent (using its default profile) for the
 // next message in the currently open conversation.
 func (c *Controller) SelectThreadAgent(agentID string) {
+	if c.CurrentAgentDevice().ID != "" {
+		return
+	}
 	norm := catalog.Normalize(agentID)
 	if norm == "" {
 		return
@@ -204,6 +207,9 @@ func (c *Controller) SelectThreadAgent(agentID string) {
 // SelectThreadProfile selects a target profile for the next message in the
 // currently open conversation (or for a new conversation when no thread is open).
 func (c *Controller) SelectThreadProfile(profileID string) {
+	if c.CurrentAgentDevice().ID != "" {
+		return
+	}
 	pid := strings.TrimSpace(profileID)
 	cur := c.Current()
 	if cur.ID == 0 {

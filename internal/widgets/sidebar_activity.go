@@ -51,6 +51,23 @@ func SidebarActivity(groups func() (waiting, running, completed []model.Thread),
 	section("completed", tr("Completed"), completed)
 }
 
+// SidebarRecentList folds the whole list as one panel. A keyed For revives
+// the exiting panel if reopened mid-fold. Show would mount another copy
+// below it until the first one finishes collapsing.
+func SidebarRecentList(expanded func() bool, threads func() []model.Thread, gap float32, row func(func() model.Thread)) {
+	panel := []string{"recent-threads"}
+	ui.For(func() []string {
+		if expanded() {
+			return panel
+		}
+		return nil
+	}, func(key string) string { return key }, func(key string) {
+		ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(gap), Disclosure).Children(func() {
+			SidebarThreads(threads, row)
+		})
+	})
+}
+
 // SidebarThreads keeps a conversation row mounted during draft and reply
 // updates. Each row can read the latest thread for labels and click handlers.
 func SidebarThreads(threads func() []model.Thread, row func(func() model.Thread)) {

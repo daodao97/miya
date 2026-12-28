@@ -51,10 +51,12 @@ func (c *Controller) retryResponse(req appmodel.RetryRequest) error {
 	}
 	send := model.SendRequest{ThreadID: t.ID, Agent: req.Agent, ProfileID: req.ProfileID,
 		Model: req.Model, Effort: req.Effort, Policy: req.Policy, ExplicitSettings: req.ExplicitSettings}
-	if err := c.resolveSendProfile(t, &send); err != nil {
+	if t.AgentDevice.ID != "" {
+		send.AgentDevice = t.AgentDevice
+	} else if err := c.resolveSendProfile(t, &send); err != nil {
 		return err
 	}
-	switching := switchesProfile(t, send)
+	switching := t.AgentDevice.ID != "" || switchesProfile(t, send)
 	for i := len(t.Messages) - 2; i >= 0; i-- {
 		m := t.Messages[i]
 		if m.Role != "user" {

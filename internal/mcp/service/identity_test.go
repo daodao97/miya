@@ -14,7 +14,8 @@ type snapshotHost struct {
 	threads []model.Thread
 }
 
-func (h *snapshotHost) AllThreads() []model.Thread { return h.threads }
+func (h *snapshotHost) AllThreads() []model.Thread            { return h.threads }
+func (h *snapshotHost) RememberedApprovalScope(string) bool { return false }
 
 func TestCallerMatchingUsesConversationSnapshotsWithoutController(t *testing.T) {
 	message := model.Message{ID: 4, Role: "tool", Kind: "claudeTool", Status: "inProgress", Content: "mcp__miya__search_memory\n{\"query\":\"project\"}"}

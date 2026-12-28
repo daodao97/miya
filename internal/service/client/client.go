@@ -238,6 +238,9 @@ func CallTimeout(op string) time.Duration {
 		return CardTimeout + time.Minute
 	}
 	switch op {
+	case svcproto.AgentTurnOp:
+		// A dedicated connection owns the turn. Stop and disconnect close it.
+		return 24 * time.Hour
 	case svcproto.RemoteWorkRunOp:
 		return svcproto.RemoteWorkRunTimeout + time.Minute
 	case "automationDraft", "translate":

@@ -154,3 +154,39 @@ func TestMessageThumbnailUpdatesAfterLoading(t *testing.T) {
 		})
 	}
 }
+
+func TestGeneratedImagesRenderInlineAndOpenPreview(t *testing.T) {
+	want := color.RGBA{R: 30, G: 140, B: 230, A: 255}
+	img, err := ui.ParseSVG([]byte(`<svg width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#1e8ce6"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := model.Thread{ID: 1, Messages: []model.Message{
+		{ID: 1, Role: "user", TurnID: "t1", Content: "Make two concepts"},
+		{ID: 2, Role: "tool", Kind: "imageGeneration", Status: "completed", TurnID: "t1", ItemID: "g1", Content: "Image generation · completed\n/tmp/a.png", Images: []string{"file:///tmp/a.png"}},
+		{ID: 3, Role: "tool", Kind: "imageGeneration", Status: "completed", TurnID: "t1", ItemID: "g2", Content: "Image generation · completed\n/tmp/b.png", Images: []string{"file:///tmp/b.png"}},
+		{ID: 4, Role: "assistant", TurnID: "t1", Status: "completed", Content: "Here are the two concepts."},
+	}}
+	host := newSnapshotHost(thread)
+	v := NewConversationView(host)
+	v.ImagePreview = func(string) func() ui.ImageSource { return func() ui.ImageSource { return img } }
+	tt := ui.NewTester(func() { v.MessageList(host.ViewThread) }, 744, 520)
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	// Generated images must be visible inline without expanding the 2-activity group.
+	box, ok := tt.Find(tr("Generated image"))
+	if !ok {
+		t.Fatalf("generated image button not rendered inline; texts=%q", tt.Texts())
+	}
+	center := box.Center()
+	if got := tt.Image().RGBAAt(int(center.X), int(center.Y)); got != want {
+		t.Fatalf("inline generated image pixel = %v, want %v", got, want)
+	}
+	if err := tt.Click(tr("Generated image")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find(tr("Close")); !ok {
+		t.Fatal("clicking inline generated image did not open preview dialog")
+	}
+}

@@ -144,7 +144,8 @@ func (b *Adapter) permission(run *Run, client *native.Client, threadID int, cwd 
 	localID, _ := json.Marshal("antigravity:" + textutil.NewID())
 	run.approvals[string(localID)] = pendingApproval{localID: localID, nativeID: id, permission: p}
 	title := textutil.FirstNonEmpty(p.ToolCall.Title, p.ToolCall.Kind, p.ToolCall.ID)
-	a := interaction.Request{ID: localID, Agent: b.ID(), Category: interaction.Approval, ThreadID: p.SessionID,
+	kind := textutil.FirstNonEmpty(p.ToolCall.Kind, p.ToolCall.Name, "tool")
+	a := interaction.Request{ID: localID, Agent: b.ID(), Method: "antigravity/" + kind, Category: interaction.Approval, ThreadID: p.SessionID,
 		ItemID: p.ToolCall.ID, TurnID: run.epoch, Cwd: cwd, Command: title, Payload: p.ToolCall.RawInput}
 	if len(p.ToolCall.RawInput) > 0 && string(p.ToolCall.RawInput) != "null" {
 		a.Reason, a.Command = title, presentation.JsonText(p.ToolCall.RawInput)

@@ -2,9 +2,10 @@ package desktopui
 
 import (
 	"context"
-	"github.com/egoist/mygo/ui"
 	"os"
 	"runtime"
+
+	"github.com/egoist/mygo/ui"
 
 	"miya/internal/prefs"
 	svcclient "miya/internal/service/client"
@@ -23,7 +24,8 @@ type DesktopWorkspaces struct {
 	loadErr            error
 	Err                string
 	Open, Busy, closed bool
-	name, link, editID string
+	computers          *computerManager
+	CheckComputer      func(context.Context, string) workspaces.ComputerCheck
 	pending            workspaces.Workspace
 	// target is the detached window the pending connection opens in, nil
 	// for the main window.
@@ -125,7 +127,7 @@ func (m *DesktopWorkspaces) dialogHost() *App {
 // window already showing it comes forward; otherwise it opens in a new
 // window or in place of from's, as Settings says.
 func (m *DesktopWorkspaces) ChooseWorkspace(from *App, item workspaces.Workspace) {
-	if m.closed {
+	if m.closed || item.AgentOnly() {
 		return
 	}
 	m.from = from
@@ -191,6 +193,9 @@ func (m *DesktopWorkspaces) ConnectWorkspace(item workspaces.Workspace) {
 // session yet. A nil target is the main window, which alone records the
 // workspace to reopen at launch.
 func (m *DesktopWorkspaces) connect(item workspaces.Workspace, target *workspaceWindow) {
+	if m.closed || item.AgentOnly() {
+		return
+	}
 	if m.loadErr != nil {
 		m.Err = m.loadErr.Error()
 		return
@@ -209,12 +214,13 @@ func (m *DesktopWorkspaces) connect(item workspaces.Workspace, target *workspace
 		return
 	}
 	m.pending, m.target, m.Busy = item, target, true
-	ctx, cancel := context.WithCancel(m.root.C.State().Ctx)
+	owner := m.Active.C
+	ctx, cancel := context.WithCancel(owner.State().Ctx)
 	m.cancel = cancel
 	gen := m.generation
 	go func() {
 		cl, state, err := m.Connect(ctx, item)
-		m.root.C.Dispatch(func() { m.finishConnection(gen, item, cl, state, err) })
+		owner.Dispatch(func() { m.finishConnection(gen, item, cl, state, err) })
 	}()
 }
 
@@ -225,6 +231,7 @@ func (m *DesktopWorkspaces) finishConnection(gen uint64, item workspaces.Workspa
 		}
 		return
 	}
+	defer m.dialogHost().Bump()
 	m.Busy = false
 	if m.cancel != nil {
 		m.cancel()
@@ -278,6 +285,9 @@ func (m *DesktopWorkspaces) place(item workspaces.Workspace, app *App, target *w
 		return
 	}
 	m.Store, m.Open = next, false
+	if m.computers != nil {
+		m.computers.close()
+	}
 	if target == nil {
 		m.activate(app)
 		return
@@ -314,6 +324,9 @@ func (m *DesktopWorkspaces) Close() {
 	}
 	m.closed = true
 	m.CancelConnection()
+	if m.computers != nil {
+		m.computers.close()
+	}
 	for _, ww := range append([]*workspaceWindow(nil), m.windows...) {
 		ww.window.Close()
 	}
@@ -322,13 +335,18 @@ func (m *DesktopWorkspaces) Close() {
 		p.window.Close()
 	}
 	for _, app := range m.Sessions {
-		app.stopUsage()
-		app.closePanels()
-		if app.C.State().Cancel != nil {
-			app.C.State().Cancel()
-		}
-		if app.C.State().Remote != nil {
-			app.C.State().Remote.Close()
-		}
+		closeWorkspaceSession(app)
+	}
+}
+
+func closeWorkspaceSession(app *App) {
+	app.agentDevice.close()
+	app.stopUsage()
+	app.closePanels()
+	if app.C.State().Cancel != nil {
+		app.C.State().Cancel()
+	}
+	if app.C.State().Remote != nil {
+		app.C.State().Remote.Close()
 	}
 }

@@ -12,6 +12,9 @@ import (
 
 func (c *Controller) CurrentAgentControls() agent.Controls {
 	b, t := c.CurrentBackend(), c.Current()
+	if t.AgentDevice.ID != "" {
+		return b
+	}
 	// The outgoing conversation's overrides are cleared on a profile switch.
 	if _, pid := c.threadSwitchTarget(t.ID); !t.AgentConfig.Set || pid != "" {
 		return b

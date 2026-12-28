@@ -15,6 +15,7 @@ import (
 )
 
 func (c *Controller) removeRequest(id json.RawMessage) {
+	c.deleteApprovalScope(id)
 	out := []codex.Approval{}
 	for _, v := range c.Approvals() {
 		if string(v.ID) != string(id) {
@@ -54,9 +55,16 @@ func (c *Controller) Respond(a codex.Approval, result any) {
 	}
 }
 
-// askUser shows a card in caller's conversation and returns its id and the
+// AskUser shows a card in caller's conversation and returns its id and the
 // channel its answer arrives on.
 func (c *Controller) AskUser(caller model.Thread, reason, detail string) (json.RawMessage, chan bool) {
+	return c.AskUserScoped(caller, reason, detail, "")
+}
+
+// AskUserScoped shows a card in caller's conversation. When scope is non-empty,
+// the card offers "Always allow in this conversation", and accepting remembers
+// the trusted scope for the rest of the controller's lifetime.
+func (c *Controller) AskUserScoped(caller model.Thread, reason, detail, scope string) (json.RawMessage, chan bool) {
 	c.miyaSerial++
 	id, _ := json.Marshal(fmt.Sprintf("miya:%d:%d", caller.ID, c.miyaSerial))
 	ch := make(chan bool, 1)
@@ -64,7 +72,10 @@ func (c *Controller) AskUser(caller model.Thread, reason, detail string) (json.R
 		c.miyaPending = map[string]chan bool{}
 	}
 	c.miyaPending[string(id)] = ch
-	a := codex.Approval{ID: id, Method: "miya/automation", ThreadID: caller.ServerID, Reason: reason, Command: detail}
+	a := codex.Approval{ID: id, Method: "miya/automation", ThreadID: caller.ServerID, Reason: reason, Command: detail, AllowSession: scope != ""}
+	if scope != "" {
+		c.registerApprovalScope(id, scope)
+	}
 	c.SetApprovals(append(append([]codex.Approval(nil), c.Approvals()...), a))
 	return id, ch
 }
@@ -135,6 +146,19 @@ func (c *Controller) ThreadAwaitsUser(t model.Thread) bool {
 
 // Answer is the UI entry point. Native reply encoding belongs to the adapter.
 func (c *Controller) Answer(a interaction.Request, reply interaction.Response) {
+	if reply.Remember && reply.Action == interaction.Allow {
+		if c.Remote != nil {
+			c.removeRequest(a.ID)
+			c.forward("answer", svcproto.Answer{ID: a.ID, Response: reply})
+			return
+		}
+		c.answerRemembered(a)
+		return
+	}
+	c.answerOnce(a, reply)
+}
+
+func (c *Controller) answerOnce(a interaction.Request, reply interaction.Response) {
 	if a.Owner() == "miya" {
 		c.Respond(a, codex.EncodeResponse(a, reply))
 		return

@@ -27,6 +27,8 @@ type ApprovalView struct {
 	Code string
 	// Changes are proposed edits, as the conversation shows them.
 	Changes string
+	// LiveChanges means the edits may arrive after the approval card opens.
+	LiveChanges bool
 	// Facts are labelled details, such as the working directory.
 	Facts []ApprovalFact
 	// Thread is the title of the conversation that asked.
@@ -45,6 +47,7 @@ func DescribeApproval(threads []model.Thread, a interaction.Request) ApprovalVie
 		v.Icon, v.Title = "terminal-2", tr("Run a command")
 	case "item/fileChange/requestApproval":
 		v.Icon, v.Title = "file-diff", tr("Change files")
+		v.LiveChanges = true
 	case "item/permissions/requestApproval":
 		v.Icon, v.Title = "lock-open", tr("Grant more access")
 	case "miya/desktopControl":
@@ -65,7 +68,7 @@ func DescribeApproval(threads []model.Thread, a interaction.Request) ApprovalVie
 	}
 	if t, ok := MatchApprovalThread(threads, a); ok {
 		v.Thread = t.Title
-		if a.Method == "item/fileChange/requestApproval" {
+		if v.LiveChanges {
 			for _, m := range t.Messages {
 				if m.ItemID == a.ItemID {
 					v.Changes = strings.TrimSpace(v.Changes + "\n" + m.Content)

@@ -2,6 +2,7 @@ package codex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -102,6 +103,43 @@ func TestMultiplexAndServerRequest(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestLargeThreadResumeKeepsConnection(t *testing.T) {
+	c, server := testConnection(t)
+	// The history and all its attachments travel in a single JSON line.
+	payload := bytes.Repeat([]byte("x"), 16<<20)
+	go func() {
+		dec := json.NewDecoder(server)
+		var req Frame
+		if dec.Decode(&req) != nil {
+			return
+		}
+		fmt.Fprintf(server, `{"id":%s,"result":{"thread":{"id":"large","turns":[{"items":[{"type":"agentMessage","text":"`, req.ID)
+		server.Write(payload)
+		fmt.Fprintln(server, `"}]}]}}}`)
+		if dec.Decode(&req) == nil {
+			fmt.Fprintf(server, "{\"id\":%s,\"result\":{\"thread\":{\"id\":\"next\"}}}\n", req.ID)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var resumed ThreadResponse
+	if err := c.Call(ctx, "thread/resume", map[string]string{"threadId": "large"}, &resumed); err != nil {
+		t.Fatal(err)
+	}
+	turns := resumed.Thread.Turns
+	if len(turns) != 1 || len(turns[0].Items) != 1 || turns[0].Items[0].Text != string(payload) {
+		t.Fatal("incomplete thread history")
+	}
+	var next ThreadResponse
+	if err := c.Call(ctx, "thread/read", map[string]string{"threadId": "next"}, &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Thread.ID != "next" {
+		t.Fatal("lost response after large thread")
+	}
+}
+
 func TestErrorCancellationAndEOF(t *testing.T) {
 	c, server := testConnection(t)
 	go func() {

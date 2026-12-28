@@ -19,6 +19,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/prefs"
 	projectmodel "miya/internal/project/model"
 	svcclient "miya/internal/service/client"
@@ -349,7 +350,9 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 	c.SetProjects(s.Projects)
 	c.SetThreads(threads)
-	c.SetApprovals(s.Approvals)
+	if !sameApprovals(c.Approvals(), s.Approvals) {
+		c.SetApprovals(s.Approvals)
+	}
 	c.SetStatus(s.Status)
 	c.SetHistoryStatus(s.HistoryStatus)
 	c.SetReady(s.Ready)
@@ -506,4 +509,16 @@ func (c *Controller) SetPanelHandler(handler func(svcproto.PanelRequest) svcprot
 	if c.Remote != nil && handler != nil {
 		c.forward(svcproto.PanelRegisterOp, nil)
 	}
+}
+
+func sameApprovals(a, b []codex.Approval) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if phoneproto.ApprovalFingerprint(a[i]) != phoneproto.ApprovalFingerprint(b[i]) {
+			return false
+		}
+	}
+	return true
 }

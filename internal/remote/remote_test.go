@@ -9,7 +9,31 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"miya/internal/testenv"
 )
+
+func TestAgentBridgeOnlyServesAgentStream(t *testing.T) {
+	testenv.LocalRelay(t)
+	dir := t.TempDir()
+	if _, err := StartAgentBridge(t.Context(), dir, nil); err == nil {
+		t.Fatal("missing handler should fail closed")
+	}
+	b, err := StartAgentBridge(t.Context(), dir, func(context.Context, *Conn) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.listener == nil || len(b.listeners) != 0 || b.lanListener != nil || b.lanUDP != nil || b.filesTailcat != nil || b.filesMux != nil || b.files != nil {
+		t.Fatal("restricted bridge should have just one listener")
+	}
+	if b.options.Serve != nil || b.options.Service == nil || b.options.Terminal != nil || b.options.DesktopUDP != nil || b.options.Files != nil {
+		t.Fatal("restricted transport exposes a non-agent handler")
+	}
+	if b.server.OnUDP != nil && (b.server.OnUDP(EchoPort) != nil || b.server.OnUDP(DesktopUDPPort) != nil) {
+		t.Fatal("restricted transport exposes UDP")
+	}
+}
 
 func TestParseLinkRejects(t *testing.T) {
 	for _, raw := range []string{

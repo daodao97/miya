@@ -19,13 +19,16 @@ import (
 	serviceserver "miya/internal/service/server"
 )
 
-func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
-	threads := []model.Thread{
+func sidebarDisclosureThreads() []model.Thread {
+	return []model.Thread{
 		{ID: 1, Title: "First session", Agent: appmodel.AgentClaude},
 		{ID: 2, Title: "Second session", Agent: appmodel.AgentClaude},
 		{ID: 3, Title: "Third session", Agent: appmodel.AgentClaude},
 		{ID: 4, Title: "Fourth session", Agent: appmodel.AgentClaude},
 	}
+}
+
+func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
 	t.Run("desktop", func(t *testing.T) {
 		app, _ := testApp(t)
 		app.RecentCollapsed = true
@@ -33,25 +36,27 @@ func TestSidebarProjectDisclosureDoesNotCoverNextProject(t *testing.T) {
 		icons := false
 		c.ProjectIconsShown = &icons
 		c.SetProjects([]projectmodel.Project{{Name: "demo", Path: c.Cwd}, {Name: "Next project", Path: t.TempDir()}})
-		c.SetThreads(threads)
+		c.SetThreads(sidebarDisclosureThreads())
 		tt := ui.NewTester(app.SidebarView, 260, 844)
-		checkProjectDisclosure(t, tt, "demo", "Next project")
+		defer tt.Close()
+		checkSidebarDisclosure(t, tt, "demo", "Next project")
 	})
 	t.Run("phone", func(t *testing.T) {
 		m := testMobileApp()
 		m.RecentCollapsed = true
-		m.State.Projects[0].Threads = threads
+		m.State.Projects[0].Threads = sidebarDisclosureThreads()
 		tt := ui.NewTester(m.ViewRoot, 390, 844)
+		defer tt.Close()
 		openMobileDrawer(t, tt)
-		checkProjectDisclosure(t, tt, "Project proj-a", "Project proj-b")
+		checkSidebarDisclosure(t, tt, "Project proj-a", "Project proj-b")
 	})
 }
 
-func checkProjectDisclosure(t *testing.T, tt *ui.Tester, project, next string) {
+func checkSidebarDisclosure(t *testing.T, tt *ui.Tester, toggle, next string, followers ...string) {
 	t.Helper()
 	click := func() {
 		t.Helper()
-		if err := tt.Click(project); err != nil {
+		if err := tt.Click(toggle); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,6 +83,14 @@ func checkProjectDisclosure(t *testing.T, tt *ui.Tester, project, next string) {
 	if !ok {
 		t.Fatalf("missing %s", next)
 	}
+	offsets := make(map[string]float32)
+	for _, label := range followers {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		offsets[label] = r.Y - opened.Y
+	}
 	click()
 	tt.Advance(time.Second)
 	closed, _ := tt.Find(next)
@@ -91,6 +104,12 @@ func checkProjectDisclosure(t *testing.T, tt *ui.Tester, project, next string) {
 			row, ok := tt.Find(next)
 			if !ok || hasSessionIcon(row) {
 				t.Fatalf("session painted in %s while opening=%t at %v", next, opening, row)
+			}
+			for label, offset := range offsets {
+				r, ok := tt.Find(label)
+				if !ok || math.Abs(float64(r.Y-row.Y-offset)) > 1 {
+					t.Fatalf("%s moved apart from %s while opening=%t: offset %.1f, want %.1f", label, next, opening, r.Y-row.Y, offset)
+				}
 			}
 			moved = moved || row.Y > closed.Y+4 && row.Y < opened.Y-4
 			tt.Frame()

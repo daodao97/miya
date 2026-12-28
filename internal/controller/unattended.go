@@ -30,8 +30,17 @@ func (c *Controller) setAgentApprovals(v []interaction.Request) {
 	}
 	kept := make([]interaction.Request, 0, len(v))
 	for _, a := range v {
-		if !known[string(a.ID)] && c.answerUnattended(a) {
-			continue
+		if !known[string(a.ID)] {
+			if c.answerUnattended(a) {
+				continue
+			}
+			if scope, ok := c.sessionApprovalScope(a); ok {
+				if c.RememberedApprovalScope(scope) && c.autoAllowAgentApproval(a) {
+					continue
+				}
+				a.AllowSession = true
+				c.registerApprovalScope(a.ID, scope)
+			}
 		}
 		kept = append(kept, a)
 	}

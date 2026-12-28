@@ -21,31 +21,97 @@ import (
 	"miya/internal/remote"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
+	"miya/locales"
 )
+
+var errProtocolVersion = errors.New("Server protocol version is incompatible. Update both the Miya desktop client and server.")
 
 func ConnectRemoteService(link string) (*svcclient.Client, svcproto.State, error) {
 	return ConnectRemoteServiceContext(context.Background(), link)
 }
 
 func ConnectRemoteServiceContext(parent context.Context, link string) (*svcclient.Client, svcproto.State, error) {
-	if err := PrepareIdentity(); err != nil {
-		return nil, svcproto.State{}, err
+	if remote.IsAgentOnlyLink(link) {
+		return nil, svcproto.State{}, agentOnlyError()
 	}
-	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
-	defer cancel()
+	return connect(parent, link, false)
+}
+
+func agentOnlyError() error {
+	return errors.New(locales.T("This code shares agents only. Use it in Paired computers."))
+}
+
+// ConnectAgent opens a turn or catalog connection without fetching the
+// remote window's entire state. Pairing and heartbeats are the usual ones.
+func ConnectAgent(parent context.Context, link string) (*svcclient.Client, error) {
+	cl, _, err := connect(parent, link, true)
+	return cl, err
+}
+
+// AgentConnectionMessage is shared by discovery and chat. Older services can
+// speak the same desktop protocol but lack the dedicated agent operations.
+// Only show known messages: dial errors can include private pairing details.
+func AgentConnectionMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, errProtocolVersion) {
+		return locales.T("Server protocol version is incompatible. Update both the Miya desktop client and server.")
+	}
+	if needsAgentUpdate(err) {
+		return locales.T("The remote Miya service needs an update to run paired agents. If Miya is already up to date, retry once background tasks finish.")
+	}
+	return locales.T("Cannot reach the agent computer. Check that it is online and paired, then retry.")
+}
+
+func needsAgentUpdate(err error) bool {
+	return err != nil && (errors.Is(err, errProtocolVersion) ||
+		err.Error() == fmt.Sprintf("unknown operation %q", svcproto.AgentHelloOp) ||
+		err.Error() == fmt.Sprintf("unknown operation %q", svcproto.AgentCatalogOp))
+}
+
+// handshake checks the paired desktop protocol without loading a window's
+// projects or conversations. The caller owns the returned connection.
+func handshake(ctx context.Context, link, op string) (*svcclient.Client, error) {
+	if err := PrepareIdentity(); err != nil {
+		return nil, err
+	}
 	wire, err := remote.ConnectService(ctx, link)
 	if err != nil {
-		return nil, svcproto.State{}, err
+		return nil, err
 	}
 	cl := svcclient.NewWireClient(wire)
 	stopCancel := context.AfterFunc(ctx, cl.Close)
 	defer stopCancel()
 	var hello svcproto.Hello
-	if err = cl.Call("hello", nil, &hello); err == nil && hello.Version != svcproto.Version {
-		err = errors.New("Server protocol version is incompatible. Update both the Miya desktop client and server.")
+	if err = cl.Call(op, nil, &hello); err == nil && hello.Version != svcproto.Version {
+		err = errProtocolVersion
 	}
+	if err != nil {
+		cl.Close()
+		return nil, err
+	}
+	return cl, nil
+}
+
+func connect(parent context.Context, link string, agentOnly bool) (*svcclient.Client, svcproto.State, error) {
+	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
+	defer cancel()
+	op := "hello"
+	if agentOnly {
+		op = svcproto.AgentHelloOp
+	}
+	cl, err := handshake(ctx, link, op)
+	if err != nil {
+		if err.Error() == svcproto.AgentOnlyMessage {
+			err = agentOnlyError()
+		}
+		return nil, svcproto.State{}, err
+	}
+	stopCancel := context.AfterFunc(ctx, cl.Close)
+	defer stopCancel()
 	var state svcproto.State
-	if err == nil {
+	if !agentOnly {
 		err = cl.Call("state", nil, &state)
 	}
 	if err == nil {
@@ -65,7 +131,7 @@ func ConnectRemoteServiceContext(parent context.Context, link string) (*svcclien
 			case <-cl.Done():
 				return
 			case <-ticker.C:
-				if cl.Call("hello", nil, nil) != nil {
+				if cl.Call(op, nil, nil) != nil {
 					cl.Close()
 					return
 				}
@@ -128,13 +194,16 @@ func SaveRemoteServer(link string) error {
 	if err != nil {
 		return err
 	}
-	store.Active = Local
-	if link != "" {
+	if link == "" {
+		store.Active = Local
+	} else {
 		item, err := store.Remember(link, "")
 		if err != nil {
 			return err
 		}
-		store.Active = item.ID
+		if !item.AgentOnly() {
+			store.Active = item.ID
+		}
 	}
 	return store.Save()
 }
@@ -148,6 +217,8 @@ type Workspace struct {
 	Name string `json:"name"`
 	Link string `json:"link,omitempty"`
 }
+
+func (w Workspace) AgentOnly() bool { return remote.IsAgentOnlyLink(w.Link) }
 
 type Store struct {
 	Version int         `json:"version"`
@@ -190,7 +261,11 @@ func (s *Store) Remember(link, name string) (Workspace, error) {
 		}
 	}
 	if name == "" {
-		name = fmt.Sprintf("Remote workspace %d", len(s.Items))
+		if remote.IsAgentOnlyLink(link) {
+			name = fmt.Sprintf(locales.T("Agent computer %d"), len(s.Items))
+		} else {
+			name = fmt.Sprintf("Remote workspace %d", len(s.Items))
+		}
 	}
 	item := Workspace{ID: id, Name: name, Link: strings.TrimSpace(link)}
 	s.Items = append(s.Items, item)
@@ -225,7 +300,7 @@ func Load() (Store, error) {
 				return Defaults(), errors.New("The saved workspace connection is invalid")
 			}
 		}
-		if _, ok := store.Find(saved.Active); ok {
+		if item, ok := store.Find(saved.Active); ok && !item.AgentOnly() {
 			store.Active = saved.Active
 		}
 		return store, nil
@@ -253,7 +328,9 @@ func Load() (Store, error) {
 		if err != nil {
 			return store, errors.New("The previous server connection is invalid")
 		}
-		store.Active = item.ID
+		if !item.AgentOnly() {
+			store.Active = item.ID
+		}
 	}
 	return store, nil
 }

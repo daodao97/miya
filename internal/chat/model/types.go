@@ -74,6 +74,8 @@ type EditBranch struct {
 
 // SendRequest is one message to send, with what the window chose for it.
 type SendRequest struct {
+	// AgentDevice can only be chosen at creation. Subsequent turns inherit it.
+	AgentDevice AgentDevice `json:"agentDevice,omitzero"`
 	EditBranch  *EditBranch `json:"-"`
 	ExecutionID string      `json:"executionId,omitempty"`
 	Origin      string      `json:"origin,omitempty"`

@@ -58,7 +58,13 @@ func (h mcpHost) PrepareDelegation(t model.Thread, a coordinator.Args) (delegati
 func (h mcpHost) AgentList(t model.Thread) map[string]any {
 	return h.agentList(h.ThreadWorkspace(t.ID))
 }
-func (h mcpHost) Automations() *automation.Runner                { return h.Auto }
+func (h mcpHost) Automations() *automation.Runner { return h.Auto }
+func (h mcpHost) AskUserScoped(caller model.Thread, reason, detail, scope string) (json.RawMessage, chan bool) {
+	return h.Controller.AskUserScoped(caller, reason, detail, scope)
+}
+func (h mcpHost) RememberedApprovalScope(scope string) bool {
+	return h.Controller.RememberedApprovalScope(scope)
+}
 func (h mcpHost) WaitUser(id json.RawMessage, ch chan bool) bool { return h.waitUser(id, ch) }
 func (h mcpHost) WaitUserContext(ctx context.Context, id json.RawMessage, ch chan bool) bool {
 	return h.waitUserContext(ctx, id, ch)

@@ -730,6 +730,9 @@ func NewPhoneHost(c *Controller, configure ...func(*phoneHost)) *phoneHost {
 	if phoneserver.LoadEnabled() && !servingRemote {
 		p.Start()
 	}
+	if p.AgentService != nil && phoneserver.LoadAgentsEnabled() {
+		p.Do("agent-start")
+	}
 	return p
 }
 
@@ -802,6 +805,9 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 				return phoneSendResult{}
 			}
 			return phoneSendResult{Err: "Conversation is no longer on the desktop"}
+		}
+		if resolved.Thread.AgentDevice.ID != "" {
+			return phoneSendResult{Err: tr("Send from the project computer to use this paired agent")}
 		}
 		project = resolved.cwd
 		if project == c.Cwd {

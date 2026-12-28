@@ -85,7 +85,7 @@ func (s *autoResumeState) activeTurnsFile() string {
 }
 
 func (c *Controller) autoResumeOnThreadUpdate(old, next model.Thread, cwd string) {
-	if c.Remote != nil || next.ID == 0 {
+	if c.Remote != nil || next.ID == 0 || next.AgentDevice.ID != "" {
 		return
 	}
 	// Starting a turn cancels any pending auto-resume and records the active turn

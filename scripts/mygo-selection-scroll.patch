@@ -6,7 +6,7 @@
 +// composer. Both edge scrolling and touch handles need the visible area.
 +func (e *engine) selectionViewport(id nodeID) Rect {
 +	b := e.absRect(id)
-+	if x := e.ext[id]; x != nil && x.virt != nil {
++	if x := e.ext[id]; x != nil && x.scroll != nil && x.scroll.virt != nil {
 +		_, top, _, bottom := e.style(id).edges()
 +		b.H = max(0, b.H-max(0, bottom-top))
 +	}

@@ -63,10 +63,21 @@ type AgentConfig struct {
 	Effort string `json:"effort"`
 }
 
+// AgentDevice identifies the paired runtime. Its link, account configuration
+// and native session IDs never belong to the project or its conversation.
+// The zero value is an ordinary conversation on the project computer.
+type AgentDevice struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ProfileID   string `json:"profileId"`
+	ProfileName string `json:"profileName,omitempty"`
+}
+
 type Thread struct {
 	// LiveOperation is a non-sensitive summary for clients without messages.
 	LiveOperation string `json:"liveOperation,omitempty"`
 
+	AgentDevice          AgentDevice               `json:"agentDevice,omitzero"`
 	AgentConfig          AgentConfig               `json:"agentConfig,omitzero"`
 	ExecutionID          string                    `json:"executionId,omitempty"`
 	LaunchModel          string                    `json:"launchModel,omitempty"`

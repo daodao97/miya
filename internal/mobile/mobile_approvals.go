@@ -230,6 +230,12 @@ func (m *App) approvalCard(a interaction.Request) {
 					m.submitApproval(a, interaction.Response{Action: interaction.Allow}, false)
 				})
 			})
+			if a.AllowSession {
+				m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).OnClick(func() {
+					defer m.Refresh()
+					m.submitApproval(a, interaction.Response{Action: interaction.Allow, Remember: true}, true)
+				})
+			}
 		}
 		m.requestError(id)
 	})
@@ -587,12 +593,12 @@ func (m *App) elicitationActions(a interaction.Request) {
 			m.submitApproval(a, result, false)
 		})
 	})
-	m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).OnClick(func() {
-		defer m.Refresh()
-		if mcpaccess.Rememberable(a) {
+	if mcpaccess.Rememberable(a) {
+		m.ApprovalButton("remember", tr("Always allow in this conversation"), false, pending).Style(s.Width(s.Fill)).OnClick(func() {
+			defer m.Refresh()
 			m.submitApproval(a, interaction.Response{Action: interaction.Allow}, true)
-		}
-	})
+		})
+	}
 	m.textButton("cancel", tr("Cancel request"), pending).OnClick(func() {
 		defer m.Refresh()
 		m.submitApproval(a, interaction.Response{Action: interaction.Cancel}, false)

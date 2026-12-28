@@ -22,7 +22,10 @@ func (c *Controller) PhoneApprovalResponse(r remote.Request) error {
 			return errors.New("Request changed. Confirm again.")
 		}
 		if r.Remember {
-			return c.RespondMCPAlways(a)
+			if a.Kind() == interaction.Form {
+				return c.RespondMCPAlways(a)
+			}
+			return c.answerPhone(a, interaction.Response{Action: interaction.Allow, Remember: true})
 		}
 		if r.Response != nil {
 			return c.answerPhone(a, *r.Response)

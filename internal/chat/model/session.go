@@ -5,7 +5,7 @@ import agentmeta "miya/internal/agent/catalog"
 // Resumed and writer ownership are valid only for the current app-server.
 // Claude's Resumed instead describes its persisted CLI session.
 func ResetConnectionSession(t *Thread) {
-	if !agentmeta.For(ThreadAgent(*t)).ConnectionBoundSession {
+	if t.AgentDevice.ID != "" || !agentmeta.For(ThreadAgent(*t)).ConnectionBoundSession {
 		return
 	}
 	t.Resumed, t.ReadOnly = false, false

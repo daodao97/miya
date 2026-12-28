@@ -48,6 +48,8 @@ type Host interface {
 	Automations() *automation.Runner
 	AutomationOp(string, automation.Request) (any, error)
 	AskUser(model.Thread, string, string) (json.RawMessage, chan bool)
+	AskUserScoped(model.Thread, string, string, string) (json.RawMessage, chan bool)
+	RememberedApprovalScope(string) bool
 	WaitUser(json.RawMessage, chan bool) bool
 	WaitUserContext(context.Context, json.RawMessage, chan bool) bool
 	OnMain(func() (any, error)) (any, error)

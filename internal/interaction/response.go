@@ -68,6 +68,9 @@ func ValidateResponse(request Request, reply Response) error {
 		if reply.Action != Allow && reply.Action != Decline && reply.Action != Cancel {
 			return fmt.Errorf("Invalid approval action")
 		}
+		if reply.Remember && (reply.Action != Allow || !request.AllowSession) {
+			return fmt.Errorf("Always allow in this conversation is not supported for this request")
+		}
 	}
 	return nil
 }

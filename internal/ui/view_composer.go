@@ -59,15 +59,21 @@ func (app *App) composerArea(mode composerMode) {
 					})
 				})
 			}
-			ui.Dynamic(func() {
+			type problemKey struct {
+				msg       string
+				reconnect bool
+			}
+			ui.DynamicOn(func() problemKey {
 				app.track()
 				msg, reconnect := cc.CurrentAgentControls().Problem()
-				if msg != "" {
+				return problemKey{msg: msg, reconnect: reconnect}
+			}, func(k problemKey) {
+				if k.msg != "" {
 					ui.Row().Key("problem").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), widgets.Reveal).Children(func() {
-						widgets.MutedText(msg).Style(s.Grow(1)).Style(s.MinWidth(0))
+						widgets.MutedText(k.msg).Style(s.Grow(1)).Style(s.MinWidth(0))
 						widgets.Quiet().Key("reconnect").Children(func() { ui.Text(tr("Reconnect")) }).OnClick(func() {
 							defer app.Bump()
-							if reconnect {
+							if k.reconnect {
 								cc.CurrentAgentControls().Reconnect()
 							}
 						})
@@ -80,7 +86,7 @@ func (app *App) composerArea(mode composerMode) {
 						app.questionView(a)
 						return
 					}
-					ui.Dynamic(func() { app.track(); app.approvalView(a) })
+					app.approvalView(a)
 				})
 			})
 			app.queueView(cur.ID, mode.group)
@@ -208,7 +214,7 @@ func (app *App) composerBox(mode composerMode) {
 					label = tr("Add to queue")
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
-				if cur.Busy && hasDraft && !mode.group {
+				if cur.Busy && hasDraft && !mode.group && cur.AgentDevice.ID == "" {
 					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)
@@ -252,10 +258,19 @@ func (app *App) composerBox(mode composerMode) {
 }
 
 func (app *App) composerSettings() {
-	app.agentPicker()
-	app.profilePicker()
-	ui.Spacer()
-	app.permissionsPicker()
+	if d := app.C.CurrentAgentDevice(); d.ID != "" {
+		if app.C.Current().ID == 0 {
+			app.pairedAgentLabel(d)
+		} else {
+			app.agentDevicePicker(false)
+		}
+		ui.Spacer()
+	} else {
+		app.agentPicker()
+		app.profilePicker()
+		ui.Spacer()
+		app.permissionsPicker()
+	}
 	caps := app.C.CurrentAgentControls().Caps()
 	if caps.Models {
 		app.modelPicker()
@@ -373,8 +388,9 @@ func (m *completion) editToken(app *App, value string, end int, botsOnly bool) {
 		m.state = app.commandMenuState()
 		return
 	}
+	paired := c.CurrentAgentDevice().ID != ""
 	if m.Token.Kind == '#' {
-		if capability := c.CollaborationCapabilities(); capability == nil || capability.Version < 1 {
+		if capability := c.CollaborationCapabilities(); paired || capability == nil || capability.Version < 1 {
 			m.Close()
 			return
 		}
@@ -385,7 +401,7 @@ func (m *completion) editToken(app *App, value string, end int, botsOnly bool) {
 	// Agents to delegate to come first, then conversations of the workspace;
 	// files follow as found.
 	var refs []model.ComposerChoice
-	if capability := c.CollaborationCapabilities(); capability != nil && capability.Version >= 1 {
+	if capability := c.CollaborationCapabilities(); !paired && capability != nil && capability.Version >= 1 {
 		if _, ok := app.chatBot(); ok && capability.BotGroups {
 			refs = composer.BotChoices(c.State().Bots(), c.State().Cwd, m.Token.Query)
 			// The IM button explicitly targets assistants. A typed @ still
@@ -399,7 +415,9 @@ func (m *completion) editToken(app *App, value string, end int, botsOnly bool) {
 		}
 		refs = append(refs, composer.AgentChoices(m.Token.Query, c.AvailableAgents())...)
 	}
-	refs = append(refs, app.ThreadChoices(m.Token.Query)...)
+	if !paired {
+		refs = append(refs, app.ThreadChoices(m.Token.Query)...)
+	}
 	m.Choices = refs
 	ctx, stop := context.WithTimeout(c.State().Ctx, 4*time.Second)
 	m.cancel = stop
@@ -514,6 +532,12 @@ func (app *App) composerInput(inBot bool) {
 		placeholder = tr("Message")
 	} else if cur.Busy {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
+	}
+	if cc.CurrentAgentDevice().ID != "" {
+		placeholder = tr("Message… @ Project files")
+		if cur.Busy {
+			placeholder = tr("Enter to queue")
+		}
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {

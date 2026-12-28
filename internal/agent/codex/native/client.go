@@ -3,6 +3,7 @@ package codex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,15 +343,38 @@ func (c *Client) read(r io.Reader) {
 	c.Close()
 }
 
+// Codex sends an entire thread, including inline images, on one line. Borrow
+// the reader's buffer for ordinary frames and keep extra storage local to
+// a single large frame so it isn't retained for the life of the connection.
+func readFrameLine(r *bufio.Reader) ([]byte, error) {
+	var parts [][]byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			parts = append(parts, bytes.Clone(part))
+			continue
+		}
+		if len(parts) == 0 {
+			return part, err
+		}
+		return bytes.Join(append(parts, part), nil), err
+	}
+}
+
 // readFrames delivers frames until the stream ends and says why it ended; nil
 // means the client was closed first. Its caller fails the client before
 // closing events, so a consumer that sees events end finds Err set.
 func (c *Client) readFrames(r io.Reader) error {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
+	reader := bufio.NewReaderSize(r, 64<<10)
+	var readErr error
+	for readErr == nil {
+		var line []byte
+		line, readErr = readFrameLine(reader)
+		if len(line) == 0 {
+			break
+		}
 		var f Frame
-		if err := json.Unmarshal(processenv.ProtocolPaths(scanner.Bytes(), c.binary, false), &f); err != nil {
+		if err := json.Unmarshal(processenv.ProtocolPaths(line, c.binary, false), &f); err != nil {
 			return fmt.Errorf("invalid Codex protocol frame: %w", err)
 		}
 		if f.Method == "" && len(f.ID) > 0 {
@@ -385,11 +409,7 @@ func (c *Client) readFrames(r io.Reader) error {
 			}
 		}
 	}
-	err := scanner.Err()
-	if err == nil {
-		err = io.EOF
-	}
-	return fmt.Errorf("Codex connection closed: %w", err)
+	return fmt.Errorf("Codex connection closed: %w", readErr)
 }
 func (c *Client) fail(err error) {
 	c.once.Do(func() {

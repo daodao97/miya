@@ -46,6 +46,8 @@ type App struct {
 	modelOpen       bool
 	effortOpen      bool
 	agentOpen       bool
+	agentDevice     agentDeviceMenu
+	sharingScope    string
 	profileOpen     bool
 	permissionsOpen bool
 	projectMenuOpen bool
@@ -419,6 +421,7 @@ func (app *App) project() string { return app.ProjectName }
 func (app *App) inConversation() bool { return app.Section == "" }
 
 func (app *App) closeMenus() {
+	app.agentDevice.close()
 	app.modelOpen, app.effortOpen, app.agentOpen, app.profileOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false, false
 	app.Bump()
 }
@@ -530,6 +533,17 @@ func (app *App) SendDraft(steer bool) {
 	// In a Claude Code conversation, the commands Miya does not run itself
 	// (skills, custom commands, /compact…) go to Claude Code as messages.
 	if command, ok := composer.SlashCommand(c.State().Draft()); ok && !c.CurrentAgentControls().Commands(c.State().Cwd, false).TakesCommand(command) {
+		if c.CurrentAgentDevice().ID != "" {
+			choices := app.knownCommandChoices(command)
+			if !slices.ContainsFunc(choices, func(v model.ComposerChoice) bool { return v.Name == command }) {
+				if command == "model" {
+					app.setNotice(tr("Refresh models from the agent computer first"))
+				} else {
+					app.setNotice(tr("Native commands are unavailable for paired agents"))
+				}
+				return
+			}
+		}
 		app.setNotice("")
 		clear := func() { c.RememberDraft("") }
 		if name, rest, _ := strings.Cut(command, " "); name == "goal" {
@@ -854,8 +868,9 @@ func (app *App) renderWorkspace() {
 	app.projectDialogView()
 	app.profileDialogView()
 	app.providerDialogView()
-	if hub := app.WorkspaceHub; hub != nil && hub.dialogHost() == app {
-		hub.dialog()
+	if hub := app.WorkspaceHub; hub != nil {
+		hub.dialog(app)
+		hub.computersDialog(app)
 	}
 	app.conversationSwitcherView()
 	app.shortcutHelpView()

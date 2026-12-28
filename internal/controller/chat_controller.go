@@ -101,6 +101,8 @@ type Controller struct {
 	Collaboration       *collaborationState
 	CollaborationRemote *model.CollaborationStatus
 	mcpSessionAccess    access.Grants
+	approvalScopes      map[string]string
+	sessionGrants       map[string]bool
 	fastMode            bool
 	Push                *notification.Hub
 	desktopUnreadLoaded bool
@@ -202,6 +204,8 @@ type Controller struct {
 	Closed             bool
 	RemoteTerminals    atomic.Int64
 	remoteWorkCommands atomic.Int64
+	pairedWorkers      atomic.Int64
+	paired             pairedState
 
 	Connecting       bool
 	connectionCancel context.CancelFunc
@@ -499,9 +503,8 @@ func (c *Controller) goBg(fn func()) {
 }
 
 func (c *Controller) Dispatch(f func()) {
-	if c.Closed {
-		return
-	}
+	// Workers can post a result while the controller is closing. Read
+	// Closed only on the controller's queue, where it is written.
 	run := c.Run
 	if run == nil {
 		run = uiruntime.RunOnMain
@@ -867,7 +870,7 @@ func (c *Controller) ChangeWorkspace(path string) error {
 	for i := range cached {
 		// A running conversation goes on in the background, as Codex's do;
 		// its frames follow it to the project it stays in.
-		if cached[i].Busy || c.ClaudeRuns[cached[i].ID] != nil {
+		if cached[i].AgentDevice.ID != "" || cached[i].Busy || c.ClaudeRuns[cached[i].ID] != nil {
 			continue
 		}
 		if model.ThreadAgent(cached[i]) != appmodel.AgentCodex {
@@ -924,6 +927,7 @@ func (c *Controller) SelectModel(value string) {
 }
 
 func (c *Controller) NewThread() {
+	c.clearPairedDraft()
 	c.saveDraftAttachments()
 	if c.SetDraftPermission != nil {
 		c.SetDraftPermission("")
@@ -1012,6 +1016,7 @@ func (c *Controller) saveDraftAttachments() {
 }
 
 func (c *Controller) SelectThread(t model.Thread) {
+	c.clearPairedDraft()
 	c.saveDraftAttachments()
 	// Viewing history does not count as conversation activity.
 	if latest := c.ThreadWithID(t.ID); latest.ID != 0 {
@@ -1038,6 +1043,10 @@ func (c *Controller) SelectThread(t model.Thread) {
 func (c *Controller) Resume(t model.Thread, after *model.SendRequest) {
 	if c.Remote != nil {
 		c.forward("resume", t.ID)
+		return
+	}
+	if t.AgentDevice.ID != "" {
+		c.openPaired(t)
 		return
 	}
 	c.codexAdapterFor(model.ThreadProfileID(t)).Resume(t, after)
@@ -1070,8 +1079,10 @@ func (c *Controller) SendDraft(steer bool) int {
 	controls := c.CurrentAgentControls()
 	profileID := c.CurrentProfileID()
 	req := model.SendRequest{Steer: steer, ThreadID: cur.ID, Text: c.Draft(), Attachments: append([]string(nil), c.Attachments()...), Agent: agent, ProfileID: profileID, Model: controls.Model(), Effort: controls.Effort(), Policy: c.CurrentPermissionPolicy()}
+	c.bindPairedRequest(&req)
 	id := c.Submit(req)
 	if id != 0 {
+		c.clearPairedDraft()
 		c.ClearThreadSwitch()
 		c.SetActive(id)
 		c.RememberDraft("")
@@ -1105,8 +1116,10 @@ func (c *Controller) SendPrompt(text string) int {
 		Effort:    controls.Effort(),
 		Policy:    c.CurrentPermissionPolicy(),
 	}
+	c.bindPairedRequest(&req)
 	id := c.Submit(req)
 	if id != 0 {
+		c.clearPairedDraft()
 		c.ClearThreadSwitch()
 		c.SetActive(id)
 	}
@@ -1154,6 +1167,9 @@ func (c *Controller) permissionForThread(t model.Thread) string {
 }
 
 func (c *Controller) CurrentPermissionPolicy() string {
+	if c.CurrentAgentDevice().ID != "" {
+		return "on-request"
+	}
 	t := c.Current()
 	if t.ID == 0 && c.DraftPermission != nil && c.DraftPermission() != "" {
 		return agentpolicy.Normalize(c.DraftPermission())
@@ -1162,6 +1178,9 @@ func (c *Controller) CurrentPermissionPolicy() string {
 }
 
 func (c *Controller) SetCurrentPermissionPolicy(policy string) {
+	if c.CurrentAgentDevice().ID != "" {
+		return
+	}
 	policy = agentpolicy.Normalize(policy)
 	if c.Current().ID == 0 {
 		if c.SetDraftPermission != nil {

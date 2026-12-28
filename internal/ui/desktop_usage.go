@@ -67,6 +67,7 @@ func (app *App) startUsage() {
 	d.themeOff = mygo.Theme.OnUpdated(app.invalidateUsageViews)
 	app.syncUsageTray()
 	app.refreshUsage()
+	app.preloadUsageStats()
 }
 
 func (app *App) stopUsage() {

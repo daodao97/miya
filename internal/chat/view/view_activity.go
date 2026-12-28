@@ -92,7 +92,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 	if single {
 		detail = msgfmt.Message(first)
 		title = activityStepTitle(detail, first.Agents)
-		expandable = strings.TrimSpace(detail.Content) != "" || len(detail.Plan) > 0 || len(detail.Changes) > 0 || len(first.Agents) > 0
+		expandable = strings.TrimSpace(detail.Content) != "" || len(detail.Plan) > 0 || len(detail.Changes) > 0 || len(first.Agents) > 0 || len(first.Images) > 0
 	} else if count := subagent.Counts(subagent.Latest(run.Messages)); count != "" {
 		label += " · " + count
 		title += " · " + count

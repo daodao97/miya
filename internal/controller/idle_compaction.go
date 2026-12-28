@@ -83,7 +83,7 @@ func (c *Controller) stopIdleCompactions() {
 // idleCompactionOnThreadUpdate tracks turn transitions on the host controller
 // and schedules opportunistic pre-expiry compaction for large idle threads.
 func (c *Controller) idleCompactionOnThreadUpdate(old, next model.Thread) {
-	if c.Remote != nil || next.ID == 0 {
+	if c.Remote != nil || next.ID == 0 || next.AgentDevice.ID != "" {
 		return
 	}
 	if !old.Busy && next.Busy {

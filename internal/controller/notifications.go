@@ -122,10 +122,10 @@ func (c *Controller) deliverNotice(n notification.Notice, kind string) {
 			w = host
 		}
 	}
-	if c.Remote != nil && uiruntime.Idle() >= 5*time.Minute {
+	if w == nil {
 		return
 	}
-	if w == nil {
+	if c.Remote != nil && uiruntime.Idle() >= 5*time.Minute {
 		return
 	}
 	id, _ := strconv.Atoi(n.Thread)

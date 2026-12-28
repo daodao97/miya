@@ -244,3 +244,72 @@ func TestOpeningTheLastFoldHoldsTheList(t *testing.T) {
 		t.Errorf("the fold's line moved from %v to %v as it opened", before.Y, after.Y)
 	}
 }
+
+// TestTurnFooterActionsStayVisible checks that the copy and handoff action
+// icons above the composer do not unmount and cross-fade (flicker) on thread
+// updates that leave the latest completed response unchanged, such as typing
+// a draft in the composer.
+func TestTurnFooterActionsStayVisible(t *testing.T) {
+	t.Run("desktop", func(t *testing.T) { testTurnFooterActionsStayVisible(t, false, 744) })
+	t.Run("phone", func(t *testing.T) { testTurnFooterActionsStayVisible(t, true, 390) })
+}
+
+func testTurnFooterActionsStayVisible(t *testing.T, mobile bool, width float32) {
+	t.Helper()
+	now := time.Now().UnixMilli()
+	host := newSnapshotHost(model.Thread{
+		ID: 1, HistoryLoaded: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "user", Content: "Hi"},
+			{ID: 2, Role: "assistant", Kind: "agentMessage", Content: "Final reply text", Status: "completed", StartedAtMs: now - 5000, CompletedAtMs: now},
+		},
+	})
+	v := NewConversationView(host)
+	v.Mobile = mobile
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas)).Children(func() { v.MessageList(host.ViewThread) })
+	}, width, 400)
+	tt.Advance(time.Second)
+
+	snapshotRect := func(label string) []color.RGBA {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%q missing: %v", label, tt.Texts())
+		}
+		img := tt.Image()
+		x0, y0 := int(r.X), int(r.Y)
+		x1, y1 := int(r.X+r.W), int(r.Y+r.H)
+		pixels := make([]color.RGBA, 0, (x1-x0)*(y1-y0))
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				pixels = append(pixels, img.RGBAAt(x, y))
+			}
+		}
+		return pixels
+	}
+
+	copySettled := snapshotRect("Copy response")
+	handoffSettled := snapshotRect("Hand off to a new conversation")
+
+	for _, draft := range []string{"h", "he", "hel", "hell", "hello"} {
+		host.thread.Draft = draft
+		host.bump()
+		for range 3 {
+			tt.Frame()
+			if got := snapshotRect("Copy response"); !slices.Equal(got, copySettled) {
+				t.Fatalf("Copy response icon flickered on draft %q", draft)
+			}
+			if got := snapshotRect("Hand off to a new conversation"); !slices.Equal(got, handoffSettled) {
+				t.Fatalf("Hand off icon flickered on draft %q", draft)
+			}
+		}
+	}
+
+	if err := tt.Click("Copy response"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tt.Clipboard(); got != "Final reply text" {
+		t.Fatalf("clipboard = %q, want %q", got, "Final reply text")
+	}
+}

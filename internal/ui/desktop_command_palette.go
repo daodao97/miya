@@ -61,7 +61,7 @@ func (item desktopPaletteItem) displayTitle() string {
 	if strings.HasPrefix(item.id, "workspace:") {
 		name := strings.TrimPrefix(item.title, "Switch workspace: ")
 		if item.id == "workspace:"+workspaces.Local {
-			name = tr("Local")
+			name = tr("This computer")
 		}
 		return fmt.Sprintf(tr("Switch workspace: %s"), name)
 	}
@@ -210,16 +210,17 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 	}
 	if p.source.addWorkspace {
 		add(desktopPaletteItem{id: "add-workspace", title: "Add remote workspace…", detail: "Workspace", icon: "server", run: func() {
-			hub.CancelConnection()
-			hub.from = app
-			hub.Open, hub.name, hub.link, hub.editID, hub.Err = true, "", "", "", ""
+			hub.openAddWorkspace(app)
+		}})
+		add(desktopPaletteItem{id: "manage-computers", title: "Manage paired computers…", detail: "Workspace", icon: "settings", run: func() {
+			app.manageComputers(hub.shownID(app))
 		}})
 	}
 	for _, workspace := range p.spaces {
-		if workspace.ID == p.source.workspace {
+		if workspace.ID == p.source.workspace || workspace.AgentOnly() {
 			continue
 		}
-		add(desktopPaletteItem{id: "workspace:" + workspace.ID, title: "Switch workspace: " + workspace.Name, detail: "Workspace", icon: "device-desktop", run: func() {
+		add(desktopPaletteItem{id: "workspace:" + workspace.ID, title: "Switch workspace: " + workspace.Name, detail: "Workspace", icon: workspaceIcon(workspace), run: func() {
 			hub.ChooseWorkspace(app, workspace)
 		}})
 	}
@@ -241,7 +242,7 @@ func (app *App) commandPaletteView() {
 	open := app.boundBool(func() bool { return p.Open }, func(v bool) { p.Open = v })
 	closePalette := func() { open.Set(false) }
 	ui.Watch(open.Get, func(on, wasOpen bool) {
-		if !on && wasOpen && app.inConversation() && !app.Finding() && !app.ProjectDialog && !app.WorkspaceHub.Open {
+		if !on && wasOpen && app.inConversation() && !app.Finding() && !app.ProjectDialog && !app.WorkspaceHub.Open && app.WorkspaceHub.computers == nil {
 			app.focusComposer = true
 			app.Bump()
 		}

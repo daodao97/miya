@@ -5,7 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/prefs"
-	"miya/internal/service/workspaces"
 	"miya/internal/uiruntime"
 )
 
@@ -58,10 +57,7 @@ func (app *App) hostWindow() *mygo.Window {
 
 func (m *DesktopWorkspaces) workspaceTitle(id string) string {
 	item, _ := m.Store.Find(id)
-	if item.ID == workspaces.Local {
-		return tr("Local")
-	}
-	return item.Name
+	return workspaceLabel(item)
 }
 
 // showInWindow shows the session in ww, opening the window when it has none.
@@ -83,6 +79,8 @@ func (m *DesktopWorkspaces) showInWindow(id string, app *App, ww *workspaceWindo
 	ww.window.Show()
 	ww.window.Focus()
 	mygo.App.Focus()
+	// A detached workspace has no menu bar usage tray to start.
+	app.preloadUsageStats()
 }
 
 // openWorkspaceWindow is the desktop's workspaceWindowOpener.
@@ -120,6 +118,9 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 	})
 	w.OnClosed(func() {
 		remove()
+		if p := m.computers; p != nil && p.app == m.Sessions[ww.id] {
+			p.close()
+		}
 		if app := m.Sessions[ww.id]; app != nil {
 			app.closePanels()
 		}

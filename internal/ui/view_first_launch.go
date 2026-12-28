@@ -13,6 +13,7 @@ import (
 	"miya/internal/agent"
 	agentmeta "miya/internal/agent/catalog"
 	"miya/internal/agent/cliupdate"
+	"miya/internal/remote"
 	"miya/internal/textutil"
 	"miya/internal/uiruntime"
 	"miya/internal/widgets"
@@ -431,6 +432,7 @@ func (fl *FirstLaunch) renderInlineSignIn(provider agentmeta.Descriptor, s *Acco
 
 func (fl *FirstLaunch) renderRemote() {
 	fl.renderHeader(tr("Connect to a remote workspace"), tr("Paste a connection code from your Miya server or another Mac."))
+	code := widgets.ValueSignal(&fl.remoteLink)
 
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 32, 8, 32)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
@@ -438,7 +440,7 @@ func (fl *FirstLaunch) renderRemote() {
 				ui.TextInput(widgets.ValueSignal(&fl.remoteName)).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
 			})
 			ui.Field(tr("Connection code"), func() {
-				in := ui.TextInput(widgets.ValueSignal(&fl.remoteLink)).Placeholder("miya://connect?…")
+				in := ui.TextInput(code).Placeholder("miya://connect?…")
 				in.Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
 				in.OnSubmit(func() {
 					if !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
@@ -454,7 +456,12 @@ func (fl *FirstLaunch) renderRemote() {
 			} else if fl.remoteErr != "" {
 				ui.Text(fl.remoteErr).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
 			} else {
-				ui.Text(tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.45))
+				ui.Text(func() string {
+					if remote.IsAgentOnlyLink(code.Get()) {
+						return tr("This code pairs an agent computer without switching your workspace.")
+					}
+					return tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")
+				}).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.45))
 			}
 		})
 	})
@@ -464,8 +471,12 @@ func (fl *FirstLaunch) renderRemote() {
 			fl.BackFromRemote()
 		})
 	}, func() {
-		disabled := fl.remoteBusy || strings.TrimSpace(fl.remoteLink) == ""
-		ui.PrimaryButton(tr("Connect")).Key("fl-remote-connect").Disabled(disabled).OnClick(func() {
+		ui.PrimaryButton(func() string {
+			if remote.IsAgentOnlyLink(code.Get()) {
+				return tr("Pair computer")
+			}
+			return tr("Connect")
+		}).Key("fl-remote-connect").Disabled(func() bool { return fl.remoteBusy || strings.TrimSpace(code.Get()) == "" }).OnClick(func() {
 			fl.ConnectRemote()
 		})
 	})
@@ -529,7 +540,7 @@ func (fl *FirstLaunch) renderProject() {
 			if fl.phoneOptionVisible() {
 				ui.Row().Key("fl-phone-opt").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(11, 14), style.Gap(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
 					widgets.Icon("device-mobile", 18, widgets.Muted)
-					widgets.SettingLabel(tr("Enable mobile connections"), tr("Continue conversations and approve actions from Miya on your phone.")).Style(style.Grow(1))
+					widgets.SettingLabel(tr("Enable mobile connections"), tr("This also enables remote workspace access. To share only agents, use Settings → Connections instead.")).Style(style.Grow(1))
 					ui.Switch(widgets.ValueSignal(&fl.enablePhone), "").Key("fl-phone-switch").Label(tr("Enable mobile connections"))
 				})
 			}

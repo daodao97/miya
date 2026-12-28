@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -54,6 +55,7 @@ type Bridge struct {
 	files         *http.Server
 	lock          *os.File
 	regionChanged bool
+	agentOnly     bool
 	ctx           context.Context
 	cancel        context.CancelFunc
 	options       Options
@@ -64,13 +66,38 @@ type Bridge struct {
 }
 
 func Start(ctx context.Context, options Options) (*Bridge, error) {
+	return startBridge(ctx, options, false)
+}
+
+func AgentStateDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "agent-only")
+}
+
+// StartAgentBridge shares only the relay configuration with the desktop.
+// Its distinct, independently revocable identity never serves a workspace,
+// phone, terminal, file, desktop media or LAN listener.
+func StartAgentBridge(ctx context.Context, dir string, serve func(context.Context, *Conn)) (*Bridge, error) {
+	if serve == nil {
+		return nil, fmt.Errorf("missing agent service")
+	}
+	return startBridge(ctx, Options{StateDir: dir, Service: serve}, true)
+}
+
+func startBridge(ctx context.Context, options Options, agentOnly bool) (*Bridge, error) {
 	b := &Bridge{
-		conns:   map[*Conn]bool{},
-		options: options,
+		conns:     map[*Conn]bool{},
+		options:   options,
+		agentOnly: agentOnly,
 	}
 	b.server = &tailcat.Server{
 		Logf: quiet,
 		OnUDP: func(port uint16) func(tailcat.ConnPacketConn) {
+			if agentOnly {
+				return nil
+			}
 			switch port {
 			case EchoPort:
 				return serveEchoUDP
@@ -92,6 +119,9 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 			return nil, derr
 		}
 	}
+	if agentOnly {
+		options.StateDir = AgentStateDir(options.StateDir)
+	}
 	if options.StateDir != "" {
 		identity, lock, err := loadIdentity(ctx, options.StateDir)
 		if err != nil {
@@ -112,7 +142,11 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 	} else if customRegion != nil {
 		b.server.Region = customRegion
 	}
-	ln, err := b.server.Listen(ctx, "tcp", fmt.Sprintf(":%d", Port))
+	port := Port
+	if agentOnly {
+		port = ServicePort
+	}
+	ln, err := b.server.Listen(ctx, "tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		b.server.Close()
 		releaseIdentity(b.lock)
@@ -120,6 +154,16 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 	}
 	b.listener = ln
 	b.ctx, b.cancel = context.WithCancel(context.Background())
+	if options.StateDir != "" {
+		if err := saveIdentity(options.StateDir, b.server); err != nil {
+			b.Close()
+			return nil, err
+		}
+	}
+	if agentOnly {
+		go b.acceptStream(ln, options.Service, false)
+		return b, nil
+	}
 	for _, stream := range []struct {
 		port  uint16
 		serve func(context.Context, *Conn)
@@ -134,12 +178,6 @@ func Start(ctx context.Context, options Options) (*Bridge, error) {
 		}
 		b.listeners = append(b.listeners, listener)
 		go b.acceptStream(listener, stream.serve, false)
-	}
-	if options.StateDir != "" {
-		if err := saveIdentity(options.StateDir, b.server); err != nil {
-			b.Close()
-			return nil, err
-		}
 	}
 	{
 		files, err := b.server.Listen(ctx, "tcp", fmt.Sprintf(":%d", FilesPort))
@@ -178,7 +216,12 @@ func serveEchoUDP(c tailcat.ConnPacketConn) {
 }
 
 // Link is the miya:// link the QR code shows.
-func (b *Bridge) Link() string { return Link(b.server.TailcatAddr()) }
+func (b *Bridge) Link() string {
+	if b.agentOnly {
+		return AgentLink(b.server.TailcatAddr())
+	}
+	return Link(b.server.TailcatAddr())
+}
 
 // RegionChanged reports whether this startup switched the saved DERP relay
 // region while preserving the desktop's pairing keys.

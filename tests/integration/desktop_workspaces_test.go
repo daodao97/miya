@@ -274,5 +274,6 @@ func TestDesktopWorkspaceSidebarRemoteSnapshot(t *testing.T) {
 	if err := tt.Click("Switch workspace"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
 	saveUsageImage(t, tt, "desktop-workspace-menu")
 }

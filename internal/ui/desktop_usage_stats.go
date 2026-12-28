@@ -109,8 +109,8 @@ func (app *App) ensureUsageStats() *usageStatsUI {
 // SetUsageStatsReport installs a precomputed usage report (used by tests and snapshots).
 func (app *App) SetUsageStatsReport(report usagestats.Report, now time.Time) {
 	st := app.ensureUsageStats()
-	r := report
-	st.Report = &r
+	st.generation++
+	st.Report = &report
 	st.LoadedAt = time.Now()
 	st.Busy = false
 	st.Err = ""
@@ -121,55 +121,80 @@ func (app *App) SetUsageStatsReport(report usagestats.Report, now time.Time) {
 	app.Bump()
 }
 
+// Warm the local pane after the desktop window opens. Existing snapshots only
+// need a small read here. Build the first one before the user visits Settings.
+func (app *App) preloadUsageStats() {
+	if app.UsageStats == nil && (app.C == nil || !app.C.RemoteHost()) {
+		app.ensureUsageStatsLoaded(false)
+	}
+}
+
 func (app *App) ensureUsageStatsLoaded(force bool) {
 	st := app.ensureUsageStats()
 	if st.Busy {
 		return
 	}
-	if !force && st.Report != nil && time.Since(st.LoadedAt) < 60*time.Second {
-		return
+	if !force && st.Report != nil {
+		if age := time.Since(st.LoadedAt); age >= 0 && age < time.Minute {
+			return
+		}
 	}
+	restore := st.Report == nil && !force
 	st.Busy = true
 	st.Err = ""
 	st.generation++
 	gen := st.generation
 	app.Bump()
 
+	ctx := context.Background()
+	dispatch := uiruntime.RunOnMain
+	remote := app.C != nil && app.C.RemoteHost()
 	var cl *svcclient.Client
-	if app.C != nil && app.C.RemoteHost() {
-		cl = app.C.State().Remote
-	}
-	dispatch := func(fn func()) {
-		if app.C != nil {
-			app.C.Dispatch(fn)
-			return
+	if app.C != nil {
+		dispatch = app.C.Dispatch
+		state := app.C.State()
+		if state.Ctx != nil {
+			ctx = state.Ctx
 		}
-		uiruntime.RunOnMain(fn)
+		cl = state.Remote
 	}
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
 		var report usagestats.Report
+		var cached bool
 		var err error
-		if cl != nil {
+		if remote {
 			err = cl.Call("host", svcproto.HostRequest{Action: "usage-stats"}, &report)
 		} else {
-			report = usagestats.ScanLocal(ctx)
+			src := usagestats.DefaultSources()
+			if restore {
+				report, cached = src.CachedReport()
+			}
+			if !cached {
+				// A large first scan can take longer than a request timeout.
+				// Let it finish for the lifetime of this workspace.
+				report = usagestats.Scan(ctx, src)
+				err = ctx.Err()
+			}
 		}
 		dispatch(func() {
-			cur := app.ensureUsageStats()
-			if cur.generation != gen {
+			if app.UsageStats != st || st.generation != gen {
 				return
 			}
-			cur.Busy = false
+			st.Busy = false
 			if err != nil {
-				cur.Err = err.Error()
+				st.Err = err.Error()
 			} else {
-				r := report
-				cur.Report = &r
-				cur.LoadedAt = time.Now()
-				cur.Err = ""
+				st.Report = &report
+				st.LoadedAt = time.Now()
+				if cached {
+					st.LoadedAt = report.GeneratedAt
+					// The pane may have opened while the snapshot was loading.
+					// Keep it visible while checking for changes, if due.
+					if app.SettingsTab == UsageSettingsTab {
+						app.ensureUsageStatsLoaded(false)
+					}
+				}
 			}
 			app.Bump()
 		})

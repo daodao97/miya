@@ -11,6 +11,7 @@ import (
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	"miya/internal/fsutil"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
@@ -29,28 +30,37 @@ func Dir() string {
 	return filepath.Join(home, ".codex", "quickgui-remote")
 }
 
-func prefsPath() string {
+func prefsPath(agentOnly bool) string {
 	if dir := Dir(); dir != "" {
+		if agentOnly {
+			dir = remote.AgentStateDir(dir)
+		}
 		return filepath.Join(dir, "phone.json")
 	}
 	return ""
 }
 
-func LoadEnabled() bool {
+func LoadEnabled() bool       { return loadEnabled(false) }
+func LoadAgentsEnabled() bool { return loadEnabled(true) }
+
+func loadEnabled(agentOnly bool) bool {
 	var prefs struct {
 		Enabled bool `json:"enabled"`
 	}
-	data, err := os.ReadFile(prefsPath())
+	data, err := os.ReadFile(prefsPath(agentOnly))
 	return err == nil && json.Unmarshal(data, &prefs) == nil && prefs.Enabled
 }
 
-func PersistEnabled(enabled bool) {
-	path := prefsPath()
-	if path == "" || os.MkdirAll(filepath.Dir(path), 0700) != nil {
-		return
+func persistEnabled(agentOnly, enabled bool) error {
+	path := prefsPath(agentOnly)
+	if path == "" {
+		return os.ErrNotExist
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
 	}
 	data, _ := json.Marshal(map[string]bool{"enabled": enabled})
-	_ = os.WriteFile(path, data, 0600)
+	return fsutil.WritePrivateFileIfChanged(path, data)
 }
 
 // ThreadSync is what one phone holds of the conversation it watches,

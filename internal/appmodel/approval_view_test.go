@@ -9,6 +9,21 @@ import (
 	"miya/internal/interaction"
 )
 
+func TestApprovalChangesCanArriveAfterRequest(t *testing.T) {
+	req := interaction.Request{Method: "item/fileChange/requestApproval", ThreadID: "thread", ItemID: "edit"}
+	if v := DescribeApproval(nil, req); !v.LiveChanges || v.Changes != "" {
+		t.Fatalf("expected to watch for pending edits, got %+v", v)
+	}
+	threads := []model.Thread{{ServerID: "thread", Messages: []model.Message{{ItemID: "edit", Content: "updated diff"}}}}
+	if v := DescribeApproval(threads, req); !v.LiveChanges || v.Changes != "updated diff" {
+		t.Fatalf("missing live edit: %+v", v)
+	}
+	req.Method = "item/commandExecution/requestApproval"
+	if v := DescribeApproval(threads, req); v.LiveChanges || v.Changes != "" {
+		t.Fatalf("command should not watch for edits: %+v", v)
+	}
+}
+
 func TestMatchApprovalThreadCoversAgentsProfilesAndEmbeddedIDs(t *testing.T) {
 	threads := []model.Thread{
 		{ID: 1, Agent: catalog.Codex, ProfileID: "codex-work", ServerID: "shared-tid", Title: "Work thread"},

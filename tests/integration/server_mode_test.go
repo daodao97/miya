@@ -31,6 +31,7 @@ import (
 	svcproto "miya/internal/service/protocol"
 	serviceserver "miya/internal/service/server"
 	"miya/internal/service/workspaces"
+	"miya/internal/testenv"
 	desktopui "miya/internal/ui"
 )
 
@@ -380,10 +381,32 @@ func TestServerTailcatEndToEnd(t *testing.T) {
 	}
 }
 
+func TestRemoteWorkWorkspaceGrants(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	testenv.LocalRelay(t)
+	f := newServiceFixture(t)
+	root := f.C.Cwd
+	if err := os.WriteFile(filepath.Join(root, "remote.txt"), []byte("tailcat server file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := remote.Start(t.Context(), remote.Options{StateDir: t.TempDir(), Service: func(_ context.Context, wire *remote.Conn) {
+		f.srv.HandleConn(&serviceserver.Peer{Wire: wire})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close()
+	checkRemoteWork(t, f, bridge.Link(), root)
+}
+
 func checkRemoteWork(t *testing.T, f *serviceFixture, link, root string) {
 	t.Helper()
 	store := workspaces.Defaults()
 	target, err := store.Remember(link, "Build Mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := store.Remember(testDesktopLink()+"&scope=agent", "Shared agents")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,8 +434,12 @@ func checkRemoteWork(t *testing.T, f *serviceFixture, link, root string) {
 	defer client.Close()
 	var list json.RawMessage
 	req := setCall(mcpproto.RemoteWorkArgs{Action: "workspaces"})
-	if err := client.Call(mcpproto.RemoteWorkOp, req, &list); err != nil || !bytes.Contains(list, []byte(target.ID)) || bytes.Contains(list, []byte("miya://")) {
+	if err := client.Call(mcpproto.RemoteWorkOp, req, &list); err != nil || !bytes.Contains(list, []byte(target.ID)) || bytes.Contains(list, []byte(agent.ID)) || bytes.Contains(list, []byte("miya://")) {
 		t.Fatalf("workspace list = %s, %v", list, err)
+	}
+	req = setCall(mcpproto.RemoteWorkArgs{Action: "projects", Workspace: agent.ID})
+	if err := client.Call(mcpproto.RemoteWorkOp, req, nil); err == nil || !strings.Contains(err.Error(), "Choose a paired computer") {
+		t.Fatalf("agent-only grants must be rejected before starting a remote work request: %v", err)
 	}
 	req = setCall(mcpproto.RemoteWorkArgs{Action: "read", Workspace: target.ID, Project: root, Path: "remote.txt"})
 	var data string

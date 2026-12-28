@@ -67,7 +67,7 @@ func checkServicePermissions(t *testing.T, theme string) {
 	app.Section = "Settings"
 	app.Refresh()
 	tt.Frame()
-	if err := tt.Click("Phone"); err != nil {
+	if err := tt.Click("Connections"); err != nil {
 		t.Fatal(err)
 	}
 	waitForStatus := func(want string, unwanted string) {
@@ -109,7 +109,7 @@ func checkServicePermissions(t *testing.T, theme string) {
 	if err := tt.Click("General"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Phone"); err != nil {
+	if err := tt.Click("Connections"); err != nil {
 		t.Fatal(err)
 	}
 	waitForStatus("Not granted", "Granted · restart required")

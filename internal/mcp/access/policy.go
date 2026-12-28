@@ -77,10 +77,19 @@ func Key(a interaction.Request) string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
-// Only the known application-access prompt supports a session grant. General
-// MCP forms and browser authentication still require a separate response.
+// Known application-access prompts and fieldless MCP tool confirmations support
+// a conversation-lifetime grant. General MCP forms with inputs and browser
+// authentication still require a separate response.
 func Rememberable(a interaction.Request) bool {
-	if a.Method != "mcpServer/elicitation/request" || a.ServerName != "cua_repl" || a.ThreadID == "" || (a.Mode != "" && a.Mode != "form") || !ComputerUseAccessPrompt.MatchString(a.Message) {
+	if a.Method != "mcpServer/elicitation/request" || a.ThreadID == "" || (a.Mode != "" && a.Mode != "form") {
+		return false
+	}
+	if a.ServerName != "" {
+		if _, _, ok := ToolApproval(a); ok {
+			return true
+		}
+	}
+	if a.ServerName != "cua_repl" || !ComputerUseAccessPrompt.MatchString(a.Message) {
 		return false
 	}
 	var schema struct {

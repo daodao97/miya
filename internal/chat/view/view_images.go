@@ -3,12 +3,14 @@ package view
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mobileui "github.com/egoist/mygo/ui/mobile"
 
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/widgets"
 )
 
@@ -65,6 +67,97 @@ func (app *View) imageThumbnail(src string) {
 			button.Children(func() {
 				if el := drawImageSource(img); el != nil {
 					el.Fit(ui.Cover).Style(s.Width(80), s.Height(80))
+				}
+			})
+			button.OnClick(func() { app.setPreviewImage(img) })
+			app.imageContextMenu(button, src, img)
+		})
+	})
+}
+
+func (app *View) generatedImagesView(get func() msgfmt.ActivityRun) {
+	images := ui.NewMemoFunc(func() []string {
+		run := get()
+		if !run.Activity {
+			return nil
+		}
+		var out []string
+		seen := map[string]bool{}
+		for _, m := range run.Messages {
+			if m.Role == "user" || len(m.Images) == 0 {
+				continue
+			}
+			for _, src := range m.Images {
+				if src == "" || seen[src] {
+					continue
+				}
+				seen[src] = true
+				out = append(out, src)
+			}
+		}
+		return out
+	}, slices.Equal)
+	ui.Show(func() bool { return len(images.Get()) > 0 }, func() {
+		ui.Row().Key("generated-images").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Margin(6, 0, 6, 0)).Children(func() {
+			ui.For(images.Get, func(src string) string { return src }, func(src string) {
+				app.generatedImageCard(src, func() bool { return len(images.Get()) > 1 })
+			})
+		})
+	})
+}
+
+func (app *View) generatedImageCard(src string, multiple func() bool) {
+	var image func() ui.ImageSource
+	if app.ImagePreview == nil {
+		image = FileImagePreview(func() string { return src })
+	} else {
+		image = app.ImagePreview(src)
+	}
+	label := tr("Generated image")
+	placeholder := func() {
+		ui.Box().Style(
+			s.Width(180), s.Height(120), s.Radius(10),
+			s.Background(widgets.Bubble), s.BorderWidth(1), s.BorderColor(widgets.Line),
+			s.Align(s.Center), s.Justify(s.Center),
+		).Label(label).Children(func() {
+			widgets.Icon("photo", 24, widgets.Muted)
+		})
+	}
+	ui.Loading(placeholder, func() {
+		ui.Dynamic(func() {
+			img := image()
+			if img == nil {
+				placeholder()
+				return
+			}
+			maxW, maxH := float32(440), float32(320)
+			if app.Mobile {
+				maxW, maxH = 320, 260
+			}
+			if multiple() {
+				maxW, maxH = 280, 220
+				if app.Mobile {
+					maxW, maxH = 260, 200
+				}
+			}
+			dispW, dispH := maxW, maxH
+			if w, h := ui.ImageSize(img); w > 0 && h > 0 {
+				scale := min(maxW/w, maxH/h)
+				if scale > 1 {
+					scale = 1
+				}
+				dispW = max(80, w*scale)
+				dispH = max(60, h*scale)
+			}
+			button := ui.ButtonBase().Style(
+				s.Width(dispW), s.Height(dispH), s.MaxWidth(s.Percent(100)),
+				s.Radius(10), s.Overflow(s.Clip),
+				s.BorderWidth(1), s.BorderColor(widgets.Line),
+				s.Background(widgets.Bubble), s.Cursor(s.CursorPointer),
+			).Role(ui.RoleButton).Label(label).Tooltip(label)
+			button.Children(func() {
+				if el := drawImageSource(img); el != nil {
+					el.Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 				}
 			})
 			button.OnClick(func() { app.setPreviewImage(img) })

@@ -77,20 +77,36 @@ func (m *App) requestPanel(a interaction.Request, more int) {
 		m.requestHeader(l, p.surface)
 		m.approvalBody(l.view, p.Bg, true)
 		ui.Column().Key("options").Style(style.Width(style.Fill)).Children(func() {
-			option := func(key, icon, label string, action interaction.Action) {
+			option := func(key, icon, label string, action interaction.Action, remember bool) {
 				b := m.phoneButton().Style(style.Width(style.Fill), style.MinHeight(46), style.Padding(0, 4, 0, 4), style.Gap(12)).Label(label).Disabled(pending)
 				b.Children(func() {
 					widgets.Icon(icon, 18, p.muted)
 					ui.Text(label).Style(style.FontSize(m.Font(16)), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0))
 				})
-				b.Key(key).OnClick(func() { m.submitApproval(a, interaction.Response{Action: action}, false) })
+				b.Key(key).OnClick(func() {
+					m.submitApproval(a, interaction.Response{Action: action, Remember: remember}, remember)
+				})
 			}
-			option("allow", "check", tr("Allow once"), interaction.Allow)
-			// The line starts where the options' words do.
-			ui.Row().Key("rule").Style(style.Width(style.Fill), style.Padding(0, 0, 0, 34)).Children(func() {
-				ui.Box().Style(style.Grow(1), style.Height(0.5), style.Background(p.sep))
-			})
-			option("deny", "x", tr("Deny"), interaction.Decline)
+			rule := func(key string) {
+				// The line starts where the options' words do.
+				ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(0, 0, 0, 34)).Children(func() {
+					color := p.sep
+					ui.Box().Style(style.Grow(1), style.Height(1)).Draw(func(pt *ui.Painter, r ui.Rect) {
+						h := float32(1)
+						if sc := pt.Scale(); sc > 1 {
+							h = 1 / sc
+						}
+						pt.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: r.W, H: h}, color, 0)
+					})
+				})
+			}
+			option("allow", "check", tr("Allow once"), interaction.Allow, false)
+			if a.AllowSession {
+				rule("rule-remember")
+				option("always-allow", "shield-check", tr("Always allow in this conversation"), interaction.Allow, true)
+			}
+			rule("rule")
+			option("deny", "x", tr("Deny"), interaction.Decline, false)
 		})
 		m.requestError(id)
 		if more > 0 {

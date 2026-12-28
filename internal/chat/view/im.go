@@ -115,7 +115,16 @@ func (app *View) imReply(sender string, group func() msgfmt.MessageGroup, rows *
 		// Before the first text arrives show the live action in place.
 		app.replyRuns(group, rows, false)
 	})
-	// Interactive pages are deliverables, even when their calls are folded.
+	// Interactive pages and generated images are deliverables, even when their calls are folded.
+	pad := s.Padding(0, 0, 0, 41)
+	if app.Mobile {
+		pad = s.Padding(0)
+	}
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), pad).Children(func() {
+		app.generatedImagesView(func() msgfmt.ActivityRun {
+			return msgfmt.ActivityRun{Activity: true, Messages: activity().Messages}
+		})
+	})
 	app.generatedRows(func() msgfmt.ActivityRun {
 		return msgfmt.ActivityRun{Activity: true, Messages: activity().Messages}
 	}, rows)

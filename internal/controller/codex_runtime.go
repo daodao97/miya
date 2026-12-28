@@ -840,6 +840,7 @@ func (c *Controller) removeApprovalsForProfile(profileID string, generation uint
 			continue
 		}
 		if ap == pid && (generation == 0 || a.Generation == 0 || a.Generation == generation) {
+			c.deleteApprovalScope(a.ID)
 			continue
 		}
 		out = append(out, a)
@@ -858,6 +859,7 @@ func (c *Controller) removeRequestForProfile(profileID string, id json.RawMessag
 		if string(v.ID) == string(id) {
 			vp := strings.TrimSpace(v.ProfileID)
 			if vp == pid || (vp == "" && primary) {
+				c.deleteApprovalScope(v.ID)
 				continue
 			}
 		}

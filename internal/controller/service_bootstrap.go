@@ -34,6 +34,7 @@ func runServiceWithOptions(options serverOptions) error {
 		uiruntime.SetInvalidateHook(s.MarkDirty)
 		DesktopPhone = NewPhoneHost(c, func(p *phoneHost) {
 			p.Service = func(ctx context.Context, conn *remote.Conn) { s.HandleConn(&serviceserver.Peer{Wire: conn}) }
+			p.AgentService = s.HandleAgentConn
 			p.Terminal = c.ServeRemoteTerminal
 		})
 		if options.Persistent {

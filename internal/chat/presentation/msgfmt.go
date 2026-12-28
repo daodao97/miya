@@ -190,8 +190,10 @@ func MessageIcon(kind string) string {
 	switch strings.ToLower(kind) {
 	case "commandexecution", "mcptoolcall", "dynamictoolcall", "functioncalloutput":
 		return "terminal-2"
-	case "filechange", "diff", "imageview", "imagegeneration":
+	case "filechange", "diff", "imageview":
 		return "file-text"
+	case "imagegeneration":
+		return "photo"
 	case "reasoning", "sleep":
 		return "clock"
 	case "plan", "collabagenttoolcall", "subagentactivity", "handoff":

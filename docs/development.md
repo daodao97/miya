@@ -12,6 +12,20 @@ go test ./...
 - **iOS / Android / Linux 服务端**：`./scripts/build-ios.sh`、`./scripts/build-android.sh`、`./scripts/build-server.sh <amd64|arm64>`。
 - **macOS 签名**：正式签名使用 Team ID `XNDA84PBM3`（bundle ID `com.daodao.miya`），本机证书 SHA-1 放在未跟踪的 `.mygo/macos-signing-identity`；切换证书时需核对 designated requirement，必要时重授 TCC 权限。
 
+### 跨设备 Agent 联调
+
+项目端保管对话和项目目录，每轮通过独立配对连接发送消息并处理工具请求。运行端按所选账号启动临时 CLI。Codex 使用隔离的动态工具，Claude Code 使用独立 MCP 配置，Pi 加载项目扩展。三者共用 `internal/mcp/workspace` 的工具定义和项目端审批流程。
+
+「仅共享 Agent」使用独立的 Tailcat 身份，只有服务端口。接入时，后台先绑定 Agent 授权，再处理请求，只允许 Agent 握手、读取可用 Agent、发起一轮对话和回复项目端工具请求。URL 的 `scope=agent` 用于接收端界面提示。授权取决于连接的服务端身份，移除 URL 标记不会增加权限。独立码不发布到 iCloud，也不会覆盖 `miya -connection` 使用的工作区连接文件。
+
+`go test ./internal/service/server ./internal/phone/server -run 'TestScopedPairing|TestAgentSharingLifecycle|TestStoppedAgent'` 使用本地中继检查两种授权、断开和重置。管理面板和连接设置的双主题截图可通过 `MIYA_SNAPSHOT="$PWD/build/pairing" go test ./internal/ui ./tests/integration -run 'TestSharingScopeSnapshot|TestDesktopWorkspaceMenuSnapshot' -count=1` 生成。
+
+安装三个 CLI 后，可额外运行以下联调。测试使用临时用户目录、本地 Tailcat 中继和本地模拟模型服务，检查工具列表、文件读写、命令结果和拒绝审批。双机网络环境及真实模型需另行验证。
+
+```sh
+MIYA_PAIRED_CLI_TEST=1 go test -race ./internal/controller -run '^TestNativePairedTools$' -count=1
+```
+
 ### iOS 通知图标
 
 [iOS 会在普通通知中显示应用图标](https://developer.apple.com/design/human-interface-guidelines/notifications/)。更换 `resources/icon.png` 后，运行 `go run ./scripts/ios-icon` 生成 `resources/ios/app-icon.png`，再用 `./scripts/build-ios.sh` 构建。

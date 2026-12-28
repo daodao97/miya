@@ -313,13 +313,17 @@ func Scan(ctx context.Context, src Sources) Report {
 		return out[i].Model < out[j].Model
 	})
 
-	return Report{
+	report := Report{
 		GeneratedAt:   time.Now(),
 		FilesScanned:  len(nextCache),
 		FilesSkipped:  skipped,
 		Buckets:       out,
 		PricingLoaded: len(prices.exact) > 0,
 	}
+	if ctx.Err() == nil && skipped == 0 {
+		src.saveReport(report)
+	}
+	return report
 }
 
 func preferEvent(candidate, prev event) bool {

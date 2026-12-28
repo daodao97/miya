@@ -19,9 +19,18 @@ const Port = 4243
 func quiet(string, ...any) {}
 
 // Link keeps the case-sensitive Tailcat capability in a URL query, never a
-// hostname. Whoever holds it can read every conversation the desktop shows.
+// hostname. A normal desktop link grants full workspace access.
 func Link(addr tailcat.Addr) string {
 	return "miya://connect?" + url.Values{"v": {"1"}, "address": {string(addr)}}.Encode()
+}
+
+// The scope tag guides the receiving UI. Authorization comes from the
+// separate identity and listeners of StartAgentBridge, never from this tag.
+func AgentLink(addr tailcat.Addr) string { return Link(addr) + "&scope=agent" }
+
+func IsAgentOnlyLink(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Scheme == "miya" && u.Host == "connect" && u.Query().Get("scope") == "agent"
 }
 
 // ParseLink accepts a full miya://connect link or the bare Tailcat address.
@@ -37,7 +46,8 @@ func ParseLink(raw string) (tailcat.Addr, error) {
 			return "", errors.New("Scan the connection QR code in the Miya desktop app")
 		}
 		q, err := url.ParseQuery(u.RawQuery)
-		if err != nil || q.Get("v") != "1" || len(q["address"]) != 1 {
+		if err != nil || q.Get("v") != "1" || len(q["address"]) != 1 ||
+			len(q["scope"]) > 1 || (q.Has("scope") && q.Get("scope") != "agent") {
 			return "", errors.New("Unsupported connection code version")
 		}
 		addr = q.Get("address")

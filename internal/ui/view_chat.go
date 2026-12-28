@@ -19,11 +19,17 @@ func (app *App) chatView() {
 	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {
 		type homeKey struct {
 			cwd, agent, botID string
+			device            string
+			workspaces        int
 			botsRevision      uint64
 		}
 		ui.DynamicOn(func() homeKey {
 			app.track()
 			key := homeKey{cwd: app.C.State().Cwd, agent: app.C.CurrentAgent()}
+			key.device = app.C.CurrentAgentDevice().ID
+			if app.WorkspaceHub != nil {
+				key.workspaces = len(app.WorkspaceHub.Store.Items)
+			}
 			if b, ok := app.chatBot(); ok {
 				key.botID, key.botsRevision = b.ID, app.C.State().BotsRevision
 			}
@@ -63,6 +69,10 @@ func (app *App) chatView() {
 }
 
 func (app *App) composerProfileSignature() string {
+	if d := app.C.CurrentAgentDevice(); d.ID != "" {
+		caps := app.C.CurrentAgentControls().Caps()
+		return fmt.Sprintf("%s/%s/%t/%t", d.ID, d.ProfileID, caps.Models, caps.Effort)
+	}
 	agent := app.C.CurrentAgent()
 	views := app.C.ProfileViews()
 	if len(views) == 0 {
@@ -101,6 +111,9 @@ func (app *App) home() {
 		}
 		ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(28))
 		app.homeProjectPicker()
+		if !app.C.RemoteHost() && app.WorkspaceHub != nil && (len(app.WorkspaceHub.Store.Items) > 1 || app.C.CurrentAgentDevice().ID != "") {
+			app.agentDevicePicker(true)
+		}
 	})
 }
 

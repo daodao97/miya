@@ -5,14 +5,19 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"miya/internal/appmodel"
+	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	projectmodel "miya/internal/project/model"
+	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 )
 
@@ -269,6 +274,77 @@ func TestQueueSettingsBoundaries(t *testing.T) {
 		got := userTexts(c.ThreadWithID(1))
 		if len(got) != i+1 || got[i] != want {
 			t.Fatalf("batch %d: %q", i, got)
+		}
+	}
+}
+
+func TestServiceMirrorsQueueForBackgroundProjectAndFlushesOnSubmit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MIYA_SERVICE", "0")
+	projA, projB := t.TempDir(), t.TempDir()
+
+	ex := async.NewExecutor()
+	host := controller.NewLocalWindowController()
+	host.Cwd = projB
+	host.SetProjects([]projectmodel.Project{
+		{Name: "A", Path: projA},
+		{Name: "B", Path: projB},
+	})
+	host.ProjectCache = map[string][]model.Thread{
+		projA: {{ID: 1, Agent: appmodel.AgentCodex, ServerID: "s1", Title: "Generating images", Busy: true, Resumed: true, HistoryLoaded: true}},
+		projB: {{ID: 2, Agent: appmodel.AgentCodex, ServerID: "s2", Title: "Other project", Resumed: true, HistoryLoaded: true}},
+	}
+	host.SetThreads(host.ProjectCache[projB])
+
+	svc := controller.NewService(host, ex)
+	loopDone := make(chan struct{})
+	go func() { ex.Loop(svc.Quit); close(loopDone) }()
+	t.Cleanup(func() { ex.Do(svc.Stop); <-loopDone })
+
+	// Connect a window without starting PublishLoop: submit itself must flush
+	// state immediately, and SnapshotState must retain Queue for projA even
+	// while the service's own Cwd is projB.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveDone := make(chan struct{})
+	go func() { svc.Serve(ln); close(serveDone) }()
+	t.Cleanup(func() { ln.Close(); <-serveDone })
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := svcclient.NewClient(conn)
+	t.Cleanup(func() { cl.Close() })
+
+	var st svcproto.State
+	if err := cl.Call("state", nil, &st); err != nil {
+		t.Fatal(err)
+	}
+	win := controller.NewMirrorController()
+	winDispatch := make(chan func(), 32)
+	win.Run = func(fn func()) { winDispatch <- fn }
+	win.Cwd = projA
+	win.AttachService(cl, st)
+	win.SetActive(1)
+	win.RememberDraft("queued while generating images")
+	if id := win.SendDraft(false); id != 1 {
+		t.Fatalf("SendDraft = %d, err=%q", id, win.LastSubmitError)
+	}
+
+	deadline := time.After(2 * time.Second)
+	for {
+		if q := win.Current().Queue; len(q) == 1 && q[0].Text == "queued while generating images" {
+			break
+		}
+		select {
+		case fn := <-winDispatch:
+			// The service and window normally live in separate processes.
+			// In this test they share MyGo's single reactive runtime.
+			ex.Do(fn)
+		case <-deadline:
+			t.Fatalf("queued message did not appear promptly in mirror window: cwd=%q active=%d queue=%+v", win.Cwd, win.Active(), win.Current().Queue)
 		}
 	}
 }

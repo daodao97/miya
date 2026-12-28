@@ -80,16 +80,16 @@ func (app *App) SidebarView() {
 			app.sidebarBots()
 			app.sidebarActivity()
 			app.sidebarRecent()
-			// The heading and the projects slide as activity above them
-			// comes and goes, rather than jumping.
-			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(16, 0, 2, 0), style.Padding(0, 12, 0, 20)).Style(widgets.Follow).Children(func() {
+			// Recent already animates its height. Keep the heading and rows
+			// in the same layout so they move with its bottom edge.
+			ui.Row().Key("projects-heading").Style(style.Align(style.Center), style.Margin(16, 0, 2, 0), style.Padding(0, 12, 0, 20)).Children(func() {
 				ui.Text(tr("Projects")).Style(widgets.EyebrowLabel(11), style.FontWeight(500), style.TextColor(widgets.Faint), style.Grow(1))
 				widgets.ToolButton("folder-plus", tr("Select project")).Key("add-project").OnClick(func() {
 					defer app.Bump()
 					app.OpenProjectDialog()
 				})
 			})
-			ui.Column().Key("projects").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Style(widgets.Follow).Children(func() {
+			ui.Column().Key("projects").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
 				ui.For(func() []projectmodel.Project {
 					app.track()
 					return app.C.State().Projects()
@@ -131,7 +131,7 @@ func (app *App) sidebarRecent() {
 		return !app.RecentCollapsed
 	}
 	ui.Show(func() bool { return len(recent.Get()) > 0 }, func() {
-		ui.Column().Key("recent").Style(style.Width(style.Fill), style.Margin(14, 0, 0, 0), style.Padding(0, 12, 0, 12), style.Gap(2), widgets.Disclosure, widgets.Follow).Children(func() {
+		ui.Column().Key("recent").Style(style.Width(style.Fill), style.Margin(14, 0, 0, 0), style.Padding(0, 12, 0, 12), style.Gap(2), widgets.Disclosure).Children(func() {
 			toggle := widgets.Quiet().Key("recent-toggle").
 				Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Recent")).
 				Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 9, 0, 8), style.Gap(4), widgets.HoverColors)
@@ -143,15 +143,7 @@ func (app *App) sidebarRecent() {
 				app.RecentCollapsed = !app.RecentCollapsed
 				app.Bump()
 			})
-			ui.Show(expanded, func() {
-				ui.Column().Key("recent-threads").Style(style.Width(style.Fill), style.Gap(2), widgets.Disclosure).Children(func() {
-					widgets.SidebarThreads(recent.Get, func(th func() model.Thread) {
-						ui.Column().Style(style.Width(style.Fill), widgets.RowMotion).Children(func() {
-							app.threadRow(th)
-						})
-					})
-				})
-			})
+			widgets.SidebarRecentList(expanded, recent.Get, 2, app.threadRow)
 		})
 	})
 }

@@ -32,7 +32,7 @@ func (app *App) queueView(threadID int, group bool) {
 	})
 	canSteer := ui.NewMemo(func() bool {
 		t := current()
-		return !group && t.Busy && !t.Loading
+		return !group && t.AgentDevice.ID == "" && t.Busy && !t.Loading
 	})
 	ui.Show(func() bool { return len(queue.Get()) > 0 }, func() {
 		ui.Column().Key("queue").Style(s.Gap(4), s.Padding(8, 10), s.Background(widgets.Subtle), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12), widgets.Reveal).Children(func() {

@@ -3,6 +3,7 @@ package projection
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	codex "miya/internal/agent/codex/native"
@@ -122,7 +123,17 @@ func ItemMessage(item codex.Item) (model.Message, bool) {
 		m.Content = tr("Viewed image\n") + item.Path
 	case "imagegeneration":
 		m.Role = "tool"
-		m.Content = tr("Image generation · ") + item.Status + "\n" + item.SavedPath + "\n" + msgfmt.JsonText(item.Failure)
+		if src := generatedImageSource(item); src != "" {
+			m.Images = append(m.Images, src)
+		}
+		lines := []string{tr("Image generation · ") + item.Status}
+		if p := strings.TrimSpace(item.SavedPath); p != "" {
+			lines = append(lines, p)
+		}
+		if f := msgfmt.JsonText(item.Failure); f != "" {
+			lines = append(lines, f)
+		}
+		m.Content = strings.Join(lines, "\n")
 	case "enteredreviewmode", "exitedreviewmode":
 		m.Role = "activity"
 		m.Content = item.Type + "\n" + item.Review
@@ -238,3 +249,41 @@ func ApplyGoal(t *model.Thread, goal *codex.Goal) {
 }
 
 func tr(s string) string { return locales.T(s) }
+
+func generatedImageSource(item codex.Item) string {
+	if p := strings.TrimSpace(item.SavedPath); p != "" {
+		if strings.HasPrefix(p, "file://") {
+			if u, err := url.Parse(p); err == nil && u.Path != "" {
+				p = u.Path
+			}
+		}
+		if uri := chattext.LocalImageURI(p); uri != "" {
+			return uri
+		}
+	}
+	if len(item.Result) == 0 || string(item.Result) == "null" {
+		return ""
+	}
+	var raw string
+	if json.Unmarshal(item.Result, &raw) != nil {
+		return ""
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "data:image/") || strings.HasPrefix(raw, "file://") ||
+		strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+		return msgfmt.ImageSource(raw)
+	}
+	mimeType := "image/png"
+	switch {
+	case strings.HasPrefix(raw, "/9j/"):
+		mimeType = "image/jpeg"
+	case strings.HasPrefix(raw, "UklGR"):
+		mimeType = "image/webp"
+	case strings.HasPrefix(raw, "R0lGOD"):
+		mimeType = "image/gif"
+	}
+	return msgfmt.ImageSource("data:" + mimeType + ";base64," + raw)
+}

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -14,6 +15,52 @@ import (
 	"miya/internal/widgets"
 	"miya/locales"
 )
+
+func TestSidebarRecentDisclosureMovesProjectsTogether(t *testing.T) {
+	// Keep a different conversation in the open project below Recent.
+	current := []model.Thread{{ID: 5, Title: "Project session", Agent: appmodel.AgentCodex, Loading: true}}
+	check := func(t *testing.T, tt *ui.Tester, project, next string) {
+		t.Helper()
+		tt.Advance(time.Second)
+		first, ok := tt.Find("First session")
+		if !ok {
+			t.Fatal("missing recent session")
+		}
+		// Reversing a fold should reveal the same list from its top edge.
+		// A second copy would start below the still-exiting list.
+		for range 2 {
+			if err := tt.Click("Recent"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(64 * time.Millisecond)
+		}
+		if r, ok := tt.Find("First session"); !ok || math.Abs(float64(r.Y-first.Y)) > 2 {
+			t.Errorf("reopening Recent moved its first session from %.1f to %.1f", first.Y, r.Y)
+		}
+		checkSidebarDisclosure(t, tt, "Recent", "Projects", project, "Project session", next)
+	}
+	t.Run("desktop", func(t *testing.T) {
+		app, parent := testApp(t)
+		defer parent.Close()
+		c := app.C.(*controller.Controller)
+		other := t.TempDir()
+		c.SetProjects([]projectmodel.Project{{Name: "demo", Path: c.Cwd}, {Name: "Next project", Path: other}})
+		c.SetThreads(current)
+		c.ProjectCache = map[string][]model.Thread{other: sidebarDisclosureThreads()}
+		tt := ui.NewTester(app.SidebarView, 260, 844)
+		defer tt.Close()
+		check(t, tt, "demo", "Next project")
+	})
+	t.Run("phone", func(t *testing.T) {
+		m := testMobileApp()
+		m.State.Projects[0].Threads = current
+		m.State.Projects[1].Threads = sidebarDisclosureThreads()
+		tt := ui.NewTester(m.ViewRoot, 390, 844)
+		defer tt.Close()
+		openMobileDrawer(t, tt)
+		check(t, tt, "Project proj-a", "Project proj-b")
+	})
+}
 
 func TestSidebarRecentAndBotIconsDesktop(t *testing.T) {
 	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })

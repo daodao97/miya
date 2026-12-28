@@ -498,3 +498,30 @@ func TestFirstLaunchZeroAgentsAndClaudeBrowserSignIn(t *testing.T) {
 }
 
 var _ = context.Background
+
+func TestFirstLaunchAgentCodeKeepsProjectLocal(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	h := newFakeFirstLaunchHost(t)
+	app := NewChatAppWithController(h)
+	fl := NewFirstLaunch(app, nil)
+	fl.discoveredProjects = []projectCandidate{{Name: "Test", Path: t.TempDir()}}
+	fl.OpenRemote()
+	view := ui.NewTester(fl.Render, float32(firstLaunchWidth), float32(firstLaunchHeight))
+	defer view.Close()
+	view.Advance(time.Second)
+	agent, _ := shareCodes()
+	if err := view.Click(tr("Connection code")); err != nil {
+		t.Fatal(err)
+	}
+	view.Type(agent)
+	view.Advance(time.Second)
+	if err := view.Click(tr("Pair computer")); err != nil {
+		t.Fatal(err, view.Texts())
+	}
+	view.Advance(time.Second)
+	saved, err := workspaces.Load()
+	if fl.step != flProject || fl.finished || fl.remoteBusy || fl.remoteErr != "" || err != nil || len(saved.Items) != 2 || saved.Active != workspaces.Local || saved.Items[1].Link != agent {
+		t.Fatalf("agent grant did not advance into local project choice: step %d, %v, %q", fl.step, err, fl.remoteErr)
+	}
+	fl.Cleanup()
+}

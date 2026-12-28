@@ -116,7 +116,7 @@ func (m *App) drawerRecent() {
 		return !m.RecentCollapsed
 	}
 	ui.Show(func() bool { return len(recent.Get()) > 0 }, func() {
-		ui.Column().Key("drawer-recent").Style(s.Width(s.Fill), s.Margin(0, 0, 4, 0), widgets.Disclosure, widgets.Follow).Children(func() {
+		ui.Column().Key("drawer-recent").Style(s.Width(s.Fill), s.Margin(0, 0, 4, 0), widgets.Disclosure).Children(func() {
 			toggle := m.phoneButtonBase().Key("recent-toggle").
 				Role(ui.RoleDisclosure).Expanded(expanded).Label(tr("Recent")).
 				Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 10), s.Gap(8), s.Radius(10), widgets.HoverColors, s.Pressed(s.Background(p.surface)))
@@ -130,11 +130,7 @@ func (m *App) drawerRecent() {
 				m.RecentCollapsed = !m.RecentCollapsed
 				m.Refresh()
 			})
-			ui.Show(expanded, func() {
-				ui.Column().Key("recent-threads").Style(s.Width(s.Fill), widgets.Disclosure).Children(func() {
-					widgets.SidebarThreads(recent.Get, m.drawerThread)
-				})
-			})
+			widgets.SidebarRecentList(expanded, recent.Get, 0, m.drawerThread)
 		})
 	})
 }

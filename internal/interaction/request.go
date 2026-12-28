@@ -3,7 +3,9 @@
 package interaction
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	agentmeta "miya/internal/agent/catalog"
@@ -32,6 +34,7 @@ type Request struct {
 	Cwd             string `json:"cwd"`
 	Reason          string `json:"reason"`
 	GrantRoot       string `json:"grantRoot"`
+	AllowSession    bool   `json:"allowSession,omitempty"`
 }
 
 type Question struct {
@@ -136,9 +139,17 @@ const (
 // Response expresses user intent; adapters encode it into their native protocol.
 type Response struct {
 	Action       Action              `json:"action"`
+	Remember     bool                `json:"remember,omitempty"`
 	Answers      map[string]string   `json:"answers,omitempty"`
 	MultiAnswers map[string][]string `json:"multiAnswers,omitempty"`
 	// An empty object confirms a form with no fields; nil means no form
 	// was submitted. Preserve that distinction across the phone transport.
 	Content map[string]any `json:"content"`
+}
+
+// ScopeKey builds an unambiguous, collision-resistant key for conversation-scoped
+// approval grants.
+func ScopeKey(parts ...any) string {
+	data, _ := json.Marshal(parts)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

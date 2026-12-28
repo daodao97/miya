@@ -36,6 +36,9 @@ func (c *Controller) BackendFor(id string) agent.Adapter {
 }
 
 func (c *Controller) BackendOf(t model.Thread) agent.Adapter {
+	if t.AgentDevice.ID != "" {
+		return pairedAdapter{c, t}
+	}
 	agentID := model.ThreadAgent(t)
 	pid := model.ThreadProfileID(t)
 	switch agentID {
@@ -181,6 +184,9 @@ func (c *Controller) CurrentAgent() string {
 		}
 		return model.ThreadAgent(t)
 	}
+	if c.paired.draft.AgentDevice.ID != "" {
+		return c.paired.draft.Agent
+	}
 	return c.newConversationAgent()
 }
 
@@ -207,6 +213,9 @@ func (c *Controller) CurrentBackend() agent.Adapter {
 		}
 		return c.BackendOf(t)
 	}
+	if c.paired.draft.AgentDevice.ID != "" {
+		return pairedAdapter{c, c.paired.draft}
+	}
 	if pid := c.CurrentProfileID(); c.hasProfileBackend(pid) {
 		if b, err := c.BackendForProfile(pid); err == nil {
 			return b
@@ -216,6 +225,9 @@ func (c *Controller) CurrentBackend() agent.Adapter {
 }
 
 func (c *Controller) BackendReady() bool {
+	if c.CurrentAgentDevice().ID != "" {
+		return c.CurrentBackend().Ready()
+	}
 	if t := c.Current(); t.ID != 0 {
 		pid := c.CurrentProfileID()
 		if len(c.Profiles.Profiles) > 0 || pid != model.ThreadProfileID(t) {
@@ -392,7 +404,14 @@ func (c *Controller) AddThread(project string, t model.Thread) {
 // the conversation that took it, or 0 when it cannot be sent now.
 func (c *Controller) Submit(req model.SendRequest) int {
 	c.LastSubmitError = ""
-	if model.HasAgentReferences(req.Text, req.Parts) {
+	paired := req.AgentDevice.ID != ""
+	if paired && c.RemoteHost() {
+		return c.pairedError(tr("Open the project on this computer to use a paired agent"))
+	}
+	if req.ThreadID != 0 && c.ThreadWithID(req.ThreadID).AgentDevice.ID != "" && !paired {
+		return c.pairedError(tr("Send from the project computer to use this paired agent"))
+	}
+	if !paired && model.HasAgentReferences(req.Text, req.Parts) {
 		capability := c.CollaborationCapabilities()
 		if capability == nil || capability.Version < 1 {
 			c.LastSubmitError = tr("Update the Miya background service to use Agent tags")
@@ -412,7 +431,14 @@ func (c *Controller) Submit(req model.SendRequest) int {
 			}
 			req.Attachments = paths
 		}
-		if err := c.Remote.Call("submit", req, &id); err != nil {
+		op := "submit"
+		if paired {
+			op = svcproto.PairedSubmitOp
+		}
+		if err := c.Remote.Call(op, req, &id); err != nil {
+			if paired && strings.Contains(err.Error(), `unknown operation "pairedSubmit"`) {
+				return c.pairedError(tr("Update Miya on your desktop first. If the background service is busy, it will update when idle."))
+			}
 			c.LastSubmitError = err.Error()
 			c.SetStatus(err.Error())
 		}
@@ -427,6 +453,11 @@ func (c *Controller) Submit(req model.SendRequest) int {
 			c.SetStatus(err.Error())
 			return 0
 		}
+	}
+	// Bypass native command routing and local history expansion. A paired
+	// prompt can only refer to files inside its project.
+	if paired {
+		return c.SubmitExpanded(req)
 	}
 	if _, ok, _ := codex.ParseGoalCommand(req.Text); ok && (req.ThreadID == 0 && c.BackendFor(req.Agent).ID() == appmodel.AgentCodex || req.ThreadID != 0 && model.ThreadAgent(c.ThreadWithID(req.ThreadID)) == appmodel.AgentCodex) {
 		id, message := c.CodexGoalCommand(req)
@@ -488,6 +519,9 @@ func (c *Controller) submitExpanded(req model.SendRequest, replaceFrom int) int 
 	t := c.ThreadWithID(req.ThreadID)
 	if req.ThreadID != 0 && t.ID == 0 || t.ReadOnly || t.TaskPending {
 		return 0
+	}
+	if req.AgentDevice.ID != "" || t.AgentDevice.ID != "" {
+		return c.submitPaired(t, req, replaceFrom)
 	}
 	if t.ID != 0 {
 		if err := c.resolveSendProfile(t, &req); err != nil {

@@ -439,6 +439,9 @@ func (c *Controller) CurrentProfileID() string {
 		}
 		return model.ThreadProfileID(t)
 	}
+	if c.paired.draft.AgentDevice.ID != "" {
+		return c.paired.draft.ProfileID
+	}
 	agentID := c.CurrentAgent()
 	if c.SelectedProfile != nil {
 		if pid := strings.TrimSpace(c.SelectedProfile()); pid != "" {

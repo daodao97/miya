@@ -38,6 +38,9 @@ type desktopPersistence struct {
 }
 
 func (d *MobileDesktops) Remember(raw, name string) (phonecache.Desktop, error) {
+	if remote.IsAgentOnlyLink(raw) {
+		return phonecache.Desktop{}, errors.New(tr("This code shares agents only. Use it in Miya on a computer."))
+	}
 	id, err := workspaces.IDFromLink(raw)
 	if err != nil {
 		return phonecache.Desktop{}, err

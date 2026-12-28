@@ -57,6 +57,9 @@ func (c *Controller) ForkThread(threadID, messageID int) (int, error) {
 
 func (c *Controller) createFork(threadID, messageID int) (svcproto.Draft, error) {
 	src := c.ThreadWithID(threadID)
+	if src.AgentDevice.ID != "" {
+		return svcproto.Draft{}, errors.New(tr("Native commands are unavailable for paired agents"))
+	}
 	if src.ID == 0 {
 		return svcproto.Draft{}, errors.New(tr("Conversation not found."))
 	}
@@ -240,6 +243,9 @@ func (c *Controller) EditInBranch(threadID, messageID int, text string) (int, er
 // AskAside asks a read-only side question beside threadID (like /btw) without
 // adding messages to threadID or interrupting an in-progress turn.
 func (c *Controller) AskAside(threadID int, question string) (int, error) {
+	if c.ThreadWithID(threadID).AgentDevice.ID != "" || threadID == 0 && c.paired.draft.AgentDevice.ID != "" {
+		return 0, errors.New(tr("Native commands are unavailable for paired agents"))
+	}
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return 0, errors.New(tr("Enter a question after /btw."))

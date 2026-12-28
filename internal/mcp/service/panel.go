@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	agentpolicy "miya/internal/agent/policy"
+	"miya/internal/interaction"
 	"strings"
 
 	mcpproto "miya/internal/mcp/protocol"
@@ -52,20 +53,26 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 			detail = fmt.Sprintf("Perform %s in Miya's browser.\nPage: %s\nSelector: %q", action.Action, action.ExpectedURL, action.Selector)
 		}
 		if detail != "" {
-			dispatch.Approval = func() func() error {
-				id, ch := api.host.AskUser(caller, "Allow Miya panel action?", detail)
-				return func() error {
-					if !api.host.WaitUserContext(ctx, id, ch) {
-						return errors.New("The panel action was canceled or declined")
+			scope := interaction.ScopeKey("panel", caller.ID, action.Panel, action.Action)
+			if !api.host.RememberedApprovalScope(scope) {
+				dispatch.Approval = func() func() error {
+					if api.host.RememberedApprovalScope(scope) {
+						return func() error { return nil }
 					}
-					_, err := api.host.OnMain(func() (any, error) {
-						active, item, err := api.CallerWithArguments(r.Tool, r.Arguments)
-						if err != nil || active.ID != caller.ID || item.ID != call.ID || active.StopRequested {
-							return nil, errors.New("The panel action is no longer active")
+					id, ch := api.host.AskUserScoped(caller, "Allow Miya panel action?", detail, scope)
+					return func() error {
+						if !api.host.WaitUserContext(ctx, id, ch) {
+							return errors.New("The panel action was canceled or declined")
 						}
-						return nil, ctx.Err()
-					})
-					return err
+						_, err := api.host.OnMain(func() (any, error) {
+							active, item, err := api.CallerWithArguments(r.Tool, r.Arguments)
+							if err != nil || active.ID != caller.ID || item.ID != call.ID || active.StopRequested {
+								return nil, errors.New("The panel action is no longer active")
+							}
+							return nil, ctx.Err()
+						})
+						return err
+					}
 				}
 			}
 		}
