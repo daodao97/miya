@@ -345,3 +345,119 @@ func TestAsyncQuestionExpiresOnInterrupt(t *testing.T) {
 		t.Fatal("stale question after interrupt")
 	}
 }
+
+func TestAntigravityAskQuestionMergesOtherField(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Setenv("MIYA_TEST_AGY_NEON", "0")
+	tools := t.TempDir()
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(tools, "agy"), []byte(`#!/bin/sh
+[ "$1" = acp ] || exit 1
+while IFS= read -r line; do
+  id=${line#*'"id":'}
+  id=${id%%,*}
+  id=${id%%'}'*}
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"version":"1.5.30"},"agentCapabilities":{"sessionCapabilities":{"list":{},"resume":{},"close":{}}}}}\n' "$id"
+      ;;
+    *'"method":"session/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessions":[]}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ag-q1"}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","id":"elicit-1","method":"elicitation/create","params":{"sessionId":"ag-q1","toolCallId":"tc-1","mode":"form","message":"Please answer","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"文件引用的呈现形式选哪种?","oneOf":[{"const":"card","title":"独立段落渲染为文件卡片"},{"const":"chip","title":"轻量行内胶囊"}]},"q1_other":{"type":"string","title":"Other","description":"Optional free-form answer to: 文件引用的呈现形式选哪种?"},"q2":{"type":"string","title":"桌面端点击这类文件产物时的打开方式?","oneOf":[{"const":"ext","title":"二进制产物用系统默认应用打开"},{"const":"panel","title":"保持现有行为"}]},"q2_other":{"type":"string","title":"Other","description":"Optional free-form answer to: 桌面端点击这类文件产物时的打开方式?"}}}}}'
+      IFS= read -r reply
+      printf '%s' "$reply" > elicit_reply.json
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;
+    *'"method":"session/close"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+      exit 0
+      ;;
+    *)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := serverController(t.TempDir(), "")
+	c.Ctx, c.Cancel = context.WithCancel(context.Background())
+	t.Cleanup(c.Cancel)
+	d := &testDispatch{}
+	c.Run = d.push
+	c.SetAgentEnabled(catalog.Antigravity, true)
+	c.SetThreads(nil)
+	id := c.Submit(model.SendRequest{Agent: catalog.Antigravity, Text: "render check"})
+	if id == 0 {
+		t.Fatal(c.LastSubmitError)
+	}
+	waitCodexResume(t, c, d, func() bool { return len(c.Approvals()) > 0 || !c.ThreadWithID(id).Busy })
+	if len(c.Approvals()) != 1 {
+		t.Fatalf("expected 1 approval, got %+v", c.Approvals())
+	}
+	a := c.Approvals()[0]
+	if len(a.Questions) != 2 {
+		t.Fatalf("expected 2 merged questions, got %d: %+v", len(a.Questions), a.Questions)
+	}
+
+	// Verify mobile UI renders 2 questions (no "Optional free-form answer to:") with inline write-in inputs.
+	canvas, side, panel, ink, muted, line := widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line
+	hover, chosen, bubble, danger := widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger
+	t.Cleanup(func() {
+		widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = canvas, side, panel, ink, muted, line
+		widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = hover, chosen, bubble, danger
+	})
+	m := testMobileApp()
+	th := c.ThreadWithID(id)
+	m.State.Approvals = []interaction.Request{a}
+	m.OpenThread(th)
+	m.ShowThread(th)
+	phone := ui.NewTester(m.ViewRoot, 390, 844)
+	setSafeInsets(phone, safeInsets{Top: 59, Bottom: 34})
+	phone.SetDark(true)
+	if err := phone.Click("Enter your answer"); err != nil {
+		t.Fatal(err)
+	}
+	phone.Frame()
+	if phone.HasText("Optional free-form answer to:") {
+		t.Fatalf("merged Other field leaked as a separate question: %q", phone.Texts())
+	}
+	if !phone.HasText("Question 1 of 2") || !phone.HasText("Question 2 of 2") {
+		t.Fatalf("expected 2 questions on mobile, got %q", phone.Texts())
+	}
+	saveMobileNativeSnapshot(t, phone, "antigravity-questions-mobile-dark")
+
+	// Submit predefined option for q1 + custom write-in for q2 and verify wire payload.
+	draft := interaction.NewQuestionDraft(a.Questions)
+	draft.Choose(a.Questions[0], "独立段落渲染为文件卡片")
+	draft.Text[a.Questions[1].ID] = "PDF 用预览打开，其余用面板"
+	resp := draft.Response(a.Questions)
+	if err := c.PhoneApprovalResponse(remote.Request{Approval: a.ID, Response: &resp}); err != nil {
+		t.Fatal(err)
+	}
+	waitCodexResume(t, c, d, func() bool {
+		data, _ := os.ReadFile(filepath.Join(c.Cwd, "elicit_reply.json"))
+		return json.Valid(data)
+	})
+	data, err := os.ReadFile(filepath.Join(c.Cwd, "elicit_reply.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Result struct {
+			Action  string            `json:"action"`
+			Content map[string]string `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Result.Action != "accept" || wire.Result.Content["q1"] != "card" || wire.Result.Content["q2_other"] != "PDF 用预览打开，其余用面板" || wire.Result.Content["q1_other"] != "" || wire.Result.Content["q2"] != "" {
+		t.Fatalf("unexpected elicitation reply payload: %s", data)
+	}
+}

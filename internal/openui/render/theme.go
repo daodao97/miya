@@ -249,6 +249,32 @@ var lucideToTablerAlias = map[string]string{
 	"message-square": "message-circle",
 }
 
+var vectorSafeIcons = map[string]bool{
+	"minus":        true,
+	"circle":       true,
+	"check-circle": true,
+	"circle-check": true,
+	"info":         true,
+	"map-pin":      true,
+	"pin":          true,
+	"calendar":     true,
+	"star":         true,
+}
+
+// isKnownIconName reports whether raw is an exact lowercase icon identifier
+// recognized by renderSafeIcon (so ListItem markers like "globe" or "check"
+// render as icons while times, uppercase letters, numbers, and emojis stay text).
+func isKnownIconName(raw string) bool {
+	name := strings.TrimSpace(raw)
+	if name == "" || name != strings.ToLower(name) {
+		return false
+	}
+	if alias, ok := lucideToTablerAlias[name]; ok {
+		name = alias
+	}
+	return embeddedTablerIcons[name] || vectorSafeIcons[name]
+}
+
 // renderSafeIcon renders an embedded Tabler SVG when available, or draws crisp
 // 1.5px vector primitives for common icons ("minus", "circle", "check-circle",
 // "info", "map-pin", "star", "calendar") without ever panicking.

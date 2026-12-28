@@ -265,36 +265,182 @@ func (rs *renderSession) renderChart(store *ui.Store[*openui.Node]) {
 		}
 
 		canvas := ui.Box().Style(s.Width(s.Fill), s.Height(canvasHeight), s.MinWidth(0))
-		canvas.OnPointer(func(e ui.PointerEvent) {
+		setHover := func(idx int) {
+			if hoverIdx.Peek() != idx {
+				hoverIdx.Set(idx)
+				canvas.Repaint()
+			}
+		}
+		ui.Watch(func() *openui.Node { return store.Get() }, func(_, _ *openui.Node) {
+			canvas.Repaint()
+		})
+		updateHover := func(x, y float32) {
 			spec := extractChartSpec(store.Peek())
-			n := len(spec.Categories)
-			if n <= 0 || spec.Kind == "pie" || spec.Kind == "donut" || spec.Kind == "horizontal-bar" {
-				return
+			bounds := canvas.LayoutBounds()
+			setHover(chartHitIndex(spec, bounds.W, bounds.H, x, y))
+		}
+		canvas.OnPointerMove(func(x, y float32) {
+			updateHover(x, y)
+		})
+		canvas.OnPointer(func(e ui.PointerEvent) {
+			switch e.Kind {
+			case ui.PointerPress, ui.PointerMove:
+				updateHover(e.X, e.Y)
+			case ui.PointerCancel:
+				setHover(-1)
 			}
-			sz := canvas.Size().Peek()
-			leftPad := float32(44)
-			plotW := sz.Width - leftPad - 12
-			if plotW <= 0 || e.X < leftPad || e.X > leftPad+plotW {
-				hoverIdx.Set(-1)
-				return
-			}
-			idx := int((e.X - leftPad) / plotW * float32(n))
-			idx = max(0, min(n-1, idx))
-			hoverIdx.Set(idx)
 		})
 		canvas.OnHover(func(in bool) {
 			if !in {
-				hoverIdx.Set(-1)
+				setHover(-1)
 			}
 		})
 
 		canvas.Draw(func(pt *ui.Painter, r ui.Rect) {
-			spec := extractChartSpec(store.Get())
-			hovered := hoverIdx.Get()
+			spec := extractChartSpec(store.Peek())
+			hovered := hoverIdx.Peek()
 			dark := rs.isDark()
 			drawChart(pt, r, spec, hovered, dark)
 		})
 	})
+}
+
+const (
+	chartLeftPad   = float32(44)
+	chartRightPad  = float32(12)
+	chartTopPad    = float32(10)
+	chartBottomPad = float32(24)
+)
+
+func chartHitIndex(spec chartSpec, w, h, x, y float32) int {
+	if w <= 20 || h <= 20 || len(spec.Series) == 0 {
+		return -1
+	}
+	switch spec.Kind {
+	case "horizontal-bar":
+		n := len(spec.Categories)
+		if n <= 0 || y < 0 || y > h || x < 0 || x > w {
+			return -1
+		}
+		rowH := min(32, h/float32(max(1, n)))
+		idx := int(y / rowH)
+		if idx < 0 || idx >= n {
+			return -1
+		}
+		return idx
+
+	case "pie", "donut":
+		vals := spec.Series[0].Values
+		total := 0.0
+		for _, v := range vals {
+			if v > 0 {
+				total += v
+			}
+		}
+		if total <= 0 {
+			return -1
+		}
+		cx, cy := w/2, h/2
+		rad := min(w, h) * 0.44
+		dx, dy := float64(x-cx), float64(y-cy)
+		dist := math.Hypot(dx, dy)
+		if dist > float64(rad)+6 {
+			return -1
+		}
+		if spec.Kind == "donut" && dist < float64(rad)*0.45 {
+			return -1
+		}
+		ang := math.Atan2(dy, dx) + math.Pi/2
+		if ang < 0 {
+			ang += 2 * math.Pi
+		}
+		acc := 0.0
+		for i, v := range vals {
+			if v <= 0 {
+				continue
+			}
+			acc += (v / total) * 2 * math.Pi
+			if ang <= acc {
+				return i
+			}
+		}
+		return len(vals) - 1
+	}
+
+	nPts := len(spec.Categories)
+	for _, ser := range spec.Series {
+		if len(ser.Values) > nPts {
+			nPts = len(ser.Values)
+		}
+	}
+	if nPts <= 0 {
+		return -1
+	}
+	plotW := w - chartLeftPad - chartRightPad
+	plotH := h - chartTopPad - chartBottomPad
+	if plotW <= 0 || plotH <= 0 || x < chartLeftPad-6 || x > chartLeftPad+plotW+6 || y < 0 || y > h {
+		return -1
+	}
+
+	if spec.Kind == "scatter" && len(spec.XNumbers) > 0 {
+		minX, maxX := spec.XNumbers[0], spec.XNumbers[0]
+		for _, xv := range spec.XNumbers[1:] {
+			if xv < minX {
+				minX = xv
+			}
+			if xv > maxX {
+				maxX = xv
+			}
+		}
+		if maxX == minX {
+			maxX = minX + 1
+		}
+		minY, maxY := 0.0, 0.0
+		firstVal := true
+		for _, ser := range spec.Series {
+			for _, v := range ser.Values {
+				if firstVal {
+					minY, maxY = min(0, v), max(0, v)
+					firstVal = false
+				} else {
+					minY = min(minY, v)
+					maxY = max(maxY, v)
+				}
+			}
+		}
+		if maxY == minY {
+			maxY = minY + 1
+		}
+		bestIdx := -1
+		bestDist := float64(36)
+		for _, ser := range spec.Series {
+			for i, v := range ser.Values {
+				px := chartLeftPad + float32((spec.XNumbers[min(i, len(spec.XNumbers)-1)]-minX)/(maxX-minX))*plotW
+				py := chartTopPad + plotH - float32((v-minY)/(maxY-minY))*plotH
+				d := math.Hypot(float64(x-px), float64(y-py))
+				if d < bestDist {
+					bestDist = d
+					bestIdx = i
+				}
+			}
+		}
+		return bestIdx
+	}
+
+	if spec.Kind == "bar" || nPts == 1 {
+		idx := int((x - chartLeftPad) / plotW * float32(nPts))
+		return max(0, min(nPts-1, idx))
+	}
+	idx := int(math.Round(float64((x - chartLeftPad) / plotW * float32(nPts-1))))
+	return max(0, min(nPts-1, idx))
+}
+
+func formatChartValue(val float64, format string) string {
+	txt := formatCompactAxis(val)
+	if format == "percent" && !strings.HasSuffix(txt, "%") {
+		return txt + "%"
+	}
+	return txt
 }
 
 func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool) {
@@ -305,11 +451,13 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 	ink := s.Hex("#1c1d20")
 	gridCol := s.Hex("#e6e7eb")
 	bgCol := s.Hex("#ffffff")
+	tipBg := s.Hex("#ffffff")
 	if dark {
 		muted = s.Hex("#93969f")
 		ink = s.Hex("#ededf0")
 		gridCol = s.Hex("#2c2d33")
 		bgCol = s.Hex("#1a1a1d")
+		tipBg = s.Hex("#24252b")
 	}
 	labelAttr := s.Of(s.FontSize(11), s.FontFeatures("tnum"))
 	hair := float32(1)
@@ -319,18 +467,18 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 
 	switch spec.Kind {
 	case "pie", "donut":
-		drawPieChart(pt, r, spec, dark, bgCol)
+		drawPieChart(pt, r, spec, hovered, dark, bgCol, tipBg, gridCol, ink, muted)
 		return
 	case "horizontal-bar":
-		drawHorizontalBarChart(pt, r, spec, dark, ink, muted, gridCol, labelAttr)
+		drawHorizontalBarChart(pt, r, spec, hovered, dark, ink, muted, gridCol, labelAttr)
 		return
 	}
 
 	// Cartesian plot (bar, line, area, scatter)
-	leftPad := float32(44)
-	rightPad := float32(12)
-	topPad := float32(10)
-	bottomPad := float32(24)
+	leftPad := chartLeftPad
+	rightPad := chartRightPad
+	topPad := chartTopPad
+	bottomPad := chartBottomPad
 	plot := ui.Rect{
 		X: r.X + leftPad,
 		Y: r.Y + topPad,
@@ -406,7 +554,7 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 		val := minY + spanY*frac
 		yy := plot.Y + plot.H - float32(frac)*plot.H
 		pt.Fill(ui.Rect{X: plot.X, Y: yy, W: plot.W, H: hair}, gridCol, 0)
-		lbl := pt.ShapeText(formatCompactAxis(val), labelAttr, leftPad-6)
+		lbl := pt.ShapeText(formatChartValue(val, spec.Format), labelAttr, leftPad-6)
 		pt.Text(lbl, r.X+max(0, leftPad-6-lbl.Width), yy-lbl.Height/2, muted)
 	}
 
@@ -422,16 +570,34 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 	for i := 0; i < nPts; i += step {
 		if i < len(spec.Categories) {
 			xc := xCenter(i)
+			lblCol := muted
+			if i == hovered {
+				lblCol = ink
+			}
 			lbl := pt.ShapeText(clipLabel(spec.Categories[i], 10), labelAttr, 64)
 			lx := max(plot.X, min(plot.X+plot.W-lbl.Width, xc-lbl.Width/2))
-			pt.Text(lbl, lx, plot.Y+plot.H+6, muted)
+			pt.Text(lbl, lx, plot.Y+plot.H+6, lblCol)
 		}
 	}
+
+	hasHover := hovered >= 0 && hovered < nPts
+	var hoverPointX float32
+	var hoverPointTopY float32 = plot.Y + plot.H
 
 	pt.Clip(ui.Rect{X: plot.X - 2, Y: plot.Y - 2, W: plot.W + 4, H: plot.H + 4}, 0, func() {
 		switch spec.Kind {
 		case "bar":
 			slotW := plot.W / float32(nPts)
+			if hasHover {
+				bandX := plot.X + float32(hovered)*slotW + 2
+				bandW := max(4, slotW-4)
+				bandAlpha := float32(0.06)
+				if dark {
+					bandAlpha = 0.08
+				}
+				pt.Fill(ui.Rect{X: bandX, Y: plot.Y, W: bandW, H: plot.H}, ink.Alpha(bandAlpha), 6)
+				hoverPointX = xCenter(hovered)
+			}
 			groupW := slotW * 0.68
 			if spec.Stacked {
 				barW := min(36, groupW)
@@ -450,11 +616,18 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 						y1 := yOf(acc + v)
 						acc += v
 						top, bot := min(y0, y1), max(y0, y1)
+						if i == hovered && top < hoverPointTopY {
+							hoverPointTopY = top
+						}
 						rad := float32(0)
 						if si == len(spec.Series)-1 {
 							rad = min(3, barW/4)
 						}
-						pt.Fill(ui.Rect{X: bx, Y: top, W: barW, H: max(1, bot-top)}, chartSeriesColor(si, dark), rad)
+						col := chartSeriesColor(si, dark)
+						if hasHover && i != hovered {
+							col = col.Alpha(0.42)
+						}
+						pt.Fill(ui.Rect{X: bx, Y: top, W: barW, H: max(1, bot-top)}, col, rad)
 					}
 				}
 			} else {
@@ -474,13 +647,24 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 						v := ser.Values[i]
 						y1 := yOf(v)
 						top, bot := min(zeroY, y1), max(zeroY, y1)
+						if i == hovered && top < hoverPointTopY {
+							hoverPointTopY = top
+						}
 						bx := startX + float32(si)*(barW+gap)
-						pt.Fill(ui.Rect{X: bx, Y: top, W: barW, H: max(1.5, bot-top)}, chartSeriesColor(si, dark), min(3, barW/3))
+						col := chartSeriesColor(si, dark)
+						if hasHover && i != hovered {
+							col = col.Alpha(0.42)
+						}
+						pt.Fill(ui.Rect{X: bx, Y: top, W: barW, H: max(1.5, bot-top)}, col, min(3, barW/3))
 					}
 				}
 			}
 
 		case "line", "area":
+			if hasHover {
+				hoverPointX = xCenter(hovered)
+				pt.Fill(ui.Rect{X: hoverPointX, Y: plot.Y, W: hair, H: plot.H}, muted.Alpha(0.55), 0)
+			}
 			stackedPrev := make([]float64, nPts)
 			for si, ser := range spec.Series {
 				col := chartSeriesColor(si, dark)
@@ -495,7 +679,11 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 						v += baseV
 						stackedPrev[i] = v
 					}
-					pts = append(pts, [2]float32{xc, yOf(v)})
+					py := yOf(v)
+					if i == hovered && py < hoverPointTopY {
+						hoverPointTopY = py
+					}
+					pts = append(pts, [2]float32{xc, py})
 					basePts = append(basePts, [2]float32{xc, yOf(baseV)})
 				}
 				if len(pts) == 0 {
@@ -517,11 +705,26 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 					pt.StrokePolyline(pts, 2, col)
 				}
 				if len(pts) <= 24 {
-					for _, p := range pts {
+					for i, p := range pts {
+						if hasHover && i == hovered {
+							continue
+						}
 						dot := &ui.Path{}
 						dot.Circle(p[0], p[1], 3)
 						pt.FillPath(dot, col)
 					}
+				}
+				if hasHover && hovered < len(pts) {
+					hp := pts[hovered]
+					halo := &ui.Path{}
+					halo.Circle(hp[0], hp[1], 5.5)
+					pt.FillPath(halo, bgCol)
+					ring := &ui.Path{}
+					ring.Circle(hp[0], hp[1], 5.5)
+					pt.StrokePath(ring, 1.5, col.Alpha(0.45))
+					dot := &ui.Path{}
+					dot.Circle(hp[0], hp[1], 3.5)
+					pt.FillPath(dot, col)
 				}
 			}
 
@@ -549,44 +752,76 @@ func drawChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool
 						px = plot.X + float32((spec.XNumbers[i]-minX)/(maxX-minX))*plot.W
 					}
 					py := yOf(v)
-					dot := &ui.Path{}
-					dot.Circle(px, py, 4)
-					pt.FillPath(dot, col.Alpha(0.82))
+					if hasHover && i == hovered {
+						hoverPointX = px
+						if py < hoverPointTopY {
+							hoverPointTopY = py
+						}
+						halo := &ui.Path{}
+						halo.Circle(px, py, 6.5)
+						pt.FillPath(halo, col.Alpha(0.22))
+						dot := &ui.Path{}
+						dot.Circle(px, py, 4.5)
+						pt.FillPath(dot, col)
+					} else {
+						alpha := float32(0.82)
+						if hasHover {
+							alpha = 0.35
+						}
+						dot := &ui.Path{}
+						dot.Circle(px, py, 4)
+						pt.FillPath(dot, col.Alpha(alpha))
+					}
 				}
 			}
 		}
 	})
 
 	// Hover readout pill
-	if hovered >= 0 && hovered < nPts {
-		xc := xCenter(hovered)
-		pt.Fill(ui.Rect{X: xc, Y: plot.Y, W: hair, H: plot.H}, muted.Alpha(0.5), 0)
+	if hasHover {
+		xc := hoverPointX
+		if xc == 0 {
+			xc = xCenter(hovered)
+		}
 		var parts []string
 		if hovered < len(spec.Categories) {
 			parts = append(parts, spec.Categories[hovered])
 		}
 		for _, ser := range spec.Series {
 			if hovered < len(ser.Values) {
+				valStr := formatChartValue(ser.Values[hovered], spec.Format)
 				if len(spec.Series) > 1 {
-					parts = append(parts, ser.Name+": "+formatCompactAxis(ser.Values[hovered]))
+					parts = append(parts, ser.Name+": "+valStr)
 				} else {
-					parts = append(parts, formatCompactAxis(ser.Values[hovered]))
+					parts = append(parts, valStr)
 				}
 			}
 		}
 		tipText := strings.Join(parts, " · ")
-		tipLayout := pt.ShapeText(tipText, s.Of(s.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum")), plot.W)
-		tw, th := tipLayout.Width+14, tipLayout.Height+8
+		tipLayout := pt.ShapeText(tipText, s.Of(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum")), plot.W-16)
+		tw, th := tipLayout.Width+16, tipLayout.Height+10
 		tx := max(plot.X, min(plot.X+plot.W-tw, xc-tw/2))
-		ty := plot.Y + 4
+		ty := max(plot.Y+2, hoverPointTopY-th-8)
+		if hoverPointTopY-th-8 < plot.Y+2 {
+			// When the hovered bar/point reaches near the top, place the pill beside the bar with a clean gap.
+			ty = plot.Y + 4
+			sideGap := float32(22)
+			if xc+sideGap+tw <= plot.X+plot.W {
+				tx = xc + sideGap
+			} else if xc-sideGap-tw >= plot.X {
+				tx = xc - sideGap - tw
+			}
+		}
 		pill := ui.Rect{X: tx, Y: ty, W: tw, H: th}
-		pt.Fill(pill, bgCol, 6)
-		pt.Border(pill, gridCol, 1, 6)
-		pt.Text(tipLayout, tx+7, ty+4, ink)
+		shadow := ui.Rect{X: tx, Y: ty + 1.5, W: tw, H: th}
+		pt.Fill(shadow, s.RGBA(0, 0, 0, 0.16), 7)
+		pt.Fill(pill, tipBg, 7)
+		pt.Border(pill, gridCol, 1, 7)
+		pt.Text(tipLayout, tx+8, ty+5, ink)
 	}
 }
 
-func drawHorizontalBarChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool, ink, muted, gridCol s.Color, labelAttr s.Attr) {
+func drawHorizontalBarChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool, ink, muted, gridCol s.Color, labelAttr s.Attr) {
 	if len(spec.Series) == 0 || len(spec.Categories) == 0 {
 		return
 	}
@@ -604,7 +839,8 @@ func drawHorizontalBarChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool
 	valW := float32(52)
 	barAreaW := max(20, r.W-labelW-valW-16)
 	rowH := min(32, r.H/float32(max(1, len(spec.Categories))))
-	col := chartSeriesColor(0, dark)
+	baseCol := chartSeriesColor(0, dark)
+	hasHover := hovered >= 0 && hovered < len(spec.Categories) && hovered < len(vals)
 
 	for i, cat := range spec.Categories {
 		if i >= len(vals) {
@@ -612,21 +848,41 @@ func drawHorizontalBarChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool
 		}
 		ry := r.Y + float32(i)*rowH
 		cy := ry + rowH/2
+		isHot := hasHover && i == hovered
+		if isHot {
+			bandAlpha := float32(0.06)
+			if dark {
+				bandAlpha = 0.09
+			}
+			pt.Fill(ui.Rect{X: r.X, Y: ry + 1, W: r.W, H: max(16, rowH-2)}, ink.Alpha(bandAlpha), 6)
+		}
+		lblCol := muted
+		if isHot {
+			lblCol = ink
+		}
 		lbl := pt.ShapeText(clipLabel(cat, 18), labelAttr, labelW)
-		pt.Text(lbl, r.X, cy-lbl.Height/2, muted)
+		pt.Text(lbl, r.X+4, cy-lbl.Height/2, lblCol)
 
 		bx := r.X + labelW + 8
 		bh := min(14, rowH*0.52)
 		pt.Fill(ui.Rect{X: bx, Y: cy - bh/2, W: barAreaW, H: bh}, gridCol.Alpha(0.55), bh/3)
 		bw := max(2, float32(vals[i]/maxV)*barAreaW)
-		pt.Fill(ui.Rect{X: bx, Y: cy - bh/2, W: bw, H: bh}, col, bh/3)
+		barCol := baseCol
+		if hasHover && !isHot {
+			barCol = baseCol.Alpha(0.42)
+		}
+		pt.Fill(ui.Rect{X: bx, Y: cy - bh/2, W: bw, H: bh}, barCol, bh/3)
 
-		vl := pt.ShapeText(formatCompactAxis(vals[i]), labelAttr, valW)
+		valAttr := labelAttr
+		if isHot {
+			valAttr = s.Of(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"))
+		}
+		vl := pt.ShapeText(formatChartValue(vals[i], spec.Format), valAttr, valW)
 		pt.Text(vl, bx+barAreaW+8, cy-vl.Height/2, ink)
 	}
 }
 
-func drawPieChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool, bgCol s.Color) {
+func drawPieChart(pt *ui.Painter, r ui.Rect, spec chartSpec, hovered int, dark bool, bgCol, tipBg, gridCol, ink, muted s.Color) {
 	if len(spec.Series) == 0 {
 		return
 	}
@@ -641,8 +897,9 @@ func drawPieChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool, bgCol s.
 		return
 	}
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	rad := min(r.W, r.H)*0.44
+	rad := min(r.W, r.H) * 0.44
 	start := -math.Pi / 2
+	hasHover := hovered >= 0 && hovered < len(vals) && vals[hovered] > 0
 
 	for i, v := range vals {
 		if v <= 0 {
@@ -650,29 +907,76 @@ func drawPieChart(pt *ui.Painter, r ui.Rect, spec chartSpec, dark bool, bgCol s.
 		}
 		sweep := (v / total) * 2 * math.Pi
 		steps := max(8, int(math.Ceil(sweep/(math.Pi/18))))
+		ox, oy := float32(0), float32(0)
+		if hasHover && i == hovered && len(vals) > 1 {
+			mid := start + sweep/2
+			ox = float32(math.Cos(mid)) * 4
+			oy = float32(math.Sin(mid)) * 4
+		}
 		slice := &ui.Path{}
-		slice.MoveTo(cx, cy)
+		slice.MoveTo(cx+ox, cy+oy)
 		for k := 0; k <= steps; k++ {
 			ang := start + sweep*float64(k)/float64(steps)
-			px := cx + float32(math.Cos(ang))*rad
-			py := cy + float32(math.Sin(ang))*rad
+			px := cx + ox + float32(math.Cos(ang))*rad
+			py := cy + oy + float32(math.Sin(ang))*rad
 			slice.LineTo(px, py)
 		}
 		slice.Close()
-		pt.FillPath(slice, chartSeriesColor(i, dark))
+		col := chartSeriesColor(i, dark)
+		if hasHover && i != hovered {
+			col = col.Alpha(0.45)
+		}
+		pt.FillPath(slice, col)
 		if len(vals) > 1 {
 			// Crisp separator line between slices
-			endX := cx + float32(math.Cos(start))*rad
-			endY := cy + float32(math.Sin(start))*rad
-			pt.Line(cx, cy, endX, endY, 1.5, bgCol)
+			endX := cx + ox + float32(math.Cos(start))*rad
+			endY := cy + oy + float32(math.Sin(start))*rad
+			pt.Line(cx+ox, cy+oy, endX, endY, 1.5, bgCol)
 		}
 		start += sweep
 	}
 
+	showTopPill := hasHover
 	if spec.Kind == "donut" {
 		hole := &ui.Path{}
 		hole.Circle(cx, cy, rad*0.56)
 		pt.FillPath(hole, bgCol)
+		if hasHover && rad >= 44 {
+			showTopPill = false
+			pctStr := fmt.Sprintf("%.1f%%", vals[hovered]/total*100)
+			valLayout := pt.ShapeText(pctStr, s.Of(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum")), rad)
+			catStr := ""
+			if hovered < len(spec.Categories) {
+				catStr = clipLabel(spec.Categories[hovered], 10)
+			}
+			catLayout := pt.ShapeText(catStr, s.Of(s.FontSize(10.5)), rad)
+			totalH := valLayout.Height + catLayout.Height + 2
+			pt.Text(valLayout, cx-valLayout.Width/2, cy-totalH/2, ink)
+			if catStr != "" {
+				pt.Text(catLayout, cx-catLayout.Width/2, cy-totalH/2+valLayout.Height+2, muted)
+			}
+		}
+	}
+
+	if showTopPill {
+		cat := ""
+		if hovered < len(spec.Categories) {
+			cat = spec.Categories[hovered]
+		}
+		pct := vals[hovered] / total * 100
+		tipText := fmt.Sprintf("%s · %s (%.1f%%)", cat, formatCompactAxis(vals[hovered]), pct)
+		if cat == "" {
+			tipText = fmt.Sprintf("%s (%.1f%%)", formatCompactAxis(vals[hovered]), pct)
+		}
+		tipLayout := pt.ShapeText(tipText, s.Of(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum")), r.W-16)
+		tw, th := tipLayout.Width+16, tipLayout.Height+10
+		tx := r.X + max(4, (r.W-tw)/2)
+		ty := r.Y + 4
+		pill := ui.Rect{X: tx, Y: ty, W: tw, H: th}
+		pt.Fill(ui.Rect{X: tx, Y: ty + 1.5, W: tw, H: th}, s.RGBA(0, 0, 0, 0.16), 7)
+		pt.Fill(pill, tipBg, 7)
+		pt.Border(pill, gridCol, 1, 7)
+		pt.Text(tipLayout, tx+8, ty+5, ink)
 	}
 }
 
@@ -727,9 +1031,12 @@ func (rs *renderSession) renderSvg(store *ui.Store[*openui.Node]) {
 	if label != "" {
 		box.Role(ui.RoleImage).Label(label)
 	}
+	ui.Watch(func() *openui.Node { return store.Get() }, func(_, _ *openui.Node) {
+		box.Repaint()
+	})
 
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
-		node := store.Get()
+		node := store.Peek()
 		if node == nil || r.W <= 2 || r.H <= 2 {
 			return
 		}

@@ -827,6 +827,7 @@
   "disconnectedReconnectToTryAgain_767a80": "连接已断开，重新连接后可重试",
   "disconnectedRefreshToCheckRunStatus_c2e053": "连接已断开，请刷新确认运行状态",
   "disconnectedRetryingInDSeconds_2b4181": "连接已断开，%d 秒后重试",
+  "mobileHomeRetry": "已断开，%d 秒后重试",
   "disconnectedShowingTheLastSyncedContent_030ef9": "连接已断开，以下为上次同步的内容。",
   "done_e9b450": "完成",
   "doneContinue_cd8130": "已完成，继续",
@@ -1116,6 +1117,7 @@
   "menuBar_2f28e5": "菜单栏",
   "menuBarUsage_236677": "菜单栏用量",
   "message_68f414": "消息",
+  "mobileHomeMessage": "输入消息…",
   "message_85a5ff": "发送消息给 ",
   "messageCodex_7351fb": "发送消息给 Codex",
   "messageIsEmpty_fe5126": "消息为空",
@@ -2856,5 +2858,6 @@
   "workViewGitDiffCount": "查看 Git 改动 (%d)",
   "workMetricPercentagePoints": "个百分点",
   "messageFontSize": "消息字体大小",
-  "messageFontSizeHelp": "用于桌面端对话正文与输入框。"
+  "messageFontSizeHelp": "用于桌面端对话正文与输入框。",
+  "showInFolder": "在文件夹中显示"
 }

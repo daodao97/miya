@@ -587,20 +587,34 @@ func evalBuiltin(name string, args []Value, nowFn func() time.Time) Value {
 
 	case "Payment":
 		principal, ok1 := arg(0).StrictFloat()
-		ratePct, ok2 := arg(1).StrictFloat()
+		rate, ok2 := arg(1).StrictFloat()
 		periods, ok3 := arg(2).StrictFloat()
 		if !ok1 || !ok2 || !ok3 || periods <= 0 {
 			return Null()
 		}
-		r := ratePct / 100.0
-		if r == 0 {
-			return Number(principal / periods)
+		r := rate / 100.0
+		if strings.EqualFold(strings.TrimSpace(arg(3).DisplayString()), "decimal") {
+			r = rate
 		}
-		denom := 1 - math.Pow(1+r, -periods)
-		if denom == 0 {
+		if r <= -1 {
 			return Null()
 		}
-		return Number(principal * r / denom)
+		if r == 0 {
+			res := principal / periods
+			if math.IsNaN(res) || math.IsInf(res, 0) {
+				return Null()
+			}
+			return Number(res)
+		}
+		denom := -math.Expm1(-periods * math.Log1p(r))
+		if denom == 0 || math.IsNaN(denom) || math.IsInf(denom, 0) {
+			return Null()
+		}
+		res := principal * r / denom
+		if math.IsNaN(res) || math.IsInf(res, 0) {
+			return Null()
+		}
+		return Number(res)
 
 	case "Convert":
 		val, ok := arg(0).StrictFloat()

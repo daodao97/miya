@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"miya/internal/openui"
 	openuirender "miya/internal/openui/render"
@@ -11,7 +12,8 @@ import (
 
 // assistantMarkdown returns the Markdown options for assistant and bot replies,
 // rendering fenced ```openui / ```oui / ```openui-lang blocks as native MyGo
-// interactive UI while leaving user-authored fenced blocks as literal code.
+// interactive UI and standalone `:codex-file-citation` directives as file cards,
+// while leaving user-authored fenced blocks as literal code.
 func (app *View) assistantMarkdown() *markdown.Options {
 	if !app.openUIHooked {
 		app.openUIHooked = true
@@ -35,7 +37,13 @@ func (app *View) assistantMarkdown() *markdown.Options {
 	app.assistantMd.Resolve = app.Md.Resolve
 	app.assistantMd.CodeLink = app.Md.CodeLink
 	app.assistantMd.LoadImage = app.Md.LoadImage
-	app.assistantMd.Block = app.Md.Block
+	baseBlock := app.Md.Block
+	app.assistantMd.Block = func(doc *parser.Document, index int) bool {
+		if app.citationBlock(doc, index) {
+			return true
+		}
+		return baseBlock != nil && baseBlock(doc, index)
+	}
 	app.assistantMd.Reveal = app.Md.Reveal
 	return &app.assistantMd
 }

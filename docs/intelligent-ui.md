@@ -1,6 +1,6 @@
 # 原生 Intelligent UI（OpenUI Lang）架构与上游跟进指引
 
-本文档记录 Miya 原生 **Intelligent UI（OpenUI Lang 1.0）** 的实现架构、能力基线、设计边界，以及后续跟进上游项目 [thesysdev/open-intelligent-ui](https://github.com/thesysdev/open-intelligent-ui) 的标准同步流程。
+本文档记录 Miya 原生 **Intelligent UI（OpenUI Lang 1.0）** 的实现架构、能力基线、设计边界，以及后续跟进上游主仓 [thesysdev/openui](https://github.com/thesysdev/openui)（原独立示例仓 [thesysdev/open-intelligent-ui](https://github.com/thesysdev/open-intelligent-ui) 已迁入主仓 `packages/libraries/intelligent-ui`）的标准同步流程。
 
 ---
 
@@ -23,24 +23,23 @@
 
 | 项目 | 当前对齐基线 |
 | --- | --- |
-| 上游仓库 | <https://github.com/thesysdev/open-intelligent-ui> |
-| 对齐 Commit | `068982d31356`（2026-11-26，`Keep the chat, chess and clash pages light only (#63)`） |
-| 同步日期 | 2026-12-24 |
-| `@openuidev/intelligent-ui-library` | `^0.0.1` |
-| `@openuidev/lang-core` | `^1.1.1` |
-| `@openuidev/react-lang` | `^1.1.1` |
-| `@openuidev/react-ui`（兼容别名） | `^0.18.1` |
-| 上游差异对比入口 | <https://github.com/thesysdev/open-intelligent-ui/compare/068982d31356...main> |
+| 上游主仓 | <https://github.com/thesysdev/openui>（`packages/lang-core`、`packages/libraries/intelligent-ui`） |
+| 对齐 Commit | `85b35865`（2026-12-24，`fix(intelligent-ui): scope form actions and preserve wizard defaults (#2038)`） |
+| 同步日期 | 2026-12-28 |
+| `@openuidev/intelligent-ui-library` | `0.0.7` + `#2038` |
+| `@openuidev/lang-core` / `react-lang` | `1.4.2`（核心语言 1.0 对齐；跳过云端/网络查询相关特性） |
+| OpenUI Lang 文档基线 | <https://www.openui.com/docs/openui-lang>（2026-12-22） |
+| 上游差异对比入口 | <https://github.com/thesysdev/openui/compare/85b35865...main> |
 
 ### 上游重点关注路径
 
-检查上游更新时，优先看这几个位置的变化：
+检查上游更新时，优先看 `thesysdev/openui` 主仓的这几个位置：
 
-1. `package.json`：`@openuidev/lang-core`、`@openuidev/react-lang`、`@openuidev/intelligent-ui-library` 版本是否升级。
-2. `src/lib/library.ts`：新增/调整的组件原语、位置参数顺序、枚举选项与别名。
-3. `src/lib/actions.ts`：新增或调整的宿主动作（如 `@CopyToClipboard`、`@OpenUrl`、`@ToAssistant` 等）。
-4. `src/generated/system-prompt.txt`：面向模型的 OpenUI Lang 语法规范、新原语说明与最佳实践。
-5. `src/app/preview/` 或示例文件：新语法边界、流式行为或复杂组合范例。
+1. `packages/lang-core/CHANGELOG.md`：语言语法、解析器、内置函数与求值行为是否变化。
+2. `packages/libraries/intelligent-ui/CHANGELOG.md`：`intelligent-ui-library` 版本升级与组件 QA 修复。
+3. `packages/libraries/intelligent-ui/src/lib/`：新增/调整的组件原语、位置参数顺序、枚举选项与别名。
+4. `packages/libraries/intelligent-ui/src/lib/functions/`：新增或调整的内置 `@` 函数（如 `@Payment` 等）。
+5. `docs/content/docs/openui-lang/`：面向模型与开发者的 OpenUI Lang 规范变化。
 
 ---
 
@@ -60,7 +59,7 @@ Miya 将 OpenUI 拆为 **纯语言引擎**、**原生渲染层**、**宿主接�
 | `src/lib/actions.ts` + Markdown 代码块挂钩 | `internal/chat/view/openui.go` | 拦截助手/Bot 回复中的 `openui`/`oui`/`openui-lang` 代码块；绑定剪贴板、外链、追问回调 |
 | 宿主对话视图、翻译与页内查找 | `internal/chat/view/conversation_view.go`<br>`internal/chat/view/find_highlight.go`<br>`internal/chat/view/view_translate.go` | 接入 `assistantMarkdown()`，确保用户自己发的代码块保持原样、翻译与查找不破坏 OpenUI 块 |
 | 桌面端 / 移动端 `@ToAssistant` 发送 | `internal/controller/chat_controller.go`<br>`internal/ui/app.go`<br>`internal/ui/host.go`<br>`internal/mobile/mobile.go` | `SendPrompt` / `sendInteractivePrompt`：发追问消息且保留输入框草稿、跳过斜杠命令 |
-| `src/generated/system-prompt.txt`（精简指引 + 按需速查） | `internal/openui/prompt.go`<br>`internal/mcp/openui_resource.go`<br>`internal/mcp/server.go`<br>`internal/bot/preamble.go`<br>`internal/agent/codex/{send,session,adapter}.go`<br>`internal/agent/claude/send.go`<br>`internal/agent/antigravity/session.go`<br>`internal/agent/pi/native/assets/miya-system.md` | 统一精简常量 `openui.PromptHint`（~90 tokens，首轮后走 prompt cache）直注全量 Agent（Codex `developerInstructions`、Claude `--append-system-prompt`、Antigravity `systemPrompt`、Pi `miya-system.md`、Bot `preamble`），并将详细签名放在按需读取的 MCP 只读资源 `miya://openui/guide` 中 |
+| `src/generated/system-prompt.txt`（精简指引 + 渐进式技能/按需速查） | `internal/openui/{prompt,guide,skill}.go`<br>`internal/mcp/{openui_resource,server}.go`<br>`internal/mcp/config/launch.go`<br>`internal/bot/preamble.go`<br>`internal/agent/codex/{send,session,adapter}.go`<br>`internal/controller/codex_runtime.go`<br>`internal/agent/claude/send.go`<br>`internal/agent/antigravity/session.go`<br>`internal/agent/pi/native/assets/miya-system.md` | 统一精简常量 `openui.PromptHint`（~100 tokens，首轮后走 prompt cache）直注全量 Agent，共享单一真源 `openui.GuideMarkdown` 同时供 MCP 只读资源 `miya://openui/guide` 与受管渐进式技能 `miya-ui`（Codex 连接时通过 `skills/extraRoots/set` 自动注册）使用；Codex 会话级通过 `disabledPluginIds` 精准屏蔽不兼容的 `visualize`/`work-pets` 插件，并将 `show_ui`/`update_ui`/`close_ui` 纳入免审批与 MCP 前 250 字摘要 |
 | 单元测试与双端集成/截图测试 | `internal/openui/openui_test.go`<br>`tests/integration/openui_test.go` | 语法/求值/内置函数单测 + 桌面端/移动端流式渲染、表单校验、交互与双主题快照测试 |
 
 ---
@@ -81,8 +80,8 @@ Miya 将 OpenUI 拆为 **纯语言引擎**、**原生渲染层**、**宿主接�
 ### 4.2 组件原语
 
 - **布局**：`Col`、`Row`（兼容 `Buttons`）、`Box`、`Grid`、`Card`（`outline` / `soft` / `sunk` / `clear`）、`Carousel`、`Popover`、`Divider`、`Spacer`。
-- **排版与内容**：`Title`、`Text`（含行内 Markdown / 内联混排）、`Caption`、`Label`、`Badge`、`Link`、`List` / `ListItem`（含 `timeline`）、`Markdown`、`Quote`、`Callout`、`Code`（带一键复制）、`Math`、`Icon`、`Flashcard`、`Celebration`。
-- **交互输入与表单**：`Button`、`IconButton`、`Pressable`、`Input`、`TextArea`、`Select`、`SegmentedControl`、`Slider`、`Checkbox`、`RadioGroup`（`list` / `pills` / `cards`）、`DatePicker`、`Timer`、`Form`（校验规则：`required`、`min`、`max`、`minLength`、`maxLength`、`email`、`url`、`numeric`、`pattern`）。
+- **排版与内容**：`Title`、`Text`（含行内 Markdown / 内联混排）、`Caption`、`Label`、`Badge`、`Link`、`List` / `ListItem`（含 `timeline` 与小写图标名 marker 渲染）、`Markdown`、`Quote`、`Callout`、`Code`（带一键复制）、`Math`、`Icon`、`Image`（兼容 `Photo` / `SearchImage`）、`Flashcard`、`Celebration`。
+- **交互输入与表单**：`Button`、`IconButton`、`Pressable`、`Input`、`TextArea`、`Select`、`SegmentedControl`（支持 `onChange` 动作与 `label`）、`Slider`、`Checkbox`、`RadioGroup`（`list` / `pills` / `cards`）、`DatePicker`、`Timer`、`Form`（兼容 `Form(children)` 与 `Form(name, children)`；校验规则：`required`、`min`、`max`、`minLength`、`maxLength`、`email`、`url`、`numeric`、`pattern`）。
 - **数据与矢量图形**：
   - `Table(columns, rows)`（同时兼容 `Table([Col(...)])` 旧签名；数值列自动右对齐并开启 `tnum` 等宽数字，单元格支持嵌套组件）。
   - `Chart(type, data, x, series, format?, stacked?, height?)`：支持 `bar`、`horizontal-bar`、`line`、`area`、`pie`、`donut`、`scatter`（同时兼容 `BarChart` / `LineChart` / `AreaChart` / `HorizontalBarChart` / `PieChart` 别名）。
@@ -122,23 +121,16 @@ Miya 将 OpenUI 拆为 **纯语言引擎**、**原生渲染层**、**宿主接�
 ### 第一步：检查上游差异
 
 ```bash
-# 1. 查看自当前基线 068982d31356 以来的上游提交
-curl -sL "https://api.github.com/repos/thesysdev/open-intelligent-ui/compare/068982d31356...main" \
-  | python3 -c '
-import sys, json
-d = json.load(sys.stdin)
-print("ahead_by:", d.get("ahead_by"), "head:", d.get("merge_base_commit", {}).get("sha", "")[:12])
-for c in d.get("commits", []):
-    print("-", c["sha"][:12], c["commit"]["message"].splitlines()[0])
-for f in d.get("files", []):
-    print(" ", f["status"], f["filename"])
-'
+# 1. 查看自当前基线 85b35865 以来的 lang-core 与 intelligent-ui 提交
+curl -sL "https://api.github.com/repos/thesysdev/openui/commits?path=packages/lang-core&since=2026-12-24T00:00:00Z&per_page=30" \
+  | python3 -c 'import sys, json; [print("-", c["sha"][:8], c["commit"]["author"]["date"][:10], c["commit"]["message"].splitlines()[0]) for c in json.load(sys.stdin)]'
+curl -sL "https://api.github.com/repos/thesysdev/openui/commits?path=packages/libraries/intelligent-ui&since=2026-12-24T00:00:00Z&per_page=30" \
+  | python3 -c 'import sys, json; [print("-", c["sha"][:8], c["commit"]["author"]["date"][:10], c["commit"]["message"].splitlines()[0]) for c in json.load(sys.stdin)]'
 
-# 2. 查看上游最新关键文件（组件库 / 动作 / 提示词 / 依赖版本）
-curl -sL "https://raw.githubusercontent.com/thesysdev/open-intelligent-ui/main/package.json"
-curl -sL "https://raw.githubusercontent.com/thesysdev/open-intelligent-ui/main/src/lib/library.ts"
-curl -sL "https://raw.githubusercontent.com/thesysdev/open-intelligent-ui/main/src/lib/actions.ts"
-curl -sL "https://raw.githubusercontent.com/thesysdev/open-intelligent-ui/main/src/generated/system-prompt.txt"
+# 2. 查看上游最新关键文件（CHANGELOG / 组件库 / 内置函数 / 规范文档）
+curl -sL "https://raw.githubusercontent.com/thesysdev/openui/main/packages/lang-core/CHANGELOG.md" | head -n 80
+curl -sL "https://raw.githubusercontent.com/thesysdev/openui/main/packages/libraries/intelligent-ui/CHANGELOG.md" | head -n 80
+curl -sL "https://www.openui.com/docs/openui-lang/specification.mdx" | head -n 80
 ```
 
 ### 第二步：按变更类型落地改动

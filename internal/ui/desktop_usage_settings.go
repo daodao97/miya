@@ -109,7 +109,6 @@ func (app *App) subscriptionUsageCardForReading(r agentusage.Reading) {
 	c := ui.Current()
 	d := app.EnsureUsage()
 	agent := r.Agent
-	_, palette := app.usageTheme()
 	title := agentusage.AgentName(agent)
 	if r.ProfileName != "" && r.ProfileName != title {
 		title += " · " + r.ProfileName
@@ -133,7 +132,7 @@ func (app *App) subscriptionUsageCardForReading(r agentusage.Reading) {
 			usagePanelEmpty(r, d.Busy)
 		}
 		for _, w := range r.Windows {
-			usagePanelWindow(w, palette)
+			usagePanelWindow(w)
 		}
 		if agentmeta.UsageFor(agent).UsageReset {
 			app.usageResetSection(r, false)

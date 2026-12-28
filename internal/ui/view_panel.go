@@ -391,9 +391,6 @@ func (app *App) rightPanel(p *panelState) {
 	size := ui.Current().Size()
 	width := func() float32 {
 		app.revSignal().Get()
-		if !app.AgentPanelVisible() {
-			return app.panelWidth
-		}
 		available := size.Get().Width - 1
 		if app.sidebarVisible() {
 			available -= app.sidebarWidth + 1
@@ -554,7 +551,7 @@ func (app *App) panelTab(p *panelState, s *PanelSurface) {
 				app.Panel().Project.version().Get()
 				return p.Dirty(s)
 			}, func() {
-				ui.Box().Key("dirty").Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(style.Hex("#e0a030"))).Tooltip(tr("Unsaved changes. Press ⌘S to save."))
+				ui.Box().Key("dirty").Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(widgets.WarnInk)).Tooltip(tr("Unsaved changes. Press ⌘S to save."))
 			})
 		}
 		x := ui.ButtonBase().Key("close").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).Label(func() string { return tr("Close") + label() })
@@ -572,16 +569,13 @@ func (app *App) panelTab(p *panelState, s *PanelSurface) {
 
 func (app *App) panelChooser(p *panelState) {
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Padding(20, 20, 32, 20)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(360), style.Gap(16)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(0, 4, 0, 4)).Children(func() {
-				ui.Text(tr("Open a panel")).Style(widgets.SectionTitle(16))
-				ui.Text(tr("Choose what to show in the right panel")).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), widgets.ProseBody(1.45))
-			})
-			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-				for _, k := range surfaceKinds {
-					app.surfaceCard(p, k)
-				}
-			})
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(360), style.Gap(12)).Children(func() {
+			ui.Text(tr("Open a panel")).Style(widgets.SectionTitle(17), style.PaddingX(3))
+			rows := make([]func(), 0, len(surfaceKinds))
+			for _, k := range surfaceKinds {
+				rows = append(rows, func() { app.surfaceRow(p, k) })
+			}
+			widgets.SettingsList("", "", rows...)
 		})
 	})
 }
@@ -593,17 +587,16 @@ func (k surfaceKind) shortcutHint() string {
 	return ""
 }
 
-func (app *App) surfaceCard(p *panelState, k surfaceKind) {
-	card := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(11, 12), style.Radius(10), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Background(widgets.Panel), style.Cursor(style.CursorPointer)).Label(k.label())
-	card.Style(style.Hover(style.Background(widgets.Canvas), style.BorderColor(widgets.Border)), style.Pressed(style.Background(widgets.Pressed), style.BorderColor(widgets.Border)))
-	card.Style(widgets.HoverColors)
-	card.Children(func() {
-		ui.Row().Style(style.Width(34), style.Height(34), style.NoShrink(true), style.Radius(8), style.Background(widgets.Subtle), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			widgets.Icon(k.icon(), 17, widgets.Ink)
-		})
+func (app *App) surfaceRow(p *panelState, k surfaceKind) {
+	row := widgets.Quiet().Label(k.label()).Style(
+		style.Width(style.Fill), style.Height(style.Auto), style.MinHeight(58),
+		style.Gap(12), style.Padding(10, 14), style.Radius(0), widgets.HoverColors,
+	).FocusRingOffset(-2)
+	row.Children(func() {
+		widgets.Icon(k.icon(), 19, widgets.Muted)
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 			ui.Text(k.label()).Style(style.FontSize(widgets.TypeUI), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text(k.description()).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), style.LineHeight(1.4), style.MaxLines(2), style.Pretty(true))
+			ui.Text(k.description()).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), widgets.ProseBody(1.4))
 		})
 		if hint := k.shortcutHint(); hint != "" {
 			ui.Text(hint).Style(style.FontSize(11), style.TextColor(widgets.Faint), style.FontFeatures("tnum"), style.NoShrink(true))
@@ -611,7 +604,7 @@ func (app *App) surfaceCard(p *panelState, k surfaceKind) {
 			widgets.Icon("chevron-right", 14, widgets.Faint)
 		}
 	})
-	card.OnClick(func() {
+	row.OnClick(func() {
 		app.openSurface(p, k)
 	})
 }
@@ -1228,7 +1221,7 @@ func (app *App) gitSurface(p *panelProject, s *PanelSurface) {
 		})
 		local := !app.C.RemoteHost()
 		if local {
-			widgets.GitTabs(s.gitView, false, func() bool {
+			widgets.GitTabs(s.gitView, func() bool {
 				app.revSignal().Get()
 				return p.worktrees.busy
 			}, func() {

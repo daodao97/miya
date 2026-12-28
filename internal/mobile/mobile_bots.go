@@ -43,13 +43,14 @@ type MobileBots struct {
 	StatusNote    string
 	ConfirmDelete string
 
-	Group        widgets.GroupDraft
-	NewName      string
-	NewAvatar    string
-	NewPurpose   string
-	NewAgent     string
-	NewProfileID string
-	NewPolicy    string
+	Group         widgets.GroupDraft
+	NewName       string
+	NewAvatar     string
+	NewPurpose    string
+	NewAgent      string
+	NewProfileID  string
+	NewPolicy     string
+	templatesOpen bool
 
 	Detail           *bot.Detail
 	EditName         string
@@ -235,6 +236,7 @@ func (m *App) openNewBotMobile() {
 	b.NewName = ""
 	b.NewAvatar = ""
 	b.NewPurpose = ""
+	b.templatesOpen = false
 	b.NewAgent = m.composerAgent()
 	b.NewProfileID = ""
 	if len(m.State.Profiles) > 0 && b.NewAgent != "" {
@@ -314,7 +316,7 @@ func (m *App) drawerBots() {
 							case waiting:
 								widgets.SidebarWaitingDot(m.Dark, v.Name)
 							case running:
-								m.mobileRunningDot(15, tr("Working…"))
+								widgets.RunningDot(15, m.Pal.link).Key("running").Label(tr("Working…"))
 							case unread:
 								widgets.SidebarUnreadDot(m.Dark, v.Name)
 							}
@@ -539,48 +541,75 @@ func (m *App) mobileBotsListView() {
 	})
 }
 
+// Presets are optional. Keep the name and mission in reach even on a
+// narrow phone with large text, and show full descriptions on request.
+func (m *App) mobileBotTemplates(name, purpose *ui.Signal[string]) {
+	b := &m.Bots
+	open := widgets.ValueSignal(&b.templatesOpen)
+	m.settingsGroup("", tr("Optional presets to prefill name and mission."), func() {
+		toggle := m.settingsButton(tr("Starter templates")).Key("templates").Role(ui.RoleDisclosure).Expanded(open.Get).Disabled(b.Saving)
+		toggle.Children(func() {
+			widgets.Icon("stack-2", 20, m.Pal.muted)
+			ui.Text(tr("Starter templates")).Style(style.FontSize(m.Font(17)), style.Grow(1), style.MinWidth(0))
+			widgets.Turn(widgets.Icon("chevron-right", 14, m.Pal.muted), open, 90)
+		}).OnClick(func() { open.Set(!open.Peek()) })
+		ui.Show(open.Get, func() {
+			ui.Column().Key("template-list").Style(style.Width(style.Fill), widgets.Disclosure).Children(func() {
+				for i, tpl := range widgets.BotRoleTemplates() {
+					if i == 0 {
+						m.settingsSeparator()
+					} else {
+						m.insetSeparatorAt(16 + 28 + 12)
+					}
+					active := func() bool {
+						return strings.TrimSpace(name.Get()) == tpl.Name && strings.TrimSpace(purpose.Get()) == tpl.Purpose
+					}
+					row := m.settingsButton(tpl.Name).Key(tpl.ID).Description(tpl.Purpose).Checked(active).Style(style.Gap(12)).Disabled(b.Saving)
+					row.Children(func() {
+						widgets.BotAvatarBySpec(tpl.Avatar, tpl.Name, tpl.Name, false, false, 28, m.Pal.surface, m.Pal.ink)
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+							ui.Text(tpl.Name).Style(style.FontSize(m.Font(16)), style.FontWeight(500), style.TextColor(m.Pal.ink))
+							ui.Text(tpl.Purpose).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted), widgets.ProseBody(1.35))
+						})
+						ui.Show(active, func() { widgets.Icon("check", 18, m.Pal.link) })
+					}).OnClick(func() {
+						// Refresh recreates the field bindings. Set their source
+						// together before replacing the current controls.
+						b.NewName, b.NewPurpose, b.NewAvatar = tpl.Name, tpl.Purpose, tpl.Avatar
+						b.templatesOpen = false
+						m.Refresh()
+					})
+				}
+			})
+		})
+	})
+}
+
 func (m *App) mobileBotCreateView() {
 	b := &m.Bots
 	if m.State.Collaboration != nil && m.State.Collaboration.BotGroups {
 		b.Group.Draw(m.State.Bots, &b.NewName, b.Saving, m.Font(15), m.Refresh)
 	}
+	name, purpose := widgets.ValueSignal(&b.NewName), widgets.ValueSignal(&b.NewPurpose)
 	if b.Group.Mode == "" {
-		m.settingsGroup(tr("Starter templates"), tr("Optional presets to prefill name and mission."), func() {
-			for i, tpl := range widgets.BotRoleTemplates() {
-				tpl := tpl
-				if i > 0 {
-					m.settingsSeparator()
-				}
-				active := strings.TrimSpace(b.NewName) == tpl.Name && strings.TrimSpace(b.NewPurpose) == tpl.Purpose
-				row := m.settingsButton(tpl.Name).Style(style.Gap(12)).Disabled(b.Saving)
-				row.Children(func() {
-					widgets.BotAvatarBySpec(tpl.Avatar, tpl.Name, tpl.Name, false, false, 28, m.Pal.surface, m.Pal.ink)
-					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						ui.Text(tpl.Name).Style(style.FontSize(m.Font(15)), style.FontWeight(500), style.TextColor(m.Pal.ink))
-						ui.Text(tpl.Purpose).Style(style.FontSize(m.Font(12)), style.TextColor(m.Pal.muted), style.MaxLines(2), style.Ellipsis("…"))
-					})
-					if active {
-						widgets.Icon("check", 18, m.Pal.link)
-					}
-				})
-				row.OnClick(func() {
-					defer m.Refresh()
-					b.NewName = tpl.Name
-					b.NewPurpose = tpl.Purpose
-					b.NewAvatar = tpl.Avatar
-				})
-			}
-		})
+		m.mobileBotTemplates(name, purpose)
+	}
+	nameHint := tr("For example, Scout")
+	purposeHint := tr("Optional: what this bot is for and how it should work")
+	if m.textScale > 1.3 {
+		// The visible labels stay above the inputs. Keep examples from
+		// overflowing a single line at accessibility sizes.
+		nameHint, purposeHint = "", tr("Optional")
 	}
 	m.settingsGroup(tr("Identity"), tr("Written to SOUL.md as the bot's starting mission."), func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			ui.Text(tr("Name")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
-			m.mobileInput("mbot-name", &b.NewName, tr("Name"), tr("For example, Scout"), true)
+			m.mobileInputSignal("mbot-name", name, tr("Name"), nameHint, true)
 		})
 		m.settingsSeparator()
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
 			ui.Text(tr("Purpose")).Style(style.FontSize(m.Font(13)), style.TextColor(m.Pal.muted))
-			m.mobileTextArea("mbot-purpose", &b.NewPurpose, tr("Purpose"), tr("Optional: what this bot is for and how it should work"), 3, 6, true)
+			m.mobileTextAreaSignal("mbot-purpose", purpose, tr("Purpose"), purposeHint, 3, 6, true)
 		})
 		m.settingsSeparator()
 		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16), style.Gap(8)).Children(func() {
@@ -605,7 +634,9 @@ func (m *App) mobileBotCreateView() {
 	})
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-		m.primaryActionButton("mbot-create", b.Group.SubmitLabel(), b.Saving || b.NewAgent == "" || b.Group.MissingMembers() || strings.TrimSpace(b.NewName) == "").OnClick(func() {
+		m.primaryActionButton("mbot-create", b.Group.SubmitLabel(), func() bool {
+			return b.Saving || b.NewAgent == "" || b.Group.MissingMembers() || strings.TrimSpace(name.Get()) == ""
+		}).OnClick(func() {
 			defer m.Refresh()
 			b.Saving = true
 			m.sendBotRequest(phoneproto.BotRequest{
@@ -1119,11 +1150,12 @@ func (m *App) mobileBotMemoryTab(d *bot.Detail) {
 		if len(d.Rules) > 0 {
 			m.settingsSeparator()
 		}
+		newRule := widgets.ValueSignal(&b.NewRuleText)
 		ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16), style.Gap(8)).Children(func() {
-			m.mobileInput("mnew-rule", &b.NewRuleText, tr("Standing rules"), tr("Add a standing preference (e.g. Always lead with conclusions)…"), true)
+			m.mobileInputSignal("mnew-rule", newRule, tr("Standing rules"), tr("Add a standing preference (e.g. Always lead with conclusions)…"), true)
 		})
 		m.settingsSeparator()
-		m.settingsAction(tr("Add")).Disabled(b.Saving || strings.TrimSpace(b.NewRuleText) == "").OnClick(func() {
+		m.settingsAction(tr("Add")).Disabled(func() bool { return b.Saving || strings.TrimSpace(newRule.Get()) == "" }).OnClick(func() {
 			defer m.Refresh()
 			text := strings.TrimSpace(b.NewRuleText)
 			if text == "" {
@@ -1263,7 +1295,7 @@ func (m *App) mobileBotAutomationsTab(d *bot.Detail) {
 					})
 					switch {
 					case a.Running:
-						m.mobileBotPill(tr("Running"), p.link, p.link.Alpha(0.14))
+						m.mobileBotPill(tr("Running"), widgets.LinkInk, p.link.Alpha(0.14))
 					case !a.Enabled:
 						m.mobileBotPill(tr("Paused"), p.muted, p.surface)
 					default:
@@ -1366,7 +1398,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 						case "connected":
 							fg, bg = p.ok, p.ok.Alpha(0.14)
 						case "connecting":
-							fg, bg = p.link, p.link.Alpha(0.14)
+							fg, bg = widgets.LinkInk, p.link.Alpha(0.14)
 						case "error":
 							fg, bg = p.danger, p.danger.Alpha(0.14)
 						}
@@ -1389,7 +1421,7 @@ func (m *App) mobileBotChannelsTab(d *bot.Detail) {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Padding(2, 0, 0, 0)).Children(func() {
 						editBtn := m.phoneButtonBase().Style(style.MinHeight(44), style.Padding(4, 2)).Disabled(b.Saving)
 						editBtn.Children(func() {
-							ui.Text(tr("Edit")).Style(style.FontSize(m.Font(15)), style.TextColor(p.link))
+							ui.Text(tr("Edit")).Style(style.FontSize(m.Font(15)), style.TextColor(widgets.LinkInk))
 						})
 						editBtn.OnClick(func() {
 							defer m.Refresh()
@@ -1555,7 +1587,9 @@ func (m *App) inboxPalette() widgets.InboxPalette {
 		Muted:       p.muted,
 		Faint:       p.muted,
 		Accent:      p.link,
-		AccentInk:   style.RGB(255, 255, 255),
+		ActionFill:  widgets.ActionFill,
+		Link:        widgets.LinkInk,
+		AccentInk:   widgets.OnAction,
 		OK:          p.ok,
 		Warn:        p.warn,
 		Danger:      p.danger,
@@ -1572,7 +1606,6 @@ func (m *App) botInbox() {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(18)).Children(func() {
 		m.mobileSegmented("bot-inbox", tr("Bots"), tab, false, func(i int) {
 			b.Mode = []string{"messages", "items"}[i]
-			m.Refresh()
 		}, tr("Messages"), tr("Work items"))
 		waitingReason := func(t model.Thread) string {
 			return m.State.Waiting[appmodel.DesktopUnreadKey(t)]
@@ -1589,6 +1622,7 @@ func (m *App) botInbox() {
 					Unread:        m.completionUnread,
 					Open:          m.OpenThread,
 					Start:         func(v bot.View) { m.openBotChat(v, false); m.Refresh() },
+					NewBot:        m.openNewBotMobile,
 					Palette:       pal,
 					Mobile:        true,
 					Dark:          m.Dark,

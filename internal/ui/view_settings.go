@@ -22,8 +22,8 @@ import (
 	"miya/internal/widgets"
 )
 
-// settingsPane is one page of Settings, chosen from the toolbar.
-type settingsPane struct{ title, icon string }
+// paneTab identifies a page in a desktop settings toolbar.
+type paneTab struct{ title, icon string }
 
 // The Settings panes, in toolbar order.
 const (
@@ -37,8 +37,8 @@ const (
 	AdvancedSettingsTab
 )
 
-func settingsPanes() []settingsPane {
-	return []settingsPane{
+func settingsPanes() []paneTab {
+	return []paneTab{
 		GeneralSettingsTab:    {tr("General"), "settings"},
 		AgentsSettingsTab:     {tr("Agents"), "terminal-2"},
 		AccountSettingsTab:    {tr("Account"), "user-circle"},
@@ -57,86 +57,126 @@ const (
 	remoteControlSettingsTab = PhoneSettingsTab
 )
 
-// settingsView lays Settings out like a macOS settings window: a centered
-// toolbar of panes over one centered column of grouped settings.
+// The tabs remain reachable while a long pane scrolls. Each tab owns its
+// scroll view so a new pane opens at the top and live refreshes keep its place.
 func (app *App) settingsView() {
-	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(28)).Children(func() {
-		ui.Dynamic(func() { app.track(); app.settingsToolbar() })
-		// Keep the pane slot mounted while its contents update.
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Center)).Children(func() {
+		app.settingsToolbar()
 		ui.DynamicOn(func() int {
 			app.revSignal().Get()
 			return app.SettingsTab
 		}, func(tab int) {
-			ui.Column().Key(tab).Style(style.Width(style.Fill), style.MaxWidth(680), style.MinWidth(0), style.Gap(28), widgets.CrossFade).Children(func() {
-				ui.Dynamic(func() {
-					app.track()
-					switch tab {
-					case AgentsSettingsTab:
-						app.agentsPane()
-					case AccountSettingsTab:
-						app.account.view()
-					case UsageSettingsTab:
-						app.usageStatsView()
-					case PhoneSettingsTab:
-						app.phoneSettings()
-						app.remoteControlSettings()
-					case MemorySettingsTab:
-						app.memoryView()
-					case ExtensionsSettingsTab:
-						app.extensionSettings(false)
-					case AdvancedSettingsTab:
-						app.ServiceSettings()
-						app.webhookSettings()
-						if runtime.GOOS == "darwin" {
-							app.browserSettings()
-						}
-					default:
-						app.generalSettings()
-					}
+			scroll := ui.ScrollView().Key(tab).Role(ui.RoleTabPanel).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade)
+			scroll.Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.MaxWidth(widgets.ReadableContentWidth), style.MinWidth(0), style.Gap(26)).Children(func() {
+						ui.Dynamic(func() {
+							app.track()
+							app.settingsPane(tab)
+						})
+					})
 				})
 			})
+			widgets.ScrollbarsWhileScrolling(scroll)
 		})
 	})
 }
 
-// settingsToolbar is the row of panes: an icon over its name, the chosen
-// one on a soft fill, as in Safari's and Mail's settings.
+func (app *App) settingsPane(tab int) {
+	switch tab {
+	case AgentsSettingsTab:
+		app.agentsPane()
+	case AccountSettingsTab:
+		app.account.view()
+	case UsageSettingsTab:
+		app.usageStatsView()
+	case PhoneSettingsTab:
+		app.phoneSettings()
+		app.remoteControlSettings()
+	case MemorySettingsTab:
+		app.memoryView()
+	case ExtensionsSettingsTab:
+		app.extensionSettings(false)
+	case AdvancedSettingsTab:
+		app.ServiceSettings()
+		app.webhookSettings()
+		if runtime.GOOS == "darwin" {
+			app.browserSettings()
+		}
+	default:
+		app.generalSettings()
+	}
+}
+
 func (app *App) settingsToolbar() {
-	ui.Row().Style(style.Wrap(true), style.Justify(style.Center), style.Gap(2), style.Padding(3)).Role(ui.RoleTabList).Children(func() {
-		for i, pane := range settingsPanes() {
-			i, pane := i, pane
-			chosen := app.SettingsTab == i
-			b := ui.ButtonBase().Key(pane.icon).Style(style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Center), style.Gap(3), style.MinWidth(76), style.Height(54), style.Padding(0, 10, 0, 10), style.Radius(8), style.Cursor(style.CursorPointer)).Label(pane.title)
-			color, weight := widgets.Muted, 400
-			switch {
-			case chosen:
-				b.Style(style.Background(widgets.Chosen))
-				color, weight = widgets.Ink, 500
-			default:
-				b.Style(style.Hover(style.Background(widgets.Hover), style.TextColor(widgets.Ink)))
-			}
-			b.Style(widgets.HoverColors)
-			b.Children(func() {
-				widgets.Icon(pane.icon, 22, color)
-				ui.Text(pane.title).Style(style.FontSize(11), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
-			})
-			b.OnClick(func() {
-				defer app.Bump()
-				if !chosen {
-					app.SettingsTab = i
-					if i == remoteControlSettingsTab {
-						app.refreshRemotePermissions()
-					} else if i == ExtensionsSettingsTab {
-						app.extensions.invalidate()
-					} else if i == AdvancedSettingsTab && runtime.GOOS == "darwin" {
-						app.refreshChromeProfiles()
-					} else if i == UsageSettingsTab {
-						app.ensureUsageStatsLoaded(false)
+	app.paneToolbar("settings-tabs", tr("Settings"), settingsPanes(), func() int { return app.SettingsTab }, nil, func(tab int) {
+		app.SettingsTab = tab
+		app.prepareSettingsTab()
+	})
+	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(widgets.Line))
+}
+
+// Keep pointer, keyboard and accessibility selection in sync, including when
+// a shortcut changes the selected pane from outside this toolbar.
+func (app *App) paneToolbar(key, label string, panes []paneTab, current func() int, badge func(int), choose func(int)) {
+	selected := ui.NewSignal(current())
+	ui.Watch(func() int {
+		app.revSignal().Get()
+		return current()
+	}, func(tab, _ int) { selected.Set(tab) })
+	tabs := ui.TabsBase(selected)
+	tabs.List.Key(key).Label(label).Style(
+		style.Width(style.Fill), style.MaxWidth(min(widgets.ReadableContentWidth+24, float32(len(panes))*100)),
+		style.Wrap(true), style.Justify(style.Center), style.Gap(3), style.Padding(6, 12, 10, 12),
+	).Children(func() {
+		for i, pane := range panes {
+			chosen := func() bool { return selected.Get() == i }
+			tab := tabs.Tab().Key(pane.icon).Label(pane.title).FocusRingColor(widgets.Accent)
+			tab.Style(
+				style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Center),
+				style.Grow(1), style.Basis(style.Auto), style.MinWidth(48), style.Height(52), style.PaddingX(4), style.Gap(4),
+				style.Radius(9), style.Cursor(style.CursorPointer), style.TextColor(widgets.Muted),
+				style.Hover(style.Background(widgets.Hover), style.TextColor(widgets.Ink)),
+				style.Checked(style.Background(widgets.NavigationSelection), style.TextColor(widgets.LinkInk)),
+				style.Pressed(style.Background(widgets.Pressed)), widgets.HoverColors,
+			).Children(func() {
+				widgets.Icon(pane.icon, 21, widgets.Muted).Style(style.TextColor(func() style.Color {
+					if chosen() {
+						return widgets.LinkInk
 					}
-				}
+					return widgets.Muted
+				}))
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					ui.Text(pane.title).Style(style.FontSize(widgets.TypeCaption), style.FontWeight(500), style.SingleLine(true))
+					if badge != nil {
+						badge(i)
+					}
+				})
 			})
 		}
 	})
+	tabs.List.OnChange(func() {
+		if tab := selected.Peek(); current() != tab {
+			choose(tab)
+			app.Bump()
+		}
+	})
+}
+
+// A direct shortcut and a toolbar selection load the same pane data.
+func (app *App) prepareSettingsTab() {
+	switch app.SettingsTab {
+	case remoteControlSettingsTab:
+		app.refreshRemotePermissions()
+	case ExtensionsSettingsTab:
+		app.extensions.invalidate()
+	case AdvancedSettingsTab:
+		if runtime.GOOS == "darwin" {
+			app.refreshChromeProfiles()
+		}
+	case UsageSettingsTab:
+		app.ensureUsageStatsLoaded(false)
+	}
 }
 
 // generalSettings is how Miya itself looks, speaks and keeps current.

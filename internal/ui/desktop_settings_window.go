@@ -28,18 +28,7 @@ func (app *App) openSettings(tab int) bool {
 	if tab >= 0 {
 		app.SettingsTab = tab
 	}
-	if app.SettingsTab == ExtensionsSettingsTab {
-		app.extensions.invalidate()
-	}
-	if app.SettingsTab == remoteControlSettingsTab {
-		app.refreshRemotePermissions()
-	}
-	if app.SettingsTab == AdvancedSettingsTab && runtime.GOOS == "darwin" {
-		app.refreshChromeProfiles()
-	}
-	if app.SettingsTab == UsageSettingsTab {
-		app.ensureUsageStatsLoaded(false)
-	}
+	app.prepareSettingsTab()
 	if settingsWindowOpener != nil && !app.Mobile {
 		if app.Section == "Settings" {
 			app.Section = ""
@@ -138,14 +127,10 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	ctx.SetTheme(app.Theme)
 
 	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(52), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
-			ui.Text(tr("Settings")+" · "+m.workspaceTitle(id)).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Row().Style(s.Width(s.Fill), s.Height(44), s.NoShrink(true), s.PaddingX(88), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
+			ui.Text(tr("Settings")+" · "+m.workspaceTitle(id)).Style(s.MinWidth(0), s.FontSize(widgets.TypeTitle), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
 		})
-		ui.ScrollView().Key("settings-window").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Padding(4, 28, 28, 28)).Children(func() {
-				ui.Dynamic(func() { app.track(); app.settingsView() })
-			})
-		})
+		app.settingsView()
 	})
 	app.profileDialogView()
 	app.providerDialogView()

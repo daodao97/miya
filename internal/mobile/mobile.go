@@ -267,6 +267,8 @@ var ErrIncompatible = errors.New(tr("Incompatible desktop version. Update both t
 // systemBlue, systemGreen, systemOrange, systemRed, opaqueSeparator).
 type mobilePalette struct {
 	Bg, surface, ink, muted, line, sep, bubble, ok, warn, danger mygostyle.Color
+	// The switch track keeps its native green, independently of text contrast.
+	switchOn mygostyle.Color
 	// link colors links and iOS tint actions, unified with UIKit chrome.
 	link mygostyle.Color
 	// drawer stands out from the page behind its scrim.
@@ -274,16 +276,16 @@ type mobilePalette struct {
 }
 
 var LightPalette = mobilePalette{
-	Bg: mygostyle.Hex("#ffffff"), surface: mygostyle.Hex("#f2f2f7"), ink: mygostyle.Hex("#141416"), muted: mygostyle.Hex("#8e8e93"),
+	Bg: mygostyle.Hex("#ffffff"), surface: mygostyle.Hex("#f2f2f7"), ink: mygostyle.Hex("#141416"), muted: mygostyle.Hex("#65656c"),
 	line: mygostyle.Hex("#e5e5ea"), sep: mygostyle.Hex("#c6c6c8"), bubble: mygostyle.Hex("#f2f2f7"),
-	ok: mygostyle.Hex("#34c759"), warn: mygostyle.Hex("#ff9500"), danger: mygostyle.Hex("#ff3b30"), Drawer: mygostyle.Hex("#ffffff"),
+	switchOn: mygostyle.Hex("#34c759"), ok: mygostyle.Hex("#18693b"), warn: mygostyle.Hex("#855000"), danger: mygostyle.Hex("#b1202b"), Drawer: mygostyle.Hex("#ffffff"),
 	link: mygostyle.Hex("#007aff"),
 }
 
 var DarkPalette = mobilePalette{
-	Bg: mygostyle.Hex("#000000"), surface: mygostyle.Hex("#1c1c1e"), ink: mygostyle.Hex("#f5f5f7"), muted: mygostyle.Hex("#8e8e93"),
+	Bg: mygostyle.Hex("#000000"), surface: mygostyle.Hex("#1c1c1e"), ink: mygostyle.Hex("#f5f5f7"), muted: mygostyle.Hex("#a9a9b1"),
 	line: mygostyle.Hex("#2c2c2e"), sep: mygostyle.Hex("#38383a"), bubble: mygostyle.Hex("#1c1c1e"),
-	ok: mygostyle.Hex("#30d158"), warn: mygostyle.Hex("#ff9f0a"), danger: mygostyle.Hex("#ff453a"), Drawer: mygostyle.Hex("#000000"),
+	switchOn: mygostyle.Hex("#30d158"), ok: mygostyle.Hex("#4cc38a"), warn: mygostyle.Hex("#f5b95c"), danger: mygostyle.Hex("#ff8484"), Drawer: mygostyle.Hex("#000000"),
 	link: mygostyle.Hex("#0a84ff"),
 }
 
@@ -295,7 +297,8 @@ func (m *App) paletteTheme(dark bool) (mobilePalette, *ui.Theme) {
 		p, t = DarkPalette, ui.DarkTheme()
 	}
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Bg, p.surface, p.line, p.line
-	t.Text, t.TextMuted, t.Accent, t.AccentText = p.ink, p.muted, p.ink, p.Bg
+	t.Text, t.TextMuted = p.ink, p.muted
+	widgets.ApplyActionPalette(t)
 	t.Danger, t.Success, t.Warning = p.danger, p.ok, p.warn
 	t.FontSize = m.Font(16)
 	return p, t
@@ -307,7 +310,7 @@ func (m *App) ApplyPalette(dark bool) {
 	widgets.Canvas, widgets.Side, widgets.Panel, widgets.Ink, widgets.Muted, widgets.Line = p.Bg, p.Bg, p.Bg, p.ink, p.muted, p.line
 	widgets.Hover, widgets.Chosen, widgets.Bubble, widgets.Danger = p.surface, p.surface, p.bubble, p.danger
 	m.View.Theme = t
-	m.View.Md.Theme = widgets.MobileMarkdownTheme(t.FontSize, p.link, p.muted, p.surface, p.line)
+	m.View.Md.Theme = widgets.MobileMarkdownTheme(t.FontSize, widgets.LinkInk, p.muted, p.surface, p.line)
 }
 
 func NewMobileApp() *App {
@@ -1825,6 +1828,10 @@ func (m *App) buildRoot() {
 	}
 }
 
+func retrySeconds(remaining time.Duration) int {
+	return int((remaining + time.Second - 1) / time.Second)
+}
+
 // Keep a single timer for the current retry, even as the visible page changes.
 func (m *App) watchReconnectCountdown(c *ui.Context) {
 	type retry struct {
@@ -1853,7 +1860,7 @@ func (m *App) watchReconnectCountdown(c *ui.Context) {
 			if remaining <= 0 {
 				m.Status = tr("Reconnecting to desktop…")
 			} else {
-				seconds := int((remaining + time.Second - 1) / time.Second)
+				seconds := retrySeconds(remaining)
 				m.Status = fmt.Sprintf(tr("Disconnected. Retrying in %d seconds."), seconds)
 				if r.reason != "" {
 					m.Status += ": " + r.reason
@@ -1888,52 +1895,61 @@ func (m *App) pill(key, label string, primary bool) ui.Element {
 
 func (m *App) pairView() {
 	p := m.Pal
-	ui.ScrollView().Key("pair-scroll").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(460), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(16), mygostyle.Padding(28, 24, 32, 24)).Children(func() {
-			ui.Row().Style(mygostyle.Width(64), mygostyle.Height(64), mygostyle.Radius(16), mygostyle.Background(p.surface), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
-				widgets.Icon("terminal-2", 30, p.ink)
-			})
-			ui.Text(tr("Connect to Miya")).Style(mygostyle.FontSize(m.Font(26)), mygostyle.FontWeight(700), mygostyle.Margin(6, 0, 0, 0))
-			ui.Text(tr("On your computer, open Miya → Settings → Connections, choose Allow remote workspace, then scan the QR code.")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.TextColor(p.muted), mygostyle.LineHeight(1.5))
-			scan := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(50), mygostyle.Radius(mobileRadiusCard), mygostyle.Background(p.link), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(8)).Label(tr("Scan to connect"))
+	scroll := ui.ScrollView().Key("pair-scroll").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0))
+	scroll.Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(480), mygostyle.AlignSelf(mygostyle.Center), mygostyle.MinHeight(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(16), mygostyle.Padding(24, 24, 40, 24)).Children(func() {
+			widgets.Icon("devices", 44, p.link)
+			ui.Text(tr("Connect to Miya")).Style(widgets.DisplayTitle(m.Font(26)), mygostyle.Balance(false))
+			ui.Text(tr("On your computer, open Miya → Settings → Connections, choose Allow remote workspace, then scan the QR code.")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.TextColor(p.muted), widgets.ProseBody(1.4))
+			code := widgets.ValueSignal(&m.Paste)
+			hasCode := ui.NewMemo(func() bool { return strings.TrimSpace(code.Get()) != "" })
+			scanning := func() bool { m.revision().Get(); return m.scanning }
+			scan := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(50), mygostyle.Padding(10, 12), mygostyle.Radius(mobileRadiusCard), mygostyle.Background(func() mygostyle.Color {
+				if hasCode.Get() {
+					return widgets.NavigationSelection
+				}
+				return widgets.ActionFill
+			}), mygostyle.Justify(mygostyle.Center)).Label(tr("Scan to connect")).Disabled(scanning)
 			scan.Children(func() {
-				ui.Show(func() bool { m.revision().Get(); return m.scanning }, func() {
-					ui.Spinner().Style(mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
+				ui.Show(scanning, func() {
+					ui.Spinner()
 				})
-				ui.Text(tr("Scan to connect")).Style(mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.RGB(255, 255, 255)))
+				ui.Text(tr("Scan to connect")).Style(mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(600), mygostyle.MinWidth(0), mygostyle.TextAlign(mygostyle.Center), mygostyle.TextColor(func() mygostyle.Color {
+					if hasCode.Get() {
+						return widgets.LinkInk
+					}
+					return widgets.OnAction
+				}))
 			})
 			scan.OnClick(func() {
 				defer m.Refresh()
 				m.scan()
 			})
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(10), mygostyle.Padding(12), mygostyle.Background(p.surface), mygostyle.Radius(mobileRadiusCard)).Children(func() {
-				input := ui.TextInput(widgets.ValueSignal(&m.Paste)).Placeholder(tr("Or paste a connection code")).Keyboard(ui.KeyboardASCII).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
-				input.Key("paste").Label(tr("Desktop connection code")).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.FontSize(m.Font(16)), mygostyle.Background(m.groupedSurface()), mygostyle.BorderWidth(0.5), mygostyle.BorderColor(p.line), mygostyle.Radius(mobileRadiusControl))
-
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(10), mygostyle.Margin(8, 0, 0, 0)).Children(func() {
+				ui.Text(tr("Or paste a connection code")).Style(mygostyle.FontSize(m.Font(14)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted))
+				input := m.mobileInputSignal("paste", code, tr("Desktop connection code"), "miya://…", false).Keyboard(ui.KeyboardASCII).Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 				m.pairInput.restore(input)
-				input.OnSubmit(func() {
-					defer m.Refresh()
-					if strings.TrimSpace(m.Paste) != "" {
-						m.pair(m.Paste)
+				submit := func() {
+					if raw := strings.TrimSpace(code.Peek()); raw != "" && !m.scanning {
+						m.pair(raw)
+						m.Refresh()
 					}
-				})
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
-					pasteBtn := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.MinHeight(44), mygostyle.Radius(mobileRadiusControl), mygostyle.Background(m.groupedSurface()), mygostyle.Justify(mygostyle.Center)).KeepFocus().Label(tr("Paste"))
-					pasteBtn.Children(func() {
-						ui.Text(tr("Paste")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(500), mygostyle.TextColor(p.link))
+				}
+				input.OnSubmit(submit)
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(10), mygostyle.Align(mygostyle.Stretch)).Children(func() {
+					paste := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.Padding(8, 4), mygostyle.Background(p.surface), mygostyle.Justify(mygostyle.Center)).KeepFocus().Label(tr("Paste"))
+					paste.Children(func() {
+						ui.Text(tr("Paste")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(500), mygostyle.TextColor(widgets.LinkInk), mygostyle.TextAlign(mygostyle.Center))
 					})
-					pasteBtn.OnClick(func() {
+					paste.OnClick(func() {
 						defer m.Refresh()
 						m.pairInput.paste(input, &m.Paste, false)
 					})
-					connectBtn := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.MinHeight(44), mygostyle.Radius(mobileRadiusControl), mygostyle.Background(p.ink), mygostyle.Justify(mygostyle.Center)).Label(tr("Connect"))
-					connectBtn.Children(func() {
-						ui.Text(tr("Connect")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(600), mygostyle.TextColor(p.Bg))
+					connect := m.phoneButton().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.Padding(8, 4), mygostyle.Justify(mygostyle.Center), mygostyle.Background(widgets.ActionFill), mygostyle.TextColor(widgets.OnAction), mygostyle.Disabled(mygostyle.Background(p.line), mygostyle.TextColor(p.muted))).Label(tr("Connect")).Disabled(func() bool { return !hasCode.Get() || scanning() })
+					connect.Children(func() {
+						ui.Text(tr("Connect")).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(600), mygostyle.TextAlign(mygostyle.Center))
 					})
-					connectBtn.OnClick(func() {
-						defer m.Refresh()
-						m.pair(m.Paste)
-					})
+					connect.OnClick(submit)
 				})
 			})
 			ui.DynamicOn(func() string { m.revision().Get(); return m.err }, func(message string) {
@@ -1953,50 +1969,70 @@ func (m *App) pairView() {
 
 func (m *App) listView(drawerVisible func() bool) {
 	p := m.Pal
-	prevPath := m.activeNavPath
-	m.activeNavPath = "/"
-	defer func() { m.activeNavPath = prevPath }()
-	ui.Column().Key("home-nav").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(56), mygostyle.Padding(0, 12), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
-			ui.Row().Key("nav-leading").Style(mygostyle.MinWidth(44), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start)).Children(func() {
-				m.navAction("menu", tr("Desktop connections"), "layout-sidebar").OnClick(func() {
-					defer m.Refresh()
-					m.Menu = !m.DrawerVisible
-				})
+	// The picker closes over a mounted page. Refresh the editor's owner
+	// and More together only when the selected path changes.
+	projectPath := ui.NewMemo(func() string {
+		m.revision().Get()
+		return m.selectedProject().Path
+	})
+	m.navBar(navBarOptions{
+		Path: "/", Title: "Miya",
+		Leading: func() {
+			m.navActionTinted("menu", tr("Desktop connections"), "layout-sidebar", 22, p.ink).Expanded(drawerVisible).OnClick(func() {
+				defer m.Refresh()
+				m.Menu = !m.DrawerVisible
 			})
-			ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Gap(2)).Children(func() {
-				ui.Text("Miya").Style(mygostyle.FontSize(min(m.Font(16), 22)), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
-				ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
-					dot, label := p.muted, m.HeaderConnectionLine()
-					if label == "" {
-						dot, label = p.ok, m.DesktopName()
-						if label == "" {
-							label = tr("Connected")
-						}
+		},
+		SubtitleView: func() {
+			c := ui.Current()
+			label := ui.NewMemo(func() string {
+				m.revision().Get()
+				// The full connection error is available in Settings. Keep the
+				// countdown readable even between the two buttons on a narrow phone.
+				if m.err == "" && !m.RetryAt.IsZero() {
+					if wait := m.RetryAt.Sub(c.Now()); wait > 0 {
+						return fmt.Sprintf(tr("Offline · Retrying in %ds"), retrySeconds(wait))
 					}
-					// Connecting, connected and retrying cross over in place.
-					ui.Box().Key("dot").Style(mygostyle.Width(6), mygostyle.Height(6), mygostyle.Radius(3), mygostyle.Background(dot)).Style(widgets.HoverColors)
-					ui.Text(strings.TrimSuffix(label, ".local")).Style(mygostyle.FontSize(min(m.Font(12), 15)), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).ContentTransition(ui.ContentTransition{})
-				})
+					return tr("Reconnecting…")
+				}
+				return m.HeaderConnectionLine()
 			})
-			ui.Row().Key("nav-trailing").Style(mygostyle.MinWidth(44), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End)).Children(func() {
-				more := m.navAction("more", tr("More"), "dots")
-				m.conversationActions(more, m.selectedProject().Path)
+			ui.Row().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+				ui.Box().Key("dot").Style(mygostyle.Width(6), mygostyle.Height(6), mygostyle.NoShrink(true), mygostyle.Radius(3), mygostyle.Background(func() mygostyle.Color {
+					if label.Get() == "" {
+						return p.ok
+					}
+					return p.muted
+				})).Style(widgets.HoverColors)
+				ui.Text(func() string {
+					if status := label.Get(); status != "" {
+						return status
+					}
+					m.revision().Get()
+					return textutil.FirstNonEmpty(strings.TrimSuffix(m.DesktopName(), ".local"), tr("Connected"))
+				}).Style(widgets.TabularNums, mygostyle.MinWidth(0), mygostyle.FontSize(min(m.Font(12), 15)), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+			})
+		},
+		Trailing: func() {
+			ui.DynamicOn(projectPath.Get, func(path string) {
+				m.conversationActions(m.navActionTinted("more", tr("More"), "dots", 22, p.ink), path)
+			})
+		},
+	})
+	ui.DynamicOn(projectPath.Get, func(path string) {
+		if path != "" {
+			m.newConversationView(path, drawerVisible)
+			m.composer(m.composerAgent)
+			return
+		}
+		ui.Column().Style(mygostyle.Grow(1), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Show(func() bool { m.revision().Get(); return m.Connected }, func() {
+				ui.Text(tr("No projects on this desktop yet")).Style(mygostyle.TextColor(p.muted))
+			}, func() {
+				ui.Spinner()
 			})
 		})
 	})
-	if len(m.State.Projects) == 0 {
-		ui.Column().Style(mygostyle.Grow(1), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
-			if m.Connected {
-				ui.Text(tr("No projects on this desktop yet")).Style(mygostyle.TextColor(p.muted))
-			} else {
-				ui.Spinner()
-			}
-		})
-		return
-	}
-	m.newConversationView(m.selectedProject(), drawerVisible)
-	m.composer(m.composerAgent)
 }
 
 // selectedProject is where a new conversation starts: the chosen project,
@@ -2142,7 +2178,7 @@ func (m *App) listPage(path string) {
 			main.Children(func() {
 				switch path {
 				case "/thread":
-					m.threadView(drawerVisible)
+					m.threadView(drawerVisible, bg)
 				case "/bots":
 					ui.Show(func() bool {
 						return m.Router().Path() == "/bots" || m.Router().Transitioning()
@@ -2315,7 +2351,7 @@ func (m *App) ShowProject(path string) {
 	}
 }
 
-func (m *App) threadView(drawerVisible func() bool) {
+func (m *App) threadView(drawerVisible func() bool, pageBg func() mygostyle.Color) {
 	p := m.Pal
 	type threadHeading struct {
 		title, subtitle, project, botID string
@@ -2427,7 +2463,7 @@ func (m *App) threadView(drawerVisible func() bool) {
 					})
 				}, func() {
 					ui.DynamicOn(func() string { return heading.Get().project }, func(path string) {
-						m.newConversationView(m.project(path), drawerVisible)
+						m.newConversationView(path, drawerVisible)
 					})
 				})
 			})
@@ -2441,9 +2477,13 @@ func (m *App) threadView(drawerVisible func() bool) {
 				return mygostyle.Attr{}
 			}
 			fade := min(1, composerFade/max(composerHeight.Get(), composerFade))
+			fill := p.Bg
+			if pageBg != nil {
+				fill = pageBg()
+			}
 			return mygostyle.Of(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Padding(composerFade, 0, 0, 0),
 				ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-					{Color: p.Bg.Alpha(0), At: 0}, {Color: p.Bg.Alpha(0.85), At: fade * 0.6}, {Color: p.Bg, At: fade},
+					{Color: fill.Alpha(0), At: 0}, {Color: fill.Alpha(0.85), At: fade * 0.6}, {Color: fill, At: fade},
 				}}))
 		}))
 		ui.Watch(bar.Size().Get, func(size, _ ui.Size) {
@@ -2474,11 +2514,11 @@ func (m *App) threadView(drawerVisible func() bool) {
 	})
 }
 
-func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func() bool) {
-	if b := m.chatBot(proj.Path); b.ID != "" {
+func (m *App) newConversationView(project string, drawerVisible func() bool) {
+	if b := m.chatBot(project); b.ID != "" {
 		ui.Dynamic(func() {
 			m.revision().Get()
-			widgets.BotWelcomeInteractive(m.chatBot(proj.Path), m.State.Bots, m.Font(16), true, func(prompt string) {
+			widgets.BotWelcomeInteractive(m.chatBot(project), m.State.Bots, m.Font(16), true, func(prompt string) {
 				m.Draft = prompt
 				m.Refresh()
 			})
@@ -2487,6 +2527,10 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 	}
 	c := ui.Current()
 	p := m.Pal
+	projectName := ui.NewMemo(func() string {
+		m.revision().Get()
+		return m.project(project).Name
+	})
 	items := ui.NewMemoFunc(func() []homeActivityItem {
 		m.revision().Get()
 		if m.Menu || drawerVisible() {
@@ -2495,38 +2539,34 @@ func (m *App) newConversationView(proj model.ProjectSnapshot, drawerVisible func
 		return m.homeActivityItems()
 	}, slices.Equal[[]homeActivityItem])
 	hasActivity := ui.NewMemo(func() bool { return len(items.Get()) > 0 })
-	activeIntro := mygostyle.Padding(28, 16, 20, 16)
-	emptyIntro := mygostyle.Of(mygostyle.MinHeight(220), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(24))
-	ui.ScrollView().Key("draft-intro").KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
-		intro := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(14))
-		intro.Style(mygostyle.Dynamic(func() mygostyle.Attr {
-			if hasActivity.Get() {
-				return activeIntro
-			}
-			return emptyIntro
-		}))
-		intro.Children(func() {
+	intro := ui.ScrollView().Key("draft-intro").KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+	intro.Children(func() {
+		// Size the greeting against the viewport, independently of the live
+		// activity list. Both can still scroll when the keyboard takes the space.
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(mygostyle.Percent(52)), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center), mygostyle.Padding(16, 20)).Children(func() {
 			ui.DynamicOn(func() string {
 				m.revision().Get()
 				return m.composerAgent()
 			}, func(id string) {
 				if id != "" {
-					widgets.AgentIcon(id, 46)
+					widgets.AgentIcon(id, 52)
 				}
 			})
-			ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(m.Font(28)))
-			pick := m.phoneButton().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Padding(4, 8), mygostyle.Gap(6), mygostyle.Background(mygostyle.Transparent)).Label(tr("Select project"))
+			ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(m.Font(16)+10), mygostyle.LetterSpacing(0), mygostyle.Margin(12, 0, 0, 0), mygostyle.TextAlign(mygostyle.Center))
+			pick := m.phoneButton().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.Padding(2, 10), mygostyle.Gap(6), mygostyle.Background(mygostyle.Transparent)).Label(tr("Select project")).Description(projectName)
 			pick.Children(func() {
-				ui.Text(proj.Name).Style(mygostyle.MinWidth(0), mygostyle.FontSize(m.Font(17)), mygostyle.FontWeight(500), mygostyle.TextColor(p.ink), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
-				widgets.Icon("chevron-down", 15, p.muted)
+				widgets.Icon("folder", 17, p.muted)
+				ui.Text(projectName).Style(mygostyle.MinWidth(0), mygostyle.FontSize(m.Font(16)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+				widgets.Icon("chevron-down", 14, p.muted)
 			})
 			pick.OnClick(func() {
 				defer m.Refresh()
 				c.Blur()
+				mobileFeedback(mygo.Haptics.Selection)
 				m.projectPickerOpen, m.projectPickerQuery = true, ""
 			})
-			ui.Show(hasActivity, func() { m.homeActivityCards(items.Get) })
 		})
+		ui.Show(hasActivity, func() { m.homeActivityCards(items.Get) })
 	})
 }
 
@@ -2657,6 +2697,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 			}
 			opts := m.SendOptions(agent)
 			selected := mobileSelectedModel(m.agentOptions(agent), opts.Model)
+			modelName := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
 			effort := textutil.FirstNonEmpty(opts.Effort, selected.DefaultEffort)
 			effortName := mobileEffortLabel(effort)
 			// AUTO while the agent thinks as it does by default, as Claude
@@ -2687,11 +2728,29 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				}
 				return width
 			}
-			safe := safeAreaOf()
-			width := c.Size().Get().Width - safe.Left - safe.Right - 24 - 16 - 48 - right()
+			// Rotation changes the horizontal insets. Keep the editor mounted
+			// while its available width and tool placement follow the viewport.
+			boxWidth := ui.NewMemo(func() float32 {
+				safe := c.SafeArea().Get()
+				return c.Size().Get().Width - safe.Left - safe.Right - 24
+			})
+			compactWidth := func() float32 { return boxWidth.Get() - 16 - 48 - right() }
 			style := conversation.MentionStyle(m.Font(16))
 			m.InlineInput.Style, m.InlineInput.Title = style, m.View.ReferenceTitle
 			line := c.ShapeText("M", mygostyle.FontSize(m.Font(16)), 0).Height
+			placeholder := modelName
+			var promptWidth float32
+			switch {
+			case asking:
+				placeholder = tr("Or tell it what to do instead…")
+			case chat.id != "":
+				placeholder = tr("Message")
+			case m.Open == 0:
+				placeholder = tr("Message…")
+				// At accessibility sizes put the tools below the editor if
+				// the prompt would otherwise wrap inside a one-line field.
+				promptWidth = c.ShapeText(placeholder, style.Font.Style(), 0).Width
+			}
 			images := ui.NewMemoFunc(func() []string {
 				m.revision().Get()
 				return slices.Clone(m.Images)
@@ -2699,7 +2758,8 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 			hasImages := ui.NewMemo(func() bool { return len(images.Get()) > 0 })
 			expanded := ui.NewMemo(func() bool {
 				m.revision().Get()
-				if hasImages.Get() || strings.Contains(m.Draft, "\n") {
+				width := compactWidth()
+				if promptWidth > width || hasImages.Get() || strings.Contains(m.Draft, "\n") {
 					return true
 				}
 				text := m.InlineInput.Text(m.Draft)
@@ -2727,16 +2787,9 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				return mygostyle.Of(mygostyle.MinHeight(44), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, right(), 0, 48))
 			}))
 			area.Children(func() {
-				placeholder := textutil.FirstNonEmpty(mobileModelLabel(selected), appmodel.AgentName(agent))
-				if chat.id != "" {
-					placeholder = tr("Message")
-				}
-				if asking {
-					placeholder = tr("Or tell it what to do instead…")
-				}
-				inputWidth := width
+				inputWidth := ui.Untrack(compactWidth)
 				if expanded.Peek() || ui.Untrack(steerAvailable) {
-					inputWidth = c.Size().Get().Width - safe.Left - safe.Right - 24 - 28
+					inputWidth = boxWidth.Peek() - 28
 				}
 				// Clip in a parent: EditorBase's custom drawing can extend beyond
 				// its own bounds when it scrolls a long paragraph to the caret.
@@ -2783,6 +2836,9 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				// The agent opens the panel in place, where it stays as the
 				// rest changes; adding images is there too.
 				agentButton := m.phoneButton().Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.Padding(0), mygostyle.Radius(22), mygostyle.Justify(mygostyle.Center)).Label(tr("Model settings"))
+				if chat.id == "" && m.Open == 0 {
+					agentButton.Description(modelName)
+				}
 				agentButton.Children(func() {
 					if chat.id != "" {
 						widgets.Icon("plus", 23, p.ink)
@@ -2840,9 +2896,9 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 						look.label = tr("Add to queue")
 					}
 					if look.enabled {
-						look.bg, look.fg = p.ink, p.Bg
-						if asking && !look.stop {
-							look.bg, look.fg = p.link, mygostyle.RGB(255, 255, 255)
+						look.bg, look.fg = widgets.ActionFill, widgets.OnAction
+						if look.stop {
+							look.bg, look.fg = p.ink, p.Bg
 						}
 					}
 					return look

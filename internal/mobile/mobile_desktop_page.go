@@ -99,24 +99,24 @@ type MobileDesktopPage struct {
 	Window     desktop.Window
 	Windows    []desktop.Window
 
-	Active, Polling  bool
-	Image            ui.ImageSource
-	ImageHash        [32]byte
-	Status           string
-	frameQuality     desktopFrameQuality
-	frameScale       float32
-	frameStream      bool
-	streamOptions    bool
-	lastStreamOpts   desktop.FrameOptions
-	lastStreamOptsAt time.Time
+	Active, Polling   bool
+	Image             ui.ImageSource
+	ImageHash         [32]byte
+	Status            string
+	frameQuality      desktopFrameQuality
+	frameScale        float32
+	frameStream       bool
+	streamOptions     bool
+	lastStreamOpts    desktop.FrameOptions
+	lastStreamOptsAt  time.Time
 	streamRetryAt     time.Time
 	streamState       desktopStreamState
 	pollRecoverStreak int
 	streamCtx         context.Context
-	streamCancel     context.CancelFunc
-	stream           *control.FrameStream
-	streamOptsCh     chan desktop.FrameOptions
-	nextPoll         uint64
+	streamCancel      context.CancelFunc
+	stream            *control.FrameStream
+	streamOptsCh      chan desktop.FrameOptions
+	nextPoll          uint64
 
 	Zoom, PanX, panY   float32
 	View               ui.Rect
@@ -1741,11 +1741,11 @@ func (m *App) desktopLiveView(p *MobileDesktopPage) {
 		// Render the voice status banner in its own sibling subtree so status
 		// transitions never remount the hold-to-speak button inside desktopControls.
 		type voiceOverlayKey struct {
-			view                      ui.Rect
-			locked, collapsed         bool
-			keyboard, focused         bool
-			more, switcher            bool
-			banner                    desktopVoiceBannerKey
+			view              ui.Rect
+			locked, collapsed bool
+			keyboard, focused bool
+			more, switcher    bool
+			banner            desktopVoiceBannerKey
 		}
 		ui.DynamicOn(func() voiceOverlayKey {
 			m.revision().Get()
@@ -1985,7 +1985,7 @@ func (m *App) desktopMorePanel(p *MobileDesktopPage, left, bottom, width float32
 					if enabled {
 						selected = 1
 					}
-					m.mobileSegmentedHeight("desktop-quality", tr("Picture quality"), selected, false, 44, func(next int) {
+					m.mobileSegmented("desktop-quality", tr("Picture quality"), selected, false, func(next int) {
 						p.DataSaver = next == 1
 						m.syncDesktopStreamOptions(p, true)
 						_ = control.WriteDataSaver(m.desktopPrefsFile(), p.DataSaver)

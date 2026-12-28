@@ -300,7 +300,7 @@ func (m *App) desktopDisplayList(p *MobileDesktopPage) {
 		create.Children(func() {
 			widgets.Icon("plus", 30, pal.link)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-				ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(500), s.TextColor(pal.link), s.LineHeight(1.3))
+				ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(500), s.TextColor(widgets.LinkInk), s.LineHeight(1.3))
 				ui.Text(tr("Experimental · Removed at session end")).Style(s.FontSize(m.Font(13)), s.TextColor(pal.muted), s.LineHeight(1.4))
 			})
 		})

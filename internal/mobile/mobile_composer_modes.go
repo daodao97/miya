@@ -380,8 +380,8 @@ func (m *App) tileMark(number int) {
 		mark.Style(style.BorderWidth(2), style.BorderColor(style.RGBA(255, 255, 255, 0.92))).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(0, 0, 0, 0.3)}))
 		return
 	}
-	mark.Style(style.Background(m.Pal.link)).Style(style.BorderWidth(1.5), style.BorderColor(style.RGB(255, 255, 255))).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
-		ui.Text(fmt.Sprint(number)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)))
+	mark.Style(style.Background(widgets.ActionFill)).Style(style.BorderWidth(1.5), style.BorderColor(style.RGB(255, 255, 255))).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+		ui.Text(fmt.Sprint(number)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(widgets.OnAction))
 	})
 }
 
@@ -860,8 +860,8 @@ func (m *App) attachmentStack(images []string) {
 				Children(func() { m.attachmentFace(path) })
 		}
 		if n > 1 {
-			ui.Row().Key("count").Style(style.Position(style.Absolute), style.Top(0), style.Left(card-6), style.Width(26), style.Height(26), style.Radius(13), style.Background(m.Pal.link), style.BorderWidth(1.5), style.BorderColor(style.RGB(255, 255, 255)), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)}), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-				ui.Text(fmt.Sprint(n)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)))
+			ui.Row().Key("count").Style(style.Position(style.Absolute), style.Top(0), style.Left(card-6), style.Width(26), style.Height(26), style.Radius(13), style.Background(widgets.ActionFill), style.BorderWidth(1.5), style.BorderColor(style.RGB(255, 255, 255)), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 4, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)}), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				ui.Text(fmt.Sprint(n)).Style(style.FontSize(min(m.Font(13), 16)), style.FontWeight(700), style.TextColor(widgets.OnAction))
 			})
 		}
 	})

@@ -152,9 +152,11 @@ func (m *App) memoryEntries(state *MobileMemory) {
 		ui.Column().Key(e.ID).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Style(widgets.RowMotion).Children(func() {
 			ui.Text(widgets.MemoryKindLabel(e.Kind)+" · "+widgets.MemoryStateLabel(e.State)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 			if e.Content != "" {
-				ui.Text(e.Content).Style(s.FontSize(m.Font(15)), s.LineHeight(1.5)).Selectable()
+				ui.Text(e.Content).Style(s.FontSize(m.Font(16)), widgets.ProseBody(1.45)).Selectable()
 			}
-			ui.Text(tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr("\nExpires ")+widgets.MemoryTime(e.ValidUntil)).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted))
+			if period := widgets.MemoryPeriod(e.ObservedAt, e.ValidUntil, true); period != "" {
+				ui.Text(period).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), widgets.TabularNums)
+			}
 			for i, src := range e.Sources {
 				ui.Column().Key(i).Style(s.Gap(6)).Children(func() {
 					if src.Quote != "" {
@@ -166,7 +168,7 @@ func (m *App) memoryEntries(state *MobileMemory) {
 					}
 					if thread, _, found := m.referencedThread(ref); found {
 						m.phoneButton().Style(s.MinHeight(44), s.Padding(0)).Label(tr("Source conversation")).Children(func() {
-							ui.Text(tr("Source conversation")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(p.link))
+							ui.Text(tr("Source conversation")).Style(s.FontSize(m.Font(14)), s.FontWeight(500), s.TextColor(widgets.LinkInk))
 						}).OnClick(func() {
 							defer m.Refresh()
 							m.OpenThread(thread)

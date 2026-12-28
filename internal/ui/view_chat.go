@@ -18,14 +18,14 @@ type composerMode struct {
 func (app *App) chatView() {
 	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {
 		type homeKey struct {
-			cwd, agent, botID string
-			device            string
-			workspaces        int
-			botsRevision      uint64
+			cwd, project, agent, botID string
+			device                     string
+			workspaces                 int
+			botsRevision               uint64
 		}
 		ui.DynamicOn(func() homeKey {
 			app.track()
-			key := homeKey{cwd: app.C.State().Cwd, agent: app.C.CurrentAgent()}
+			key := homeKey{cwd: app.C.State().Cwd, project: app.project(), agent: app.C.CurrentAgent()}
 			key.device = app.C.CurrentAgentDevice().ID
 			if app.WorkspaceHub != nil {
 				key.workspaces = len(app.WorkspaceHub.Store.Items)
@@ -105,25 +105,70 @@ func (app *App) home() {
 		}
 		return
 	}
-	ui.Column().Style(s.Grow(1), s.MinHeight(100), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(0, 0, 36, 0)).Children(func() {
-		if id := app.C.CurrentAgent(); id != "" {
-			widgets.AgentIcon(id, 46)
-		}
-		ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(28))
-		app.homeProjectPicker()
-		if !app.C.RemoteHost() && app.WorkspaceHub != nil && (len(app.WorkspaceHub.Store.Items) > 1 || app.C.CurrentAgentDevice().ID != "") {
-			app.agentDevicePicker(true)
-		}
+	// Keep the introduction and the project-specific actions together. A tall
+	// composer (attachments, queue) leaves a scrollable region above it.
+	intro := ui.ScrollView().Key("draft-intro").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	intro.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinHeight(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(20, 28, 32, 28)).Children(func() {
+			if id := app.C.CurrentAgent(); id != "" {
+				widgets.AgentIcon(id, 46)
+			}
+			ui.Text(tr("Let’s build")).Style(widgets.DisplayTitle(28), s.TextAlign(s.Center))
+			app.homeProjectPicker()
+			if !app.C.RemoteHost() && app.WorkspaceHub != nil && (len(app.WorkspaceHub.Store.Items) > 1 || app.C.CurrentAgentDevice().ID != "") {
+				app.agentDevicePicker(true)
+			}
+			if app.C.CurrentAgent() != "" {
+				app.homeSuggestions()
+			}
+		})
+	})
+}
+
+func (app *App) homeSuggestions() {
+	ui.Column().Key("suggestions").Style(s.Width(s.Fill), s.MaxWidth(344), s.Margin(16, 0, 0, 0), s.Gap(2)).Children(func() {
+		ui.DynamicOn(func() bool {
+			app.revSignal().Get()
+			st := app.currentRepoStatus(app.C.State().Cwd, false)
+			return st.IsRepo && st.TotalChanges() > 0
+		}, func(changes bool) {
+			if changes {
+				app.suggestion("file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
+				app.suggestion("git-commit", tr("Draft a commit message"), tr("Inspect my current git changes and draft a concise commit message."))
+				app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+			} else {
+				app.suggestion("code", tr("Explain this codebase"), tr("Give me a concise architectural overview of this project and its key files."))
+				app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
+				app.suggestion("file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
+			}
+		})
+	})
+}
+
+func (app *App) suggestion(symbol, text, prompt string) {
+	b := widgets.Quiet().Key(symbol).Label(text).Tooltip(prompt).Style(
+		s.Width(s.Fill), s.Height(s.Auto), s.MinHeight(40), s.Padding(9, 12), s.Gap(12), s.Radius(9), widgets.HoverColors,
+	)
+	b.Children(func() {
+		widgets.Icon(symbol, 17, widgets.Muted)
+		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.FontSize(widgets.TypeUI), s.TextColor(widgets.Ink), s.LineHeight(1.35))
+		widgets.Icon("arrow-up-right", 14, widgets.Faint)
+	})
+	b.OnClick(func() {
+		defer app.Bump()
+		app.C.RememberDraft(prompt)
+		app.focusComposer = true
 	})
 }
 
 func (app *App) homeProjectPicker() {
 
 	open := app.boundBool(func() bool { return app.projectMenuOpen }, func(value bool) { app.projectMenuOpen = value })
-	pick := widgets.Quiet().Key("pick-project").Style(s.Height(38)).Style(s.PaddingX(12)).Style(s.Radius(10)).Style(widgets.HoverColors)
+	pick := widgets.Quiet().Key("pick-project").Label(app.project()).Tooltip(tr("Select project")).Style(s.Height(34), s.MaxWidth(s.Percent(100)), s.PaddingX(12), s.Gap(7), s.Radius(10), s.Background(widgets.Subtle), widgets.HoverColors)
 	pick.Children(func() {
-		ui.Text(app.project()).Style(s.FontSize(22), s.FontWeight(500), s.LetterSpacing(-0.33), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
-		widgets.Turn(widgets.Icon("chevron-down", 16, widgets.Faint).Key("chevron"), app.projectMenuOpen, 180)
+		widgets.Icon("folder", 16, widgets.Muted)
+		ui.Text(app.project()).Style(s.MinWidth(0), s.FontSize(widgets.TypeTitle), s.FontWeight(500), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+		widgets.Turn(widgets.Icon("chevron-down", 13, widgets.Faint).Key("chevron"), app.projectMenuOpen, 180)
 	})
 	pick.OnClick(func() {
 		defer app.Bump()

@@ -86,7 +86,7 @@ func (m *App) desktopsView() {
 			if len(m.Desktops.Items) == 0 {
 				m.settingsGroup(tr("Saved desktops"), "", func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(24, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-						widgets.Icon("terminal-2", 26, p.muted)
+						widgets.Icon("device-desktop", 26, p.muted)
 						ui.Text(tr("No saved desktops yet")).Style(s.FontSize(m.Font(15)), s.TextColor(p.muted), s.TextAlign(s.Center))
 					})
 				})
@@ -97,9 +97,14 @@ func (m *App) desktopsView() {
 				return
 			}
 			m.settingsGroup(tr("Saved desktops"), "", func() {
+				large := m.textScale > 1.3
 				for i, desktop := range m.Desktops.Items {
 					if i > 0 {
-						m.settingsSeparator()
+						if large {
+							m.insetSeparator()
+						} else {
+							m.insetSeparatorAt(16 + 22 + 12)
+						}
 					}
 					// Desktops come, go and make room as inset grouped table rows.
 					ui.Row().Key(desktop.ID).Style(s.Width(s.Fill), s.Padding(4, 6, 4, 0), s.Gap(4), s.Align(s.Center)).Style(widgets.RowMotion).Children(func() {
@@ -110,14 +115,16 @@ func (m *App) desktopsView() {
 							if current {
 								iconColor = p.link
 							}
-							widgets.Icon("terminal-2", 22, iconColor)
+							if !large {
+								widgets.Icon("device-desktop", 22, iconColor)
+							}
 							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-								ui.Text(desktop.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"))
+								ui.Text(desktop.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(500), s.MaxLines(3), s.Ellipsis("…"))
 								status := tr("Saved")
 								if current {
 									status = tr("Current desktop · ") + textutil.FirstNonEmpty(m.ConnectionLine(), tr("Connected"))
 								}
-								ui.Text(status).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.MaxLines(2)).ContentTransition(ui.ContentTransition{})
+								ui.Text(status).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.3)).ContentTransition(ui.ContentTransition{})
 							})
 							if current && m.Connected {
 								ui.Box().Key("connected").Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(p.ok)).Style(widgets.CrossFade)
@@ -165,13 +172,13 @@ func (m *App) desktopActionsSheet() {
 						ui.Text(status).Style(s.FontSize(m.Font(12)), s.TextColor(p.muted), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
 					})
 					m.hairline()
-					m.desktopSheetAction(tr("Share connection link"), p.link).OnClick(func() {
+					m.desktopSheetAction(tr("Share connection link"), widgets.LinkInk).OnClick(func() {
 						defer m.Refresh()
 						m.desktopActionsOpen = false
 						go m.shareDesktopLink(desktop.Link)
 					})
 					m.hairline()
-					m.desktopSheetAction(tr("Rename desktop"), p.link).OnClick(func() {
+					m.desktopSheetAction(tr("Rename desktop"), widgets.LinkInk).OnClick(func() {
 						defer m.Refresh()
 						m.desktopActionsOpen = false
 						m.renamingDesktop, m.desktopNameDraft = desktop.ID, desktop.Name
@@ -187,7 +194,7 @@ func (m *App) desktopActionsSheet() {
 		})
 		cancel := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(58), s.NoShrink(true), s.Padding(14, 16), s.Radius(mobileRadiusCard), s.Background(m.groupedSurface()), s.Justify(s.Center)).Label(tr("Cancel"))
 		cancel.Children(func() {
-			ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.TextColor(p.link), s.MinWidth(0), s.TextAlign(s.Center))
+			ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.TextColor(widgets.LinkInk), s.MinWidth(0), s.TextAlign(s.Center))
 		})
 		cancel.OnClick(func() {
 			defer m.Refresh()
@@ -249,7 +256,7 @@ func (m *App) desktopRenameDialog() {
 			cancel := m.phoneButtonBase().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(44), s.Padding(10, 8), s.Radius(0), s.Justify(s.Center)).Label(tr("Cancel")).Style(widgets.HoverColors)
 			cancel.Style(s.Pressed(s.Background(p.line)))
 			cancel.Children(func() {
-				ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(17)), s.TextColor(p.link), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(17)), s.TextColor(widgets.LinkInk), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			cancel.OnClick(func() {
 				defer m.Refresh()
@@ -261,7 +268,7 @@ func (m *App) desktopRenameDialog() {
 			confirm := m.phoneButtonBase().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(44), s.Padding(10, 8), s.Radius(0), s.Justify(s.Center)).Label(tr("Save")).Style(widgets.HoverColors)
 			confirm.Style(s.Pressed(s.Background(p.line)))
 			confirm.Children(func() {
-				ui.Text(tr("Save")).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.TextColor(p.link), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(tr("Save")).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.TextColor(widgets.LinkInk), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			confirm.OnClick(save)
 		})
@@ -288,7 +295,7 @@ func (m *App) desktopRemoveDialog() {
 			cancel := m.phoneButtonBase().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(44), s.Padding(10, 8), s.Radius(0), s.Justify(s.Center)).Label(tr("Cancel")).Style(widgets.HoverColors)
 			cancel.Style(s.Pressed(s.Background(p.line)))
 			cancel.Children(func() {
-				ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(17)), s.TextColor(p.link), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(17)), s.TextColor(widgets.LinkInk), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			cancel.OnClick(func() {
 				defer m.Refresh()

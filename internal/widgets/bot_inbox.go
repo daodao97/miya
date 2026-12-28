@@ -35,6 +35,8 @@ type InboxPalette struct {
 	Muted       s.Color
 	Faint       s.Color
 	Accent      s.Color
+	ActionFill  s.Color
+	Link        s.Color
 	AccentInk   s.Color
 	OK          s.Color
 	Warn        s.Color
@@ -54,7 +56,9 @@ func DesktopInboxPalette() InboxPalette {
 		Muted:       Muted,
 		Faint:       Faint,
 		Accent:      Accent,
-		AccentInk:   s.RGB(255, 255, 255),
+		ActionFill:  ActionFill,
+		Link:        LinkInk,
+		AccentInk:   OnAction,
 		OK:          Success,
 		Warn:        WarnInk,
 		Danger:      Danger,
@@ -79,6 +83,7 @@ type InboxView struct {
 	WaitingReason   func(model.Thread) string
 	Open            func(model.Thread)
 	Start           func(bot.View)
+	NewBot          func()
 	Palette         InboxPalette
 	Mobile          bool
 	Dark            bool
@@ -132,7 +137,7 @@ func (v InboxView) Messages() {
 	}
 	rows := v.chats()
 	if len(rows) == 0 {
-		inboxEmptyCard("message-circle", tr("No bots yet"), "", font, p, v.Mobile)
+		inboxEmptyCard("message-circle", tr("No bots yet"), tr("Create a bot to keep persistent instructions and memory in Markdown and delegate tasks across all registered projects."), font, p, v.Mobile, v.NewBot)
 		return
 	}
 	padX := float32(14)
@@ -186,7 +191,7 @@ func (v InboxView) Messages() {
 			detail = cleanSingleLine(detail)
 
 			key := fmt.Sprintf("message:%s:%d", b.ID, t.ID)
-			row := inboxRowButton(key, title, minH, padX, p, v.Mobile)
+			row := inboxRowButton(key, title, minH, padX, p, v.Mobile).Description(detail)
 			row.Children(func() {
 				if b.Paused {
 					ui.Box().Style(s.Width(avatarSize), s.Height(avatarSize), s.NoShrink(true), s.Radius(avatarSize/2), s.Background(p.Subtle), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -195,40 +200,30 @@ func (v InboxView) Messages() {
 				} else {
 					BotAvatarViewTone(b, avatarSize, p.Subtle, p.Ink)
 				}
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-					titleWeight := s.Weight(500)
-					if r.waiting || r.unread {
-						titleWeight = 600
-					}
-					titleColor := p.Ink
-					if b.Paused && !t.Busy && !r.waiting {
-						titleColor = p.Muted
-					}
-					ui.Text(msgfmt.NativeText(title)).Style(s.Width(s.Fill), s.FontSize(font), s.FontWeight(titleWeight), s.TextColor(titleColor), s.SingleLine(true), s.Ellipsis("…"))
-					detailColor := p.Muted
-					if r.unread {
-						detailColor = p.Ink
-					}
-					ui.Text(detail).Style(s.Width(s.Fill), s.FontSize(font-2), s.TextColor(detailColor), s.SingleLine(true), s.Ellipsis("…"))
-				})
-				ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+				text := p
+				if b.Paused && !t.Busy && !r.waiting {
+					text.Ink = p.Muted
+				}
+				if r.unread {
+					text.Muted = p.Ink
+				}
+				inboxLabels(title, detail, font, text, v.Mobile, r.waiting || r.unread, func() {
 					switch {
 					case r.waiting:
 						inboxPill(tr("Waiting for you"), p.Warn, p.Warn.Alpha(0.14), font)
 					case t.Busy:
-						inboxRunningDot(p.Accent, tr("Working…"))
 					case r.ready:
 						inboxPill(tr("Result ready"), p.Muted, p.Subtle, font)
-						if r.unread {
-							SidebarUnreadDot(v.Dark, title)
-						}
-					case r.unread:
-						SidebarUnreadDot(v.Dark, title)
-					case b.Paused:
+					case b.Paused && !r.unread:
 						inboxPill(tr("Paused"), p.Muted, p.Subtle, font)
 					}
-					Icon("chevron-right", 14, p.Faint)
 				})
+				if !r.waiting && t.Busy {
+					RunningDot(16, p.Accent).Label(tr("Working…"))
+				} else if !r.waiting && r.unread {
+					SidebarUnreadDot(v.Dark, title)
+				}
+				Icon("chevron-right", 14, p.Faint)
 			})
 			row.OnClick(func() {
 				if t.ID == 0 {
@@ -459,7 +454,7 @@ func (f *WorkFeed) Draw(v WorkView) {
 	}
 	cap := v.Capability
 	if cap == nil || !slices.Contains(cap.Operations, "work_inbox") {
-		inboxEmptyCard("stack-2", tr("Work items"), tr("Update the Miya background service to use Agent tasks"), font, p, v.Mobile)
+		inboxEmptyCard("stack-2", tr("Work items"), tr("Update the Miya background service to use Agent tasks"), font, p, v.Mobile, nil)
 		return
 	}
 	TimedView(nil, func(after func(time.Duration)) {
@@ -572,11 +567,10 @@ func (f *WorkFeed) Draw(v WorkView) {
 								row := inboxRowButton(fmt.Sprintf("waiting:%d", t.ID), title, minH, padX, p, v.Mobile)
 								row.Children(func() {
 									inboxStatusBadge("waiting-chat", true, false, badgeSize, p)
-									inboxTitleSub(title, sub, font, p)
-									ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+									inboxLabels(title, sub, font, p, v.Mobile, true, func() {
 										inboxPill(tr("Waiting for you"), p.Warn, p.Warn.Alpha(0.14), font)
-										Icon("chevron-right", 14, p.Faint)
 									})
+									Icon("chevron-right", 14, p.Faint)
 								})
 								row.OnClick(func() { v.Open(t) })
 							}
@@ -604,7 +598,7 @@ func (f *WorkFeed) Draw(v WorkView) {
 						})
 					})
 				} else {
-					inboxEmptyCard("check", tr("No collaboration tasks yet"), "", font, p, v.Mobile)
+					inboxEmptyCard("check", tr("No collaboration tasks yet"), "", font, p, v.Mobile, nil)
 				}
 			}
 		})
@@ -665,11 +659,10 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		badgeKind = "waiting-auto"
 	}
 	ui.Column().Key("task-wrap:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), RowMotion).Children(func() {
-		row := inboxRowButton(itemKey, title, minH, padX, p, v.Mobile)
+		row := inboxRowButton(itemKey, title, minH, padX, p, v.Mobile).Description(sub)
 		row.Children(func() {
 			inboxStatusBadge(badgeKind, it.Waiting, accepted, badgeSize, p)
-			inboxTitleSub(title, sub, font, p)
-			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+			inboxLabels(title, sub, font, p, v.Mobile, it.Waiting, func() {
 				switch {
 				case missingReport:
 					inboxPill(tr("No report received"), p.Warn, p.Warn.Alpha(0.14), font)
@@ -688,10 +681,10 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 				case it.Kind == string(dg.Interrupted):
 					inboxPill(stateLabel, p.Muted, p.Subtle, font)
 				case it.Kind != string(dg.Completed):
-					inboxPill(stateLabel, p.Accent, p.Accent.Alpha(0.14), font)
+					inboxPill(stateLabel, p.Link, p.Accent.Alpha(0.14), font)
 				}
-				Turn(Icon("chevron-right", 14, p.Faint), selected, 90)
 			})
+			Turn(Icon("chevron-right", 14, p.Faint), selected, 90)
 		})
 		row.OnClick(func() {
 			if f.selected == itemKey {
@@ -847,7 +840,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 								ui.Text(strings.TrimSpace(m.Value)+strings.TrimSpace(m.Unit)).Style(s.FontSize(font-1), s.FontWeight(600), s.TextColor(p.Ink), s.FontFeatures("tnum"), s.SingleLine(true))
 								if m.Comparable && m.DeltaText != "" {
-									ui.Text(m.DeltaText).Style(s.FontSize(max(10.5, smallFont-0.5)), s.FontWeight(500), s.TextColor(p.Accent), s.FontFeatures("tnum"), s.SingleLine(true))
+									ui.Text(m.DeltaText).Style(s.FontSize(max(10.5, smallFont-0.5)), s.FontWeight(500), s.TextColor(p.Link), s.FontFeatures("tnum"), s.SingleLine(true))
 								}
 							})
 							if !m.Comparable {
@@ -1196,15 +1189,18 @@ func inboxCard(p InboxPalette, mobile bool, children func()) {
 	card.Children(children)
 }
 
-func inboxEmptyCard(icon, title, detail string, font float32, p InboxPalette, mobile bool) {
+func inboxEmptyCard(icon, title, detail string, font float32, p InboxPalette, mobile bool, newBot func()) {
 	inboxCard(p, mobile, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(40, 24), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Box().Style(s.Width(44), s.Height(44), s.Radius(12), s.Background(p.Subtle), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				Icon(icon, 20, p.Muted)
-			})
+			Icon(icon, 30, p.Muted)
 			ui.Text(title).Style(s.FontSize(font), s.FontWeight(600), s.TextColor(p.Ink), s.TextAlign(s.Center), s.Margin(2, 0, 0, 0))
 			if detail != "" {
-				ui.Text(detail).Style(s.FontSize(font-2), s.TextColor(p.Muted), s.TextAlign(s.Center), s.LineHeight(1.45), s.MaxWidth(420))
+				ui.Text(detail).Style(s.FontSize(max(13, font*0.88)), s.TextColor(p.Muted), s.TextAlign(s.Center), ProseBody(1.45), s.MaxWidth(420))
+			}
+			if newBot != nil {
+				ui.Row().Style(s.Margin(10, 0, 0, 0)).Children(func() {
+					inboxActionButton("create-bot", tr("Create bot"), "plus", true, false, mobile, font, p, newBot)
+				})
 			}
 		})
 	})
@@ -1242,24 +1238,37 @@ func inboxRowButton(key, label string, minH, padX float32, p InboxPalette, mobil
 	return b
 }
 
-func inboxTitleSub(title, sub string, font float32, p InboxPalette) {
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-		ui.Text(msgfmt.NativeText(title)).Style(s.Width(s.Fill), s.FontSize(font), s.FontWeight(500), s.TextColor(p.Ink), s.SingleLine(true), s.Ellipsis("…"))
+// A long status must never consume the entire title column. On narrow
+// phones and at accessibility sizes, put it below the description instead.
+func inboxLabels(title, sub string, font float32, p InboxPalette, mobile, prominent bool, status func()) {
+	stack := mobile && (font > 17 || ui.Current().Size().Get().Width < 375)
+	lines, weight := 1, s.Weight(500)
+	if mobile {
+		lines = 2
+	}
+	if stack {
+		lines = 3
+	}
+	if prominent {
+		weight = 600
+	}
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Start)).Children(func() {
+		ui.Text(msgfmt.NativeText(title)).Style(s.Width(s.Fill), s.FontSize(font), s.FontWeight(weight), s.TextColor(p.Ink), s.MaxLines(lines), s.Ellipsis("…"))
 		if sub != "" {
-			ui.Text(sub).Style(s.Width(s.Fill), s.FontSize(font-2), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(sub).Style(s.Width(s.Fill), s.FontSize(max(11, font*0.87)), s.TextColor(p.Muted), s.MaxLines(lines), s.Ellipsis("…"))
+		}
+		if stack {
+			status()
 		}
 	})
+	if !stack {
+		status()
+	}
 }
 
 func inboxPill(label string, fg, bg s.Color, font float32) {
-	ui.Row().Style(s.Height(22), s.Padding(0, 8, 0, 8), s.Radius(11), s.Align(s.Center), s.NoShrink(true), s.Background(bg)).Children(func() {
-		ui.Text(label).Style(s.FontSize(max(11, font-3)), s.FontWeight(500), s.TextColor(fg), s.SingleLine(true))
-	})
-}
-
-func inboxRunningDot(accent s.Color, label string) {
-	ui.Row().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(8), s.Background(accent.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Label(label).Children(func() {
-		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(accent))
+	ui.Row().Style(s.MinHeight(22), s.MaxWidth(s.Percent(100)), s.Padding(3, 8), s.Radius(11), s.Align(s.Center), s.NoShrink(true), s.Background(bg)).Children(func() {
+		ui.Text(label).Style(s.MinWidth(0), s.FontSize(max(11, font*0.8)), s.FontWeight(500), s.TextColor(fg), s.LineHeight(1.2))
 	})
 }
 
@@ -1306,15 +1315,15 @@ func inboxActionButton(key, label, icon string, primary, disabled, mobile bool, 
 	)
 	var fg, iconColor s.Color
 	if mobile {
-		b.Style(s.MinHeight(44), s.Padding(0, 13, 0, 13), s.Gap(6), s.Radius(10))
+		b.Style(s.MinHeight(44), s.MaxWidth(s.Percent(100)), s.Padding(8, 13), s.Gap(6), s.Radius(10))
 		PressScale(b)
 		if primary {
-			bg := p.Accent
+			bg := p.ActionFill
 			fg, iconColor = p.AccentInk, p.AccentInk
 			if disabled {
 				bg, fg, iconColor = p.Subtle, p.Muted, p.Muted
 			}
-			b.Style(s.Background(bg), s.Pressed(s.Background(p.Accent.Alpha(0.82))))
+			b.Style(s.Background(bg), s.Pressed(s.Background(p.ActionFill.Alpha(0.88))))
 		} else {
 			fg, iconColor = p.Ink, p.Muted
 			if disabled {
@@ -1325,15 +1334,15 @@ func inboxActionButton(key, label, icon string, primary, disabled, mobile bool, 
 	} else {
 		b.Style(s.Height(28), s.Padding(0, 11, 0, 11), s.Gap(5), s.Radius(7))
 		if primary {
-			bg := p.Accent
+			bg := p.ActionFill
 			fg, iconColor = p.AccentInk, p.AccentInk
 			if disabled {
 				bg, fg, iconColor = p.Subtle, p.Faint, p.Faint
 			}
 			b.Style(
 				s.Background(bg),
-				s.Hover(s.Background(p.Accent.Alpha(0.88))),
-				s.Pressed(s.Background(p.Accent.Alpha(0.78))),
+				s.Hover(s.Background(p.ActionFill.Mix(s.RGB(0, 0, 0), 0.08))),
+				s.Pressed(s.Background(p.ActionFill.Mix(s.RGB(0, 0, 0), 0.16))),
 			)
 		} else {
 			fg, iconColor = p.Ink, p.Muted
@@ -1363,7 +1372,7 @@ func inboxActionButton(key, label, icon string, primary, disabled, mobile bool, 
 		if icon != "" {
 			Icon(icon, iconSize, iconColor)
 		}
-		ui.Text(label).Style(s.FontSize(textSize), s.FontWeight(weight), s.TextColor(fg), s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.FontSize(textSize), s.FontWeight(weight), s.TextColor(fg), s.TextAlign(s.Center), s.SingleLine(!mobile))
 	})
 	b.OnClick(action)
 }

@@ -27,7 +27,9 @@ func automationSnapshot(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	_ = png.Encode(f, tt.Image())
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAutomationsPage(t *testing.T) {
@@ -46,6 +48,26 @@ func TestAutomationsPage(t *testing.T) {
 	if _, err := c.Auto.Save(automation.Automation{Name: "仓库日报", Project: c.Cwd, Agent: appmodel.AgentCodex, Instructions: "写今天的仓库日报", Schedule: "0 18 * * *"}); err != nil {
 		t.Fatal(err)
 	}
+	snapshot := func(name string) {
+		if os.Getenv("MIYA_SNAPSHOT") == "" {
+			return
+		}
+		appearance := app.Appearance
+		for _, mode := range []string{"light", "dark"} {
+			app.Appearance = mode
+			app.Refresh()
+			tt.Frame()
+			tt.Advance(500 * time.Millisecond)
+			automationSnapshot(t, tt, name+"-"+mode)
+			tt.Resize(780, 700)
+			tt.Advance(500 * time.Millisecond)
+			automationSnapshot(t, tt, name+"-compact-"+mode)
+			tt.Resize(1180, 820)
+		}
+		app.Appearance = appearance
+		app.Refresh()
+		tt.Frame()
+	}
 	app.ShowAutomations()
 	tt.Frame()
 	tt.Frame()
@@ -54,7 +76,16 @@ func TestAutomationsPage(t *testing.T) {
 			t.Fatalf("list lacks %q: %q", want, tt.Texts())
 		}
 	}
-	automationSnapshot(t, tt, "automations-list")
+	tt.Resize(780, 700)
+	tt.Advance(time.Second)
+	for _, label := range []string{issue.Name, "Enabled · " + issue.Name, "Run now", "Open last conversation"} {
+		if box, ok := tt.Find(label); !ok || box.W < 24 || box.X+box.W > 780 {
+			t.Fatalf("compact automation row lost %q: %v", label, box)
+		}
+	}
+	tt.Resize(1180, 820)
+	tt.Advance(time.Second)
+	snapshot("automations-list")
 
 	app.Autos.Page, app.Autos.Detail = "detail", issue.ID
 	app.Refresh()
@@ -64,7 +95,7 @@ func TestAutomationsPage(t *testing.T) {
 			t.Fatalf("detail lacks %q: %q", want, tt.Texts())
 		}
 	}
-	automationSnapshot(t, tt, "automations-detail")
+	snapshot("automations-detail")
 
 	app.OpenAutomationForm(nil)
 	app.Autos.Request = "每个工作日早上 9 点看一下新 Issue，能修的修掉并保证 go test 通过，修不过就多试两次"
@@ -78,7 +109,10 @@ func TestAutomationsPage(t *testing.T) {
 			t.Fatalf("form lacks %q: %q", want, tt.Texts())
 		}
 	}
-	automationSnapshot(t, tt, "automations-form")
+	if tt.HasText("Passed") {
+		t.Fatal("the draft must not claim an unexecuted check passed")
+	}
+	snapshot("automations-form")
 
 	app.Autos.Draft.TimeMissing = true
 	app.Refresh()
@@ -92,7 +126,7 @@ func TestAutomationsPage(t *testing.T) {
 	if !tt.HasText("Generating…") {
 		t.Fatalf("drafting not shown: %q", tt.Texts())
 	}
-	automationSnapshot(t, tt, "automations-drafting")
+	snapshot("automations-drafting")
 }
 
 func TestAutomationDraftRequiresButton(t *testing.T) {
@@ -113,6 +147,9 @@ func TestAutomationDraftRequiresButton(t *testing.T) {
 	tt.Frame()
 	if app.Autos.Request == "" {
 		t.Fatal("request input was not updated")
+	}
+	if generate, ok := tt.AccessByRole(ui.RoleButton, "Generate settings"); !ok || generate.Disabled {
+		t.Fatal("typing did not enable generation")
 	}
 	// Wait past the former debounce interval to catch accidental auto-generation.
 	time.Sleep(1100 * time.Millisecond)
@@ -147,8 +184,14 @@ func TestAutomationInputDiscardsOldDraft(t *testing.T) {
 	if err := tt.Click("What to do"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("，报告失败原因")
+	tt.Key(ui.Cmd, ui.KeyEnd)
+	tt.Type("，报告")
 	tt.Frame()
+	tt.Type("失败原因")
+	tt.Frame()
+	if app.Autos.Request != "每天 9 点运行测试，报告失败原因" {
+		t.Fatalf("invalidating a draft lost part of the request: %q", app.Autos.Request)
+	}
 	if app.Autos.Draft != nil || app.Autos.Drafting || tt.HasText("Ready") {
 		t.Fatalf("edited request kept old settings ready to save: request=%q draft=%v drafting=%v", app.Autos.Request, app.Autos.Draft, app.Autos.Drafting)
 	}

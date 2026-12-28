@@ -163,3 +163,44 @@ func TestMobileSafeAreaFollowsRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileDrawerOpenComposerOverlayMatchesPageBackground(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			m := testMobileApp()
+			th := m.State.Projects[0].Threads[0]
+			th.HistoryLoaded = true
+			m.OpenThread(th)
+			m.ShowThread(th)
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			tt.SetDark(dark)
+			setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+			tt.Frame()
+
+			m.Menu = true
+			m.Refresh()
+			tt.Frame()
+			tt.Advance(time.Second)
+
+			// Sample the pushed main page's bottom safe area vs the composer
+			// overlay's left gutter and bottom padding next to/below the
+			// composer pill: all must share the same elevated page surface with
+			// no black band seam.
+			scrim, ok := tt.Find("Close sidebar")
+			if !ok {
+				t.Fatal("missing drawer scrim")
+			}
+			img := tt.Image()
+			x := int(scrim.X) + 4
+			safePixel := img.RGBAAt(x+20, 836)
+			overlayGutterPixel := img.RGBAAt(x, 780)
+			belowComposerPixel := img.RGBAAt(x+20, 806)
+			for _, got := range []color.RGBA{overlayGutterPixel, belowComposerPixel} {
+				if got != safePixel {
+					t.Fatalf("composer overlay seam while drawer open (dark=%v): got %v, page safe-area = %v", dark, got, safePixel)
+				}
+			}
+			saveMobileNativeSnapshot(t, tt, fmt.Sprintf("drawer-thread-open-dark-%v", dark))
+		})
+	}
+}

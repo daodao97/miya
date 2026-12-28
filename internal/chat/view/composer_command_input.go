@@ -5,7 +5,6 @@ import (
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"miya/internal/textutil"
@@ -33,15 +32,7 @@ func (in *InlineThreadInput) Text(raw string) richtext.Text {
 
 func (st ThreadMentionStyle) commandAttachment(name string) *richtext.Attachment {
 	attr := s.Of(s.Font(widgets.MonoFont), s.FontSize(st.Font.Size*0.94), s.FontWeight(600))
-	layout := ui.ShapeText(textutil.ClipRunes(name, 24), attr, 0)
-	w, h := layout.Width, layout.Height
-	return &richtext.Attachment{
-		Name: name, Width: w + 16, Height: st.Font.Size * 1.8,
-		Draw: func(p *ui.Painter, r ui.Rect) {
-			p.Fill(r, st.background, 6)
-			p.Clip(r, 6, func() { p.Text(layout, r.X+8, r.Y+(r.H-h)/2, st.ink) })
-		},
-	}
+	return st.chipAttachment(name, "", textutil.ClipRunes(name, 24), attr, 8, 6)
 }
 
 func (in *InlineThreadInput) CommandHint() string {

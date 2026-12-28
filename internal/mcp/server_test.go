@@ -97,6 +97,9 @@ func TestReadOnlyToolsMatchRegisteredCatalog(t *testing.T) {
 		"request_desktop_control": true,
 		"update_status":           true,
 		"follow_up":               true,
+		"show_ui":                 true,
+		"update_ui":               true,
+		"close_ui":                true,
 	}
 	for _, name := range mcpconfig.ReadOnlyTools {
 		ro, ok := registered[name]
@@ -210,8 +213,8 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 			if len(prefix) > 250 {
 				prefix = prefix[:250]
 			}
-			if !strings.Contains(prefix, "openui") || !strings.Contains(prefix, "miya://openui/guide") {
-				t.Fatalf("openui pointer must stay within first 250 chars for deferred MCP clients: %q", prefix)
+			if !strings.Contains(prefix, "openui") || !strings.Contains(prefix, "miya://openui/guide") || !strings.Contains(prefix, "show_ui") {
+				t.Fatalf("openui and show_ui pointers must stay within first 250 chars for deferred MCP clients: %q", prefix)
 			}
 		case 2:
 			var listRes struct {

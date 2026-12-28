@@ -70,7 +70,7 @@ func (m *App) conversationActionsSheet() {
 		})
 		cancel := m.phoneButton().Style(s.Width(s.Fill), s.MinHeight(58), s.NoShrink(true), s.Padding(14, 16), s.Radius(14), s.Background(m.settingsSurface()), s.Justify(s.Center)).Label(tr("Cancel"))
 		cancel.Children(func() {
-			ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.TextColor(p.link), s.MinWidth(0), s.TextAlign(s.Center))
+			ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.TextColor(widgets.LinkInk), s.MinWidth(0), s.TextAlign(s.Center))
 		})
 		cancel.OnClick(func() {
 			defer m.Refresh()
@@ -81,7 +81,7 @@ func (m *App) conversationActionsSheet() {
 
 func (m *App) conversationAction(label string, disabled bool) ui.Element {
 	button := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(58), s.NoShrink(true), s.Padding(14, 16), s.Radius(0), s.Justify(s.Center)).Label(label).Disabled(disabled).Style(widgets.HoverColors)
-	color := m.Pal.link
+	color := widgets.LinkInk
 	if disabled {
 		color = m.Pal.muted
 	} else {

@@ -44,12 +44,19 @@ func TestMobilePairCodePaste(t *testing.T) {
 	m := mobile.NewMobileApp()
 	m.Loaded = true
 	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	defer tt.Close()
 	tt.Frame()
+	if connect, ok := tt.AccessByRole(ui.RoleButton, "Connect"); !ok || !connect.Disabled || connect.Bounds.H < 44 {
+		t.Fatalf("connection action needs a code and a full touch target: %+v", connect)
+	}
 	tt.SetClipboard("miya://connect/code")
 	if err := tt.Click("Paste"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if connect, ok := tt.AccessByRole(ui.RoleButton, "Connect"); !ok || connect.Disabled {
+		t.Fatal("pasting a code did not enable the connection action")
+	}
 	if m.Paste != "miya://connect/code" || m.Link != "" {
 		t.Fatalf("paste should fill the code without connecting: paste=%q link=%q", m.Paste, m.Link)
 	}

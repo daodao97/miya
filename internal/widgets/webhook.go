@@ -54,7 +54,7 @@ func WebhookToneColor(t WebhookTone, ok, muted s.Color) s.Color {
 	case WebhookDelivered:
 		return ok
 	case WebhookProblem:
-		return webhookBad
+		return Danger
 	}
 	return muted
 }
@@ -66,23 +66,17 @@ func WebhookStatusColor(v automation.WebhookView, ok, muted s.Color) s.Color {
 	case !v.Enabled:
 		return muted
 	case v.Error != "":
-		return webhookBad
+		return Danger
 	case v.URL != "":
 		return ok
 	}
-	return webhookWait
+	return WarnInk
 }
 
 // WebhookHelp explains the shared address wherever it is shown.
 func WebhookHelp() string {
 	return tr("Webhook address for scripts, CI and other services. Matching automations wake on the messages it receives.")
 }
-
-var webhookOK = s.Hex("#15803d")
-
-var webhookBad = s.Hex("#dc2626")
-
-var webhookWait = s.Hex("#b45309")
 
 // Dot is a small filled status circle.
 func Dot(color s.Color, size float32) ui.Element {
@@ -107,7 +101,7 @@ func WebhookSettings(v *automation.WebhookView, toggle func(bool)) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(tr("Enable webhook")).Style(s.FontSize(13), s.TextColor(Ink))
 				ui.Row().Style(s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
-					Dot(WebhookStatusColor(*v, webhookOK, Muted), 7)
+					Dot(WebhookStatusColor(*v, Success, Muted), 7)
 					ui.Text(v.Status()).Style(s.FontSize(11), s.TextColor(Muted), s.MinWidth(0))
 				})
 			})
@@ -148,7 +142,7 @@ func WebhookSettings(v *automation.WebhookView, toggle func(bool)) {
 	for _, message := range messages {
 		rows = append(rows, func() {
 			ui.Row().Key(message.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10), s.Align(s.Start)).Children(func() {
-				Dot(WebhookToneColor(WebhookMessageTone(message), webhookOK, Muted), 7).Style(s.Margin(5, 0, 0, 0))
+				Dot(WebhookToneColor(WebhookMessageTone(message), Success, Muted), 7).Style(s.Margin(5, 0, 0, 0))
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12), s.Align(s.Start)).Children(func() {
 						ui.Text(automation.WebhookDeliveryText(message)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(Ink), s.MaxLines(3))

@@ -11,6 +11,7 @@ import (
 	rt "miya/internal/runtime"
 	"miya/internal/runtime/tracker"
 	webservice "miya/internal/runtime/web"
+	"miya/locales"
 )
 
 func TestMobileWebServiceNavigation(t *testing.T) {
@@ -51,7 +52,15 @@ func TestMobileWebServiceNavigation(t *testing.T) {
 				if m.WebPort != "5173" {
 					t.Fatal("port input did not update")
 				}
+				if action, ok := tt.AccessByRole(ui.RoleButton, "Open web service"); !ok || action.Disabled {
+					t.Fatal("valid port did not enable the open action")
+				}
 				saveMobileNativeSnapshot(t, tt, fmt.Sprintf("web-service-%d-thread-%v", width, thread))
+				tt.Type("00")
+				tt.Frame()
+				if action, ok := tt.AccessByRole(ui.RoleButton, "Open web service"); !ok || !action.Disabled || !tt.HasText("1 and 65535") {
+					t.Fatal("invalid edit should disable the action and explain the port range")
+				}
 				if err := tt.Click("Back"); err != nil {
 					t.Fatal(err)
 				}
@@ -65,10 +74,13 @@ func TestMobileWebServiceNavigation(t *testing.T) {
 }
 
 func TestMobileWebServiceOldDesktopAndInvalidPort(t *testing.T) {
+	previous := locales.Current()
+	t.Cleanup(func() { locales.SetCurrent(previous) })
 	m := testMobileApp()
 	m.Router().Push("/web")
 	m.WebPort = "65536"
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
 	tt.Frame()
 	if !tt.HasText("Update Miya on your desktop first") || !tt.HasText("1 and 65535") {
 		t.Fatal("missing compatibility or validation hint")
@@ -78,6 +90,11 @@ func TestMobileWebServiceOldDesktopAndInvalidPort(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Connect to your desktop") {
 		t.Fatal("missing disconnected hint")
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RoleAlert, "请输入 1–65535 之间的端口号"); !ok {
+		t.Fatal("invalid port alert did not follow the selected language")
 	}
 }
 

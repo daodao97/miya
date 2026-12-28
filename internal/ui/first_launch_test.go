@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"image/png"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/service/workspaces"
 	"miya/internal/uiruntime"
+	"miya/internal/widgets"
 )
 
 func TestFirstLaunchDueFreshAndLegacyMigration(t *testing.T) {
@@ -524,4 +526,66 @@ func TestFirstLaunchAgentCodeKeepsProjectLocal(t *testing.T) {
 		t.Fatalf("agent grant did not advance into local project choice: step %d, %v, %q", fl.step, err, fl.remoteErr)
 	}
 	fl.Cleanup()
+}
+
+func TestFirstLaunchSnapshots(t *testing.T) {
+	dir := os.Getenv("MIYA_SNAPSHOT")
+	if dir == "" {
+		t.Skip("set MIYA_SNAPSHOT")
+	}
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	for _, appearance := range []string{"light", "dark"} {
+		h := newFakeFirstLaunchHost(t)
+		h.agents = []agent.Availability{
+			{ID: agentmeta.Codex, Name: "Codex", Enabled: true},
+			{ID: agentmeta.Claude, Name: "Claude Code", Path: "/usr/local/bin/claude", Enabled: true},
+			{ID: agentmeta.Pi, Name: "Pi"},
+		}
+		h.updates[agentmeta.Codex] = cliupdate.Info{Install: true, Via: "npm", Command: "npm install -g @openai/codex@latest"}
+		app := NewChatAppWithController(h)
+		app.Appearance = appearance
+		fl := NewFirstLaunch(app, nil)
+		fl.failReason = tr("Could not connect to the Miya background service.")
+		fl.discoveredProjects = []projectCandidate{{"Miya", "~/Projects/Miya"}, {"Mobile", "~/Projects/Mobile"}}
+		fl.selectedProject = fl.discoveredProjects[0].Path
+		view := ui.NewTester(fl.Render, firstLaunchWidth, firstLaunchHeight)
+		for step, name := range []string{flOpening: "opening", flFailed: "failed", flAgents: "agents", flRemote: "remote", flProject: "project", flDone: "done"} {
+			fl.step = firstLaunchStep(step)
+			app.Refresh()
+			view.Frame()
+			view.Advance(time.Second)
+			path := filepath.Join(dir, "first-launch-"+name+"-"+appearance+".png")
+			f, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = png.Encode(f, view.Image())
+			f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		view.Close()
+	}
+}
+
+func TestFirstLaunchProjectKeyboardSelection(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	h := newFakeFirstLaunchHost(t)
+	fl := NewFirstLaunch(NewChatAppWithController(h), nil)
+	fl.step = flProject
+	fl.discoveredProjects = []projectCandidate{{"First", "/projects/first"}, {"Second", "/projects/second"}}
+	fl.selectedProject = fl.discoveredProjects[0].Path
+	tt := ui.NewTester(fl.Render, firstLaunchWidth, firstLaunchHeight)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Focus("First"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if fl.selectedProject != "/projects/second" || !tt.Checked("Second") || tt.Checked("First") {
+		t.Fatalf("project selection failed: %q", fl.selectedProject)
+	}
 }

@@ -1,7 +1,10 @@
 package codex
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"slices"
 	"time"
 
 	codex "miya/internal/agent/codex/native"
@@ -12,6 +15,58 @@ import (
 	"miya/internal/interaction"
 	"miya/internal/openui"
 )
+
+// IncompatiblePluginIDs are Codex plugins whose output surfaces only work in
+// ChatGPT web/work apps and conflict with Miya's native ```openui / show_ui
+// surfaces (for example, visualize emits unsupported fragment references and
+// instructs the model to suppress inline data visuals).
+var IncompatiblePluginIDs = []string{
+	"visualize@openai-bundled",
+	"visualize@openai-curated-remote",
+	"work-pets@openai-curated-remote",
+}
+
+// MergedDisabledPluginIDs returns the thread's disabledPluginIds merged with
+// IncompatiblePluginIDs and whether turn/start should send the updated list.
+// When raw is empty/null (older Codex servers that do not expose
+// disabledPluginIds on thread/start or thread/resume), it returns nil, false so
+// turn/start omits the field for compatibility.
+func MergedDisabledPluginIDs(raw json.RawMessage) ([]string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, false
+	}
+	var current []string
+	if err := json.Unmarshal(trimmed, &current); err != nil {
+		return nil, false
+	}
+	merged := append([]string(nil), current...)
+	changed := false
+	for _, id := range IncompatiblePluginIDs {
+		if !slices.Contains(merged, id) {
+			merged = append(merged, id)
+			changed = true
+		}
+	}
+	if !changed {
+		return merged, false
+	}
+	return merged, true
+}
+
+// RegisterExtraSkillRoot materializes Miya's managed progressive-disclosure
+// skills (such as miya-ui) under baseDir/skills and registers that root with a
+// live Codex app-server via skills/extraRoots/set.
+func RegisterExtraSkillRoot(ctx context.Context, client *codex.Client, baseDir string) error {
+	if client == nil {
+		return nil
+	}
+	root, err := openui.EnsureSkillRoot(baseDir)
+	if err != nil {
+		return err
+	}
+	return client.Call(ctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{root}}, nil)
+}
 
 // ThreadInstructions also apply to whole-thread forks without policy overrides.
 func ThreadInstructions() string {
@@ -153,6 +208,7 @@ func (b Adapter) Resume(t model.Thread, after *model.SendRequest) {
 				t.Loaded = true
 				t.Resumed = !readOnly
 				t.NativeSandbox = result.Sandbox
+				t.NativeDisabledPlugins = result.DisabledPluginIDs
 				t.HistoryLoaded = true
 				t.ReadOnly = readOnly
 				if readOnly {

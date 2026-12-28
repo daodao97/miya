@@ -10,6 +10,7 @@ func ResetConnectionSession(t *Thread) {
 	}
 	t.Resumed, t.ReadOnly = false, false
 	t.NativeSandbox = nil
+	t.NativeDisabledPlugins = nil
 	t.Loaded, t.Loading, t.Busy, t.StopRequested = false, false, false, false
 	t.TurnID = ""
 	t.MemoryEpoch++

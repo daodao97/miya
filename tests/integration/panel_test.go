@@ -15,6 +15,7 @@ import (
 	"miya/internal/controller"
 	desktopui "miya/internal/ui"
 	"miya/internal/uiruntime"
+	"miya/internal/widgets"
 )
 
 // syncPanel runs the panel's disk and git work in place, so a frame after a
@@ -346,5 +347,109 @@ func TestPanelIsSharedAcrossConversations(t *testing.T) {
 	}
 	if !tt.HasText("Open a panel") {
 		t.Fatalf("chooser not back: %q", tt.Texts())
+	}
+}
+
+func TestWorkspacePanelKeepsChatUsableAtMinimumWidth(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			app, tt := testApp(t)
+			defer tt.Close()
+			c := app.C.(*controller.Controller)
+			c.SetReady(true)
+			c.SetStatus("")
+			app.Appearance = appearance
+			app.Refresh()
+			tt.Frame()
+			if err := tt.Click("Show right panel"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			saveReconnectSnapshot(t, tt, "workspace-panel-wide-"+appearance)
+			tt.Resize(780, 580)
+			tt.Advance(time.Second)
+			saveReconnectSnapshot(t, tt, "workspace-panel-compact-"+appearance)
+			divider, ok := tt.Find("Resize right panel")
+			if !ok || divider.X < 450 || divider.X > 462 {
+				t.Fatalf("right panel did not leave space for chat: %v", divider)
+			}
+			if _, ok := tt.Find("Hide sidebar"); ok || !app.Sidebar {
+				t.Fatal("narrow layout should temporarily hide the sidebar")
+			}
+			if err := tt.Click("Explain this codebase"); err != nil {
+				t.Fatal(err)
+			}
+			draft := c.Draft()
+			if draft == "" {
+				t.Fatal("suggestion did not populate draft")
+			}
+			tt.Advance(time.Second)
+			if send, ok := tt.AccessByRole(ui.RoleButton, "Send message"); !ok || send.Disabled || send.Bounds.X+send.Bounds.W > divider.X {
+				t.Fatalf("send action should remain accessible beside the tools: %+v", send)
+			}
+			saveReconnectSnapshot(t, tt, "workspace-draft-"+appearance)
+			tt.Resize(1180, 820)
+			tt.Advance(time.Second)
+			if _, ok := tt.Find("Hide sidebar"); !ok || !app.Panel().Visible {
+				t.Fatal("expanding should restore the sidebar beside the panel")
+			}
+			tt.Resize(780, 580)
+			tt.Advance(time.Second)
+			if err := tt.Click("Show sidebar"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if _, ok := tt.Find("Hide sidebar"); !ok || app.Panel().Visible || c.Draft() != draft {
+				t.Fatal("opening sidebar should hide panel and preserve draft")
+			}
+		})
+	}
+}
+
+func TestWorkspaceToolSnapshots(t *testing.T) {
+	if os.Getenv("MIYA_SNAPSHOT") == "" {
+		t.Skip("set MIYA_SNAPSHOT")
+	}
+	syncPanel(t)
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	for _, tool := range []string{"Git", "Files", "Background tasks"} {
+		t.Run(tool, func(t *testing.T) {
+			app, tt := testApp(t)
+			defer tt.Close()
+			c := app.C.(*controller.Controller)
+			c.SetReady(true)
+			c.SetStatus("")
+			cwd := c.Cwd
+			if tool == "Git" {
+				testRepo(t, cwd)
+			} else if tool == "Files" {
+				writeFile(t, filepath.Join(cwd, "README.md"), "# Miya\n")
+				writeFile(t, filepath.Join(cwd, "src", "main.go"), "package main\n\nfunc main() {}\n")
+			}
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(time.Second)
+			}
+			click("Show right panel")
+			click(tool)
+			if tool == "Files" {
+				click("src")
+				click("main.go")
+			}
+			for _, mode := range []string{"light", "dark"} {
+				app.Appearance = mode
+				app.Refresh()
+				tt.Resize(1180, 820)
+				tt.Advance(time.Second)
+				name := "workspace-" + strings.ToLower(strings.ReplaceAll(tool, " ", "-")) + "-" + mode
+				saveReconnectSnapshot(t, tt, name)
+				tt.Resize(780, 580)
+				tt.Advance(time.Second)
+				saveReconnectSnapshot(t, tt, name+"-compact")
+			}
+		})
 	}
 }

@@ -97,6 +97,23 @@ func TestMobileGitKeepsListScrollOnRefresh(t *testing.T) {
 				t.Errorf("refresh moved worktree from %v to %v", scrolled, y)
 			}
 			saveVoiceSnapshot(t, tt, "git-worktrees-scrolled-"+theme)
+			tt.Resize(320, 844)
+			tt.SetPreferences(ui.Preferences{TextScale: 1.8})
+			tt.Advance(time.Second)
+			saveVoiceSnapshot(t, tt, "git-worktrees-large-"+theme)
+			click(tr("Changes"))
+			tt.Advance(time.Second)
+			for _, label := range []string{tr("Refresh"), tr("Changes"), tr("Worktrees"), tr("Review source"), diff.Files[0].Path} {
+				if box, ok := tt.Find(label); !ok || box.X < 0 || box.X+box.W > 320 || box.H < 44 {
+					t.Errorf("small screen Git control %q is clipped or undersized: %v", label, box)
+				}
+			}
+			row, _ := tt.Find(diff.Files[0].Path)
+			dirLabel, ok := tt.Find("icons")
+			if !ok || dirLabel.Y+dirLabel.H > row.Y+row.H-4 {
+				t.Errorf("large directory label %v needs space inside the file row %v", dirLabel, row)
+			}
+			saveVoiceSnapshot(t, tt, "git-files-large-"+theme)
 		})
 	}
 }

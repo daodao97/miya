@@ -33,7 +33,9 @@ func TestDarkModeSnapshot(t *testing.T) {
 			{ID: 3, Role: "tool", Kind: "claudeTool", Content: "Bash\n{\"command\":\"go test ./...\"}", Status: "completed"},
 		}}})
 	c.SetActive(1)
+	app.Refresh()
 	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
 	f, err := os.Create(filepath.Join(dir, "dark.png"))
 	if err != nil {
 		t.Fatal(err)

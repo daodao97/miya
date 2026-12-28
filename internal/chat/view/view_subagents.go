@@ -20,11 +20,11 @@ func subAgentList(agents []model.SubAgent) {
 		for i, a := range agents {
 			marker, color := subAgentMarker(a.Status)
 			ui.Row().Key(i).Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-				// Markers and the spinner share one width, so names line up;
+				// Status markers share one width, so names line up and
 				// they cross over as the agent ends.
 				ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					if a.Status == subagent.Running {
-						ui.Spinner().Key("spinner").Style(s.FontSize(12), widgets.CrossFade)
+						widgets.RunningDot(14, widgets.Accent).Key("running").Style(widgets.CrossFade)
 					} else {
 						ui.Text(marker).Key("marker").Style(s.FontSize(12), s.TextColor(color), widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
 					}

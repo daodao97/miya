@@ -141,6 +141,65 @@ func TestOpenUIFormValidationAndPromptPreservesDraft(t *testing.T) {
 	}
 }
 
+func TestOpenUIUpstreamCompatFormNamedSegmentedOnChangeListIconsAndPhoto(t *testing.T) {
+	app, tt := testApp(t)
+	var sentPrompts []string
+	app.View.OnPrompt = func(text string) {
+		sentPrompts = append(sentPrompts, text)
+	}
+	c := app.C.(*controller.Controller)
+
+	reply := "兼容验证：\n\n```openui\n" +
+		"root = Card([form, status, items, pic])\n" +
+		"$email = \"init@miya.app\"\n" +
+		"$mode = \"fast\"\n" +
+		"$switched = \"none\"\n" +
+		"form = Form(\"contact\", [Input($email, \"联系邮箱\", \"text\", null, {required: true, email: true}), SegmentedControl($mode, [\"fast\", \"deep\"], false, @Set($switched, \"deep-selected\"), \"模式选择\"), Button(\"清空并提交\", Action([@Set($email, \"\"), @ToAssistant(\"不应发送\")]), \"outline\"), Button(\"直接提交\", @ToAssistant(\"发送表单\"), \"solid\")])\n" +
+		"status = Text(\"切换状态: \" + $switched)\n" +
+		"items = List([ListItem(\"全球节点\", \"已就绪\", \"globe\"), ListItem(\"例会时间\", \"每日同步\", \"09:00\")])\n" +
+		"pic = Photo(\"\", \"架构配图\")\n" +
+		"```"
+
+	c.SetThreads([]model.Thread{{
+		ID: 1, Agent: appmodel.AgentClaude, ServerID: "s1", Title: "兼容测试", Loaded: true, HistoryLoaded: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "user", Content: "测试新版原语"},
+			{ID: 2, ItemID: "m2", Role: "assistant", Content: reply, Status: "completed"},
+		},
+	}})
+	c.SetActive(1)
+	tt.Frame()
+
+	// 1. Named Form("contact", [...]) renders fields & Photo alias renders alt text.
+	for _, want := range []string{"联系邮箱", "全球节点", "09:00", "架构配图", "切换状态: none"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing expected rendered text %q in %v", want, tt.Texts())
+		}
+	}
+	// Icon marker "globe" renders as an icon, not literal text "globe".
+	if tt.HasText("globe") {
+		t.Fatalf("expected icon marker 'globe' to render as icon instead of text, got %v", tt.Texts())
+	}
+
+	// 2. SegmentedControl 4th arg onChange action runs when switching option.
+	if err := tt.Click("deep"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("切换状态: deep-selected") {
+		t.Fatalf("SegmentedControl onChange action did not run, got texts: %v", tt.Texts())
+	}
+
+	// 3. Action([@Set($email, ""), @ToAssistant(...)]) must be blocked by validation after @Set empties required field.
+	if err := tt.Click("清空并提交"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(sentPrompts) != 0 || !tt.HasText("Required") {
+		t.Fatalf("expected validation to block @ToAssistant after @Set cleared required field; prompts=%v texts=%v", sentPrompts, tt.Texts())
+	}
+}
+
 func TestMobileOpenUITouchTargetsAndInteraction(t *testing.T) {
 	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
 	m := testMobileApp()

@@ -154,6 +154,7 @@ func (c *Controller) createFork(threadID, messageID int) (svcproto.Draft, error)
 							th.ServerID = res.Thread.ID
 							th.Resumed = true
 							th.NativeSandbox = res.Sandbox
+							th.NativeDisabledPlugins = res.DisabledPluginIDs
 						}
 					})
 				})

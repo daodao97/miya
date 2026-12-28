@@ -44,7 +44,7 @@ func (app *App) workspaceSelector() {
 	}, func(current workspaces.Workspace) {
 		name := workspaceLabel(current)
 		button := widgets.Quiet().Key("workspace-switcher").Label(tr("Switch workspace")).Tooltip(tr("Switch workspace · ")+name).
-			Style(s.Height(34), s.MaxWidth(136), s.MinWidth(0), s.PaddingX(8), s.Gap(6), s.Radius(6), widgets.HoverColors)
+			Style(s.Height(34), s.MaxWidth(192), s.MinWidth(0), s.PaddingX(8), s.Gap(6), s.Radius(6), widgets.HoverColors)
 		button.Children(func() {
 			widgets.Icon(workspaceIcon(current), 16, widgets.Muted)
 			ui.Text(name).Style(s.MinWidth(0), s.FontSize(widgets.TypeMeta), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))

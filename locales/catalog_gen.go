@@ -9958,6 +9958,18 @@ func (msgs Messages) DisconnectedRetryingInDSeconds2b4181() string {
 	return Catalog.Format(msgs.locale, "disconnectedRetryingInDSeconds_2b4181", nil)
 }
 
+// MobileHomeRetry says "Offline · Retrying in %ds"
+// in the language the app shows.
+func MobileHomeRetry() string {
+	return Catalog.Say("mobileHomeRetry", nil)
+}
+
+// MobileHomeRetry says "Offline · Retrying in %ds"
+// in the language of msgs.
+func (msgs Messages) MobileHomeRetry() string {
+	return Catalog.Format(msgs.locale, "mobileHomeRetry", nil)
+}
+
 // DisconnectedShowingTheLastSyncedContent030ef9 says "Disconnected. Showing the last synced content."
 // in the language the app shows.
 func DisconnectedShowingTheLastSyncedContent030ef9() string {
@@ -13424,6 +13436,18 @@ func Message68f414() string {
 // in the language of msgs.
 func (msgs Messages) Message68f414() string {
 	return Catalog.Format(msgs.locale, "message_68f414", nil)
+}
+
+// MobileHomeMessage says "Message…"
+// in the language the app shows.
+func MobileHomeMessage() string {
+	return Catalog.Say("mobileHomeMessage", nil)
+}
+
+// MobileHomeMessage says "Message…"
+// in the language of msgs.
+func (msgs Messages) MobileHomeMessage() string {
+	return Catalog.Format(msgs.locale, "mobileHomeMessage", nil)
 }
 
 // Message85a5ff says "Message "
@@ -34316,4 +34340,16 @@ func MessageFontSizeHelp() string {
 // in the language of msgs.
 func (msgs Messages) MessageFontSizeHelp() string {
 	return Catalog.Format(msgs.locale, "messageFontSizeHelp", nil)
+}
+
+// ShowInFolder says "Show in folder"
+// in the language the app shows.
+func ShowInFolder() string {
+	return Catalog.Say("showInFolder", nil)
+}
+
+// ShowInFolder says "Show in folder"
+// in the language of msgs.
+func (msgs Messages) ShowInFolder() string {
+	return Catalog.Format(msgs.locale, "showInFolder", nil)
 }

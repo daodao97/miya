@@ -115,7 +115,7 @@ func taskRow(row *ui.Store[taskStatusRow], p TaskPalette, action func(string, st
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(40), s.Gap(10), s.Align(s.Center), RowMotion).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Show(func() bool { return row.Get().running }, runningIndicator, func() {
+				ui.Show(func() bool { return row.Get().running }, func() { RunningDot(15, Accent) }, func() {
 					Icon("clock", 13, p.Muted)
 				})
 				ui.Text(func() string { return row.Get().label }).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Ink), s.NoShrink(true))

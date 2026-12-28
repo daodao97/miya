@@ -385,12 +385,16 @@ func (app *App) memoryRow(e memory.Entry) {
 		if e.Content != "" {
 			ui.Text(e.Content).Style(s.FontSize(widgets.TypeUI), widgets.ProseBody(1.55)).Selectable()
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
-			ui.Text(tr("As of ")+widgets.MemoryTime(e.ObservedAt)+tr(" · Expires ")+widgets.MemoryTime(e.ValidUntil)).Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
-			if e.TaskKey != "" {
-				ui.Text(tr("Task: ")+e.TaskKey).Style(s.FontSize(11), s.TextColor(widgets.Muted))
-			}
-		})
+		if period := widgets.MemoryPeriod(e.ObservedAt, e.ValidUntil, false); period != "" || e.TaskKey != "" {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+				if period != "" {
+					ui.Text(period).Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
+				}
+				if e.TaskKey != "" {
+					ui.Text(tr("Task: ")+e.TaskKey).Style(s.FontSize(11), s.TextColor(widgets.Muted))
+				}
+			})
+		}
 		for _, src := range e.Sources {
 			app.memorySourceView(src)
 		}

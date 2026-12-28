@@ -1,7 +1,5 @@
 package mobile
 
-import mygostyle "github.com/egoist/mygo/style"
-
 import (
 	"encoding/json"
 	"path/filepath"
@@ -9,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/chat/model"
@@ -244,8 +243,18 @@ func (m *App) recentGitConversation(dir string) func() {
 func (m *App) projectGitPage() {
 	widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
 
-		m.navBar(navBarOptions{Path: "/git", Title: tr("Git"), Divider: true})
 		g := m.Git
+		m.navBar(navBarOptions{Path: "/git", Title: tr("Git"), Trailing: func() {
+			if g == nil || g.link != m.Link {
+				return
+			}
+			_, scanning := g.pending[phoneproto.GitWorktrees]
+			refresh, busy := m.refreshGitChanges, g.changes.Busy
+			if g.tab == 1 {
+				refresh, busy = m.refreshGitWorktrees, scanning
+			}
+			m.navAction("refresh-git", tr("Refresh"), "refresh").Disabled(!m.Connected || busy).OnClick(refresh)
+		}})
 		if g == nil || g.link != m.Link {
 			widgets.MutedText(tr("Not connected to desktop")).Style(mygostyle.Padding(16)).Style(mygostyle.Wrap(true))
 			return
@@ -262,14 +271,11 @@ func (m *App) projectGitPage() {
 		}
 		widgets.GitHeader(g.project, g.status, true)
 		_, scanning := g.pending[phoneproto.GitWorktrees]
-		tab := ui.NewSignal(g.tab)
-		ui.Watch(tab.Get, func(selected, _ int) {
-			if selected != g.tab {
-				g.tab = selected
-				m.Refresh()
-			}
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 16, 8, 16), mygostyle.NoShrink(true)).Children(func() {
+			m.mobileSegmented("git-view", tr("Git"), g.tab, false, func(tab int) {
+				g.tab = tab
+			}, tr("Changes"), tr("Worktrees"))
 		})
-		widgets.GitTabs(tab, true, func() bool { return scanning || !m.Connected }, m.refreshGitWorktrees)
 		if g.tab == 0 {
 			widgets.GitChanges(&g.changes, true, m.refreshGitChanges, m.selectGitFile)
 			return

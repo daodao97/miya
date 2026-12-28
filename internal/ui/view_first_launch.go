@@ -3,6 +3,7 @@ package desktopui
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -123,9 +124,9 @@ func (fl *FirstLaunch) renderBrandIcon(size, radius float32) {
 }
 
 func (fl *FirstLaunch) renderHeader(title, subtitle string) {
-	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(26, 32, 12, 32), style.Gap(8)).DragWindow().Children(func() {
-		fl.renderBrandIcon(34, 8)
-		ui.Text(title).Style(widgets.SectionTitle(18), style.TextColor(widgets.Ink), style.TextAlign(style.Center))
+	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(22, 32, 12, 32), style.Gap(7)).DragWindow().Children(func() {
+		fl.renderBrandIcon(38, 9)
+		ui.Text(title).Style(widgets.DisplayTitle(20), style.TextColor(widgets.Ink), style.TextAlign(style.Center))
 		if subtitle != "" {
 			ui.Text(subtitle).Style(style.FontSize(widgets.TypeUI), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		}
@@ -144,24 +145,30 @@ func (fl *FirstLaunch) renderOpening() {
 }
 
 func (fl *FirstLaunch) renderFailed() {
-
-	fl.renderHeader(tr("Background service did not start"), "")
-	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 48), style.Gap(10)).Children(func() {
-		widgets.Icon("alert-circle", 28, widgets.Danger)
-		ui.Text(fl.failReason).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
-	})
-	fl.renderFooter(func() {
-		widgets.Quiet().Key("fl-failed-remote").Label(tr("Connect to a remote server")).Children(func() {
-			widgets.Icon("server", 14, widgets.Muted)
-			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		}).OnClick(func() {
-			fl.OpenRemote()
+	// Keep retry and remote access reachable even for long service errors.
+	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	scroll.Children(func() {
+		ui.Column().Style(style.MinHeight(style.Fill), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(32, 48), style.Gap(12)).DragWindow().Children(func() {
+			widgets.Icon("alert-circle", 36, widgets.Danger)
+			ui.Text(tr("Background service did not start")).Style(widgets.DisplayTitle(20), style.TextAlign(style.Center))
+			ui.Text(fl.failReason).Style(style.MaxWidth(450), style.FontSize(widgets.TypeUI), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5)).Selectable()
 		})
+	})
+	widgets.ScrollbarsWhileScrolling(scroll)
+	fl.renderFooter(func() {
+		fl.remoteOption("fl-failed-remote")
 	}, func() {
 		ui.PrimaryButton(tr("Retry")).Key("fl-retry").OnClick(func() {
 			fl.Begin()
 		})
 	})
+}
+
+func (fl *FirstLaunch) remoteOption(key string) {
+	widgets.Quiet().Key(key).Label(tr("Connect to a remote server")).Style(style.Height(30), style.Gap(6)).Children(func() {
+		widgets.Icon("server", 15, widgets.LinkInk)
+		ui.Text(tr("Connect to a remote server")).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.LinkInk))
+	}).OnClick(fl.OpenRemote)
 }
 
 func (fl *FirstLaunch) renderAgents() {
@@ -226,12 +233,7 @@ func (fl *FirstLaunch) renderAgents() {
 		continueLabel = tr("Skip for now")
 	}
 	fl.renderFooter(func() {
-		widgets.Quiet().Key("fl-open-remote").Label(tr("Connect to a remote server")).Children(func() {
-			widgets.Icon("server", 14, widgets.Muted)
-			ui.Text(tr("Connect to a remote server")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		}).OnClick(func() {
-			fl.OpenRemote()
-		})
+		fl.remoteOption("fl-open-remote")
 	}, func() {
 		ui.PrimaryButton(continueLabel).Key("fl-agents-continue").OnClick(func() {
 			fl.GoToProject()
@@ -278,7 +280,7 @@ func (fl *FirstLaunch) renderAgentRow(a agent.Availability, info cliupdate.Info,
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(54), style.Align(style.Center), style.Gap(12), style.Padding(10, 14)).Children(func() {
 			ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(8), style.Background(widgets.Bubble), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				widgets.AgentIcon(a.ID, 18)
+				widgets.AgentIcon(a.ID, 22)
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Text(a.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink))
@@ -434,37 +436,42 @@ func (fl *FirstLaunch) renderRemote() {
 	fl.renderHeader(tr("Connect to a remote workspace"), tr("Paste a connection code from your Miya server or another Mac."))
 	code := widgets.ValueSignal(&fl.remoteLink)
 
-	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 32, 8, 32)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Gap(12), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
-			ui.Field(tr("Workspace name"), func() {
-				ui.TextInput(widgets.ValueSignal(&fl.remoteName)).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
-			})
-			ui.Field(tr("Connection code"), func() {
-				in := ui.TextInput(code).Placeholder("miya://connect?…")
-				in.Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
-				in.OnSubmit(func() {
-					if !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
-						fl.ConnectRemote()
-					}
+	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	scroll.Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 32, 16, 32)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(424), style.Gap(16)).Children(func() {
+				ui.Field(tr("Workspace name"), func() {
+					ui.TextInput(widgets.ValueSignal(&fl.remoteName)).Placeholder(tr("For example, prod-us")).Key("fl-remote-name").Label(tr("Workspace name")).Style(style.Width(style.Fill)).Disabled(fl.remoteBusy)
 				})
-			})
-			if fl.remoteBusy {
-				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Spinner().Style(style.FontSize(12))
-					ui.Text(tr("Connecting…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+				ui.Field(tr("Connection code"), func() {
+					in := ui.TextInput(code).Placeholder("miya://connect?…")
+					in.Key("fl-remote-link").Label(tr("Connection code")).Style(style.Width(style.Fill), style.FontSize(12)).Disabled(fl.remoteBusy).AutoFocus()
+					in.OnSubmit(func() {
+						if !fl.remoteBusy && strings.TrimSpace(fl.remoteLink) != "" {
+							fl.ConnectRemote()
+						}
+					})
 				})
-			} else if fl.remoteErr != "" {
-				ui.Text(fl.remoteErr).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
-			} else {
-				ui.Text(func() string {
-					if remote.IsAgentOnlyLink(code.Get()) {
-						return tr("This code pairs an agent computer without switching your workspace.")
-					}
-					return tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")
-				}).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.LineHeight(1.45))
-			}
+				if fl.remoteBusy {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Spinner().Style(style.FontSize(12))
+						ui.Text(tr("Connecting…")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
+					})
+				} else if fl.remoteErr != "" {
+					ui.Text(fl.remoteErr).Style(style.FontSize(12), style.TextColor(widgets.Danger), style.LineHeight(1.4))
+				} else {
+					ui.Text(func() string {
+						if remote.IsAgentOnlyLink(code.Get()) {
+							return tr("This code pairs an agent computer without switching your workspace.")
+						}
+						return tr("Run miya -connection on your server, or copy the code from Settings on another Mac.")
+					}).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted), widgets.ProseBody(1.45))
+				}
+			})
 		})
+
 	})
+	widgets.ScrollbarsWhileScrolling(scroll)
 
 	fl.renderFooter(func() {
 		ui.Button(tr("Back")).Key("fl-remote-back").OnClick(func() {
@@ -496,20 +503,26 @@ func (fl *FirstLaunch) renderProject() {
 						fl.BrowseProjectFolder()
 					})
 				})
-				ui.Column().Style(style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
+				index := ui.NewSignal(slices.IndexFunc(fl.discoveredProjects, func(p projectCandidate) bool { return p.Path == fl.selectedProject }))
+				projects := ui.SegmentedBase(index)
+				projects.Group.Label(tr("Projects")).Style(style.Direction(style.Vertical), style.Width(style.Fill), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10), style.Overflow(style.Clip)).Children(func() {
 					for i, p := range fl.discoveredProjects {
 						if i > 0 {
 							widgets.SettingsSeparator()
 						}
 						selected := p.Path == fl.selectedProject
-						row := ui.ButtonBase().Key("fl-proj:"+p.Path).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Style(widgets.HoverColors)
+						row := projects.Segment().Key("fl-proj:"+p.Path).FocusRingColor(widgets.Accent).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(46), style.Align(style.Center), style.Gap(10), style.Padding(8, 14), style.Cursor(style.CursorPointer)).Label(p.Name).Description(fl.shortenPath(p.Path)).Style(widgets.HoverColors)
 						if selected {
-							row.Style(style.Background(widgets.SelectedBg))
+							row.Style(style.Background(widgets.NavigationSelection))
 						} else {
 							row.Style(style.Hover(style.Background(widgets.Hover)))
 						}
 						row.Children(func() {
-							widgets.Icon("folder", 17, widgets.Muted)
+							iconColor := widgets.Muted
+							if selected {
+								iconColor = widgets.LinkInk
+							}
+							widgets.Icon("folder", 18, iconColor)
 							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 								ui.Text(p.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true), style.Ellipsis("…"))
 								ui.Text(fl.shortenPath(p.Path)).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.Font(widgets.MonoFont), style.SingleLine(true), style.Ellipsis("…"))
@@ -518,10 +531,10 @@ func (fl *FirstLaunch) renderProject() {
 								widgets.Icon("check", 16, widgets.Accent)
 							}
 						})
-						row.OnClick(func() {
-							fl.SelectProjectPath(p.Path)
-						})
 					}
+				})
+				projects.Group.OnChange(func() {
+					fl.SelectProjectPath(fl.discoveredProjects[index.Peek()].Path)
 				})
 			} else {
 				ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(24, 16), style.Gap(10), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(10)).Children(func() {
@@ -568,8 +581,8 @@ func (fl *FirstLaunch) renderProject() {
 func (fl *FirstLaunch) renderDone() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(32)).DragWindow().Children(func() {
 		fl.renderBrandIcon(64, 15)
-		ui.Text(tr("You are all set")).Style(style.FontSize(20), style.FontWeight(600), style.TextColor(widgets.Ink))
-		ui.Text(fl.readySummary()).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.LineHeight(1.5))
+		ui.Text(tr("You are all set")).Style(widgets.DisplayTitle(22), style.TextColor(widgets.Ink))
+		ui.Text(fl.readySummary()).Style(style.FontSize(widgets.TypeUI), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		ui.Box().Style(style.Height(6))
 		ui.PrimaryButton(tr("Get started")).Key("fl-start").OnClick(func() {
 			fl.Finish()

@@ -43,6 +43,9 @@ func TestMobileAutomationCreateNavigationAndFeedback(t *testing.T) {
 	if f.Request != "每天 18 点总结仓库变化" || !tt.HasText("Generate settings") {
 		t.Fatal("form request is not editable")
 	}
+	if action, ok := tt.AccessByRole(ui.RoleButton, "Generate settings"); !ok || action.Disabled {
+		t.Fatal("entering a request did not enable generation")
+	}
 	v := mobileAutomationFixture()
 	f.Pending, f.Op = "draft", "automation-draft"
 	raw, _ := json.Marshal(phoneproto.AutomationFormResult{RequestID: "stale", View: &v})
@@ -70,6 +73,32 @@ func TestMobileAutomationCreateNavigationAndFeedback(t *testing.T) {
 	tt.Frame()
 	if m.Router().Path() != "/automation" || m.Autos.Detail != v.ID || len(m.Autos.List) != 1 || f.CreateKey != "" || !tt.HasText(v.Name) {
 		t.Fatal("saved automation did not open its desktop-backed detail")
+	}
+}
+
+func TestMobileEditingAutomationRequestInvalidatesPreview(t *testing.T) {
+	m := testMobileApp()
+	m.State.Automations, m.State.AutomationCreate = true, true
+	m.OpenAutomationCreate()
+	f := &m.Autos.Form
+	draft := mobileAutomationFixture()
+	f.Request, f.Draft = "Summarize changes", &draft
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("What to do"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyEnd)
+	tt.Type(" every")
+	tt.Frame()
+	tt.Type(" Friday")
+	tt.Frame()
+	if f.Draft != nil || f.Request != "Summarize changes every Friday" || !tt.Focused("What to do") {
+		t.Fatalf("editing the request should only discard the old preview: draft=%v text=%q focused=%v", f.Draft != nil, f.Request, tt.Focused("What to do"))
+	}
+	if create, ok := tt.AccessByRole(ui.RoleButton, "Create"); !ok || !create.Disabled || tt.HasText("Generated settings") {
+		t.Fatal("editing the request left stale settings available for submission")
 	}
 }
 

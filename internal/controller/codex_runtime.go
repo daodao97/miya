@@ -18,6 +18,7 @@ import (
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/agent/profile"
 	"miya/internal/agent/provider"
+	"miya/internal/appdir"
 	"miya/internal/appmodel"
 	threadlist "miya/internal/chat/history"
 	"miya/internal/chat/model"
@@ -540,6 +541,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 				c.Connecting = false
 			}
 			c.refreshAgentAccounts()
+			c.registerCodexSkills(connectionCtx, client)
 			c.loadThreadListForProfile(pid, connectionCtx, client, c.Cwd, generation)
 			c.loadModelsForProfile(pid, connectionCtx, client, generation)
 			uiruntime.Invalidate()
@@ -925,4 +927,19 @@ func (c *Controller) codexBusyForProfile(profileID string) bool {
 		return true
 	}
 	return false
+}
+
+// registerCodexSkills materializes Miya's managed progressive-disclosure skills
+// (such as miya-ui) under appdir.Dir()/skills and registers that root with the
+// connected Codex app-server. It is best-effort so older Codex CLI versions
+// without skills/extraRoots/set continue connecting normally.
+func (c *Controller) registerCodexSkills(parent context.Context, client *codex.Client) {
+	if client == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+		defer cancel()
+		_ = codexagent.RegisterExtraSkillRoot(ctx, client, appdir.Dir())
+	}()
 }

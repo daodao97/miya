@@ -57,10 +57,16 @@ func TestUsagePanelTimeMarkerAndRefresh(t *testing.T) {
 		}
 		app.UsagePanelView()
 	}, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
+	defer tt.Close()
 	if !tt.HasText("2% used") || !tt.HasText("Steady pace 31% · 29 points under") {
 		t.Fatalf("missing pacing: %q", tt.Texts())
 	}
 	track, trackOK := tt.Find("Quota progress 5 hours")
+	pace, paceOK := tt.Find("Steady pace 31% · 29 points under")
+	reset, resetOK := tt.Find(app.Usage.Readings[0].Windows[0].Reset + " reset")
+	if !paceOK || !resetOK || reset.Y+reset.H > track.Y || pace.Y < track.Y+track.H || pace.W < track.W-1 {
+		t.Fatalf("reset and pace should be on opposite sides of the bar: reset=%v progress=%v pace=%v", reset, track, pace)
+	}
 	marker, markerOK := tt.Find("Time progress 5 hours")
 	if !trackOK || !markerOK || math.Abs(float64((marker.X+marker.W/2-track.X)/track.W)-0.31) > 0.01 || marker.Y < track.Y || marker.Y+marker.H > track.Y+track.H {
 		t.Fatalf("time marker is misplaced: track=%v marker=%v", track, marker)
@@ -72,7 +78,12 @@ func TestUsagePanelTimeMarkerAndRefresh(t *testing.T) {
 	assertUsageControls(t, tt, app.Usage.Height())
 	saveUsageImage(t, tt, "usage-time-light")
 	tt.SetDark(true)
+	tt.Advance(time.Second)
 	saveUsageImage(t, tt, "usage-time-dark")
+	pixel = tt.Image().RGBAAt(int(marker.X+marker.W/2), int(marker.Y+marker.H/2))
+	if pixel.R != widgets.DesktopDark.Ink.R || pixel.G != widgets.DesktopDark.Ink.G || pixel.B != widgets.DesktopDark.Ink.B {
+		t.Fatalf("time marker did not follow the panel appearance: %v", pixel)
+	}
 	tt.Advance(30 * time.Minute)
 	after, _ := tt.Find("Time progress 5 hours")
 	if after.X <= marker.X+20 || !tt.HasText("Steady pace 41% · 39 points under") {

@@ -39,26 +39,6 @@ func (app *App) composerArea(mode composerMode) {
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(app.ContentWidth()+56), s.Padding(0, 28, 10, 28), s.Gap(10)).Children(func() {
-			// What shows above the composer comes and goes in place: the
-			// ideas, the requests, the queue. Each is keyed, so that one
-			// leaving does not make another look new.
-			if cur.ID == 0 && !mode.im {
-				st := app.currentRepoStatus(app.repoRootFor(cur), false)
-				ui.Column().Key("suggestions").Style(s.Width(s.Fill), s.Gap(8)).Style(widgets.Reveal).Children(func() {
-					ui.Text(tr("A few ideas to get started")).Style(s.AlignSelf(s.Start), widgets.EyebrowLabel(11), s.FontWeight(500), s.TextColor(widgets.Faint), s.Padding(0, 2, 0, 2))
-					ui.Row().Style(s.Gap(10)).Children(func() {
-						if st.IsRepo && st.TotalChanges() > 0 {
-							app.suggestion("file-diff", tr("Review uncommitted changes"), tr("Review my uncommitted changes for bugs, edge cases, and regressions."))
-							app.suggestion("git-commit", tr("Draft a commit message"), tr("Inspect my current git changes and draft a concise commit message."))
-							app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
-						} else {
-							app.suggestion("code", tr("Explain this codebase"), tr("Give me a concise architectural overview of this project and its key files."))
-							app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
-							app.suggestion("file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
-						}
-					})
-				})
-			}
 			type problemKey struct {
 				msg       string
 				reconnect bool
@@ -110,22 +90,6 @@ func (app *App) composerArea(mode composerMode) {
 	})
 }
 
-func (app *App) suggestion(symbol, text, prompt string) {
-	b := widgets.Quiet().Style(s.Direction(s.Vertical)).Style(s.Align(s.Start)).Style(s.Justify(s.SpaceBetween)).Style(s.Grow(1)).Style(s.Basis(0)).Style(s.MinWidth(0)).Style(s.Height(84)).Style(s.Padding(13, 14)).
-		Style(s.Background(widgets.Subtle)).Style(s.BorderWidth(1), s.BorderColor(widgets.Line)).Style(s.Radius(12))
-	b.Style(s.Hover(s.Background(widgets.Hover), s.BorderColor(widgets.Border)), s.Pressed(s.Background(widgets.Pressed), s.BorderColor(widgets.Border)))
-	b.Style(widgets.HoverColors)
-	b.Children(func() {
-		widgets.Icon(symbol, 17, widgets.Muted)
-		ui.Text(text).Style(s.FontSize(widgets.TypeUI), s.FontWeight(500), s.TextColor(widgets.Ink), s.MaxLines(2), s.LineHeight(1.4), s.Balance(true))
-	})
-	b.OnClick(func() {
-		defer app.Bump()
-		app.C.RememberDraft(prompt)
-		app.focusComposer = true
-	})
-}
-
 func (app *App) composerBox(mode composerMode) {
 
 	cc := app.C
@@ -135,12 +99,9 @@ func (app *App) composerBox(mode composerMode) {
 		box.Style(s.Padding(8, 10))
 	}
 	over := ui.NewSignal(false)
-	shadow := s.RGBA(0, 0, 0, 0.07)
-	if app.Dark {
-		shadow = s.RGBA(0, 0, 0, 0.32)
-	}
+	// Show focus on the whole composer without changing the input bounds.
 	box.Style(
-		s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Ink, 0.18)), s.Shadow(s.BoxShadow{Y: 3, Blur: 12, Color: shadow})),
+		s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Accent, 0.5)), s.Shadow(s.BoxShadow{Spread: 1.5, Color: widgets.FocusShadow})),
 		s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle), s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: widgets.FocusShadow})))
 	drop := func(paths []string) {
 		if current := cc.Current(); current.ReadOnly || current.Loading {
@@ -226,18 +187,19 @@ func (app *App) composerBox(mode composerMode) {
 					})
 				}
 				send := ui.ButtonBase().Key("send").Style(s.Width(30), s.Height(30), s.Radius(15), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label).Tooltip(label).Disabled(disabled)
-				if disabled {
-					send.Style(s.Background(widgets.Chosen)).Style(ui.LiveOpacity(0.5))
-				} else {
-					send.Style(s.Background(widgets.Ink))
-					send.Style(s.Hover(s.Background(widgets.SendHover)), s.Pressed(s.Background(widgets.SendHover)))
+				fg := widgets.OnAction
+				switch {
+				case disabled:
+					fg = widgets.Muted
+					send.Style(s.Background(widgets.Chosen), ui.LiveOpacity(0.5))
+				case stopping:
+					fg = widgets.Canvas
+					send.Style(s.Background(widgets.Ink), s.Hover(s.Background(widgets.SendHover)), s.Pressed(s.Background(widgets.SendHover)))
+				default:
+					send.Style(s.Background(widgets.ActionFill), s.Hover(s.Background(widgets.ActionHover)), s.Pressed(s.Background(widgets.ActionPressed)))
 				}
 				send.Style(widgets.HoverColors)
 				send.Children(func() {
-					fg := widgets.Canvas
-					if disabled {
-						fg = widgets.Muted
-					}
 					if stopping {
 						ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2.5), s.Background(fg))
 					} else {

@@ -80,10 +80,12 @@ func (b Adapter) RunCommand(threadID int, command, policy string) (int, string) 
 				if serverID == "" {
 					err = fmt.Errorf("%s", tr("Codex returned an empty thread ID"))
 				} else {
-					sid, sandbox := serverID, result.Sandbox
+					sid, sandbox, disabledPlugins := serverID, result.Sandbox, result.DisabledPluginIDs
 					c.Dispatch(func() {
 						if c.Snapshot().Client == client {
-							c.Update(id, func(t *threadmodel.Thread) { t.ServerID = sid; t.Resumed = true; t.NativeSandbox = sandbox })
+							c.Update(id, func(t *threadmodel.Thread) {
+								t.ServerID, t.Resumed, t.NativeSandbox, t.NativeDisabledPlugins = sid, true, sandbox, disabledPlugins
+							})
 						}
 					})
 				}

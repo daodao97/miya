@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -78,6 +79,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		defer cancel()
 		serverID := t.ServerID
 		resolved := t.NativeSandbox
+		resolvedDisabled := t.NativeDisabledPlugins
 		var err error
 		missingThread := false
 		mayHaveStarted := false
@@ -96,14 +98,16 @@ func (b Adapter) Send(req model.SendRequest) int {
 				if serverID == "" {
 					err = fmt.Errorf("Codex returned an empty thread ID")
 				} else {
-					sid, sandbox := serverID, r.Sandbox
+					sid, sandbox, disabledPlugins := serverID, r.Sandbox, r.DisabledPluginIDs
 					resolved = sandbox
+					resolvedDisabled = disabledPlugins
 					serverName := strings.TrimSpace(r.Thread.Name)
 					c.Dispatch(func() {
 						c.Update(id, func(t *model.Thread) {
 							t.ServerID = sid
 							t.Resumed = true
 							t.NativeSandbox = sandbox
+							t.NativeDisabledPlugins = disabledPlugins
 							if serverName != "" {
 								t.Title = serverName
 							}
@@ -125,6 +129,11 @@ func (b Adapter) Send(req model.SendRequest) int {
 			input = append(input, composer.FileMentionInputs(own, cwd)...)
 			input = append(input, c.AttachmentInputs(attachments)...)
 			params := map[string]any{"threadId": serverID, "cwd": cwd, "input": input, "approvalPolicy": codexpolicy.ApprovalForPolicy(policy), "approvalsReviewer": codexpolicy.ReviewerForPolicy(policy), "sandboxPolicy": codexpolicy.TurnSandbox(policy, resolved)}
+			var appliedDisabled json.RawMessage
+			if merged, changed := MergedDisabledPluginIDs(resolvedDisabled); changed {
+				params["disabledPluginIds"] = merged
+				appliedDisabled, _ = json.Marshal(merged)
+			}
 			if modelID != "" {
 				params["model"] = modelID
 			}
@@ -149,13 +158,30 @@ func (b Adapter) Send(req model.SendRequest) int {
 					err = codexpolicy.Verify(policy, resumed.Sandbox, resumed.ApprovalPolicy)
 				}
 				if err == nil {
-					sandbox := resumed.Sandbox
-					c.Dispatch(func() { c.Update(id, func(t *model.Thread) { t.NativeSandbox = sandbox }) })
+					sandbox, disabledPlugins := resumed.Sandbox, resumed.DisabledPluginIDs
+					resolvedDisabled = disabledPlugins
+					c.Dispatch(func() {
+						c.Update(id, func(t *model.Thread) {
+							t.NativeSandbox = sandbox
+							t.NativeDisabledPlugins = disabledPlugins
+						})
+					})
 					params["sandboxPolicy"] = codexpolicy.TurnSandbox(policy, sandbox)
+					appliedDisabled = nil
+					if merged, changed := MergedDisabledPluginIDs(resolvedDisabled); changed {
+						params["disabledPluginIds"] = merged
+						appliedDisabled, _ = json.Marshal(merged)
+					} else {
+						delete(params, "disabledPluginIds")
+					}
 					input[0]["text"] = composer.CollaborationTaggedInput(mem.Text(text), req.Parts)
 					mayHaveStarted = true
 					err = client.Call(turnCtx, "turn/start", params, &result)
 				}
+			}
+			if err == nil && len(appliedDisabled) > 0 {
+				updated := appliedDisabled
+				c.Dispatch(func() { c.Update(id, func(t *model.Thread) { t.NativeDisabledPlugins = updated }) })
 			}
 			mem.Finish(err == nil)
 		}

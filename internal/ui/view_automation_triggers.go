@@ -177,7 +177,7 @@ func (app *App) triggerRow(v automation.View, i int) {
 func (app *App) draftScheduleRow(d *automation.View) {
 	app.draftRow("schedule", "clock", tr("Schedule"), d.Schedule, d.TimeMissing, func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 				if d.TimeMissing {
 					ui.Text(tr("No time specified. Using ") + automation.DescribeCron(d.Schedule)).Style(s.TextColor(autoWarn))
 				} else {
@@ -185,10 +185,10 @@ func (app *App) draftScheduleRow(d *automation.View) {
 				}
 				codeChip(d.Schedule)
 			})
-			ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
 				for i, t := range d.Upcoming {
 					chip := ui.Textf(tr("%d/%d %s %s"), t.Month(), t.Day(), tr(automation.WeekdayNames[t.Weekday()]), t.Format("15:04")).Key(i).
-						Style(s.FontSize(12), s.Padding(1, 8, 1, 8), s.Radius(6), s.Background(widgets.Subtle), s.TextColor(widgets.Muted))
+						Style(s.FontSize(12), widgets.TabularNums, s.SingleLine(true), s.Padding(1, 8, 1, 8), s.Radius(6), s.Background(widgets.Subtle), s.TextColor(widgets.Muted))
 					if i == 0 {
 						chip.Style(s.TextColor(widgets.Ink))
 					}

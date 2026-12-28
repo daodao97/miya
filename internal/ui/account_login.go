@@ -497,7 +497,7 @@ func codexDeviceAuthTip(ctx *ui.Context, open func(string)) {
 					ui.Text(codexDeviceAuthSettingsURL).Style(
 						style.MinWidth(0),
 						style.FontSize(11),
-						style.TextColor(widgets.Accent),
+						style.TextColor(widgets.LinkInk),
 						style.SingleLine(true),
 						style.Ellipsis("…"),
 					)

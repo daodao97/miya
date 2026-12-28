@@ -79,7 +79,7 @@ func (m *App) PhoneSwitch(on *bool, label string) ui.Element {
 	if m.Dark {
 		offTrack = s.RGBA(120, 120, 128, 0.32)
 	}
-	background := func() s.Color { return offTrack.Mix(m.Pal.ok, pos.Get()) }
+	background := func() s.Color { return offTrack.Mix(m.Pal.switchOn, pos.Get()) }
 	sw.Children(func() {
 		ui.Box().Style(s.Width(51), s.Height(31), s.Radius(16), s.Background(background)).Children(func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Top(2), s.Left(func() float32 { return 2 + 20*pos.Get() }), s.Width(27), s.Height(27), s.Radius(14), s.Background(s.RGB(255, 255, 255)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.24)}))
@@ -94,7 +94,7 @@ func (m *App) ApprovalButton(key, label string, primary, disabled bool) ui.Eleme
 	p := m.Pal
 	bg, fg := m.groupedSurface(), p.ink
 	if primary {
-		bg, fg = p.link, s.RGB(255, 255, 255)
+		bg, fg = widgets.ActionFill, widgets.OnAction
 	}
 	if disabled {
 		bg, fg = p.line, p.muted

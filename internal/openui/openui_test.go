@@ -180,3 +180,25 @@ reset = Button("Reset", @Reset($name, $tier))
 	}
 	_ = math.Abs(0)
 }
+
+func TestPaymentRateUnits(t *testing.T) {
+	src := `
+root = Col([pctDefault, pctExplicit, decMode, zeroRate, badRate])
+pctDefault = Text("" + @Round(@Payment(400000, 6.5 / 12, 360), 2))
+pctExplicit = Text("" + @Round(@Payment(400000, 6.5 / 12, 360, "percent"), 2))
+decMode = Text("" + @Round(@Payment(400000, 0.065 / 12, 360, "decimal"), 2))
+zeroRate = Text("" + @Round(@Payment(1200, 0, 12, "decimal"), 2))
+badRate = Text(@Default(@Payment(1200, -1, 12, "decimal"), "invalid"))
+`
+	rt := NewRuntime(src, false)
+	nodes := rt.Root().Arg(0).AsNodes()
+	wants := []string{"2528.27", "2528.27", "2528.27", "100", "invalid"}
+	if len(nodes) != len(wants) {
+		t.Fatalf("expected %d nodes, got %d", len(wants), len(nodes))
+	}
+	for i, want := range wants {
+		if got := nodes[i].Arg(0).DisplayString(); got != want {
+			t.Errorf("node[%d]: got %q, want %q", i, got, want)
+		}
+	}
+}

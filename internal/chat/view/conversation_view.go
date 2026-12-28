@@ -110,7 +110,7 @@ func (h *ListHandle) HoldPlace() {
 type View struct {
 	// IMName is non-empty only for a bot home. The conversation and
 	// its streaming, selection and approval state stay in the same view.
-	IMName              func() string
+	IMName func() string
 	// IMAvatar resolves a bot's configured avatar token by display name.
 	IMAvatar            func(name string) (avatar string, builtin bool)
 	Pages               *AgentPages
@@ -125,6 +125,7 @@ type View struct {
 	OnRetry             func(appmodel.RetryRequest)
 	OnPrompt            func(string)
 	OnHandoff           func()
+	RevealFile          func(string)
 	WorkingAccessory    func()
 	DesktopAccessory    func(model.Thread)
 	UserGroup           func(msgfmt.MessageGroup)
@@ -1365,7 +1366,7 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		header.Children(func() {
 			activityStepIcon(presented.Icon, m.Status)
 			if active {
-				ui.Spinner().Style(mygostyle.FontSize(12))
+				widgets.RunningDot(14, widgets.Accent)
 			}
 			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(app.activityFontSize()), mygostyle.TextColor(widgets.Muted))
 			if active && m.StartedAtMs > 0 {
@@ -1477,7 +1478,7 @@ func (app *View) activityDetail(m model.Message, presentation model.MessagePrese
 func (app *View) activityBody(presentation model.MessagePresentation) {
 	switch presentation.Format {
 	case "markdown":
-		markdown.View(presentation.Content, &app.Md)
+		markdown.View(msgfmt.FormatCitations(presentation.Content, false), app.assistantMarkdown())
 	case "files":
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
 			for i, f := range presentation.Changes {
@@ -1528,9 +1529,13 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 				a.Draw, a.Width, a.Height = fresh.Draw, fresh.Width, fresh.Height
 				continue
 			}
-			ref, ok := model.ParseThreadURL(a.URL)
-			if ok {
+			if ref, ok := model.ParseThreadURL(a.URL); ok {
 				fresh := state.Style.attachment(ref, a.Name)
+				a.Draw, a.Width, a.Height = fresh.Draw, fresh.Width, fresh.Height
+				continue
+			}
+			if _, ok := model.ParseAgentURL(a.URL); ok {
+				fresh := state.Style.tagAttachment(a.URL, a.Name, "# ")
 				a.Draw, a.Width, a.Height = fresh.Draw, fresh.Width, fresh.Height
 			}
 		}
@@ -1640,14 +1645,6 @@ func (app *View) ThreadInput(state *InlineThreadInput, raw, owner, label, placeh
 				return true
 			}
 			return false
-		},
-		Spans: func(_ int, _ richtext.ParagraphStyle, spans []ui.Span) []ui.Span {
-			for i := range spans {
-				if spans[i].ObjectWidth > 0 {
-					spans[i].ObjectDescent = size * 0.25
-				}
-			}
-			return spans
 		},
 	})
 	revSig := state.sigRev()

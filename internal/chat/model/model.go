@@ -120,6 +120,9 @@ type Thread struct {
 	// NativeSandbox is the sandbox Codex resolved when this connection last
 	// started or resumed the thread.
 	NativeSandbox json.RawMessage `json:"-"`
+	// NativeDisabledPlugins is the disabledPluginIds list Codex last reported
+	// (or accepted) for this thread on the current connection.
+	NativeDisabledPlugins json.RawMessage `json:"-"`
 	// PendingBranch holds the first send's fork point on the host while
 	// the user edits the draft. It never travels with the sidebar or history.
 	PendingBranch *EditBranch `json:"-"`

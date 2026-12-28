@@ -364,7 +364,7 @@ func (m *App) voiceStatus(v *mobileVoice) {
 				ui.Show(released, func() {
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 						m.phoneButton().Style(s.MinHeight(44)).Label(tr("Cancel voice input")).Children(func() {
-							ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(15)), s.TextColor(p.link))
+							ui.Text(tr("Cancel")).Style(s.FontSize(m.Font(15)), s.TextColor(widgets.LinkInk))
 						}).OnClick(m.cancelVoice)
 					})
 				})

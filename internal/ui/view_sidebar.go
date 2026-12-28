@@ -20,12 +20,17 @@ const desktopTopBarHeight = 44
 
 func (app *App) sidebarVisible() bool {
 	app.revSignal().Get()
-	return app.Sidebar && (app.compactPreview == nil || !app.compactPreview.Get())
+	return app.Sidebar && (app.compactPanels == nil || !app.compactPanels.Get())
 }
 
 func (app *App) toggleSidebar() {
-	if app.compactPreview != nil && app.compactPreview.Peek() {
-		app.DismissAgentPage()
+	if app.compactPanels != nil && app.compactPanels.Peek() {
+		if app.AgentPanelVisible() {
+			app.DismissAgentPage()
+		}
+		if app.panel != nil {
+			app.HidePanel(app.panel)
+		}
 		app.Sidebar = true
 		return
 	}
@@ -239,15 +244,15 @@ func (app *App) sidebarDivider() {
 }
 
 func (app *App) nav(symbol, label string, active bool) ui.Element {
-	b := widgets.Quiet().Style(style.Height(34)).Style(style.Gap(10)).Style(style.FontSize(13)).Style(widgets.HoverColors)
+	b := widgets.Quiet().Label(label).Checked(active).Style(style.Height(34), style.Gap(10), style.FontSize(widgets.TypeUI), widgets.HoverColors)
 	iconColor, weight := widgets.Muted, 400
 	if active {
-		b.Style(style.Background(widgets.Chosen))
-		iconColor, weight = widgets.Ink, 500
+		b.Style(style.Background(widgets.NavigationSelection))
+		iconColor, weight = widgets.LinkInk, 600
 	}
 	b.Children(func() {
 		widgets.Icon(symbol, 16, iconColor)
-		ui.Text(tr(label)).Style(style.Grow(1), style.TextColor(widgets.Ink), style.FontWeight(style.Weight(weight)), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Text(label).Style(style.Grow(1), style.TextColor(widgets.Ink), style.FontWeight(style.Weight(weight)), style.SingleLine(true), style.Ellipsis("…"))
 	})
 	return b
 }
@@ -386,7 +391,7 @@ func (app *App) projectRow(p projectmodel.Project) {
 		row.Children(func() {
 			app.sidebarProjectIcon(p)
 			ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…"))
+				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
 			})
 			expanded := func() bool {
 				app.revSignal().Get()
@@ -412,7 +417,7 @@ func (app *App) projectRow(p projectmodel.Project) {
 					case "waiting":
 						widgets.SidebarWaitingDot(app.Dark, p.Name)
 					case "running":
-						ui.Spinner().Style(style.FontSize(13)).Label(tr("Project activity: ") + p.Name)
+						widgets.RunningDot(16, widgets.Accent).Label(tr("Project activity: ") + p.Name)
 					case "unread":
 						widgets.SidebarUnreadDot(app.Dark, p.Name)
 					default:
@@ -484,10 +489,13 @@ func (app *App) threadRow(thread func() model.Thread) { app.renderThreadRow(thre
 func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 	id := ui.Untrack(thread).ID
 	title := func() string { return thread().Title }
-	selected := func() bool { return app.C.State().Active() == id }
+	selected := func() bool {
+		app.revSignal().Get()
+		return app.Section == "" && app.C.State().Active() == id
+	}
 	background := func(normal style.Color) style.Color {
 		if selected() {
-			return widgets.Chosen
+			return widgets.NavigationSelection
 		}
 		return normal
 	}
@@ -517,7 +525,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 	wrap.OnHover(hovered.Set)
 	wrap.ContextMenu(func(m *ui.Menu) { app.threadMenu(m, thread()) })
 	wrap.Children(func() {
-		widgets.Quiet().Key("row").Style(style.Width(style.Fill), style.Height(func() float32 {
+		widgets.Quiet().Key("row").Label(title).Checked(selected).Style(style.Width(style.Fill), style.Height(func() float32 {
 			if detail.Get() != "" {
 				return 48
 			}
@@ -533,7 +541,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 				return iconKey{model.ThreadAgent(t), t.Automation != ""}
 			}, func(key iconKey) {
 				if key.automated {
-					widgets.Icon("clock", 14, agentTint(key.agent))
+					widgets.Icon("clock", 15, widgets.Muted)
 				} else {
 					widgets.AgentIcon(key.agent, 14)
 				}
@@ -545,7 +553,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 				return style.Margin(0)
 			})).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink))
+					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink), style.When(selected, style.FontWeight(500))).TooltipTruncated()
 					if activity {
 						ui.Show(func() bool { return detail.Get() != "" }, func() {
 							ui.Text(detail.Get).Style(style.SingleLine(true), style.Ellipsis("…"), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(widgets.Muted))
@@ -562,7 +570,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 					case "waiting":
 						widgets.SidebarWaitingDot(app.Dark, title())
 					case "running":
-						ui.Spinner().Key("running").Style(style.Width(16), style.Height(16), style.FontSize(13)).Label(tr("Working…"))
+						widgets.RunningDot(16, widgets.Accent).Key("running").Label(tr("Working…"))
 					case "unread":
 						widgets.SidebarUnreadDot(app.Dark, title())
 					}
@@ -623,7 +631,8 @@ func (app *App) header() {
 		} else if inBot {
 			title = activeBot.Name
 		}
-		ui.Text(title).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Text(title).Style(style.FontSize(widgets.TypeTitle), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
+		app.headerNotice()
 		if app.Section == "" && inBot {
 			widgets.ToolButton("settings", tr("Bot settings")).Key("bot-settings").OnClick(func() {
 				defer app.Bump()
@@ -642,14 +651,17 @@ func (app *App) header() {
 }
 
 func (app *App) sectionView() {
-
-	pad := float32(40)
-	if app.Section == "Settings" || app.Section == "Bots" {
-		pad = 28
+	if app.Section == "Settings" {
+		app.settingsView()
+		return
 	}
-	ui.ScrollView().Key("section:"+app.Section).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.Column().Style(style.Padding(pad), style.Gap(20)).Children(func() {
-			if app.Section != "Settings" && app.Section != "Automations" && app.Section != "Bots" {
+
+	scroll := ui.ScrollView().Key("section:"+app.Section).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	size := scroll.Size()
+	scroll.Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(24, 28, 32, 28), style.Gap(20),
+			style.When(func() bool { return size.Get().Width < 620 }, style.Padding(16, 16, 24, 16))).Children(func() {
+			if app.Section != "Automations" && app.Section != "Bots" {
 				ui.Text(tr(app.Section)).Style(widgets.DisplayTitle(26), style.SingleLine(true), style.Ellipsis("…"))
 			}
 			switch app.Section {
@@ -659,10 +671,8 @@ func (app *App) sectionView() {
 				ui.Dynamic(func() { app.track(); app.botsView() })
 			case "Skills":
 				ui.Dynamic(func() { app.track(); app.extensionSettings(true) })
-			case "Settings":
-				app.settingsView()
 			}
-			if app.Section != "Automations" && app.Section != "Settings" && app.Section != "Bots" {
+			if app.Section != "Automations" && app.Section != "Bots" {
 				widgets.Quiet().Key("back").Style(style.AlignSelf(style.Start)).Children(func() { ui.Text(tr("Back to chat")) }).OnClick(func() {
 					app.Section = ""
 					app.Bump()
@@ -670,4 +680,5 @@ func (app *App) sectionView() {
 			}
 		})
 	})
+	widgets.ScrollbarsWhileScrolling(scroll)
 }

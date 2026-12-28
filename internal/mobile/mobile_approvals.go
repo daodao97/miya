@@ -495,7 +495,7 @@ func (m *App) questionActions(a interaction.Request) {
 // textButton is a full-width borderless action, the quieter choice under a
 // primary button.
 func (m *App) textButton(key, label string, disabled bool) ui.Element {
-	color := m.Pal.link
+	color := widgets.LinkInk
 	if disabled {
 		color = m.Pal.muted
 	}

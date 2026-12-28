@@ -58,6 +58,11 @@ func MentionStyle(size float32) ThreadMentionStyle {
 	}
 }
 
+const (
+	mentionChipAscentScale  = 1.04
+	mentionChipDescentScale = 0.36
+)
+
 func (s ThreadMentionStyle) attachment(ref model.ThreadRef, title string) *richtext.Attachment {
 	return s.tagAttachment(ref.URL(), title, "@ ")
 }
@@ -68,14 +73,33 @@ func (s ThreadMentionStyle) tagAttachment(uri, title, prefix string) *richtext.A
 	font.Size *= 0.94
 	font.Weight = 500
 	font.LineHeight = 0
-	layout := ui.ShapeText(label, font.Style(), 0)
-	w, h := layout.Width, layout.Height
-	height := s.Font.Size * 1.65
+	return s.chipAttachment(title, uri, label, font.Style(), 6, 5)
+}
+
+func (s ThreadMentionStyle) chipAttachment(name, uri, label string, attr mygostyle.Attr, padX, radius float32) *richtext.Attachment {
+	size := s.Font.Size
+	if size <= 0 {
+		size = 13
+	}
+	layout := ui.ShapeText(label, attr, 0)
+	ascent := size * mentionChipAscentScale
+	descent := size * mentionChipDescentScale
+	labelBaseline := layout.Height * 0.8
+	if len(layout.Lines) > 0 {
+		labelBaseline = layout.Lines[0].Baseline
+	}
+	// richtext positions an inline attachment with its bottom edge on the line
+	// baseline (r.Y + r.H == line.Baseline) and uses Attachment.Height as its
+	// ascent above the baseline. Anchoring the pill and shaped label to that
+	// baseline keeps chips aligned with surrounding text without inflating the
+	// line height.
 	return &richtext.Attachment{
-		Name: title, URL: uri, Width: w + 12, Height: height,
+		Name: name, URL: uri, Width: layout.Width + padX*2, Height: ascent,
 		Draw: func(p *ui.Painter, r ui.Rect) {
-			p.Fill(r, s.background, 5)
-			p.Clip(r, 5, func() { p.Text(layout, r.X+6, r.Y+(r.H-h)/2, s.ink) })
+			baseline := r.Y + r.H
+			pill := ui.Rect{X: r.X, Y: baseline - ascent, W: r.W, H: ascent + descent}
+			p.Fill(pill, s.background, radius)
+			p.Clip(pill, radius, func() { p.Text(layout, pill.X+padX, baseline-labelBaseline, s.ink) })
 		},
 	}
 }
@@ -151,7 +175,7 @@ func InlineThreadSpans(text richtext.Text, size float32) []ui.Span {
 		}
 		span := ui.Span{Text: run.Text, Style: mygostyle.Of(attrs...)}
 		if at := a.Attachment; at != nil {
-			span.ObjectWidth, span.ObjectHeight, span.ObjectDescent = at.Width, at.Height, size*0.25
+			span.ObjectWidth, span.ObjectHeight, span.ObjectDescent = at.Width, at.Height, size*mentionChipDescentScale
 		}
 		spans = append(spans, span)
 	}

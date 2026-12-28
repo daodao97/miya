@@ -54,6 +54,9 @@ func TestDesktopToastShowsAndDismissesNotice(t *testing.T) {
 	if !tt.HasText("Copied session link") {
 		t.Fatalf("toast missing notice: %q", tt.Texts())
 	}
+	if notice, ok := tt.AccessByRole(ui.RoleStatus, "Copied session link"); !ok || notice.Bounds.Y+notice.Bounds.H > 44 {
+		t.Fatalf("notice should stay inside the title bar: %+v", notice.Bounds)
+	}
 	if err := tt.Click("Dismiss"); err != nil {
 		t.Fatal(err)
 	}
@@ -190,9 +193,15 @@ func TestUIPolishSnapshots(t *testing.T) {
 	})
 	c.SetPermissionPolicy("never")
 	app.Panel().Visible = true
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	save("desktop-light-home-panel.png", tt)
+	app.Appearance = "dark"
+	app.Refresh()
+	tt.Advance(time.Second)
+	save("desktop-dark-home-panel.png", tt)
+	app.Appearance = "light"
 
 	// 2. Desktop light conversation with expanded diff, tool output, approval card & active send button.
 	c.SetThreads([]model.Thread{{
@@ -215,9 +224,14 @@ func TestUIPolishSnapshots(t *testing.T) {
 	app.Open[2] = true
 	app.Panel().Visible = false
 	app.Notice = "Copied response"
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	save("desktop-light-chat-diff.png", tt)
+	app.Appearance = "dark"
+	app.Refresh()
+	tt.Advance(time.Second)
+	save("desktop-dark-chat-diff.png", tt)
 
 	// 3. Desktop dark mode (settled) with running status, diff, and stop button.
 	app.Appearance = "dark"
@@ -235,6 +249,7 @@ func TestUIPolishSnapshots(t *testing.T) {
 	}})
 	c.SetActive(1)
 	app.Open[2] = true
+	app.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	save("desktop-dark-chat.png", tt)

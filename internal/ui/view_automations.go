@@ -25,19 +25,19 @@ import (
 // automationsUI is the Automations page's state; the automations live in
 // the service, which the page asks through automationCall.
 type automationsUI struct {
-	Page     string // "", "detail" or "form"
-	Detail   string // the automation the detail page shows
-	list     []automation.View
-	loaded      bool
-	loading     bool
-	loadedAt    time.Time
-	revSeen     uint64
-	err         string
-	note        string
-	actionBusy  bool
-	followKey   string
-	followDraft string
-	followReqID string
+	Page          string // "", "detail" or "form"
+	Detail        string // the automation the detail page shows
+	list          []automation.View
+	loaded        bool
+	loading       bool
+	loadedAt      time.Time
+	revSeen       uint64
+	err           string
+	note          string
+	actionBusy    bool
+	followKey     string
+	followDraft   string
+	followReqID   string
 	recheckKey    string
 	recheckPreset string
 	recheckNote   string
@@ -76,31 +76,17 @@ type automationsUI struct {
 	recipeProblems []string
 }
 
-var autoOK = style.Hex("#15803d")
-
-var autoBad = style.Hex("#dc2626")
-
-var autoRun = style.Hex("#2563eb")
-
-var autoWarn = style.Hex("#b45309")
-
-var autoOKBg = style.RGBA(21, 128, 61, 0.1)
-
-var autoBadBg = style.RGBA(220, 38, 38, 0.1)
-
-var autoRunBg = style.RGBA(37, 99, 235, 0.1)
-
-var autoWarnBg = style.RGBA(217, 119, 6, 0.12)
-
-var autoGrayBg = style.RGBA(120, 120, 128, 0.12)
-
-// agentTint is the color an agent's adapter gives its icon.
-func agentTint(agent string) style.Color {
-	if spec := widgets.AgentSpec(agent); spec.Color != "" {
-		return style.Hex(spec.Color)
-	}
-	return style.Hex("#7c6cf6")
-}
+var (
+	autoOK     = widgets.Success
+	autoBad    = widgets.Danger
+	autoRun    = widgets.LinkInk
+	autoWarn   = widgets.WarnInk
+	autoOKBg   = autoOK.Alpha(0.10)
+	autoBadBg  = autoBad.Alpha(0.10)
+	autoRunBg  = widgets.Accent.Alpha(0.10)
+	autoWarnBg = widgets.WarnBg
+	autoGrayBg = widgets.Faint.Alpha(0.10)
+)
 
 // autoCall runs an automation operation and then done on the main thread,
 // never making the window wait.
@@ -202,8 +188,8 @@ func (app *App) automationsView() {
 }
 
 func autoTile(agent string, size float32) {
-	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.28), style.Background(agentTint(agent)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		widgets.Icon("clock", size*0.46, style.Hex("#ffffff"))
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.28), style.Background(widgets.Subtle), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		widgets.AgentIcon(agent, size*0.58)
 	})
 }
 
@@ -229,7 +215,7 @@ func runBadge(run automation.Run, has, running bool) {
 	}
 	ui.Row().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Gap(5), style.Radius(11), style.Align(style.Center), style.AlignSelf(style.Start), style.Background(bg)).Children(func() {
 		if running {
-			ui.Spinner().Style(style.FontSize(10))
+			widgets.RunningDot(12, widgets.Accent)
 		}
 		ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), widgets.TabularNums, style.SingleLine(true))
 	})
@@ -283,10 +269,8 @@ func (app *App) automationList() {
 			ui.Text(tr("Loading…")).Style(style.TextColor(widgets.Muted))
 		})
 	case len(a.list) == 0:
-		ui.Column().Style(style.Width(style.Fill), style.Padding(48, 28), style.Gap(10), style.Align(style.Center), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16)).Children(func() {
-			ui.Box().Style(style.Width(48), style.Height(48), style.Radius(14), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				widgets.Icon("clock", 22, widgets.Muted)
-			})
+		ui.Column().Style(style.Width(style.Fill), style.Padding(48, 28), style.Gap(10), style.Align(style.Center)).Children(func() {
+			widgets.Icon("clock", 32, widgets.Muted)
 			ui.Text(tr("No automations yet")).Style(widgets.SectionTitle(15), style.Margin(4, 0, 0, 0))
 			ui.Text(tr("Click New to describe a task, or ask an agent to create one in any conversation.")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.TextAlign(style.Center), widgets.ProseBody(1.5))
 		})
@@ -310,11 +294,10 @@ func (app *App) automationList() {
 			}
 		})
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(12, 14), style.Background(widgets.Bubble), style.Radius(12), style.Align(style.Start)).Children(func() {
-		widgets.Icon("message-circle", 15, widgets.Muted).Style(style.Margin(1, 0, 0, 0))
+	if len(a.list) > 0 {
 		ui.Text(tr("Describe a recurring task in any conversation. It appears here after confirmation. Enabled automations keep running when the window is closed.")).
-			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), widgets.ProseBody(1.6), style.TextColor(widgets.Muted))
-	})
+			Style(style.PaddingX(4), style.FontSize(12), widgets.ProseBody(1.5), style.TextColor(widgets.Muted))
+	}
 }
 
 // automationOverview sums the list up: how many are on, how many run now,
@@ -338,83 +321,96 @@ func automationOverview(list []automation.View) {
 	if !next.IsZero() {
 		nextText = automation.FormatTime(next)
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-		overviewTile(tr("Enabled"), fmt.Sprintf("%d / %d", enabled, len(list)), widgets.Ink, 0)
-		runningColor := widgets.Muted
-		if running > 0 {
-			runningColor = autoRun
-		}
-		overviewTile(tr("Running"), strconv.Itoa(running), runningColor, 0)
-		overviewTile(tr("Next run"), nextText, widgets.Ink, 1.6)
-	})
+	runningColor := widgets.Muted
+	if running > 0 {
+		runningColor = autoRun
+	}
+	automationStats(
+		automationStat{tr("Enabled"), fmt.Sprintf("%d / %d", enabled, len(list)), widgets.Ink},
+		automationStat{tr("Running"), strconv.Itoa(running), runningColor},
+		automationStat{tr("Next run"), nextText, widgets.Ink},
+	)
 }
 
-func overviewTile(label, value string, color style.Color, grow float32) {
-	tile := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Padding(12, 14), style.Background(widgets.Side), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12))
-	if grow > 0 {
-		tile.Style(style.Grow(grow))
-	}
-	tile.Children(func() {
-		ui.Text(label).Style(style.FontSize(11), style.TextColor(widgets.Muted), style.SingleLine(true))
-		ui.Text(value).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(color), widgets.TabularNums, style.SingleLine(true), style.Ellipsis("…"))
+type automationStat struct {
+	label, value string
+	color        style.Color
+}
+
+func automationStats(stats ...automationStat) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(12, 0), style.Background(widgets.Side), style.Radius(10)).Children(func() {
+		for i, metric := range stats {
+			if i > 0 {
+				ui.Box().Style(style.Width(1), style.Height(30), style.Background(widgets.Line))
+			}
+			ui.Column().Style(style.Grow(1), style.Basis(style.Auto), style.MinWidth(0), style.Gap(4), style.Padding(0, 14)).Children(func() {
+				ui.Text(metric.label).Style(style.FontSize(widgets.TypeMeta), style.TextColor(widgets.Muted))
+				ui.Text(metric.value).Style(style.FontSize(16), style.FontWeight(600), style.TextColor(metric.color), widgets.TabularNums)
+			})
+		}
 	})
 }
 
 func (app *App) automationRow(v automation.View) {
-
 	a := &app.Autos
 	last, has := widgets.LastAutomationRun(v)
-	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Padding(14, 16), style.Align(style.Center)).Children(func() {
-		tile := ui.Box().Key("tile").Style(style.NoShrink(true))
-		if !v.Enabled {
-			tile.Style(ui.LiveOpacity(0.45))
-		}
-		tile.Children(func() { autoTile(v.Agent, 38) })
-		open := widgets.Quiet().Key("open").Style(style.Grow(1)).Style(style.MinWidth(0)).Style(style.Height(0)).Style(style.MinHeight(40)).Style(style.Padding(0)).Style(style.Direction(style.Vertical)).Style(style.Align(style.Start)).Style(style.Justify(style.Center)).Style(style.Gap(3), style.Background(style.Transparent)).Label(v.Name)
+	if v.Running && len(v.Runs) > 0 {
+		last, has = v.Runs[len(v.Runs)-1], true
+	}
+	row := ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Padding(14, 16), style.Align(style.Center))
+	// The sidebar and the workspace panel can both resize the list, even
+	// when the window stays the same size. Stack actions before titles shrink.
+	size := row.Size()
+	compact := ui.NewMemo(func() bool { return size.Get().Width < 700 })
+	row.Style(style.When(compact.Get, style.Direction(style.Vertical), style.Align(style.Stretch), style.Gap(10)))
+	row.Children(func() {
+		open := widgets.Quiet().Key("open").Label(v.Name).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Auto), style.MinHeight(40), style.Padding(0), style.Gap(14), style.Align(style.Center), style.Justify(style.Start))
 		open.Children(func() {
-			name := ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+			tile := ui.Box().Key("tile").Style(style.NoShrink(true))
+			color := widgets.Ink
 			if !v.Enabled {
-				name.Style(style.TextColor(widgets.Muted))
+				tile.Style(ui.LiveOpacity(0.6))
+				color = widgets.Muted
 			}
-			ui.Text(app.automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
+			tile.Children(func() { autoTile(v.Agent, 38) })
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Text(v.Name).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(color), style.MaxLines(2), style.Ellipsis("…")).TooltipTruncated()
+				ui.Text(app.automationSubline(v)).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
+			})
 		})
 		open.OnClick(func() {
 			defer app.Bump()
 			a.Page, a.Detail, a.confirmDelete, a.err = "detail", v.ID, "", ""
 		})
-		ui.Column().Style(style.Width(170), style.NoShrink(true), style.Gap(3)).Children(func() {
-			ui.Row().Style(style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
-				widgets.Icon("clock", 12, widgets.Muted)
-				ui.Text(v.ScheduleText).Style(style.FontSize(12), style.FontWeight(500), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Row().Style(style.Width(440), style.NoShrink(true), style.Align(style.Center), style.Gap(10), style.Wrap(true),
+			style.When(compact.Get, style.Width(style.Fill))).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(130), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
+					widgets.Icon("clock", 12, widgets.Muted)
+					ui.Text(v.ScheduleText).Style(style.FontSize(12), style.FontWeight(500), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+				})
+				next := nextRunText(v)
+				if v.Enabled && v.Schedule != "" {
+					next = tr("Next ") + next
+				}
+				ui.Text(next).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums)
 			})
-			next := nextRunText(v)
-			if v.Enabled && v.Schedule != "" {
-				next = tr("Next ") + next
-			}
-			ui.Text(next).Style(style.FontSize(11), style.TextColor(widgets.Muted), widgets.TabularNums, style.SingleLine(true))
-		})
-		ui.Column().Style(style.Width(132), style.NoShrink(true)).Children(func() {
-			if v.Running {
-				last, has = v.Runs[len(v.Runs)-1], true
-			}
-			runBadge(last, has, v.Running)
-		})
-		on := ui.NewSignal(v.Enabled)
-		ui.Switch(on, "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
-			app.toggleAutomation(v.ID, on.Peek())
-		})
-		ui.Row().Style(style.Width(64), style.NoShrink(true), style.Justify(style.End), style.Gap(2)).Children(func() {
-			widgets.ToolButton("player-play", tr("Run now")).Key("run").OnClick(func() {
-				defer app.Bump()
-				if !v.Running {
+			ui.Column().Style(style.MinWidth(120), style.NoShrink(true)).Children(func() {
+				runBadge(last, has, v.Running)
+			})
+			on := ui.NewSignal(v.Enabled)
+			ui.Switch(on, "").Key("on").Label(tr("Enabled") + " · " + v.Name).Style(style.NoShrink(true)).OnChange(func() {
+				app.toggleAutomation(v.ID, on.Peek())
+			})
+			ui.Row().Style(style.NoShrink(true), style.Gap(2)).Children(func() {
+				widgets.ToolButton("player-play", tr("Run now")).Key("run").Disabled(v.Running).OnClick(func() {
+					defer app.Bump()
 					app.runAutomationNow(v.ID)
-				}
-			})
-			widgets.ToolButton("message-circle", tr("Open last conversation")).Key("last").OnClick(func() {
-				defer app.Bump()
-				if has && last.Thread != 0 {
+				})
+				widgets.ToolButton("message-circle", tr("Open last conversation")).Key("last").Disabled(!has || last.Thread == 0).OnClick(func() {
+					defer app.Bump()
 					app.openAutomationThread(v.Project, last.Thread)
-				}
+				})
 			})
 		})
 	})
@@ -505,36 +501,40 @@ func (app *App) automationDetail() {
 	if !found {
 		return
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Align(style.Center)).Children(func() {
-		autoTile(v.Agent, 48)
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(v.Name).Style(widgets.DisplayTitle(24), style.SingleLine(true), style.Ellipsis("…"))
-			agentLabel := model.AgentName(v.Agent)
-			if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
-				agentLabel += " (" + app.profileDisplayName(v.ProfileID) + ")"
-			}
-			ui.Text(filepath.Base(v.Project)+" · "+agentLabel+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
-		})
-		on := ui.NewSignal(v.Enabled)
-		ui.Switch(on, "").Key("on").Style(style.NoShrink(true)).OnChange(func() {
-			app.toggleAutomation(v.ID, on.Peek())
-		})
-		ui.Button(tr("Edit")).Key("edit").OnClick(func() {
-			defer app.Bump()
-			app.OpenAutomationForm(&v)
-		})
-		ui.PrimaryButton(tr("Run now")).Key("run").Disabled(v.Running).OnClick(func() {
-			defer app.Bump()
-			app.runAutomationNow(v.ID)
-		})
-		if a.confirmDelete == v.ID {
-			ui.Button(tr("Confirm deletion")).Key("delete-confirm").OnClick(func() {
-				defer app.Bump()
-				app.deleteAutomation(v.ID)
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(14), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.Basis(320), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
+			autoTile(v.Agent, 48)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(v.Name).Style(widgets.DisplayTitle(24), style.Balance(false), style.MaxLines(2), style.Ellipsis("…"))
+				agentLabel := model.AgentName(v.Agent)
+				if v.ProfileID != "" && v.ProfileID != profile.LegacyID(v.Agent) {
+					agentLabel += " (" + app.profileDisplayName(v.ProfileID) + ")"
+				}
+				ui.Text(filepath.Base(v.Project)+" · "+agentLabel+" · "+v.ScheduleText).Style(style.TextColor(widgets.Muted), style.SingleLine(true), style.Ellipsis("…"))
 			})
-		} else {
-			widgets.ToolButton("trash-2", tr("Delete")).Key("delete").OnClick(func() { a.confirmDelete = v.ID; app.Bump() })
-		}
+		})
+		ui.Row().Style(style.Align(style.Center), style.Gap(10), style.Wrap(true)).Children(func() {
+			on := ui.NewSignal(v.Enabled)
+			ui.Switch(on, "").Key("on").Label(tr("Enabled") + " · " + v.Name).Style(style.NoShrink(true)).OnChange(func() {
+				app.toggleAutomation(v.ID, on.Peek())
+			})
+			ui.Button(tr("Edit")).Key("edit").OnClick(func() {
+				defer app.Bump()
+				app.OpenAutomationForm(&v)
+			})
+			ui.PrimaryButton(tr("Run now")).Key("run").Disabled(v.Running).OnClick(func() {
+				defer app.Bump()
+				app.runAutomationNow(v.ID)
+			})
+			if a.confirmDelete == v.ID {
+				ui.Button(tr("Confirm deletion")).Key("delete-confirm").OnClick(func() {
+					defer app.Bump()
+					app.deleteAutomation(v.ID)
+				})
+			} else {
+				widgets.ToolButton("trash-2", tr("Delete")).Key("delete").OnClick(func() { a.confirmDelete = v.ID; app.Bump() })
+			}
+		})
 	})
 	if a.err != "" {
 		ui.Text(a.err).Key("detail-error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Style(widgets.Reveal)
@@ -553,19 +553,19 @@ func (app *App) automationDetail() {
 			passed++
 		}
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-		stat(tr("Next run"), nextRunText(v))
-		if total > 0 {
-			stat(fmt.Sprintf(tr("Last %d runs"), total), fmt.Sprintf(tr("%d passed"), passed))
-			stat(tr("Average"), fmt.Sprintf(tr("%.1f turns"), float64(rounds)/float64(total)))
-		} else {
-			stat(tr("Run history"), tr("No runs yet"))
-		}
-	})
+	next := automationStat{tr("Next run"), nextRunText(v), widgets.Ink}
+	if total > 0 {
+		automationStats(next,
+			automationStat{fmt.Sprintf(tr("Last %d runs"), total), fmt.Sprintf(tr("%d passed"), passed), widgets.Ink},
+			automationStat{tr("Average"), fmt.Sprintf(tr("%.1f turns"), float64(rounds)/float64(total)), widgets.Ink},
+		)
+	} else {
+		automationStats(next, automationStat{tr("Run history"), tr("No runs yet"), widgets.Muted})
+	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10), style.Padding(16), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
 		ui.Text(tr("Instructions")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		ui.Text(v.Instructions).Style(style.FontSize(14), widgets.ProseBody(1.6)).Selectable()
-		ui.Row().Style(style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true)).Children(func() {
 			if v.Schedule != "" {
 				settingChip("clock", v.Schedule)
 			}
@@ -676,17 +676,10 @@ func (app *App) automationDetail() {
 	})
 }
 
-func stat(label, value string) {
-	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(12, 14, 12, 14), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(12)).Children(func() {
-		ui.Text(label).Style(style.FontSize(12), style.TextColor(widgets.Muted))
-		ui.Text(value).Style(style.FontSize(17), style.FontWeight(600), widgets.TabularNums, style.SingleLine(true), style.Ellipsis("…"))
-	})
-}
-
 func settingChip(symbol, text string) {
-	ui.Row().Style(style.Gap(5), style.Height(24), style.Padding(0, 9, 0, 9), style.Radius(7), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.MaxWidth(style.Percent(100)), style.Gap(5), style.MinHeight(24), style.Padding(0, 9, 0, 9), style.Radius(7), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center)).Children(func() {
 		widgets.Icon(symbol, 12, widgets.Muted)
-		ui.Text(text).Style(style.FontSize(12), style.Font(widgets.MonoFont), style.SingleLine(true))
+		ui.Text(text).Style(style.MinWidth(0), style.FontSize(12), style.Font(widgets.MonoFont), style.MaxLines(2), style.Ellipsis("…"))
 	})
 }
 
@@ -719,7 +712,7 @@ func (app *App) runRow(v automation.View, r automation.Run, running bool) {
 		}
 	}
 	// The caller keys each row.
-	row := widgets.Quiet().Style(style.Width(style.Fill)).Style(style.Height(0)).Style(style.MinHeight(52)).Style(style.Padding(8, 12, 8, 12)).Style(style.Gap(12)).Style(style.Align(style.Center)).Label(title)
+	row := widgets.Quiet().Style(style.Width(style.Fill)).Style(style.Height(style.Auto)).Style(style.MinHeight(52)).Style(style.Padding(8, 12, 8, 12)).Style(style.Gap(12)).Style(style.Align(style.Center)).Label(title)
 	row.Children(func() {
 		ui.Box().Style(style.Width(9), style.Height(9), style.Radius(4.5), style.NoShrink(true), style.Background(color))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
@@ -878,72 +871,75 @@ func (app *App) automationForm() {
 			ui.Text(title).Style(style.FontSize(24), style.FontWeight(600))
 			ui.Text(tr("Describe what to do and when, then click Generate settings to organize the schedule, completion criteria, and turn limit.")).Style(style.TextColor(widgets.Muted))
 		})
-		app.automationComposer()
-		app.draftStatus()
-		// The ideas, the skeleton and the settings generated cross to one
-		// another; the buttons below slide to where they end.
-		draft := "recipes"
-		switch {
-		case a.Draft != nil:
-			draft = "preview"
-		case a.Drafting:
-			draft = "skeleton"
-		}
-		ui.Column().Key("draft:"+draft).Style(style.Width(style.Fill), style.Gap(16)).Style(widgets.CrossFade).Children(func() {
-			switch draft {
-			case "preview":
-				app.draftPreview(a.Draft)
-			case "skeleton":
-				draftSkeleton()
-			default:
-				app.recipesView()
+		request := app.automationComposer()
+		// Discarding a preview changes the generation. Update the preview and
+		// buttons only, leaving the composing editor and caret in place.
+		ui.DynamicOn(func() int { request.Get(); return a.gen }, func(int) {
+			app.draftStatus(request)
+			// The ideas, the skeleton and the settings generated cross to one
+			// another; the buttons below slide to where they end.
+			draft := "recipes"
+			switch {
+			case a.Draft != nil:
+				draft = "preview"
+			case a.Drafting:
+				draft = "skeleton"
 			}
-		})
-		ui.Row().Key("form-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(4, 0, 0, 0)).Style(widgets.Follow).Children(func() {
-			ui.Switch(widgets.ValueSignal(&a.enable), "").Key("enable").Label(tr("Enable after saving")).Style(style.NoShrink(true))
-			ui.Text(tr("Enable after saving")).Style(style.TextColor(widgets.Muted))
-			ui.Spacer()
-			ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
-				defer app.Bump()
-				a.Page = ""
-				if a.editID != "" {
-					a.Page = "detail"
+			ui.Column().Key("draft:"+draft).Style(style.Width(style.Fill), style.Gap(16)).Style(widgets.CrossFade).Children(func() {
+				switch draft {
+				case "preview":
+					app.draftPreview(a.Draft)
+				case "skeleton":
+					draftSkeleton()
+				default:
+					app.recipesView()
 				}
 			})
-			blocked := a.Draft == nil || a.Drafting || a.Saving || a.editing != ""
-			ui.Button(tr("Save and run once")).Key("save-run").Disabled(blocked).OnClick(func() {
-				defer app.Bump()
-				app.saveAutomationForm(true)
-			})
-			label := tr("Create")
-			if a.editID != "" {
-				label = tr("Save")
-			}
-			ui.PrimaryButton(label).Key("save").Disabled(blocked).OnClick(func() {
-				defer app.Bump()
-				app.saveAutomationForm(false)
+			ui.Row().Key("form-actions").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center), style.Margin(4, 0, 0, 0)).Style(widgets.Follow).Children(func() {
+				ui.Switch(widgets.ValueSignal(&a.enable), "").Key("enable").Label(tr("Enable after saving")).Style(style.NoShrink(true))
+				ui.Text(tr("Enable after saving")).Style(style.TextColor(widgets.Muted))
+				ui.Spacer()
+				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
+					defer app.Bump()
+					a.Page = ""
+					if a.editID != "" {
+						a.Page = "detail"
+					}
+				})
+				blocked := a.Draft == nil || a.Drafting || a.Saving || a.editing != ""
+				ui.Button(tr("Save and run once")).Key("save-run").Disabled(blocked).OnClick(func() {
+					defer app.Bump()
+					app.saveAutomationForm(true)
+				})
+				label := tr("Create")
+				if a.editID != "" {
+					label = tr("Save")
+				}
+				ui.PrimaryButton(label).Key("save").Disabled(blocked).OnClick(func() {
+					defer app.Bump()
+					app.saveAutomationForm(false)
+				})
 			})
 		})
 	})
 }
 
-func (app *App) automationComposer() {
-
+func (app *App) automationComposer() *ui.Signal[string] {
 	a := &app.Autos
+	request := widgets.ValueSignal(&a.Request)
 	ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(widgets.Line), style.Radius(16), style.Background(widgets.Canvas)).Children(func() {
-		in := ui.TextAreaBase(widgets.ValueSignal(&a.Request)).Placeholder(tr("For example: Check new issues every weekday at 9 AM, fix what you can and pass go test, then list anything unresolved")).Lines(3, 8)
+		in := ui.TextAreaBase(request).Placeholder(tr("For example: Check new issues every weekday at 9 AM, fix what you can and pass go test, then list anything unresolved")).Lines(3, 8)
 		in.Key("request").Label(tr("What to do")).Style(style.Width(style.Fill), style.Padding(16, 18, 6, 18), style.FontSize(15), style.LineHeight(1.6))
 		in.OnChange(func() {
 			if a.Draft != nil || a.Drafting || a.DraftErr != "" {
 				app.invalidateDraft()
-				app.Bump()
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(4), style.Padding(4, 10, 10, 10), style.Align(style.Center)).Children(func() {
-			pb := widgets.Quiet().Key("project").Style(style.Height(28)).Style(style.Gap(6)).Style(style.PaddingX(9)).Label(tr("Projects"))
+			pb := widgets.Quiet().Key("project").Style(style.Height(28), style.MaxWidth(style.Percent(100)), style.Gap(6), style.PaddingX(9)).Label(tr("Projects"))
 			pb.Children(func() {
 				widgets.Icon("folder", 14, widgets.Muted)
-				ui.Text(filepath.Base(a.project)).Style(style.FontWeight(500), style.SingleLine(true))
+				ui.Text(filepath.Base(a.project)).Style(style.MinWidth(0), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
 				widgets.Icon("chevron-down", 12, widgets.Muted)
 			})
 			open := app.boundBool(func() bool { return a.projectOpen }, func(v bool) { a.projectOpen = v })
@@ -1043,12 +1039,12 @@ func (app *App) automationComposer() {
 			ui.Text(tr("Type @ to select and reference other conversations")).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
 		})
 	})
+	return request
 }
 
-func (app *App) draftStatus() {
+func (app *App) draftStatus(request *ui.Signal[string]) {
 	a := &app.Autos
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Margin(6, 2, 0, 2)).Children(func() {
-		widgets.Icon("check", 14, widgets.Ink)
 		ui.Text(tr("Generated settings")).Style(style.FontWeight(600), style.Grow(1))
 		switch {
 		case a.Drafting:
@@ -1058,14 +1054,14 @@ func (app *App) draftStatus() {
 			ui.Text(tr("Schedule needed")).Style(style.FontSize(12), style.TextColor(autoWarn))
 		case a.Draft != nil:
 			ui.Text(tr("Ready")).Style(style.FontSize(12), style.TextColor(autoOK))
-		default:
-			ui.Text(tr("Click Generate settings when you are ready")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 		}
 		label := tr("Generate settings")
 		if a.DraftErr != "" {
 			label = tr("Retry")
 		}
-		ui.Button(label).Key("generate").Disabled(a.Agent == "" || strings.TrimSpace(a.Request) == "" || a.Drafting || a.Saving).OnClick(func() {
+		ui.Button(label).Key("generate").Disabled(func() bool {
+			return a.Agent == "" || strings.TrimSpace(request.Get()) == "" || a.Drafting || a.Saving
+		}).OnClick(func() {
 			defer app.Bump()
 			app.startDraft()
 		})
@@ -1081,9 +1077,9 @@ func draftSkeleton() {
 		for i, ws := range widths {
 			ui.Row().Key(i).Style(style.Width(style.Fill), style.Gap(12), style.Padding(14), style.Align(style.Start)).Children(func() {
 				ui.Box().Style(style.Width(70), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
-				ui.Column().Style(style.Gap(8)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 					for j, w := range ws {
-						ui.Box().Key(j).Style(style.Width(w), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
+						ui.Box().Key(j).Style(style.Width(w), style.MaxWidth(style.Percent(100)), style.Height(10), style.Radius(5), style.Background(widgets.Subtle))
 					}
 				})
 			})
@@ -1108,10 +1104,7 @@ func (app *App) draftPreview(d *automation.View) {
 				return
 			}
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					codeChip(d.Check)
-					ui.Text(tr("Passed"))
-				})
+				codeChip(d.Check)
 				ui.Text(tr("If the check fails, send the output back to the same conversation to continue fixing")).Style(style.FontSize(12), style.TextColor(widgets.Muted))
 			})
 		})
@@ -1129,7 +1122,7 @@ func (app *App) draftPreview(d *automation.View) {
 }
 
 func codeChip(text string) {
-	ui.Text(text).Style(style.Font(widgets.MonoFont), style.FontSize(12), style.Padding(1, 6, 1, 6), style.Radius(5), style.Background(widgets.Subtle), style.SingleLine(true))
+	ui.Text(text).Style(style.MaxWidth(style.Percent(100)), style.AlignSelf(style.Start), style.Font(widgets.MonoFont), style.FontSize(12), style.Padding(1, 6), style.Radius(5), style.Background(widgets.Subtle)).Selectable()
 }
 
 // draftRow is one setting of the draft, which the person can change.
@@ -1149,7 +1142,7 @@ func (app *App) draftRow(key, symbol, label, raw string, warn bool, value func()
 			color = autoWarn
 		}
 		widgets.Icon(symbol, 14, color)
-		ui.Text(label).Style(style.Width(64), style.NoShrink(true), style.TextColor(color))
+		ui.Text(label).Style(style.Width(114), style.NoShrink(true), style.FontSize(widgets.TypeMeta), style.TextColor(color))
 		if a.editing != key {
 			value()
 			widgets.ToolButton("edit", tr("Change")+label).Key("edit").OnClick(func() {
@@ -1301,7 +1294,7 @@ func (app *App) reportView(v automation.View, r automation.Run, runIdx int, late
 	// Indented under the run row, within the page width.
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 6, 33)).Children(func() {
 		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Padding(10, 14, 12, 14), style.Background(widgets.Subtle), style.Radius(10)).Children(func() {
-			head := widgets.Quiet().Key("head").Style(style.Width(style.Fill)).Style(style.Height(0)).Style(style.MinHeight(24)).Style(style.Padding(0)).Style(style.Gap(6)).Label(tr("Structured result"))
+			head := widgets.Quiet().Key("head").Style(style.Width(style.Fill)).Style(style.Height(style.Auto)).Style(style.MinHeight(24)).Style(style.Padding(0)).Style(style.Gap(6)).Label(tr("Structured result"))
 			head.Children(func() {
 				label := tr("Agent report")
 				if rep.Auto {
@@ -1355,7 +1348,7 @@ func (app *App) reportView(v automation.View, r automation.Run, runIdx int, late
 								ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 									ui.Text(string(mc.Metric.Value)+mc.Metric.Unit).Style(style.FontSize(14), style.FontWeight(600), style.FontFeatures("tnum"), style.SingleLine(true))
 									if mc.Comparable && mc.DeltaText != "" {
-										ui.Text(mc.DeltaText).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(widgets.Accent), style.FontFeatures("tnum"), style.SingleLine(true))
+										ui.Text(mc.DeltaText).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(widgets.LinkInk), style.FontFeatures("tnum"), style.SingleLine(true))
 									}
 								})
 								if !mc.Comparable {
@@ -1439,7 +1432,7 @@ func (app *App) reportView(v automation.View, r automation.Run, runIdx int, late
 								widgets.Icon("clock", 12, widgets.Muted)
 								ui.Text(tr("Check back at")+" "+automation.FormatTime(fu.At)+" · "+fu.Note).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.TextColor(widgets.Muted), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"))
 								if canCancel {
-									widgets.Quiet().Key("cancel-fu:"+fu.ID).Style(style.PaddingX(6)).Label(tr("Cancel check-in")).Disabled(a.actionBusy).Children(func() {
+									widgets.Quiet().Key("cancel-fu:" + fu.ID).Style(style.PaddingX(6)).Label(tr("Cancel check-in")).Disabled(a.actionBusy).Children(func() {
 										ui.Text(tr("Cancel check-in")).Style(style.FontSize(11.5))
 									}).OnClick(func() {
 										app.cancelAutomationFollowUp(fu.ID)
@@ -1546,7 +1539,7 @@ func (app *App) reportView(v automation.View, r automation.Run, runIdx int, late
 						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 							for _, pr := range presets {
 								pr := pr
-								btn := widgets.Quiet().Key("preset:"+pr.key).Style(style.PaddingX(8)).Label(pr.label).Disabled(a.actionBusy)
+								btn := widgets.Quiet().Key("preset:" + pr.key).Style(style.PaddingX(8)).Label(pr.label).Disabled(a.actionBusy)
 								if a.recheckPreset == pr.key {
 									btn.Style(style.Background(widgets.SelectedBg))
 								}
@@ -1674,7 +1667,7 @@ func (app *App) automationAttention(list []automation.View) {
 		})
 		for i, it := range items {
 			ui.Row().Key(fmt.Sprint("item", i, it.ID, it.Kind)).Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
-				row := widgets.Quiet().Key(fmt.Sprint(i, it.ID, it.Kind)).Style(style.Grow(1)).Style(style.MinWidth(0)).Style(style.Height(0)).Style(style.MinHeight(44)).Style(style.Padding(6, 8, 6, 8)).Style(style.Gap(10)).Style(style.Align(style.Center)).Label(it.Name)
+				row := widgets.Quiet().Key(fmt.Sprint(i, it.ID, it.Kind)).Style(style.Grow(1)).Style(style.MinWidth(0)).Style(style.Height(style.Auto)).Style(style.MinHeight(44)).Style(style.Padding(6, 8, 6, 8)).Style(style.Gap(10)).Style(style.Align(style.Center)).Label(it.Name)
 				row.Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 						ui.Text(it.Name+" · "+automation.AttentionLabel(it.Kind)).Style(style.FontSize(13), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))

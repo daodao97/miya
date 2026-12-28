@@ -827,6 +827,7 @@
   "disconnectedReconnectToTryAgain_767a80": "Disconnected. Reconnect to try again.",
   "disconnectedRefreshToCheckRunStatus_c2e053": "Disconnected. Refresh to check run status.",
   "disconnectedRetryingInDSeconds_2b4181": "Disconnected. Retrying in %d seconds.",
+  "mobileHomeRetry": "Offline · Retrying in %ds",
   "disconnectedShowingTheLastSyncedContent_030ef9": "Disconnected. Showing the last synced content.",
   "done_e9b450": "Done",
   "doneContinue_cd8130": "Done, continue",
@@ -1116,6 +1117,7 @@
   "menuBar_2f28e5": "Menu bar",
   "menuBarUsage_236677": "Menu bar usage",
   "message_68f414": "Message",
+  "mobileHomeMessage": "Message…",
   "message_85a5ff": "Message ",
   "messageCodex_7351fb": "Message Codex",
   "messageIsEmpty_fe5126": "Message is empty",
@@ -2856,5 +2858,6 @@
   "workViewGitDiffCount": "View Git diff (%d)",
   "workMetricPercentagePoints": "pp",
   "messageFontSize": "Message font size",
-  "messageFontSizeHelp": "Applies to desktop conversations and the composer."
+  "messageFontSizeHelp": "Applies to desktop conversations and the composer.",
+  "showInFolder": "Show in folder"
 }

@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"miya/internal/chat/model"
@@ -340,10 +341,10 @@ func delegationStatusLabel(state string) string {
 
 func delegationStatus(state, label string) {
 	marker, color := subAgentMarker(state)
-	// The spinner, the marker and the state cross over as the task moves on.
+	// Fade between status markers as the task progresses.
 	ui.Row().Style(s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 		if dg.State(state) == dg.Running {
-			ui.Spinner().Key("spinner").Style(s.FontSize(11), widgets.CrossFade)
+			widgets.RunningDot(12, widgets.Accent).Key("running").Style(widgets.CrossFade)
 		} else {
 			ui.Text(marker).Key("marker").Style(s.FontSize(11), s.TextColor(color), widgets.CrossFade).ContentTransition(ui.ContentTransition{Animation: widgets.SpringQuick})
 		}
@@ -403,15 +404,22 @@ func (app *View) delegationMarkdown(text string) {
 		h.Size, h.Weight, h.Rule = 1, 600, false
 		h.Top, h.Bottom = 0.9, 0.3
 	}
+	baseBlock := app.Md.Block
 	opts := markdown.Options{
 		Theme:     &theme,
 		OnLink:    app.Md.OnLink,
 		LinkMenu:  app.Md.LinkMenu,
 		LoadImage: app.Md.LoadImage,
-		Block:     app.Md.Block,
+		LinkIcon:  app.Md.LinkIcon,
+		Block: func(doc *parser.Document, index int) bool {
+			if app.citationBlock(doc, index) {
+				return true
+			}
+			return baseBlock != nil && baseBlock(doc, index)
+		},
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-		markdown.View(msgfmt.NativeText(text), &opts)
+		markdown.View(msgfmt.FormatCitations(msgfmt.NativeText(text), false), &opts)
 	})
 }
 

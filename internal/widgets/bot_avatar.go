@@ -256,7 +256,7 @@ func BotAvatarPicker(selected, seed, name string, group, builtin, disabled, mobi
 	if mobile {
 		shapeCell = 46
 		shapeIcon = 30
-		swatchCell = 36
+		swatchCell = 44
 		swatchDot = 22
 	}
 

@@ -94,8 +94,12 @@ func (m *App) settingsButton(label string) ui.Element {
 // At accessibility sizes the value moves below its label. The whole row
 // remains a single navigation target, regardless of the number of lines.
 func (m *App) settingsNavigation(label, value string) ui.Element {
+	return m.settingsValueRow(label, label, value, "chevron-right")
+}
+
+func (m *App) settingsValueRow(accessibleLabel, label, value, disclosure string) ui.Element {
 	c := ui.Current()
-	return m.settingsButton(label).Style(s.Gap(12)).Children(func() {
+	return m.settingsButton(accessibleLabel).Style(s.Gap(12)).Children(func() {
 		content := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center))
 		large := m.textScale > 1.3
 		if large {
@@ -113,13 +117,13 @@ func (m *App) settingsNavigation(label, value string) ui.Element {
 				}
 			}
 		})
-		widgets.Icon("chevron-right", 14, m.Pal.muted)
+		widgets.Icon(disclosure, 14, m.Pal.muted)
 	})
 }
 
 func (m *App) settingsAction(label string) ui.Element {
 	return m.settingsButton(label).Children(func() {
-		ui.Text(label).Style(s.FontSize(m.Font(17)), s.TextColor(m.Pal.link), s.MinWidth(0))
+		ui.Text(label).Style(s.FontSize(m.Font(17)), s.TextColor(widgets.LinkInk), s.MinWidth(0))
 	})
 }
 
@@ -182,7 +186,7 @@ func (m *App) settingsView() {
 					if readAllDisabled() {
 						return m.Pal.muted
 					}
-					return m.Pal.link
+					return widgets.LinkInk
 				}), s.Grow(1), s.MinWidth(0))
 				ui.Text(func() string { return fmt.Sprint(unread()) }).
 					Label(func() string { return fmt.Sprintf(tr("%d unread conversations"), unread()) }).

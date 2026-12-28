@@ -82,9 +82,11 @@ func (c *Controller) CodexGoalCommand(req model.SendRequest) (int, string) {
 				if serverID == "" {
 					err = fmt.Errorf("Codex returned an empty conversation ID")
 				} else {
-					sid, sandbox := serverID, response.Sandbox
+					sid, sandbox, disabledPlugins := serverID, response.Sandbox, response.DisabledPluginIDs
 					c.Dispatch(func() {
-						c.Update(id, func(t *model.Thread) { t.ServerID, t.Resumed, t.NativeSandbox = sid, true, sandbox })
+						c.Update(id, func(t *model.Thread) {
+							t.ServerID, t.Resumed, t.NativeSandbox, t.NativeDisabledPlugins = sid, true, sandbox, disabledPlugins
+						})
 					})
 				}
 			}

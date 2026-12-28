@@ -206,25 +206,25 @@ func (app *App) invalidateUsageViews() {
 	}
 }
 
-// The tray has its own theme so drawing it cannot change the main window's
-// shared palette. System material supplies the background on macOS.
-func (app *App) usageTheme() (*ui.Theme, widgets.DesktopPalette) {
-	c := ui.Current()
-	dark := c.Theme().Dark
-	if app.Appearance != "" {
-		dark = app.Appearance == "dark"
+// In automatic mode the flyout must follow changes while it is open.
+// A fixed SetTheme would pin the appearance from the first frame.
+func (app *App) bindUsageTheme(c *ui.Context) {
+	light, dark := widgets.DesktopTheme(false), widgets.DesktopTheme(true)
+	apply := func(appearance string) {
+		switch appearance {
+		case "light":
+			c.SetTheme(light)
+		case "dark":
+			c.SetTheme(dark)
+		default:
+			c.SetThemes(light, dark)
+		}
 	}
-	t, p := *ui.LightTheme(), widgets.DesktopLight
-	if dark {
-		t, p = *ui.DarkTheme(), widgets.DesktopDark
-		p.Muted = s.Hex("#9b9ba2")
-	} else {
-		p.Muted = s.Hex("#6d6d72")
-	}
-	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Canvas, p.Subtle, p.Hover, p.Line
-	t.Text, t.TextMuted, t.Danger = p.Ink, p.Muted, p.Danger
-	t.Accent, t.AccentText, t.FontSize = p.Ink, p.Canvas, 13
-	return &t, p
+	apply(app.Appearance)
+	ui.Watch(func() string {
+		app.revSignal().Get()
+		return app.Appearance
+	}, func(next, _ string) { apply(next) })
 }
 
 func usageIconButton(glyph, label string) ui.Element {
@@ -246,16 +246,13 @@ func (app *App) UsagePanelView() {
 		app.revSignal().Get()
 		return app.usagePanelAgents()
 	}, slices.Equal[[]string])
-	t, p := app.usageTheme()
-	c.SetTheme(t)
-	ui.Watch(widgets.SystemDarkSignal.Get, func(_, _ bool) { theme, _ := app.usageTheme(); c.SetTheme(theme) })
+	app.bindUsageTheme(c)
 	c.Root().Style(s.Background(s.Transparent))
-	box := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(t.Text), s.FontSize(13)).Label(tr("Usage panel"))
-	if !c.Vibrancy().Get() {
-		box.Style(s.Background(t.Background))
-		if runtime.GOOS != "windows" {
-			box.Style(s.Radius(12)).Style(s.BorderWidth(1), s.BorderColor(t.Border))
-		}
+	box := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(s.Palette.Text), s.FontSize(widgets.TypeUI)).Label(tr("Usage panel"))
+	solid := func() bool { return !c.Vibrancy().Get() || c.Preferences().ReduceTransparency }
+	box.Style(s.When(solid, s.Background(s.Palette.Background)))
+	if runtime.GOOS != "windows" {
+		box.Style(s.When(solid, s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
 	}
 	box.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelHeader), s.Padding(10, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -267,19 +264,17 @@ func (app *App) UsagePanelView() {
 				chosen := ui.NewSignal(slices.Index(agents, d.selectedPanelAgent(agents)))
 				tabs := ui.TabsBase(chosen)
 				tabs.List.Style(s.Gap(4)).Children(func() {
-					for i, agent := range agents {
+					for _, agent := range agents {
 						tab := tabs.Tab().Style(s.Height(30), s.Padding(0, 5), s.Gap(4), s.Radius(6), s.Align(s.Center)).
 							Label(tr("View ") + agentusage.AgentName(agent) + tr(" usage"))
-						selected := func() bool { return chosen.Get() == i }
-						tab.Style(s.Hover(s.Background(t.Surface)), s.When(selected, s.Background(t.SurfaceHover)))
-						tab.Children(func() {
+						tab.FocusRingColor(widgets.Accent).Style(
+							s.TextColor(s.Palette.TextMuted),
+							s.Hover(s.Background(s.Palette.SurfaceHover)),
+							s.Checked(s.Background(widgets.NavigationSelection), s.TextColor(widgets.LinkInk)),
+							widgets.HoverColors,
+						).Children(func() {
 							widgets.AgentIcon(agentmeta.UsageFor(agent).ID, 14)
-							ui.Text(agentusage.AgentName(agent)).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(func() s.Color {
-								if selected() {
-									return t.Text
-								}
-								return t.TextMuted
-							}))
+							ui.Text(agentusage.AgentName(agent)).Style(s.FontSize(widgets.TypeMeta), s.FontWeight(500))
 						})
 					}
 				})
@@ -308,7 +303,7 @@ func (app *App) UsagePanelView() {
 			}
 			ui.ScrollView().Key("usage-"+agent).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 18, 20, 18), s.Gap(gap)).Style(widgets.CrossFade).Children(func() {
 				if agent == "" && !d.Busy {
-					ui.Text(tr("Sign in to an agent")).Style(s.FontSize(13), s.TextColor(t.TextMuted))
+					ui.Text(tr("Sign in to an agent")).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 					return
 				}
 				if agentmeta.UsageFor(agent).UsageReset && d.ResetOpen {
@@ -320,7 +315,7 @@ func (app *App) UsagePanelView() {
 						usagePanelEmpty(r, d.Busy)
 					}
 					for _, w := range r.Windows {
-						usagePanelWindow(w, p)
+						usagePanelWindow(w)
 					}
 					if agentmeta.UsageFor(agent).UsageReset {
 						app.usageResetSection(r, true)
@@ -329,26 +324,26 @@ func (app *App) UsagePanelView() {
 				}
 				for i, item := range readings {
 					if i > 0 {
-						ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
+						ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(s.Palette.Border))
 					}
 					ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						label := usageReadingLabel(item)
 						ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-							ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.MaxWidth(140), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
+							ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.Text), s.NoShrink(true), s.MaxWidth(140), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
 							if acct := strings.TrimSpace(item.Account); acct != "" && !strings.EqualFold(acct, label) {
-								ui.Text(acct).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(acct)
+								ui.Text(acct).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(acct)
 							} else {
 								ui.Box().Style(s.Grow(1))
 							}
 							if item.Plan != "" {
-								ui.Text(item.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(90), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
+								ui.Text(item.Plan).Style(s.FontSize(widgets.TypeCaption), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.Padding(2, 6), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.MaxWidth(90), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…")).Tooltip(item.Plan)
 							}
 						})
 						if len(item.Windows) == 0 && !d.showUsageResetSection(item) {
 							usagePanelEmpty(item, d.Busy)
 						}
 						for _, w := range item.Windows {
-							usagePanelWindow(w, p)
+							usagePanelWindow(w)
 						}
 						if agentmeta.UsageFor(agent).UsageReset {
 							app.usageResetSection(item, true)
@@ -356,15 +351,15 @@ func (app *App) UsagePanelView() {
 					})
 				}
 			})
-			ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(t.Border))
+			ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.Background(s.Palette.Border))
 			statusReading := latestUsageReading(readings)
 			ui.Row().Style(s.Width(s.Fill), s.Height(UsagePanelFooter), s.Padding(0, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
 				if !headers && r.Plan != "" {
-					ui.Text(r.Plan).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(t.TextMuted), s.Padding(3, 6), s.Radius(4), s.Background(t.SurfaceHover), s.MaxWidth(84), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Plan)
+					ui.Text(r.Plan).Style(s.FontSize(widgets.TypeCaption), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.Padding(3, 6), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.MaxWidth(84), s.SingleLine(true), s.Ellipsis("…")).Tooltip(r.Plan)
 				}
 				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					widgets.TimedView(nil, func(after func(time.Duration)) {
-						ui.Text(UsagePanelStatus(statusReading, d.Busy, c.Now())).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(UsagePanelStatus(statusReading, d.Busy, c.Now())).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 						after(time.Minute)
 					})
 				})
@@ -377,38 +372,48 @@ func (app *App) UsagePanelView() {
 	})
 }
 
-func usagePanelWindow(w agentusage.Window, p widgets.DesktopPalette) {
+func usagePanelWindow(w agentusage.Window) {
 	c := ui.Current()
 	widgets.TimedView(nil, func(after func(time.Duration)) {
 		elapsed, timed := agentusage.TimeProgress(w, c.Now())
-		usageWindowContent(w, p, elapsed, timed)
+		usageWindowContent(w, elapsed, timed)
 		if timed && elapsed < 100 {
 			after(time.Minute)
 		}
 	})
 }
 
-func usageWindowContent(w agentusage.Window, p widgets.DesktopPalette, elapsed float64, timed bool) {
-	color := p.Ink
+func usageWindowContent(w agentusage.Window, elapsed float64, timed bool) {
+	color := s.Palette.Text
 	if agentusage.RemainingUsage(w.Used) <= 20 {
-		color = p.WarnInk
+		color = s.Palette.Warning
 	}
 	if agentusage.RemainingUsage(w.Used) == 0 {
-		color = p.Danger
+		color = s.Palette.Danger
 	}
 	used := agentusage.Percent(w.Used)
 	name := agentusage.WindowLabel(w.Name)
+	reset := func() {
+		ui.Text(w.Reset+tr(" reset")).Style(s.FontSize(widgets.TypeCaption), s.TextColor(s.Palette.TextMuted),
+			s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), widgets.TabularNums).TooltipTruncated()
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(name).Style(s.FontSize(12), s.TextColor(p.Muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(name)
-			ui.Textf("%.0f%%", used).Label(fmt.Sprintf(tr("%.0f%% used"), used)).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(color), s.NoShrink(true), s.FontFeatures("tnum"))
-			ui.Text(tr("Used")).Style(s.FontSize(11), s.TextColor(p.Muted), s.NoShrink(true))
+			// Leave the full width below the bar for the pace comparison.
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(name).Style(s.FontSize(widgets.TypeMeta), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+				if timed && w.Reset != "" {
+					reset()
+				}
+			})
+			ui.Textf("%.0f%%", used).Label(fmt.Sprintf(tr("%.0f%% used"), used)).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(color), s.NoShrink(true), widgets.TabularNums)
+			ui.Text(tr("Used")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Overflow(s.Clip), s.Background(p.Line)).Label(tr("Quota progress ") + name).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Overflow(s.Clip), s.Background(s.Palette.Border)).Label(tr("Quota progress ") + name).Children(func() {
 			ui.Box().Style(s.Width(s.Percent(float32(used))), s.Height(s.Fill), s.Background(color), s.Radius(3))
 			if timed {
 				ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Right(1), s.Top(0), s.Height(6)).Children(func() {
-					ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(float32(elapsed))), s.Top(0), s.Width(2), s.Height(6), s.Background(p.Ink), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: p.Canvas})).Style(s.Translate(-1, 0)).
+					ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(float32(elapsed))), s.Top(0), s.Width(2), s.Height(6), s.Background(s.Palette.Text), s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: s.Palette.Background})).Style(s.Translate(-1, 0)).
 						Label(tr("Time progress ") + name).Tooltip(fmt.Sprintf(tr("%.0f%% of cycle elapsed"), elapsed))
 				})
 			}
@@ -416,11 +421,10 @@ func usageWindowContent(w agentusage.Window, p widgets.DesktopPalette, elapsed f
 		if timed || w.Reset != "" {
 			ui.Row().Style(s.Width(s.Fill), s.Height(16), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if timed {
-					ui.Text(UsagePaceText(used, elapsed)).Style(s.FontSize(10), s.TextColor(p.Muted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).
+					ui.Text(UsagePaceText(used, elapsed)).Style(s.FontSize(widgets.TypeCaption), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), widgets.TabularNums).
 						Tooltip(tr("Reference usage at a steady pace over the billing cycle, not the actual request rate."))
-				}
-				if w.Reset != "" {
-					ui.Text(w.Reset+tr(" reset")).Style(s.FontSize(10), s.TextColor(p.Muted), s.NoShrink(true), s.SingleLine(true), s.FontFeatures("tnum")).Tooltip(w.Reset + tr(" reset"))
+				} else {
+					reset()
 				}
 			})
 		}

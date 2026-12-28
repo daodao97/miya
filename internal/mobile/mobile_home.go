@@ -175,7 +175,7 @@ func (m *App) drawerProject(project *ui.Store[model.ProjectSnapshot]) {
 					case "waiting":
 						widgets.SidebarWaitingDot(m.Dark, name.Get())
 					case "running":
-						m.mobileRunningDot(16, func() string { return tr("Project activity: ") + name.Get() })
+						widgets.RunningDot(16, m.Pal.link).Key("running").Label(func() string { return tr("Project activity: ") + name.Get() })
 					case "unread":
 						widgets.SidebarUnreadDot(m.Dark, name.Get())
 					default:
@@ -328,7 +328,7 @@ func (m *App) drawerThread(thread func() model.Thread) {
 				case "waiting":
 					widgets.SidebarWaitingDot(m.Dark, title())
 				case "running":
-					m.mobileRunningDot(16, tr("Working…"))
+					widgets.RunningDot(16, m.Pal.link).Key("running").Label(tr("Working…"))
 				case "unread":
 					widgets.SidebarUnreadDot(m.Dark, title())
 				}
@@ -370,33 +370,36 @@ func (m *App) homeActivityItems() []homeActivityItem {
 
 func (m *App) homeActivityCards(items func() []homeActivityItem) {
 	p := m.Pal
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(480), s.Margin(14, 0, 0, 0), s.Gap(8)).Style(widgets.Reveal).Children(func() {
-		ui.Column().Key("card").Style(s.Width(s.Fill), s.Background(m.groupedSurface()), s.BorderWidth(0.5), s.BorderColor(m.composerEdge()), s.Radius(mobileRadiusCard), s.Overflow(s.Clip)).Children(func() {
+	const inset, indicator, gap = 14, 16, 8
+	label := s.Of(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.MaxLines(2), s.Ellipsis("…"))
+	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(480), s.AlignSelf(s.Center), s.Padding(0, 16, 16, 16)).Style(widgets.Reveal).Children(func() {
+		ui.Column().Key("card").Style(s.Width(s.Fill), s.Background(p.surface), s.Radius(mobileRadiusCard), s.Overflow(s.Clip)).Children(func() {
 			ui.Dynamic(func() {
 				for i, item := range items() {
 					if i > 0 {
-						m.insetSeparator()
+						m.insetSeparatorAt(inset + indicator + gap)
 					}
 					title := item.title
-					row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 14), s.Gap(10), s.Radius(0), s.Background(s.Transparent)).Label(title).Style(widgets.HoverColors)
-					row.Style(s.Pressed(s.Background(p.line)))
+					row := m.phoneButtonBase().Key(item.threadID).Label(title).Description(appmodel.AgentName(item.agent) + " · " + item.status)
+					row.Style(s.Width(s.Fill), s.MinHeight(54), s.Padding(10, inset), s.Gap(gap), s.Radius(0), s.Background(s.Transparent), widgets.HoverColors, s.Pressed(s.Background(p.line)))
 					row.Children(func() {
-						widgets.AgentIcon(item.agent, 20)
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-							ui.Text(title).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.TextColor(p.ink), s.SingleLine(true), s.Ellipsis("…"))
-							ui.Text(item.status).Style(s.FontFeatures("tnum"), s.FontSize(m.Font(12)), s.TextColor(p.muted), s.SingleLine(true), s.Ellipsis("…"))
-						})
-						ui.Row().Key("trailing").Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Row().Key("status").Style(s.Width(indicator), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 							switch item.kind {
 							case "waiting":
 								widgets.SidebarWaitingDot(m.Dark, title)
 							case "running":
-								m.mobileRunningDot(15, tr("Working…"))
+								widgets.RunningDot(15, m.Pal.link).Key("running").Label(tr("Working…"))
 							case "completed":
 								widgets.SidebarUnreadDot(m.Dark, title)
 							}
-							widgets.Icon("chevron-right", 14, p.muted)
 						})
+						// Short statuses fit beside the title. Let longer detail or
+						// larger text take its own line instead of squeezing both.
+						ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Wrap(true), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+							ui.Text(title).Style(label, s.FontSize(m.Font(16)), s.FontWeight(400), s.TextColor(p.ink))
+							ui.Text(item.status).Style(label, widgets.TabularNums, s.FontSize(m.Font(13)), s.TextColor(p.muted))
+						})
+						widgets.Icon("chevron-right", 14, p.muted)
 					})
 					row.OnClick(func() {
 						thread, _ := m.find(item.threadID)

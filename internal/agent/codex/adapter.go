@@ -90,20 +90,22 @@ func (b Adapter) Rewind(t model.Thread, m model.Message, text string) {
 		ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 		defer cancel()
 		var err error
-		sandbox := t.NativeSandbox
+		sandbox, disabledPlugins := t.NativeSandbox, t.NativeDisabledPlugins
 		if !t.Resumed {
 			var resumed codex.ThreadResponse
 			err = client.Call(ctx, "thread/resume", ThreadParams(cwd, policy, t.ServerID), &resumed)
 			if err == nil {
 				err = codexpolicy.Verify(policy, resumed.Sandbox, resumed.ApprovalPolicy)
 			}
-			sandbox = resumed.Sandbox
+			sandbox, disabledPlugins = resumed.Sandbox, resumed.DisabledPluginIDs
 		}
 		if err == nil {
 			err = client.Call(ctx, "thread/revert", map[string]any{"threadId": t.ServerID, "beforeTurnId": m.TurnID}, nil)
 		}
 		c.Dispatch(func() {
-			c.FinishRewind(t.ID, m.ID, text, err, func(t *model.Thread) { t.Resumed, t.HistoryLoaded, t.NativeSandbox = true, true, sandbox })
+			c.FinishRewind(t.ID, m.ID, text, err, func(t *model.Thread) {
+				t.Resumed, t.HistoryLoaded, t.NativeSandbox, t.NativeDisabledPlugins = true, true, sandbox, disabledPlugins
+			})
 		})
 	})
 }

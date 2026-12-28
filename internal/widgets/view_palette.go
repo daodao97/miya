@@ -34,7 +34,19 @@ var Success = s.LightDark(DesktopLight.success, DesktopDark.success)
 
 var SendHover = s.LightDark(DesktopLight.sendHover, DesktopDark.sendHover)
 
+// LinkInk and ActionFill are the text and filled-control variants of the
+// blue accent. Small labels need more contrast than a standalone glyph.
 var LinkInk = s.LightDark(DesktopLight.link, DesktopDark.link)
+
+var ActionFill = s.LightDark(DesktopLight.actionFill, DesktopDark.actionFill)
+
+var ActionHover = ActionFill.Mix(s.RGB(0, 0, 0), 0.09)
+
+var ActionPressed = ActionFill.Mix(s.RGB(0, 0, 0), 0.17)
+
+var OnAction = s.RGB(255, 255, 255)
+
+var NavigationSelection = s.LightDark(DesktopLight.accent.Alpha(0.10), DesktopDark.accent.Alpha(0.20))
 
 var CodeBorder = s.LightDark(DesktopLight.codeBorder, DesktopDark.codeBorder)
 
@@ -66,7 +78,7 @@ var (
 type DesktopPalette struct {
 	Canvas, side, panel, Ink, Muted, Line, Hover, pressed, chosen, bubble s.Color
 	border, Subtle, selected, faint, warnBg, warnLine, WarnInk, riskInk   s.Color
-	success, sendHover, Danger, failed, shadow, link, accent              s.Color
+	success, sendHover, Danger, failed, shadow, link, accent, actionFill  s.Color
 	codeBg, codeInk, codeBorder                                           s.Color
 	added, addedBg, failedBg, hunk, hunkBg, focusShadow                   s.Color
 	segmentedTrack, segmentedThumb                                        s.Color
@@ -74,12 +86,12 @@ type DesktopPalette struct {
 }
 
 var DesktopLight = DesktopPalette{
-	Canvas: s.Hex("#ffffff"), side: s.Hex("#f7f7f8"), panel: s.Hex("#ffffff"), Ink: s.Hex("#1c1d20"), Muted: s.Hex("#6e727b"),
+	Canvas: s.Hex("#ffffff"), side: s.Hex("#f7f7f8"), panel: s.Hex("#ffffff"), Ink: s.Hex("#1c1d20"), Muted: s.Hex("#5a5f69"),
 	Line: s.Hex("#e6e7eb"), Hover: s.Hex("#eeeff2"), pressed: s.Hex("#e4e6eb"), chosen: s.Hex("#e9ebef"), bubble: s.Hex("#f3f4f6"),
-	border: s.Hex("#d8dae0"), Subtle: s.Hex("#f5f6f8"), selected: s.Hex("#eceef2"), faint: s.Hex("#8e939e"),
-	warnBg: s.Hex("#fbf6ea"), warnLine: s.Hex("#eadfc4"), WarnInk: s.Hex("#b7791f"), riskInk: s.Hex("#c2541a"),
-	success: s.Hex("#2f8f5b"), sendHover: s.Hex("#383a40"), Danger: s.Hex("#c62828"), failed: s.Hex("#cf222e"), shadow: s.RGBA(0, 0, 0, 0.12),
-	link: s.Hex("#007aff"), accent: s.Hex("#007aff"),
+	border: s.Hex("#d8dae0"), Subtle: s.Hex("#f5f6f8"), selected: s.Hex("#eceef2"), faint: s.Hex("#636772"),
+	warnBg: s.Hex("#fbf6ea"), warnLine: s.Hex("#eadfc4"), WarnInk: s.Hex("#855000"), riskInk: s.Hex("#994301"),
+	success: s.Hex("#18693b"), sendHover: s.Hex("#383a40"), Danger: s.Hex("#b1202b"), failed: s.Hex("#cf222e"), shadow: s.RGBA(0, 0, 0, 0.12),
+	link: s.Hex("#005aba"), accent: s.Hex("#007aff"), actionFill: s.Hex("#0064d4"),
 	codeBg: s.Hex("#f6f7f9"), codeInk: s.Hex("#24292f"), codeBorder: s.Hex("#e5e7eb"),
 	added: s.Hex("#1a7f37"), addedBg: s.Hex("#eaf7ee"), failedBg: s.Hex("#ffebe9"), hunk: s.Hex("#0969da"), hunkBg: s.Hex("#edf5ff"),
 	focusShadow:    s.RGBA(0, 122, 255, 0.14),
@@ -88,17 +100,24 @@ var DesktopLight = DesktopPalette{
 }
 
 var DesktopDark = DesktopPalette{
-	Canvas: s.Hex("#1a1a1d"), side: s.Hex("#131316"), panel: s.Hex("#202024"), Ink: s.Hex("#ededf0"), Muted: s.Hex("#93969f"),
+	Canvas: s.Hex("#1a1a1d"), side: s.Hex("#131316"), panel: s.Hex("#202024"), Ink: s.Hex("#ededf0"), Muted: s.Hex("#adafb9"),
 	Line: s.Hex("#2c2d33"), Hover: s.Hex("#28292f"), pressed: s.Hex("#32333b"), chosen: s.Hex("#2e2f36"), bubble: s.Hex("#26272c"),
-	border: s.Hex("#393a42"), Subtle: s.Hex("#212227"), selected: s.Hex("#2d2e35"), faint: s.Hex("#7c808d"),
-	warnBg: s.Hex("#2b2618"), warnLine: s.Hex("#4a3f22"), WarnInk: s.Hex("#e5a94c"), riskInk: s.Hex("#f0884d"),
-	success: s.Hex("#4cc38a"), sendHover: s.Hex("#d4d6dc"), Danger: s.Hex("#f87171"), failed: s.Hex("#f87171"), shadow: s.RGBA(0, 0, 0, 0.48),
-	link: s.Hex("#0a84ff"), accent: s.Hex("#0a84ff"),
+	border: s.Hex("#393a42"), Subtle: s.Hex("#212227"), selected: s.Hex("#2d2e35"), faint: s.Hex("#a0a4ae"),
+	warnBg: s.Hex("#2b2618"), warnLine: s.Hex("#4a3f22"), WarnInk: s.Hex("#f5b95c"), riskInk: s.Hex("#f0884d"),
+	success: s.Hex("#4cc38a"), sendHover: s.Hex("#d4d6dc"), Danger: s.Hex("#ff8484"), failed: s.Hex("#f87171"), shadow: s.RGBA(0, 0, 0, 0.48),
+	link: s.Hex("#64b2ff"), accent: s.Hex("#0a84ff"), actionFill: s.Hex("#096bda"),
 	codeBg: s.Hex("#141518"), codeInk: s.Hex("#d4d8e1"), codeBorder: s.Hex("#2a2c33"),
 	added: s.Hex("#56d364"), addedBg: s.Hex("#152b1d"), failedBg: s.Hex("#31191a"), hunk: s.Hex("#79c0ff"), hunkBg: s.Hex("#152438"),
 	focusShadow:    s.RGBA(10, 132, 255, 0.24),
 	segmentedTrack: s.Hex("#131316"), segmentedThumb: s.Hex("#2e2f36"),
 	heat0: s.Hex("#27282e"), heat1: s.Hex("#193d2b"), heat2: s.Hex("#216241"), heat3: s.Hex("#2f8e5d"), heat4: s.Hex("#4cc38a"),
+}
+
+// ApplyActionPalette keeps built-in controls and custom actions consistent
+// through hover and press, including when the appearance changes.
+func ApplyActionPalette(t *ui.Theme) {
+	t.Accent, t.AccentText = t.Resolve(ActionFill), OnAction
+	t.AccentHover, t.AccentPressed = t.Resolve(ActionHover), t.Resolve(ActionPressed)
 }
 
 // ApplyDesktopPalette returns the theme for an appearance, which the Markdown,
@@ -114,15 +133,22 @@ func ApplyDesktopPalette(dark bool) *ui.Theme {
 	Chosen = s.LightDark(DesktopLight.chosen, DesktopDark.chosen)
 	Bubble = s.LightDark(DesktopLight.bubble, DesktopDark.bubble)
 	Danger = s.LightDark(DesktopLight.Danger, DesktopDark.Danger)
-	p, t := DesktopLight, *ui.LightTheme()
+	return DesktopTheme(dark)
+}
+
+// DesktopTheme builds a theme for a separate window, such as the usage
+// panel, without resetting the main window's shared color tokens.
+func DesktopTheme(dark bool) *ui.Theme {
+	p, t := DesktopLight, ui.LightTheme()
 	if dark {
-		p, t = DesktopDark, *ui.DarkTheme()
+		p, t = DesktopDark, ui.DarkTheme()
 	}
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p.Canvas, p.bubble, p.Hover, p.Line
 	t.Text, t.TextMuted, t.Danger = p.Ink, p.Muted, p.Danger
-	t.Accent, t.AccentHover, t.AccentText = p.Ink, p.Ink.Mix(p.Canvas, 0.15), p.Canvas
+	ApplyActionPalette(t)
+	t.Success, t.Warning = p.success, p.WarnInk
 	t.FontSize = 13
-	return &t
+	return t
 }
 
 // SystemDark is the system's appearance, kept by mygo.Theme's updates so a

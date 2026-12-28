@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"miya/internal/chat/presentation"
 	"miya/internal/translate"
 	"miya/internal/widgets"
 
@@ -91,7 +92,7 @@ func withTranslateButton(src string, s *translation, label string) string {
 	trimmed := strings.TrimSpace(last)
 	sep := " "
 	if strings.HasPrefix(trimmed, "![") || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") ||
-		strings.HasPrefix(last, "    ") || strings.HasPrefix(last, "\t") {
+		strings.HasPrefix(last, "    ") || strings.HasPrefix(last, "\t") || presentation.HasTrailingCitationDirective(src) {
 		sep = "\n\n"
 	}
 	return src + sep + "[](" + translateScheme + strconv.Itoa(s.id) + ` "` + strings.ReplaceAll(label, `"`, `'`) + `")`
@@ -300,7 +301,7 @@ func (app *View) assistantText(key any, source func() string, done func() bool, 
 		}))
 	})
 	original := func() string {
-		src := content.Get()
+		src := presentation.FormatCitations(content.Get(), !done())
 		if st := state.Get(); st != nil {
 			label := fmt.Sprintf(tr("Translate to %s"), i18n.Autonym(st.target.Tag))
 			return withTranslateButton(src, st, label)
@@ -321,7 +322,7 @@ func (app *View) assistantText(key any, source func() string, done func() bool, 
 					markdown.View(func() string {
 						_ = app.sigTranslateRev().Get()
 						if st := state.Get(); st != nil {
-							return withTranslateButton(st.text, st, tr("Show original"))
+							return withTranslateButton(presentation.FormatCitations(st.text, false), st, tr("Show original"))
 						}
 						return ""
 					}, app.findMarkdown(key, app.assistantMarkdown()))

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,11 +17,18 @@ import (
 	"miya/internal/controller"
 	phoneproto "miya/internal/phone/protocol"
 	projectmodel "miya/internal/project/model"
+	"miya/internal/widgets"
 )
 
 func saveBotSnapshot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("MIYA_BOT_SNAPSHOT_DIR")
+	if dir == "" {
+		dir = os.Getenv("MIYA_SNAPSHOT")
+	} else {
+		// Keep the original filenames for existing bot-only previews.
+		name = strings.TrimSuffix(name, "-light")
+	}
 	if dir == "" {
 		return
 	}
@@ -66,7 +74,16 @@ func TestBotsReturnToChatAlignsWithList(t *testing.T) {
 }
 
 func TestDesktopAndMobileBotsUILayout(t *testing.T) {
-	app, _ := testApp(t)
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) { checkBotsLayout(t, theme) })
+	}
+}
+
+func checkBotsLayout(t *testing.T, theme string) {
+	app, tt := testApp(t)
+	defer tt.Close()
+	app.Appearance = theme
 	c := app.C.(*controller.Controller)
 	iso := t.TempDir()
 	c.InitBots(filepath.Join(iso, "bots"))
@@ -103,7 +120,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	app.Section = "Bots"
 	app.Refresh()
 	app.Bots.Mode = ""
-	tt := ui.NewTester(app.Render, 1200, 960)
+	tt.Resize(1200, 960)
 	tt.Frame()
 	if _, ok := tt.Find("Bot-only private ops check"); ok {
 		t.Fatal("bot conversation leaked under expanded project in desktop sidebar")
@@ -132,7 +149,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 		t.Fatal("clicking Workspace briefing starter did not populate draft")
 	}
 	c.SetDraft("")
-	saveBotSnapshot(t, tt, "desktop-bot-home")
+	saveBotSnapshot(t, tt, "desktop-bot-home-"+theme)
 
 	// 2. Desktop: open Bot Detail / Markdown editor & workbench page.
 	if _, err := c.SaveBotChannel(bot.ChannelSaveInput{
@@ -168,11 +185,16 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := tt.Find("Permission mode"); !ok {
 		t.Fatal("desktop bot General tab missing Permission mode group")
 	}
-	saveBotSnapshot(t, tt, "desktop-bot-detail-general")
+	saveBotSnapshot(t, tt, "desktop-bot-detail-general-"+theme)
 
-	app.Bots.Tab = 1 // Memory
-	app.Refresh()
+	if err := tt.Focus("General"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyRight)
 	tt.Frame()
+	if app.Bots.Tab != 1 || !tt.Checked("Memory") {
+		t.Fatal("bot settings toolbar did not follow keyboard selection")
+	}
 	tt.Advance(400 * time.Millisecond)
 	if _, ok := tt.Find("SOUL.md"); !ok {
 		t.Fatal("desktop bot Memory tab missing SOUL.md editor")
@@ -192,7 +214,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := tt.Find("Tidy now"); !ok {
 		t.Fatal("desktop bot Memory tab missing Tidy now button")
 	}
-	saveBotSnapshot(t, tt, "desktop-bot-detail-memory")
+	saveBotSnapshot(t, tt, "desktop-bot-detail-memory-"+theme)
 
 	app.Bots.Tab = 2 // Automations
 	app.Refresh()
@@ -201,7 +223,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := tt.Find("Look around & automations"); !ok {
 		t.Fatal("desktop bot Automations tab missing Look around & automations group")
 	}
-	saveBotSnapshot(t, tt, "desktop-bot-detail-automations")
+	saveBotSnapshot(t, tt, "desktop-bot-detail-automations-"+theme)
 
 	app.Bots.Tab = 3 // Channels
 	app.Refresh()
@@ -210,7 +232,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := tt.Find("External channels"); !ok {
 		t.Fatal("desktop bot Channels tab missing External channels group")
 	}
-	saveBotSnapshot(t, tt, "desktop-bot-detail-channels")
+	saveBotSnapshot(t, tt, "desktop-bot-detail-channels-"+theme)
 
 	// 3. Mobile: sync snapshot from controller -> open drawer + /bots list + detail editor.
 	m := testMobileApp()
@@ -227,6 +249,8 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	m.ApplyPhoneState(state)
 
 	mt := ui.NewTester(m.ViewRoot, 390, 852)
+	defer mt.Close()
+	mt.SetDark(theme == "dark")
 	setSafeInsets(mt, safeInsets{Top: 59, Bottom: 34})
 	openMobileDrawer(t, mt)
 	if _, ok := mt.Find("Bots"); !ok {
@@ -235,7 +259,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := mt.Find("Scout"); !ok {
 		t.Fatal("mobile drawer should list bot Scout directly without a secondary page")
 	}
-	saveBotSnapshot(t, mt, "mobile-drawer-bots")
+	saveBotSnapshot(t, mt, "mobile-drawer-bots-"+theme)
 
 	m.OpenDrawerPage("/bots")
 	m.Bots.Mode = "detail"
@@ -254,7 +278,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := mt.Find("Profile & runtime"); !ok {
 		t.Fatal("mobile bot General tab missing Profile & runtime")
 	}
-	saveBotSnapshot(t, mt, "mobile-bot-detail-general")
+	saveBotSnapshot(t, mt, "mobile-bot-detail-general-"+theme)
 
 	m.Bots.Tab = 1 // Memory
 	m.Refresh()
@@ -269,7 +293,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := mt.Find("MEMORY.md"); !ok {
 		t.Fatal("mobile bot Memory tab missing MEMORY.md")
 	}
-	saveBotSnapshot(t, mt, "mobile-bot-detail-memory")
+	saveBotSnapshot(t, mt, "mobile-bot-detail-memory-"+theme)
 
 	m.Bots.Tab = 2 // Automations
 	m.Refresh()
@@ -278,7 +302,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := mt.Find("Look around & automations"); !ok {
 		t.Fatal("mobile bot Automations tab missing Look around & automations")
 	}
-	saveBotSnapshot(t, mt, "mobile-bot-detail-automations")
+	saveBotSnapshot(t, mt, "mobile-bot-detail-automations-"+theme)
 
 	m.Bots.Tab = 3 // Channels
 	m.Refresh()
@@ -287,7 +311,7 @@ func TestDesktopAndMobileBotsUILayout(t *testing.T) {
 	if _, ok := mt.Find("External channels"); !ok {
 		t.Fatal("mobile bot Channels tab missing External channels")
 	}
-	saveBotSnapshot(t, mt, "mobile-bot-detail-channels")
+	saveBotSnapshot(t, mt, "mobile-bot-detail-channels-"+theme)
 }
 
 func TestMobileBotsKeepScrollOnRefresh(t *testing.T) {
@@ -306,5 +330,21 @@ func TestMobileBotsKeepScrollOnRefresh(t *testing.T) {
 			m.Refresh()
 		})
 		saveMobileNativeSnapshot(t, tt, fmt.Sprintf("bots-scrolled-dark-%v", dark))
+	}
+}
+
+func TestDesktopBotNameEnablesCreate(t *testing.T) {
+	app, tt := testApp(t)
+	defer tt.Close()
+	app.ShowNewBot()
+	app.Refresh()
+	tt.Advance(time.Second)
+	if create, ok := tt.AccessByRole(ui.RoleButton, "Create bot"); !ok || !create.Disabled {
+		t.Fatal("empty name should disable creation")
+	}
+	tt.Type("Scout")
+	tt.Frame()
+	if create, ok := tt.AccessByRole(ui.RoleButton, "Create bot"); !ok || create.Disabled || app.Bots.NewName != "Scout" {
+		t.Fatalf("entering bot name %q did not enable creation", app.Bots.NewName)
 	}
 }

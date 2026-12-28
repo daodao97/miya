@@ -262,15 +262,21 @@ func WorkingLabel[V ui.StringValue](symbol string, s V) ui.Element {
 func RunningLabel[V ui.StringValue](s V) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(8)).Label(s)
 	row.Children(func() {
-		runningIndicator()
+		RunningDot(15, Accent)
 		ui.Text(s).Style(style.MinWidth(0), style.MaxLines(2), style.FontSize(12), style.TextColor(Ink), style.FontFeatures("tnum"))
 	})
 	return row
 }
 
-func runningIndicator() {
-	ui.Row().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Radius(7.5), style.Background(Accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(Accent))
+// RunningDot is a static activity indicator shared by conversations,
+// sidebars and the inbox. It never schedules a frame while work is running.
+func RunningDot(size float32, accent style.Color) ui.Element {
+	inner := float32(6)
+	if size <= 12 {
+		inner = 5
+	}
+	return ui.Row().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(inner), style.Height(inner), style.Radius(inner/2), style.Background(accent))
 	})
 }
 

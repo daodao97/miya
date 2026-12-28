@@ -141,6 +141,10 @@ func (m *App) automationCreatePage() {
 		Path:  "/automation/new",
 		Title: tr("New automation"),
 	})
+	// Clearing a generated preview while typing must leave the focused
+	// request editor mounted until its text and selection have committed.
+	discarded := ui.NewSignal[uint64](0)
+	previewRevision := func() uint64 { return m.revision().Get() + discarded.Get() }
 	mobilePageBody("automation-form", 20, func() {
 		widgets.TimedView(func() { m.revision().Get() }, func(after func(time.Duration)) {
 			if f.Pending != "" {
@@ -163,12 +167,7 @@ func (m *App) automationCreatePage() {
 				}
 			}
 			m.settingsGroup("", "", func() {
-				pick := m.settingsButton(tr("Automation project")).Style(s.Gap(12)).Disabled(locked)
-				pick.Children(func() {
-					ui.Text(tr("Projects")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-					widgets.Icon("chevron-down", 14, p.muted)
-				})
+				pick := m.settingsValueRow(tr("Automation project"), tr("Projects"), name, "chevron-down").Disabled(locked)
 				pick.PopoverMenuButton(func(menu *ui.Menu) {
 					for _, project := range m.State.Projects {
 						menu.Item(project.Name).Radio(project.Path == f.Project).OnClick(func() {
@@ -178,17 +177,11 @@ func (m *App) automationCreatePage() {
 					}
 				})
 				m.settingsSeparator()
-				agentPick := m.settingsButton(tr("Agent")).Style(s.Gap(12)).Disabled(locked)
-				agentPick.Children(func() {
-					ui.Text(tr("Agent")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-					ui.Text(func() string {
-						if f.Agent == "" {
-							return tr("Sign in to an agent")
-						}
-						return appmodel.AgentName(f.Agent)
-					}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-					widgets.Icon("chevron-down", 14, p.muted)
-				})
+				agentName := tr("Sign in to an agent")
+				if f.Agent != "" {
+					agentName = appmodel.AgentName(f.Agent)
+				}
+				agentPick := m.settingsValueRow(tr("Agent"), tr("Agent"), agentName, "chevron-down").Disabled(locked)
 				agentPick.PopoverMenuButton(func(menu *ui.Menu) {
 					for _, agent := range m.availableAgentIDs() {
 						menu.Item(appmodel.AgentName(agent)).Radio(f.Agent == agent).OnClick(func() {
@@ -212,12 +205,7 @@ func (m *App) automationCreatePage() {
 						effective = m.defaultProfileID(f.Agent)
 					}
 					m.settingsSeparator()
-					profPick := m.settingsButton(tr("Profile")).Style(s.Gap(12)).Disabled(locked)
-					profPick.Children(func() {
-						ui.Text(tr("Profile")).Style(s.FontSize(m.Font(17)), s.NoShrink(true))
-						ui.Text(textutil.FirstNonEmpty(m.profileLabel(effective), tr("Default"))).Style(s.Grow(1), s.MinWidth(0), s.FontSize(m.Font(16)), s.TextColor(p.muted), s.TextAlign(s.End), s.SingleLine(true), s.Ellipsis("…"))
-						widgets.Icon("chevron-down", 14, p.muted)
-					})
+					profPick := m.settingsValueRow(tr("Profile"), tr("Profile"), textutil.FirstNonEmpty(m.profileLabel(effective), tr("Default")), "chevron-down").Disabled(locked)
 					profPick.PopoverMenuButton(func(menu *ui.Menu) {
 						for _, v := range usable {
 							menu.Item(textutil.FirstNonEmpty(v.Name, v.ID)).Radio(effective == v.ID).OnClick(func() {
@@ -233,15 +221,20 @@ func (m *App) automationCreatePage() {
 			})
 			m.settingsGroup("", tr("Describe what to do and when. Your desktop will run it on schedule after saving."), func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
-					input := m.mobileTextArea("request", &f.Request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).Style(s.MinHeight(100)).Disabled(locked)
-					input.OnChange(func() {
-						f.Draft, f.err = nil, ""
+					request := widgets.ValueSignal(&f.Request)
+					m.mobileTextAreaSignal("request", request, tr("What to do"), tr("For example: Check new issues every weekday at 9 AM and summarize those that need attention"), 3, 6, true).Style(s.MinHeight(100)).Disabled(locked).OnChange(func() {
+						if f.Draft != nil || f.err != "" {
+							f.Draft, f.err = nil, ""
+							discarded.Update(func(n uint64) uint64 { return n + 1 })
+						}
 					})
 					label := tr("Generate settings")
 					if f.Pending != "" && f.Op == "automation-draft" {
 						label = tr("Generating…")
 					}
-					m.secondaryActionButton("draft", label, locked || !m.Connected || !m.State.AutomationCreate || f.Agent == "" || strings.TrimSpace(f.Request) == "").OnClick(func() {
+					m.secondaryActionButton("draft", label, func() bool {
+						return locked || !m.Connected || !m.State.AutomationCreate || f.Agent == "" || strings.TrimSpace(request.Get()) == ""
+					}).OnClick(func() {
 						defer m.Refresh()
 						m.sendAutomationForm("automation-draft")
 					})
@@ -252,7 +245,7 @@ func (m *App) automationCreatePage() {
 		// Only a new draft should replay the entrance animation. Refreshing
 		// the controls inside it must not move the fields under the finger.
 		ui.DynamicOn(func() *automation.View {
-			m.revision().Get()
+			previewRevision()
 			return f.Draft
 		}, func(draft *automation.View) {
 			if draft == nil {
@@ -265,7 +258,7 @@ func (m *App) automationCreatePage() {
 			})
 		})
 	})
-	ui.DynamicOn(m.revision().Get, func(uint64) {
+	ui.DynamicOn(previewRevision, func(uint64) {
 		m.bottomActionBar(m.settingsBackground(), func() {
 			if !m.Connected {
 				ui.Text(tr("Connect to your desktop to continue creating")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
@@ -293,26 +286,30 @@ func (m *App) automationCreatePage() {
 func (m *App) automationDraftSettings(draft *automation.View) {
 	f, p := &m.Autos.Form, m.Pal
 	locked := f.Pending != "" || f.CreateKey != ""
-	scheduleHelp := tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")
-	if draft.Schedule != "" {
-		scheduleHelp = automation.DescribeCron(draft.Schedule) + tr(" · Desktop local time") + "\n" + scheduleHelp
-	}
-	m.settingsGroup(tr("Generated settings"), scheduleHelp, func() {
+	schedule := widgets.ValueSignal(&draft.Schedule)
+	check := widgets.ValueSignal(&draft.Check)
+	m.settingsGroupWithFooter(tr("Generated settings"), func() string {
+		help := tr("Format: minute hour day month weekday. For example, 0 9 * * 1-5 runs at 9 AM on weekdays.")
+		if text := strings.TrimSpace(schedule.Get()); text != "" {
+			return automation.DescribeCron(text) + tr(" · Desktop local time") + "\n" + help
+		}
+		return help
+	}, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(14)).Children(func() {
-			if draft.TimeMissing {
+			ui.Show(func() bool { schedule.Get(); return draft.TimeMissing }, func() {
 				ui.Text(tr("No time specified. Using 9:00 AM daily; you can change it below.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.warn), s.LineHeight(1.4))
-			}
-			m.automationCreateField("name", tr("Name"), &draft.Name, false, locked)
-			m.automationCreateField("schedule", tr("Schedule"), &draft.Schedule, false, locked)
+			})
+			m.automationCreateField("name", tr("Name"), widgets.ValueSignal(&draft.Name), false, locked)
+			m.automationCreateField("schedule", tr("Schedule"), schedule, false, locked)
 			if len(draft.Triggers) > 0 || draft.Policy.Gate != nil {
 				ui.Text(tr("Wakes: ")+automation.WakeText(draft.Automation, nil)+" · "+automation.PolicyText(draft.Policy)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.5))
 			}
-			m.automationCreateField("instructions", tr("Task instructions"), &draft.Instructions, true, locked)
-			m.automationCreateField("check", tr("Check command (optional)"), &draft.Check, false, locked)
+			m.automationCreateField("instructions", tr("Task instructions"), widgets.ValueSignal(&draft.Instructions), true, locked)
+			m.automationCreateField("check", tr("Check command (optional)"), check, false, locked)
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 				ui.Text(tr("Maximum turns")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 				selectedTurn := max(0, min(4, draft.Rounds-1))
-				m.mobileSegmented("rounds", tr("Maximum turns"), selectedTurn, locked || draft.Check == "", func(idx int) {
+				m.mobileSegmented("rounds", tr("Maximum turns"), selectedTurn, func() bool { return locked || strings.TrimSpace(check.Get()) == "" }, func(idx int) {
 					draft.Rounds = idx + 1
 				}, "1", "2", "3", "4", "5")
 			})
@@ -330,14 +327,14 @@ func (m *App) automationDraftSettings(draft *automation.View) {
 	})
 }
 
-func (m *App) automationCreateField(key, label string, value *string, multiline, locked bool) {
+func (m *App) automationCreateField(key, label string, value *ui.Signal[string], multiline, locked bool) {
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Text(label).Style(s.FontSize(m.Font(13)), s.TextColor(m.Pal.muted))
 		var input ui.Element
 		if multiline {
-			input = m.mobileTextArea("input", value, label, "", 3, 8, true).Disabled(locked)
+			input = m.mobileTextAreaSignal("input", value, label, "", 3, 8, true).Element.Disabled(locked)
 		} else {
-			input = m.mobileInput("input", value, label, "", true).Disabled(locked)
+			input = m.mobileInputSignal("input", value, label, "", true).Disabled(locked)
 		}
 		input.OnChange(func() {
 			if key == "schedule" {

@@ -17,6 +17,7 @@ import (
 	agentusage "miya/internal/agent/quota"
 	"miya/internal/controller"
 	desktopui "miya/internal/ui"
+	"miya/internal/widgets"
 )
 
 func usageFixture() *desktopui.App {
@@ -54,6 +55,7 @@ func assertUsageControls(t *testing.T, tt *ui.Tester, height int) {
 func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	app := usageFixture()
 	tt := ui.NewTester(app.UsagePanelView, float32(desktopui.UsagePanelWidth), float32(app.Usage.Height()))
+	defer tt.Close()
 	for _, text := range []string{"17% used", "92% used", "11-01 19:00 reset", "pro"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing %q in %q", text, tt.Texts())
@@ -62,7 +64,9 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	assertUsageControls(t, tt, app.Usage.Height())
 	saveUsageImage(t, tt, "usage-light")
 	tt.SetDark(true)
+	tt.Advance(time.Second)
 	saveUsageImage(t, tt, "usage-dark")
+	assertUsageBackground(t, tt, true)
 	if err := tt.Click("View Claude usage"); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +104,42 @@ func TestUsagePanelProviderPreviewAndThemes(t *testing.T) {
 	}
 	if app.Section != "Settings" || app.SettingsTab != desktopui.AccountSettingsTab {
 		t.Fatal("usage panel settings did not open the account tab")
+	}
+}
+
+func assertUsageBackground(t *testing.T, tt *ui.Tester, dark bool) {
+	t.Helper()
+	want := widgets.DesktopLight.Canvas
+	if dark {
+		want = widgets.DesktopDark.Canvas
+	}
+	if got := tt.Image().RGBAAt(10, desktopui.UsagePanelHeader+3); got.R != want.R || got.G != want.G || got.B != want.B {
+		t.Fatalf("usage panel background did not follow appearance, dark=%v: got %v, want %v", dark, got, want)
+	}
+}
+
+func TestUsagePanelFollowsAppearanceWithoutLosingProvider(t *testing.T) {
+	app := usageFixture()
+	app.Appearance = "light"
+	tt := ui.NewTester(app.UsagePanelView, desktopui.UsagePanelWidth, float32(app.Usage.Height()))
+	defer tt.Close()
+	if err := tt.Click("View Claude usage"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetDark(true)
+	assertUsageBackground(t, tt, false)
+	for _, change := range []struct {
+		appearance           string
+		systemDark, wantDark bool
+	}{{"", true, true}, {"", false, false}, {"dark", false, true}, {"light", true, false}} {
+		app.Appearance = change.appearance
+		app.Refresh()
+		tt.SetDark(change.systemDark)
+		tt.Advance(time.Second)
+		assertUsageBackground(t, tt, change.wantDark)
+		if app.Usage.PanelAgent != "claude" || !tt.Checked("View Claude usage") {
+			t.Fatal("changing appearance reset the active provider")
+		}
 	}
 }
 

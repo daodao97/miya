@@ -412,7 +412,7 @@ func ResponseText(groups []MessageGroup, index int) string {
 			if m.Role != "assistant" {
 				continue
 			}
-			if text := Message(m).Content; strings.TrimSpace(text) != "" {
+			if text := FormatCitationsForCopy(Message(m).Content); strings.TrimSpace(text) != "" {
 				parts = append(parts, text)
 			}
 		}

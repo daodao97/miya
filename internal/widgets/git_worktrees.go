@@ -61,7 +61,7 @@ func GitWorktrees(rows []worktree.Integration, busy bool, problem string, action
 						if pending {
 							label = locales.T("Pending integration")
 						}
-						ui.Text(label).Key(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(Muted))
+						ui.Text(label).Key(label).Style(s.FontSize(gitFont(actions.Touch, 12, 14)), s.FontWeight(600), s.TextColor(Muted))
 						heading = true
 					}
 					gitWorktreeRow(row, action, actions)
@@ -72,7 +72,12 @@ func GitWorktrees(rows []worktree.Integration, busy bool, problem string, action
 }
 
 func gitWorktreeRow(row worktree.Integration, action GitWorktreeActionState, actions GitWorktreeActions) {
-	ui.Column().Key(row.Directory).Style(s.Width(s.Fill), s.Padding(6, 0), s.Gap(3), s.BorderColor(Line), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+	title, meta := gitFont(actions.Touch, 12, 16), gitFont(actions.Touch, 11, 13)
+	item := ui.Column().Key(row.Directory).Style(s.Width(s.Fill), s.Padding(6, 0), s.Gap(3), s.BorderColor(Line), s.BorderWidth(1, 0, 0, 0))
+	if actions.Touch {
+		item.Style(s.Padding(12, 4), s.Gap(6))
+	}
+	item.Children(func() {
 		head := row.Head[:min(8, len(row.Head))]
 		label := row.Branch + " · " + head
 		if row.Branch == "" {
@@ -80,9 +85,9 @@ func gitWorktreeRow(row worktree.Integration, action GitWorktreeActionState, act
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			Icon("git-branch", 13, Muted)
-			ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…")).Tooltip(label)
+			ui.Text(label).Style(s.FontSize(title), s.FontWeight(600), s.MinWidth(0), s.MaxLines(2), s.Ellipsis("…")).Tooltip(label)
 		})
-		dir := ui.Text(row.Directory).Style(s.FontSize(11), s.TextColor(Muted), s.MinWidth(0))
+		dir := ui.Text(row.Directory).Style(s.FontSize(meta), s.TextColor(Muted), s.MinWidth(0))
 		if actions.Touch {
 			dir.Style(s.Wrap(true)).Selectable()
 		} else {
@@ -91,13 +96,13 @@ func gitWorktreeRow(row worktree.Integration, action GitWorktreeActionState, act
 		if row.Error != "" {
 			ui.Text(row.Error).Style(s.TextColor(Danger))
 		} else {
-			ui.Text(WorktreeIntegrationLabel(row)).Style(s.FontSize(11), s.TextColor(Muted))
+			ui.Text(WorktreeIntegrationLabel(row)).Style(s.FontSize(meta), s.TextColor(Muted))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true)).Children(func() {
 			button := func(key, label string, disabled bool, onClick func()) {
 				b := Quiet().Key(key).Disabled(disabled)
 				if actions.Touch {
-					b.Style(s.MinHeight(44))
+					b.Style(s.MinHeight(44), s.Height(s.Auto), s.MaxWidth(s.Percent(100)), s.Padding(8, 10), s.FontSize(gitFont(true, 12, 14)), s.TextColor(LinkInk), s.Radius(10), s.Background(NavigationSelection))
 				}
 				b.Children(func() { ui.Text(label) }).OnClick(onClick)
 			}

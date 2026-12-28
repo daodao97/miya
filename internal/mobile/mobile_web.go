@@ -12,6 +12,7 @@ import (
 	phoneproxy "miya/internal/phone/proxy"
 	webservice "miya/internal/runtime/web"
 	"miya/internal/textutil"
+	"miya/internal/widgets"
 )
 
 func (m *App) openWebPort(port int) {
@@ -96,8 +97,14 @@ func (m *App) webPage() {
 		}
 		refreshDisabled.Set(!m.Connected || !state.supported || state.Loading)
 		project := m.project(state.Project)
-		projectHeading := textutil.FirstNonEmpty(project.Name, tr("Current project")) + map[bool]string{true: tr(" · This conversation"), false: tr(" · Project overview")}[state.ref.SessionID != ""]
-		ui.Text(projectHeading).Style(s.FontSize(m.Font(20)), s.FontWeight(600), s.Padding(0, 4, 0, 4))
+		scope := tr(" · Project overview")
+		if state.ref.SessionID != "" {
+			scope = tr(" · This conversation")
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, 4)).Children(func() {
+			ui.Text(textutil.FirstNonEmpty(project.Name, tr("Current project"))).Style(widgets.DisplayTitle(m.Font(20)), s.Balance(false))
+			ui.Text(strings.TrimPrefix(scope, " · ")).Style(s.FontSize(m.Font(14)), s.TextColor(p.muted))
+		})
 		if state.ref.SessionID != "" && state.runtimeSupported {
 			tab := 0
 			if m.WebDetails {
@@ -123,27 +130,33 @@ func (m *App) webPage() {
 		}
 		m.settingsGroup(tr("Enter port manually"), tr("Enter the port of an HTTP service running on your computer, such as 3000, 5173, or 8080."), func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
-				input := m.mobileInput("port", &m.WebPort, tr("Web port"), tr("For example, 3000"), true).Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
-				input.Style(s.MinHeight(48))
-				port, err := webservice.ParsePort(strings.TrimSpace(m.WebPort))
-				if m.WebPort != "" && err != nil {
-					ui.Text(err.Error()).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
-				}
+				value := widgets.ValueSignal(&m.WebPort)
+				input := m.mobileInputSignal("port", value, tr("Web port"), tr("For example, 3000"), true).Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnGo)
+				input.Style(s.MinHeight(48), widgets.TabularNums)
+				ui.DynamicOn(value.Get, func(text string) {
+					if _, err := webservice.ParsePort(strings.TrimSpace(text)); text != "" && err != nil {
+						ui.Text(tr(err.Error())).Role(ui.RoleAlert).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
+					}
+				})
 				if !m.Connected {
 					ui.Text(tr("Connect to your desktop to open web services.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted))
 				} else if !m.State.WebPorts {
 					ui.Text(tr("Update Miya on your desktop first. If the background service is busy, it will update when idle.")).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.LineHeight(1.45))
 				}
-				canOpen := err == nil && m.Connected && m.State.WebPorts && m.FilesCancel == nil
-				{
-					onActivate := func() {
-						if canOpen {
-							m.openWebPort(port)
-						}
+				target := func() int {
+					if !m.Connected || !m.State.WebPorts || m.FilesCancel != nil {
+						return 0
 					}
-					m.primaryActionButton("open-web", tr("Open web service"), !canOpen).OnClick(onActivate)
-					input.OnSubmit(onActivate)
+					port, _ := webservice.ParsePort(strings.TrimSpace(value.Get()))
+					return port
 				}
+				open := func() {
+					if port := target(); port > 0 {
+						m.openWebPort(port)
+					}
+				}
+				m.primaryActionButton("open-web", tr("Open web service"), func() bool { return target() == 0 }).OnClick(open)
+				input.OnSubmit(open)
 			})
 		})
 	})

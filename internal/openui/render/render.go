@@ -278,56 +278,54 @@ func (rs *renderSession) runAction(plan *openui.ActionPlan, fallbackLabel string
 		return
 	}
 
-	// Validate enclosing Form rules before allowing any @ToAssistant step.
-	hasToAssistant := slices.ContainsFunc(plan.Steps, func(st openui.ActionStep) bool {
-		return st.Kind == openui.ActionToAssistant
-	})
 	var formBindings []string
 	if lctx.form != nil {
 		formBindings = lctx.form.bindingNames()
-		if hasToAssistant && !rs.validateForm(lctx.form) {
-			return
-		}
 	}
 
 	playSelectionHaptic(rs.opts.Mobile)
-	effects := rs.rt.Execute(plan, formBindings)
 	ctx := ui.Current()
-	for _, ef := range effects {
-		switch ef.Kind {
-		case openui.ActionCopyToClipboard:
-			if rs.opts.OnCopy != nil {
-				rs.opts.OnCopy(ef.Text)
-			} else {
-				ctx.WriteClipboard(ef.Text)
-			}
+	for _, step := range plan.Steps {
+		if step.Kind == openui.ActionToAssistant && lctx.form != nil && !rs.validateForm(lctx.form) {
+			return
+		}
+		effects := rs.rt.Execute(&openui.ActionPlan{Steps: []openui.ActionStep{step}}, formBindings)
+		for _, ef := range effects {
+			switch ef.Kind {
+			case openui.ActionCopyToClipboard:
+				if rs.opts.OnCopy != nil {
+					rs.opts.OnCopy(ef.Text)
+				} else {
+					ctx.WriteClipboard(ef.Text)
+				}
 
-		case openui.ActionOpenURL:
-			safe := sanitizeHTTPURL(ef.Text)
-			if safe == "" {
-				continue
-			}
-			if rs.opts.OnOpenURL != nil {
-				rs.opts.OnOpenURL(safe)
-			}
+			case openui.ActionOpenURL:
+				safe := sanitizeHTTPURL(ef.Text)
+				if safe == "" {
+					continue
+				}
+				if rs.opts.OnOpenURL != nil {
+					rs.opts.OnOpenURL(safe)
+				}
 
-		case openui.ActionToAssistant:
-			prompt := strings.TrimSpace(ef.Text)
-			// Prevent UI actions from hijacking local /slash commands.
-			if strings.HasPrefix(prompt, "/") {
-				prompt = " " + prompt
-			}
-			if ef.Context != nil {
-				if raw, err := json.Marshal(ef.Context); err == nil && string(raw) != "{}" && string(raw) != "null" {
-					if prompt != "" {
-						prompt += "\n\n```json\n" + string(raw) + "\n```"
-					} else {
-						prompt = string(raw)
+			case openui.ActionToAssistant:
+				prompt := strings.TrimSpace(ef.Text)
+				// Prevent UI actions from hijacking local /slash commands.
+				if strings.HasPrefix(prompt, "/") {
+					prompt = " " + prompt
+				}
+				if ef.Context != nil {
+					if raw, err := json.Marshal(ef.Context); err == nil && string(raw) != "{}" && string(raw) != "null" {
+						if prompt != "" {
+							prompt += "\n\n```json\n" + string(raw) + "\n```"
+						} else {
+							prompt = string(raw)
+						}
 					}
 				}
-			}
-			if strings.TrimSpace(prompt) != "" && rs.opts.OnPrompt != nil {
-				rs.opts.OnPrompt(strings.TrimSpace(prompt))
+				if strings.TrimSpace(prompt) != "" && rs.opts.OnPrompt != nil {
+					rs.opts.OnPrompt(strings.TrimSpace(prompt))
+				}
 			}
 		}
 	}
@@ -935,7 +933,11 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 					ui.Row().Key(idx).Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Stretch), s.Gap(10)).Children(func() {
 						if markerText != "" || timeline {
 							ui.Column().Style(s.Align(s.Center), s.NoShrink(true), s.MinWidth(18), s.Gap(2)).Children(func() {
-								if markerText != "" {
+								if customMarker != "" && isKnownIconName(customMarker) {
+									ui.Box().Style(s.Margin(2, 0, 0, 0)).Children(func() {
+										renderSafeIcon(customMarker, 14, widgets.Muted)
+									})
+								} else if markerText != "" {
 									ui.Text(markerText).Style(s.FontSize(13), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(widgets.Muted))
 								} else {
 									ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Margin(5, 0, 0, 0), s.Background(widgets.Accent))
@@ -1344,7 +1346,7 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 		})
 
 	case "SegmentedControl":
-		// SegmentedControl(value: $binding<string>, options: (string | {value, label})[], block?: boolean)
+		// SegmentedControl(value: $binding<string>, options: (string | {value, label})[], block?: boolean, onChange?: Action, label?: string)
 		if b0 := node.Peek().Binding(0); lctx.form != nil && b0 != "" {
 			lctx.form.register(b0, "", openui.Null())
 		}
@@ -1356,11 +1358,16 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 				return
 			}
 			block, _ := n.Arg(2).AsBool()
+			onChangeAct := n.Arg(3)
+			groupLabel := n.Arg(4).DisplayString()
 			curVal := n.Arg(0).DisplayString()
 			if binding != "" {
 				curVal = rs.rt.Get(binding).DisplayString()
 			}
 			row := ui.Row().Style(s.Padding(3), s.Gap(2), s.Radius(10), s.Background(widgets.SegmentedTrack), s.Align(s.Stretch)).Role(ui.RoleRadioGroup)
+			if groupLabel != "" {
+				row.Label(groupLabel)
+			}
 			if block || rs.opts.Mobile {
 				row.Style(s.Width(s.Fill))
 			} else {
@@ -1389,9 +1396,19 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 						ui.Text(item.label).Style(s.FontSize(12.5), s.FontWeight(wt), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…"))
 					})
 					b.OnClick(func() {
-						if binding != "" && rs.rt.Get(binding).DisplayString() != item.value {
-							playSelectionHaptic(rs.opts.Mobile)
+						prev := curVal
+						if binding != "" {
+							prev = rs.rt.Get(binding).DisplayString()
+						}
+						if prev == item.value {
+							return
+						}
+						playSelectionHaptic(rs.opts.Mobile)
+						if binding != "" {
 							rs.rt.Set(binding, openui.String(item.value))
+						}
+						if onChangeAct.Kind == openui.KindAction && onChangeAct.Action != nil {
+							rs.runAction(onChangeAct.Action, "", lctx)
 						}
 					})
 				}
@@ -1808,11 +1825,17 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 		})
 
 	case "Form":
-		// Form(children)
+		// Form(children) or Form(name, children)
 		fCtx := childCtx
 		fCtx.form = &formScope{}
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Role(ui.RoleGroup).Children(func() {
-			rs.renderSlotList(func() []*openui.Node { return node.Get().Arg(0).AsNodes() }, fCtx)
+			rs.renderSlotList(func() []*openui.Node {
+				n := node.Get()
+				if n.Arg(0).Kind == openui.KindString {
+					return n.Arg(1).AsNodes()
+				}
+				return n.Arg(0).AsNodes()
+			}, fCtx)
 		})
 
 	// --- Data, Media & Visuals ---
@@ -1862,7 +1885,7 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 			renderSafeIcon(n.Arg(0).DisplayString(), sz, col)
 		})
 
-	case "Image", "SearchImage":
+	case "Image", "Photo", "SearchImage":
 		rs.renderImageNode(typ, node)
 
 	case "Flashcard":

@@ -136,7 +136,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 				color := widgets.Muted
 				switch {
 				case live || running:
-					ui.Spinner().Style(s.FontSize(12), s.NoShrink(true))
+					widgets.RunningDot(14, widgets.Accent)
 					color = widgets.Ink
 				case single:
 					activityStepIcon(detail.Icon, first.Status)

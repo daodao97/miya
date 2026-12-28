@@ -11,10 +11,9 @@ import (
 
 const desktopNoticeTTL = 4 * time.Second
 
-// toastOverlay floats transient desktop notices near the top center so
-// status updates and command results remain noticeable without shifting the
-// composer layout.
-func (app *App) toastOverlay() {
+// A transient notice shares the title bar, leaving the conversation,
+// selection, and composer in place and fully visible.
+func (app *App) headerNotice() {
 	c := ui.Current()
 	if app.Notice == "" {
 		app.noticeText = ""
@@ -35,17 +34,11 @@ func (app *App) toastOverlay() {
 			app.setNotice("")
 		}
 	}))
-	ui.Row().Key("toast-overlay").Style(s.Position(s.Absolute), s.Top(60), s.Left(0), s.Right(0), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		ui.Row().Key("toast:"+app.Notice).Style(s.MaxWidth(520), s.Align(s.Center), s.Gap(8), s.Padding(7, 10, 7, 13), s.Radius(20), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: widgets.Shadow})).Style(widgets.Reveal).Children(func() {
-			ui.Text(app.Notice).Style(s.FontSize(12), s.TextColor(widgets.Ink), s.MinWidth(0), s.MaxLines(2), s.LineHeight(1.35))
-			dismiss := widgets.Quiet().Key("dismiss-toast").Style(s.Width(22), s.Height(22)).Style(s.PaddingX(0)).Style(s.Radius(11)).Style(s.Justify(s.Center)).
-				Label(tr("Dismiss")).Tooltip(tr("Dismiss")).Style(widgets.HoverColors)
-			dismiss.Children(func() { widgets.Icon("x", 13, widgets.Muted) })
-			dismiss.OnClick(func() {
-				defer app.Bump()
-				app.Notice = ""
-				app.noticeText = ""
-			})
-		})
+	ui.Row().Key("notice:"+app.Notice).Style(s.MaxWidth(s.Percent(48)), s.MinWidth(0), s.Align(s.Center), s.Gap(6), s.Padding(3, 4, 3, 10), s.Radius(9), s.Background(widgets.Subtle), widgets.Reveal).Children(func() {
+		ui.Text(app.Notice).Role(ui.RoleStatus).Style(s.FontSize(widgets.TypeMeta), s.TextColor(widgets.Ink), s.MinWidth(0), s.MaxLines(2), s.Ellipsis("…"), s.LineHeight(1.25)).TooltipTruncated()
+		dismiss := widgets.Quiet().Key("dismiss-toast").Label(tr("Dismiss")).Tooltip(tr("Dismiss")).Style(
+			s.NoShrink(true), s.Width(24), s.Height(24), s.Padding(0), s.Radius(7), s.Justify(s.Center), widgets.HoverColors)
+		dismiss.Children(func() { widgets.Icon("x", 13, widgets.Muted) })
+		dismiss.OnClick(func() { app.setNotice("") })
 	})
 }

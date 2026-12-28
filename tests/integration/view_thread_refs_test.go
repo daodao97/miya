@@ -6,15 +6,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"miya/internal/appmodel"
+	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	conversation "miya/internal/chat/view"
 	"miya/internal/controller"
+	"miya/internal/widgets"
 )
 
 func TestInlineThreadReferencesKeepTheirPosition(t *testing.T) {
@@ -234,6 +237,44 @@ func TestComposerConvertsPastedLinkOnlyWhenRequested(t *testing.T) {
 	}
 }
 
+func TestComposerInlineChipAlignsWithTextLineHeight(t *testing.T) {
+	ref := model.ReferenceText(testRef(appmodel.AgentCodex, "s2"), "线上把 daodao97 用户改为成员, 额度调整")
+	agentRef := composer.AgentReferenceText(appmodel.AgentClaude, "Claude")
+	tt := ui.NewTester(func() {
+		for _, size := range []float32{13, 14, 15, 16} {
+			input := conversation.InlineThreadInput{
+				Commands: composer.ComposerCommands,
+				Style:    conversation.MentionStyle(size),
+			}
+			fontStyle := input.Style.Font.Style()
+			plain := ui.ShapeRichText([]ui.Span{{Text: "你好"}}, fontStyle, 600)
+			for _, tc := range []struct {
+				name string
+				raw  string
+			}{
+				{"thread_ref", ref + " 你好"},
+				{"agent_ref", agentRef + " 你好"},
+				{"command", "/goal 你好"},
+				{"mixed", "/goal " + ref + " 你好"},
+			} {
+				text := input.Text(tc.raw)
+				spans := conversation.InlineThreadSpans(text, size)
+				withChip := ui.ShapeRichText(spans, fontStyle, 600)
+				if len(withChip.Lines) != 1 || len(plain.Lines) != 1 {
+					t.Fatalf("size=%v %s: lines=%d plain=%d", size, tc.name, len(withChip.Lines), len(plain.Lines))
+				}
+				if diff := withChip.Lines[0].Height - plain.Lines[0].Height; diff > 0.5 || diff < -0.5 {
+					t.Fatalf("size=%v %s: chip inflated line height: chip=%.2f plain=%.2f", size, tc.name, withChip.Lines[0].Height, plain.Lines[0].Height)
+				}
+				if diff := withChip.Lines[0].Baseline - plain.Lines[0].Baseline; diff > 1.5 || diff < -1.5 {
+					t.Fatalf("size=%v %s: chip shifted text baseline: chip=%.2f plain=%.2f", size, tc.name, withChip.Lines[0].Baseline, plain.Lines[0].Baseline)
+				}
+			}
+		}
+	}, 640, 200)
+	tt.Frame()
+}
+
 // MIYA_THREAD_TAG_SNAPSHOT=dir captures the composer and message together.
 func TestThreadTagSnapshot(t *testing.T) {
 	dir := os.Getenv("MIYA_THREAD_TAG_SNAPSHOT")
@@ -241,6 +282,7 @@ func TestThreadTagSnapshot(t *testing.T) {
 		t.Skip("set MIYA_THREAD_TAG_SNAPSHOT")
 	}
 	app, tt := testApp(t)
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
 	c := app.C.(*controller.Controller)
 	source := handoffSource()
 	text, _, _ := controller.ExpandThreadRefs("参考 "+model.ReferenceText(testReference(source), source.Title)+" 给登录页加上提示", model.ThreadRef{}, func(model.ThreadRef) (model.Thread, []model.Message, error) {
@@ -251,7 +293,9 @@ func TestThreadTagSnapshot(t *testing.T) {
 	c.RememberDraft(model.ReferenceText(testReference(source), source.Title) + " 请继续检查移动端")
 	for _, dark := range []bool{false, true} {
 		app.Appearance = map[bool]string{false: "light", true: "dark"}[dark]
+		app.Refresh()
 		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
 		name := map[bool]string{false: "thread-tags-light.png", true: "thread-tags-dark.png"}[dark]
 		f, err := os.Create(filepath.Join(dir, name))
 		if err != nil {

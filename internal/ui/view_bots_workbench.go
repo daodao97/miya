@@ -178,7 +178,7 @@ func (app *App) botRoutinesPane(d *bot.Detail) {
 						badge(tr("Home chat"))
 					}
 					if th.Busy {
-						ui.Spinner().Style(style.Width(14), style.Height(14), style.FontSize(12))
+						widgets.RunningDot(14, widgets.Accent).Label(tr("Working…"))
 					}
 				})
 				row.OnClick(func() {

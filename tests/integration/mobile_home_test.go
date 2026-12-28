@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,9 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/mobile"
 	"miya/internal/notification"
+	phoneproto "miya/internal/phone/protocol"
+	"miya/internal/remote"
+	"miya/locales"
 )
 
 func mobileHomeFixture() *mobile.App {
@@ -72,6 +76,7 @@ func TestMobileHomeProjectSelectionKeepsDraft(t *testing.T) {
 	m.State.Projects[1].Threads = nil
 	m.ShowProject("/b")
 	tt := ui.NewTester(m.ViewRoot, 320, 568)
+	defer tt.Close()
 	tt.Frame()
 	if !tt.HasText("Let’s build") || m.ComposerProject() != "/b" || tt.HasText("thread-one") {
 		t.Fatal("home should compose in the selected project without showing conversations")
@@ -88,12 +93,99 @@ func TestMobileHomeProjectSelectionKeepsDraft(t *testing.T) {
 		t.Fatal("changing the draft's project lost the draft or left the composer")
 	}
 	tt.Advance(time.Second)
+	if pick, ok := tt.AccessByRole(ui.RoleButton, "Select project"); !ok || pick.Description != "proj-a" || !tt.HasText("proj-a") || tt.HasText("proj-b") {
+		t.Fatalf("the picker still shows the old project after selection: %v", tt.Texts())
+	}
 	openMobileDrawer(t, tt)
 	if err := tt.Click("Project proj-b"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("No conversations yet") || m.Draft != "保留这条草稿" {
 		t.Fatal("an empty project should show its state in the drawer and keep the draft")
+	}
+}
+
+func TestMobileHomeKeepsPickerStableDuringRetry(t *testing.T) {
+	const reason = "Unable to connect to the desktop service. Check that your desktop is online."
+	const modelID = "gpt-6.3-astra"
+	m := testMobileApp()
+	m.Connected = false
+	m.State.Projects[0].Name = "miya"
+	m.State.Agents = []phoneproto.AgentOptions{{
+		Agent: appmodel.AgentCodex, Current: remote.SendOptions{Model: modelID, Effort: "persistent"},
+		Models: []phoneproto.ModelOption{{Value: modelID, Efforts: []string{"medium", "high", "persistent"}}},
+	}}
+	tt := ui.NewTester(func() {
+		m.RetryAt, m.RetryError = ui.Current().Now().Add(8*time.Second), reason
+		m.ViewRoot()
+	}, 393, 852)
+	defer tt.Close()
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	pick, ok := tt.Find("Select project")
+	if !ok || pick.H < 44 || pick.W < 44 {
+		t.Fatalf("project picker has no usable touch target: %v", pick)
+	}
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "Message"); !ok || field.Placeholder != "Message…" {
+		t.Fatalf("expected a writing prompt in the new conversation: %q", field.Placeholder)
+	}
+	if button, ok := tt.AccessByRole(ui.RoleButton, "Model settings"); !ok || button.Description != modelID {
+		t.Fatalf("model settings lost the current model: %q", button.Description)
+	}
+	m.State.Projects[0].Threads[0].Busy = true
+	m.State.Projects[0].Threads[0].Title = "检查 iOS 端的项目切换"
+	m.Refresh()
+	tt.Advance(time.Second)
+	if !tt.HasText("Offline · Retrying in 7s") || strings.Contains(strings.Join(tt.Texts(), " "), reason) || !strings.Contains(m.ConnectionLine(), reason) {
+		t.Fatalf("expected a short countdown on home and diagnostic detail in Settings: %q / %q", tt.Texts(), m.ConnectionLine())
+	}
+	if after, ok := tt.Find("Select project"); !ok || pick != after || !tt.HasText("In progress") {
+		t.Fatalf("incoming activity moved the project picker: %v -> %v", pick, after)
+	}
+	if os.Getenv("MIYA_SNAPSHOT") != "" {
+		prev := locales.Current()
+		defer locales.SetCurrent(prev)
+		tt.SetLocale("zh-Hans")
+		tt.SetScale(3)
+		for _, theme := range []string{"light", "dark"} {
+			tt.SetDark(theme == "dark")
+			tt.Advance(300 * time.Millisecond)
+			saveMobileNativeSnapshot(t, tt, "mobile-home-reconnect-"+theme)
+		}
+	}
+}
+
+func TestMobileHomePromptFitsAfterRotation(t *testing.T) {
+	m := testMobileApp()
+	tt := ui.NewTester(m.ViewRoot, 844, 390)
+	defer tt.Close()
+	tt.SetPreferences(ui.Preferences{TextScale: 3})
+	setSafeInsets(tt, safeInsets{Left: 59, Right: 59, Bottom: 21})
+	tt.Advance(time.Second)
+	if err := pressMobileComposer(tt); err != nil {
+		t.Fatal(err)
+	}
+	tt.Resize(320, 568)
+	setSafeInsets(tt, safeInsets{Top: 20})
+	tt.Advance(time.Second)
+	field, ok := tt.Find("Message")
+	send, hasSend := tt.Find("Send")
+	if !ok || !hasSend || field.Y+field.H > send.Y || field.X+field.W > 320 || !tt.Focused("Message") {
+		t.Fatalf("the large prompt should stay focused above its tools after rotation: field=%v send=%v", field, send)
+	}
+}
+
+func TestMobileHomeActionsFollowProjectSelection(t *testing.T) {
+	m := testMobileApp()
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
+	for _, label := range []string{"Select project", "proj-b", "More", "Web services"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	if m.Router().Path() != "/web" || m.WebProject != "/b" {
+		t.Fatalf("More used the project from before the switch: path=%q project=%q", m.Router().Path(), m.WebProject)
 	}
 }
 

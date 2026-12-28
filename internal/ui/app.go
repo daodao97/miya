@@ -41,7 +41,7 @@ type App struct {
 
 	Sidebar         bool
 	sidebarWidth    float32
-	compactPreview  *ui.Memo[bool]
+	compactPanels   *ui.Memo[bool]
 	Section         string // empty in chat, otherwise the page title
 	modelOpen       bool
 	effortOpen      bool
@@ -274,6 +274,9 @@ func NewChatAppWithController(c Host) *App {
 	}
 	app.OnConversationPaint = app.recordDesktopReadFrame
 	app.CopyImage = app.copyMessageImage
+	if !c.RemoteHost() {
+		app.RevealFile = app.RevealMessageFile
+	}
 	app.Md = markdown.Options{
 		OnLink:    app.OpenMessageLink,
 		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
@@ -825,11 +828,12 @@ func (app *App) renderWorkspace() {
 			app.Memories.LoadedAt = time.Time{}
 		}
 	})
-	// A narrow window has room for the conversation and the preview. Leave
-	// the sidebar preference intact so it returns when the preview closes.
-	app.compactPreview = ui.NewMemo(func() bool {
+	// Workspace tools and agent previews share a pane. Hide the sidebar
+	// temporarily when three columns would squeeze out the conversation.
+	app.compactPanels = ui.NewMemo(func() bool {
 		app.revSignal().Get()
-		return app.AgentPanelVisible() && ctx.Size().Get().Width < app.sidebarWidth+minChatWidth+minPanelWidth+2
+		hasPanel := app.AgentPanelVisible() || (app.panel != nil && app.panel.Visible)
+		return hasPanel && ctx.Size().Get().Width < app.sidebarWidth+minChatWidth+minPanelWidth+2
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
 		ui.Show(app.sidebarVisible, func() {
@@ -855,7 +859,6 @@ func (app *App) renderWorkspace() {
 					}
 				})
 			})
-			ui.Dynamic(func() { app.revSignal().Get(); app.toastOverlay() })
 		})
 		ui.Show(func() bool {
 			app.revSignal().Get()
