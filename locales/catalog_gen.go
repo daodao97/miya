@@ -35049,3 +35049,315 @@ func TrackTrackedByMiya() string {
 func (msgs Messages) TrackTrackedByMiya() string {
 	return Catalog.Format(msgs.locale, "trackTrackedByMiya", nil)
 }
+
+// PaneResizeColumns says "Resize columns"
+// in the language the app shows.
+func PaneResizeColumns() string {
+	return Catalog.Say("paneResizeColumns", nil)
+}
+
+// PaneResizeColumns says "Resize columns"
+// in the language of msgs.
+func (msgs Messages) PaneResizeColumns() string {
+	return Catalog.Format(msgs.locale, "paneResizeColumns", nil)
+}
+
+// PaneResizeRows says "Resize rows"
+// in the language the app shows.
+func PaneResizeRows() string {
+	return Catalog.Say("paneResizeRows", nil)
+}
+
+// PaneResizeRows says "Resize rows"
+// in the language of msgs.
+func (msgs Messages) PaneResizeRows() string {
+	return Catalog.Format(msgs.locale, "paneResizeRows", nil)
+}
+
+// PaneNewSession says "New Session"
+// in the language the app shows.
+func PaneNewSession() string {
+	return Catalog.Say("paneNewSession", nil)
+}
+
+// PaneNewSession says "New Session"
+// in the language of msgs.
+func (msgs Messages) PaneNewSession() string {
+	return Catalog.Format(msgs.locale, "paneNewSession", nil)
+}
+
+// PaneClose says "Close pane"
+// in the language the app shows.
+func PaneClose() string {
+	return Catalog.Say("paneClose", nil)
+}
+
+// PaneClose says "Close pane"
+// in the language of msgs.
+func (msgs Messages) PaneClose() string {
+	return Catalog.Format(msgs.locale, "paneClose", nil)
+}
+
+// PaneSplit says "Split pane"
+// in the language the app shows.
+func PaneSplit() string {
+	return Catalog.Say("paneSplit", nil)
+}
+
+// PaneSplit says "Split pane"
+// in the language of msgs.
+func (msgs Messages) PaneSplit() string {
+	return Catalog.Format(msgs.locale, "paneSplit", nil)
+}
+
+// PaneSplitRightShortcut says "Split right · "
+// in the language the app shows.
+func PaneSplitRightShortcut() string {
+	return Catalog.Say("paneSplitRightShortcut", nil)
+}
+
+// PaneSplitRightShortcut says "Split right · "
+// in the language of msgs.
+func (msgs Messages) PaneSplitRightShortcut() string {
+	return Catalog.Format(msgs.locale, "paneSplitRightShortcut", nil)
+}
+
+// PaneActions says "Pane actions"
+// in the language the app shows.
+func PaneActions() string {
+	return Catalog.Say("paneActions", nil)
+}
+
+// PaneActions says "Pane actions"
+// in the language of msgs.
+func (msgs Messages) PaneActions() string {
+	return Catalog.Format(msgs.locale, "paneActions", nil)
+}
+
+// PaneFocusComposer says "Focus pane composer"
+// in the language the app shows.
+func PaneFocusComposer() string {
+	return Catalog.Say("paneFocusComposer", nil)
+}
+
+// PaneFocusComposer says "Focus pane composer"
+// in the language of msgs.
+func (msgs Messages) PaneFocusComposer() string {
+	return Catalog.Format(msgs.locale, "paneFocusComposer", nil)
+}
+
+// PaneComposerPlaceholder says "Describe a task, @ for files"
+// in the language the app shows.
+func PaneComposerPlaceholder() string {
+	return Catalog.Say("paneComposerPlaceholder", nil)
+}
+
+// PaneComposerPlaceholder says "Describe a task, @ for files"
+// in the language of msgs.
+func (msgs Messages) PaneComposerPlaceholder() string {
+	return Catalog.Format(msgs.locale, "paneComposerPlaceholder", nil)
+}
+
+// PaneSplitRight says "Split right"
+// in the language the app shows.
+func PaneSplitRight() string {
+	return Catalog.Say("paneSplitRight", nil)
+}
+
+// PaneSplitRight says "Split right"
+// in the language of msgs.
+func (msgs Messages) PaneSplitRight() string {
+	return Catalog.Format(msgs.locale, "paneSplitRight", nil)
+}
+
+// PaneSplitDown says "Split down"
+// in the language the app shows.
+func PaneSplitDown() string {
+	return Catalog.Say("paneSplitDown", nil)
+}
+
+// PaneSplitDown says "Split down"
+// in the language of msgs.
+func (msgs Messages) PaneSplitDown() string {
+	return Catalog.Format(msgs.locale, "paneSplitDown", nil)
+}
+
+// PaneNewSessionInPane says "New session in pane"
+// in the language the app shows.
+func PaneNewSessionInPane() string {
+	return Catalog.Say("paneNewSessionInPane", nil)
+}
+
+// PaneNewSessionInPane says "New session in pane"
+// in the language of msgs.
+func (msgs Messages) PaneNewSessionInPane() string {
+	return Catalog.Format(msgs.locale, "paneNewSessionInPane", nil)
+}
+
+// PaneZoom says "Zoom pane"
+// in the language the app shows.
+func PaneZoom() string {
+	return Catalog.Say("paneZoom", nil)
+}
+
+// PaneZoom says "Zoom pane"
+// in the language of msgs.
+func (msgs Messages) PaneZoom() string {
+	return Catalog.Format(msgs.locale, "paneZoom", nil)
+}
+
+// PaneRestoreLayout says "Restore split layout"
+// in the language the app shows.
+func PaneRestoreLayout() string {
+	return Catalog.Say("paneRestoreLayout", nil)
+}
+
+// PaneRestoreLayout says "Restore split layout"
+// in the language of msgs.
+func (msgs Messages) PaneRestoreLayout() string {
+	return Catalog.Format(msgs.locale, "paneRestoreLayout", nil)
+}
+
+// PaneTwoColumns says "2 columns"
+// in the language the app shows.
+func PaneTwoColumns() string {
+	return Catalog.Say("paneTwoColumns", nil)
+}
+
+// PaneTwoColumns says "2 columns"
+// in the language of msgs.
+func (msgs Messages) PaneTwoColumns() string {
+	return Catalog.Format(msgs.locale, "paneTwoColumns", nil)
+}
+
+// PaneTwoByTwoGrid says "2×2 grid"
+// in the language the app shows.
+func PaneTwoByTwoGrid() string {
+	return Catalog.Say("paneTwoByTwoGrid", nil)
+}
+
+// PaneTwoByTwoGrid says "2×2 grid"
+// in the language of msgs.
+func (msgs Messages) PaneTwoByTwoGrid() string {
+	return Catalog.Format(msgs.locale, "paneTwoByTwoGrid", nil)
+}
+
+// PaneTwoByFourWorkspace says "2×4 workspace"
+// in the language the app shows.
+func PaneTwoByFourWorkspace() string {
+	return Catalog.Say("paneTwoByFourWorkspace", nil)
+}
+
+// PaneTwoByFourWorkspace says "2×4 workspace"
+// in the language of msgs.
+func (msgs Messages) PaneTwoByFourWorkspace() string {
+	return Catalog.Format(msgs.locale, "paneTwoByFourWorkspace", nil)
+}
+
+// PaneSingle says "Single pane"
+// in the language the app shows.
+func PaneSingle() string {
+	return Catalog.Say("paneSingle", nil)
+}
+
+// PaneSingle says "Single pane"
+// in the language of msgs.
+func (msgs Messages) PaneSingle() string {
+	return Catalog.Format(msgs.locale, "paneSingle", nil)
+}
+
+// PaneSplitWorkspace says "Split workspace"
+// in the language the app shows.
+func PaneSplitWorkspace() string {
+	return Catalog.Say("paneSplitWorkspace", nil)
+}
+
+// PaneSplitWorkspace says "Split workspace"
+// in the language of msgs.
+func (msgs Messages) PaneSplitWorkspace() string {
+	return Catalog.Format(msgs.locale, "paneSplitWorkspace", nil)
+}
+
+// PaneSplitWorkspaceShortcut says "Split workspace · "
+// in the language the app shows.
+func PaneSplitWorkspaceShortcut() string {
+	return Catalog.Say("paneSplitWorkspaceShortcut", nil)
+}
+
+// PaneSplitWorkspaceShortcut says "Split workspace · "
+// in the language of msgs.
+func (msgs Messages) PaneSplitWorkspaceShortcut() string {
+	return Catalog.Format(msgs.locale, "paneSplitWorkspaceShortcut", nil)
+}
+
+// PaneOpenInSplit says "Open in split pane"
+// in the language the app shows.
+func PaneOpenInSplit() string {
+	return Catalog.Say("paneOpenInSplit", nil)
+}
+
+// PaneOpenInSplit says "Open in split pane"
+// in the language of msgs.
+func (msgs Messages) PaneOpenInSplit() string {
+	return Catalog.Format(msgs.locale, "paneOpenInSplit", nil)
+}
+
+// PaneCloseActive says "Close active pane"
+// in the language the app shows.
+func PaneCloseActive() string {
+	return Catalog.Say("paneCloseActive", nil)
+}
+
+// PaneCloseActive says "Close active pane"
+// in the language of msgs.
+func (msgs Messages) PaneCloseActive() string {
+	return Catalog.Format(msgs.locale, "paneCloseActive", nil)
+}
+
+// PaneFocusNext says "Focus next pane"
+// in the language the app shows.
+func PaneFocusNext() string {
+	return Catalog.Say("paneFocusNext", nil)
+}
+
+// PaneFocusNext says "Focus next pane"
+// in the language of msgs.
+func (msgs Messages) PaneFocusNext() string {
+	return Catalog.Format(msgs.locale, "paneFocusNext", nil)
+}
+
+// PaneFocusPrev says "Focus previous pane"
+// in the language the app shows.
+func PaneFocusPrev() string {
+	return Catalog.Say("paneFocusPrev", nil)
+}
+
+// PaneFocusPrev says "Focus previous pane"
+// in the language of msgs.
+func (msgs Messages) PaneFocusPrev() string {
+	return Catalog.Format(msgs.locale, "paneFocusPrev", nil)
+}
+
+// PaneClickToLoad says "Click to load conversation"
+// in the language the app shows.
+func PaneClickToLoad() string {
+	return Catalog.Say("paneClickToLoad", nil)
+}
+
+// PaneClickToLoad says "Click to load conversation"
+// in the language of msgs.
+func (msgs Messages) PaneClickToLoad() string {
+	return Catalog.Format(msgs.locale, "paneClickToLoad", nil)
+}
+
+// PaneSubtask says "Subtask"
+// in the language the app shows.
+func PaneSubtask() string {
+	return Catalog.Say("paneSubtask", nil)
+}
+
+// PaneSubtask says "Subtask"
+// in the language of msgs.
+func (msgs Messages) PaneSubtask() string {
+	return Catalog.Format(msgs.locale, "paneSubtask", nil)
+}

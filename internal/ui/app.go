@@ -118,6 +118,12 @@ type App struct {
 	nextSurface int
 	repoStatus  repoStatusState
 
+	panes                *PaneLayout
+	paneTreeRev          *ui.Signal[uint64]
+	draggingPaneID       *ui.Signal[int]
+	paneResizing         *ui.Signal[bool]
+	dismissedDelegations map[int]map[int]bool // parentThreadID -> dismissed workerThreadIDs
+
 	terminalInput terminalInputSession
 
 	chromeCookieSyncNote string
@@ -149,6 +155,7 @@ func (app *App) revSignal() *ui.Signal[uint64] {
 
 func (app *App) ensureSignals() {
 	app.revSignal()
+	app.ensurePanes()
 }
 
 // track subscribes the current reactive scope to App UI revisions and, when
@@ -326,7 +333,7 @@ func DesktopMain() {
 			w.Focus()
 			return
 		}
-		w := mygo.NewWindow(mygo.WindowOptions{
+		winOpts := mygo.WindowOptions{
 			Title:                "Miya",
 			Width:                1180,
 			Height:               820,
@@ -337,7 +344,11 @@ func DesktopMain() {
 			BackgroundColor:      windowBackground(app.activeWorkspaceApp()),
 			StateKey:             "main",
 			Content:              ui.View(app.Render),
-		})
+		}
+		if runtime.GOOS == "darwin" {
+			winOpts.Vibrancy = mygo.VibrancySidebar
+		}
+		w := mygo.NewWindow(winOpts)
 		uiruntime.SetAppWindow(w)
 		w.OnFocus(func() {
 			w.Update(func() {
@@ -431,6 +442,12 @@ func (app *App) closeMenus() {
 
 func (app *App) newThread() {
 	app.C.NewThread()
+	if app.panes != nil && app.panes.DelegationOwner != 0 {
+		app.panes.ResetSingle(0, app.C.State().Cwd)
+		app.bumpPaneTree()
+	} else {
+		app.ensurePanes().SyncActiveThread(0, app.C.State().Cwd)
+	}
 	app.Section = ""
 	app.closeMenus()
 	app.focusComposer = true
@@ -504,6 +521,7 @@ func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound fu
 		}
 		app.Section = ""
 		app.C.SelectThread(t)
+		app.ensurePanes().SyncActiveThread(t.ID, app.C.State().Cwd)
 		app.Bump()
 		return
 	}
@@ -511,6 +529,18 @@ func (app *App) openThreadByRef(ref model.ThreadRef, notFound string, onFound fu
 }
 
 func (app *App) SelectThread(t model.Thread) {
+	if app.panes != nil && app.panes.IsMulti() {
+		if existing := app.panes.FindByThread(t.ID); existing != nil && existing.ID != app.panes.ActiveID {
+			app.ActivatePane(existing.ID)
+			return
+		}
+		// When navigating from the sidebar to an unrelated conversation while in
+		// an automatic delegation split, cleanly exit the old parent's split.
+		if app.panes.DelegationOwner != 0 && t.ID != app.panes.DelegationOwner && app.panes.FindByThread(t.ID) == nil {
+			app.panes.ResetSingle(t.ID, app.C.ThreadWorkspace(t.ID))
+			app.bumpPaneTree()
+		}
+	}
 	if !app.switchWorkspace(app.C.ThreadWorkspace(t.ID)) {
 		return
 	}
@@ -519,10 +549,12 @@ func (app *App) SelectThread(t model.Thread) {
 		app.RevealLatestReply(t.ID)
 	}
 	app.C.SelectThread(t)
+	app.ensurePanes().SyncActiveThread(t.ID, app.C.State().Cwd)
 	app.RequestDesktopRead(t)
 	app.Section = ""
 	app.closeMenus()
 	app.focusComposer = true
+	app.syncDelegationPanes()
 	app.Bump()
 }
 
@@ -609,6 +641,7 @@ func (app *App) SendDraft(steer bool) {
 	before, cwd := c.State().Active(), c.State().Cwd
 	if id := c.SendDraft(steer); id != 0 {
 		app.ListFor(id).ScrollToEnd()
+		app.ensurePanes().SyncActiveThread(id, cwd)
 		if before == 0 {
 			app.adoptDraftPanel(cwd, id)
 		}
@@ -827,6 +860,7 @@ func (app *App) renderWorkspace() {
 			app.Memories.List.Entries = nil
 			app.Memories.LoadedAt = time.Time{}
 		}
+		app.syncDelegationPanes()
 	})
 	// Workspace tools and agent previews share a pane. Hide the sidebar
 	// temporarily when three columns would squeeze out the conversation.
@@ -835,27 +869,56 @@ func (app *App) renderWorkspace() {
 		hasPanel := app.AgentPanelVisible() || (app.panel != nil && app.panel.Visible)
 		return hasPanel && ctx.Size().Get().Width < app.sidebarWidth+minChatWidth+minPanelWidth+2
 	})
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(widgets.Canvas), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
+	vibrant := func() bool { return ctx.Vibrancy().Get() && !ctx.Preferences().ReduceTransparency }
+	ctx.Root().Style(style.Dynamic(func() style.Attr {
+		if vibrant() {
+			return style.Background(style.Transparent)
+		}
+		return style.Background(widgets.Canvas)
+	}))
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(func() style.Color {
+		if vibrant() {
+			return style.Transparent
+		}
+		return widgets.Canvas
+	}), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
 		ui.Show(app.sidebarVisible, func() {
 			app.SidebarView()
 			app.sidebarDivider()
 		})
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
-			ui.Dynamic(func() { app.track(); app.header() })
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(func() style.Color {
+			app.revSignal().Get()
+			if app.inTiledMode() {
+				return widgets.TileTray
+			}
+			return widgets.Canvas
+		})).Children(func() {
+			ui.Show(func() bool {
+				app.revSignal().Get()
+				return !app.inTiledMode()
+			}, func() {
+				app.header()
+			})
 			// The page crosses to another, keyed by what it shows: the
-			// conversation, or a section such as Settings.
+			// conversation, the tiled multi-pane canvas, or a section such as Settings.
 			ui.DynamicOn(func() string {
 				app.revSignal().Get()
 				if app.Section != "" {
 					return "section:" + app.Section
 				}
+				if app.inTiledMode() {
+					return "tiled"
+				}
 				return "chat"
 			}, func(page string) {
 				ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
-					if page != "chat" {
-						app.sectionView()
-					} else {
+					switch page {
+					case "tiled":
+						app.tiledWorkspaceView()
+					case "chat":
 						app.chatView()
+					default:
+						app.sectionView()
 					}
 				})
 			})

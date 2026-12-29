@@ -63,6 +63,7 @@ type Peer struct {
 	Sub         int
 	sent        map[int]uint64
 	order       []int
+	extraSubs   map[int]*peerSub
 	lastState   []byte
 	panelWindow bool
 	agentGrant  bool // set by the listener before the first request
@@ -70,6 +71,11 @@ type Peer struct {
 	agentStream *agentStream
 
 	panelReplies sync.Map // delivery ID to chan svcproto.PanelResult
+}
+
+type peerSub struct {
+	sent  map[int]uint64
+	order []int
 }
 
 func (p *Peer) Write(data []byte) error {
@@ -284,6 +290,12 @@ func (s *Service) publish() {
 		if p.Sub != 0 {
 			s.publishMessages(p)
 		}
+		for id, sub := range p.extraSubs {
+			if id == 0 || id == p.Sub {
+				continue
+			}
+			s.publishExtraMessages(p, id, sub)
+		}
 	}
 }
 
@@ -318,29 +330,48 @@ func (s *Service) publishMessages(p *Peer) {
 	}
 }
 
+func (s *Service) publishExtraMessages(p *Peer, id int, sub *peerSub) {
+	t := s.host.ConversationThread(id)
+	if t.ID == 0 {
+		return
+	}
+	if update, ok := diffPeerSub(sub, t); ok {
+		if data, err := json.Marshal(svcproto.Envelope{Event: "messages", Messages: &update}); err == nil {
+			_ = p.Write(data)
+		}
+	}
+}
+
 // diff is the update that brings the window's copy of t up to date, and
 // whether there is one; it records the update as sent.
 func (p *Peer) Diff(t model.Thread) (svcproto.ThreadMessages, bool) {
-	update := svcproto.ThreadMessages{Thread: t.ID, Reset: p.sent == nil}
+	sub := peerSub{sent: p.sent, order: p.order}
+	update, ok := diffPeerSub(&sub, t)
+	p.sent, p.order = sub.sent, sub.order
+	return update, ok
+}
+
+func diffPeerSub(sub *peerSub, t model.Thread) (svcproto.ThreadMessages, bool) {
+	update := svcproto.ThreadMessages{Thread: t.ID, Reset: sub.sent == nil}
 	if update.Reset {
-		p.sent = map[int]uint64{}
+		sub.sent = map[int]uint64{}
 	}
-	same := len(t.Messages) == len(p.order)
+	same := len(t.Messages) == len(sub.order)
 	update.Order = make([]int, len(t.Messages))
 	for i, m := range t.Messages {
 		update.Order[i] = m.ID
-		if same && p.order[i] != m.ID {
+		if same && sub.order[i] != m.ID {
 			same = false
 		}
-		if fp := svcproto.MessageFingerprint(m); p.sent[m.ID] != fp {
-			p.sent[m.ID] = fp
+		if fp := svcproto.MessageFingerprint(m); sub.sent[m.ID] != fp {
+			sub.sent[m.ID] = fp
 			update.Changed = append(update.Changed, m)
 		}
 	}
 	if !update.Reset && same && len(update.Changed) == 0 {
 		return svcproto.ThreadMessages{}, false
 	}
-	p.order = update.Order
+	sub.order = update.Order
 	return update, true
 }
 
@@ -455,7 +486,7 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		return nil, nil
 	case svcproto.PanelResultOp:
 		return nil, p.acceptPanelResult(req.Args)
-	case mcpproto.PanelOp, mcpproto.PanelControlOp:
+	case mcpproto.PanelOp, mcpproto.PanelControlOp, mcpproto.LayoutOp, mcpproto.LayoutControlOp:
 		if p == nil || p.ctx == nil || req.ID == 0 {
 			return nil, fmt.Errorf("Invalid panel tool transport")
 		}
@@ -494,6 +525,29 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		var id int
 		_ = json.Unmarshal(req.Args, &id)
 		p.Sub, p.sent, p.order = id, nil, nil
+		s.MarkDirty()
+		return nil, nil
+	case "subscribeExtra":
+		var ids []int
+		_ = json.Unmarshal(req.Args, &ids)
+		next := make(map[int]*peerSub, len(ids))
+		for _, id := range ids {
+			if id <= 0 {
+				continue
+			}
+			if existing := p.extraSubs[id]; existing != nil {
+				next[id] = existing
+				continue
+			}
+			next[id] = &peerSub{}
+			// Trigger history load for unopened threads placed in split panes.
+			if t := s.host.ConversationThread(id); t.ID != 0 && !t.HistoryLoaded && !t.Loading {
+				if raw, err := json.Marshal(id); err == nil {
+					_, _ = s.host.ServiceRequest(svcproto.Request{Op: "open", Args: raw})
+				}
+			}
+		}
+		p.extraSubs = next
 		s.MarkDirty()
 		return nil, nil
 	case "quit":

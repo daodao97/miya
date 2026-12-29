@@ -128,6 +128,7 @@ type Host interface {
 	EnsurePhoneHost()
 	Memories() *manager.Manager
 	MirroredHistory(id int) bool
+	SetVisibleThreads(ids []int)
 	NewThread()
 	PhoneControls() (st svcproto.PhoneStatus, act func(string), ok bool)
 	PrefetchReference(ref model.ThreadRef)

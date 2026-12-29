@@ -63,6 +63,11 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 				app.C.Stop()
 			}
 		}},
+		{ui.Cmd, ui.KeyD, "D", "Split pane right", func() { app.SplitActivePane(SplitHorizontal, 0) }},
+		{ui.Cmd | ui.Shift, ui.KeyD, "D", "Split pane down", func() { app.SplitActivePane(SplitVertical, 0) }},
+		{ui.Cmd | ui.Shift, ui.KeyW, "W", "Close active pane", app.CloseActivePane},
+		{ui.Cmd, ui.KeyBracketRight, "]", "Focus next pane", func() { app.CyclePane(1) }},
+		{ui.Cmd, ui.KeyBracketLeft, "[", "Focus previous pane", func() { app.CyclePane(-1) }},
 		{0, ui.KeyF1, "F1", "Show shortcuts", func() { app.closeMenus(); app.ShortcutsOpen = true; app.Bump() }},
 	}
 }

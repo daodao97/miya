@@ -58,6 +58,17 @@ var HunkBg = s.LightDark(DesktopLight.hunkBg, DesktopDark.hunkBg)
 
 var FocusShadow = s.LightDark(DesktopLight.focusShadow, DesktopDark.focusShadow)
 
+// Tiling workspace tokens: recessed tray behind floating pane cards,
+// placeholder slot during drag-to-reorder, restrained active pane ring,
+// and subtle tint over macOS sidebar vibrancy for guaranteed contrast.
+var TileTray = s.LightDark(DesktopLight.tileTray, DesktopDark.tileTray)
+
+var TileSlot = s.LightDark(DesktopLight.tileSlot, DesktopDark.tileSlot)
+
+var TileFocusBorder = s.LightDark(DesktopLight.accent.Alpha(0.55), DesktopDark.accent.Alpha(0.65))
+
+var SidebarVibrancyTint = s.LightDark(s.RGBA(255, 255, 255, 0.42), s.RGBA(18, 18, 22, 0.42))
+
 // Accent is the system blue.
 var Accent = s.LightDark(DesktopLight.accent, DesktopDark.accent)
 
@@ -82,6 +93,7 @@ type DesktopPalette struct {
 	codeBg, codeInk, codeBorder                                           s.Color
 	added, addedBg, failedBg, hunk, hunkBg, focusShadow                   s.Color
 	segmentedTrack, segmentedThumb                                        s.Color
+	tileTray, tileSlot                                                    s.Color
 	heat0, heat1, heat2, heat3, heat4                                     s.Color
 }
 
@@ -96,6 +108,7 @@ var DesktopLight = DesktopPalette{
 	added: s.Hex("#1a7f37"), addedBg: s.Hex("#eaf7ee"), failedBg: s.Hex("#ffebe9"), hunk: s.Hex("#0969da"), hunkBg: s.Hex("#edf5ff"),
 	focusShadow:    s.RGBA(0, 122, 255, 0.14),
 	segmentedTrack: s.Hex("#eff0f3"), segmentedThumb: s.Hex("#ffffff"),
+	tileTray: s.Hex("#eceef2"), tileSlot: s.RGBA(0, 0, 0, 0.045),
 	heat0: s.Hex("#eef0f4"), heat1: s.Hex("#c6e9d4"), heat2: s.Hex("#7fd1a2"), heat3: s.Hex("#3dae71"), heat4: s.Hex("#1f7a49"),
 }
 
@@ -110,6 +123,7 @@ var DesktopDark = DesktopPalette{
 	added: s.Hex("#56d364"), addedBg: s.Hex("#152b1d"), failedBg: s.Hex("#31191a"), hunk: s.Hex("#79c0ff"), hunkBg: s.Hex("#152438"),
 	focusShadow:    s.RGBA(10, 132, 255, 0.24),
 	segmentedTrack: s.Hex("#131316"), segmentedThumb: s.Hex("#2e2f36"),
+	tileTray: s.Hex("#111114"), tileSlot: s.RGBA(255, 255, 255, 0.045),
 	heat0: s.Hex("#27282e"), heat1: s.Hex("#193d2b"), heat2: s.Hex("#216241"), heat3: s.Hex("#2f8e5d"), heat4: s.Hex("#4cc38a"),
 }
 

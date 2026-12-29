@@ -90,6 +90,9 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if req.Op == mcpproto.PanelOp || req.Op == mcpproto.PanelControlOp {
 			return c.MCP().Panel(req.Context, req.Op, request)
 		}
+		if req.Op == mcpproto.LayoutOp || req.Op == mcpproto.LayoutControlOp {
+			return c.MCP().Layout(req.Context, req.Op, request)
+		}
 		return c.MCP().Handle(req.Op, request)
 	}
 	var id int

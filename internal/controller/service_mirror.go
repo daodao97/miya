@@ -205,6 +205,9 @@ func (c *Controller) AttachService(cl *svcclient.Client, st svcproto.State) {
 		}
 	})
 	c.forward("subscribe", c.Active())
+	if len(c.Mirror.ExtraSubs) > 0 {
+		c.forward("subscribeExtra", c.Mirror.ExtraSubs)
+	}
 	if c.panelHandler != nil {
 		c.forward(svcproto.PanelRegisterOp, nil)
 	}
@@ -326,6 +329,19 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	c.Translating = s.Translating
 	c.fastMode = s.FastMode
 	c.Cwd = windowCwd
+	// Re-attach cached mirrored messages to every project's thread list so
+	// tiled panes (including cross-project ones) never blank on state pushes.
+	for path, list := range projects {
+		for i := range list {
+			if draft, ok := c.Mirror.Drafts[list[i].ID]; ok {
+				list[i].Draft = draft
+			}
+			if m, ok := c.Mirror.Messages[list[i].ID]; ok {
+				list[i].Messages = m
+			}
+		}
+		projects[path] = list
+	}
 	c.ProjectCache = projects
 	c.DesktopUnread = s.DesktopUnread
 	c.waiting = s.Waiting
@@ -337,14 +353,6 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 	c.Mirror.ProjectBusy = s.ProjectBusy
 	threads := append([]model.Thread(nil), projects[windowCwd]...)
-	for i := range threads {
-		if draft, ok := c.Mirror.Drafts[threads[i].ID]; ok {
-			threads[i].Draft = draft
-		}
-		if m, ok := c.Mirror.Messages[threads[i].ID]; ok {
-			threads[i].Messages = m
-		}
-	}
 	if s.Approvals == nil {
 		s.Approvals = []codex.Approval{}
 	}
@@ -418,14 +426,36 @@ func (c *Controller) ApplyState(s svcproto.State) {
 	}
 }
 
+// SetVisibleThreads keeps additional split-pane thread IDs subscribed so the
+// background service streams their messages alongside the active conversation.
+func (c *Controller) SetVisibleThreads(ids []int) {
+	if c.Mirror == nil {
+		return
+	}
+	var cleaned []int
+	for _, id := range ids {
+		if id > 0 && !slices.Contains(cleaned, id) {
+			cleaned = append(cleaned, id)
+		}
+	}
+	if slices.Equal(c.Mirror.ExtraSubs, cleaned) {
+		return
+	}
+	c.Mirror.ExtraSubs = cleaned
+	if c.Remote != nil {
+		c.forward("subscribeExtra", cleaned)
+	}
+}
+
 func (c *Controller) applyMessages(m svcproto.ThreadMessages) {
-	if m.Thread != c.Active() {
-		return // for a conversation the window has left
+	if m.Thread != c.Active() && (c.Mirror == nil || !slices.Contains(c.Mirror.ExtraSubs, m.Thread)) {
+		return // for a conversation the window is not showing
+	}
+	if c.Mirror.Messages == nil {
+		c.Mirror.Messages = map[int][]model.Message{}
 	}
 	known := map[int]model.Message{}
-	if m.Reset {
-		c.Mirror.Messages = map[int][]model.Message{}
-	} else {
+	if !m.Reset {
 		for _, x := range c.Mirror.Messages[m.Thread] {
 			known[x.ID] = x
 		}
@@ -440,13 +470,38 @@ func (c *Controller) applyMessages(m svcproto.ThreadMessages) {
 		}
 	}
 	c.Mirror.Messages[m.Thread] = list
+	// Bound cached message lists without evicting the active or visible panes.
+	if len(c.Mirror.Messages) > 32 {
+		activeID := c.Active()
+		for id := range c.Mirror.Messages {
+			if len(c.Mirror.Messages) <= 24 {
+				break
+			}
+			if id == activeID || id == m.Thread || slices.Contains(c.Mirror.ExtraSubs, id) {
+				continue
+			}
+			delete(c.Mirror.Messages, id)
+		}
+	}
 	items := append([]model.Thread(nil), c.Threads()...)
+	updated := false
 	for i := range items {
 		if items[i].ID == m.Thread {
 			items[i].Messages = list
+			updated = true
 		}
 	}
-	c.SetThreads(items)
+	if updated {
+		c.SetThreads(items)
+	}
+	for path, cached := range c.ProjectCache {
+		for i := range cached {
+			if cached[i].ID == m.Thread {
+				cached[i].Messages = list
+			}
+		}
+		c.ProjectCache[path] = cached
+	}
 	c.SetRevision(c.Revision() + 1)
 }
 
@@ -473,9 +528,14 @@ func (c *Controller) remoteWorkspace(path string) error {
 		}
 		c.ProjectCache[c.Cwd] = outgoing
 		c.Cwd = res.Cwd
-		c.SetThreads(append([]model.Thread(nil), c.ProjectCache[c.Cwd]...))
+		next := append([]model.Thread(nil), c.ProjectCache[c.Cwd]...)
+		for i := range next {
+			if m, ok := c.Mirror.Messages[next[i].ID]; ok {
+				next[i].Messages = m
+			}
+		}
+		c.SetThreads(next)
 	}
-	c.Mirror.Messages = map[int][]model.Message{}
 	c.SetActive(0)
 	c.SetDraft("")
 	return nil

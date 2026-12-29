@@ -19,10 +19,42 @@ type PanelAction struct {
 	Text        string `json:"text,omitempty"`
 }
 
+type LayoutAction struct {
+	Action     string   `json:"action"`
+	Pane       int      `json:"pane,omitempty"`
+	TargetPane int      `json:"target_pane,omitempty"`
+	Thread     string   `json:"thread,omitempty"`
+	Threads    []string `json:"threads,omitempty"`
+	Rows       int      `json:"rows,omitempty"`
+	Cols       int      `json:"cols,omitempty"`
+	Ratio      float32  `json:"ratio,omitempty"`
+	Zoom       *bool    `json:"zoom,omitempty"`
+}
+
+type LayoutPaneInfo struct {
+	ID        int    `json:"id"`
+	Active    bool   `json:"active"`
+	Zoomed    bool   `json:"zoomed,omitempty"`
+	Delegated bool   `json:"delegated,omitempty"`
+	Thread    string `json:"thread,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Busy      bool   `json:"busy,omitempty"`
+}
+
+type LayoutState struct {
+	Mode            string           `json:"mode"`
+	ActivePane      int              `json:"active_pane"`
+	ZoomedPane      int              `json:"zoomed_pane,omitempty"`
+	DelegationOwner string           `json:"delegation_owner,omitempty"`
+	Panes           []LayoutPaneInfo `json:"panes"`
+}
+
 type PanelRequest struct {
-	ID       string    `json:"id"`
-	Thread   int       `json:"thread"`
-	Deadline time.Time `json:"deadline"`
+	ID       string        `json:"id"`
+	Thread   int           `json:"thread"`
+	Deadline time.Time     `json:"deadline"`
+	Layout   *LayoutAction `json:"layout,omitempty"`
 	PanelAction
 }
 
@@ -47,6 +79,7 @@ type PanelResult struct {
 	Panel    *PanelInfo     `json:"panel,omitempty"`
 	Text     *string        `json:"text,omitempty"`
 	Elements []PanelElement `json:"elements,omitempty"`
+	Layout   *LayoutState   `json:"layout,omitempty"`
 }
 
 // PanelDispatch is internal to the service. Approval creates a confirmation

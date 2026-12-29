@@ -15,7 +15,14 @@ func (s *Service) preparePanel(caller *Peer, dispatch svcproto.PanelDispatch) (a
 	request := dispatch.Request
 	var window *Peer
 	for _, peer := range s.peerList() {
-		if !peer.panelWindow || peer.Wire != nil || peer.Sub != request.Thread {
+		if !peer.panelWindow || peer.Wire != nil {
+			continue
+		}
+		matches := peer.Sub == request.Thread
+		if !matches && request.Layout != nil && peer.extraSubs[request.Thread] != nil {
+			matches = true
+		}
+		if !matches {
 			continue
 		}
 		if window != nil {

@@ -372,3 +372,58 @@ func TestAcceptAutomationReport(t *testing.T) {
 		})
 	}
 }
+
+func TestAutomationsSidebarRepeatedClickDoesNotFlicker(t *testing.T) {
+	app, tt := testApp(t)
+	defer tt.Close()
+	c := app.C.(*controller.Controller)
+	c.StartAutomations(filepath.Join(t.TempDir(), "automations.json"), false)
+	if _, err := c.Auto.Save(automation.Automation{
+		Name:         "Daily smoke check",
+		Project:      c.Cwd,
+		Agent:        appmodel.AgentCodex,
+		Instructions: "Run smoke tests",
+		Schedule:     "0 9 * * *",
+		Enabled:      true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Open Automations via sidebar click.
+	if err := tt.Click("Automations"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	before, ok := tt.Find("Daily smoke check")
+	if !ok {
+		t.Fatalf("automation row not rendered: %q", tt.Texts())
+	}
+
+	// Clicking Automations repeatedly while already on the list must not jump
+	// layout or stack the row vertically on an intermediate frame.
+	for i := 0; i < 4; i++ {
+		if err := tt.Click("Automations"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		after, ok := tt.Find("Daily smoke check")
+		if !ok {
+			t.Fatalf("click %d hid automation row", i)
+		}
+		if after != before {
+			t.Fatalf("click %d shifted automation row (flicker): before=%+v after=%+v", i, before, after)
+		}
+	}
+
+	// Background thread revision ticks must not rebuild or shift the Automations list.
+	for i := 0; i < 4; i++ {
+		c.SetRevision(c.Revision() + 1)
+		tt.Frame()
+		after, ok := tt.Find("Daily smoke check")
+		if !ok || after != before {
+			t.Fatalf("background revision %d shifted automation row: before=%+v after=%+v", i, before, after)
+		}
+	}
+}

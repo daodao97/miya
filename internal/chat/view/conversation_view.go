@@ -352,55 +352,91 @@ func (app *View) ListFor(id int) *ListHandle {
 
 func (app *View) MessageList(getThread func() model.Thread) {
 	inset := app.BottomInset
-	app.messageList(getThread, inset > 0, func() float32 { return inset })
+	app.messageList(getThread, inset > 0, func() float32 { return inset }, false, 0)
+}
+
+// MessageListCompact renders the active thread's message list with compact
+// horizontal padding suitable for tiled multi-pane layouts.
+func (app *View) MessageListCompact(getThread func() model.Thread) {
+	inset := app.BottomInset
+	app.messageList(getThread, inset > 0, func() float32 { return inset }, false, 14)
+}
+
+// MessageListIsolated renders a secondary pane's live thread without touching
+// the active conversation's GroupCache, find bar, or read-receipt hooks.
+func (app *View) MessageListIsolated(getThread func() model.Thread) {
+	app.messageList(getThread, false, func() float32 { return 0 }, true, 14)
 }
 
 // MessageListWithOverlay reserves room for a floating composer whose height
 // follows its content. Footer renders the list's controls in that composer.
 func (app *View) MessageListWithOverlay(getThread func() model.Thread, inset func() float32) {
-	app.messageList(getThread, true, inset)
+	app.messageList(getThread, true, inset, false, 0)
 }
 
-func (app *View) messageList(getThread func() model.Thread, floating bool, inset func() float32) {
+func (app *View) messageList(getThread func() model.Thread, floating bool, inset func() float32, isolated bool, padOverride float32) {
 	c := ui.Current()
 	threadID := ui.NewMemo(func() int { return getThread().ID })
 	// One workspace lookup for the whole list. Streaming text never changes
 	// the sender, so the rich text and its selection stay mounted.
-	sender := ui.NewMemo(app.imName)
-	ui.Watch(threadID.Get, func(tid, _ int) {
-		if app.previewThread != tid {
-			app.previewThread = tid
-			if app.previewImage != nil {
-				app.setPreviewImage(nil)
-			}
+	sender := ui.NewMemo(func() string {
+		if isolated {
+			return ""
 		}
+		return app.imName()
 	})
+	if !isolated {
+		ui.Watch(threadID.Get, func(tid, _ int) {
+			if app.previewThread != tid {
+				app.previewThread = tid
+				if app.previewImage != nil {
+					app.setPreviewImage(nil)
+				}
+			}
+		})
+	}
 
 	ui.Dynamic(func() {
 		tid := threadID.Get()
 		name := sender.Get()
 		fontKey := app.desktopFontSizeKey()
-		state := app.ListFor(tid)
-		fresh := app.shownThread != tid
-		app.shownThread = tid
+		var state *ListHandle
+		var fresh bool
+		var localGroups GroupCache
+		cache := &app.Groups
+		if isolated {
+			state = newListHandle()
+			fresh = true
+			cache = &localGroups
+		} else {
+			state = app.ListFor(tid)
+			fresh = app.shownThread != tid
+			app.shownThread = tid
+		}
 
 		groupsSnap := ui.NewMemoFunc(func() groupsSnapshot {
-			if im := name != ""; im != app.Groups.im {
-				app.Groups = GroupCache{im: im, version: app.Groups.version}
+			if im := name != ""; im != cache.im {
+				*cache = GroupCache{im: im, version: cache.version}
 			}
 			t := getThread()
-			hintRev, dirtyFrom := hostDirtyHint(app.C)
-			return app.Groups.snapshotOf(t, app.C.ViewRevision(), hintRev, dirtyFrom)
+			hintRev, dirtyFrom := -1, 0
+			if !isolated {
+				hintRev, dirtyFrom = hostDirtyHint(app.C)
+			}
+			return cache.snapshotOf(t, app.C.ViewRevision(), hintRev, dirtyFrom)
 		}, func(a, b groupsSnapshot) bool {
 			return a.version == b.version
 		})
 		getGroups := func() []msgfmt.MessageGroup { return groupsSnap.Get().groups }
 		peekGroups := func() []msgfmt.MessageGroup { return groupsSnap.Peek().groups }
-		if app.OnCloseFind != nil {
+		if !isolated && app.OnCloseFind != nil {
 			app.conversationFindBar(state, getGroups)
 		}
 
 		pad := app.listPadding()
+		if padOverride > 0 {
+			pad = padOverride
+		}
 		padding := mygostyle.Dynamic(func() mygostyle.Attr {
 			return mygostyle.Padding(pad, pad, pad+inset(), pad)
 		})
@@ -435,31 +471,35 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 		})
 
 		// Handle revealDelegation when a receipt clicks a delegated call.
-		ui.Watch(app.sigJumpTask().Get, func(id, _ string) {
-			if id == "" {
-				return
-			}
-			app.sigJumpTask().Set("")
-			app.revealDelegation(state, peekGroups(), id)
-		})
+		if !isolated {
+			ui.Watch(app.sigJumpTask().Get, func(id, _ string) {
+				if id == "" {
+					return
+				}
+				app.sigJumpTask().Set("")
+				app.revealDelegation(state, peekGroups(), id)
+			})
+		}
 
 		// Reveal latest reply when requested and history finishes loading.
-		ui.Watch(func() [3]int {
-			t := getThread()
-			groups := getGroups()
-			ready := 0
-			if app.revealReply[tid] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
-				ready = 1
-			}
-			return [3]int{tid, ready, len(groups)}
-		}, func(v, _ [3]int) {
-			if v[1] == 1 {
-				delete(app.revealReply, tid)
-				if i := latestReply(peekGroups()); i >= 0 {
-					state.ScrollTo(i, mygostyle.Start)
+		if !isolated {
+			ui.Watch(func() [3]int {
+				t := getThread()
+				groups := getGroups()
+				ready := 0
+				if app.revealReply[tid] && t.HistoryLoaded && !t.Loading && !t.Busy && len(groups) > 0 {
+					ready = 1
 				}
-			}
-		})
+				return [3]int{tid, ready, len(groups)}
+			}, func(v, _ [3]int) {
+				if v[1] == 1 {
+					delete(app.revealReply, tid)
+					if i := latestReply(peekGroups()); i >= 0 {
+						state.ScrollTo(i, mygostyle.Start)
+					}
+				}
+			})
+		}
 
 		var listEl *ui.ListElement[any, any]
 		ui.Column().Key(fmt.Sprintf("%d:%.0f", tid, fontKey)).Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
@@ -529,7 +569,7 @@ func (app *View) messageList(getThread func() model.Thread, floating bool, inset
 			listEl.OnClick(func() {})
 		}
 
-		if app.OnConversationPaint != nil && !app.Mobile {
+		if !isolated && app.OnConversationPaint != nil && !app.Mobile {
 			ui.Watch(func() int64 { return getThread().CompletedAtMs }, func(_, _ int64) {
 				listEl.Repaint()
 			})

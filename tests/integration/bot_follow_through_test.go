@@ -448,3 +448,74 @@ func TestBotFollowThroughUIAndSummarySnapshots(t *testing.T) {
 		})
 	}
 }
+
+func TestTrackPopoverStableDuringStreaming(t *testing.T) {
+	app, tt := testApp(t)
+	c := app.C.(*controller.Controller)
+	c.CollaborationRemote = &model.CollaborationStatus{
+		Version:    1,
+		Operations: []string{"track_thread", "work_inbox"},
+	}
+	c.SetThreads([]model.Thread{{
+		ID:            1,
+		Agent:         appmodel.AgentClaude,
+		ServerID:      "stream-1",
+		Title:         "Streaming task",
+		Busy:          true,
+		HistoryLoaded: true,
+		StartedAtMs:   time.Now().Add(-5 * time.Second).UnixMilli(),
+		Messages: []model.Message{
+			{ID: 1, Role: "user", Content: "Work on this"},
+			{ID: 2, Role: "assistant", Content: "Step 1…", Status: "streaming"},
+		},
+	}})
+	c.SetActive(1)
+	app.Refresh()
+	tt.Frame()
+
+	// Open "Hand off to Miya" popover from the title bar.
+	if err := tt.Click("Hand off to Miya"); err != nil {
+		t.Fatalf("open track popover: %v", err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	tt.Frame()
+	if !app.Bots.Track.Open || !tt.HasText("Read-only check-in") {
+		t.Fatalf("track popover did not open: open=%v texts=%q", app.Bots.Track.Open, tt.Texts())
+	}
+
+	// Focus the Goal input and type while the thread streams multiple updates.
+	if err := tt.Click("Goal"); err != nil {
+		t.Fatalf("focus goal input: %v", err)
+	}
+	tt.Frame()
+	if !tt.Focused("Goal") {
+		t.Fatalf("goal input did not take focus")
+	}
+
+	// Simulate streaming message revisions and UI bumps while the popover is open.
+	for i := 0; i < 6; i++ {
+		c.Update(1, func(th *model.Thread) {
+			th.Messages[1].Content += " token"
+			th.LastOutputAtMs = time.Now().UnixMilli()
+		})
+		app.Refresh()
+		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+	}
+
+	if !app.Bots.Track.Open || !tt.HasText("Read-only check-in") {
+		t.Fatalf("track popover closed or disappeared during streaming")
+	}
+	if !tt.Focused("Goal") {
+		t.Fatalf("goal input lost focus (popover remounted/flickered) during streaming")
+	}
+
+	// Clicking a check-in preset updates cleanly without unmounting the popover.
+	if err := tt.Click("30 min"); err != nil {
+		t.Fatalf("click preset: %v", err)
+	}
+	tt.Frame()
+	if app.Bots.Track.CheckPreset != dg.FollowUpPreset30Min {
+		t.Fatalf("preset not selected: %q", app.Bots.Track.CheckPreset)
+	}
+}

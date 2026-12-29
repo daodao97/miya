@@ -1,15 +1,17 @@
 package protocol
 
 const (
-	UIOp           = "mcpUI"
-	PanelOp        = "mcpPanel"
-	PanelControlOp = "mcpPanelControl"
+	UIOp            = "mcpUI"
+	PanelOp         = "mcpPanel"
+	PanelControlOp  = "mcpPanelControl"
+	LayoutOp        = "mcpLayout"
+	LayoutControlOp = "mcpLayoutControl"
 )
 
 var operations = map[string]bool{
 	RemoteWorkOp: true,
 	UIOp:         true,
-	PanelOp:      false, PanelControlOp: true, AgentConfigOp: false,
+	PanelOp:      false, PanelControlOp: true, LayoutOp: false, LayoutControlOp: false, AgentConfigOp: false,
 	"mcpDesktopControl": true, "mcpMemory": false, "mcpThreads": false, "mcpRead": false,
 	"mcpStatus": false, "mcpDelegate": false, "mcpLegacyTask": false, "mcpCollaboration": false,
 	"mcpAutomationList": false, "mcpAutomationCreate": true, "mcpAutomationUpdate": true, "mcpAutomationWake": true,

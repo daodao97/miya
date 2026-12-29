@@ -64,6 +64,7 @@ func (app *App) openTrackThreadPopover(t model.Thread) {
 						}
 						d.CriteriaRaw = strings.Join(lines, "\n")
 					}
+					d.Hydrated++
 					app.Bump()
 					break
 				}
@@ -103,12 +104,47 @@ func (app *App) submitTrackThread() {
 	})
 }
 
-func (app *App) headerTrackButton(t model.Thread) {
-	if !app.canTrackThread(t) {
-		return
+// headerTrackButtonSlot mounts the follow-through button and its popover keyed
+// solely on identity & tracking state so streaming message updates never
+// unmount or replay the popover animation.
+func (app *App) headerTrackButtonSlot() {
+	type trackBtnKey struct {
+		show      bool
+		threadID  int
+		serverID  string
+		trackedID string
 	}
-	cap := app.C.CollaborationCapabilities()
-	trackedID := cap.TrackedID(app.C.State().ReferenceSource, t)
+	ui.DynamicOn(func() trackBtnKey {
+		app.track()
+		if app.Section != "" {
+			return trackBtnKey{}
+		}
+		if _, inBot := app.chatBot(); inBot {
+			return trackBtnKey{}
+		}
+		t := app.C.Current()
+		if !app.canTrackThread(t) {
+			return trackBtnKey{}
+		}
+		trackedID := ""
+		if cap := app.C.CollaborationCapabilities(); cap != nil {
+			trackedID = cap.TrackedID(app.C.State().ReferenceSource, t)
+		}
+		return trackBtnKey{
+			show:      true,
+			threadID:  t.ID,
+			serverID:  t.ServerID,
+			trackedID: trackedID,
+		}
+	}, func(k trackBtnKey) {
+		if !k.show {
+			return
+		}
+		app.headerTrackButton(k.trackedID)
+	})
+}
+
+func (app *App) headerTrackButton(trackedID string) {
 	label := tr("Hand off to Miya")
 	fg := widgets.Muted
 	if trackedID != "" {
@@ -127,7 +163,7 @@ func (app *App) headerTrackButton(t model.Thread) {
 			app.Bots.Track.Open = false
 			return
 		}
-		app.openTrackThreadPopover(t)
+		app.openTrackThreadPopover(app.C.Current())
 	})
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		panel.Style(
@@ -162,8 +198,24 @@ func (app *App) headerTrackButton(t model.Thread) {
 				})
 			}
 		})
-		ui.Dynamic(func() {
-			app.track()
+		type formKey struct {
+			ref        string
+			trackedID  string
+			hydrated   int
+			submitting bool
+			err        string
+		}
+		ui.DynamicOn(func() formKey {
+			app.revSignal().Get()
+			d := &app.Bots.Track
+			return formKey{
+				ref:        d.ThreadRef,
+				trackedID:  d.TrackedID,
+				hydrated:   d.Hydrated,
+				submitting: d.Submitting,
+				err:        d.Err,
+			}
+		}, func(formKey) {
 			widgets.DrawTrackForm(&app.Bots.Track, widgets.DesktopInboxPalette(), false, 13, func() {
 				app.submitTrackThread()
 				app.Bump()

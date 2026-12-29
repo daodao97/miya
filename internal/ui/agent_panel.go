@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"miya/internal/chat/model"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/textutil"
 )
@@ -16,7 +17,13 @@ import (
 var agentPanelKinds = [...]string{"browser", "terminal", "files", "review", "runtime"}
 
 func (app *App) handlePanelRequest(req svcproto.PanelRequest) svcproto.PanelResult {
-	if time.Now().After(req.Deadline) || req.Thread <= 0 || req.Thread != app.C.State().Active() {
+	if time.Now().After(req.Deadline) || req.Thread <= 0 {
+		return panelFailure("This window is no longer showing the requested conversation")
+	}
+	if req.Layout != nil {
+		return app.handleLayoutRequest(req)
+	}
+	if req.Thread != app.C.State().Active() {
 		return panelFailure("This window is no longer showing the requested conversation")
 	}
 	if app.panelNamespace == "" {
@@ -218,6 +225,207 @@ func (app *App) agentBrowserAction(s *PanelSurface, req svcproto.PanelRequest, r
 		return panelFailure("Browser returned an invalid action result")
 	}
 	return result
+}
+
+func (app *App) handleLayoutRequest(req svcproto.PanelRequest) svcproto.PanelResult {
+	layout := app.ensurePanes()
+	if req.Thread != app.C.State().Active() && layout.FindByThread(req.Thread) == nil {
+		return panelFailure("This window is no longer showing the requested conversation")
+	}
+	act := req.Layout
+	resolveOptionalThread := func(raw string) (int, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, nil
+		}
+		t, ok := app.resolveThreadURL(raw)
+		if !ok || t.ID == 0 {
+			return 0, fmt.Errorf("Conversation is unavailable in this workspace")
+		}
+		return t.ID, nil
+	}
+
+	switch act.Action {
+	case "read":
+		// Pure inspection; no mutation.
+	case "split_right", "split_down":
+		axis := SplitHorizontal
+		if act.Action == "split_down" {
+			axis = SplitVertical
+		}
+		tid, err := resolveOptionalThread(act.Thread)
+		if err != nil {
+			return panelFailure(err.Error())
+		}
+		if act.Pane > 0 {
+			if n := layout.Find(act.Pane); n == nil || !n.IsLeaf() {
+				return panelFailure("Pane ID not found; call layout_read to list open panes")
+			}
+			app.SplitPane(act.Pane, axis, tid)
+		} else {
+			app.SplitActivePane(axis, tid)
+		}
+	case "open_split":
+		t, ok := app.resolveThreadURL(strings.TrimSpace(act.Thread))
+		if !ok || t.ID == 0 {
+			return panelFailure("Conversation is unavailable in this workspace")
+		}
+		app.OpenThreadInSplitPane(t)
+	case "delegation_layout":
+		parentID := req.Thread
+		if strings.TrimSpace(act.Thread) != "" {
+			tid, err := resolveOptionalThread(act.Thread)
+			if err != nil {
+				return panelFailure(err.Error())
+			}
+			parentID = tid
+		}
+		parent := app.C.ThreadWithID(parentID)
+		if parent.ID == 0 {
+			return panelFailure("Primary conversation not found")
+		}
+		var specs []DelegationPaneSpec
+		if len(act.Threads) > 0 {
+			for _, raw := range act.Threads {
+				t, ok := app.resolveThreadURL(strings.TrimSpace(raw))
+				if !ok || t.ID == 0 {
+					return panelFailure("One or more delegated conversations are unavailable in this workspace")
+				}
+				app.undismissDelegatedPane(parent.ID, t.ID)
+				specs = append(specs, DelegationPaneSpec{
+					ThreadID:  t.ID,
+					Workspace: app.C.ThreadWorkspace(t.ID),
+				})
+			}
+		} else {
+			// Clear previous dismissals for this parent when explicitly asked by agent.
+			if app.dismissedDelegations != nil {
+				delete(app.dismissedDelegations, parent.ID)
+			}
+			specs = app.activeDelegationPanes(parent)
+		}
+		if len(specs) == 0 {
+			return panelFailure("No delegated subtasks found to display; pass threads or start a task first")
+		}
+		app.Section = ""
+		layout.ApplyDelegationLayout(parent.ID, app.C.ThreadWorkspace(parent.ID), specs)
+		if act.Ratio >= paneMinRatio && act.Ratio <= paneMaxRatio && layout.Root != nil && !layout.Root.IsLeaf() {
+			layout.Resize(layout.Root.ID, act.Ratio)
+		}
+		app.bumpPaneTree()
+		app.Bump()
+	case "grid":
+		app.ApplyPaneGrid(act.Rows, act.Cols)
+	case "focus":
+		if act.Pane > 0 {
+			if n := layout.Find(act.Pane); n == nil || !n.IsLeaf() {
+				return panelFailure("Pane ID not found; call layout_read to list open panes")
+			}
+			app.ActivatePane(act.Pane)
+		} else {
+			t, ok := app.resolveThreadURL(strings.TrimSpace(act.Thread))
+			if !ok || t.ID == 0 {
+				return panelFailure("Conversation is unavailable in this workspace")
+			}
+			if existing := layout.FindByThread(t.ID); existing != nil {
+				app.ActivatePane(existing.ID)
+			} else {
+				app.SelectThread(t)
+			}
+		}
+	case "swap":
+		if !layout.Swap(act.Pane, act.TargetPane) {
+			return panelFailure("Could not swap panes; verify both pane IDs with layout_read")
+		}
+		app.bumpPaneTree()
+		app.Bump()
+	case "zoom":
+		targetID := act.Pane
+		if targetID <= 0 {
+			targetID = layout.ActiveID
+		}
+		if n := layout.Find(targetID); n == nil || !n.IsLeaf() {
+			return panelFailure("Pane ID not found; call layout_read to list open panes")
+		}
+		if !layout.IsMulti() {
+			return panelFailure("Zoom requires at least two open panes")
+		}
+		if act.Zoom != nil {
+			if *act.Zoom {
+				layout.ZoomedID = targetID
+				layout.ActiveID = targetID
+			} else {
+				layout.ZoomedID = 0
+			}
+		} else {
+			layout.ToggleZoom(targetID)
+		}
+		app.bumpPaneTree()
+		app.Bump()
+	case "close":
+		targetID := act.Pane
+		if targetID <= 0 {
+			targetID = layout.ActiveID
+		}
+		if !layout.IsMulti() {
+			return panelFailure("Cannot close the last remaining pane")
+		}
+		if n := layout.Find(targetID); n == nil || !n.IsLeaf() {
+			return panelFailure("Pane ID not found; call layout_read to list open panes")
+		}
+		app.ClosePane(targetID)
+	case "single":
+		app.ResetSinglePane()
+	default:
+		return panelFailure("Unsupported layout action")
+	}
+	state := app.layoutStateSnapshot()
+	return svcproto.PanelResult{Layout: &state}
+}
+
+func (app *App) layoutStateSnapshot() svcproto.LayoutState {
+	layout := app.ensurePanes()
+	layout.Ensure(app.C.Current().ID, app.C.State().Cwd)
+	mode := "single"
+	if layout.IsMulti() {
+		if layout.DelegationOwner > 0 {
+			mode = "delegation"
+		} else {
+			mode = "tiled"
+		}
+	}
+	out := svcproto.LayoutState{
+		Mode:       mode,
+		ActivePane: layout.ActiveID,
+		ZoomedPane: layout.ZoomedID,
+	}
+	if layout.DelegationOwner > 0 {
+		if owner := app.C.ThreadWithID(layout.DelegationOwner); owner.ID != 0 {
+			out.DelegationOwner = app.C.ThreadRef(owner).URL()
+		}
+	}
+	for _, leaf := range layout.Leaves() {
+		info := svcproto.LayoutPaneInfo{
+			ID:        leaf.ID,
+			Active:    leaf.ID == layout.ActiveID,
+			Zoomed:    leaf.ID == layout.ZoomedID && layout.ZoomedID != 0,
+			Delegated: leaf.Delegated,
+		}
+		tid := leaf.ThreadID
+		if info.Active && !layout.IsMulti() {
+			tid = app.C.Current().ID
+		}
+		if tid > 0 {
+			if t := app.C.ThreadWithID(tid); t.ID != 0 {
+				info.Thread = app.C.ThreadRef(t).URL()
+				info.Title = strings.Join(strings.Fields(t.Title), " ")
+				info.Agent = model.ThreadAgent(t)
+				info.Busy = t.Busy
+			}
+		}
+		out.Panes = append(out.Panes, info)
+	}
+	return out
 }
 
 // Only fixed operations run in the page. Selectors and input are JSON data.

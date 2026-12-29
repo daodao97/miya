@@ -25,6 +25,7 @@ type TrackDraft struct {
 	RequestID   string
 	Submitting  bool
 	Err         string
+	Hydrated    int
 }
 
 func (d *TrackDraft) CriteriaList() []string {
@@ -151,12 +152,16 @@ func DrawTrackForm(d *TrackDraft, pal InboxPalette, mobile bool, font float32, o
 
 	goalSig := ui.NewSignal(d.Goal)
 	critSig := ui.NewSignal(d.CriteriaRaw)
+	presetSig := ui.NewSignal(d.CheckPreset)
+	errSig := ui.NewSignal(d.Err)
 
 	submit := func() {
 		d.Goal = strings.TrimSpace(goalSig.Peek())
 		d.CriteriaRaw = critSig.Peek()
+		d.CheckPreset = presetSig.Peek()
 		if d.Goal == "" {
 			d.Err = tr("Supply a short follow-through goal")
+			errSig.Set(d.Err)
 			return
 		}
 		if onSubmit != nil {
@@ -165,12 +170,12 @@ func DrawTrackForm(d *TrackDraft, pal InboxPalette, mobile bool, font float32, o
 	}
 
 	ui.Column().Key("track-form").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
-		if d.Err != "" {
+		ui.Show(func() bool { return errSig.Get() != "" }, func() {
 			ui.Row().Key("track-err").Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Danger.Alpha(0.12))).Children(func() {
 				Icon("alert-circle", 15, p.Danger)
-				ui.Text(d.Err).Style(s.Grow(1), s.MinWidth(0), s.FontSize(hintSize), s.TextColor(p.Danger))
+				ui.Text(errSig.Get).Style(s.Grow(1), s.MinWidth(0), s.FontSize(hintSize), s.TextColor(p.Danger))
 			})
-		}
+		})
 
 		// 1. Goal
 		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
@@ -180,6 +185,9 @@ func DrawTrackForm(d *TrackDraft, pal InboxPalette, mobile bool, font float32, o
 			in.OnChange(func() {
 				d.Goal = goalSig.Peek()
 				d.Err = ""
+				if errSig.Peek() != "" {
+					errSig.Set("")
+				}
 			})
 			in.OnSubmit(submit)
 		})
@@ -192,6 +200,9 @@ func DrawTrackForm(d *TrackDraft, pal InboxPalette, mobile bool, font float32, o
 			ta.OnChange(func() {
 				d.CriteriaRaw = critSig.Peek()
 				d.Err = ""
+				if errSig.Peek() != "" {
+					errSig.Set("")
+				}
 			})
 		})
 
@@ -207,14 +218,17 @@ func DrawTrackForm(d *TrackDraft, pal InboxPalette, mobile bool, font float32, o
 				{dg.FollowUpPreset2Hours, tr("2 hours")},
 				{dg.FollowUpPresetTomorrowMorning, tr("Tomorrow morning")},
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
-				for _, preset := range presets {
-					preset := preset
-					active := d.CheckPreset == preset.key
-					inboxActionButton("track-preset:"+preset.key, preset.label, "", active, d.Submitting, mobile, font, p, func() {
-						d.CheckPreset = preset.key
-					})
-				}
+			ui.DynamicOn(presetSig.Get, func(selected string) {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+					for _, preset := range presets {
+						preset := preset
+						active := selected == preset.key
+						inboxActionButton("track-preset:"+preset.key, preset.label, "", active, d.Submitting, mobile, font, p, func() {
+							d.CheckPreset = preset.key
+							presetSig.Set(preset.key)
+						})
+					}
+				})
 			})
 			ui.Text(tr("Read-only tracking: Miya checks new replies after now and never sends prompts to this conversation automatically.")).Style(s.Width(s.Fill), s.FontSize(hintSize), s.TextColor(p.Muted), ProseBody(1.4))
 		})

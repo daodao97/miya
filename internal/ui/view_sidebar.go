@@ -44,13 +44,19 @@ func (app *App) SidebarView() {
 	if width <= 0 {
 		width = 260
 	}
+	sidebarBg := func() style.Color {
+		if c.Vibrancy().Get() && !c.Preferences().ReduceTransparency {
+			return widgets.SidebarVibrancyTint
+		}
+		return widgets.Side
+	}
 	ui.Column().Key("sidebar").Style(style.Width(func() float32 {
 		app.revSignal().Get()
 		if app.sidebarWidth > 0 {
 			return app.sidebarWidth
 		}
 		return width
-	}), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
+	}), style.NoShrink(true), style.Height(style.Fill), style.Background(sidebarBg), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
 		ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
 			if bar.Left > 0 {
 				ui.Box().Style(style.Width(bar.Left))
@@ -76,10 +82,7 @@ func (app *App) SidebarView() {
 					app.revSignal().Get()
 					return app.Section == "Automations"
 				}, func(active bool) {
-					app.nav("clock", tr("Automations"), active).OnClick(func() {
-						defer app.Bump()
-						app.ShowAutomations()
-					})
+					app.nav("clock", tr("Automations"), active).OnClick(app.ShowAutomations)
 				})
 			})
 			app.sidebarBots()
@@ -102,7 +105,9 @@ func (app *App) SidebarView() {
 			})
 		})
 		widgets.ScrollbarsWhileScrolling(list)
-		ui.Column().Style(style.Padding(12), style.NoShrink(true), style.Background(widgets.Side)).Children(func() {
+		// Do not repaint sidebarBg on the footer: in vibrancy mode the parent
+		// already paints a translucent tint, so painting it twice darkens the footer.
+		ui.Column().Style(style.Padding(12), style.NoShrink(true)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(4)).Children(func() {
 				widgets.ToolButton("settings", tr("Settings")).Key("nav-settings").Style(style.Height(34)).Tooltip(tr("Settings") + " · " + ShortcutKeys(ui.Cmd, ",")).OnClick(func() {
 					defer app.Bump()
@@ -467,6 +472,10 @@ func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 }
 
 func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
+	m.Item(tr("Open in split pane")).OnClick(func() {
+		app.OpenThreadInSplitPane(t)
+	})
+	m.Separator()
 	if app.canTrackThread(t) {
 		label := tr("Hand off to Miya")
 		if cap := app.C.CollaborationCapabilities(); cap != nil && cap.TrackedID(app.C.State().ReferenceSource, t) != "" {
@@ -625,41 +634,89 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 
 // header is the title bar: the sidebar toggle, the title and the project
 // shortcuts. It drags the window, and a double click zooms it.
+// Each slot scopes its own reactivity so streaming tokens and state refreshes
+// never unmount popovers anchored in the title bar.
 func (app *App) header() {
 	c := ui.Current()
-	bar := c.TitleBar().Get()
 	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
-		if !app.sidebarVisible() {
-			ui.Box().Style(style.Width(max(bar.Left, 52)))
+		ui.Show(func() bool { return !app.sidebarVisible() }, func() {
+			ui.Box().Style(style.Width(func() float32 { return max(c.TitleBar().Get().Left, 52) }))
 			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {
 				defer app.Bump()
 				app.toggleSidebar()
 			})
+		})
+		ui.Text(func() string {
+			app.track()
+			if app.Section != "" {
+				return tr(app.Section)
+			}
+			if activeBot, inBot := app.chatBot(); inBot {
+				return activeBot.Name
+			}
+			return strings.Join(strings.Fields(app.C.Current().Title), " ")
+		}).Style(style.FontSize(widgets.TypeTitle), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
+
+		ui.DynamicOn(func() string {
+			app.revSignal().Get()
+			return app.Notice
+		}, func(string) {
+			app.headerNotice()
+		})
+
+		type botBtnKey struct {
+			show  bool
+			botID string
 		}
-		title := strings.Join(strings.Fields(app.C.Current().Title), " ")
-		activeBot, inBot := app.chatBot()
-		if app.Section != "" {
-			title = tr(app.Section)
-		} else if inBot {
-			title = activeBot.Name
-		}
-		ui.Text(title).Style(style.FontSize(widgets.TypeTitle), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
-		app.headerNotice()
-		if app.Section == "" && inBot {
+		ui.DynamicOn(func() botBtnKey {
+			app.track()
+			if app.Section != "" {
+				return botBtnKey{}
+			}
+			if activeBot, inBot := app.chatBot(); inBot {
+				return botBtnKey{show: true, botID: activeBot.ID}
+			}
+			return botBtnKey{}
+		}, func(k botBtnKey) {
+			if !k.show {
+				return
+			}
 			widgets.ToolButton("settings", tr("Bot settings")).Key("bot-settings").OnClick(func() {
 				defer app.Bump()
-				app.ShowBotDetail(activeBot.ID)
+				app.ShowBotDetail(k.botID)
 			})
-		} else if app.Section == "" {
-			app.headerTrackButton(app.C.Current())
+		})
+
+		app.headerTrackButtonSlot()
+
+		ui.Dynamic(func() {
+			app.track()
+			if app.Section != "" {
+				return
+			}
+			if _, inBot := app.chatBot(); inBot {
+				return
+			}
 			app.headerRepoStatus(app.C.Current())
-		}
-		if p := app.Panel(); !p.Visible && !app.AgentPanelVisible() {
+		})
+
+		ui.Show(func() bool {
+			app.revSignal().Get()
+			return app.Section == ""
+		}, func() {
+			app.splitWorkspaceButton()
+		})
+
+		ui.Show(func() bool {
+			app.revSignal().Get()
+			p := app.Panel()
+			return !p.Visible && !app.AgentPanelVisible()
+		}, func() {
 			widgets.ToolButton("layout-sidebar-right", tr("Show right panel")).Key("show-panel").Tooltip(tr("Show right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).OnClick(func() {
 				defer app.Bump()
-				app.openPanel(p)
+				app.openPanel(app.Panel())
 			})
-		}
+		})
 	})
 }
 
@@ -673,13 +730,21 @@ func (app *App) sectionView() {
 	size := scroll.Size()
 	scroll.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(24, 28, 32, 28), style.Gap(20),
-			style.When(func() bool { return size.Get().Width < 620 }, style.Padding(16, 16, 24, 16))).Children(func() {
+			style.When(func() bool {
+				w := size.Get().Width
+				return w > 0 && w < 620
+			}, style.Padding(16, 16, 24, 16))).Children(func() {
 			if app.Section != "Automations" && app.Section != "Bots" {
 				ui.Text(tr(app.Section)).Style(widgets.DisplayTitle(26), style.SingleLine(true), style.Ellipsis("…"))
 			}
 			switch app.Section {
 			case "Automations":
-				ui.Dynamic(func() { app.track(); app.automationsView() })
+				ui.DynamicOn(func() [2]uint64 {
+					app.track()
+					return [2]uint64{app.revSignal().Get(), app.C.State().AutomationRevision}
+				}, func([2]uint64) {
+					app.automationsView()
+				})
 			case "Bots":
 				ui.Dynamic(func() { app.track(); app.botsView() })
 			case "Skills":

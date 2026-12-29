@@ -40,3 +40,35 @@ func TestPanelUsesVerifiedCallerAndRequiresCurrentBrowserURL(t *testing.T) {
 		t.Fatalf("missing page URL accepted: %v", err)
 	}
 }
+
+func TestLayoutValidatesCallerAndActions(t *testing.T) {
+	h := &panelCallerHost{}
+	h.threads = []model.Thread{{ID: 8, PermissionPolicy: "on-request"}}
+	api := service.New(h)
+
+	// layout_read dispatches with Action="read" and no approval gate.
+	readRaw := json.RawMessage(`{}`)
+	h.threads[0].Messages = []model.Message{{ID: 1, Role: "tool", Kind: "claudeTool", Status: "inProgress", Content: "mcp__miya__layout_read\n{}"}}
+	res, err := api.Layout(context.Background(), mcpproto.LayoutOp, mcpproto.Request{Tool: "layout_read", Arguments: readRaw})
+	dispatch, ok := res.(svcproto.PanelDispatch)
+	if err != nil || !ok || dispatch.Request.Thread != 8 || dispatch.Request.Layout == nil || dispatch.Request.Layout.Action != "read" || dispatch.Approval != nil {
+		t.Fatalf("unexpected layout_read dispatch: %+v, err=%v", res, err)
+	}
+
+	// layout_control validates bounds and never asks for approval (non-destructive view layout).
+	gridRaw := json.RawMessage(`{"action":"grid","rows":2,"cols":2}`)
+	h.threads[0].Messages = []model.Message{{ID: 2, Role: "tool", Kind: "claudeTool", Status: "inProgress", Content: "mcp__miya__layout_control\n" + string(gridRaw)}}
+	res, err = api.Layout(context.Background(), mcpproto.LayoutControlOp, mcpproto.Request{Tool: "layout_control", Arguments: gridRaw})
+	dispatch, ok = res.(svcproto.PanelDispatch)
+	if err != nil || !ok || dispatch.Request.Layout == nil || dispatch.Request.Layout.Action != "grid" || dispatch.Request.Layout.Rows != 2 || dispatch.Request.Layout.Cols != 2 || dispatch.Approval != nil {
+		t.Fatalf("unexpected layout_control dispatch: %+v, err=%v", res, err)
+	}
+
+	// Invalid grid bounds and unknown actions are rejected.
+	if _, err := api.Layout(context.Background(), mcpproto.LayoutControlOp, mcpproto.Request{Tool: "layout_control", Arguments: json.RawMessage(`{"action":"grid","rows":9,"cols":2}`)}); err == nil {
+		t.Fatalf("expected invalid grid bounds error")
+	}
+	if _, err := api.Layout(context.Background(), mcpproto.LayoutControlOp, mcpproto.Request{Tool: "layout_control", Arguments: json.RawMessage(`{"action":"swap","pane":1,"target_pane":1}`)}); err == nil {
+		t.Fatalf("expected invalid swap identical panes error")
+	}
+}

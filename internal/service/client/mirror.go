@@ -9,6 +9,9 @@ type Mirror struct {
 	RemoteHost  bool
 	ProjectBusy map[string]bool
 	Messages    map[int][]model.Message
+	// ExtraSubs lists additional thread IDs displayed in inactive split panes
+	// so the service streams their messages alongside the active conversation.
+	ExtraSubs []int
 	// Draft edits belong to this window, including explicit clears after a
 	// send. Older service snapshots must not replace them during navigation.
 	Drafts    map[int]string
@@ -27,5 +30,6 @@ func (m *Mirror) ResetForSource(sameSource bool) {
 	if !sameSource {
 		m.Drafts = map[int]string{}
 		m.Messages = map[int][]model.Message{}
+		m.ExtraSubs = nil
 	}
 }

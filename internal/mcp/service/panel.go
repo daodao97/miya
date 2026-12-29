@@ -79,3 +79,83 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 	}
 	return dispatch, nil
 }
+
+func (api *Service) Layout(ctx context.Context, op string, r mcpproto.Request) (any, error) {
+	_ = ctx
+	var action svcproto.LayoutAction
+	if op == mcpproto.LayoutOp {
+		if r.Tool != "layout_read" {
+			return nil, errors.New("Invalid layout tool")
+		}
+		// Ensure empty object with no unknown fields.
+		var empty struct{}
+		raw := r.Arguments
+		if len(bytes.TrimSpace(raw)) == 0 {
+			raw = json.RawMessage(`{}`)
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if len(raw) > 4<<10 || dec.Decode(&empty) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, errors.New("Invalid layout arguments")
+		}
+		action.Action = "read"
+	} else {
+		if op != mcpproto.LayoutControlOp || r.Tool != "layout_control" {
+			return nil, errors.New("Invalid layout tool")
+		}
+		dec := json.NewDecoder(bytes.NewReader(r.Arguments))
+		dec.DisallowUnknownFields()
+		if len(r.Arguments) > 16<<10 || dec.Decode(&action) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, errors.New("Invalid layout arguments")
+		}
+		switch action.Action {
+		case "split_right", "split_down", "open_split", "delegation_layout", "grid", "focus", "swap", "zoom", "close", "single":
+		default:
+			return nil, errors.New("Invalid layout action")
+		}
+		if len(action.Thread) > 512 || len(action.Threads) > 4 {
+			return nil, errors.New("Invalid layout thread arguments")
+		}
+		for _, u := range action.Threads {
+			if len(u) > 512 {
+				return nil, errors.New("Invalid layout thread link")
+			}
+		}
+		switch action.Action {
+		case "open_split":
+			if strings.TrimSpace(action.Thread) == "" {
+				return nil, errors.New("thread is required for open_split")
+			}
+		case "grid":
+			if action.Rows < 1 || action.Rows > 3 || action.Cols < 1 || action.Cols > 4 {
+				return nil, errors.New("grid requires rows in 1..3 and cols in 1..4")
+			}
+		case "swap":
+			if action.Pane <= 0 || action.TargetPane <= 0 || action.Pane == action.TargetPane {
+				return nil, errors.New("swap requires two distinct pane IDs (pane and target_pane)")
+			}
+		case "focus":
+			if action.Pane <= 0 && strings.TrimSpace(action.Thread) == "" {
+				return nil, errors.New("focus requires pane or thread")
+			}
+		case "delegation_layout":
+			if action.Ratio != 0 && (action.Ratio < 0.15 || action.Ratio > 0.85) {
+				return nil, errors.New("ratio must be between 0.15 and 0.85")
+			}
+		}
+	}
+
+	caller, _, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	if err != nil {
+		return nil, err
+	}
+	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+		return nil, errors.New("Layout tools are available in interactive conversations")
+	}
+	return svcproto.PanelDispatch{
+		Request: svcproto.PanelRequest{
+			Thread: caller.ID,
+			Layout: &action,
+		},
+	}, nil
+}

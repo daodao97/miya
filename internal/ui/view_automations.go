@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -31,6 +32,7 @@ type automationsUI struct {
 	loaded        bool
 	loading       bool
 	loadedAt      time.Time
+	lastRaw       []byte
 	revSeen       uint64
 	err           string
 	note          string
@@ -123,6 +125,13 @@ func (app *App) autoCall(op string, r automation.Request, done func(json.RawMess
 }
 
 func (app *App) ShowAutomations() {
+	if app.Section == "Automations" && app.Autos.Page == "" {
+		// Repeated clicks on the active Automations nav item are a no-op unless
+		// the list has not been loaded yet or the service automation revision moved.
+		if app.Autos.loading || (app.Autos.loaded && app.C.State().AutomationRevision == app.Autos.revSeen) {
+			return
+		}
+	}
 	defer app.Bump()
 	app.Section = "Automations"
 	app.Autos.Page = ""
@@ -136,16 +145,47 @@ func (app *App) loadAutomations() {
 	}
 	a.loading = true
 	a.revSeen = app.C.State().AutomationRevision
-	app.autoCall("automationList", automation.Request{}, func(raw json.RawMessage, err error) {
+	c := app.C
+	handle := func(raw json.RawMessage, err error) {
 		a.loading, a.loadedAt = false, time.Now()
 		if err != nil {
 			a.err = err.Error()
+			app.Bump()
+			return
+		}
+		if a.loaded && a.err == "" && bytes.Equal(a.lastRaw, raw) {
 			return
 		}
 		var list []automation.View
 		_ = json.Unmarshal(raw, &list)
 		a.list, a.loaded, a.err = list, true, ""
-	})
+		a.lastRaw = append(a.lastRaw[:0], raw...)
+		app.Bump()
+	}
+	if c.State().Remote != nil {
+		go func() {
+			var out json.RawMessage
+			err := c.State().Remote.Call("automationList", automation.Request{}, &out)
+			c.Dispatch(func() { handle(out, err) })
+		}()
+	} else {
+		finish := func(res any, err error) {
+			var raw json.RawMessage
+			if err == nil && res != nil {
+				raw, _ = json.Marshal(res)
+			}
+			handle(raw, err)
+		}
+		res, err := c.AutomationOp("automationList", automation.Request{})
+		if d, ok := res.(async.Reply); ok && err == nil {
+			go func() {
+				v, err := d()
+				c.Dispatch(func() { finish(v, err) })
+			}()
+		} else {
+			finish(res, err)
+		}
+	}
 	if a.briefing == nil {
 		app.briefingCall("", "")
 	}
@@ -361,7 +401,10 @@ func (app *App) automationRow(v automation.View) {
 	// The sidebar and the workspace panel can both resize the list, even
 	// when the window stays the same size. Stack actions before titles shrink.
 	size := row.Size()
-	compact := ui.NewMemo(func() bool { return size.Get().Width < 700 })
+	compact := ui.NewMemo(func() bool {
+		w := size.Get().Width
+		return w > 0 && w < 700
+	})
 	row.Style(style.When(compact.Get, style.Direction(style.Vertical), style.Align(style.Stretch), style.Gap(10)))
 	row.Children(func() {
 		open := widgets.Quiet().Key("open").Label(v.Name).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Auto), style.MinHeight(40), style.Padding(0), style.Gap(14), style.Align(style.Center), style.Justify(style.Start))

@@ -37,8 +37,15 @@ func (app *App) composerArea(mode composerMode) {
 		})
 		return
 	}
+	tiled := app.inTiledMode()
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(app.ContentWidth()+56), s.Padding(0, 28, 10, 28), s.Gap(10)).Children(func() {
+		col := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10))
+		if tiled {
+			col.Style(s.Padding(4, 8, 8, 8), s.Gap(6))
+		} else {
+			col.Style(s.MaxWidth(app.ContentWidth()+56), s.Padding(0, 28, 10, 28))
+		}
+		col.Children(func() {
 			type problemKey struct {
 				msg       string
 				reconnect bool
@@ -93,16 +100,27 @@ func (app *App) composerArea(mode composerMode) {
 func (app *App) composerBox(mode composerMode) {
 
 	cc := app.C
+	tiled := app.inTiledMode()
 	box := ui.Column().Style(s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(16), s.Padding(12, 14, 10, 14), s.Gap(8), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.04)})).Style(widgets.HoverColors)
 
-	if mode.im {
+	if tiled {
+		box.Style(s.Background(widgets.Subtle), s.Radius(12), s.Padding(9, 10, 7, 10), s.Gap(6), s.MinWidth(0), s.Shadow(s.BoxShadow{}))
+	} else if mode.im {
 		box.Style(s.Padding(8, 10))
 	}
 	over := ui.NewSignal(false)
 	// Show focus on the whole composer without changing the input bounds.
-	box.Style(
-		s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Accent, 0.5)), s.Shadow(s.BoxShadow{Spread: 1.5, Color: widgets.FocusShadow})),
-		s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle), s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: widgets.FocusShadow})))
+	// Inside a tiled pane the outer card already carries the focus border, so
+	// keep the inner composer focus restrained to avoid double focus rings.
+	if tiled {
+		box.Style(
+			s.FocusWithin(s.BorderColor(widgets.Border)),
+			s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle)))
+	} else {
+		box.Style(
+			s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Accent, 0.5)), s.Shadow(s.BoxShadow{Spread: 1.5, Color: widgets.FocusShadow})),
+			s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle), s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: widgets.FocusShadow})))
+	}
 	drop := func(paths []string) {
 		if current := cc.Current(); current.ReadOnly || current.Loading {
 			return
@@ -142,8 +160,16 @@ func (app *App) composerBox(mode composerMode) {
 		} else {
 			app.composerInput(false)
 		}
-		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-			widgets.ToolButton("plus", tr("Add context")).Key("attach").OnClick(func() {
+		toolRow := ui.Row().Style(s.Align(s.Center), s.Gap(2), s.MinWidth(0))
+		if tiled {
+			toolRow.Style(s.Height(24))
+		}
+		toolRow.Children(func() {
+			attach := widgets.ToolButton("plus", tr("Add context")).Key("attach")
+			if tiled {
+				attach.Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(6))
+			}
+			attach.OnClick(func() {
 				defer app.Bump()
 				app.attachFiles()
 			})
@@ -186,7 +212,12 @@ func (app *App) composerBox(mode composerMode) {
 						app.SendDraft(true)
 					})
 				}
-				send := ui.ButtonBase().Key("send").Style(s.Width(30), s.Height(30), s.Radius(15), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label).Tooltip(label).Disabled(disabled)
+				sendSize := float32(30)
+				sendIcon := float32(16)
+				if tiled {
+					sendSize, sendIcon = 24, 13
+				}
+				send := ui.ButtonBase().Key("send").Style(s.Width(sendSize), s.Height(sendSize), s.Radius(sendSize/2), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer)).Label(label).Tooltip(label).Disabled(disabled)
 				fg := widgets.OnAction
 				switch {
 				case disabled:
@@ -203,7 +234,7 @@ func (app *App) composerBox(mode composerMode) {
 					if stopping {
 						ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2.5), s.Background(fg))
 					} else {
-						widgets.Icon(symbol, 16, fg)
+						widgets.Icon(symbol, sendIcon, fg)
 					}
 				})
 				send.OnClick(func() {
@@ -220,6 +251,7 @@ func (app *App) composerBox(mode composerMode) {
 }
 
 func (app *App) composerSettings() {
+	tiled := app.inTiledMode()
 	if d := app.C.CurrentAgentDevice(); d.ID != "" {
 		if app.C.Current().ID == 0 {
 			app.pairedAgentLabel(d)
@@ -228,6 +260,22 @@ func (app *App) composerSettings() {
 		}
 		ui.Spacer()
 	} else {
+		if tiled {
+			// In narrow tiled panes, keep controls tight in a single row so
+			// nothing overflows or clips.
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Overflow(s.Clip)).Children(func() {
+				app.agentPicker()
+				caps := app.C.CurrentAgentControls().Caps()
+				if caps.Models {
+					app.modelPicker()
+				}
+				if caps.Effort {
+					app.effortPicker()
+				}
+				app.permissionsPicker()
+			})
+			return
+		}
 		app.agentPicker()
 		app.profilePicker()
 		ui.Spacer()
@@ -487,11 +535,17 @@ func (app *App) composerInput(inBot bool) {
 		}
 		return false
 	}
+	tiled := app.inTiledMode()
 	placeholder := tr("Message… / Commands · @ Files")
 	minLines := 2
 	if inBot {
 		minLines = 1
 		placeholder = tr("Message")
+	} else if tiled {
+		minLines = 1
+		if cur.Busy {
+			placeholder = tr("Enter to queue, ⌘Enter to steer now")
+		}
 	} else if cur.Busy {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
 	}
@@ -515,8 +569,9 @@ func (app *App) composerInput(inBot bool) {
 			m.editAt(app, text, end)
 		}).
 			Disabled(func() bool { thread := cc.Current(); return thread.ReadOnly || thread.Loading }).AutoFocus()
-		if inBot {
-			// Use ThreadInput's measured line height, including a single line.
+		if inBot || tiled {
+			// Use ThreadInput's measured line height, including a single line,
+			// so tiled panes match the inactive composer height without jumping.
 			in.Style(s.MinHeight(0))
 		}
 		ui.Watch(cc.State().Draft, func(draft, _ string) {
@@ -723,6 +778,9 @@ func (app *App) composerInput(inBot bool) {
 func (app *App) picker(open *bool, width float32, trigger func(), panel func()) {
 	opened := app.boundBool(func() bool { return *open }, func(value bool) { *open = value })
 	b := widgets.Quiet().Style(s.PaddingX(4))
+	if app.inTiledMode() {
+		b.Style(s.Height(24), s.PaddingX(4), s.MinWidth(0))
+	}
 	b.Children(trigger)
 	b.OnClick(func() {
 		defer app.Bump()
@@ -754,25 +812,39 @@ func (app *App) choiceList(items []string, selected string, label func(string) s
 
 func (app *App) modelPicker() {
 	cc := app.C
+	tiled := app.inTiledMode()
 	app.picker(&app.modelOpen, 280, func() {
+		fontSize := float32(12)
+		if tiled {
+			fontSize = widgets.TypeCaption
+		}
 		ui.Text(func() string {
 			app.track()
 			b := cc.CurrentAgentControls()
 			return b.ModelLabel(b.Model())
-		}).Style(s.FontSize(12), s.FontWeight(500))
-		widgets.Icon("chevron-down", 12, widgets.Faint)
+		}).Style(s.FontSize(fontSize), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		if !tiled {
+			widgets.Icon("chevron-down", 12, widgets.Faint)
+		}
 	}, app.modelMenu)
 }
 
 func (app *App) effortPicker() {
 	cc := app.C
 	b := cc.CurrentAgentControls()
+	tiled := app.inTiledMode()
 	app.picker(&app.effortOpen, 220, func() {
+		fontSize := float32(12)
+		if tiled {
+			fontSize = widgets.TypeCaption
+		}
 		ui.Text(func() string {
 			app.track()
 			return tr(textutil.FirstNonEmpty(b.Effort(), "Default effort"))
-		}).Style(s.TextColor(widgets.Muted), s.FontSize(12))
-		widgets.Icon("chevron-down", 12, widgets.Faint)
+		}).Style(s.TextColor(widgets.Muted), s.FontSize(fontSize), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		if !tiled {
+			widgets.Icon("chevron-down", 12, widgets.Faint)
+		}
 	}, func() {
 		ui.Text(tr("Thinking")).Style(s.FontWeight(600))
 		app.choiceList(b.EffortChoices(), b.Effort(), func(v string) string { return tr(textutil.FirstNonEmpty(v, "Default")) }, func(v string) { b.SetEffort(v); app.effortOpen = false })
@@ -783,6 +855,7 @@ func (app *App) agentPicker() {
 
 	opened := app.boundBool(func() bool { return app.agentOpen }, func(value bool) { app.agentOpen = value })
 	cc := app.C
+	tiled := app.inTiledMode()
 	agent := cc.CurrentAgent()
 	name := model.AgentName(agent)
 
@@ -790,8 +863,15 @@ func (app *App) agentPicker() {
 		cur := cc.Current()
 		return cur.ID != 0 && (cur.Busy || cur.Loading || cur.ReadOnly)
 	}
-	b := widgets.Quiet().Style(s.PaddingX(4)).Disabled(locked)
+	b := widgets.Quiet().Style(s.PaddingX(4)).Disabled(locked).Label(name).Tooltip(name)
+	if tiled {
+		b.Style(s.Width(24), s.Height(24), s.Padding(0), s.Justify(s.Center), s.NoShrink(true))
+	}
 	b.Children(func() {
+		if tiled {
+			widgets.AgentIcon(agent, 14)
+			return
+		}
 		widgets.AgentIcon(agent, 18)
 		ui.Text(name)
 		ui.Show(func() bool {
@@ -956,9 +1036,14 @@ func (app *App) permissionsPicker() {
 
 	selected := cc.CurrentPermissionPolicy()
 	choice := permissionChoiceFor(selected)
-	b := widgets.Quiet().Style(s.Width(32)).Style(s.Justify(s.Center)).Style(s.PaddingX(0)).Label(choice.title).Tooltip(choice.title).Style(widgets.HoverColors)
+	tiled := app.inTiledMode()
+	btnSize, iconSize := float32(32), float32(15)
+	if tiled {
+		btnSize, iconSize = 24, 13
+	}
+	b := widgets.Quiet().Style(s.Width(btnSize), s.Height(btnSize), s.Justify(s.Center), s.PaddingX(0), s.NoShrink(true)).Label(choice.title).Tooltip(choice.title).Style(widgets.HoverColors)
 	b.Children(func() {
-		widgets.Icon(choice.icon, 15, choice.color)
+		widgets.Icon(choice.icon, iconSize, choice.color)
 	})
 	b.OnClick(func() {
 		defer app.Bump()
