@@ -11,6 +11,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/chat/subagent"
+	dg "miya/internal/delegation"
 	"miya/internal/textutil"
 )
 
@@ -342,8 +343,20 @@ func (c *Controller) HandoffState(target int) (string, string) {
 				last = i
 			}
 		}
+		if last >= 0 {
+			if state, detail := c.fixedHandoffProblem(t, t.Messages[last]); state != "" {
+				return state, detail
+			}
+		}
+		if t.StoppedByUser() {
+			return subagent.Interrupted, ""
+		}
 		status, detail := subagent.Pending, ""
 		for _, m := range t.Messages[last+1:] {
+			if m.Status == "interrupted" {
+				status, detail = subagent.Interrupted, ""
+				continue
+			}
 			switch m.Role {
 			case "assistant":
 				if s := textutil.FirstLine(m.Content); s != "" {
@@ -354,6 +367,30 @@ func (c *Controller) HandoffState(target int) (string, string) {
 			}
 		}
 		return status, detail
+	}
+	return "", ""
+}
+
+// Older ACP turns could end with only tool activity. A fixed outcome
+// for the exact prompt overrides guesses based on the last message.
+func (c *Controller) fixedHandoffProblem(t model.Thread, prompt model.Message) (string, string) {
+	manager := c.delegationManager()
+	if manager == nil || !strings.HasPrefix(prompt.ExecutionID, "task-") || prompt.TurnID == "" {
+		return "", ""
+	}
+	task, err := manager.Read(prompt.ExecutionID)
+	if err != nil || task.Target != c.ThreadRef(t).URL() || task.SessionEpoch != prompt.TurnID {
+		return "", ""
+	}
+	switch task.State {
+	case dg.Interrupted:
+		return subagent.Interrupted, ""
+	case dg.Failed:
+		return subagent.Failed, textutil.FirstLine(task.Result.Error)
+	case dg.Completed:
+		if task.Result.Availability == dg.ResultUnavailable {
+			return subagent.Unconfirmed, tr("No report received")
+		}
 	}
 	return "", ""
 }

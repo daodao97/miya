@@ -309,8 +309,12 @@ func HistoryWithEnv(ctx context.Context, binary, cwd, profileID, id string, env 
 
 func promptError(reason string) error {
 	switch reason {
-	case "end_turn", "cancelled":
+	case "end_turn", "cancelled", "canceled":
 		return nil
+	case "waiting", "awaiting_input", "awaiting_confirmation":
+		return errors.New(tr("Antigravity stopped while waiting for input. Open the execution chat to check the request."))
+	case "":
+		return errors.New(tr("Antigravity returned no stop reason. Check the execution chat before continuing."))
 	default:
 		return fmt.Errorf("%s: %s", tr("Antigravity ended the turn"), reason)
 	}

@@ -317,7 +317,7 @@ func (p *CollaborationPanel) Submit(op string, args map[string]any, call collabo
 	if args == nil {
 		args = map[string]any{}
 	}
-	if op != "resume" {
+	if op != "resume" && op != "pause" {
 		args["request_id"] = textutil.NewID()
 	}
 	p.Pending = &appmodel.CollaborationRequest{Operation: op, From: p.From, Arguments: CollaborationArgsJSON(args)}
@@ -340,6 +340,16 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 		}
 		defer p.bump()
 		p.Busy = false
+		receiving := request.Operation == "resume" || request.Operation == "pause"
+		if receiving {
+			// A response from before this choice cannot undo it. If the
+			// connection broke, re-read the durable choice, never replay it.
+			p.loadGeneration++
+			p.setLoading(false)
+			p.LoadedAt = time.Time{}
+			p.Loaded = false
+			p.Pending = nil
+		}
 		if err != nil {
 			p.Err = err.Error()
 			// These errors prove admission failed. Ambiguous transport/storage
@@ -366,10 +376,14 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 		if creating {
 			valid = accepted.ID != ""
 		}
-		if request.Operation == "resume" {
+		if receiving {
 			valid = accepted.Paused != nil
 		}
 		if !valid {
+			if receiving {
+				p.Err = tr("Could not confirm the receiving setting. Refresh to check it.")
+				return
+			}
 			p.Err = tr("Task response is incomplete; retry the original request")
 			return
 		}
@@ -382,7 +396,7 @@ func (p *CollaborationPanel) Retry(call collaborationCall) {
 		if p.reasonSig != nil {
 			p.reasonSig.Set("")
 		}
-		if request.Operation == "resume" {
+		if receiving {
 			p.paused = *accepted.Paused
 		}
 		if accepted.ID != "" && p.Selected == accepted.ID {
@@ -425,6 +439,8 @@ func collaborationNotificationLabel(state string) string {
 		return tr("Result notification expired")
 	case "needsAttention":
 		return tr("Result delivery needs verification")
+	case "cancelled":
+		return tr("Result notification cancelled")
 	case "abandoned":
 		return tr("Notification tracking stopped")
 	}

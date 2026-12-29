@@ -493,6 +493,8 @@ func (f *WorkFeed) Draw(v WorkView) {
 			for _, it := range f.data.Items {
 				group := 1
 				switch {
+				case it.Automation == "" && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable:
+					group = 2
 				case it.Waiting:
 					group = 0
 				case it.Kind == string(dg.Failed) || it.Kind == string(dg.Interrupted):
@@ -612,7 +614,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 	accepted := !it.AcceptedAt.IsZero()
 	missingReport := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable
 	ready := !isAuto && dg.NotifyState(it.Notification).ResultReady(dg.State(it.Kind), it.ResultAvailability, accepted)
-	pausedFixed := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultAvailable && it.Notification == string(dg.NotifyPending) && it.ReceivingPaused
+	pausedFixed := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultAvailable && it.ReceivingPaused && it.Notification != string(dg.NotifyDelivered)
 
 	stateLabel := collaborationStateLabel(dg.State(it.Kind))
 	if isAuto {
@@ -753,8 +755,10 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 					Icon("player-pause", 14, p.Muted)
 					ui.Text(tr("Auto-receive is paused in the original chat. You can read and accept this fixed result here without resuming delivery.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Muted), s.LineHeight(1.4))
 				})
-			} else if !isAuto && it.Notification != "" {
-				if notice := collaborationNotificationLabel(it.Notification); notice != "" {
+			}
+			if !isAuto && it.Notification != "" && (!pausedFixed || it.Notification != string(dg.NotifyPending)) {
+				row := CollaborationTaskView{State: dg.State(it.Kind), Notification: it.Notification, Availability: it.ResultAvailability, AcceptedAt: it.AcceptedAt}
+				if notice := row.notificationLabel(); notice != "" {
 					if it.DeliveryReason != "" {
 						notice += " · " + it.DeliveryReason
 					}

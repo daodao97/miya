@@ -253,16 +253,13 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 		if dg.Terminal(t.State) {
 			detail = textutil.FirstNonEmpty(t.Result.Error, t.Result.Text)
 		}
-		// If the head attempt is active or has no result text yet, surface the
-		// latest effective result from an earlier attempt in the same chain
-		// without pretending the head attempt itself produced it.
-		if resultAvail != dg.ResultAvailable && len(chain) > 1 {
+		// A prior result may give context while work is starting, with its
+		// own attribution. It must never replace this attempt's final status.
+		if detail == "" && resultAvail != dg.ResultAvailable && !dg.Terminal(t.State) && len(chain) > 1 {
 			for i := len(chain) - 2; i >= 0; i-- {
 				prev := chain[i]
 				if prev.State == dg.Completed && prev.Result.Availability == dg.ResultAvailable {
-					if detail == "" {
-						detail = prev.Result.Text
-					}
+					detail = prev.Result.Text
 					if len(artifacts) == 0 {
 						artifacts = prev.Result.Artifacts
 					}
@@ -325,7 +322,7 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 		waiting := t.State == dg.NeedsAttention ||
 			t.WaitCause == "approval_or_input" ||
 			(d.State == dg.NotifyNeedsAttention && d.Resolution != dg.ResolutionAbandoned) ||
-			missingReport
+			(missingReport && !paused)
 
 		out.Items = append(out.Items, appmodel.WorkItem{
 			ID:                 t.ID,

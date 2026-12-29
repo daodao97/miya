@@ -2,7 +2,6 @@ package controller
 
 import (
 	"miya/internal/appmodel"
-	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/delegation/coordinator"
 	"miya/internal/uiruntime"
@@ -108,10 +107,6 @@ type ManagedExecution = coordinator.Execution
 var errManagedCancelled = coordinator.ErrCancelled
 
 var errManagedPaused = coordinator.ErrPaused
-
-func (c *Controller) resumeCollaboration(ref string) async.Reply {
-	return c.Collaboration.Resume(ref)
-}
 
 func NewCollaboration(c *Controller, dir string) *collaborationState {
 	return coordinator.New(collaborationHostOf{c}, c.parentContext(), dir)

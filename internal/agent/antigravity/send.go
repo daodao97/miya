@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"miya/internal/agent"
@@ -43,6 +44,8 @@ type Run struct {
 	approvals     map[string]pendingApproval
 	projection    projection
 	firstMessage  int
+	finalChunks   chan time.Duration
+	pastReplies   map[string]bool
 }
 
 type promptResult struct {
@@ -59,6 +62,7 @@ func (run *Run) promptDone(reason string, err error) {
 	run.pending--
 	if run.pending == 0 {
 		run.streaming = false
+		run.noteReply()
 		close(run.done)
 	}
 }
@@ -119,6 +123,9 @@ func (b *Adapter) Send(req model.SendRequest) int {
 	epoch := textutil.NewID()
 	run := &Run{ctx: ctx, cancel: cancel, epoch: epoch, permission: permission, promptWritten: make(chan struct{}),
 		approvals: make(map[string]pendingApproval), projection: projection{prefix: epoch}, firstMessage: len(t.Messages)}
+	if strings.HasPrefix(req.ExecutionID, "task-") {
+		run.finalChunks = make(chan time.Duration, 1)
+	}
 	c.SetRun(t.ID, run)
 	executionEpoch := c.ReserveExecutionEpoch(req.ExecutionID, epoch)
 	t.MemoryEpoch++
@@ -176,6 +183,7 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 		run.client, run.sessionID = client, s.ID
 		if caps.SupportsMessageFork() {
 			run.projection.sessionID = s.ID
+			run.rememberHistory(t.Messages)
 		}
 		c.Update(t.ID, func(t *model.Thread) { t.ServerID, t.Resumed = s.ID, true })
 		if len(models) > 0 {
@@ -214,11 +222,12 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 		if c.Run(t.ID) != run || run.stopping || ctx.Err() != nil {
 			return false
 		}
-		if req.ExecutionID != "" {
+		if run.finalChunks != nil {
+			// Check durable cancellation before writing delegated input.
 			c.ManagedStarted(t.ID)
-			if run.stopping {
-				return false
-			}
+		}
+		if c.ThreadWithID(t.ID).StopRequested {
+			return false
 		}
 		run.binary, run.inlineImages = binary, caps.Prompt.Image
 		run.lastWrite, run.done = run.promptWritten, make(chan struct{})
@@ -236,11 +245,24 @@ func (b *Adapter) prompt(run *Run, t model.Thread, cwd, binary string, env []str
 	}
 	stopStartup()
 	cancel()
-	reason, err := client.Prompt(run.ctx, s.ID, input, func() { close(run.promptWritten) })
+	reason, err := client.Prompt(run.ctx, s.ID, input, func() {
+		close(run.promptWritten)
+		// A notification must not be acknowledged before its input is written.
+		if req.ExecutionID != "" && run.finalChunks == nil {
+			c.Dispatch(func() {
+				if c.Run(t.ID) == run && c.ThreadWithID(t.ID).ExecutionID == req.ExecutionID {
+					c.ManagedStarted(t.ID)
+				}
+			})
+		}
+	})
 	mem.Finish(run.promptSent())
 	c.Dispatch(func() { run.promptDone(reason, err) })
 	select {
 	case <-run.done:
+		if err := run.drainReply(); err != nil {
+			return run.result.reason, err
+		}
 		return run.result.reason, run.result.err
 	case <-run.ctx.Done():
 		return "", run.ctx.Err()
@@ -309,7 +331,12 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 					})
 				}
 			case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
-				if run.streaming {
+				if e.Update.Type == "agent_message_chunk" && run.pastReplies[e.Update.MessageID] {
+					return
+				}
+				// A trailing tool/plan update invalidates an earlier progress
+				// message too. Only project events, never authorize new work.
+				if run.streaming || (run.collectingReply() && client == run.client) {
 					now := time.Now().UnixMilli()
 					c.Update(threadID, func(t *model.Thread) {
 						t.LastOutputAtMs = now
@@ -319,6 +346,7 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 							t.Messages[i].TurnID = run.epoch
 						}
 					})
+					run.noteReply()
 				}
 			}
 		})
@@ -327,7 +355,7 @@ func (b *Adapter) handler(run *Run, threadID int, cwd string) native.Handler {
 
 func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string, err error) {
 	c := b.host
-	b.takeApprovals(run)
+	unanswered := len(b.takeApprovals(run)) != 0
 	if run.stopTimer != nil {
 		run.stopTimer.Stop()
 	}
@@ -344,7 +372,7 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		err = promptError(reason)
 	}
 	switch {
-	case t.StopRequested || run.stopping || reason == "cancelled" || c.Cancelled(err):
+	case t.StopRequested || run.stopping || reason == "cancelled" || reason == "canceled" || errors.Is(err, context.Canceled) || c.Cancelled(err):
 		state, itemStatus = dg.Interrupted, "interrupted"
 		if t.StopRequested {
 			status = model.StatusStopped
@@ -353,6 +381,13 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		state, status, itemStatus = dg.Failed, err.Error(), "failed"
 	}
 	sent := run.promptSent()
+	var outcome dg.Result
+	if strings.HasPrefix(req.ExecutionID, "task-") {
+		state, outcome = run.taskOutcome(t, req.ExecutionID, state, status, unanswered)
+		if state == dg.Failed {
+			status, itemStatus = outcome.Error, "failed"
+		}
+	}
 	start := min(run.firstMessage, len(t.Messages))
 	c.Update(id, func(t *model.Thread) {
 		// Before prompt submission it is safe to give the user's draft back.
@@ -379,7 +414,13 @@ func (b *Adapter) finish(run *Run, id int, req model.SendRequest, reason string,
 		c.Memories().CompletedTurn(id, run.epoch)
 	}
 	if !c.FinishPausedDelivery(req.ExecutionID, err) {
-		if !sent && state != dg.Interrupted {
+		if strings.HasPrefix(req.ExecutionID, "task-") {
+			event := dg.Event{State: state, Result: outcome}
+			if sent {
+				event.Target, event.SessionEpoch = c.ThreadRef(t).URL(), run.epoch
+			}
+			c.ManagedEvent(req.ExecutionID, event)
+		} else if !sent && state != dg.Interrupted {
 			c.ManagedEvent(req.ExecutionID, dg.Event{State: dg.Failed, Result: dg.Result{Error: status}})
 		} else {
 			// ACP returns a stop reason without a native result ID.

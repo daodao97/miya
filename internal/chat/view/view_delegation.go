@@ -29,7 +29,7 @@ func (app *View) delegationCall(id int, task model.DelegationCard, rows *ListHan
 	if task.Agent != "" {
 		label = fmt.Sprintf(tr("Delegated to %s"), task.Agent)
 	}
-	expandable := task.Request != "" || task.Quote != "" || task.Detail != "" || task.Blocked != "" || task.Expired
+	expandable := task.Request != "" || task.Quote != "" || task.Detail != "" || task.Blocked != "" || task.Expired || task.MissingReport
 	isExpanded := func() bool { return expandable && app.isOpen(id) }
 	delegationFrame().Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4)).Children(func() {
@@ -245,14 +245,20 @@ func delegationMeta(task model.DelegationCard, parts ...string) {
 			ui.Text(p).Style(s.MinWidth(0), s.FontSize(11), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
 		}
 		label := delegationStatusLabel(task.State)
-		if task.ResultReady {
+		if task.MissingReport {
+			label = tr("No report received")
+		} else if task.ResultReady {
 			label = tr("Result ready")
 		}
 		if label != "" {
 			if !first {
 				dot()
 			}
-			delegationStatus(task.State, label)
+			state := task.State
+			if task.MissingReport {
+				state = string(dg.NeedsAttention)
+			}
+			delegationStatus(state, label)
 		}
 	})
 }
@@ -298,7 +304,7 @@ func delegationNeedsLook(task model.DelegationCard) bool {
 	case dg.Failed, dg.Interrupted, dg.NeedsAttention:
 		return true
 	}
-	return task.Blocked != ""
+	return task.MissingReport || task.Blocked != ""
 }
 
 func delegationTitle(task model.DelegationCard) string {
@@ -311,6 +317,9 @@ func delegationTitle(task model.DelegationCard) string {
 // delegationSummary is the one line a collapsed call shows: live progress
 // while the task runs, then the opening of its result or failure.
 func delegationSummary(task model.DelegationCard) string {
+	if task.MissingReport {
+		return tr("Execution finished without a report")
+	}
 	if task.Expired {
 		return tr("The saved result has expired")
 	}
@@ -357,6 +366,9 @@ func delegationStatus(state, label string) {
 // result as Markdown.
 func (app *View) delegationResult(task model.DelegationCard, maxLines int) {
 	detail := task.Detail
+	if task.MissingReport && detail == "" {
+		detail = tr("No report received. Execution ended without a result body.")
+	}
 	if task.Expired {
 		detail = tr("The saved result has expired")
 	}

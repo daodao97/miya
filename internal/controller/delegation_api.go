@@ -98,11 +98,11 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		}
 		return s.CancelAll(r.From, r.Arguments)
 	}
-	if r.Operation == "resume" {
+	if r.Operation == "resume" || r.Operation == "pause" {
 		if !found || caller.ReadOnly {
 			return nil, errors.New("THREAD_NOT_FOUND: Receiving conversation is unavailable")
 		}
-		return c.resumeCollaboration(r.From), nil
+		return s.SetReceivingPaused(r.From, r.Operation == "pause"), nil
 	}
 	if len(r.Arguments) == 0 {
 		r.Arguments = json.RawMessage(`{}`)
@@ -125,8 +125,9 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 		result, err := coordinator.List(s.Manager, r.From, a, r.From == "")
 		if values, ok := result.(map[string]any); ok {
 			s.WithHealth(values)
-			values["paused"] = c.Collaboration.IsPaused(r.From) || s.Manager.Paused(r.From)
-			values["revision"] = s.Manager.Revision()
+			if s.IsPaused(r.From) {
+				values["paused"] = true
+			}
 		}
 		return result, err
 	case "read_task", "wait_task":
@@ -206,7 +207,12 @@ func (c *Controller) followUpTaskFromUI(taskID, message, requestID string) (any,
 		if err == nil {
 			return res, nil
 		}
-		// Fall back to direct send/queue if the target is currently busy or caller-side checks block.
+		// A direct send has no task receipt or return path. Never turn a
+		// rejected Bot follow-up into an untracked second execution.
+		if _, botChat := c.BotForPath(c.ThreadWorkspace(caller.ID)); botChat {
+			return nil, err
+		}
+		// Preserve the existing direct queue for ordinary workspaces.
 		if !strings.Contains(err.Error(), "THREAD_BUSY") && !strings.Contains(err.Error(), "CONTEXT_LOADING") {
 			return nil, err
 		}

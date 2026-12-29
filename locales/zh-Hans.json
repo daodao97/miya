@@ -2859,5 +2859,20 @@
   "workMetricPercentagePoints": "个百分点",
   "messageFontSize": "消息字体大小",
   "messageFontSizeHelp": "用于桌面端对话正文与输入框。",
-  "showInFolder": "在文件夹中显示"
+  "showInFolder": "在文件夹中显示",
+  "workAgyToolFailed": "工具执行失败，Antigravity 没有返回最终答复。请打开执行会话查看详情。",
+  "workAgyBeforeConfirmation": "Antigravity 在确认前已结束。请打开执行会话查看请求。",
+  "workAgyNoReply": "Antigravity 已结束，但没有返回最终答复。请打开执行会话查看原因。",
+  "workAgyNoReason": "Antigravity 没有返回结束原因。请先查看执行会话，再决定是否继续。",
+  "workAgyWaiting": "Antigravity 在等待输入时已停止。请打开执行会话查看请求。",
+  "workAgyInterrupted": "Antigravity 已中断，未保存最终答复。",
+  "workReceivingUnknown": "无法确认自动接收设置，请刷新后查看。",
+  "workStatusReturned": "已回传执行状态",
+  "workAnswerRequest": "请打开执行会话，处理待确认的请求。",
+  "workPauseReceiving": "暂停接收结果",
+  "workNotificationCancelled": "结果通知已取消",
+  "workSavedResult": "已保存结果",
+  "workViewDetails": "查看详情",
+  "workAgyIncomplete": "Antigravity 的答复未传输完整。请先查看执行会话，再决定是否继续。",
+  "workStatusPending": "执行状态待回传"
 }

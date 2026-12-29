@@ -202,7 +202,8 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 	go f.srv.Serve(ln)
 	go f.srv.PublishLoop()
 	t.Cleanup(func() {
-		f.srv.Stop()
+		// Stop owns controller state, including active delivery checkpoints.
+		f.serv.Do(f.srv.Stop)
 		ln.Close()
 		// Let the Claude run report its end before the state goes away.
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {

@@ -83,7 +83,10 @@ func (api *Service) Status(r mcpproto.Request) (mcpproto.StatusResult, error) {
 			last = i
 		}
 	}
-	res := mcpproto.StatusResult{Reference: c.ThreadRef(t).URL(), ID: t.ID, Title: c.ThreadTitle(t), Agent: model.ThreadAgent(t), Status: status, Reply: textutil.ClipRunes(msgfmt.LastReply(t.Messages[last+1:]), 4000)}
+	res := mcpproto.StatusResult{Reference: c.ThreadRef(t).URL(), ID: t.ID, Title: c.ThreadTitle(t), Agent: model.ThreadAgent(t), Status: status}
+	if status == subagent.Completed || status == subagent.Running {
+		res.Reply = textutil.ClipRunes(msgfmt.LastReply(t.Messages[last+1:]), 4000)
+	}
 	if card, ok := c.StateCard(t); ok {
 		res.Card = &card
 	}

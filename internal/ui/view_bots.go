@@ -132,21 +132,18 @@ func (app *App) loadBotDetail(id string) {
 	seq := b.loadSeq
 	b.Loading = true
 	b.Err = ""
-	go func() {
-		detail, err := app.C.BotDetail(id)
-		app.C.Dispatch(func() {
-			if app.Bots.SelectedID != id || app.Bots.loadSeq != seq {
-				return
-			}
-			defer app.Bump()
-			app.Bots.Loading = false
-			if err != nil {
-				app.Bots.Err = err.Error()
-				return
-			}
-			app.applyBotDetail(detail)
-		})
-	}()
+	app.C.LoadBotDetail(id, func(detail bot.Detail, err error) {
+		if app.Bots.SelectedID != id || app.Bots.loadSeq != seq {
+			return
+		}
+		defer app.Bump()
+		app.Bots.Loading = false
+		if err != nil {
+			app.Bots.Err = err.Error()
+			return
+		}
+		app.applyBotDetail(detail)
+	})
 }
 
 func (app *App) applyBotDetail(detail bot.Detail) {

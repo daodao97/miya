@@ -81,6 +81,7 @@ func TestCollaborationPhoneDispatchAndDesktopCardsShareFixedTaskData(t *testing.
 			tt := ui.NewTester(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(12)).Children(func() { p.Draw(view) })
 			}, float32(width), 750)
+			defer tt.Close()
 			tt.Frame()
 			if !tt.HasText(task.Title) || !tt.HasText("Claude Code · Completed") || !tt.HasText(task.Result.Text) {
 				t.Fatal("service task data did not reach task cards", tt.Texts())
@@ -144,6 +145,7 @@ func TestCollaborationPhoneAndDesktopCanResolveUnknownNotification(t *testing.T)
 			tt := ui.NewTester(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Justify(style.End)).Children(func() { p.Draw(v) })
 			}, float32(width), 750)
+			defer tt.Close()
 			tt.Frame()
 			if err := tt.Click("Stop tracking this notification"); err != nil {
 				t.Fatal(err)

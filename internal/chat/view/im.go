@@ -206,7 +206,7 @@ func imActivityLabel(messages []model.Message) (string, bool) {
 	if len(messages) > 1 {
 		label = fmt.Sprintf(tr("%d activities"), len(messages))
 	}
-	var running, failed, blocked, attention bool
+	var running, failed, blocked, attention, missing, ready bool
 	for _, m := range messages {
 		switch m.Status {
 		case "failed", "interrupted":
@@ -219,6 +219,8 @@ func imActivityLabel(messages []model.Message) (string, bool) {
 				return label + " · " + tr("Waiting for you"), true
 			}
 			blocked = blocked || task.Blocked != ""
+			missing = missing || task.MissingReport
+			ready = ready || task.ResultReady
 			switch dg.State(task.State) {
 			case dg.Queued, dg.Starting, dg.Running:
 				running = true
@@ -235,11 +237,17 @@ func imActivityLabel(messages []model.Message) (string, bool) {
 	if attention {
 		return label + " · " + tr("Needs attention"), true
 	}
+	if missing {
+		return label + " · " + tr("No report received"), true
+	}
 	if failed {
 		return label + " · " + tr("Failed or stopped"), true
 	}
 	if running {
 		return label + " · " + tr("Working…"), false
+	}
+	if ready {
+		return label + " · " + tr("Result ready"), false
 	}
 	return label, false
 }

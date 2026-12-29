@@ -2859,5 +2859,20 @@
   "workMetricPercentagePoints": "pp",
   "messageFontSize": "Message font size",
   "messageFontSizeHelp": "Applies to desktop conversations and the composer.",
-  "showInFolder": "Show in folder"
+  "showInFolder": "Show in folder",
+  "workAgyToolFailed": "A tool failed and Antigravity returned no final reply. Check the execution chat for details.",
+  "workAgyBeforeConfirmation": "Antigravity ended before confirmation. Open the execution chat to check the request.",
+  "workAgyNoReply": "Antigravity ended without a final reply. Open the execution chat to check what happened.",
+  "workAgyNoReason": "Antigravity returned no stop reason. Check the execution chat before continuing.",
+  "workAgyWaiting": "Antigravity stopped while waiting for input. Open the execution chat to check the request.",
+  "workAgyInterrupted": "Antigravity was interrupted. No final reply was saved.",
+  "workReceivingUnknown": "Could not confirm the receiving setting. Refresh to check it.",
+  "workStatusReturned": "Execution status returned",
+  "workAnswerRequest": "Open the execution chat to answer the pending request.",
+  "workPauseReceiving": "Pause receiving results",
+  "workNotificationCancelled": "Result notification cancelled",
+  "workSavedResult": "Saved result",
+  "workViewDetails": "View details",
+  "workAgyIncomplete": "Antigravity did not finish returning its reply. Check the execution chat before continuing.",
+  "workStatusPending": "Execution status pending delivery"
 }

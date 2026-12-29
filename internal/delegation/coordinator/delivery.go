@@ -55,7 +55,7 @@ func (s *Coordinator) deliverPending() {
 
 func (s *Coordinator) idleReceiver(t model.Thread) bool {
 	return !t.Busy && !t.Loading && !t.ReadOnly && !t.TaskPending && !s.host.TargetUnavailable(t) &&
-		len(t.Queue) == 0 && s.Reservation(t.ID) == "" && !s.host.AwaitsUser(t) && s.host.Agent(model.ThreadAgent(t)).Ready
+		len(t.Queue) == 0 && s.Reservation(t.ID) == "" && !s.host.AwaitsUser(t) && s.host.AgentProfile(model.ThreadAgent(t), t.ProfileID).Ready
 }
 
 func (s *Coordinator) allowsDelivery(d dg.Delivery) bool {

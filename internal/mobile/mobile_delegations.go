@@ -99,6 +99,7 @@ func (m *App) CollaborationPane() (*widgets.CollaborationPanel, widgets.Collabor
 	p := m.Pal
 	// Running and completed turns share the same status row and task toggle.
 	v := widgets.CollaborationPanelView{Palette: widgets.TaskPalette{Surface: p.surface, Border: p.line, Ink: p.ink, Muted: p.muted}, Capability: capability, From: from, ReadOnly: t.ReadOnly, Connected: m.Connected, Call: m.collaborationCall, OpenThread: m.openCollaborationThread, Trailing: true, ToggleElsewhere: m.View.TurnStatusVisible(t)}
+	v.BotChat = m.botComposer().id != ""
 	return m.Collaborations.Pane(from), v, true
 }
 
@@ -144,7 +145,7 @@ func (m *App) collaborationToggle() {
 	ui.DynamicOn(func() toggleKey {
 		m.revision().Get()
 		pane, v, ok := m.CollaborationPane()
-		if !ok || !v.ToggleElsewhere || pane.Hidden() {
+		if !ok || !v.ToggleElsewhere || !pane.Visible(v) {
 			return toggleKey{}
 		}
 		return toggleKey{show: true, from: v.From}

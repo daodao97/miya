@@ -37,11 +37,11 @@ type Args struct {
 	ProfileID      string `json:"profile_id,omitempty"`
 	Project        string `json:"project,omitempty"`
 	Title          string `json:"title,omitempty"`
-	Task    string `json:"task,omitempty"`
-	Context string `json:"context,omitempty"`
-	Notify  string `json:"notify,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Effort  string `json:"effort,omitempty"`
+	Task           string `json:"task,omitempty"`
+	Context        string `json:"context,omitempty"`
+	Notify         string `json:"notify,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
 	// Access is read or edit for a new conversation (narrowing only).
 	Access      string   `json:"access,omitempty"`
 	WaitSeconds *int     `json:"wait_seconds,omitempty"`
@@ -233,6 +233,9 @@ func (s *Coordinator) TaskView(task dg.Task, from string) map[string]any {
 	next := "wait_task"
 	if dg.Terminal(task.State) {
 		next = "read_result_and_continue"
+		if task.State != dg.Completed || task.Result.Availability != dg.ResultAvailable {
+			next = "check_execution_status"
+		}
 	} else if task.State == dg.NeedsAttention {
 		next = "resolve_task"
 	}
@@ -298,7 +301,9 @@ func List(manager *dg.Manager, caller string, a Args, all bool) (any, error) {
 	if out == nil {
 		out = []map[string]any{}
 	}
-	return map[string]any{"tasks": out, "next_cursor": next}, nil
+	// Publish the revision and the choice belonging to this exact page.
+	// A concurrent write must not stamp old rows with a newer revision.
+	return map[string]any{"tasks": out, "next_cursor": next, "revision": snapshot.Revision, "paused": snapshot.Paused[caller]}, nil
 }
 
 func taskNotification(v map[string]any, snapshot dg.Snapshot, id, from string) {

@@ -97,6 +97,7 @@ func taskCard(card model.DelegationCard, task dg.Task, quoteLimit, quoteLines in
 	card.Blocked = delegationExcerpt(strings.Join(task.Refused, "\n"), 320, 4)
 	card.Accepted = !task.AcceptedAt.IsZero()
 	card.Expired = task.Result.Availability == dg.ResultExpired
+	card.MissingReport = task.State == dg.Completed && task.Result.Availability == dg.ResultUnavailable
 	return card
 }
 

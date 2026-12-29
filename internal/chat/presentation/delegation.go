@@ -10,10 +10,15 @@ import (
 	"miya/internal/textutil"
 )
 
-// IsDelegationCall recognizes only start_task, the call that creates a task to
-// follow. send_thread messages an existing conversation without one, and
-// polling or reading a task stays in the surrounding activity run.
-func IsDelegationCall(m model.Message) bool { return miyaTool(m) == "start_task" }
+// A follow-up gets its own request ID and fixed result even though it
+// reuses the worker session. Ordinary messages and reads stay in activity.
+func IsDelegationCall(m model.Message) bool {
+	switch miyaTool(m) {
+	case "start_task", "tell_task":
+		return true
+	}
+	return false
+}
 
 // miyaTool names a Miya MCP call without decoding its arguments; it runs for
 // every tool row on every frame.

@@ -384,6 +384,41 @@ func (c *Controller) UpdateBot(in bot.UpdateInput) (bot.View, error) {
 	return view, nil
 }
 
+// LoadBotDetail keeps file and RPC reads off the window executor. Snapshot
+// live threads and approvals only after returning to that executor: they
+// are reactive UI state and cannot be read by a background goroutine.
+func (c *Controller) LoadBotDetail(id string, done func(bot.Detail, error)) {
+	client, source := c.Remote, c.ReferenceSource
+	var store *bot.Store
+	if client == nil {
+		var err error
+		store, err = c.ensureBotStore()
+		if err != nil {
+			c.Dispatch(func() { done(bot.Detail{}, err) })
+			return
+		}
+	}
+	go func() {
+		var detail bot.Detail
+		var err error
+		if client != nil {
+			err = client.Call("botDetail", id, &detail)
+		} else {
+			detail, err = store.Detail(id)
+		}
+		c.Dispatch(func() {
+			if c.Remote != client || c.ReferenceSource != source || (store != nil && c.botsState.store != store) {
+				done(bot.Detail{}, errors.New(tr("The connected workspace changed; retry from the original workspace")))
+				return
+			}
+			if err == nil && store != nil {
+				detail = c.enrichBotDetail(detail)
+			}
+			done(detail, err)
+		})
+	}()
+}
+
 func (c *Controller) BotDetail(id string) (bot.Detail, error) {
 	if c.Remote != nil {
 		var detail bot.Detail
@@ -590,7 +625,7 @@ func (c *Controller) OpenBot(id string, fresh bool) error {
 	}
 	if !fresh && target.HomeServerID != "" {
 		for _, t := range c.Threads() {
-			if t.ServerID == target.HomeServerID && (target.HomeAgent == "" || model.ThreadAgent(t) == target.HomeAgent) {
+			if t.ServerID == target.HomeServerID && (target.HomeAgent == "" || model.ThreadAgent(t) == target.HomeAgent) && (target.ProfileID == "" || model.ThreadProfileID(t) == target.ProfileID) {
 				c.SelectThread(t)
 				return nil
 			}
@@ -672,6 +707,11 @@ func (c *Controller) prepareBotTurn(t model.Thread, req *model.SendRequest, cwd 
 	files := bot.ReadHomeFiles(c.botsState.store.HomePath(b))
 	recentTasks := c.botRecentTasks(c.botsState.store.HomePath(b))
 	note := c.botsState.turns.PrepareWithTasks(sessionKey, b, files, b.FirstRun, recentTasks)
+	if s := c.Collaboration; s != nil && s.Manager != nil {
+		if ref := c.ThreadRef(t).URL(); ref != "" && (s.IsPaused(ref) || s.Manager.Paused(ref)) {
+			note += "\n\n[Miya: receiving_paused=true in this chat. Answer the user's message normally. Do not schedule a wake, retry a task, or ask a question just because delivery is paused. Only the owner can resume automatic delivery.]"
+		}
+	}
 	if len(b.Members) > 0 {
 		views := c.BotViews()
 		visible, _ := model.SplitReferenceContext(req.Text)
@@ -732,13 +772,17 @@ func (c *Controller) botRecentTasks(home string) []bot.RecentTask {
 		if proj == "." || proj == string(filepath.Separator) {
 			proj = ""
 		}
+		state := string(t.State)
+		if t.State == dg.Completed && t.Result.Availability != dg.ResultAvailable {
+			state = "no_final_report"
+		}
 		out = append(out, bot.RecentTask{
 			ID:       t.ID,
 			Title:    textutil.FirstNonEmpty(t.Title, t.Prompt),
 			Project:  proj,
 			RoleName: t.RoleName,
-			State:    string(t.State),
-			Waiting:  t.State == dg.NeedsAttention || t.WaitCause == "approval_or_input",
+			State:    state,
+			Waiting:  t.State == dg.Running && t.WaitCause == "approval_or_input",
 			Accepted: !t.AcceptedAt.IsZero(),
 		})
 	}

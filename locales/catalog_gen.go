@@ -34353,3 +34353,183 @@ func ShowInFolder() string {
 func (msgs Messages) ShowInFolder() string {
 	return Catalog.Format(msgs.locale, "showInFolder", nil)
 }
+
+// WorkAgyToolFailed says "A tool failed and Antigravity returned no final reply. Check the execution chat for details."
+// in the language the app shows.
+func WorkAgyToolFailed() string {
+	return Catalog.Say("workAgyToolFailed", nil)
+}
+
+// WorkAgyToolFailed says "A tool failed and Antigravity returned no final reply. Check the execution chat for details."
+// in the language of msgs.
+func (msgs Messages) WorkAgyToolFailed() string {
+	return Catalog.Format(msgs.locale, "workAgyToolFailed", nil)
+}
+
+// WorkAgyBeforeConfirmation says "Antigravity ended before confirmation. Open the execution chat to check the request."
+// in the language the app shows.
+func WorkAgyBeforeConfirmation() string {
+	return Catalog.Say("workAgyBeforeConfirmation", nil)
+}
+
+// WorkAgyBeforeConfirmation says "Antigravity ended before confirmation. Open the execution chat to check the request."
+// in the language of msgs.
+func (msgs Messages) WorkAgyBeforeConfirmation() string {
+	return Catalog.Format(msgs.locale, "workAgyBeforeConfirmation", nil)
+}
+
+// WorkAgyNoReply says "Antigravity ended without a final reply. Open the execution chat to check what happened."
+// in the language the app shows.
+func WorkAgyNoReply() string {
+	return Catalog.Say("workAgyNoReply", nil)
+}
+
+// WorkAgyNoReply says "Antigravity ended without a final reply. Open the execution chat to check what happened."
+// in the language of msgs.
+func (msgs Messages) WorkAgyNoReply() string {
+	return Catalog.Format(msgs.locale, "workAgyNoReply", nil)
+}
+
+// WorkAgyNoReason says "Antigravity returned no stop reason. Check the execution chat before continuing."
+// in the language the app shows.
+func WorkAgyNoReason() string {
+	return Catalog.Say("workAgyNoReason", nil)
+}
+
+// WorkAgyNoReason says "Antigravity returned no stop reason. Check the execution chat before continuing."
+// in the language of msgs.
+func (msgs Messages) WorkAgyNoReason() string {
+	return Catalog.Format(msgs.locale, "workAgyNoReason", nil)
+}
+
+// WorkAgyWaiting says "Antigravity stopped while waiting for input. Open the execution chat to check the request."
+// in the language the app shows.
+func WorkAgyWaiting() string {
+	return Catalog.Say("workAgyWaiting", nil)
+}
+
+// WorkAgyWaiting says "Antigravity stopped while waiting for input. Open the execution chat to check the request."
+// in the language of msgs.
+func (msgs Messages) WorkAgyWaiting() string {
+	return Catalog.Format(msgs.locale, "workAgyWaiting", nil)
+}
+
+// WorkAgyInterrupted says "Antigravity was interrupted. No final reply was saved."
+// in the language the app shows.
+func WorkAgyInterrupted() string {
+	return Catalog.Say("workAgyInterrupted", nil)
+}
+
+// WorkAgyInterrupted says "Antigravity was interrupted. No final reply was saved."
+// in the language of msgs.
+func (msgs Messages) WorkAgyInterrupted() string {
+	return Catalog.Format(msgs.locale, "workAgyInterrupted", nil)
+}
+
+// WorkReceivingUnknown says "Could not confirm the receiving setting. Refresh to check it."
+// in the language the app shows.
+func WorkReceivingUnknown() string {
+	return Catalog.Say("workReceivingUnknown", nil)
+}
+
+// WorkReceivingUnknown says "Could not confirm the receiving setting. Refresh to check it."
+// in the language of msgs.
+func (msgs Messages) WorkReceivingUnknown() string {
+	return Catalog.Format(msgs.locale, "workReceivingUnknown", nil)
+}
+
+// WorkStatusReturned says "Execution status returned"
+// in the language the app shows.
+func WorkStatusReturned() string {
+	return Catalog.Say("workStatusReturned", nil)
+}
+
+// WorkStatusReturned says "Execution status returned"
+// in the language of msgs.
+func (msgs Messages) WorkStatusReturned() string {
+	return Catalog.Format(msgs.locale, "workStatusReturned", nil)
+}
+
+// WorkAnswerRequest says "Open the execution chat to answer the pending request."
+// in the language the app shows.
+func WorkAnswerRequest() string {
+	return Catalog.Say("workAnswerRequest", nil)
+}
+
+// WorkAnswerRequest says "Open the execution chat to answer the pending request."
+// in the language of msgs.
+func (msgs Messages) WorkAnswerRequest() string {
+	return Catalog.Format(msgs.locale, "workAnswerRequest", nil)
+}
+
+// WorkPauseReceiving says "Pause receiving results"
+// in the language the app shows.
+func WorkPauseReceiving() string {
+	return Catalog.Say("workPauseReceiving", nil)
+}
+
+// WorkPauseReceiving says "Pause receiving results"
+// in the language of msgs.
+func (msgs Messages) WorkPauseReceiving() string {
+	return Catalog.Format(msgs.locale, "workPauseReceiving", nil)
+}
+
+// WorkNotificationCancelled says "Result notification cancelled"
+// in the language the app shows.
+func WorkNotificationCancelled() string {
+	return Catalog.Say("workNotificationCancelled", nil)
+}
+
+// WorkNotificationCancelled says "Result notification cancelled"
+// in the language of msgs.
+func (msgs Messages) WorkNotificationCancelled() string {
+	return Catalog.Format(msgs.locale, "workNotificationCancelled", nil)
+}
+
+// WorkSavedResult says "Saved result"
+// in the language the app shows.
+func WorkSavedResult() string {
+	return Catalog.Say("workSavedResult", nil)
+}
+
+// WorkSavedResult says "Saved result"
+// in the language of msgs.
+func (msgs Messages) WorkSavedResult() string {
+	return Catalog.Format(msgs.locale, "workSavedResult", nil)
+}
+
+// WorkViewDetails says "View details"
+// in the language the app shows.
+func WorkViewDetails() string {
+	return Catalog.Say("workViewDetails", nil)
+}
+
+// WorkViewDetails says "View details"
+// in the language of msgs.
+func (msgs Messages) WorkViewDetails() string {
+	return Catalog.Format(msgs.locale, "workViewDetails", nil)
+}
+
+// WorkAgyIncomplete says "Antigravity did not finish returning its reply. Check the execution chat before continuing."
+// in the language the app shows.
+func WorkAgyIncomplete() string {
+	return Catalog.Say("workAgyIncomplete", nil)
+}
+
+// WorkAgyIncomplete says "Antigravity did not finish returning its reply. Check the execution chat before continuing."
+// in the language of msgs.
+func (msgs Messages) WorkAgyIncomplete() string {
+	return Catalog.Format(msgs.locale, "workAgyIncomplete", nil)
+}
+
+// WorkStatusPending says "Execution status pending delivery"
+// in the language the app shows.
+func WorkStatusPending() string {
+	return Catalog.Say("workStatusPending", nil)
+}
+
+// WorkStatusPending says "Execution status pending delivery"
+// in the language of msgs.
+func (msgs Messages) WorkStatusPending() string {
+	return Catalog.Format(msgs.locale, "workStatusPending", nil)
+}

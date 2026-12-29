@@ -44,38 +44,54 @@ func (s *Coordinator) InterruptTask(task dg.Task) error {
 	return err
 }
 
-// pause holds deliveries to ref on the controller's thread and in the store.
-// Each pause starts a generation, so a resume already in flight cannot undo it.
-func (s *Coordinator) Pause(ref string) {
+// SetReceivingPaused is called only from the controller executor. Enqueue
+// the write now, in click order, even if the phone disconnects or the
+// goroutines awaiting the replies run in reverse order. A pause takes
+// effect before the write. A resume takes effect only after it commits.
+func (s *Coordinator) SetReceivingPaused(ref string, paused bool) async.Reply {
 	if s.pausedRefs == nil {
 		s.pausedRefs = map[string]bool{}
 	}
 	if s.pauseGen == nil {
 		s.pauseGen = map[string]uint64{}
 	}
-	s.pausedRefs[ref] = true
-	s.pauseGen[ref]++
-	if s.Manager != nil {
-		s.Post(func() { _ = s.Manager.Pause(ref, true) })
+	if paused {
+		s.pausedRefs[ref] = true
+		s.pauseGen[ref]++
 	}
-}
-
-// Runs on the controller executor. A later Stop must win over an in-flight
-// resume, even if it arrives between the durable write and this callback.
-func (s *Coordinator) Resume(ref string) async.Reply {
 	generation := s.pauseGeneration(ref)
-	return func() (any, error) {
-		return s.Call(func() (any, error) {
-			if err := s.Manager.Pause(ref, false); err != nil {
-				return nil, err
+	type reply struct {
+		paused bool
+		err    error
+	}
+	done := make(chan reply, 1)
+	s.Post(func() {
+		if s.LoadError != nil {
+			done <- reply{err: s.LoadError}
+			return
+		}
+		if err := s.Manager.Pause(ref, paused); err != nil {
+			done <- reply{err: err}
+			return
+		}
+		_, _ = s.OnMain(func() (any, error) {
+			if !paused && generation == s.pauseGeneration(ref) {
+				delete(s.pausedRefs, ref)
 			}
-			return s.OnMain(func() (any, error) {
-				if s.pauseGeneration(ref) == generation {
-					delete(s.pausedRefs, ref)
-				}
-				return map[string]any{"paused": s.IsPaused(ref)}, nil
-			})
+			done <- reply{paused: s.IsPaused(ref)}
+			return nil, nil
 		})
+	})
+	return func() (any, error) {
+		select {
+		case result := <-done:
+			if result.err != nil {
+				return nil, result.err
+			}
+			return map[string]any{"paused": result.paused}, nil
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		}
 	}
 }
 

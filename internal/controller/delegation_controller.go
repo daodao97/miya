@@ -78,8 +78,10 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("THREAD_BUSY: Target owns an active native goal or schedule")
 		}
 		if !target.HistoryLoaded {
-			c.prefetchThread(target.ID)
-			return dg.StartInput{}, errors.New("CONTEXT_LOADING: Target history is not loaded")
+			// Reference prefetch only fills the read-only mention cache. An
+			// existing worker must actually load its own history before input.
+			c.BackendOf(target).Open(target)
+			return dg.StartInput{}, errors.New("CONTEXT_LOADING: Target history is loading. Retry the same request after it loads")
 		}
 	} else {
 		if reqProfile != "" {

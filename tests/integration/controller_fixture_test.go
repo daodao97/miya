@@ -8,6 +8,7 @@ import (
 
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/appmodel"
+	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
 	projectmodel "miya/internal/project/model"
@@ -42,26 +43,34 @@ func (d *testDispatch) drain() {
 	}
 }
 
+// The headless service and the UI normally live in different processes.
+// The in-process fixture uses the service executor and invalidation hook,
+// without touching the test window's global MyGo dependency tracker.
+func serverValue[T any](value T) (func() T, func(T)) {
+	return func() T { return value }, func(next T) { value = next; uiruntime.Invalidate() }
+}
+
 // serverController is a controller with every signal the service reads.
 func serverController(dir, claudeBin string) *controller.Controller {
 	c := &controller.Controller{WindowState: appmodel.WindowState{ReferenceSource: testReferenceSource, Cwd: dir, Ctx: context.Background(), ProjectCache: map[string][]model.Thread{}}, ClaudeBinary: claudeBin}
-	c.Agent, c.SetAgent = uiruntime.CreateSignal(appmodel.AgentCodex)
-	c.DraftPermission, c.SetDraftPermission = uiruntime.CreateSignal("")
-	c.Projects, c.SetProjects = uiruntime.CreateSignal([]projectmodel.Project{{Name: "demo", Path: dir}})
-	c.Threads, c.SetThreads = uiruntime.CreateSignal([]model.Thread{})
-	c.Active, c.SetActive = uiruntime.CreateSignal(0)
-	c.Draft, c.SetDraft = uiruntime.CreateSignal("")
-	c.Model, c.SetModel = uiruntime.CreateSignal("")
-	c.Effort, c.SetEffort = uiruntime.CreateSignal("")
-	c.PermissionPolicy, c.SetPermissionPolicy = uiruntime.CreateSignal("on-request")
-	c.Locale, c.SetLocale = uiruntime.CreateSignal("en")
-	c.Models, c.SetModels = uiruntime.CreateSignal([]codex.Model{})
-	c.Attachments, c.SetAttachments = uiruntime.CreateSignal([]string{})
-	c.Status, c.SetStatus = uiruntime.CreateSignal("")
-	c.Ready, c.SetReady = uiruntime.CreateSignal(false)
-	c.Approvals, c.SetApprovals = uiruntime.CreateSignal([]codex.Approval{})
-	c.HistoryStatus, c.SetHistoryStatus = uiruntime.CreateSignal("")
-	c.Revision, c.SetRevision = uiruntime.CreateSignal(0)
+	c.Agent, c.SetAgent = serverValue(appmodel.AgentCodex)
+	c.DraftPermission, c.SetDraftPermission = serverValue("")
+	c.Projects, c.SetProjects = serverValue([]projectmodel.Project{{Name: "demo", Path: dir}})
+	c.Threads, c.SetThreads = serverValue([]model.Thread{})
+	c.Bots, c.SetBots = serverValue([]bot.View{})
+	c.Active, c.SetActive = serverValue(0)
+	c.Draft, c.SetDraft = serverValue("")
+	c.Model, c.SetModel = serverValue("")
+	c.Effort, c.SetEffort = serverValue("")
+	c.PermissionPolicy, c.SetPermissionPolicy = serverValue("on-request")
+	c.Locale, c.SetLocale = serverValue("en")
+	c.Models, c.SetModels = serverValue([]codex.Model{})
+	c.Attachments, c.SetAttachments = serverValue([]string{})
+	c.Status, c.SetStatus = serverValue("")
+	c.Ready, c.SetReady = serverValue(false)
+	c.Approvals, c.SetApprovals = serverValue([]codex.Approval{})
+	c.HistoryStatus, c.SetHistoryStatus = serverValue("")
+	c.Revision, c.SetRevision = serverValue(0)
 	return c
 }
 

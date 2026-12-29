@@ -54,6 +54,12 @@ func (m *Manager) Observe(e Event) error {
 		if t.SessionEpoch == "" {
 			t.SessionEpoch = e.SessionEpoch
 		}
+		if Terminal(t.State) {
+			// Only missing identities can be filled in late. A repeated
+			// acknowledgement must not invalidate a frozen review revision.
+			s.Tasks[t.ID] = t
+			return nil
+		}
 		if e.SubmissionPhase != "" {
 			if e.SubmissionPhase != PhaseSubmitting {
 				return errCode("INVALID_ARGUMENT", "Invalid native submission phase")
@@ -62,10 +68,6 @@ func (m *Manager) Observe(e Event) error {
 		}
 		if e.Sequence != 0 {
 			t.LastSequence = e.Sequence
-		}
-		if Terminal(t.State) {
-			s.Tasks[t.ID] = t
-			return nil
 		}
 		if t.State == Queued {
 			return errCode("INVALID_STATE", "An unclaimed task cannot receive native events")
@@ -303,10 +305,13 @@ func (m *Manager) NotificationText(d Delivery) string {
 		return b.String()
 	}
 	var b strings.Builder
-	b.WriteString(model.DelegationNoticeHeading + " Read each fixed result with read_task, assess the findings, and continue the user's original task. Report issues, apply authorized fixes, and verify the outcome as needed; do not stop at acknowledging completion. Execution state alone does not establish correctness.\n")
+	b.WriteString(model.DelegationNoticeHeading + " Read each fixed result with read_task, assess the findings, and continue the user's original task. Report issues, apply authorized fixes, and verify the outcome as needed; do not stop at acknowledging completion. Only a completed execution with result.availability=available has a final report. Explain a missing or interrupted result without repeating the task or substituting an earlier reply.\n")
 	for _, id := range d.TaskIDs {
 		t := s.Tasks[id]
 		fmt.Fprintf(&b, "- %s: %s (task_id: %s, session: %s)\n", t.Title, t.State, id, t.Target)
+		if t.State != Completed || t.Result.Availability != ResultAvailable {
+			b.WriteString("  No confirmed final report. Read this execution's status and reason before responding.\n")
+		}
 		if len(t.Refused) > 0 {
 			b.WriteString("  Miya refused these actions, which the task's access level does not allow; if the user's task needs them, do them here, where the user approves them:\n")
 			for _, r := range t.Refused {

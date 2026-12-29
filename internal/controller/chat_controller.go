@@ -1145,15 +1145,21 @@ func (c *Controller) StopThread(id int) {
 		return
 	}
 	t := c.ThreadWithID(id)
-	c.stopFollowUps(t)
-	if c.Collaboration != nil {
-		ref := c.ThreadRef(t).URL()
-		if ref != "" {
-			c.Collaboration.Pause(ref)
-		}
+	// In a Bot chat the stop button belongs to this generation only. In
+	// particular a stale stop must never change the owner's receive choice.
+	// Other workspaces retain their explicit stop-and-hold semantics.
+	_, botChat := c.BotForPath(c.ThreadWorkspace(id))
+	if !botChat {
+		c.stopFollowUps(t)
 	}
 	if !t.Busy && c.ClaudeRuns[t.ID] == nil {
 		return
+	}
+	if !botChat && c.Collaboration != nil {
+		ref := c.ThreadRef(t).URL()
+		if ref != "" {
+			c.Collaboration.SetReceivingPaused(ref, true)
+		}
 	}
 	c.Update(t.ID, func(t *model.Thread) { t.StopRequested = true; t.Status = "Stopping…" })
 	c.BackendOf(t).Stop(t)

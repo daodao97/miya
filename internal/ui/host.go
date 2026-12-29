@@ -78,7 +78,7 @@ type Host interface {
 	BotViews() []bot.View
 	BotModelChoices(agentID, profileID string) ([]string, []string)
 	BotForPath(path string) (bot.Bot, bool)
-	BotDetail(id string) (bot.Detail, error)
+	LoadBotDetail(id string, done func(bot.Detail, error))
 	CreateBot(bot.CreateInput) (bot.View, error)
 	UpdateBot(bot.UpdateInput) (bot.View, error)
 	SaveBotFiles(bot.FilesUpdate) (bot.Detail, error)

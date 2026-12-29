@@ -141,6 +141,9 @@ func (c *Controller) phoneThread(id int) phoneThread {
 		}
 	}
 	for path, threads := range c.ProjectCache {
+		if path == c.Cwd {
+			continue
+		}
 		for _, t := range threads {
 			if t.ID == id {
 				return c.phoneThreadSnapshot(t, path)
@@ -166,6 +169,9 @@ func (c *Controller) PhoneThreadFor(r remote.Request) phoneThread {
 		}
 	}
 	for path, threads := range c.ProjectCache {
+		if path == c.Cwd {
+			continue // the active workspace has a newer, authoritative list
+		}
 		for _, t := range threads {
 			if match(t, path) {
 				return c.phoneThreadSnapshot(t, path)
@@ -789,16 +795,15 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 	}
 	project := r.Project
 	if r.Thread != 0 || r.ServerID != "" {
-		lookup := r
-		// Allow follow-up requests to specify a different target Agent/ProfileID
-		// without breaking lookup of the existing conversation.
-		if r.Thread != 0 {
-			lookup.Agent = ""
-			lookup.ProfileID = ""
-		}
-		resolved := c.PhoneThreadFor(lookup)
-		if !resolved.Found && r.Thread != 0 {
-			resolved = c.phoneThread(r.Thread)
+		resolved := c.PhoneThreadFor(r)
+		// A profile switch names the destination agent, but still carries
+		// the original session and workspace. A recycled number alone must
+		// never redirect a delayed phone message to another conversation.
+		if !resolved.Found && r.Thread != 0 && r.ServerID != "" && (r.Agent != "" || r.ProfileID != "") {
+			cur := c.phoneThread(r.Thread)
+			if cur.Found && cur.Thread.ServerID == r.ServerID && (r.Project == "" || cur.cwd == r.Project) {
+				resolved = cur
+			}
 		}
 		if !resolved.Found {
 			if c.Connecting || !c.Ready() || c.HistoryStatus() == "Loading conversations…" {
@@ -810,7 +815,10 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 			return phoneSendResult{Err: tr("Send from the project computer to use this paired agent")}
 		}
 		project = resolved.cwd
-		if project == c.Cwd {
+		// An existing Bot chat already has a workspace. Submitting by
+		// thread keeps it there without switching the desktop's project.
+		_, botChat := c.BotForPath(project)
+		if project == c.Cwd || botChat {
 			t := resolved.Thread
 			switch {
 			case t.Loading:
