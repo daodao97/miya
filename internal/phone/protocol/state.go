@@ -82,6 +82,7 @@ type State struct {
 	Status          string                  `json:"status"`
 	Approvals       []interaction.Request   `json:"approvals"`
 	Agents          []AgentOptions          `json:"agents"`
+	PairedComputers []PairedComputer        `json:"pairedComputers,omitempty"`
 	Profiles        []profile.View          `json:"profiles,omitempty"`
 	ProfileDefaults map[string]string       `json:"profileDefaults,omitempty"`
 	Quotas          []AgentQuota            `json:"quotas,omitempty"`
@@ -224,4 +225,31 @@ type Commands struct {
 	Agent    string                 `json:"agent,omitempty"`
 	Project  string                 `json:"project"`
 	Commands []model.ComposerChoice `json:"commands"`
+}
+
+// PairedComputer identifies a computer paired with the connected desktop whose
+// agents can be used on the desktop's local projects. Pairing links are never
+// exposed to phones.
+type PairedComputer struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AgentOnly bool   `json:"agentOnly,omitempty"`
+}
+
+// PairedAgentOption describes one selectable agent/account on a paired computer.
+type PairedAgentOption struct {
+	Agent       string        `json:"agent"`
+	ProfileID   string        `json:"profileId"`
+	ProfileName string        `json:"profileName,omitempty"`
+	Model       string        `json:"model,omitempty"`
+	Effort      string        `json:"effort,omitempty"`
+	Models      []ModelOption `json:"models,omitempty"`
+	Efforts     []string      `json:"efforts,omitempty"`
+}
+
+// PairedAgentCatalogReply answers a phone's paired-agents lookup for DeviceID.
+type PairedAgentCatalogReply struct {
+	RequestID string              `json:"requestId,omitempty"`
+	DeviceID  string              `json:"deviceId"`
+	Options   []PairedAgentOption `json:"options,omitempty"`
 }

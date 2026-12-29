@@ -74,15 +74,6 @@ func (c *Controller) openPaired(t model.Thread) bool {
 	return true
 }
 
-func pairedWorkspace(id string) (workspaces.Workspace, bool) {
-	store, err := workspaces.Load()
-	if err != nil {
-		return workspaces.Workspace{}, false
-	}
-	w, ok := store.Find(id)
-	return w, ok && w.Link != "" && w.ID != workspaces.Local
-}
-
 func (c *Controller) submitPaired(t model.Thread, req model.SendRequest, replaceFrom int) int {
 	if c.Closed || c.RemoteHost() || req.ExecutionID != "" || t.Automation != "" || agentpolicy.Unattended(req.Policy) ||
 		req.From != nil && req.From.Kind != model.SourceRetry || req.EditBranch != nil {
@@ -110,7 +101,7 @@ func (c *Controller) submitPaired(t model.Thread, req model.SendRequest, replace
 	if !c.hasHostProject(cwd) || c.isInternalWorkspace(cwd) || !pairedAgentSupported(req.Agent) || d.ProfileID == "" {
 		return c.pairedError(tr("Choose a local project and an available paired agent"))
 	}
-	w, ok := pairedWorkspace(d.ID)
+	w, ok := c.pairedWorkspaceByID(d.ID)
 	if !ok {
 		return c.pairedError(tr("The agent computer is no longer paired. Check your workspaces."))
 	}
@@ -231,7 +222,7 @@ func (r *pairedRun) active(ctx context.Context) bool {
 	if !t.Busy || t.StopRequested || t.TurnID != r.turnID || t.AgentDevice.ID != r.deviceID {
 		return false
 	}
-	_, ok := pairedWorkspace(r.deviceID)
+	_, ok := r.c.pairedWorkspaceByID(r.deviceID)
 	return ok
 }
 

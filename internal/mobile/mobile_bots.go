@@ -32,6 +32,7 @@ const (
 
 type MobileBots struct {
 	Feed          widgets.WorkFeed
+	Track         widgets.TrackDraft
 	Mode          string // "", "create", "detail"
 	Tab           int    // mobileBotTabGeneral..mobileBotTabChannels
 	SelectedID    string

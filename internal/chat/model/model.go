@@ -14,8 +14,9 @@ type Message struct {
 	ExecutionID   string               `json:"executionId,omitempty"`
 	MemoryControl bool                 `json:"memoryControl,omitempty"`
 	MemoryTurnID  string               `json:"memoryTurnId,omitempty"`
-	Memory        *MemoryNotice        `json:"memory,omitempty"`
-	HandoffTitle  string               `json:"handoffTitle,omitempty"`
+	Memory         *MemoryNotice        `json:"memory,omitempty"`
+	QuestionAnswer *QuestionAnswerCard  `json:"questionAnswer,omitempty"`
+	HandoffTitle   string               `json:"handoffTitle,omitempty"`
 	// From is who sent a user message the person did not write.
 	From           *MessageSource `json:"from,omitempty"`
 	Parts          []MessagePart  `json:"parts,omitempty"`
@@ -35,6 +36,21 @@ type Message struct {
 	// Agents are the sub-agents the message started or reports on, as its
 	// agent's adapter normalized them.
 	Agents []SubAgent `json:",omitempty"`
+}
+
+// QuestionAnswerCard records the person's selections for an ask_question-style
+// interaction so their choices remain visible in the conversation after submit.
+type QuestionAnswerCard struct {
+	Items   []QuestionAnswerItem `json:"items,omitempty"`
+	Skipped bool                 `json:"skipped,omitempty"`
+}
+
+// QuestionAnswerItem holds one question and the answer(s) the person gave.
+type QuestionAnswerItem struct {
+	Header   string   `json:"header,omitempty"`
+	Question string   `json:"question"`
+	Answers  []string `json:"answers,omitempty"`
+	Secret   bool     `json:"secret,omitempty"`
 }
 
 // StatusStopped is the Thread.Status every adapter writes when the person

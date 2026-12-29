@@ -16,6 +16,7 @@ type composerMode struct {
 }
 
 func (app *App) chatView() {
+	app.botSummaryBanner()
 	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {
 		type homeKey struct {
 			cwd, project, agent, botID string
@@ -164,11 +165,11 @@ func (app *App) suggestion(symbol, text, prompt string) {
 func (app *App) homeProjectPicker() {
 
 	open := app.boundBool(func() bool { return app.projectMenuOpen }, func(value bool) { app.projectMenuOpen = value })
-	pick := widgets.Quiet().Key("pick-project").Label(app.project()).Tooltip(tr("Select project")).Style(s.Height(34), s.MaxWidth(s.Percent(100)), s.PaddingX(12), s.Gap(7), s.Radius(10), s.Background(widgets.Subtle), widgets.HoverColors)
+	pick := widgets.Quiet().Key("pick-project").Label(app.project()).Tooltip(tr("Select project")).Style(s.Height(30), s.MaxWidth(s.Percent(100)), s.PaddingX(10), s.Gap(6), s.Radius(8), widgets.HoverColors)
 	pick.Children(func() {
 		widgets.Icon("folder", 16, widgets.Muted)
-		ui.Text(app.project()).Style(s.MinWidth(0), s.FontSize(widgets.TypeTitle), s.FontWeight(500), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
-		widgets.Turn(widgets.Icon("chevron-down", 13, widgets.Faint).Key("chevron"), app.projectMenuOpen, 180)
+		ui.Text(app.project()).Style(s.MinWidth(0), s.FontSize(widgets.TypeTitle), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+		widgets.Turn(widgets.Icon("chevron-down", 13, widgets.Muted).Key("chevron"), app.projectMenuOpen, 180)
 	})
 	pick.OnClick(func() {
 		defer app.Bump()

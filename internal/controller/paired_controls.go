@@ -19,11 +19,59 @@ import (
 // Draft and unsent model choices are window-local. Only a submitted turn
 // changes the conversation on the project service.
 type pairedState struct {
-	draft   model.Thread
-	options map[string]svcproto.AgentOption
-	choices map[int]model.AgentConfig
-	runs    map[int]*pairedRun
-	connect func(context.Context, string) (*svcclient.Client, error)
+	draft      model.Thread
+	options    map[string]svcproto.AgentOption
+	choices    map[int]model.AgentConfig
+	runs       map[int]*pairedRun
+	connect    func(context.Context, string) (*svcclient.Client, error)
+	workspaces func() ([]workspaces.Workspace, error)
+	catalog    func(context.Context, string) ([]svcproto.AgentOption, error)
+}
+
+func (c *Controller) pairedWorkspaces() []workspaces.Workspace {
+	if c.RemoteHost() {
+		return nil
+	}
+	var items []workspaces.Workspace
+	if c.paired.workspaces != nil {
+		var err error
+		items, err = c.paired.workspaces()
+		if err != nil {
+			return nil
+		}
+	} else {
+		store, err := workspaces.Load()
+		if err != nil {
+			return nil
+		}
+		items = store.Items
+	}
+	var out []workspaces.Workspace
+	for _, item := range items {
+		if item.ID != "" && item.ID != workspaces.Local && item.Link != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (c *Controller) pairedWorkspaceByID(id string) (workspaces.Workspace, bool) {
+	if id == "" || id == workspaces.Local {
+		return workspaces.Workspace{}, false
+	}
+	for _, w := range c.pairedWorkspaces() {
+		if w.ID == id {
+			return w, true
+		}
+	}
+	return workspaces.Workspace{}, false
+}
+
+func (c *Controller) loadPairedCatalog(ctx context.Context, link string) ([]svcproto.AgentOption, error) {
+	if c.paired.catalog != nil {
+		return c.paired.catalog(ctx, link)
+	}
+	return workspaces.AgentCatalog(ctx, link)
 }
 
 func pairedProfile(d model.AgentDevice) string {

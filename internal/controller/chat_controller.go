@@ -651,6 +651,7 @@ func (c *Controller) applyThreadUpdate(path string, active bool, src []model.Thr
 	c.checkpointOnThreadUpdate(old, *next, path)
 	c.autoResumeOnThreadUpdate(old, *next, path)
 	c.botOnThreadUpdate(old, *next, path)
+	c.trackedThreadOnUpdate(old, *next, path)
 	if active && len(c.Handoffs) > 0 {
 		c.refreshHandoffs(next.ID)
 	}

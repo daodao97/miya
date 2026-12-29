@@ -154,9 +154,12 @@ type wheelItem struct{ key, label string }
 // it was, puts the text back.
 func (m *App) composerPanel(agent string) {
 	p := m.Pal
+	paired := m.activeAgentDevice()
 	ui.Column().Key("panel").Style(style.Width(style.Fill), style.Gap(12), style.Padding(6, 4, 0, 0)).Children(func() {
-		m.attachmentTiles()
-		if m.compose == composePermissions {
+		if paired.ID == "" {
+			m.attachmentTiles()
+		}
+		if paired.ID == "" && m.compose == composePermissions {
 			o := m.SendOptions(agent)
 			var items []wheelItem
 			current := 0
@@ -182,7 +185,16 @@ func (m *App) composerPanel(agent string) {
 				}
 			}
 			if len(items) == 0 {
-				ui.Text(tr("Connect to your desktop to select a model")).Style(style.FontSize(m.Font(14)), style.TextColor(p.muted), style.Padding(8, 6))
+				if paired.ID != "" && m.paired.loading {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(8, 6)).Children(func() {
+						ui.Spinner().Style(style.FontSize(m.Font(13)))
+						ui.Text(tr("Loading agents…")).Style(style.FontSize(m.Font(14)), style.TextColor(p.muted))
+					})
+				} else if paired.ID != "" && m.paired.problem != "" {
+					ui.Text(m.paired.problem).Style(style.FontSize(m.Font(13)), style.TextColor(p.danger), style.Padding(8, 6))
+				} else {
+					ui.Text(tr("Connect to your desktop to select a model")).Style(style.FontSize(m.Font(14)), style.TextColor(p.muted), style.Padding(8, 6))
+				}
 			} else {
 				m.choiceWheel(agent, items, current, func(i int) {
 					o.Model, o.Effort = models[i].Value, models[i].DefaultEffort
@@ -190,7 +202,11 @@ func (m *App) composerPanel(agent string) {
 				})
 			}
 		}
-		m.profileStrip(agent)
+		if paired.ID != "" {
+			m.pairedComposerInfo(paired)
+		} else {
+			m.profileStrip(agent)
+		}
 		if m.chatBot(m.ComposerProject()).ID != "" && m.compose == composeModels {
 			if levels, at := m.effortLevels(agent); len(levels) > 0 {
 				effort := ""
@@ -594,6 +610,9 @@ func (m *App) panelTools(agent string) {
 			}, func() { ui.Spacer().Key("gap:" + id) })
 		})
 		ui.Spacer()
+		if m.activeAgentDevice().ID != "" {
+			return
+		}
 		files := m.phoneButton().Style(style.Width(48), style.Height(48), style.Padding(0), style.Justify(style.Center)).Label(tr("Choose files"))
 		files.Children(func() { widgets.Icon("paperclip", 26, p.ink.Alpha(0.6)) })
 		files.OnClick(func() {

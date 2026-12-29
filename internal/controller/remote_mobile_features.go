@@ -37,6 +37,12 @@ func (c *Controller) phoneOptionsForAgent(id string) phoneproto.AgentOptions {
 	return a
 }
 
+func hasExplicitModelOptions(options []agent.ModelOption) bool {
+	return slices.ContainsFunc(options, func(option agent.ModelOption) bool {
+		return option.Value != ""
+	})
+}
+
 func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID string) (model.SendRequest, error) {
 	if agentID == "" {
 		agentID = appmodel.AgentCodex
@@ -61,6 +67,11 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 		selected := slices.IndexFunc(options, func(option agent.ModelOption) bool {
 			return option.Value == modelVal
 		})
+		// Antigravity discovers its model catalog asynchronously per workspace.
+		// Before any models have been discovered (cold start or in-flight probe),
+		// avoid rejecting a phone's cached model; the live ACP session validates
+		// it directly and populates the catalog.
+		catalogPending := agentID == agentmeta.Antigravity && !hasExplicitModelOptions(options)
 		if selected < 0 {
 			nonDefaultProfile := pid != "" && pid != c.DefaultProfileID(agentID)
 			if nonDefaultProfile {
@@ -71,24 +82,26 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 				selected = slices.IndexFunc(options, func(option agent.ModelOption) bool {
 					return option.Value == ""
 				})
-			} else {
+			} else if !catalogPending {
 				return req, fmt.Errorf("Model %s is unavailable. Select another model.", r.Options.Model)
 			}
 		}
 		effort := r.Options.Effort
-		var allowedEfforts []string
-		if selected >= 0 {
-			allowedEfforts = options[selected].Efforts
-		}
-		if len(allowedEfforts) == 0 {
-			allowedEfforts = backend.EffortChoices()
-		}
-		if effort != "" && !slices.Contains(allowedEfforts, effort) {
-			if agentID != agentmeta.Antigravity {
-				return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+		if !catalogPending {
+			var allowedEfforts []string
+			if selected >= 0 {
+				allowedEfforts = options[selected].Efforts
 			}
-			// Phones can have saved a level from an older Antigravity catalog.
-			effort = ""
+			if len(allowedEfforts) == 0 {
+				allowedEfforts = backend.EffortChoices()
+			}
+			if effort != "" && !slices.Contains(allowedEfforts, effort) {
+				if agentID != agentmeta.Antigravity {
+					return req, errors.New("This model does not support the selected reasoning effort. Select another level.")
+				}
+				// Phones can have saved a level from an older Antigravity catalog.
+				effort = ""
+			}
 		}
 		req.Model, req.Effort = modelVal, effort
 	}

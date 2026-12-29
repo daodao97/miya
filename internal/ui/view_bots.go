@@ -39,6 +39,7 @@ func botPanes() []paneTab {
 
 type botsUI struct {
 	Feed          widgets.WorkFeed
+	Track         widgets.TrackDraft
 	Mode          string // "", "create", "detail"
 	Tab           int    // BotTabGeneral..BotTabChannels
 	SelectedID    string

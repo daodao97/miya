@@ -21,6 +21,7 @@ import (
 	phoneproto "miya/internal/phone/protocol"
 	phoneserver "miya/internal/phone/server"
 	"miya/internal/remote"
+	"miya/internal/service/workspaces"
 	"miya/internal/thumbnail"
 	"miya/internal/translate"
 )
@@ -62,6 +63,9 @@ type phoneSession struct {
 	cmdAgent          string
 	desktopVoiceToken string
 	lastDesktopVoice  []byte
+	pairedMu          sync.Mutex
+	pairedCancel      context.CancelFunc
+	pairedWG          sync.WaitGroup
 }
 
 type previewRequest struct {
@@ -120,6 +124,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"drain-queue":          (*phoneSession).onQueueAction,
 	"respond":              (*phoneSession).onRespond,
 	"commands":             (*phoneSession).onCommands,
+	"paired-agents":        (*phoneSession).onPairedAgents,
 }
 
 // onPing replies immediately with a ping frame so a phone returning from the
@@ -685,6 +690,10 @@ func (ps *phoneSession) onRetry(r remote.Request) bool {
 		}
 		req := appmodel.RetryRequest{ThreadID: t.Thread.ID, MessageID: r.MessageID}
 		if r.Op == "retry-with-profile" {
+			if t.Thread.AgentDevice.ID != "" {
+				f.Error = tr("Start a new conversation to change the agent computer or account")
+				return f
+			}
 			if strings.TrimSpace(r.TargetAgent) == "" || strings.TrimSpace(r.TargetProfileID) == "" {
 				f.Error = "Missing retry target"
 				return f
@@ -748,6 +757,101 @@ func (ps *phoneSession) onCommands(r remote.Request) bool {
 	if ps.cmdAgent == "" {
 		ps.cmdAgent = agentmeta.LegacyCommandAgent()
 	}
+	return true
+}
+
+func (ps *phoneSession) cancelPairedCatalog() {
+	ps.pairedMu.Lock()
+	if ps.pairedCancel != nil {
+		ps.pairedCancel()
+		ps.pairedCancel = nil
+	}
+	ps.pairedMu.Unlock()
+}
+
+func (c *Controller) phonePairedComputers() []phoneproto.PairedComputer {
+	items := c.pairedWorkspaces()
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]phoneproto.PairedComputer, 0, len(items))
+	for _, item := range items {
+		out = append(out, phoneproto.PairedComputer{
+			ID:        item.ID,
+			Name:      item.Name,
+			AgentOnly: item.AgentOnly(),
+		})
+	}
+	return out
+}
+
+func (ps *phoneSession) onPairedAgents(r remote.Request) bool {
+	deviceID := strings.TrimSpace(r.AgentDeviceID)
+	reqID := r.RequestID
+	reply := phoneproto.PairedAgentCatalogReply{RequestID: reqID, DeviceID: deviceID}
+	type lookupTarget struct {
+		link string
+		ok   bool
+	}
+	target, alive := async.OnMain(ps.ctx, ps.c.Dispatch, func() lookupTarget {
+		w, ok := ps.c.pairedWorkspaceByID(deviceID)
+		return lookupTarget{link: w.Link, ok: ok}
+	})
+	if !alive {
+		return false
+	}
+	if !target.ok {
+		data, _ := json.Marshal(reply)
+		return ps.send(remote.Frame{
+			Type:      "paired-agents",
+			RequestID: reqID,
+			Data:      data,
+			Error:     tr("The agent computer is no longer paired. Check your workspaces."),
+		})
+	}
+	ps.pairedMu.Lock()
+	if ps.pairedCancel != nil {
+		ps.pairedCancel()
+	}
+	reqCtx, cancel := context.WithCancel(ps.ctx)
+	ps.pairedCancel = cancel
+	ps.pairedWG.Add(1)
+	ps.pairedMu.Unlock()
+
+	go func() {
+		defer ps.pairedWG.Done()
+		defer cancel()
+		opts, err := ps.c.loadPairedCatalog(reqCtx, target.link)
+		if reqCtx.Err() != nil {
+			return
+		}
+		frame := remote.Frame{Type: "paired-agents", RequestID: reqID}
+		if err != nil {
+			frame.Error = workspaces.AgentConnectionMessage(err)
+		} else {
+			for _, o := range opts {
+				po := phoneproto.PairedAgentOption{
+					Agent:       o.Agent,
+					ProfileID:   o.ProfileID,
+					ProfileName: o.ProfileName,
+					Model:       o.Model,
+					Effort:      o.Effort,
+					Efforts:     append([]string(nil), o.Efforts...),
+				}
+				for _, m := range o.Models {
+					po.Models = append(po.Models, phoneproto.ModelOption{
+						Value:         m.Value,
+						Label:         m.Label,
+						Efforts:       append([]string(nil), m.Efforts...),
+						DefaultEffort: m.DefaultEffort,
+					})
+				}
+				reply.Options = append(reply.Options, po)
+			}
+		}
+		frame.Data, _ = json.Marshal(reply)
+		_ = ps.send(frame)
+	}()
 	return true
 }
 

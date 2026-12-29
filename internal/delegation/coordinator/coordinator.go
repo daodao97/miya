@@ -348,6 +348,9 @@ func (s *Coordinator) Tick() {
 	if err := s.Manager.ExpireDeliveries(); err != nil {
 		return
 	}
+	if err := s.Manager.ExpireTrackedThreads(); err != nil {
+		return
+	}
 	if now := time.Now(); !now.Before(s.nextCollection) {
 		if err := s.Manager.Collect(); err != nil {
 			message := err.Error()

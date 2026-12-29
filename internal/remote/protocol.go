@@ -134,9 +134,12 @@ type Request struct {
 	// ServerID is the durable identity; Thread is a desktop-local number.
 	// Optional for compatibility with phones that only send Thread.
 	ServerID  string `json:"serverId,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	ProfileID string `json:"profileId,omitempty"`
+	Project          string `json:"project,omitempty"`
+	Agent            string `json:"agent,omitempty"`
+	ProfileID        string `json:"profileId,omitempty"`
+	AgentDeviceID    string `json:"agentDeviceId,omitempty"`
+	AgentDeviceName  string `json:"agentDeviceName,omitempty"`
+	AgentProfileName string `json:"agentProfileName,omitempty"`
 	// A retry identifies the failed session above, independently of its destination.
 	TargetAgent     string `json:"targetAgent,omitempty"`
 	TargetProfileID string `json:"targetProfileId,omitempty"`

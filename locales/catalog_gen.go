@@ -34354,6 +34354,30 @@ func (msgs Messages) ShowInFolder() string {
 	return Catalog.Format(msgs.locale, "showInFolder", nil)
 }
 
+// YourAnswer says "Your answer"
+// in the language the app shows.
+func YourAnswer() string {
+	return Catalog.Say("yourAnswer", nil)
+}
+
+// YourAnswer says "Your answer"
+// in the language of msgs.
+func (msgs Messages) YourAnswer() string {
+	return Catalog.Format(msgs.locale, "yourAnswer", nil)
+}
+
+// YourAnswers says "Your answers"
+// in the language the app shows.
+func YourAnswers() string {
+	return Catalog.Say("yourAnswers", nil)
+}
+
+// YourAnswers says "Your answers"
+// in the language of msgs.
+func (msgs Messages) YourAnswers() string {
+	return Catalog.Format(msgs.locale, "yourAnswers", nil)
+}
+
 // WorkAgyToolFailed says "A tool failed and Antigravity returned no final reply. Check the execution chat for details."
 // in the language the app shows.
 func WorkAgyToolFailed() string {
@@ -34532,4 +34556,496 @@ func WorkStatusPending() string {
 // in the language of msgs.
 func (msgs Messages) WorkStatusPending() string {
 	return Catalog.Format(msgs.locale, "workStatusPending", nil)
+}
+
+// TrackNeedAttentionCount says "%d need attention"
+// in the language the app shows.
+func TrackNeedAttentionCount() string {
+	return Catalog.Say("trackNeedAttentionCount", nil)
+}
+
+// TrackNeedAttentionCount says "%d need attention"
+// in the language of msgs.
+func (msgs Messages) TrackNeedAttentionCount() string {
+	return Catalog.Format(msgs.locale, "trackNeedAttentionCount", nil)
+}
+
+// TrackTrackingCount says "%d tracking"
+// in the language the app shows.
+func TrackTrackingCount() string {
+	return Catalog.Say("trackTrackingCount", nil)
+}
+
+// TrackTrackingCount says "%d tracking"
+// in the language of msgs.
+func (msgs Messages) TrackTrackingCount() string {
+	return Catalog.Format(msgs.locale, "trackTrackingCount", nil)
+}
+
+// TrackWithResultsCount says "%d with results"
+// in the language the app shows.
+func TrackWithResultsCount() string {
+	return Catalog.Say("trackWithResultsCount", nil)
+}
+
+// TrackWithResultsCount says "%d with results"
+// in the language of msgs.
+func (msgs Messages) TrackWithResultsCount() string {
+	return Catalog.Format(msgs.locale, "trackWithResultsCount", nil)
+}
+
+// TrackSupplyGoal says "Supply a short follow-through goal"
+// in the language the app shows.
+func TrackSupplyGoal() string {
+	return Catalog.Say("trackSupplyGoal", nil)
+}
+
+// TrackSupplyGoal says "Supply a short follow-through goal"
+// in the language of msgs.
+func (msgs Messages) TrackSupplyGoal() string {
+	return Catalog.Format(msgs.locale, "trackSupplyGoal", nil)
+}
+
+// TrackGoalPlaceholder says "What should Miya verify or watch for?"
+// in the language the app shows.
+func TrackGoalPlaceholder() string {
+	return Catalog.Say("trackGoalPlaceholder", nil)
+}
+
+// TrackGoalPlaceholder says "What should Miya verify or watch for?"
+// in the language of msgs.
+func (msgs Messages) TrackGoalPlaceholder() string {
+	return Catalog.Format(msgs.locale, "trackGoalPlaceholder", nil)
+}
+
+// TrackEvidenceLabel says "Evidence to check (optional, up to 4 lines)"
+// in the language the app shows.
+func TrackEvidenceLabel() string {
+	return Catalog.Say("trackEvidenceLabel", nil)
+}
+
+// TrackEvidenceLabel says "Evidence to check (optional, up to 4 lines)"
+// in the language of msgs.
+func (msgs Messages) TrackEvidenceLabel() string {
+	return Catalog.Format(msgs.locale, "trackEvidenceLabel", nil)
+}
+
+// TrackEvidencePlaceholder says "One item per line, e.g. APK version, signature, manual smoke test"
+// in the language the app shows.
+func TrackEvidencePlaceholder() string {
+	return Catalog.Say("trackEvidencePlaceholder", nil)
+}
+
+// TrackEvidencePlaceholder says "One item per line, e.g. APK version, signature, manual smoke test"
+// in the language of msgs.
+func (msgs Messages) TrackEvidencePlaceholder() string {
+	return Catalog.Format(msgs.locale, "trackEvidencePlaceholder", nil)
+}
+
+// TrackEvidenceShort says "Evidence to check"
+// in the language the app shows.
+func TrackEvidenceShort() string {
+	return Catalog.Say("trackEvidenceShort", nil)
+}
+
+// TrackEvidenceShort says "Evidence to check"
+// in the language of msgs.
+func (msgs Messages) TrackEvidenceShort() string {
+	return Catalog.Format(msgs.locale, "trackEvidenceShort", nil)
+}
+
+// TrackReadOnlyCheckIn says "Read-only check-in"
+// in the language the app shows.
+func TrackReadOnlyCheckIn() string {
+	return Catalog.Say("trackReadOnlyCheckIn", nil)
+}
+
+// TrackReadOnlyCheckIn says "Read-only check-in"
+// in the language of msgs.
+func (msgs Messages) TrackReadOnlyCheckIn() string {
+	return Catalog.Format(msgs.locale, "trackReadOnlyCheckIn", nil)
+}
+
+// TrackOnReplyOnly says "On reply only"
+// in the language the app shows.
+func TrackOnReplyOnly() string {
+	return Catalog.Say("trackOnReplyOnly", nil)
+}
+
+// TrackOnReplyOnly says "On reply only"
+// in the language of msgs.
+func (msgs Messages) TrackOnReplyOnly() string {
+	return Catalog.Format(msgs.locale, "trackOnReplyOnly", nil)
+}
+
+// TrackReadOnlyNotice says "Read-only tracking: Miya checks new replies after now and never sends prompts to this conversation automatically."
+// in the language the app shows.
+func TrackReadOnlyNotice() string {
+	return Catalog.Say("trackReadOnlyNotice", nil)
+}
+
+// TrackReadOnlyNotice says "Read-only tracking: Miya checks new replies after now and never sends prompts to this conversation automatically."
+// in the language of msgs.
+func (msgs Messages) TrackReadOnlyNotice() string {
+	return Catalog.Format(msgs.locale, "trackReadOnlyNotice", nil)
+}
+
+// TrackHandOffToMiya says "Hand off to Miya"
+// in the language the app shows.
+func TrackHandOffToMiya() string {
+	return Catalog.Say("trackHandOffToMiya", nil)
+}
+
+// TrackHandOffToMiya says "Hand off to Miya"
+// in the language of msgs.
+func (msgs Messages) TrackHandOffToMiya() string {
+	return Catalog.Format(msgs.locale, "trackHandOffToMiya", nil)
+}
+
+// TrackUpdateFollowThrough says "Update follow-through"
+// in the language the app shows.
+func TrackUpdateFollowThrough() string {
+	return Catalog.Say("trackUpdateFollowThrough", nil)
+}
+
+// TrackUpdateFollowThrough says "Update follow-through"
+// in the language of msgs.
+func (msgs Messages) TrackUpdateFollowThrough() string {
+	return Catalog.Format(msgs.locale, "trackUpdateFollowThrough", nil)
+}
+
+// TrackShowMoreCompleted says "Show %d more completed"
+// in the language the app shows.
+func TrackShowMoreCompleted() string {
+	return Catalog.Say("trackShowMoreCompleted", nil)
+}
+
+// TrackShowMoreCompleted says "Show %d more completed"
+// in the language of msgs.
+func (msgs Messages) TrackShowMoreCompleted() string {
+	return Catalog.Format(msgs.locale, "trackShowMoreCompleted", nil)
+}
+
+// TrackPaused says "Tracking paused"
+// in the language the app shows.
+func TrackPaused() string {
+	return Catalog.Say("trackPaused", nil)
+}
+
+// TrackPaused says "Tracking paused"
+// in the language of msgs.
+func (msgs Messages) TrackPaused() string {
+	return Catalog.Format(msgs.locale, "trackPaused", nil)
+}
+
+// TrackNoNewReply says "No new reply"
+// in the language the app shows.
+func TrackNoNewReply() string {
+	return Catalog.Say("trackNoNewReply", nil)
+}
+
+// TrackNoNewReply says "No new reply"
+// in the language of msgs.
+func (msgs Messages) TrackNoNewReply() string {
+	return Catalog.Format(msgs.locale, "trackNoNewReply", nil)
+}
+
+// TrackExpiredUnmet says "Expired unmet"
+// in the language the app shows.
+func TrackExpiredUnmet() string {
+	return Catalog.Say("trackExpiredUnmet", nil)
+}
+
+// TrackExpiredUnmet says "Expired unmet"
+// in the language of msgs.
+func (msgs Messages) TrackExpiredUnmet() string {
+	return Catalog.Format(msgs.locale, "trackExpiredUnmet", nil)
+}
+
+// TrackCheckLimitReached says "Check limit reached"
+// in the language the app shows.
+func TrackCheckLimitReached() string {
+	return Catalog.Say("trackCheckLimitReached", nil)
+}
+
+// TrackCheckLimitReached says "Check limit reached"
+// in the language of msgs.
+func (msgs Messages) TrackCheckLimitReached() string {
+	return Catalog.Format(msgs.locale, "trackCheckLimitReached", nil)
+}
+
+// TrackTracking says "Tracking"
+// in the language the app shows.
+func TrackTracking() string {
+	return Catalog.Say("trackTracking", nil)
+}
+
+// TrackTracking says "Tracking"
+// in the language of msgs.
+func (msgs Messages) TrackTracking() string {
+	return Catalog.Format(msgs.locale, "trackTracking", nil)
+}
+
+// TrackMissingCount says "%d missing"
+// in the language the app shows.
+func TrackMissingCount() string {
+	return Catalog.Say("trackMissingCount", nil)
+}
+
+// TrackMissingCount says "%d missing"
+// in the language of msgs.
+func (msgs Messages) TrackMissingCount() string {
+	return Catalog.Format(msgs.locale, "trackMissingCount", nil)
+}
+
+// TrackNoNewReplySub says "Original chat ended without a new reply"
+// in the language the app shows.
+func TrackNoNewReplySub() string {
+	return Catalog.Say("trackNoNewReplySub", nil)
+}
+
+// TrackNoNewReplySub says "Original chat ended without a new reply"
+// in the language of msgs.
+func (msgs Messages) TrackNoNewReplySub() string {
+	return Catalog.Format(msgs.locale, "trackNoNewReplySub", nil)
+}
+
+// TrackExpiredSub says "Follow-through expired without acceptance"
+// in the language the app shows.
+func TrackExpiredSub() string {
+	return Catalog.Say("trackExpiredSub", nil)
+}
+
+// TrackExpiredSub says "Follow-through expired without acceptance"
+// in the language of msgs.
+func (msgs Messages) TrackExpiredSub() string {
+	return Catalog.Format(msgs.locale, "trackExpiredSub", nil)
+}
+
+// TrackEvidenceMissingCount says "%d evidence items missing"
+// in the language the app shows.
+func TrackEvidenceMissingCount() string {
+	return Catalog.Say("trackEvidenceMissingCount", nil)
+}
+
+// TrackEvidenceMissingCount says "%d evidence items missing"
+// in the language of msgs.
+func (msgs Messages) TrackEvidenceMissingCount() string {
+	return Catalog.Format(msgs.locale, "trackEvidenceMissingCount", nil)
+}
+
+// TrackBaseline says "Baseline"
+// in the language the app shows.
+func TrackBaseline() string {
+	return Catalog.Say("trackBaseline", nil)
+}
+
+// TrackBaseline says "Baseline"
+// in the language of msgs.
+func (msgs Messages) TrackBaseline() string {
+	return Catalog.Format(msgs.locale, "trackBaseline", nil)
+}
+
+// TrackAutoChecks says "Auto checks %d/%d"
+// in the language the app shows.
+func TrackAutoChecks() string {
+	return Catalog.Say("trackAutoChecks", nil)
+}
+
+// TrackAutoChecks says "Auto checks %d/%d"
+// in the language of msgs.
+func (msgs Messages) TrackAutoChecks() string {
+	return Catalog.Format(msgs.locale, "trackAutoChecks", nil)
+}
+
+// TrackExpires says "Expires"
+// in the language the app shows.
+func TrackExpires() string {
+	return Catalog.Say("trackExpires", nil)
+}
+
+// TrackExpires says "Expires"
+// in the language of msgs.
+func (msgs Messages) TrackExpires() string {
+	return Catalog.Format(msgs.locale, "trackExpires", nil)
+}
+
+// TrackStaleIgnored says "Earlier replies before the baseline were ignored as stale evidence."
+// in the language the app shows.
+func TrackStaleIgnored() string {
+	return Catalog.Say("trackStaleIgnored", nil)
+}
+
+// TrackStaleIgnored says "Earlier replies before the baseline were ignored as stale evidence."
+// in the language of msgs.
+func (msgs Messages) TrackStaleIgnored() string {
+	return Catalog.Format(msgs.locale, "trackStaleIgnored", nil)
+}
+
+// TrackPausedDetail says "Follow-through is paused. Read-only checks and reminders are suspended until you resume."
+// in the language the app shows.
+func TrackPausedDetail() string {
+	return Catalog.Say("trackPausedDetail", nil)
+}
+
+// TrackPausedDetail says "Follow-through is paused. Read-only checks and reminders are suspended until you resume."
+// in the language of msgs.
+func (msgs Messages) TrackPausedDetail() string {
+	return Catalog.Format(msgs.locale, "trackPausedDetail", nil)
+}
+
+// TrackExpiredDetail says "Follow-through reached its deadline without manual acceptance. Check the conversation, extend, or close it."
+// in the language the app shows.
+func TrackExpiredDetail() string {
+	return Catalog.Say("trackExpiredDetail", nil)
+}
+
+// TrackExpiredDetail says "Follow-through reached its deadline without manual acceptance. Check the conversation, extend, or close it."
+// in the language of msgs.
+func (msgs Messages) TrackExpiredDetail() string {
+	return Catalog.Format(msgs.locale, "trackExpiredDetail", nil)
+}
+
+// TrackLimitDetail says "Automatic read-only check limit reached. Run a manual check, ask the original chat, or accept when ready."
+// in the language the app shows.
+func TrackLimitDetail() string {
+	return Catalog.Say("trackLimitDetail", nil)
+}
+
+// TrackLimitDetail says "Automatic read-only check limit reached. Run a manual check, ask the original chat, or accept when ready."
+// in the language of msgs.
+func (msgs Messages) TrackLimitDetail() string {
+	return Catalog.Format(msgs.locale, "trackLimitDetail", nil)
+}
+
+// TrackEvidenceChecklist says "Evidence checklist"
+// in the language the app shows.
+func TrackEvidenceChecklist() string {
+	return Catalog.Say("trackEvidenceChecklist", nil)
+}
+
+// TrackEvidenceChecklist says "Evidence checklist"
+// in the language of msgs.
+func (msgs Messages) TrackEvidenceChecklist() string {
+	return Catalog.Format(msgs.locale, "trackEvidenceChecklist", nil)
+}
+
+// TrackNoNewReplyDetail says "Original conversation ended without a new reply after the baseline. Miya did not retry automatically."
+// in the language the app shows.
+func TrackNoNewReplyDetail() string {
+	return Catalog.Say("trackNoNewReplyDetail", nil)
+}
+
+// TrackNoNewReplyDetail says "Original conversation ended without a new reply after the baseline. Miya did not retry automatically."
+// in the language of msgs.
+func (msgs Messages) TrackNoNewReplyDetail() string {
+	return Catalog.Format(msgs.locale, "trackNoNewReplyDetail", nil)
+}
+
+// TrackCheckNow says "Check now"
+// in the language the app shows.
+func TrackCheckNow() string {
+	return Catalog.Say("trackCheckNow", nil)
+}
+
+// TrackCheckNow says "Check now"
+// in the language of msgs.
+func (msgs Messages) TrackCheckNow() string {
+	return Catalog.Format(msgs.locale, "trackCheckNow", nil)
+}
+
+// TrackCheckedReadOnly says "Checked original conversation (read-only)"
+// in the language the app shows.
+func TrackCheckedReadOnly() string {
+	return Catalog.Say("trackCheckedReadOnly", nil)
+}
+
+// TrackCheckedReadOnly says "Checked original conversation (read-only)"
+// in the language of msgs.
+func (msgs Messages) TrackCheckedReadOnly() string {
+	return Catalog.Format(msgs.locale, "trackCheckedReadOnly", nil)
+}
+
+// TrackAskOriginalChat says "Ask original chat"
+// in the language the app shows.
+func TrackAskOriginalChat() string {
+	return Catalog.Say("trackAskOriginalChat", nil)
+}
+
+// TrackAskOriginalChat says "Ask original chat"
+// in the language of msgs.
+func (msgs Messages) TrackAskOriginalChat() string {
+	return Catalog.Format(msgs.locale, "trackAskOriginalChat", nil)
+}
+
+// TrackPauseTracking says "Pause tracking"
+// in the language the app shows.
+func TrackPauseTracking() string {
+	return Catalog.Say("trackPauseTracking", nil)
+}
+
+// TrackPauseTracking says "Pause tracking"
+// in the language of msgs.
+func (msgs Messages) TrackPauseTracking() string {
+	return Catalog.Format(msgs.locale, "trackPauseTracking", nil)
+}
+
+// TrackResumeTracking says "Resume tracking"
+// in the language the app shows.
+func TrackResumeTracking() string {
+	return Catalog.Say("trackResumeTracking", nil)
+}
+
+// TrackResumeTracking says "Resume tracking"
+// in the language of msgs.
+func (msgs Messages) TrackResumeTracking() string {
+	return Catalog.Format(msgs.locale, "trackResumeTracking", nil)
+}
+
+// TrackAcceptAndClose says "Accept & close"
+// in the language the app shows.
+func TrackAcceptAndClose() string {
+	return Catalog.Say("trackAcceptAndClose", nil)
+}
+
+// TrackAcceptAndClose says "Accept & close"
+// in the language of msgs.
+func (msgs Messages) TrackAcceptAndClose() string {
+	return Catalog.Format(msgs.locale, "trackAcceptAndClose", nil)
+}
+
+// TrackStoppedNotice says "Stopped tracking (original conversation untouched)"
+// in the language the app shows.
+func TrackStoppedNotice() string {
+	return Catalog.Say("trackStoppedNotice", nil)
+}
+
+// TrackStoppedNotice says "Stopped tracking (original conversation untouched)"
+// in the language of msgs.
+func (msgs Messages) TrackStoppedNotice() string {
+	return Catalog.Format(msgs.locale, "trackStoppedNotice", nil)
+}
+
+// TrackStartedNotice says "Miya is tracking this conversation (read-only)"
+// in the language the app shows.
+func TrackStartedNotice() string {
+	return Catalog.Say("trackStartedNotice", nil)
+}
+
+// TrackStartedNotice says "Miya is tracking this conversation (read-only)"
+// in the language of msgs.
+func (msgs Messages) TrackStartedNotice() string {
+	return Catalog.Format(msgs.locale, "trackStartedNotice", nil)
+}
+
+// TrackTrackedByMiya says "Tracked by Miya"
+// in the language the app shows.
+func TrackTrackedByMiya() string {
+	return Catalog.Say("trackTrackedByMiya", nil)
+}
+
+// TrackTrackedByMiya says "Tracked by Miya"
+// in the language of msgs.
+func (msgs Messages) TrackTrackedByMiya() string {
+	return Catalog.Format(msgs.locale, "trackTrackedByMiya", nil)
 }

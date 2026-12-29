@@ -89,4 +89,34 @@ func TestStateDeltaRoundTripAndPayloadReduction(t *testing.T) {
 	if !bytes.Equal(gotJSON, nextJSON) {
 		t.Fatalf("reconstructed state mismatch:\ngot:  %s\nwant: %s", gotJSON, nextJSON)
 	}
+
+	// Mutate PairedComputers and confirm delta propagates additions, renames, and removals.
+	withPaired := next
+	withPaired.PairedComputers = []PairedComputer{{ID: "mac-mini", Name: "Mac mini", AgentOnly: true}}
+	withPairedJSON, _ := json.Marshal(withPaired)
+	delta2, changed2, _ := ComputeStateDelta(next, withPaired, withPairedJSON)
+	if !changed2 {
+		t.Fatal("expected PairedComputers addition to trigger delta")
+	}
+	got2, err := ApplyStateDelta(next, delta2)
+	if err != nil {
+		t.Fatalf("ApplyStateDelta paired add: %v", err)
+	}
+	if len(got2.PairedComputers) != 1 || got2.PairedComputers[0].ID != "mac-mini" || !got2.PairedComputers[0].AgentOnly {
+		t.Fatalf("unexpected paired computers after delta: %+v", got2.PairedComputers)
+	}
+	removed := withPaired
+	removed.PairedComputers = nil
+	removedJSON, _ := json.Marshal(removed)
+	delta3, changed3, _ := ComputeStateDelta(withPaired, removed, removedJSON)
+	if !changed3 {
+		t.Fatal("expected PairedComputers removal to trigger delta")
+	}
+	got3, err := ApplyStateDelta(withPaired, delta3)
+	if err != nil {
+		t.Fatalf("ApplyStateDelta paired remove: %v", err)
+	}
+	if len(got3.PairedComputers) != 0 {
+		t.Fatalf("expected paired computers cleared after delta: %+v", got3.PairedComputers)
+	}
 }

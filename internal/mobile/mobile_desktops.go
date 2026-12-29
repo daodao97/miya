@@ -524,6 +524,7 @@ func (m *App) ResetDesktopState() {
 	m.Autos = mobileAutomations{}
 	m.Memories = MobileMemory{}
 	m.Options, m.NewAgent, m.NewProfileID = nil, "", ""
+	m.resetPairedAgents()
 	m.DesktopNotice = ""
 	m.Commands, m.Asked, m.PreviewPaths = nil, nil, nil
 	m.resetMarkdownImages()

@@ -105,6 +105,9 @@ func (m *App) defaultProfileID(agentID string) string {
 }
 
 func (m *App) threadSwitchLocked() bool {
+	if m.activeAgentDevice().ID != "" {
+		return true
+	}
 	if m.Open == 0 {
 		return false
 	}

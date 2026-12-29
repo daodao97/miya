@@ -49,6 +49,9 @@ func (m *Manager) ScheduleFollowUpItem(req FollowUpRequest) (Delivery, error) {
 	if req.TaskID != "" && !taskIDPattern.MatchString(req.TaskID) {
 		return Delivery{}, errCode("INVALID_ARGUMENT", "Invalid task reference for follow-up")
 	}
+	if req.TrackID != "" && !trackIDPattern.MatchString(req.TrackID) {
+		return Delivery{}, errCode("INVALID_ARGUMENT", "Invalid tracked item reference for follow-up")
+	}
 	note := strings.Join(strings.Fields(req.Note), " ")
 	if note == "" || utf8.RuneCountInString(note) > MaxFollowUpNote {
 		return Delivery{}, errCode("INVALID_ARGUMENT", "Supply a follow-up note of 1 to 400 characters")
@@ -70,6 +73,7 @@ func (m *Manager) ScheduleFollowUpItem(req FollowUpRequest) (Delivery, error) {
 		at = at.UTC()
 		if existing, ok := s.Deliveries[id]; ok {
 			sameTarget := existing.FollowUpTaskID == req.TaskID &&
+				existing.FollowUpTrackID == req.TrackID &&
 				existing.FollowUpAutomationID == req.AutomationID &&
 				existing.FollowUpRunStarted.Equal(req.RunStarted)
 			sameTime := presetUsed || existing.FollowUpAt.Equal(at)
@@ -99,6 +103,7 @@ func (m *Manager) ScheduleFollowUpItem(req FollowUpRequest) (Delivery, error) {
 			FollowUpAt:           at,
 			FollowUpNote:         note,
 			FollowUpTaskID:       req.TaskID,
+			FollowUpTrackID:      req.TrackID,
 			FollowUpAutomationID: req.AutomationID,
 			FollowUpRunStarted:   req.RunStarted.UTC(),
 		}
@@ -162,6 +167,15 @@ func (m *Manager) CancelFollowUps(ref, id string) error {
 		}
 		return nil
 	})
+}
+
+func deliveryDueInSnapshot(s Snapshot, d Delivery, now time.Time) bool {
+	if d.IsFollowUp() && d.FollowUpTrackID != "" {
+		if tr, ok := s.Tracked[d.FollowUpTrackID]; ok && (tr.Paused || TrackedTerminal(tr.State)) {
+			return false
+		}
+	}
+	return deliveryDue(d, now, s.Paused[d.Notify])
 }
 
 func deliveryDue(d Delivery, now time.Time, paused bool) bool {

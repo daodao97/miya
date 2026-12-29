@@ -23,6 +23,7 @@ import (
 	piagent "miya/internal/agent/pi"
 	"miya/internal/appmodel"
 	"miya/internal/async"
+	"miya/internal/chat/history"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	dg "miya/internal/delegation"
@@ -50,7 +51,7 @@ func (c *Controller) PhoneSnapshot() phoneproto.State {
 
 func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phoneproto.State {
 	translation := c.Translation
-	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, BotsRevision: c.BotsRevision, AutomationRevision: c.AutomationRevision, BotsSupported: true, Bots: c.BotViews(), TranslationRevision: c.TranslationRevision, Translation: &translation, Translating: translatingKeys(), Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), Quotas: c.PhoneQuotas()}
+	s := phoneproto.State{DesktopControl: desktop.Available(), ReferenceSource: c.ReferenceSource, MemoryRevision: c.MemoryRevision, BotsRevision: c.BotsRevision, AutomationRevision: c.AutomationRevision, BotsSupported: true, Bots: c.BotViews(), TranslationRevision: c.TranslationRevision, Translation: &translation, Translating: translatingKeys(), Memory: c.Memories().Store != nil, Files: true, RemoteFiles: true, WebPorts: true, WebServices: true, Runtime: true, FileReferences: true, Automations: c.Auto != nil, Status: c.Status(), Approvals: c.Approvals(), Agents: c.phoneAgentOptions(), PairedComputers: c.phonePairedComputers(), Profiles: c.ProfileViews(), ProfileDefaults: c.ProfileDefaults(), Quotas: c.PhoneQuotas()}
 	s.TurnControls = true
 	s.SendReceipts = true
 	s.ProfileRetry = true
@@ -430,7 +431,12 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			}
 		}
 	}()
-	defer func() { cancel(); <-desktopVoiceDone }()
+	defer func() {
+		cancel()
+		ps.cancelPairedCatalog()
+		ps.pairedWG.Wait()
+		<-desktopVoiceDone
+	}()
 	type snapshot struct {
 		state        phoneproto.State
 		revision     int
@@ -667,7 +673,17 @@ func readOnlyHistory(ctx context.Context, t phoneThread) ([]model.Message, strin
 	th := t.Thread
 	var messages []model.Message
 	var err error
-	if th.Agent == "claude-code" {
+	if th.AgentDevice.ID != "" {
+		var interrupted bool
+		messages, interrupted, err = history.LoadPaired(th)
+		if interrupted {
+			for i := range messages {
+				if messages[i].Role == "tool" && messages[i].Status == "inProgress" {
+					messages[i].Status = "interrupted"
+				}
+			}
+		}
+	} else if th.Agent == "claude-code" {
 		if path := transcript.FindIn(t.claudeConfigDir, t.cwd, th.ServerID); path != "" {
 			messages, err = transcript.Parse(path)
 		}
@@ -811,9 +827,6 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 			}
 			return phoneSendResult{Err: "Conversation is no longer on the desktop"}
 		}
-		if resolved.Thread.AgentDevice.ID != "" {
-			return phoneSendResult{Err: tr("Send from the project computer to use this paired agent")}
-		}
 		project = resolved.cwd
 		// An existing Bot chat already has a workspace. Submitting by
 		// thread keeps it there without switching the desktop's project.
@@ -825,6 +838,25 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 				return phoneSendResult{}
 			case t.ReadOnly:
 				return phoneSendResult{Err: "Another Codex process is using this conversation. Read-only access."}
+			}
+			if t.AgentDevice.ID != "" {
+				if len(paths) > 0 {
+					return phoneSendResult{Err: tr("Paired agents can only read text files inside the selected project")}
+				}
+				req := model.SendRequest{
+					ThreadID:    t.ID,
+					Agent:       t.Agent,
+					ProfileID:   t.ProfileID,
+					AgentDevice: t.AgentDevice,
+					Project:     project,
+					Text:        r.Text,
+					Policy:      "on-request",
+				}
+				if r.Options != nil {
+					req.Model, req.Effort, req.ExplicitSettings = r.Options.Model, r.Options.Effort, true
+				}
+				id := c.Submit(req)
+				return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 			}
 			targetAgent := strings.TrimSpace(r.Agent)
 			if targetAgent == "" {
@@ -858,6 +890,33 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 	if r.Thread != 0 {
 		// The project's conversations are loading; try again shortly.
 		return phoneSendResult{}
+	}
+	if deviceID := strings.TrimSpace(r.AgentDeviceID); deviceID != "" {
+		if len(paths) > 0 {
+			return phoneSendResult{Err: tr("Paired agents can only read text files inside the selected project")}
+		}
+		w, ok := c.pairedWorkspaceByID(deviceID)
+		if !ok {
+			return phoneSendResult{Err: tr("The agent computer is no longer paired. Check your workspaces.")}
+		}
+		d := model.AgentDevice{
+			ID:          w.ID,
+			Name:        w.Name,
+			ProfileID:   strings.TrimSpace(r.ProfileID),
+			ProfileName: strings.TrimSpace(r.AgentProfileName),
+		}
+		req := model.SendRequest{
+			Agent:       strings.TrimSpace(r.Agent),
+			AgentDevice: d,
+			Project:     c.Cwd,
+			Text:        r.Text,
+			Policy:      "on-request",
+		}
+		if r.Options != nil {
+			req.Model, req.Effort, req.ExplicitSettings = r.Options.Model, r.Options.Effort, true
+		}
+		id := c.Submit(req)
+		return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 	}
 	agent := r.Agent
 	profileID := strings.TrimSpace(r.ProfileID)

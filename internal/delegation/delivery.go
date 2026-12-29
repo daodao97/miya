@@ -132,7 +132,7 @@ func (m *Manager) ClaimDelivery(notify string) (Delivery, error) {
 		if d.State.InFlight() {
 			return Delivery{}, nil
 		}
-		ready = ready || deliveryDue(d, now, view.Paused[notify])
+		ready = ready || deliveryDueInSnapshot(*view, d, now)
 	}
 	if !ready {
 		return Delivery{}, nil
@@ -147,7 +147,7 @@ func (m *Manager) ClaimDelivery(notify string) (Delivery, error) {
 		}
 		var ids []string
 		for id, d := range s.Deliveries {
-			if d.Notify == notify && deliveryDue(d, m.now(), s.Paused[notify]) {
+			if d.Notify == notify && deliveryDueInSnapshot(*s, d, m.now()) {
 				ids = append(ids, id)
 			}
 		}

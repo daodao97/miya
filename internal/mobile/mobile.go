@@ -67,6 +67,7 @@ type App struct {
 	conversationMenuProject string
 	projectPickerOpen       bool
 	projectPickerQuery      string
+	paired                  mobilePairedAgents
 	filesProxy              *phoneproxy.PhoneFileProxy
 	FilesCancel             context.CancelFunc
 	DesktopPage             *MobileDesktopPage
@@ -1054,6 +1055,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.Commands[agent.CommandKey(pc.Agent, pc.Project)] = pc.Commands
 				})
 			}
+		case "paired-agents":
+			frame := f
+			m.onMain(gen, func() { m.receivePairedAgents(frame) })
 		case "sent", "send-receipt":
 			m.onMain(gen, func() { m.receiveSendFrame(f) })
 		}
@@ -1100,6 +1104,7 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 	notifications := m.State.Notifications
 	m.State = s
 	m.State.Notifications = notifications
+	m.syncPairedState(s)
 	m.ApplyNotifications(s.Notifications)
 	if m.Open != 0 && cur.ServerID != "" {
 		for _, p := range m.allPhoneProjects() {
@@ -1474,6 +1479,11 @@ func (m *App) receiveAction(f remote.Frame) {
 }
 
 func (m *App) composerSendOptions(agent string) *remote.SendOptions {
+	if d := m.activeAgentDevice(); d.ID != "" {
+		o := m.SendOptions(agent)
+		o.Policy = "on-request"
+		return &o
+	}
 	for _, option := range m.State.Agents {
 		if option.Agent == agent {
 			o := m.SendOptions(agent)
@@ -1521,14 +1531,27 @@ func (m *App) sendDraft(steer bool) {
 	}
 	r.Text = text
 	r.Steer = steer
+	paired := m.activeAgentDevice()
+	if paired.ID != "" {
+		if len(m.Images) > 0 {
+			m.SendErr = tr("Paired agents can only read text files inside the selected project")
+			return
+		}
+		r.Steer = false
+	}
 	agent := m.activeComposerAgent()
 	r.Options = m.composerSendOptions(agent)
 	if m.Open == 0 {
 		r.Project, r.Agent = m.NewProject, agent
-		if len(m.State.Profiles) > 0 {
+		if paired.ID != "" {
+			r.AgentDeviceID = paired.ID
+			r.AgentDeviceName = paired.Name
+			r.AgentProfileName = paired.ProfileName
+			r.ProfileID = paired.ProfileID
+		} else if len(m.State.Profiles) > 0 {
 			r.ProfileID = m.composerProfileID(agent)
 		}
-	} else if m.SwitchThreadID == m.Open {
+	} else if paired.ID == "" && m.SwitchThreadID == m.Open {
 		cur := m.Viewer.Current()
 		pid := m.composerProfileID(agent)
 		if agent != model.ThreadAgent(cur) || (pid != "" && pid != model.ThreadProfileID(cur)) {
@@ -1707,7 +1730,7 @@ func (m *App) ViewRoot() {
 func (m *App) buildRoot() {
 	c := ui.Current()
 	m.restoreComposerFocus = m.composerEditor.Focused()
-	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu || m.projectPickerOpen) {
+	if m.voice != nil && (m.voice.owner != m.voiceOwner() || !m.voicePage() || m.Menu || m.ConversationMenu || m.projectPickerOpen || m.paired.pickerOpen) {
 		m.cancelVoice()
 	}
 	widgets.UseInterfaceLanguage()
@@ -1805,7 +1828,9 @@ func (m *App) buildRoot() {
 		}
 	})
 	m.conversationActionsSheet()
+	m.trackThreadSheet()
 	m.projectPickerSheet()
+	m.pairedAgentPickerSheet()
 	m.voiceOverlay()
 	ui.DynamicOn(func() bool {
 		m.revision().Get()
@@ -1970,10 +1995,18 @@ func (m *App) pairView() {
 func (m *App) listView(drawerVisible func() bool) {
 	p := m.Pal
 	// The picker closes over a mounted page. Refresh the editor's owner
-	// and More together only when the selected path changes.
+	// and More together only when the selected path changes while Home is active,
+	// so pushing /thread for another project does not remount Home's composer
+	// behind /thread and steal m.InlineInput.
+	var lastProjectPath string
+	var hasProjectPath bool
 	projectPath := ui.NewMemo(func() string {
 		m.revision().Get()
-		return m.selectedProject().Path
+		if m.Router().Path() != "/" && hasProjectPath {
+			return lastProjectPath
+		}
+		lastProjectPath, hasProjectPath = m.selectedProject().Path, true
+		return lastProjectPath
 	})
 	m.navBar(navBarOptions{
 		Path: "/", Title: "Miya",
@@ -2022,7 +2055,7 @@ func (m *App) listView(drawerVisible func() bool) {
 	ui.DynamicOn(projectPath.Get, func(path string) {
 		if path != "" {
 			m.newConversationView(path, drawerVisible)
-			m.composer(m.composerAgent)
+			m.composer("/", m.composerAgent)
 			return
 		}
 		ui.Column().Style(mygostyle.Grow(1), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
@@ -2387,7 +2420,12 @@ func (m *App) threadView(drawerVisible func() bool, pageBg func() mygostyle.Colo
 			subtitle = tr("Paused")
 		} else if agent != "" {
 			subtitle = appmodel.AgentName(agent)
-			if pid := m.composerProfileID(agent); pid != "" && pid != profile.LegacyID(agent) {
+			if d := m.activeAgentDevice(); d.ID != "" {
+				if d.ProfileName != "" {
+					subtitle += " · " + d.ProfileName
+				}
+				subtitle += " · " + m.pairedDeviceDisplayName(d)
+			} else if pid := m.composerProfileID(agent); pid != "" && pid != profile.LegacyID(agent) {
 				if v, ok := m.profileView(pid); ok && v.Name != "" {
 					subtitle += " · " + v.Name
 				}
@@ -2441,6 +2479,7 @@ func (m *App) threadView(drawerVisible func() bool, pageBg func() mygostyle.Colo
 	// Only the opaque part of the floating bar obscures the last message.
 	composerHeight := ui.NewSignal[float32](0)
 	ui.Column().Key("conversation-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
+		m.botSummaryBannerMobile()
 		ui.Column().KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Width(mygostyle.Fill)).Children(func() {
 			ui.DynamicOn(floating.Get, func(floating bool) {
 				if floating {
@@ -2508,7 +2547,7 @@ func (m *App) threadView(drawerVisible func() bool, pageBg func() mygostyle.Colo
 					ui.DynamicOn(m.revision().Get, func(uint64) { m.approvalCard(a) })
 				})
 			})
-			m.composer(m.activeComposerAgent)
+			m.composer("/thread", m.activeComposerAgent)
 		})
 		m.View.AgentOverlay()
 	})
@@ -2533,13 +2572,13 @@ func (m *App) newConversationView(project string, drawerVisible func() bool) {
 	})
 	items := ui.NewMemoFunc(func() []homeActivityItem {
 		m.revision().Get()
-		if m.Menu || drawerVisible() {
-			return nil
-		}
 		return m.homeActivityItems()
 	}, slices.Equal[[]homeActivityItem])
 	hasActivity := ui.NewMemo(func() bool { return len(items.Get()) > 0 })
 	intro := ui.ScrollView().Key("draft-intro").KeyboardDismiss().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+	// Keep the page intact as it slides, but only expose the drawer's copy
+	// of each conversation to input and assistive technology.
+	intro.IgnoreInput(drawerVisible).AccessHidden(drawerVisible)
 	intro.Children(func() {
 		// Size the greeting against the viewport, independently of the live
 		// activity list. Both can still scroll when the keyboard takes the space.
@@ -2565,12 +2604,16 @@ func (m *App) newConversationView(project string, drawerVisible func() bool) {
 				mobileFeedback(mygo.Haptics.Selection)
 				m.projectPickerOpen, m.projectPickerQuery = true, ""
 			})
+			m.newConversationPairedPicker(project)
 		})
 		ui.Show(hasActivity, func() { m.homeActivityCards(items.Get) })
 	})
 }
 
 func (m *App) composerAgent() string {
+	if m.Open == 0 && m.paired.selectedDevice.ID != "" && m.paired.selectedOption.Agent != "" && m.chatBot(m.ComposerProject()).ID == "" {
+		return m.paired.selectedOption.Agent
+	}
 	for _, id := range []string{m.NewAgent, m.State.Agent} {
 		if id == "" {
 			continue
@@ -2591,20 +2634,48 @@ const composerFade = 18
 
 // composer is the floating message box: the agent, the text, the model's
 // effort, and a button that sends, or stops a running turn.
-func (m *App) composer(agent func() string) {
+func (m *App) composer(route string, agent func() string) {
 	type composerKey struct {
 		agent, profile, approval string
+		device                   string
+		pairedModels             int
+		pairedLoading            bool
+		pairedProblem            string
 		bot                      botComposer
 		mode                     composerMode
 		moreApprovals            int
 		locked                   bool
+		inactive                 bool
+		claim                    int
 	}
+	var lastKey composerKey
+	var hasKey bool
+	var wasInactive bool
 	ui.DynamicOn(func() composerKey {
 		m.revision().Get()
+		if m.Router().Path() != route {
+			wasInactive = true
+			if hasKey {
+				return lastKey
+			}
+			return composerKey{inactive: true}
+		}
 		ag := agent()
+		d := m.activeAgentDevice()
 		key := composerKey{
-			agent: ag,
-			mode:  m.compose,
+			agent:  ag,
+			device: d.ID + ":" + d.ProfileID + ":" + d.Name,
+			mode:   m.compose,
+			claim:  lastKey.claim,
+		}
+		if wasInactive {
+			wasInactive = false
+			key.claim++
+		}
+		if d.ID != "" {
+			key.pairedModels = len(m.pairedAgentOptions(d, ag).Models)
+			key.pairedLoading = m.paired.loading
+			key.pairedProblem = m.paired.problem
 		}
 		if len(m.State.Bots) > 0 {
 			key.bot = m.botComposer()
@@ -2618,11 +2689,17 @@ func (m *App) composer(agent func() string) {
 				key.approval, key.moreApprovals = phoneproto.ApprovalFingerprint(request), more
 			}
 		}
+		lastKey, hasKey = key, true
 		return key
-	}, func(key composerKey) { m.renderComposer(key.agent, key.bot) })
+	}, func(key composerKey) {
+		if key.inactive {
+			return
+		}
+		m.renderComposer(route, key.agent, key.bot)
+	})
 }
 
-func (m *App) renderComposer(agent string, chat botComposer) {
+func (m *App) renderComposer(route, agent string, chat botComposer) {
 	if m.Open == 0 && agent == "" {
 		ui.Text(tr("Sign in to an agent")).Style(mygostyle.Padding(12), mygostyle.TextAlign(mygostyle.Center), mygostyle.TextColor(m.Pal.muted))
 		return
@@ -2641,7 +2718,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 		return t.Busy
 	})
 	m.InlineInput.Commands, _ = m.composerCommands(agent, m.ComposerProject())
-	owner := fmt.Sprintf("%s:%d:%s", m.ComposerProject(), m.Open, agent)
+	owner := fmt.Sprintf("%s:%s:%d:%s", route, m.ComposerProject(), m.Open, agent)
 	if m.InlineInput.Doc != nil && m.InlineInput.Owner == owner {
 		m.InlineInput.Sync(m.Draft, func(text string) { m.Draft = text })
 	}
@@ -2711,7 +2788,9 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				m.revision().Get()
 				return strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
 			})
-			steerAvailable := func() bool { return !chat.group && busy.Get() && hasDraft.Get() && !asking }
+			steerAvailable := func() bool {
+				return !chat.group && busy.Get() && hasDraft.Get() && !asking && m.activeAgentDevice().ID == ""
+			}
 			showEffort := func() bool {
 				return chat.id == "" && len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()
 			}
@@ -2806,7 +2885,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 						m.restoreComposerFocus = false
 					}
 					ui.Watch(m.revision().Get, func(_, _ uint64) {
-						if owner == m.InlineInput.Owner {
+						if m.Router().Path() == route && owner == m.InlineInput.Owner {
 							m.InlineInput.Commands, _ = m.composerCommands(agent, m.ComposerProject())
 							m.InlineInput.Sync(m.Draft, nil)
 						}
@@ -2848,6 +2927,7 @@ func (m *App) renderComposer(agent string, chat botComposer) {
 				})
 				agentButton.OnClick(func() {
 					defer m.Refresh()
+					m.ensurePairedCatalogForOpenThread()
 					m.compose, m.wheel.kind = composeModels, ""
 				})
 			})
@@ -3048,6 +3128,9 @@ func (m *App) requestCommands(id, project string) {
 }
 
 func (m *App) composerCommands(id, project string) ([]model.ComposerChoice, bool) {
+	if m.activeAgentDevice().ID != "" {
+		return nil, true
+	}
 	if m.agentDescriptor(id).NativeCommands {
 		return m.commandChoices(id, project)
 	}
@@ -3068,7 +3151,7 @@ func (m *App) commandMenu(agent, project string) {
 	}
 	p := m.Pal
 	q := strings.ToLower(d[1:])
-	if m.agentDescriptor(agent).NativeCommands {
+	if m.activeAgentDevice().ID == "" && m.agentDescriptor(agent).NativeCommands {
 		m.requestCommands(agent, project)
 	}
 	cmds, known := m.composerCommands(agent, project)

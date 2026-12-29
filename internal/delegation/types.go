@@ -152,6 +152,7 @@ type Delivery struct {
 	FollowUpAt           time.Time       `json:"follow_up_at,omitzero"`
 	FollowUpNote         string          `json:"follow_up_note,omitempty"`
 	FollowUpTaskID       string          `json:"follow_up_task_id,omitempty"`
+	FollowUpTrackID      string          `json:"follow_up_track_id,omitempty"`
 	FollowUpAutomationID string          `json:"follow_up_automation_id,omitempty"`
 	FollowUpRunStarted   time.Time       `json:"follow_up_run_started,omitzero"`
 }
@@ -159,7 +160,8 @@ type Delivery struct {
 func (d Delivery) IsFollowUp() bool { return !d.FollowUpAt.IsZero() }
 
 // FollowUpRequest schedules a one-time follow-up tied to a conversation and
-// optionally linked back to a specific delegated task or automation run.
+// optionally linked back to a specific delegated task, tracked thread, or
+// automation run.
 type FollowUpRequest struct {
 	Notify       string
 	Call         string
@@ -167,6 +169,7 @@ type FollowUpRequest struct {
 	Preset       string
 	Note         string
 	TaskID       string
+	TrackID      string
 	AutomationID string
 	RunStarted   time.Time
 }
@@ -192,19 +195,21 @@ type Receipt struct {
 }
 
 type Snapshot struct {
-	Revision                 uint64              `json:"revision"`
-	Tasks                    map[string]Task     `json:"tasks"`
-	Parents                  map[string]string   `json:"parents"`
-	Watches                  map[string]Watch    `json:"watches"`
-	Deliveries               map[string]Delivery `json:"deliveries"`
-	Paused                   map[string]bool     `json:"paused"`
-	Operations               map[string]Receipt  `json:"operations"`
-	queued, occupied, active int                 // derived only in the immutable published view
-	readyReceivers           map[string]bool     // receiver URLs only, no task or result content
+	Revision                 uint64                   `json:"revision"`
+	Tasks                    map[string]Task          `json:"tasks"`
+	Parents                  map[string]string        `json:"parents"`
+	Watches                  map[string]Watch         `json:"watches"`
+	Deliveries               map[string]Delivery      `json:"deliveries"`
+	Paused                   map[string]bool          `json:"paused"`
+	Operations               map[string]Receipt       `json:"operations"`
+	Tracked                  map[string]TrackedThread `json:"tracked,omitempty"`
+	queued, occupied, active int                      // derived only in the immutable published view
+	readyReceivers           map[string]bool          // receiver URLs only, no task or result content
+	summary                  WorkSummary              // derived only in the immutable published view
 }
 
 func emptySnapshot() Snapshot {
-	return Snapshot{Tasks: map[string]Task{}, Parents: map[string]string{}, Watches: map[string]Watch{}, Deliveries: map[string]Delivery{}, Paused: map[string]bool{}, Operations: map[string]Receipt{}}
+	return Snapshot{Tasks: map[string]Task{}, Parents: map[string]string{}, Watches: map[string]Watch{}, Deliveries: map[string]Delivery{}, Paused: map[string]bool{}, Operations: map[string]Receipt{}, Tracked: map[string]TrackedThread{}}
 }
 
 func newID(prefix string) string {

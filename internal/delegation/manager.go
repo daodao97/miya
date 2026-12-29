@@ -89,6 +89,7 @@ func (m *Manager) publish() {
 			v.readyReceivers[w.Notify] = true
 		}
 	}
+	v.summary = computeWorkSummary(v)
 	m.view.Store(&v)
 }
 
@@ -109,7 +110,7 @@ func (m *Manager) PendingReceivers() []string {
 	var refs []string
 	view, now := m.view.Load(), m.now()
 	for _, d := range view.Deliveries {
-		if deliveryDue(d, now, view.Paused[d.Notify]) && !seen[d.Notify] {
+		if deliveryDueInSnapshot(*view, d, now) && !seen[d.Notify] {
 			refs = append(refs, d.Notify)
 			seen[d.Notify] = true
 		}
@@ -151,6 +152,10 @@ func cloneSnapshot(s Snapshot) Snapshot {
 	out.Deliveries = maps.Clone(s.Deliveries)
 	out.Paused = maps.Clone(s.Paused)
 	out.Operations = maps.Clone(s.Operations)
+	out.Tracked = make(map[string]TrackedThread, len(s.Tracked))
+	for id, tr := range s.Tracked {
+		out.Tracked[id] = cloneTracked(tr)
+	}
 	for key, op := range out.Operations {
 		op.TaskIDs = slices.Clone(op.TaskIDs)
 		out.Operations[key] = op
@@ -264,6 +269,7 @@ func deliveryEqual(a, b Delivery) bool {
 		a.FollowUpAt == b.FollowUpAt &&
 		a.FollowUpNote == b.FollowUpNote &&
 		a.FollowUpTaskID == b.FollowUpTaskID &&
+		a.FollowUpTrackID == b.FollowUpTrackID &&
 		a.FollowUpAutomationID == b.FollowUpAutomationID &&
 		a.FollowUpRunStarted.Equal(b.FollowUpRunStarted) &&
 		slices.Equal(a.TaskIDs, b.TaskIDs)
@@ -315,7 +321,8 @@ func (m *Manager) change(fn func(*Snapshot) error) error {
 	deliveriesChanged := !maps.EqualFunc(next.Deliveries, m.state.Deliveries, deliveryEqual)
 	pausedChanged := !maps.Equal(next.Paused, m.state.Paused)
 	opsChanged := !maps.EqualFunc(next.Operations, m.state.Operations, receiptEqual)
-	if len(changedTasks) == 0 && !tasksDeleted && !parentsChanged && !watchesChanged && !deliveriesChanged && !pausedChanged && !opsChanged {
+	trackedChanged := !maps.EqualFunc(next.Tracked, m.state.Tracked, trackedEqual)
+	if len(changedTasks) == 0 && !tasksDeleted && !parentsChanged && !watchesChanged && !deliveriesChanged && !pausedChanged && !opsChanged && !trackedChanged {
 		return nil
 	}
 	needsFullValidate := tasksDeleted || parentsChanged
@@ -334,7 +341,7 @@ func (m *Manager) change(fn func(*Snapshot) error) error {
 		if err := validateSnapshot(next); err != nil {
 			return err
 		}
-	} else if err := validateDelta(m.state, next, changedTasks, watchesChanged, deliveriesChanged, opsChanged); err != nil {
+	} else if err := validateDelta(m.state, next, changedTasks, watchesChanged, deliveriesChanged, opsChanged, trackedChanged); err != nil {
 		return err
 	}
 	if err := m.store.Save(next); err != nil {
@@ -459,10 +466,11 @@ func validateDelivery(s Snapshot, id string, d Delivery) error {
 		if _, ok := referenceSource(d.Notify); !ok || len(d.TaskIDs) != 0 ||
 			d.FollowUpNote == "" || utf8.RuneCountInString(d.FollowUpNote) > MaxFollowUpNote ||
 			!d.FollowUpAt.After(d.CreatedAt) || d.FollowUpAt.After(d.CreatedAt.Add(MaxFollowUpDelay)) ||
-			(d.FollowUpTaskID != "" && !taskIDPattern.MatchString(d.FollowUpTaskID)) {
+			(d.FollowUpTaskID != "" && !taskIDPattern.MatchString(d.FollowUpTaskID)) ||
+			(d.FollowUpTrackID != "" && !trackIDPattern.MatchString(d.FollowUpTrackID)) {
 			return fmt.Errorf("invalid follow-up delivery")
 		}
-	} else if d.FollowUpNote != "" || d.FollowUpTaskID != "" || d.FollowUpAutomationID != "" || !d.FollowUpRunStarted.IsZero() {
+	} else if d.FollowUpNote != "" || d.FollowUpTaskID != "" || d.FollowUpTrackID != "" || d.FollowUpAutomationID != "" || !d.FollowUpRunStarted.IsZero() {
 		return fmt.Errorf("invalid follow-up note")
 	}
 	seen := map[string]bool{}
@@ -512,7 +520,7 @@ func validateReceipt(s Snapshot, key string, receipt Receipt, taskConflict bool)
 	return nil
 }
 
-func validateDelta(prev, s Snapshot, changedTasks []string, watchesChanged, deliveriesChanged, opsChanged bool) error {
+func validateDelta(prev, s Snapshot, changedTasks []string, watchesChanged, deliveriesChanged, opsChanged, trackedChanged bool) error {
 	var newReqKeys map[string]string
 	for _, id := range changedTasks {
 		t := s.Tasks[id]
@@ -588,6 +596,16 @@ func validateDelta(prev, s Snapshot, changedTasks []string, watchesChanged, deli
 			}
 		}
 	}
+	if trackedChanged {
+		for id, tr := range s.Tracked {
+			if old, ok := prev.Tracked[id]; ok && trackedEqual(old, tr) {
+				continue
+			}
+			if err := validateTracked(id, tr); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -626,6 +644,11 @@ func validateSnapshot(s Snapshot) error {
 	}
 	for key, receipt := range s.Operations {
 		if err := validateReceipt(s, key, receipt, requests[key]); err != nil {
+			return err
+		}
+	}
+	for id, tr := range s.Tracked {
+		if err := validateTracked(id, tr); err != nil {
 			return err
 		}
 	}

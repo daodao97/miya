@@ -275,6 +275,10 @@ func MessageFingerprint(m model.Message) uint64 {
 		b, _ := json.Marshal(m.Memory)
 		h.Write(b)
 	}
+	if m.QuestionAnswer != nil {
+		b, _ := json.Marshal(m.QuestionAnswer)
+		h.Write(b)
+	}
 	for _, image := range m.Images {
 		fmt.Fprintf(h, "|%d:", len(image))
 		h.Write([]byte(image))

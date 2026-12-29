@@ -1056,7 +1056,7 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 			if i == planInsert {
 				appendPlan()
 			}
-			isAct := run.Activity || (len(run.Messages) > 0 && run.Messages[0].Role != "assistant")
+			isAct := run.Activity || (len(run.Messages) > 0 && run.Messages[0].Role != "assistant" && run.Messages[0].Role != "answer")
 			items = append(items, replyItem{
 				key:       msgfmt.MessageViewKey(run.Messages[0]),
 				run:       run,
@@ -1107,6 +1107,8 @@ func (app *View) replyRuns(group func() msgfmt.MessageGroup, rows *ListHandle, s
 					case len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "user":
 						m := cur.run.Messages[0]
 						app.delegationReceipt(msgfmt.MessageGroup{ID: m.ID}, m.Delegations, rows)
+					case len(cur.run.Messages) > 0 && cur.run.Messages[0].Role == "answer":
+						app.questionAnswerCard(cur.run.Messages[0])
 					case len(cur.run.Messages) > 0:
 						app.activityRunView(cur.run, cur.streaming, rows)
 					}
@@ -1287,6 +1289,9 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 	m.Presentation = &presented
 	m.Content = presented.Content
 	switch m.Role {
+	case "answer":
+		app.questionAnswerCard(m)
+		return
 	case "memory":
 		if app.MemoryNotice != nil {
 			app.MemoryNotice(m.Memory)

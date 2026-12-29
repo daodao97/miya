@@ -54,6 +54,7 @@ func sameRenderedMessage(a, b model.Message) bool {
 	}
 	if (a.Presentation != nil) != (b.Presentation != nil) ||
 		(a.Memory != nil) != (b.Memory != nil) ||
+		(a.QuestionAnswer != nil) != (b.QuestionAnswer != nil) ||
 		(a.From != nil) != (b.From != nil) ||
 		(a.Item != nil) != (b.Item != nil) ||
 		(a.DiffStats != nil) != (b.DiffStats != nil) {
@@ -81,6 +82,9 @@ func sameRenderedMessage(a, b model.Message) bool {
 		return false
 	}
 	if a.Memory != nil && !reflect.DeepEqual(a.Memory, b.Memory) {
+		return false
+	}
+	if a.QuestionAnswer != nil && !reflect.DeepEqual(a.QuestionAnswer, b.QuestionAnswer) {
 		return false
 	}
 	if a.From != nil && !reflect.DeepEqual(a.From, b.From) {

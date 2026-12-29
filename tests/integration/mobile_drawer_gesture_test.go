@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,6 +11,69 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/mobile"
 )
+
+func TestMobileHomeActivityFollowsDrawerSwipe(t *testing.T) {
+	m := testMobileApp()
+	thread := &m.State.Projects[1].Threads[0]
+	thread.Busy, thread.LiveOperation = true, "command"
+	tt := ui.NewTester(m.ViewRoot, 390, 844)
+	defer tt.Close()
+	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 34})
+	tt.Advance(time.Second)
+
+	// Only the home row shows the operation. The drawer repeats its title.
+	const detail = "Running a command"
+	home, ok := tt.Find(detail)
+	row, found := tt.AccessByRole(ui.RoleButton, thread.Title)
+	if !ok || !found {
+		t.Fatal("missing running conversation on the new conversation page")
+	}
+	check := func(dx float32) {
+		t.Helper()
+		want := home
+		want.X += dx
+		if got, ok := tt.Find(detail); !ok || got != want {
+			t.Fatalf("home activity should move with the page: got %v, want %v", got, want)
+		}
+		accessible := slices.ContainsFunc(tt.AccessAll(), func(node ui.AccessInfo) bool { return node.ID == row.ID })
+		if accessible != (dx == 0) {
+			t.Fatalf("the same home row should be accessible only when uncovered: offset=%v accessible=%v", dx, accessible)
+		}
+	}
+	for _, open := range []bool{false, true} {
+		at := ui.Point{X: 8, Y: home.Center().Y}
+		tt.FingerDown(at)
+		at.X += 64
+		tt.FingerMove(at)
+		tt.Advance(300 * time.Millisecond)
+		if !m.DrawerDragging || !m.DrawerVisible {
+			t.Fatal("edge swipe did not reveal the drawer")
+		}
+		check(64)
+		if open {
+			at.X += 160
+			tt.FingerMove(at)
+		}
+		tt.FingerUp(at)
+		tt.Advance(time.Second)
+		if m.Menu != open || m.DrawerVisible != open {
+			t.Fatalf("drawer did not settle: want open=%v", open)
+		}
+		if open {
+			check(m.DrawerW)
+			// Tapping the exposed edge of the card must only close the drawer.
+			tt.ClickAt(ui.Point{X: m.DrawerW + 36, Y: home.Center().Y})
+			tt.Advance(time.Second)
+			if m.DrawerVisible || m.Open != 0 {
+				t.Fatal("the home row received a tap through the drawer scrim")
+			}
+		}
+		check(0)
+	}
+	if err := tt.Click(thread.Title); err != nil || m.Open != thread.ID {
+		t.Fatalf("the home row did not resume handling taps: open=%d err=%v", m.Open, err)
+	}
+}
 
 func TestMobileDrawerConversationListSwipeCloses(t *testing.T) {
 	for _, search := range []bool{false, true} {

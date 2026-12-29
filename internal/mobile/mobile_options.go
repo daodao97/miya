@@ -15,6 +15,9 @@ import (
 )
 
 func (m *App) agentOptions(agent string) phoneproto.AgentOptions {
+	if d := m.activeAgentDevice(); d.ID != "" {
+		return m.pairedAgentOptions(d, agent)
+	}
 	for _, a := range m.State.Agents {
 		if a.Agent == agent {
 			return a
@@ -24,6 +27,25 @@ func (m *App) agentOptions(agent string) phoneproto.AgentOptions {
 }
 
 func (m *App) SendOptions(agent string) remote.SendOptions {
+	if d := m.activeAgentDevice(); d.ID != "" {
+		if o, ok := m.Options[m.optionsKey(agent)]; ok {
+			o.Policy = "on-request"
+			return o
+		}
+		o := m.agentOptions(agent).Current
+		if m.Open != 0 {
+			t := m.Viewer.Current()
+			if t.ID != m.Open {
+				t, _ = m.find(m.Open)
+			}
+			if t.AgentConfig.Set {
+				o.Model = textutil.FirstNonEmpty(t.AgentConfig.Model, o.Model)
+				o.Effort = textutil.FirstNonEmpty(t.AgentConfig.Effort, o.Effort)
+			}
+		}
+		o.Policy = "on-request"
+		return o
+	}
 	if o, ok := m.Options[m.optionsKey(agent)]; ok {
 		return o
 	}
@@ -131,6 +153,9 @@ func mobilePermissionChoices() []mobilePermissionChoice {
 }
 
 func (m *App) optionsKey(agent string) string {
+	if d := m.activeAgentDevice(); d.ID != "" {
+		return "paired:" + d.ID + ":" + d.ProfileID + ":" + agent
+	}
 	if len(m.State.Bots) > 0 {
 		path := m.ComposerProject()
 		for _, v := range m.State.Bots {

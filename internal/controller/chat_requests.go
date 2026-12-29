@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	"miya/internal/agent"
 	codex "miya/internal/agent/codex/native"
@@ -12,6 +14,7 @@ import (
 	"miya/internal/interaction"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
+	"miya/internal/textutil"
 )
 
 func (c *Controller) removeRequest(id json.RawMessage) {
@@ -158,6 +161,20 @@ func (c *Controller) Answer(a interaction.Request, reply interaction.Response) {
 	c.answerOnce(a, reply)
 }
 
+func (c *Controller) hasPendingRequest(a interaction.Request) bool {
+	if c.Approvals == nil {
+		return false
+	}
+	for _, v := range c.Approvals() {
+		if string(v.ID) == string(a.ID) &&
+			(a.ProfileID == "" || v.ProfileID == a.ProfileID) &&
+			(a.Generation == 0 || v.Generation == a.Generation) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Controller) answerOnce(a interaction.Request, reply interaction.Response) {
 	if a.Owner() == "miya" {
 		c.Respond(a, codex.EncodeResponse(a, reply))
@@ -165,10 +182,100 @@ func (c *Controller) answerOnce(a interaction.Request, reply interaction.Respons
 	}
 	backend := c.ApprovalOwner(a)
 	if c.Remote != nil {
-		if _, legacy := backend.(agent.LegacyResponder); !legacy || a.Async {
+		if _, legacy := backend.(agent.LegacyResponder); !legacy || a.Async || a.Kind() == interaction.Questions {
 			c.forward("answer", svcproto.Answer{ID: a.ID, Response: reply})
 			return
 		}
 	}
+	recordAnswer := a.Kind() == interaction.Questions && !a.Async && c.hasPendingRequest(a) && interaction.ValidateResponse(a, reply) == nil
 	backend.Reply(a, reply)
+	if recordAnswer && !c.hasPendingRequest(a) {
+		c.recordQuestionAnswer(a, reply)
+	}
+}
+
+func buildQuestionAnswerCard(a interaction.Request, reply interaction.Response) model.QuestionAnswerCard {
+	card := model.QuestionAnswerCard{
+		Skipped: reply.Action == interaction.Skip,
+		Items:   make([]model.QuestionAnswerItem, 0, len(a.Questions)),
+	}
+	for _, q := range a.Questions {
+		item := model.QuestionAnswerItem{
+			Header:   strings.TrimSpace(q.Header),
+			Question: textutil.FirstNonEmpty(strings.TrimSpace(q.Question), strings.TrimSpace(q.Header), q.ID),
+			Secret:   q.IsSecret,
+		}
+		if item.Header == item.Question {
+			item.Header = ""
+		}
+		if !card.Skipped {
+			if q.MultiSelect {
+				for _, ans := range reply.MultiAnswers[q.ID] {
+					ans = strings.TrimSpace(ans)
+					if ans == "" {
+						continue
+					}
+					if q.IsSecret {
+						ans = "••••••••"
+					}
+					item.Answers = append(item.Answers, ans)
+				}
+			} else if ans := strings.TrimSpace(reply.Answers[q.ID]); ans != "" {
+				if q.IsSecret {
+					ans = "••••••••"
+				}
+				item.Answers = []string{ans}
+			}
+		}
+		card.Items = append(card.Items, item)
+	}
+	return card
+}
+
+func formatQuestionAnswerSummary(card model.QuestionAnswerCard) string {
+	var lines []string
+	for _, item := range card.Items {
+		if item.Question != "" {
+			lines = append(lines, item.Question)
+		}
+		if card.Skipped || len(item.Answers) == 0 {
+			lines = append(lines, tr("Skipped"))
+		} else {
+			lines = append(lines, strings.Join(item.Answers, ", "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (c *Controller) recordQuestionAnswer(a interaction.Request, reply interaction.Response) {
+	if len(a.Questions) == 0 {
+		return
+	}
+	t, ok := c.approvalThread(a)
+	if !ok || t.ID == 0 {
+		return
+	}
+	card := buildQuestionAnswerCard(a, reply)
+	if len(card.Items) == 0 {
+		return
+	}
+	now := time.Now().UnixMilli()
+	rawID := strings.Trim(string(a.ID), `"`)
+	msg := model.Message{
+		ID:             c.NextID(),
+		Role:           "answer",
+		Kind:           "questionAnswer",
+		ItemID:         "question-answer:" + rawID,
+		TurnID:         textutil.FirstNonEmpty(a.TurnID, t.TurnID),
+		Content:        formatQuestionAnswerSummary(card),
+		QuestionAnswer: &card,
+		Status:         "completed",
+		SentAtMs:       now,
+		CompletedAtMs:  now,
+	}
+	c.Update(t.ID, func(th *model.Thread) {
+		th.Messages = append(th.Messages, msg)
+		th.LastActivityAt = max(th.LastActivityAt, now)
+		th.LastOutputAtMs = max(th.LastOutputAtMs, now)
+	})
 }

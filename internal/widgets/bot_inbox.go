@@ -257,21 +257,22 @@ type WorkView struct {
 // WorkFeed belongs to one window and one connection. The on-demand response
 // never goes into the project or phone state snapshots.
 type WorkFeed struct {
-	data          appmodel.WorkInbox
-	source        string
-	last          time.Time
-	loading       bool
-	selected, err string
-	followID      string
-	followDraft   string
-	followReqID   string
-	followNote    string
-	recheckID     string
-	recheckPreset string
-	recheckNote   string
-	recheckReqID  string
-	attemptsOpen  map[string]bool
-	generation    uint64
+	data             appmodel.WorkInbox
+	source           string
+	last             time.Time
+	loading          bool
+	selected, err    string
+	followID         string
+	followDraft      string
+	followReqID      string
+	followNote       string
+	recheckID        string
+	recheckPreset    string
+	recheckNote      string
+	recheckReqID     string
+	attemptsOpen     map[string]bool
+	showAllCompleted bool
+	generation       uint64
 }
 
 func (f *WorkFeed) Reset() {
@@ -332,7 +333,7 @@ func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
 
 func (f *WorkFeed) sendFollowUp(v WorkView, it appmodel.WorkItem, message, reqID string) {
 	message = strings.TrimSpace(message)
-	if f.loading || message == "" || (it.ID == "" && it.Automation == "") {
+	if f.loading || message == "" || (it.ID == "" && it.Automation == "" && it.TrackedID == "") {
 		return
 	}
 	if reqID == "" {
@@ -353,6 +354,17 @@ func (f *WorkFeed) sendFollowUp(v WorkView, it appmodel.WorkItem, message, reqID
 			Message:    message,
 		}),
 	}
+	if it.TrackedID != "" {
+		req = appmodel.CollaborationRequest{
+			Operation: "ask_tracked_thread",
+			Arguments: CollaborationArgsJSON(appmodel.TrackThreadAsk{
+				Source:    v.Source,
+				RequestID: reqID,
+				TrackedID: it.TrackedID,
+				Message:   message,
+			}),
+		}
+	}
 	v.Call(req, func(_ json.RawMessage, err error) {
 		if gen != f.generation {
 			return
@@ -371,8 +383,37 @@ func (f *WorkFeed) sendFollowUp(v WorkView, it appmodel.WorkItem, message, reqID
 	})
 }
 
+func (f *WorkFeed) trackAction(v WorkView, op string, args any, note string) {
+	if f.loading {
+		return
+	}
+	f.loading = true
+	f.err = ""
+	f.followNote = ""
+	gen := f.generation
+	req := appmodel.CollaborationRequest{
+		Operation: op,
+		Arguments: CollaborationArgsJSON(args),
+	}
+	v.Call(req, func(_ json.RawMessage, err error) {
+		if gen != f.generation {
+			return
+		}
+		f.loading = false
+		if err != nil {
+			f.err = err.Error()
+		} else {
+			if note != "" {
+				f.followNote = note
+			}
+			f.last = time.Time{}
+		}
+		v.Refresh()
+	})
+}
+
 func (f *WorkFeed) scheduleRecheck(v WorkView, it appmodel.WorkItem, preset, note string) {
-	if f.loading || preset == "" || (it.ID == "" && it.Automation == "") {
+	if f.loading || preset == "" || (it.ID == "" && it.Automation == "" && it.TrackedID == "") {
 		return
 	}
 	if f.recheckReqID == "" {
@@ -382,12 +423,17 @@ func (f *WorkFeed) scheduleRecheck(v WorkView, it appmodel.WorkItem, preset, not
 	f.err = ""
 	f.followNote = ""
 	gen := f.generation
+	taskID := it.ID
+	if it.TrackedID != "" {
+		taskID = ""
+	}
 	req := appmodel.CollaborationRequest{
 		Operation: "schedule_follow_up",
 		Arguments: CollaborationArgsJSON(appmodel.WorkFollowUpSchedule{
 			Source:     v.Source,
 			RequestID:  f.recheckReqID,
-			ID:         it.ID,
+			ID:         taskID,
+			TrackedID:  it.TrackedID,
 			Automation: it.Automation,
 			RunStarted: it.RunStarted,
 			Preset:     preset,
@@ -493,6 +539,17 @@ func (f *WorkFeed) Draw(v WorkView) {
 			for _, it := range f.data.Items {
 				group := 1
 				switch {
+				case it.TrackedID != "":
+					switch {
+					case !it.AcceptedAt.IsZero() || it.Kind == string(dg.Completed):
+						group = 3
+					case it.BlockReason == "no_report":
+						group = 2
+					case it.Waiting:
+						group = 0
+					default:
+						group = 1
+					}
 				case it.Automation == "" && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable:
 					group = 2
 				case it.Waiting:
@@ -577,12 +634,29 @@ func (f *WorkFeed) Draw(v WorkView) {
 								row.OnClick(func() { v.Open(t) })
 							}
 						}
-						for _, it := range items {
+						visibleItems := items
+						hiddenCompleted := 0
+						if i == 3 && !f.showAllCompleted && len(items) > 5 {
+							visibleItems = items[:5]
+							hiddenCompleted = len(items) - 5
+						}
+						for _, it := range visibleItems {
 							if rowIdx > 0 {
 								inboxSeparator(sepInset, p.Sep)
 							}
 							rowIdx++
 							f.task(v, it, p, font, minH, padX, badgeSize, sepInset)
+						}
+						if hiddenCompleted > 0 {
+							inboxSeparator(padX, p.Sep)
+							toggle := inboxRowButton("show-more-completed", fmt.Sprintf(tr("Show %d more completed"), hiddenCompleted), 44, padX, p, v.Mobile)
+							toggle.Children(func() {
+								ui.Text(fmt.Sprintf(tr("Show %d more completed"), hiddenCompleted)).Style(s.FontSize(max(12, font-1)), s.FontWeight(500), s.TextColor(p.Link), TabularNums)
+							})
+							toggle.OnClick(func() {
+								f.showAllCompleted = true
+								v.Refresh()
+							})
 						}
 					})
 				})
@@ -610,15 +684,40 @@ func (f *WorkFeed) Draw(v WorkView) {
 func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, minH, padX, badgeSize, sepInset float32) {
 	itemKey := workItemKey(it)
 	isAuto := it.Automation != ""
+	isTracked := it.TrackedID != ""
 	selected := f.selected == itemKey
 	accepted := !it.AcceptedAt.IsZero()
-	missingReport := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable
-	ready := !isAuto && dg.NotifyState(it.Notification).ResultReady(dg.State(it.Kind), it.ResultAvailability, accepted)
-	pausedFixed := !isAuto && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultAvailable && it.ReceivingPaused && it.Notification != string(dg.NotifyDelivered)
+	missingReport := !isAuto && ((it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable) || (isTracked && it.BlockReason == "no_report"))
+	ready := !isAuto && !isTracked && dg.NotifyState(it.Notification).ResultReady(dg.State(it.Kind), it.ResultAvailability, accepted)
+	pausedFixed := !isAuto && !isTracked && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultAvailable && it.ReceivingPaused && it.Notification != string(dg.NotifyDelivered)
+
+	unmetCount := 0
+	for _, cr := range it.Criteria {
+		if !cr.Met {
+			unmetCount++
+		}
+	}
 
 	stateLabel := collaborationStateLabel(dg.State(it.Kind))
 	if isAuto {
 		stateLabel = automation.AttentionLabel(it.Kind)
+	} else if isTracked {
+		switch {
+		case accepted:
+			stateLabel = tr("Accepted manually")
+		case it.TrackPaused:
+			stateLabel = tr("Tracking paused")
+		case it.BlockReason == "no_report":
+			stateLabel = tr("No new reply")
+		case it.BlockReason == "expired":
+			stateLabel = tr("Expired unmet")
+		case it.BlockReason == "check_limit_reached":
+			stateLabel = tr("Check limit reached")
+		case it.BlockReason == "waiting_user":
+			stateLabel = tr("Waiting for you")
+		default:
+			stateLabel = tr("Tracking")
+		}
 	} else if missingReport {
 		stateLabel = tr("No report received")
 	} else if it.Waiting {
@@ -636,6 +735,9 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		} else if stateLabel != "" {
 			parts = append(parts, stateLabel)
 		}
+		if isTracked && unmetCount > 0 && !accepted {
+			parts = append(parts, fmt.Sprintf(tr("%d missing"), unmetCount))
+		}
 		if len(it.Attempts) > 1 {
 			parts = append(parts, fmt.Sprintf(tr("%d attempts"), len(it.Attempts)))
 		}
@@ -645,7 +747,19 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		if it.Owner != "" {
 			parts = append(parts, it.Owner)
 		}
-		if missingReport {
+		if isTracked {
+			if it.TrackPaused {
+				parts = append(parts, tr("Tracking paused"))
+			} else if it.BlockReason == "no_report" {
+				parts = append(parts, tr("Original chat ended without a new reply"))
+			} else if it.BlockReason == "expired" {
+				parts = append(parts, tr("Follow-through expired without acceptance"))
+			} else if unmetCount > 0 && !accepted {
+				parts = append(parts, fmt.Sprintf(tr("%d evidence items missing"), unmetCount))
+			} else if excerpt := cleanSingleLine(it.Detail); excerpt != "" {
+				parts = append(parts, excerpt)
+			}
+		} else if missingReport {
 			parts = append(parts, tr("Execution finished without a report"))
 		} else if pausedFixed {
 			parts = append(parts, tr("Auto-receive paused"))
@@ -659,6 +773,8 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 	badgeKind := it.Kind
 	if isAuto {
 		badgeKind = "waiting-auto"
+	} else if isTracked && it.TrackPaused && !accepted {
+		badgeKind = string(dg.Interrupted)
 	}
 	ui.Column().Key("task-wrap:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), RowMotion).Children(func() {
 		row := inboxRowButton(itemKey, title, minH, padX, p, v.Mobile).Description(sub)
@@ -666,6 +782,17 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			inboxStatusBadge(badgeKind, it.Waiting, accepted, badgeSize, p)
 			inboxLabels(title, sub, font, p, v.Mobile, it.Waiting, func() {
 				switch {
+				case isTracked:
+					switch {
+					case accepted:
+						inboxPill(tr("Accepted manually"), p.OK, p.OK.Alpha(0.14), font)
+					case it.TrackPaused:
+						inboxPill(tr("Tracking paused"), p.Muted, p.Subtle, font)
+					case it.Waiting || it.BlockReason == "no_report":
+						inboxPill(stateLabel, p.Warn, p.Warn.Alpha(0.14), font)
+					default:
+						inboxPill(stateLabel, p.Link, p.Accent.Alpha(0.14), font)
+					}
 				case missingReport:
 					inboxPill(tr("No report received"), p.Warn, p.Warn.Alpha(0.14), font)
 				case isAuto:
@@ -706,11 +833,16 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		if !selected {
 			return
 		}
-		canReview := it.Reviewable && slices.Contains(v.Capability.Operations, "review_result")
-		canFollowUp := slices.Contains(v.Capability.Operations, "follow_up_task") && (it.Target != "" || (missingReport && it.From != ""))
-		canScheduleFollowUp := slices.Contains(v.Capability.Operations, "schedule_follow_up") && (it.From != "" || (isAuto && it.Target != ""))
+		canReview := it.Reviewable && ((isTracked && slices.Contains(v.Capability.Operations, "accept_tracked_thread")) || (!isTracked && slices.Contains(v.Capability.Operations, "review_result")))
+		canFollowUp := (isTracked && slices.Contains(v.Capability.Operations, "ask_tracked_thread") && it.Target != "") ||
+			(!isTracked && slices.Contains(v.Capability.Operations, "follow_up_task") && (it.Target != "" || (missingReport && it.From != "")))
+		canScheduleFollowUp := slices.Contains(v.Capability.Operations, "schedule_follow_up") && (it.From != "" || (isAuto && it.Target != "") || (isTracked && !accepted))
 		canCancelFollowUp := slices.Contains(v.Capability.Operations, "cancel_follow_up")
-		hasActions := it.Target != "" || it.From != "" || isAuto || canReview || canFollowUp || canScheduleFollowUp || (it.CanOpenGit && v.OpenGit != nil)
+		canCheckTrack := isTracked && !accepted && slices.Contains(v.Capability.Operations, "check_tracked_thread")
+		canPauseTrack := isTracked && !accepted && slices.Contains(v.Capability.Operations, "pause_tracked_thread")
+		canCancelTrack := isTracked && slices.Contains(v.Capability.Operations, "cancel_tracked_thread")
+		canToggleCriterion := isTracked && slices.Contains(v.Capability.Operations, "update_tracked_thread")
+		hasActions := it.Target != "" || it.From != "" || isAuto || canReview || canFollowUp || canScheduleFollowUp || canCheckTrack || canPauseTrack || canCancelTrack || (it.CanOpenGit && v.OpenGit != nil)
 		detailText := strings.TrimSpace(msgfmt.NativeText(it.Detail))
 		smallFont := max(11, font-2.5)
 		detailPadL := sepInset
@@ -744,10 +876,96 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			}
 
 			// 2. Explicit status dimensions: result availability, delivery/pause state, verification basis, coverage, manual acceptance.
+			if isTracked {
+				var trackMeta []string
+				if !it.BaselineAt.IsZero() {
+					trackMeta = append(trackMeta, tr("Baseline")+" "+automation.FormatTime(it.BaselineAt))
+				}
+				if it.ResultVersion > 0 {
+					trackMeta = append(trackMeta, fmt.Sprintf("v%d", it.ResultVersion))
+				}
+				if it.MaxChecks > 0 {
+					trackMeta = append(trackMeta, fmt.Sprintf(tr("Auto checks %d/%d"), it.CheckCount, it.MaxChecks))
+				}
+				if !it.ExpiresAt.IsZero() && !accepted {
+					trackMeta = append(trackMeta, tr("Expires")+" "+automation.FormatTime(it.ExpiresAt))
+				}
+				if len(trackMeta) > 0 {
+					ui.Text(strings.Join(trackMeta, " · ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), TabularNums, s.LineHeight(1.4))
+				}
+				if it.StaleIgnored {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+						Icon("clock", 14, p.Muted)
+						ui.Text(tr("Earlier replies before the baseline were ignored as stale evidence.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Muted), s.LineHeight(1.4))
+					})
+				}
+				if it.TrackPaused {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+						Icon("player-pause", 14, p.Muted)
+						ui.Text(tr("Follow-through is paused. Read-only checks and reminders are suspended until you resume.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Muted), s.LineHeight(1.4))
+					})
+				}
+				if it.BlockReason == "expired" {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Warn.Alpha(0.12))).Children(func() {
+						Icon("clock", 15, p.Warn)
+						ui.Text(tr("Follow-through reached its deadline without manual acceptance. Check the conversation, extend, or close it.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Warn), s.LineHeight(1.4))
+					})
+				} else if it.BlockReason == "check_limit_reached" {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Warn.Alpha(0.12))).Children(func() {
+						Icon("alert-circle", 15, p.Warn)
+						ui.Text(tr("Automatic read-only check limit reached. Run a manual check, ask the original chat, or accept when ready.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Warn), s.LineHeight(1.4))
+					})
+				}
+				if len(it.Criteria) > 0 {
+					ui.Column().Key("criteria:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
+						header := tr("Evidence checklist")
+						if unmetCount > 0 && !accepted {
+							header += fmt.Sprintf(" · "+tr("%d missing"), unmetCount)
+						}
+						ui.Text(header).Style(s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Muted), TabularNums)
+						for _, cr := range it.Criteria {
+							cr := cr
+							rowH := float32(30)
+							if v.Mobile {
+								rowH = 44
+							}
+							btn := ui.ButtonBase().Key("crit:"+itemKey+":"+cr.ID).Label(cr.Label).Disabled(!canToggleCriterion || f.loading).Style(
+								s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Width(s.Fill), s.MinHeight(rowH),
+								s.Padding(4, 8), s.Radius(8), s.Background(p.Subtle), s.Cursor(s.CursorPointer), HoverColors,
+							)
+							btn.Children(func() {
+								if cr.Met {
+									Icon("check", 14, p.OK)
+								} else {
+									ui.Box().Style(s.Width(13), s.Height(13), s.NoShrink(true), s.Radius(3.5), s.BorderWidth(1.5), s.BorderColor(p.Muted))
+								}
+								txt := ui.Text(msgfmt.NativeText(cr.Label)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Ink), s.LineHeight(1.35))
+								if cr.Met {
+									txt.Style(s.TextColor(p.Muted), s.Strikethrough(true))
+								}
+							})
+							btn.OnClick(func() {
+								if !canToggleCriterion {
+									return
+								}
+								f.trackAction(v, "update_tracked_thread", appmodel.TrackThreadUpdate{
+									Source:       v.Source,
+									TrackedID:    it.TrackedID,
+									ToggleItemID: cr.ID,
+								}, "")
+							})
+						}
+					})
+				}
+			}
 			if missingReport {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Warn.Alpha(0.12))).Children(func() {
 					Icon("alert-circle", 15, p.Warn)
-					ui.Text(tr("No report received. Execution ended without a result body; ask the original chat to submit the report.")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Warn), s.LineHeight(1.4))
+					msg := tr("No report received. Execution ended without a result body; ask the original chat to submit the report.")
+					if isTracked {
+						msg = tr("Original conversation ended without a new reply after the baseline. Miya did not retry automatically.")
+					}
+					ui.Text(msg).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.TextColor(p.Warn), s.LineHeight(1.4))
 				})
 			}
 			if pausedFixed {
@@ -994,7 +1212,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 			// 8. Action buttons (acceptance is strictly separate from approval/merge/publish).
 			if hasActions {
 				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					if missingReport && canFollowUp {
+					if missingReport && !isTracked && canFollowUp {
 						inboxActionButton("request-report:"+itemKey, tr("Request report"), "message-circle", true, f.loading, v.Mobile, font, p, func() {
 							f.sendFollowUp(v, it, tr("Please submit the structured report and key findings for this task."), "report-"+it.ID)
 						})
@@ -1005,7 +1223,11 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 						})
 					}
 					if it.Target != "" && v.OpenRef != nil {
-						inboxActionButton("exec:"+itemKey, tr("Open execution"), "arrow-up-right", false, false, v.Mobile, font, p, func() {
+						openLabel := tr("Open execution")
+						if isTracked {
+							openLabel = tr("Original chat")
+						}
+						inboxActionButton("exec:"+itemKey, openLabel, "arrow-up-right", false, false, v.Mobile, font, p, func() {
 							v.OpenRef(it.Target)
 						})
 					}
@@ -1014,9 +1236,20 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							v.OpenRef(it.From)
 						})
 					}
+					if canCheckTrack {
+						inboxActionButton("track-check:"+itemKey, tr("Check now"), "refresh", false, f.loading, v.Mobile, font, p, func() {
+							f.trackAction(v, "check_tracked_thread", appmodel.TrackThreadAction{
+								Source:    v.Source,
+								TrackedID: it.TrackedID,
+							}, tr("Checked original conversation (read-only)"))
+						})
+					}
 					if canFollowUp {
 						followOpen := f.followID == itemKey
 						label := tr("Request changes")
+						if isTracked {
+							label = tr("Ask original chat")
+						}
 						if followOpen {
 							label = tr("Cancel")
 						}
@@ -1031,6 +1264,23 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								f.recheckID = ""
 							}
 							v.Refresh()
+						})
+					}
+					if canPauseTrack {
+						pauseLabel := tr("Pause tracking")
+						pauseIcon := "player-pause"
+						nextPaused := true
+						if it.TrackPaused {
+							pauseLabel = tr("Resume tracking")
+							pauseIcon = "player-play"
+							nextPaused = false
+						}
+						inboxActionButton("track-pause:"+itemKey, pauseLabel, pauseIcon, false, f.loading, v.Mobile, font, p, func() {
+							f.trackAction(v, "pause_tracked_thread", appmodel.TrackThreadAction{
+								Source:    v.Source,
+								TrackedID: it.TrackedID,
+								Paused:    nextPaused,
+							}, "")
 						})
 					}
 					if canScheduleFollowUp {
@@ -1058,12 +1308,23 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 					if canReview {
 						accept := it.AcceptedAt.IsZero()
 						actionLabel := tr("Accept result")
+						if isTracked && accept {
+							actionLabel = tr("Accept & close")
+						}
 						actionIcon := "check"
 						if !accept {
 							actionLabel = tr("Undo acceptance")
 							actionIcon = ""
 						}
 						inboxActionButton("review:"+itemKey, actionLabel, actionIcon, accept, f.loading, v.Mobile, font, p, func() {
+							if isTracked {
+								f.trackAction(v, "accept_tracked_thread", appmodel.TrackThreadAction{
+									Source:    v.Source,
+									TrackedID: it.TrackedID,
+									Accept:    accept,
+								}, "")
+								return
+							}
 							f.request(v, &appmodel.ResultReview{
 								ID:            it.ID,
 								Source:        v.Source,
@@ -1073,6 +1334,14 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								ReportVersion: it.ReportVersion,
 								Accept:        accept,
 							})
+						})
+					}
+					if canCancelTrack {
+						inboxActionButton("track-cancel:"+itemKey, tr("Stop tracking"), "x", false, f.loading, v.Mobile, font, p, func() {
+							f.trackAction(v, "cancel_tracked_thread", appmodel.TrackThreadAction{
+								Source:    v.Source,
+								TrackedID: it.TrackedID,
+							}, tr("Stopped tracking (original conversation untouched)"))
 						})
 					}
 				})

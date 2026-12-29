@@ -16,6 +16,22 @@ type CollaborationStatus struct {
 	// A pending result is scoped to the receiving conversation, including
 	// its installation and agent profile. It does not make the chat wait.
 	ReadyReceivers map[string]bool `json:"ready_receivers,omitempty"`
+
+	// Lightweight aggregate counts for the collapsible single-line summary bar
+	// at the top of Bot chats, plus active threadRef -> trackID bindings so
+	// ordinary conversation headers can reflect tracking state without polling.
+	AttentionCount int               `json:"attention_count,omitempty"`
+	TrackingCount  int               `json:"tracking_count,omitempty"`
+	ReadyCount     int               `json:"ready_count,omitempty"`
+	TrackedThreads map[string]string `json:"tracked_threads,omitempty"`
+}
+
+func (s *CollaborationStatus) TrackedID(source string, t Thread) string {
+	if s == nil || len(s.TrackedThreads) == 0 || t.ServerID == "" {
+		return ""
+	}
+	ref := ThreadRef{Source: source, Backend: ThreadAgent(t), ProfileID: t.ProfileID, SessionID: t.ServerID}
+	return s.TrackedThreads[ref.URL()]
 }
 
 func (s *CollaborationStatus) ResultReady(source string, t Thread) bool {

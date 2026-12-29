@@ -27,14 +27,15 @@ type taskPointer struct {
 	Summary  *Task  `json:"summary,omitempty"`
 }
 type diskIndex struct {
-	Version    int                    `json:"schema_version"`
-	Revision   uint64                 `json:"revision"`
-	Tasks      map[string]taskPointer `json:"tasks"`
-	Parents    map[string]string      `json:"parents"`
-	Watches    map[string]Watch       `json:"watches"`
-	Deliveries map[string]Delivery    `json:"deliveries"`
-	Paused     map[string]bool        `json:"paused"`
-	Operations map[string]Receipt     `json:"operations,omitempty"`
+	Version    int                      `json:"schema_version"`
+	Revision   uint64                   `json:"revision"`
+	Tasks      map[string]taskPointer   `json:"tasks"`
+	Parents    map[string]string        `json:"parents"`
+	Watches    map[string]Watch         `json:"watches"`
+	Deliveries map[string]Delivery      `json:"deliveries"`
+	Paused     map[string]bool          `json:"paused"`
+	Operations map[string]Receipt       `json:"operations,omitempty"`
+	Tracked    map[string]TrackedThread `json:"tracked,omitempty"`
 }
 
 // Store is used only by the manager's serial worker, never on the UI executor.
@@ -90,6 +91,9 @@ func (s *Store) Load() (Snapshot, error) {
 	if index.Operations != nil {
 		out.Operations = index.Operations
 	}
+	if index.Tracked != nil {
+		out.Tracked = index.Tracked
+	}
 	for id, ptr := range index.Tasks {
 		if !taskIDPattern.MatchString(id) || ptr.Revision == 0 {
 			return out, fmt.Errorf("invalid delegation task pointer")
@@ -133,7 +137,11 @@ func (s *Store) Save(state Snapshot) error {
 	if s.dir == "" {
 		return nil
 	}
-	index := diskIndex{Version: storeVersion, Revision: state.Revision, Tasks: make(map[string]taskPointer, len(state.Tasks)), Parents: state.Parents, Watches: state.Watches, Deliveries: state.Deliveries, Paused: state.Paused, Operations: state.Operations}
+	var tracked map[string]TrackedThread
+	if len(state.Tracked) > 0 {
+		tracked = state.Tracked
+	}
+	index := diskIndex{Version: storeVersion, Revision: state.Revision, Tasks: make(map[string]taskPointer, len(state.Tasks)), Parents: state.Parents, Watches: state.Watches, Deliveries: state.Deliveries, Paused: state.Paused, Operations: state.Operations, Tracked: tracked}
 	var updated []string
 	for id, task := range state.Tasks {
 		if !taskIDPattern.MatchString(id) || task.ID != id || task.Revision == 0 {

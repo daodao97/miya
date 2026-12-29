@@ -28,6 +28,7 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 	}
 
 	taskFollowUps := map[string][]appmodel.WorkFollowUp{}
+	trackFollowUps := map[string][]appmodel.WorkFollowUp{}
 	autoFollowUps := map[string][]appmodel.WorkFollowUp{}
 	threadFollowUps := map[string][]appmodel.WorkFollowUp{}
 	for _, d := range cut.Deliveries {
@@ -44,6 +45,9 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 		}
 		if d.FollowUpTaskID != "" {
 			taskFollowUps[d.FollowUpTaskID] = append(taskFollowUps[d.FollowUpTaskID], fu)
+		}
+		if d.FollowUpTrackID != "" {
+			trackFollowUps[d.FollowUpTrackID] = append(trackFollowUps[d.FollowUpTrackID], fu)
 		}
 		if d.FollowUpAutomationID != "" {
 			key := autoFollowUpKey(d.FollowUpAutomationID, d.FollowUpRunStarted)
@@ -125,6 +129,24 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 	for _, t := range visibleTasks {
 		noteWorkspace(t.Workspace)
 	}
+	var trackedList []dg.TrackedThread
+	for _, tr := range cut.Tracked {
+		if tr.State == dg.TrackCancelled {
+			continue
+		}
+		trackedList = append(trackedList, tr)
+		noteWorkspace(tr.Workspace)
+	}
+	sort.Slice(trackedList, func(i, j int) bool {
+		a, b := trackedList[i], trackedList[j]
+		if dg.TrackedTerminal(a.State) != dg.TrackedTerminal(b.State) {
+			return !dg.TrackedTerminal(a.State)
+		}
+		if a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.ID > b.ID
+		}
+		return a.UpdatedAt.After(b.UpdatedAt)
+	})
 
 	if len(workspaces) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
@@ -358,6 +380,94 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			CreatedAt:          t.CreatedAt,
 			FinishedAt:         t.FinishedAt,
 			AcceptedAt:         t.AcceptedAt,
+		})
+	}
+
+	for _, tr := range trackedList {
+		wsClean := ""
+		var gs projectgit.RepoStatus
+		if tr.Workspace != "" {
+			wsClean = filepath.Clean(tr.Workspace)
+			gs = gitByPath[wsClean]
+		}
+		agentLabel := ""
+		if tr.Agent != "" {
+			agentLabel = model.AgentName(tr.Agent)
+		}
+		criteria := make([]appmodel.WorkCriterion, 0, len(tr.Criteria))
+		for _, cr := range tr.Criteria {
+			criteria = append(criteria, appmodel.WorkCriterion{
+				ID:        cr.ID,
+				Label:     cr.Label,
+				Met:       cr.Met,
+				UpdatedAt: cr.UpdatedAt,
+			})
+		}
+		kind := string(dg.Running)
+		waiting := false
+		resultAvail := dg.ResultPending
+		switch tr.State {
+		case dg.TrackBlocked:
+			kind = string(dg.NeedsAttention)
+			waiting = !tr.Paused
+			if tr.MissingReport {
+				resultAvail = dg.ResultUnavailable
+			}
+		case dg.TrackExpired:
+			kind = string(dg.NeedsAttention)
+			waiting = !tr.Paused
+		case dg.TrackAccepted:
+			kind = string(dg.Completed)
+			if tr.LastSummary != "" {
+				resultAvail = dg.ResultAvailable
+			}
+		case dg.TrackActive:
+			kind = string(dg.Running)
+			if tr.LastSummary != "" {
+				resultAvail = dg.ResultAvailable
+			}
+		}
+		detail := tr.LastSummary
+		if detail == "" {
+			detail = tr.AnchorExcerpt
+		}
+		out.Items = append(out.Items, appmodel.WorkItem{
+			ID:                 tr.ID,
+			TrackedID:          tr.ID,
+			Revision:           tr.Revision,
+			Title:              textutil.FirstNonEmpty(tr.Goal, tr.Title),
+			Goal:               tr.Goal,
+			Criteria:           criteria,
+			AnchorExcerpt:      tr.AnchorExcerpt,
+			BaselineAt:         tr.BaselineAt,
+			ExpiresAt:          tr.ExpiresAt,
+			LastCheckedAt:      tr.LastCheckedAt,
+			CheckCount:         tr.CheckCount,
+			MaxChecks:          tr.MaxChecks,
+			ResultVersion:      tr.ResultVersion,
+			TrackPaused:        tr.Paused,
+			BlockReason:        tr.BlockReason,
+			StaleIgnored:       tr.StaleIgnored,
+			Owner:              "Miya",
+			Target:             tr.ThreadRef,
+			Workspace:          workspaceLabel(wsClean),
+			WorkspacePath:      wsClean,
+			WorkspaceLiveOnly:  true,
+			Agent:              agentLabel,
+			GitBranch:          gs.HeadLabel(),
+			GitChanges:         gs.TotalChanges(),
+			CanOpenGit:         gs.IsRepo && c.canOpenProjectGit(wsClean),
+			Kind:               kind,
+			Detail:             delegationExcerpt(detail, 360, 4),
+			ResultAvailability: resultAvail,
+			ReceivingPaused:    tr.Paused,
+			VerificationBasis:  "agent_only",
+			FollowUps:          sortFollowUps(slices.Clone(trackFollowUps[tr.ID])),
+			Waiting:            waiting,
+			Reviewable:         true,
+			CreatedAt:          tr.CreatedAt,
+			FinishedAt:         tr.LastOutputAt,
+			AcceptedAt:         tr.AcceptedAt,
 		})
 	}
 	return out

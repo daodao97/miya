@@ -22,6 +22,12 @@ func (s *Coordinator) deliverPending() {
 		if err != nil || d.ID == "" {
 			continue
 		}
+		if d.IsFollowUp() && d.FollowUpTrackID != "" {
+			// Tracked ordinary-conversation check-ins are strictly read-only:
+			// inspect the bound thread without ever injecting a prompt into it.
+			s.runTrackedFollowUp(d)
+			continue
+		}
 		_, err = s.OnMain(func() (any, error) {
 			t, ok := s.host.ThreadByRef(notify)
 			if !ok || !s.allowsDelivery(d) || !s.idleReceiver(t) {

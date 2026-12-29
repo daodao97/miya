@@ -106,8 +106,9 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	waitForAnswer(false)
 	thread := c.ThreadWithID(id)
 	if thread.Agent != backend.ID() || thread.ServerID != "fixture-chat" || thread.LaunchEffort != "low" ||
-		len(thread.Messages) != 2 || thread.Messages[0].ID != first.ID || thread.Messages[0].SentAtMs != first.SentAtMs ||
-		thread.Messages[1].Content != "ACP OK" || thread.Messages[1].Status != "completed" {
+		len(thread.Messages) != 3 || thread.Messages[0].ID != first.ID || thread.Messages[0].SentAtMs != first.SentAtMs ||
+		thread.Messages[1].Role != "answer" || thread.Messages[1].QuestionAnswer == nil || len(thread.Messages[1].QuestionAnswer.Items) != 2 ||
+		thread.Messages[2].Content != "ACP OK" || thread.Messages[2].Status != "completed" {
 		t.Fatalf("turn projection = %+v", thread)
 	}
 	if got := backend.ModelChoices(); !slices.Contains(got, "gemini-4-neon") {
@@ -137,7 +138,7 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	}
 	waitForAnswer(true)
 	thread = c.ThreadWithID(id)
-	if thread.LaunchModel != orchestrator || thread.LaunchEffort != "" || len(thread.Messages) != 4 || thread.Messages[3].Content != "ACP OK" {
+	if thread.LaunchModel != orchestrator || thread.LaunchEffort != "" || len(thread.Messages) != 6 || thread.Messages[4].Role != "answer" || thread.Messages[5].Content != "ACP OK" {
 		t.Fatalf("resumed history = %+v", thread.Messages)
 	}
 
@@ -146,7 +147,7 @@ func TestAntigravityACPThroughController(t *testing.T) {
 	c.StopThread(id)
 	waitCodexResume(t, c, d, func() bool { return !c.ThreadWithID(id).Busy })
 	thread = c.ThreadWithID(id)
-	if len(c.Approvals()) != 0 || !thread.StoppedByUser() || len(thread.Messages) != 5 {
+	if len(c.Approvals()) != 0 || !thread.StoppedByUser() || len(thread.Messages) != 7 {
 		t.Fatalf("cancelled turn = %+v, approvals = %+v", thread, c.Approvals())
 	}
 
@@ -161,7 +162,7 @@ func TestAntigravityACPThroughController(t *testing.T) {
 		const text = "return this draft"
 		files := []string{filepath.Join(c.Cwd, "fixture.txt")}
 		c.Submit(model.SendRequest{ThreadID: id, Text: text, Model: "unavailable-model", Attachments: files})
-		if got := c.ThreadWithID(id).Messages; len(got) != 6 || !slices.Equal(got[5].Attachments, files) {
+		if got := c.ThreadWithID(id).Messages; len(got) != 8 || !slices.Equal(got[7].Attachments, files) {
 			t.Fatalf("message before submission = %+v", got)
 		}
 		if stop {
@@ -172,7 +173,7 @@ func TestAntigravityACPThroughController(t *testing.T) {
 			t.Fatalf("returned draft after pre-submission stop=%v: %q, %v", stop, draft, attachments)
 		}
 		got := c.ThreadWithID(id).Messages
-		if stop && len(got) != 5 || !stop && (len(got) != 6 || got[5].Role != "error") {
+		if stop && len(got) != 7 || !stop && (len(got) != 8 || got[7].Role != "error") {
 			t.Fatalf("transcript after pre-submission stop=%v: %+v", stop, got)
 		}
 	}

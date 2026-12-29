@@ -14,6 +14,7 @@ type InboxCut struct {
 	Watches    map[string]Watch
 	Deliveries map[string]Delivery
 	Paused     map[string]bool
+	Tracked    map[string]TrackedThread
 }
 
 func (m *Manager) InboxSnapshot() InboxCut {
@@ -24,6 +25,7 @@ func (m *Manager) InboxSnapshot() InboxCut {
 		Watches:    make(map[string]Watch, len(view.Watches)),
 		Deliveries: make(map[string]Delivery, len(view.Deliveries)),
 		Paused:     make(map[string]bool, len(view.Paused)),
+		Tracked:    make(map[string]TrackedThread, len(view.Tracked)),
 	}
 	for id, t := range view.Tasks {
 		if t.Result.Availability != ResultExpired {
@@ -39,6 +41,9 @@ func (m *Manager) InboxSnapshot() InboxCut {
 	}
 	for ref, paused := range view.Paused {
 		cut.Paused[ref] = paused
+	}
+	for id, tr := range view.Tracked {
+		cut.Tracked[id] = cloneTracked(tr)
 	}
 	return cut
 }

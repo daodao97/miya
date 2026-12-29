@@ -254,7 +254,7 @@ func (m *App) PendingSendThread(cur model.Thread) (model.Thread, bool) {
 		}
 		if !shown {
 			if m.Open == 0 {
-				cur = model.Thread{ID: -1, Agent: m.NewAgent}
+				cur = model.Thread{ID: -1, Agent: m.NewAgent, AgentDevice: m.activeAgentDevice()}
 			}
 			cur.Loading = false
 			shown = true
@@ -434,7 +434,16 @@ func (m *App) Sent(id int, msg string) {
 		if m.chatBot(m.NewProject).ID == "" {
 			m.NewProject = ""
 		}
-		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, ProfileID: p.request.ProfileID, Loading: true})
+		var device model.AgentDevice
+		if p.request.AgentDeviceID != "" {
+			device = model.AgentDevice{
+				ID:          p.request.AgentDeviceID,
+				Name:        p.request.AgentDeviceName,
+				ProfileID:   p.request.ProfileID,
+				ProfileName: p.request.AgentProfileName,
+			}
+		}
+		m.ShowThread(model.Thread{ID: id, Agent: p.request.Agent, ProfileID: p.request.ProfileID, AgentDevice: device, Loading: true})
 		m.Subscribe(id)
 	}
 	m.receivePendingSends(m.Viewer.Current())

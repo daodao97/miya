@@ -467,6 +467,18 @@ func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 }
 
 func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
+	if app.canTrackThread(t) {
+		label := tr("Hand off to Miya")
+		if cap := app.C.CollaborationCapabilities(); cap != nil && cap.TrackedID(app.C.State().ReferenceSource, t) != "" {
+			label = tr("Update follow-through")
+		}
+		m.Item(label).OnClick(func() {
+			defer app.Bump()
+			app.SelectThread(t)
+			app.openTrackThreadPopover(t)
+		})
+		m.Separator()
+	}
 	if version := app.C.WaitingVersion(t); version > 0 {
 		m.Item(tr("Clear waiting status")).OnClick(func() {
 			defer app.Bump()
@@ -639,6 +651,7 @@ func (app *App) header() {
 				app.ShowBotDetail(activeBot.ID)
 			})
 		} else if app.Section == "" {
+			app.headerTrackButton(app.C.Current())
 			app.headerRepoStatus(app.C.Current())
 		}
 		if p := app.Panel(); !p.Visible && !app.AgentPanelVisible() {

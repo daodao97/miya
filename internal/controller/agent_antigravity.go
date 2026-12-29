@@ -344,15 +344,34 @@ func (c *Controller) antigravityProfileProviderModels(pid string) []agent.ModelO
 	return out
 }
 
+func latestAntigravityModels(catalog map[string]agent.SessionMetadata) ([]agent.ModelOption, time.Time) {
+	var best []agent.ModelOption
+	var bestAt time.Time
+	var bestProject string
+	for project, entry := range catalog {
+		if len(entry.Models) == 0 {
+			continue
+		}
+		if len(best) == 0 || entry.ModelsUpdatedAt.After(bestAt) || (entry.ModelsUpdatedAt.Equal(bestAt) && project < bestProject) {
+			best = entry.Models
+			bestAt = entry.ModelsUpdatedAt
+			bestProject = project
+		}
+	}
+	return best, bestAt
+}
+
 func (h antigravityAgentHost) Metadata(project string, load bool) agent.SessionMetadata {
 	pid := h.Controller.normalizeAntigravityProfileID(h.profileID)
 	catalogMap, probesMap := h.catalogAndProbes()
 	meta := (*catalogMap)[project]
 	if provModels := h.Controller.antigravityProfileProviderModels(pid); len(provModels) > 0 {
 		meta.Models = provModels
+	} else if bestModels, bestAt := latestAntigravityModels(*catalogMap); len(bestModels) > 0 && (len(meta.Models) == 0 || bestAt.After(meta.ModelsUpdatedAt)) {
+		meta.Models = bestModels
 	} else if len(meta.Models) == 0 && !h.Controller.isPrimaryAntigravityProfile(pid) {
-		if primaryMeta := h.Antigravity.catalog[project]; len(primaryMeta.Models) > 0 {
-			meta.Models = primaryMeta.Models
+		if primaryModels, _ := latestAntigravityModels(h.Antigravity.catalog); len(primaryModels) > 0 {
+			meta.Models = primaryModels
 		}
 	}
 	st := h.State()

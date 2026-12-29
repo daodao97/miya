@@ -71,6 +71,13 @@ type WorkCoverage struct {
 	Missing  []string `json:"missing,omitempty"`
 }
 
+type WorkCriterion struct {
+	ID        string    `json:"id"`
+	Label     string    `json:"label"`
+	Met       bool      `json:"met,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+}
+
 type WorkItem struct {
 	ID, Title, Detail, Owner, From, Target, Automation, Kind string
 	Workspace, WorkspacePath, Agent, GitBranch               string
@@ -81,6 +88,21 @@ type WorkItem struct {
 	Findings                                                 []string       `json:"Findings,omitempty"`
 	Metrics                                                  []WorkMetric   `json:"Metrics,omitempty"`
 	Coverage                                                 *WorkCoverage  `json:"Coverage,omitempty"`
+
+	// Ordinary-conversation read-only follow-through metadata ("Hand off to Miya").
+	TrackedID     string          `json:"TrackedID,omitempty"`
+	Goal          string          `json:"Goal,omitempty"`
+	Criteria      []WorkCriterion `json:"Criteria,omitempty"`
+	AnchorExcerpt string          `json:"AnchorExcerpt,omitempty"`
+	BaselineAt    time.Time       `json:"BaselineAt,omitzero"`
+	ExpiresAt     time.Time       `json:"ExpiresAt,omitzero"`
+	LastCheckedAt time.Time       `json:"LastCheckedAt,omitzero"`
+	CheckCount    int             `json:"CheckCount,omitempty"`
+	MaxChecks     int             `json:"MaxChecks,omitempty"`
+	ResultVersion int             `json:"ResultVersion,omitempty"`
+	TrackPaused   bool            `json:"TrackPaused,omitempty"`
+	BlockReason   string          `json:"BlockReason,omitempty"`
+	StaleIgnored  bool            `json:"StaleIgnored,omitempty"`
 
 	// Explicit status dimensions kept strictly separate from each other:
 	// execution (Kind), result availability, delivery state, verification basis,
@@ -132,6 +154,7 @@ type WorkFollowUpSchedule struct {
 	Source     string    `json:"Source"`
 	RequestID  string    `json:"RequestID"`
 	ID         string    `json:"ID,omitempty"`
+	TrackedID  string    `json:"TrackedID,omitempty"`
 	Automation string    `json:"Automation,omitempty"`
 	RunStarted time.Time `json:"RunStarted,omitzero"`
 	Preset     string    `json:"Preset,omitempty"` // "30m", "2h", "tomorrow_morning"
@@ -142,4 +165,40 @@ type WorkFollowUpSchedule struct {
 type WorkFollowUpCancel struct {
 	Source     string `json:"Source"`
 	DeliveryID string `json:"DeliveryID"`
+}
+
+type TrackThreadRequest struct {
+	Source        string   `json:"Source"`
+	RequestID     string   `json:"RequestID"`
+	ThreadRef     string   `json:"ThreadRef"`
+	Goal          string   `json:"Goal"`
+	Criteria      []string `json:"Criteria,omitempty"`
+	AnchorExcerpt string   `json:"AnchorExcerpt,omitempty"`
+	CheckPreset   string   `json:"CheckPreset,omitempty"` // "", "30m", "2h", "tomorrow_morning"
+	TTLHours      int      `json:"TTLHours,omitempty"`
+}
+
+type TrackThreadUpdate struct {
+	Source       string          `json:"Source"`
+	TrackedID    string          `json:"TrackedID"`
+	Goal         *string         `json:"Goal,omitempty"`
+	Criteria     []WorkCriterion `json:"Criteria,omitempty"`
+	ReplaceItems bool            `json:"ReplaceItems,omitempty"`
+	ToggleItemID string          `json:"ToggleItemID,omitempty"`
+	ExtendHours  int             `json:"ExtendHours,omitempty"`
+	ResetChecks  bool            `json:"ResetChecks,omitempty"`
+}
+
+type TrackThreadAction struct {
+	Source    string `json:"Source"`
+	TrackedID string `json:"TrackedID"`
+	Paused    bool   `json:"Paused,omitempty"`
+	Accept    bool   `json:"Accept,omitempty"`
+}
+
+type TrackThreadAsk struct {
+	Source    string `json:"Source"`
+	RequestID string `json:"RequestID"`
+	TrackedID string `json:"TrackedID"`
+	Message   string `json:"Message"`
 }

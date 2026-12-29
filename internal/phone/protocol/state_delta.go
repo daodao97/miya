@@ -29,6 +29,7 @@ type StateDelta struct {
 	WaitingVersions  json.RawMessage       `json:"waitingVersions,omitempty"`
 	Approvals        json.RawMessage       `json:"approvals,omitempty"`
 	Agents           json.RawMessage       `json:"agents,omitempty"`
+	PairedComputers  json.RawMessage       `json:"pairedComputers,omitempty"`
 	Profiles         json.RawMessage       `json:"profiles,omitempty"`
 	ProfileDefaults  json.RawMessage       `json:"profileDefaults,omitempty"`
 	Quotas           json.RawMessage       `json:"quotas,omitempty"`
@@ -200,6 +201,7 @@ func ComputeStateDelta(prev, next State, fullNextJSON []byte) (deltaJSON []byte,
 	mark(diffRawJSON(prev.WaitingVersions, next.WaitingVersions), &d.WaitingVersions)
 	mark(diffRawJSON(prev.Approvals, next.Approvals), &d.Approvals)
 	mark(diffRawJSON(prev.Agents, next.Agents), &d.Agents)
+	mark(diffRawJSON(prev.PairedComputers, next.PairedComputers), &d.PairedComputers)
 	mark(diffRawJSON(prev.Profiles, next.Profiles), &d.Profiles)
 	mark(diffRawJSON(prev.ProfileDefaults, next.ProfileDefaults), &d.ProfileDefaults)
 	mark(diffRawJSON(prev.Quotas, next.Quotas), &d.Quotas)
@@ -426,6 +428,12 @@ func ApplyStateDelta(base State, raw []byte) (State, error) {
 	if d.Agents != nil {
 		out.Agents = nil
 		if err := json.Unmarshal(d.Agents, &out.Agents); err != nil {
+			return base, err
+		}
+	}
+	if d.PairedComputers != nil {
+		out.PairedComputers = nil
+		if err := json.Unmarshal(d.PairedComputers, &out.PairedComputers); err != nil {
 			return base, err
 		}
 	}

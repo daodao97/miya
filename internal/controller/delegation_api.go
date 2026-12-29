@@ -84,6 +84,48 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 			}
 			return map[string]any{"delivery_id": d.ID, "cancelled": true}, nil
 		}), nil
+	case "track_thread":
+		var req appmodel.TrackThreadRequest
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through request")
+		}
+		return c.trackThreadFromUI(req)
+	case "update_tracked_thread":
+		var req appmodel.TrackThreadUpdate
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through update")
+		}
+		return c.updateTrackedThreadFromUI(req)
+	case "pause_tracked_thread":
+		var req appmodel.TrackThreadAction
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through action")
+		}
+		return c.pauseTrackedThreadFromUI(req)
+	case "check_tracked_thread":
+		var req appmodel.TrackThreadAction
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through check")
+		}
+		return c.checkTrackedThreadFromUI(req)
+	case "accept_tracked_thread":
+		var req appmodel.TrackThreadAction
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through acceptance")
+		}
+		return c.acceptTrackedThreadFromUI(req)
+	case "cancel_tracked_thread":
+		var req appmodel.TrackThreadAction
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through cancellation")
+		}
+		return c.cancelTrackedThreadFromUI(req)
+	case "ask_tracked_thread":
+		var req appmodel.TrackThreadAsk
+		if json.Unmarshal(r.Arguments, &req) != nil {
+			return nil, errors.New("Invalid follow-through message")
+		}
+		return c.askTrackedThreadFromUI(req)
 	}
 	caller, found := c.ThreadByReference(r.From)
 	if r.Operation == "resolve_delivery" {
@@ -281,9 +323,17 @@ func (c *Controller) followUpAutomationFromUI(autoID string, runStarted time.Tim
 
 func (c *Controller) scheduleWorkFollowUpFromUI(req appmodel.WorkFollowUpSchedule) (any, error) {
 	s := c.Collaboration
-	var notifyRef, taskID, autoID, defaultNote string
+	var notifyRef, taskID, trackID, autoID, defaultNote string
 	var runStarted time.Time
 	switch {
+	case req.TrackedID != "":
+		tr, ok := s.Manager.Tracked(req.TrackedID)
+		if !ok {
+			return nil, errors.New("TRACK_NOT_FOUND: Tracked item no longer exists")
+		}
+		notifyRef = tr.ThreadRef
+		trackID = tr.ID
+		defaultNote = "Check progress: " + textutil.FirstNonEmpty(tr.Goal, tr.Title, tr.ID)
 	case req.ID != "":
 		task, err := s.Manager.Read(req.ID)
 		if err != nil {
@@ -331,6 +381,7 @@ func (c *Controller) scheduleWorkFollowUpFromUI(req appmodel.WorkFollowUpSchedul
 		Preset:       req.Preset,
 		Note:         note,
 		TaskID:       taskID,
+		TrackID:      trackID,
 		AutomationID: autoID,
 		RunStarted:   runStarted,
 	})

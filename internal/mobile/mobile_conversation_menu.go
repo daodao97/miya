@@ -20,6 +20,19 @@ func (m *App) conversationActionsSheet() {
 				ui.Dynamic(func() {
 					m.revision().Get()
 					thread := m.Viewer.Current()
+					if t, ok := m.canTrackCurrentThread(); ok {
+						label := tr("Hand off to Miya")
+						if m.State.Collaboration.TrackedID(m.State.ReferenceSource, t) != "" {
+							label = tr("Update follow-through")
+						}
+						track := m.conversationAction(label, false)
+						track.OnClick(func() {
+							defer m.Refresh()
+							m.ConversationMenu = false
+							m.openTrackThreadMobile(t)
+						})
+						m.conversationActionDivider()
+					}
 					version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]
 					if m.Open != 0 && thread.ID == m.Open && version > 0 {
 						clear := m.conversationAction(tr("Clear waiting status"), !m.Connected)
