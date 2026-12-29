@@ -52,10 +52,32 @@ type Request struct {
 	NoContext   bool   `json:"noContext,omitempty"`
 	// Arguments preserves a memory tool's original parameters for caller matching.
 	Arguments json.RawMessage `json:"arguments,omitempty"`
+	// CallerTool and CallerArguments preserve the outer MCP gateway tool name
+	// and raw JSON arguments when a thin gateway dispatches to an inner action.
+	CallerTool      string          `json:"caller_tool,omitempty"`
+	CallerArguments json.RawMessage `json:"caller_arguments,omitempty"`
 	// Auto is an automation tool's arguments.
 	Auto *AutomationArgs `json:"auto,omitempty"`
 	// Report is report_result\'s result.
 	Report *automation.Report `json:"report,omitempty"`
+}
+
+// IdentityTool returns the MCP tool name recorded in the calling conversation's
+// transcript: the outer gateway tool when dispatched via a gateway, or Tool.
+func (r Request) IdentityTool() string {
+	if r.CallerTool != "" {
+		return r.CallerTool
+	}
+	return r.Tool
+}
+
+// IdentityArguments returns the raw JSON arguments recorded in the calling
+// conversation's transcript for caller verification.
+func (r Request) IdentityArguments() json.RawMessage {
+	if r.CallerTool != "" {
+		return r.CallerArguments
+	}
+	return r.Arguments
 }
 
 type ThreadInfo struct {

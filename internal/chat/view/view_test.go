@@ -792,3 +792,39 @@ func TestBusyTurnPreviewsLastActionUntilNextSummary(t *testing.T) {
 		t.Fatalf("latest summary should replace the previous action in place: %v", tt.Texts())
 	}
 }
+
+func TestLiveActivityHeaderShowsAppLogoWithoutShiftingTitle(t *testing.T) {
+	v := NewConversationView(newSnapshotHost(model.Thread{}))
+	run := ui.NewSignalFunc([]model.Message{
+		{ID: 1, Role: "tool", Kind: "tool", Status: "completed", Presentation: &model.MessagePresentation{Title: "Read a.go", Icon: "file-text", Action: "read"}},
+		{ID: 2, Role: "activity", Kind: "reasoning", Status: "inProgress"},
+	}, nil)
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() { v.activityRunView(msgfmt.ActivityRun{ID: 1, Activity: true, Messages: run.Get()}, true, nil) })
+	}, 480, 120)
+	defer tt.Close()
+	tt.Frame()
+	thinkingRect, ok := tt.Find("Thinking…")
+	if !ok {
+		t.Fatalf("missing Thinking…: %v", tt.Texts())
+	}
+
+	run.Set([]model.Message{
+		{ID: 1, Role: "tool", Kind: "tool", Status: "completed", Presentation: &model.MessagePresentation{Title: "Read a.go", Icon: "file-text", Action: "read"}},
+		{ID: 2, Role: "activity", Kind: "reasoning", Status: "completed"},
+		{ID: 3, Role: "tool", Kind: "tool", Status: "inProgress", Presentation: &model.MessagePresentation{
+			Title:  "python3 - <<'EOF...",
+			Icon:   "terminal-2",
+			Action: "execute",
+		}},
+	})
+	tt.Frame()
+	tt.Advance(time.Second)
+	pyRect, ok := tt.Find("python3 - <<'EOF...")
+	if !ok {
+		t.Fatalf("missing python3 title: %v", tt.Texts())
+	}
+	if pyRect.X != thinkingRect.X {
+		t.Fatalf("title X shifted when swapping running dot for app logo: thinking=%v python=%v", thinkingRect.X, pyRect.X)
+	}
+}

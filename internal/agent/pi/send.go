@@ -6,10 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	agentmeta "miya/internal/agent/catalog"
 	pinative "miya/internal/agent/pi/native"
+	"miya/internal/async"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -128,7 +130,7 @@ func (b Adapter) Send(req model.SendRequest) int {
 		run := existing
 		serverID := t.ServerID
 		if run == nil {
-			run, serverID, err = b.start(ctx, cwd, t, modelID, thinking, &req)
+			run, serverID, executionEpoch, err = b.startWithSnapshot(ctx, snap, cwd, t, modelID, thinking, &req, executionEpoch)
 			if err != nil {
 				reject(err)
 				return
@@ -143,9 +145,6 @@ func (b Adapter) Send(req model.SendRequest) int {
 			}
 		}
 		if err == nil && req.ExecutionID != "" {
-			if executionEpoch == "pi:new" {
-				executionEpoch = c.ReserveExecutionEpoch(req.ExecutionID, run.Epoch())
-			}
 			err = c.BindExecution(ctx, req.ExecutionID, c.ThreadRef(model.Thread{Agent: agentmeta.Pi, ProfileID: t.ProfileID, ServerID: serverID}).URL(), executionEpoch)
 		}
 		if err != nil {
@@ -168,9 +167,20 @@ func (b Adapter) Send(req model.SendRequest) int {
 // first prompt, so the conversation can be addressed while the turn runs.
 // A nil request resumes an existing session for a failed-turn retry.
 func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID, thinking string, req *model.SendRequest) (*pinative.Client, string, error) {
+	snap, ok := async.OnMain(ctx, b.host.Dispatch, b.host.Snapshot)
+	if !ok {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		return nil, "", context.Canceled
+	}
+	run, serverID, _, err := b.startWithSnapshot(ctx, snap, cwd, t, modelID, thinking, req, "")
+	return run, serverID, err
+}
+
+func (b Adapter) startWithSnapshot(ctx context.Context, snap State, cwd string, t model.Thread, modelID, thinking string, req *model.SendRequest, executionEpoch string) (*pinative.Client, string, string, error) {
 	c := b.host
 	id := t.ID
-	snap := c.Snapshot()
 	opts := pinative.Options{Dialogs: true, Binary: snap.Binary, Args: snap.Args, Env: snap.Env, Cwd: cwd, Provider: snap.Provider, Models: providerModels(snap), Thinking: thinking}
 	if servers := mcpconfig.ACPServers(cwd); len(servers) > 0 {
 		launch, _ := json.Marshal(servers[0])
@@ -179,7 +189,7 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 	if snap.Provider.Usable() {
 		ext, err := pinative.EnsureExtension()
 		if err != nil {
-			return nil, "", err
+			return nil, "", "", err
 		}
 		opts.Extension, opts.Model = ext, modelID
 	} else {
@@ -205,18 +215,17 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 	var run *pinative.Client
 	started := make(chan struct{})
 	ready := make(chan struct{})
+	closeReady := sync.OnceFunc(func() { close(ready) })
+	defer closeReady()
 	run, err := pinative.Start(c.Context(), opts, func(e pinative.Event) {
-		// During a fork, source events and the RPC replies needed to
-		// register the branch share a reader. Don't block it on registration.
-		if branching {
-			<-started
-		} else {
-			<-ready
-		}
+		// Never block pinative.Client's stdout reader on registration: startup
+		// RPCs (get_state, fork) share the same stdout stream, so blocking here
+		// on <-ready would deadlock if any event arrives before get_state replies.
+		<-started
 		c.Dispatch(func() {
 			if c.Run(id) == run && c.ThreadWorkspace(id) == cwd {
 				b.Handle(id, e)
-			} else if branching && e.Dialog != nil {
+			} else if e.Dialog != nil {
 				go run.ReplyDialog(e.Dialog.ID, nil)
 			}
 		})
@@ -230,7 +239,7 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 	})
 	close(started)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	state, err := run.State(ctx)
 	// Never bind a fresh session in place of a missing rewind target.
@@ -241,19 +250,21 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 		state, err = startEditBranch(ctx, run, req, state, opts.SessionFile)
 	}
 	if err != nil {
-		close(ready)
+		closeReady()
 		go run.Stop()
 		select {
 		case <-run.Done():
 		case <-time.After(time.Second):
 		}
-		return nil, "", err
+		return nil, "", "", err
 	}
-	registered := make(chan bool, 1)
-	c.Dispatch(func() {
+	type registration struct {
+		ok             bool
+		executionEpoch string
+	}
+	reg, ok := async.OnMain(ctx, c.Dispatch, func() registration {
 		if c.ThreadWithID(id).ID == 0 || c.ThreadWorkspace(id) != cwd || c.ThreadWithID(id).StopRequested {
-			registered <- false
-			return
+			return registration{}
 		}
 		c.SetRun(id, run)
 		c.Update(id, func(t *model.Thread) {
@@ -264,14 +275,21 @@ func (b Adapter) start(ctx context.Context, cwd string, t model.Thread, modelID,
 			pinative.SaveRecordFor(firstOf(t.ProfileID, profileID), *t, state.SessionFile)
 		})
 		c.NoteRuntime(c.ThreadWithID(id))
-		registered <- true
+		epoch := executionEpoch
+		if req != nil && req.ExecutionID != "" && epoch == "pi:new" {
+			epoch = c.ReserveExecutionEpoch(req.ExecutionID, run.Epoch())
+		}
+		return registration{ok: true, executionEpoch: epoch}
 	})
-	close(ready)
-	if !<-registered {
+	closeReady()
+	if !ok || !reg.ok {
 		go run.Stop()
-		return nil, "", context.Canceled
+		if !ok && ctx.Err() != nil {
+			return nil, "", "", ctx.Err()
+		}
+		return nil, "", "", context.Canceled
 	}
-	return run, state.SessionID, nil
+	return run, state.SessionID, reg.executionEpoch, nil
 }
 
 func firstOf(v ...string) string {

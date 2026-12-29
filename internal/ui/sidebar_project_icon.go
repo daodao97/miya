@@ -62,8 +62,9 @@ func (app *App) sidebarProjectIcon(p projectmodel.Project) {
 	ui.DynamicOn(func() *ui.Bitmap {
 		app.track()
 		app.projectIconPreferences().revSignal().Get()
+		tint := view.Theme().Resolve(widgets.Faint)
 		if app.projectIconsShown() {
-			return app.projectIcon(view, p, widgets.Faint)
+			return app.projectIcon(view, p, tint)
 		}
 		return nil
 	}, func(icon *ui.Bitmap) {

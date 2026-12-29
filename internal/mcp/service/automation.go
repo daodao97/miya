@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/async"
 	"miya/internal/automation"
 	"miya/internal/chat/model"
@@ -26,9 +28,9 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 	case "mcpAutomationList":
 		return c.Automations().ListText(), nil
 	case "mcpAutomationCreate":
-		caller, ok := api.Caller(r.Tool)
-		if !ok {
-			return nil, errors.New(mcpproto.CallerUnknown)
+		caller, err := api.CallerForRequest(r)
+		if err != nil {
+			return nil, err
 		}
 		callerWorkspace := c.ThreadWorkspace(caller.ID)
 		botID := c.BotIDForWorkspace(callerWorkspace)
@@ -38,7 +40,7 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 				return nil, errors.New("ACCESS_DENIED: Only a Bot conversation can create an automation in another project")
 			}
 			if !c.IsRegisteredProject(args.Project) {
-				return nil, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+				return nil, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use miya_read(action=\"list_projects\") to see available projects.")
 			}
 			targetProject = args.Project
 		}
@@ -94,9 +96,21 @@ func (api *Service) automation(op string, r mcpproto.Request) (any, error) {
 func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.AutomationArgs) (any, error) {
 	c := api.host
 	s := c.Automations()
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return nil, err
+	}
 	old, ok := findAutomation(s, args.ID)
 	if !ok {
-		return nil, fmt.Errorf("Automation %q not found. Use list_automations to see available automations.", args.ID)
+		return nil, fmt.Errorf("Automation %q not found. Use miya_read(action=\"list_automations\") to see available automations.", args.ID)
+	}
+	callerWorkspace := c.ThreadWorkspace(caller.ID)
+	callerIsBot := c.BotIDForWorkspace(callerWorkspace) != ""
+	if caller.ReadOnly || agentpolicy.Unattended(caller.PermissionPolicy) {
+		return nil, errors.New("ACCESS_DENIED: Read-only or restricted unattended conversations cannot update automations")
+	}
+	if !callerIsBot && filepath.Clean(old.Project) != filepath.Clean(callerWorkspace) {
+		return nil, errors.New("ACCESS_DENIED: Only a Bot conversation can update an automation in another project")
 	}
 	next := old
 	if args.Name != "" {
@@ -156,10 +170,6 @@ func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.Automatio
 			return "Enabled \"" + old.Name + "\".", nil
 		}
 		return "Paused \"" + old.Name + "\".", nil
-	}
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return nil, errors.New(mcpproto.CallerUnknown)
 	}
 	ask := func(trials string) (json.RawMessage, chan bool) {
 		return c.AskUser(caller, "Update automation \""+old.Name+"\"", diff+trials)
@@ -238,9 +248,9 @@ func (api *Service) reportResult(r mcpproto.Request) (any, error) {
 	if r.Report == nil || strings.TrimSpace(r.Report.Summary) == "" {
 		return nil, errors.New("Summary is required")
 	}
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return nil, errors.New(mcpproto.CallerUnknown)
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return nil, err
 	}
 	for id, run := range c.Automations().Active {
 		if run.Thread != caller.ID {

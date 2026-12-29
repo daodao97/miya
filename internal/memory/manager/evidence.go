@@ -44,7 +44,7 @@ func (mg *Manager) Source(t model.Thread, call model.Message, a Evidence) (memor
 		if m.Role != "user" {
 			continue
 		}
-		own, _ := model.SplitReferenceContext(m.Content)
+		own, _ := model.SplitReferenceContext(memory.StripContext(m.Content))
 		if a.SourceMessageID != "" && m.ItemID != a.SourceMessageID {
 			continue
 		}

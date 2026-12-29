@@ -262,15 +262,17 @@ func (s Store) GrantsOf(id string, now time.Time) []Grant {
 }
 
 // reviewNote tells a run the decisions on its automation's reviews that no
-// run has been told yet, and marks them told.
-func (rn *Runner) reviewNote(id string) string {
+// run has been told yet, returning the note text and the review IDs included
+// so the caller marks them delivered only after Submit returns a thread ID.
+func (rn *Runner) reviewNote(id string) (string, []string) {
 	var b strings.Builder
+	var ids []string
 	for i := range rn.Store.Reviews {
 		r := &rn.Store.Reviews[i]
 		if r.Automation != id || r.State == ReviewPending || r.Delivered {
 			continue
 		}
-		r.Delivered = true
+		ids = append(ids, r.ID)
 		fmt.Fprintf(&b, "\n- #%s `%s`: ", r.ID, r.Action)
 		switch {
 		case r.State == ReviewApproved && r.Scope == ScopeProject:
@@ -289,9 +291,24 @@ func (rn *Runner) reviewNote(id string) string {
 		}
 	}
 	if b.Len() == 0 {
-		return ""
+		return "", nil
 	}
-	return "\n\nThe user decided on actions this automation sent for review:" + b.String()
+	return "\n\nThe user decided on actions this automation sent for review:" + b.String(), ids
+}
+
+func (rn *Runner) markReviewsDelivered(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	for i := range rn.Store.Reviews {
+		if want[rn.Store.Reviews[i].ID] {
+			rn.Store.Reviews[i].Delivered = true
+		}
+	}
 }
 
 // ProjectAllows reports whether a grant for project allows a command an

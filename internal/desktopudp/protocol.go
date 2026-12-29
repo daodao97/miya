@@ -23,6 +23,7 @@ const (
 
 	TokenSize        = 16
 	MaxFrameBytes    = 2 << 20
+	MaxFrameBlocks   = 32
 	MaxFrameQueue    = 12 // 12-frame cellular burst queue
 	RecentFrameCache = 8  // Recent encoded frames retained on host for fast NACK repair
 
@@ -100,6 +101,10 @@ func decodeVideoShardHeader(pkt []byte) (videoShardHeader, []byte, error) {
 		int(h.shardIdx) >= int(h.dataShards)+int(h.parityShards) ||
 		h.shardLen == 0 || h.shardLen > MaxShardPayload ||
 		len(pkt)-videoHeaderSize != int(h.shardLen) {
+		return videoShardHeader{}, nil, errShortPacket
+	}
+	maxBlocks := min(MaxFrameBlocks, (int(h.totalLen)+MaxShardPayload-1)/MaxShardPayload)
+	if int(h.blockCount) > maxBlocks {
 		return videoShardHeader{}, nil, errShortPacket
 	}
 	return h, pkt[videoHeaderSize:], nil

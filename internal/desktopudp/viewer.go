@@ -18,9 +18,19 @@ const (
 	reliableRetryRTO     = 45 * time.Millisecond
 	reliableMaxUDPAge    = 1200 * time.Millisecond
 	maxRedundantReliable = 3
-	feedbackInterval     = 250 * time.Millisecond
-	keepaliveInterval    = 900 * time.Millisecond
+	feedbackInterval      = 250 * time.Millisecond
+	keepaliveInterval     = 900 * time.Millisecond
+	maxFrameBufferedBytes = 4 << 20  // 4 MiB max buffered shards for one frame
+	maxSessionShardBytes  = 16 << 20 // 16 MiB aggregate buffered shards across in-flight frames
 )
+
+func maxBytesForFrame(totalLen uint32, blockCount int) int {
+	limit := int(totalLen)*2 + blockCount*(MinParityShards+1)*MaxShardPayload
+	if limit > maxFrameBufferedBytes {
+		return maxFrameBufferedBytes
+	}
+	return limit
+}
 
 type rxBlockState struct {
 	dataShards   int
@@ -37,14 +47,15 @@ type rxBlockState struct {
 }
 
 type rxFrameState struct {
-	frameID      uint32
-	totalLen     uint32
-	flags        uint8
-	blockCount   int
-	blocks       []rxBlockState
-	doneBlocks   int
-	firstArrival time.Time
-	sendMicros   uint64
+	frameID       uint32
+	totalLen      uint32
+	flags         uint8
+	blockCount    int
+	blocks        []rxBlockState
+	doneBlocks    int
+	bufferedBytes int
+	firstArrival  time.Time
+	sendMicros    uint64
 }
 
 type reliableItem struct {
@@ -73,6 +84,7 @@ type ViewerSession struct {
 
 	rxMu               sync.Mutex
 	frames             map[uint32]*rxFrameState
+	totalBufferedBytes int
 	lastDeliveredFrame uint32
 	highestSeenFrame   uint32
 	srtt               time.Duration
@@ -439,7 +451,7 @@ func (v *ViewerSession) handleVideoShard(hdr videoShardHeader, shard []byte) {
 		}
 		v.frames[hdr.frameID] = fs
 	}
-	if int(hdr.blockIdx) >= len(fs.blocks) {
+	if int(hdr.blockIdx) >= len(fs.blocks) || fs.totalLen != hdr.totalLen || fs.blockCount != int(hdr.blockCount) {
 		v.rxMu.Unlock()
 		return
 	}
@@ -459,7 +471,30 @@ func (v *ViewerSession) handleVideoShard(hdr videoShardHeader, shard []byte) {
 		return
 	}
 	if len(blk.shards[idx]) == 0 {
+		shardBytes := len(shard)
+		if fs.bufferedBytes+shardBytes > maxBytesForFrame(fs.totalLen, fs.blockCount) {
+			v.rxMu.Unlock()
+			return
+		}
+		if v.totalBufferedBytes+shardBytes > maxSessionShardBytes {
+			expNacks, expPLI := v.expireOldFramesLocked(now, true)
+			nacks = append(nacks, expNacks...)
+			sendPLI = sendPLI || expPLI
+			if v.frames[hdr.frameID] != fs || v.totalBufferedBytes+shardBytes > maxSessionShardBytes {
+				v.rxMu.Unlock()
+				for _, nr := range nacks {
+					pkt := encodeNACK(nr)
+					_ = v.writeRaw(pkt[:])
+				}
+				if sendPLI {
+					_ = v.writeRaw([]byte{wireMagic, pktPLI})
+				}
+				return
+			}
+		}
 		blk.shards[idx] = append([]byte(nil), shard...)
+		fs.bufferedBytes += shardBytes
+		v.totalBufferedBytes += shardBytes
 		blk.recvCount++
 		v.intervalRecvShards++
 		if idx < blk.dataShards {
@@ -477,7 +512,16 @@ func (v *ViewerSession) handleVideoShard(hdr videoShardHeader, shard []byte) {
 
 	// Reconstruct block immediately once any K shards (data + parity) have arrived!
 	if !blk.done && blk.recvCount >= blk.dataShards {
+		missingData := 0
+		for i := range blk.dataShards {
+			if len(blk.shards[i]) != blk.shardLen {
+				missingData++
+			}
+		}
 		if err := ReconstructFEC(blk.shards, blk.dataShards, blk.parityShards, blk.shardLen); err == nil {
+			addedBytes := missingData * blk.shardLen
+			fs.bufferedBytes += addedBytes
+			v.totalBufferedBytes += addedBytes
 			blk.done = true
 			fs.doneBlocks++
 		}
@@ -511,6 +555,16 @@ func (v *ViewerSession) handleVideoShard(hdr videoShardHeader, shard []byte) {
 	}
 }
 
+func (v *ViewerSession) deleteFrameLocked(id uint32) {
+	if fs := v.frames[id]; fs != nil {
+		v.totalBufferedBytes -= fs.bufferedBytes
+		if v.totalBufferedBytes < 0 {
+			v.totalBufferedBytes = 0
+		}
+		delete(v.frames, id)
+	}
+}
+
 func (v *ViewerSession) reorderHoldLocked() time.Duration {
 	hold := max(MinReorderHold, v.srtt*3/2)
 	return min(MaxReorderHold, hold)
@@ -535,7 +589,7 @@ func (v *ViewerSession) expireOldFramesLocked(now time.Time, forceOldest bool) (
 		overtakenFrames := v.highestSeenFrame - id
 		expired := now.Sub(fs.firstArrival) >= frameHold || overtakenFrames > 6 || (forceOldest && idx == 0)
 		if expired {
-			delete(v.frames, id)
+			v.deleteFrameLocked(id)
 			v.droppedFrames++
 			// Always emit PLI when a frame expires so static 0-fps screens (both
 			// HEVC/H.264 and JPEG) re-send immediately instead of waiting for motion.
@@ -608,7 +662,7 @@ func (v *ViewerSession) checkReorderAndDeliverLocked(now time.Time) (nacks []nac
 				// Hold ordered P-frames within the bounded multi-frame reorder window!
 				break
 			}
-			delete(v.frames, id)
+			v.deleteFrameLocked(id)
 			v.droppedFrames++
 			continue
 		}
@@ -626,7 +680,7 @@ func (v *ViewerSession) checkReorderAndDeliverLocked(now time.Time) (nacks []nac
 				out = append(out, blk.shards[dIdx][:take]...)
 			}
 		}
-		delete(v.frames, id)
+		v.deleteFrameLocked(id)
 		v.lastDeliveredFrame = id
 		v.recoveredFrames++
 

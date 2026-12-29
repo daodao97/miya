@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -57,10 +58,48 @@ def record_path(platform, target):
     return Path.home() / "Library/Application Support/Miya/install-history" / f"{platform}-{identity}.json"
 
 
-def prepare(root, platform, target, allow_regression=False):
+def fetch_origin(root, *, offline=False, allow_offline=False):
     remotes = git(root, "remote").decode().splitlines()
-    if "origin" in remotes:
-        subprocess.run(["git", "-C", str(root), "fetch", "origin"], check=True, timeout=60)
+    if "origin" not in remotes:
+        return "no_origin"
+    if offline:
+        print(
+            "WARNING: --offline set; skipping `git fetch origin` and checking against local refs/remotes/origin/main.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return "skipped_offline"
+    try:
+        subprocess.run(
+            ["git", "-C", str(root), "fetch", "origin"],
+            check=True,
+            timeout=60,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return "fetched"
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as err:
+        if isinstance(err, subprocess.CalledProcessError) and err.stderr:
+            detail = f" ({err.stderr.strip().splitlines()[-1]})"
+        elif isinstance(err, subprocess.TimeoutExpired):
+            detail = " (timed out after 60s)"
+        else:
+            detail = f" ({err})"
+        if allow_offline:
+            print(
+                f"WARNING: `git fetch origin` failed{detail}; continuing offline using local refs/remotes/origin/main.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return "fallback_offline"
+        raise SystemExit(
+            f"Unable to reach origin via `git fetch origin`{detail}. "
+            "Check network connectivity or re-run with --offline / --allow-offline to validate against local refs."
+        )
+
+
+def prepare(root, platform, target, allow_regression=False, *, offline=False, allow_offline=False):
+    fetch_origin(root, offline=offline, allow_offline=allow_offline)
     manifest = snapshot(root)
     location = record_path(platform, target)
     if location.exists():

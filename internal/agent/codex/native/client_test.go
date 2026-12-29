@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -390,5 +392,71 @@ func TestLateResponseDoesNotCorruptNextRequest(t *testing.T) {
 	}
 	if result.Method != "next" {
 		t.Fatal("late reply consumed by next request")
+	}
+}
+
+func TestCallTimeoutWaitingForWriteLockDoesNotCloseTransport(t *testing.T) {
+	c, server := testConnection(t)
+	go func() {
+		s := bufio.NewScanner(server)
+		for s.Scan() {
+			var f Frame
+			_ = json.Unmarshal(s.Bytes(), &f)
+			fmt.Fprintf(server, "{\"id\":%s,\"result\":{\"method\":%q}}\n", f.ID, f.Method)
+		}
+	}()
+
+	// Hold the write semaphore to simulate another healthy write in progress.
+	c.writeSem <- struct{}{}
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err := c.Call(short, "queued", nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		<-c.writeSem
+		t.Fatalf("Call while writeSem held = %v, want DeadlineExceeded", err)
+	}
+	<-c.writeSem
+
+	select {
+	case <-c.Done():
+		t.Fatal("single caller waiting for write lock tore down shared transport")
+	default:
+	}
+
+	ctx, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	var res struct{ Method string }
+	if err := c.Call(ctx, "stillAlive", nil, &res); err != nil {
+		t.Fatalf("subsequent Call after write-lock wait timeout failed: %v", err)
+	}
+	if res.Method != "stillAlive" {
+		t.Fatalf("Method = %q, want stillAlive", res.Method)
+	}
+}
+
+type countingWriteCloser struct {
+	closes atomic.Int32
+}
+
+func (w *countingWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (w *countingWriteCloser) Close() error {
+	w.closes.Add(1)
+	return nil
+}
+
+func TestDuplicateCloseIsIdempotent(t *testing.T) {
+	w := &countingWriteCloser{}
+	c := newClient(w)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Close()
+		}()
+	}
+	wg.Wait()
+	if got := w.closes.Load(); got != 1 {
+		t.Fatalf("input.Close() called %d times, want 1", got)
 	}
 }

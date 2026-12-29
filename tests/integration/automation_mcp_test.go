@@ -118,11 +118,14 @@ func TestMCPUpdateAndListAutomations(t *testing.T) {
 	h.c.Run = func(f func()) { f() }
 	a := h.add(t, automation.Automation{Name: "每日分拣", Instructions: "看 Issue", Schedule: "0 9 * * 1-5"})
 	off := false
+	if _, err := h.c.MCP().Handle("mcpAutomationUpdate", mcpproto.Request{Tool: "update_automation", Auto: &mcpproto.AutomationArgs{ID: a.ID, Enabled: &off}}); err == nil || err.Error() != mcpproto.CallerUnknown {
+		t.Fatalf("unknown caller toggle should fail: %v", err)
+	}
+	automationCaller(h, "update_automation")
 	res, err := h.c.MCP().Handle("mcpAutomationUpdate", mcpproto.Request{Tool: "update_automation", Auto: &mcpproto.AutomationArgs{ID: a.ID, Enabled: &off}})
 	if err != nil || !strings.Contains(res.(string), "Paused") || h.s.Store.Automations[0].Enabled || len(h.c.Approvals()) != 0 {
 		t.Fatalf("pausing: %v %v", res, err)
 	}
-	automationCaller(h, "update_automation")
 	res, err = h.c.MCP().Handle("mcpAutomationUpdate", mcpproto.Request{Tool: "update_automation", Auto: &mcpproto.AutomationArgs{ID: "每日分拣", Schedule: "0 7 * * *"}})
 	out := startDeferred(t, res, err)
 	card := miyaCard(t, h.c)

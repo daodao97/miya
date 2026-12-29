@@ -82,6 +82,27 @@ func TestEnsureSkillRootMaterializesValidMiyaUISkill(t *testing.T) {
 	if marginTitle != "$9.99" {
 		t.Fatalf("example formatted unit margin = %q, want %q", marginTitle, "$9.99")
 	}
+
+	// Verify the managed thin-gateway skills are also materialized idempotently.
+	for _, check := range []struct {
+		name     string
+		contains []string
+	}{
+		{"miya-workspace", []string{"name: miya-workspace", "miya_read", "miya_workspace", "layout_control"}},
+		{"miya-automation", []string{"name: miya-automation", "miya_automation", "create_automation", "report_result"}},
+		{"miya-manage", []string{"name: miya-manage", "miya_manage", "tell_task", "panel_control", "remote_work"}},
+	} {
+		p := filepath.Join(root, check.name, "SKILL.md")
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s SKILL.md: %v", check.name, err)
+		}
+		for _, want := range check.contains {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s SKILL.md missing %q", check.name, want)
+			}
+		}
+	}
 }
 
 func TestEnsureSkillRootRejectsEmptyBaseDir(t *testing.T) {

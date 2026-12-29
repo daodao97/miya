@@ -17,7 +17,7 @@ func (api *Service) collaboration(r mcpproto.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	caller, _, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, _, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}

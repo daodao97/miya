@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -393,6 +394,7 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	desktopVoiceJobs := make(chan remote.Request, 2)
 	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, desktopVoiceJobs: desktopVoiceJobs, lastRevision: -1}
 	defer func() {
+		activeRemoteFiles.remove(c, ps)
 		c.phoneSessions.park(ps, time.Now())
 		if p := ps.pending; p != nil {
 			// Serialize abandonment after any queued submission, even if OnMain
@@ -565,7 +567,9 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 			if ps.sync == nil {
 				ps.sync = phoneserver.NewThreadSync(nil)
 			}
+			ps.sync.SetCwd(s.t.cwd)
 			if d, changed := ps.sync.Update(delegationTimeline(t, s.from, s.tasks)); changed {
+				activeRemoteFiles.set(c, ps, ps.sync.Files())
 				if data, err := json.Marshal(d); err == nil {
 					if !send(remote.Frame{Type: "thread", Thread: ps.sub, Data: data}) {
 						return
@@ -767,11 +771,174 @@ func (h phoneHostOf) ServeUDP(conn net.Conn) { h.c.ServeDesktopUDP(conn) }
 
 func (h phoneHostOf) Files() http.Handler { return h.c.FileServer() }
 
+func (h phoneHostOf) AllowRemoteFile(path string) bool { return h.c.AllowRemoteFile(path) }
+
 func (h phoneHostOf) Dispatch(f func()) { h.c.Dispatch(f) }
 
 func (h phoneHostOf) RunOnMain(f func()) { uiruntime.RunOnMain(f) }
 
 func (h phoneHostOf) Invalidate() { uiruntime.Invalidate() }
+
+type syncedRemoteFiles struct {
+	mu       sync.RWMutex
+	sessions map[*Controller]map[*phoneSession]map[string]struct{}
+}
+
+var activeRemoteFiles = syncedRemoteFiles{
+	sessions: make(map[*Controller]map[*phoneSession]map[string]struct{}),
+}
+
+func (r *syncedRemoteFiles) set(c *Controller, ps *phoneSession, paths []string) {
+	resolved := make(map[string]struct{}, len(paths))
+	for _, p := range paths {
+		if canon := canonicalRemoteFilePath(p); canon != "" {
+			resolved[canon] = struct{}{}
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(resolved) == 0 {
+		if bySession := r.sessions[c]; bySession != nil {
+			delete(bySession, ps)
+			if len(bySession) == 0 {
+				delete(r.sessions, c)
+			}
+		}
+		return
+	}
+	bySession := r.sessions[c]
+	if bySession == nil {
+		bySession = make(map[*phoneSession]map[string]struct{})
+		r.sessions[c] = bySession
+	}
+	bySession[ps] = resolved
+}
+
+func (r *syncedRemoteFiles) remove(c *Controller, ps *phoneSession) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if bySession := r.sessions[c]; bySession != nil {
+		delete(bySession, ps)
+		if len(bySession) == 0 {
+			delete(r.sessions, c)
+		}
+	}
+}
+
+func (r *syncedRemoteFiles) contains(c *Controller, resolved string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, files := range r.sessions[c] {
+		if _, ok := files[resolved]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalRemoteFilePath(p string) string {
+	if p == "" || !filepath.IsAbs(p) {
+		return ""
+	}
+	cleaned := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil && filepath.IsAbs(resolved) {
+		return filepath.Clean(resolved)
+	}
+	return cleaned
+}
+
+func pathWithinDir(resolved, dir string) bool {
+	if dir == "" || !filepath.IsAbs(dir) {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(filepath.Clean(dir))
+	if err != nil {
+		root = filepath.Clean(dir)
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// AllowRemoteFile authorizes a canonical desktop file path for RemoteFileEndpoint
+// if it resides within any registered workspace directory (symlink-safe) or is
+// explicitly referenced as a file/image link in active/synced conversations.
+func (c *Controller) AllowRemoteFile(resolved string) bool {
+	if c == nil || resolved == "" || !filepath.IsAbs(resolved) {
+		return false
+	}
+	resolved = filepath.Clean(resolved)
+	if activeRemoteFiles.contains(c, resolved) {
+		return true
+	}
+	type threadMessages struct {
+		cwd      string
+		messages []model.Message
+	}
+	type accessSnapshot struct {
+		roots   []string
+		threads []threadMessages
+	}
+	collect := func() accessSnapshot {
+		var snap accessSnapshot
+		seenRoot := make(map[string]bool)
+		addRoot := func(dir string) {
+			if dir != "" && !seenRoot[dir] {
+				seenRoot[dir] = true
+				snap.roots = append(snap.roots, dir)
+			}
+		}
+		addRoot(c.Cwd)
+		for _, p := range c.Projects() {
+			addRoot(p.Path)
+		}
+		for _, b := range c.BotViews() {
+			addRoot(b.HomePath)
+		}
+		addThreads := func(cwd string, list []model.Thread) {
+			for _, t := range list {
+				if len(t.Messages) > 0 {
+					snap.threads = append(snap.threads, threadMessages{cwd: cwd, messages: t.Messages})
+				}
+			}
+		}
+		addThreads(c.Cwd, c.Threads())
+		for dir, list := range c.ProjectCache {
+			if dir == c.Cwd {
+				continue
+			}
+			addThreads(dir, list)
+		}
+		return snap
+	}
+	parent := c.Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	snap, ok := async.OnMain(ctx, c.Dispatch, collect)
+	if !ok {
+		return false
+	}
+	for _, root := range snap.roots {
+		if pathWithinDir(resolved, root) {
+			return true
+		}
+	}
+	for _, th := range snap.threads {
+		for _, m := range th.messages {
+			for _, candidate := range phoneserver.MessageRemoteFiles(th.cwd, m) {
+				if canonicalRemoteFilePath(candidate) == resolved {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
 
 type PhoneSendReq struct {
 	Req              remote.Request

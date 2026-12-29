@@ -446,7 +446,7 @@ func UsagePaceText(used, elapsed float64) string {
 func usagePanelEmpty(r agentusage.Reading, busy bool) {
 	title, message := tr("No quota available"), tr("Refresh to read local accounts.")
 	if r.Error != "" {
-		message = tr(r.Error)
+		message = r.Error
 	}
 	if busy {
 		title = tr("Loading")

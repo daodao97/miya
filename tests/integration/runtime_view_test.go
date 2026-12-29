@@ -138,12 +138,25 @@ func TestPhoneRuntimeEndpointValidatesStableReferenceAndNeverFallsBack(t *testin
 func TestMCPRuntimeToolIsReadOnlyAndReturnsNoPreviewToken(t *testing.T) {
 	var definition *mcpproto.Tool
 	for i := range mcpserver.Tools() {
-		if mcpserver.Tools()[i].Name == "runtime_info" {
+		if mcpserver.Tools()[i].Name == "miya_read" {
 			definition = &mcpserver.Tools()[i]
 		}
 	}
 	if definition == nil || definition.Annotations["readOnlyHint"] != true {
-		t.Fatal("runtime query is not advertised read-only")
+		t.Fatal("miya_read gateway is not advertised read-only")
+	}
+	props, _ := definition.InputSchema["properties"].(map[string]any)
+	actionProp, _ := props["action"].(map[string]any)
+	enums, _ := actionProp["enum"].([]string)
+	foundRuntime := false
+	for _, e := range enums {
+		if e == "runtime_info" {
+			foundRuntime = true
+			break
+		}
+	}
+	if !foundRuntime {
+		t.Fatalf("miya_read gateway missing runtime_info action: %v", enums)
 	}
 	server := mcpserver.NewServer("/untrusted", func(op string, args, out any) error {
 		if op != "mcpRuntime" || args.(mcpproto.Request).Reference != "" {
@@ -153,12 +166,20 @@ func TestMCPRuntimeToolIsReadOnlyAndReturnsNoPreviewToken(t *testing.T) {
 		*out.(*json.RawMessage) = raw
 		return nil
 	}, nil)
-	text, err := server.CallTool("runtime_info", json.RawMessage(`{"id":"miya://spoofed"}`))
-	if err != nil || text == "" {
-		t.Fatal(err)
-	}
-	var view rt.View
-	if json.Unmarshal([]byte(text), &view) != nil || view.Key.SessionID != "caller" {
-		t.Fatal("invalid runtime result")
+	for _, tc := range []struct {
+		name string
+		args string
+	}{
+		{"runtime_info", `{"id":"miya://spoofed"}`},
+		{"miya_read", `{"action":"runtime_info","args":{"id":"miya://spoofed"}}`},
+	} {
+		text, err := server.CallTool(tc.name, json.RawMessage(tc.args))
+		if err != nil || text == "" {
+			t.Fatalf("%s failed: %v", tc.name, err)
+		}
+		var view rt.View
+		if json.Unmarshal([]byte(text), &view) != nil || view.Key.SessionID != "caller" {
+			t.Fatalf("%s invalid runtime result", tc.name)
+		}
 	}
 }

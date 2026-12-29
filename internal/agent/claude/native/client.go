@@ -180,6 +180,7 @@ type Client struct {
 	background      []BackgroundTask
 	backgroundKnown bool
 	mu              sync.Mutex
+	writeMu         sync.Mutex
 	// open is true while the turn takes more user messages: after the
 	// first is written, until the result or the process ends.
 	open                          bool
@@ -197,8 +198,8 @@ type Client struct {
 }
 
 func (c *Client) Write(v any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	return processenv.WriteJSON(c.in, v, c.binary)
 }
 
@@ -209,23 +210,28 @@ func (c *Client) closeInput() {
 	c.mu.Lock()
 	c.open = false
 	c.idle = false
-	c.in.Close()
 	c.mu.Unlock()
+	_ = c.in.Close()
 }
 
 // Send reuses an idle process that owns background work. Starting a new
 // process would discard its native schedules and background agents.
 func (c *Client) Send(sessionID string, content []map[string]any) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if (!c.idle && !c.open) || c.stopping {
+		c.mu.Unlock()
 		return ErrNotSteerable
 	}
-	if err := processenv.WriteJSON(c.in, map[string]any{"type": "user", "session_id": sessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": content}}, c.binary); err != nil {
+	c.mu.Unlock()
+	if err := c.writeUser(sessionID, content); err != nil {
 		return err
 	}
-	c.idle, c.open = false, true
-	c.compactTurn = contentIsCompactCommand(content)
+	c.mu.Lock()
+	if !c.stopping {
+		c.idle, c.open = false, true
+		c.compactTurn = contentIsCompactCommand(content)
+	}
+	c.mu.Unlock()
 	return nil
 }
 
@@ -300,31 +306,37 @@ func (c *Client) Steerable() bool {
 // compaction finishes so they do not abort an in-progress compaction.
 func (c *Client) Steer(sessionID string, content []map[string]any) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if !c.open || c.stopping {
+		c.mu.Unlock()
 		return ErrNotSteerable
 	}
 	if c.compacting || c.compactTurn {
 		c.held = append(c.held, heldSteer{sessionID: sessionID, content: content})
+		c.mu.Unlock()
 		return nil
 	}
-	return c.writeUserLocked(sessionID, content)
+	c.mu.Unlock()
+	return c.writeUser(sessionID, content)
 }
 
-func (c *Client) writeUserLocked(sessionID string, content []map[string]any) error {
-	return processenv.WriteJSON(c.in, map[string]any{"type": "user", "session_id": sessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": content}}, c.binary)
+func (c *Client) writeUser(sessionID string, content []map[string]any) error {
+	return c.Write(map[string]any{"type": "user", "session_id": sessionID, "parent_tool_use_id": nil, "message": map[string]any{"role": "user", "content": content}})
 }
 
-func (c *Client) flushHeldLocked() bool {
+func (c *Client) takeHeldLocked() []heldSteer {
 	if len(c.held) == 0 || c.stopping {
 		c.held = nil
-		return false
+		return nil
 	}
 	queued := c.held
 	c.held = nil
+	return queued
+}
+
+func (c *Client) writeHeld(queued []heldSteer) bool {
 	flushed := false
 	for _, msg := range queued {
-		if c.writeUserLocked(msg.sessionID, msg.content) == nil {
+		if c.writeUser(msg.sessionID, msg.content) == nil {
 			flushed = true
 		}
 	}
@@ -339,7 +351,6 @@ func (c *Client) Stop() {
 	c.stopping, c.idle, c.open = true, false, false
 	c.compacting, c.compactTurn, c.held = false, false, nil
 	c.mu.Unlock()
-	_ = c.Write(map[string]any{"type": "control_request", "request_id": "interrupt", "request": map[string]any{"subtype": "interrupt"}})
 	go func() {
 		select {
 		case <-c.done:
@@ -347,6 +358,7 @@ func (c *Client) Stop() {
 			c.cancel()
 		}
 	}()
+	_ = c.Write(map[string]any{"type": "control_request", "request_id": "interrupt", "request": map[string]any{"subtype": "interrupt"}})
 }
 func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(error)) (*Client, error) {
 	binary := o.Binary
@@ -541,10 +553,14 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 					c.mu.Lock()
 					c.compacting = false
 					c.compactTurn = false
+					var queued []heldSteer
 					if c.open && !c.stopping {
-						c.flushHeldLocked()
+						queued = c.takeHeldLocked()
 					}
 					c.mu.Unlock()
+					if len(queued) > 0 {
+						c.writeHeld(queued)
+					}
 				}
 			}
 			if f.ParentToolUseID == "" && (f.Type == "command_lifecycle" && f.CommandState == "started" || f.Type == "assistant" || f.Type == "stream_event") {
@@ -579,18 +595,33 @@ func Start(parent context.Context, o Options, onFrame func(Frame), onDone func(e
 				c.mu.Lock()
 				c.compacting = false
 				c.compactTurn = false
-				continued := !c.stopping && c.open && c.flushHeldLocked()
-				if continued {
-					c.open, c.idle = true, false
-					c.mu.Unlock()
-					// A /compact turn ended while user messages were buffered:
-					// flush them into the same live session before ending the turn.
-					continue
+				var queued []heldSteer
+				if !c.stopping && c.open {
+					queued = c.takeHeldLocked()
 				}
-				finished = true
-				f.KeepingAlive = keep
-				c.open, c.idle = false, keep
-				c.mu.Unlock()
+				if len(queued) == 0 {
+					finished = true
+					f.KeepingAlive = keep
+					c.open, c.idle = false, keep
+					c.mu.Unlock()
+				} else {
+					c.mu.Unlock()
+					if c.writeHeld(queued) {
+						c.mu.Lock()
+						if !c.stopping {
+							c.open, c.idle = true, false
+						}
+						c.mu.Unlock()
+						// A /compact turn ended while user messages were buffered:
+						// flush them into the same live session before ending the turn.
+						continue
+					}
+					c.mu.Lock()
+					finished = true
+					f.KeepingAlive = keep
+					c.open, c.idle = false, keep
+					c.mu.Unlock()
+				}
 				if !keep {
 					c.closeInput()
 					// Allow Claude to flush its session before reaping background services.

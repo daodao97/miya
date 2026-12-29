@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -20,9 +21,15 @@ import (
 	svcproto "miya/internal/service/protocol"
 )
 
-// serviceIdleTimeout is how long a service with no window and no running
-// turn waits before it exits.
-const serviceIdleTimeout = 10 * time.Minute
+const (
+	// serviceIdleTimeout is how long a service with no window and no running
+	// turn waits before it exits.
+	serviceIdleTimeout = 10 * time.Minute
+	peerOutCapacity    = 64
+	peerMaxQueued      = 64 << 20
+	localWriteTimeout  = 10 * time.Second
+	maxLocalLine       = remote.MaxLine
+)
 
 type Service struct {
 	host          Host
@@ -56,6 +63,7 @@ type Peer struct {
 	// A paired transport does not receive the window feed until it has
 	// identified itself as a regular window, even during the handshake.
 	remoteWindow atomic.Bool
+	closed       atomic.Bool
 	wmu          sync.Mutex
 
 	// Owned by the executor: the subscribed conversation and what the
@@ -78,9 +86,21 @@ type peerSub struct {
 	order []int
 }
 
-func (p *Peer) Write(data []byte) error {
+func (p *Peer) closeTransport() {
+	p.closed.Store(true)
 	if p.Wire != nil {
-		if p.queued.Add(int64(len(data))) <= 64<<20 {
+		_ = p.Wire.Close()
+	} else if p.conn != nil {
+		_ = p.conn.Close()
+	}
+}
+
+func (p *Peer) Write(data []byte) error {
+	if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
+		return svcproto.ErrClosed
+	}
+	if p.Wire != nil || p.out != nil {
+		if p.queued.Add(int64(len(data))) <= peerMaxQueued {
 			select {
 			case p.out <- data:
 				return nil
@@ -88,7 +108,7 @@ func (p *Peer) Write(data []byte) error {
 			}
 		}
 		p.queued.Add(-int64(len(data)))
-		p.Wire.Close()
+		p.closeTransport()
 		return svcproto.ErrClosed
 	}
 	line := make([]byte, len(data)+1)
@@ -96,12 +116,32 @@ func (p *Peer) Write(data []byte) error {
 	line[len(data)] = '\n'
 	p.wmu.Lock()
 	defer p.wmu.Unlock()
-	_ = p.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_ = p.conn.SetWriteDeadline(time.Now().Add(localWriteTimeout))
 	_, err := p.conn.Write(line)
 	if err != nil {
-		p.conn.Close()
+		p.closeTransport()
 	}
 	return err
+}
+
+func readLocalLine(r *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > limit {
+			return nil, remote.ErrLineTooLong
+		}
+		if err == nil && len(line) == 0 {
+			return chunk, nil
+		}
+		line = append(line, chunk...)
+		if err == nil {
+			return line, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
 }
 
 func (s *Service) MarkDirty() {
@@ -123,20 +163,46 @@ func (s *Service) Serve(ln net.Listener) {
 
 func (s *Service) HandleConn(p *Peer) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	p.ctx = ctx
+	if p.out == nil {
+		p.out = make(chan []byte, peerOutCapacity)
+	}
+	writerDone := make(chan struct{})
 	if p.Wire != nil {
-		p.out = make(chan []byte, 64)
 		go func() {
+			defer close(writerDone)
 			for {
 				select {
 				case <-p.Wire.Context().Done():
+					return
+				case <-ctx.Done():
 					return
 				case data := <-p.out:
 					err := p.Wire.Send(json.RawMessage(data))
 					p.queued.Add(-int64(len(data)))
 					if err != nil {
-						p.Wire.Close()
+						p.closeTransport()
+						return
+					}
+				}
+			}
+		}()
+	} else {
+		go func() {
+			defer close(writerDone)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case data := <-p.out:
+					line := make([]byte, len(data)+1)
+					copy(line, data)
+					line[len(data)] = '\n'
+					_ = p.conn.SetWriteDeadline(time.Now().Add(localWriteTimeout))
+					_, err := p.conn.Write(line)
+					p.queued.Add(-int64(len(data)))
+					if err != nil {
+						p.closeTransport()
 						return
 					}
 				}
@@ -150,11 +216,9 @@ func (s *Service) HandleConn(p *Peer) {
 		s.mu.Lock()
 		delete(s.peers, p)
 		s.mu.Unlock()
-		if p.Wire != nil {
-			p.Wire.Close()
-		} else {
-			p.conn.Close()
-		}
+		cancel()
+		p.closeTransport()
+		<-writerDone
 	}()
 	var r *bufio.Reader
 	if p.Wire == nil {
@@ -167,7 +231,7 @@ func (s *Service) HandleConn(p *Peer) {
 			_ = p.Wire.SetReadDeadline(time.Now().Add(time.Minute))
 			err = p.Wire.Receive((*json.RawMessage)(&line))
 		} else {
-			line, err = r.ReadBytes('\n')
+			line, err = readLocalLine(r, maxLocalLine)
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			var req svcproto.Request
@@ -209,6 +273,8 @@ func (s *Service) request(p *Peer, req svcproto.Request) {
 		if p.Wire != nil {
 			disconnected = p.Wire.Context().Done()
 			defer p.inflight.Add(-1)
+		} else if p.ctx != nil {
+			disconnected = p.ctx.Done()
 		}
 		select {
 		case msg := <-done:

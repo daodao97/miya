@@ -185,7 +185,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			return dg.StartInput{}, errors.New("ACCESS_DENIED: Only a Bot conversation can start tasks in another project")
 		}
 		if !c.IsRegisteredProject(a.Project) {
-			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+			return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use miya_read(action=\"list_projects\") to see available projects.")
 		}
 		workspace = a.Project
 	}
@@ -198,10 +198,8 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	default:
 		if target.ID != 0 {
 			policy = c.permissionForThread(target)
-		} else if callerIsBot {
-			policy = c.delegationCallerPolicy(caller, callerWorkspace)
 		} else {
-			policy = c.permissionForThread(target)
+			policy = c.delegationCallerPolicy(caller, callerWorkspace)
 		}
 	}
 	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: requested, RoleID: role.ID, RoleName: role.Name, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}

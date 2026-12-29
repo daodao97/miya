@@ -68,10 +68,23 @@ func Command() (string, bool) {
 	return exe, err == nil
 }
 
-// miyaReadOnlyTools are the miya tools an agent may call without asking.
-// show_ui/update_ui/close_ui render sandboxed no-network, no-host-access UI
-// pages inside Miya and cannot mutate workspace files or run commands.
-var ReadOnlyTools = []string{"list_threads", "read_thread", "thread_status", "list_agents", "read_task", "wait_task", "list_tasks", "list_automations", "list_projects", "list_bots", "report_result", "search_memory", "runtime_info", "request_desktop_control", "update_status", "follow_up", "show_ui", "update_ui", "close_ui", "layout_read", "layout_control"}
+// ReadOnlyTools are the public miya MCP tools an agent may call without asking.
+// show_ui, report_result, and miya_workspace (layout_control, update_ui,
+// close_ui, follow_up) only affect sandboxed/local Miya UI, run reporting, or
+// reminders and never edit workspace files or run commands.
+var ReadOnlyTools = []string{
+	"list_threads",
+	"read_thread",
+	"thread_status",
+	"read_task",
+	"wait_task",
+	"request_desktop_control",
+	"update_status",
+	"report_result",
+	"show_ui",
+	"miya_read",
+	"miya_workspace",
+}
 
 // tomlString quotes s as a TOML basic string, whose escapes JSON's are.
 func TomlString(s string) string {

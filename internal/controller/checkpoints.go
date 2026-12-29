@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/checkpoints"
 	"miya/internal/memory/manager"
@@ -458,21 +459,29 @@ func (c *Controller) ensureCheckpointSweep() {
 }
 
 func (c *Controller) sweepCheckpointsOnce(ctx context.Context) {
-	if c.checkpoints.mgr == nil {
-		return
+	type sweepSnap struct {
+		mgr  *checkpoints.Manager
+		dirs []string
 	}
-	var dirs []string
-	c.Dispatch(func() {
+	snap, ok := async.OnMain(ctx, c.Dispatch, func() sweepSnap {
+		if c.checkpoints.mgr == nil {
+			return sweepSnap{}
+		}
+		dirs := make([]string, 0, len(c.ProjectCache)+1)
 		if c.Cwd != "" {
 			dirs = append(dirs, c.Cwd)
 		}
 		for path := range c.ProjectCache {
 			dirs = append(dirs, path)
 		}
+		return sweepSnap{mgr: c.checkpoints.mgr, dirs: dirs}
 	})
+	if !ok || snap.mgr == nil {
+		return
+	}
 	seen := map[string]struct{}{}
-	for _, dir := range dirs {
-		top, ok := c.checkpoints.mgr.RepoTop(ctx, dir)
+	for _, dir := range snap.dirs {
+		top, ok := snap.mgr.RepoTop(ctx, dir)
 		if !ok {
 			continue
 		}

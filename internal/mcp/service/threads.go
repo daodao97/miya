@@ -12,10 +12,10 @@ import (
 
 func (api *Service) Threads(r mcpproto.Request) (mcpproto.ThreadsResult, error) {
 	c := api.host
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		if r.Project != "" {
-			return mcpproto.ThreadsResult{}, errors.New(mcpproto.CallerUnknown)
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		if r.Project != "" || err.Error() != mcpproto.CallerUnknown {
+			return mcpproto.ThreadsResult{}, err
 		}
 		return api.mcpThreadsFor(caller, c.Cwd()), nil
 	}
@@ -30,7 +30,7 @@ func (api *Service) threadsForRequest(caller model.Thread, requestedProject stri
 			return mcpproto.ThreadsResult{}, errors.New("ACCESS_DENIED: Only a Bot conversation can list threads in another project")
 		}
 		if !c.IsRegisteredProject(requestedProject) {
-			return mcpproto.ThreadsResult{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use list_projects to see available projects.")
+			return mcpproto.ThreadsResult{}, errors.New("INVALID_ARGUMENT: Project is not registered in Miya. Use miya_read(action=\"list_projects\") to see available projects.")
 		}
 		project = requestedProject
 	}

@@ -261,7 +261,13 @@ type App struct {
 	Paste    string
 }
 
-var ErrIncompatible = errors.New(tr("Incompatible desktop version. Update both the mobile and desktop apps."))
+type incompatibleError struct{}
+
+func (incompatibleError) Error() string {
+	return tr("Incompatible desktop version. Update both the mobile and desktop apps.")
+}
+
+var ErrIncompatible error = incompatibleError{}
 
 // mobilePalette holds the phone's colors for one appearance, aligned with
 // iOS system semantic colors (systemBackground, systemGroupedBackground,
@@ -987,7 +993,7 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 			}
 		case "push":
 			message := f.Error
-			m.onMain(gen, func() { m.pushError = tr(message); m.readPending = nil; m.markOpenRead() })
+			m.onMain(gen, func() { m.pushError = message; m.readPending = nil; m.markOpenRead() })
 		case "state":
 			var s phoneproto.State
 			if json.Unmarshal(f.Data, &s) == nil {

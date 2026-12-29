@@ -166,6 +166,7 @@ func (h *Hub) Publish(n Notice) {
 			h.persistPolicyLocked()
 		}
 	}
+	unreadChanged := false
 	for _, r := range h.devices {
 		if r.Disabled || time.Since(r.Updated) > 90*24*time.Hour {
 			continue
@@ -178,12 +179,15 @@ func (h *Hub) Publish(n Notice) {
 		d.Revision++
 		d.Threads[key] = Unread{Key: key, Thread: n.Thread, ServerID: n.ServerID, Agent: n.Agent, Project: n.Project, NoticeID: n.ID, Version: d.Revision,
 			Category: category, Banner: category != "" && mode == deliverBanner, Silenced: category != "" && mode == deliverSilenced}
-		h.persistUnreadLocked()
+		unreadChanged = true
 		select {
 		case h.queue <- pushDelivery{Registration: r, Notice: n, Version: d.Revision, BadgeOnly: mode != deliverBanner}:
 		default:
 			h.lastError = "Notification queue is full"
 		}
+	}
+	if unreadChanged {
+		h.persistUnreadLocked()
 	}
 }
 func (h *Hub) run() {

@@ -22,7 +22,7 @@ func (c *Controller) agentUITool(ctx context.Context, req mcpproto.Request) (any
 	if err != nil {
 		return nil, err
 	}
-	caller, item, err := c.MCP().CallerWithArguments(req.Tool, req.Arguments)
+	caller, item, err := c.MCP().CallerWithArgumentsForRequest(req)
 	if err != nil {
 		return nil, err
 	}

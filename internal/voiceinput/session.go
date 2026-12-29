@@ -51,11 +51,14 @@ func (p Provider) Start(ctx context.Context, _ speech.Options, emit func(speech.
 	stop := context.AfterFunc(ctx, mic.RequestStop)
 	if err := mic.Start(); err != nil {
 		stop()
+		_ = mic.Close()
 		cancel()
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
+		stop()
 		mic.RequestStop()
+		_ = mic.Close()
 		cancel()
 		return nil, err
 	}

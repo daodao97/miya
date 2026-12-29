@@ -152,6 +152,8 @@ type Controller struct {
 	// onDraftReturned gives a message that could not be sent back to the window.
 	OnDraftReturned func(id int, text string, attachments []string)
 	Mirror          *svcclient.Mirror
+	// remoteAtomic mirrors WindowState.Remote for lock-free reads off the main thread.
+	remoteAtomic atomic.Pointer[svcclient.Client]
 	// run runs dispatched work; nil uses runOnMain.
 	Run          func(func())
 	AccountCache account.Display
@@ -349,6 +351,7 @@ func newChatController() *Controller {
 				c.Client.Close()
 			}
 			c.bgWg.Wait()
+			c.closeRuntimes()
 		})
 	}
 	uiruntime.OnCleanup(func() {

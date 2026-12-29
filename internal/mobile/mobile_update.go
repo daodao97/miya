@@ -62,7 +62,7 @@ func (m *App) checkMobileUpdate() {
 			}
 			if m.appUpdate != update {
 				m.appUpdate = update
-				uiruntime.Invalidate()
+				m.Refresh()
 			}
 		})
 	}()

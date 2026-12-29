@@ -8,9 +8,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"miya/internal/appdir"
 	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/fsutil"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
@@ -66,7 +70,9 @@ func persistEnabled(agentOnly, enabled bool) error {
 // ThreadSync is what one phone holds of the conversation it watches,
 // as the service's windows have theirs (svcPeer.diff).
 type ThreadSync struct {
+	cwd    string
 	images map[string]bool
+	files  map[string]bool
 	sent   map[int]uint64
 	order  []int
 	meta   []byte
@@ -82,6 +88,68 @@ func NewThreadSync(have []remote.Seen) *ThreadSync {
 		s.order = append(s.order, h.ID)
 	}
 	return s
+}
+
+// SetCwd sets the workspace directory used to resolve relative file links in
+// messages synced to the phone.
+func (s *ThreadSync) SetCwd(cwd string) {
+	if s != nil {
+		s.cwd = cwd
+	}
+}
+
+// Files returns the desktop file paths explicitly referenced in the
+// conversation last synced to the phone.
+func (s *ThreadSync) Files() []string {
+	if s == nil || len(s.files) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(s.files))
+	for f := range s.files {
+		out = append(out, f)
+	}
+	return out
+}
+
+// MessageRemoteFiles returns every desktop file path explicitly referenced by m
+// via image attachments, Markdown links/images, or Codex file citations.
+func MessageRemoteFiles(cwd string, m model.Message) []string {
+	var out []string
+	seen := make(map[string]bool)
+	add := func(link string) {
+		if file, ok := msgfmt.RemoteFileLink(cwd, link); ok && file != "" && !seen[file] {
+			seen[file] = true
+			out = append(out, file)
+		}
+	}
+	for _, src := range MessageImageSources(m) {
+		add(src)
+	}
+	addMarkdown := func(text string) {
+		if text == "" {
+			return
+		}
+		if !strings.ContainsAny(text, "[<") && !strings.Contains(text, "codex-file-citation") {
+			return
+		}
+		if strings.Contains(text, "codex-file-citation") {
+			text = msgfmt.FormatCitationsForCopy(text)
+		}
+		doc := parser.Parse(text)
+		for i := 0; i < doc.Len(); i++ {
+			for _, in := range doc.Inlines(i) {
+				if (in.Kind != parser.Link && in.Kind != parser.Image) || in.Pending || in.Dest == "" {
+					continue
+				}
+				add(in.Dest)
+			}
+		}
+	}
+	addMarkdown(m.Content)
+	if m.Presentation != nil && m.Presentation.Content != "" && m.Presentation.Content != m.Content {
+		addMarkdown(m.Presentation.Content)
+	}
+	return out
 }
 
 // HasImage reports whether the conversation last synced shows image src.
@@ -112,9 +180,13 @@ func (s *ThreadSync) Update(t model.Thread) (phoneproto.ThreadDelta, bool) {
 		return d, true
 	}
 	s.images = make(map[string]bool)
+	s.files = make(map[string]bool)
 	for _, m := range msgs {
 		for _, source := range MessageImageSources(m) {
 			s.images[source] = true
+		}
+		for _, file := range MessageRemoteFiles(s.cwd, m) {
+			s.files[file] = true
 		}
 	}
 	same := !s.fresh && len(msgs) == len(s.order)

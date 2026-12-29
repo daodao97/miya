@@ -125,11 +125,13 @@ func unpack(archive, dir, version, platform string) (string, error) {
 	return filepath.Join(dir, payload), nil
 }
 
+const macDesignatedRequirement = `anchor apple generic and identifier "com.daodao.miya" and certificate leaf[subject.OU] = "XNDA84PBM3"`
+
 func validatePayload(ctx context.Context, payload, platform, version string) error {
 	binary := payload
 	if strings.HasPrefix(platform, "darwin-") {
 		binary = filepath.Join(payload, "Contents/MacOS/Miya")
-		if err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", payload).Run(); err != nil {
+		if err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", macDesignatedRequirement, payload).Run(); err != nil {
 			return errors.New("Miya update code signature verification failed")
 		}
 		// Check the bundle identifier without running the downloaded executable.
@@ -231,8 +233,23 @@ func hasReleaseMarker(binary, version string) bool {
 
 // replace keeps the old inode intact for running services and MCP processes.
 // Neither an existing backup nor the running binary is overwritten in place.
+// For single-file targets (Linux binaries), a hardlink backup is created before
+// atomically renaming staged onto target to avoid any missing-binary window.
 func replace(staged, target string) (string, error) {
 	backup := target + ".previous-" + time.Now().UTC().Format("20060102T150405.000000000")
+	info, err := os.Lstat(target)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		if err := os.Link(target, backup); err == nil {
+			if err := os.Rename(staged, target); err != nil {
+				_ = os.Remove(backup)
+				return "", err
+			}
+			return backup, nil
+		}
+	}
 	if err := os.Rename(target, backup); err != nil {
 		return "", err
 	}

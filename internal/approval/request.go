@@ -2,6 +2,7 @@ package approval
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -51,7 +52,9 @@ func Classify(dir string, ask Request) (bool, string) {
 	return false, strings.TrimSpace(ask.Tool + " " + in.URL)
 }
 
-// within reports whether path is dir or below it.
+// within reports whether path is dir or below it, resolving symlinks on
+// existing paths (or nearest existing ancestor, including dangling symlinks)
+// before comparing.
 func within(dir, path string) bool {
 	if dir == "" {
 		return false
@@ -59,6 +62,49 @@ func within(dir, path string) bool {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
+	resolvedDir, ok := resolveSymlinks(dir, 40)
+	if !ok {
+		return false
+	}
+	resolvedPath, ok := resolveSymlinks(path, 40)
+	if !ok {
+		return false
+	}
+	rel, err := filepath.Rel(resolvedDir, resolvedPath)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func resolveSymlinks(p string, maxHops int) (string, bool) {
+	if maxHops <= 0 {
+		return "", false
+	}
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved, true
+	}
+	var tail []string
+	cur := clean
+	for {
+		if target, err := os.Readlink(cur); err == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(cur), target)
+			}
+			for i := len(tail) - 1; i >= 0; i-- {
+				target = filepath.Join(target, tail[i])
+			}
+			return resolveSymlinks(target, maxHops-1)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean, true
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved), true
+		}
+	}
 }

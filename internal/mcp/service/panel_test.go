@@ -71,4 +71,18 @@ func TestLayoutValidatesCallerAndActions(t *testing.T) {
 	if _, err := api.Layout(context.Background(), mcpproto.LayoutControlOp, mcpproto.Request{Tool: "layout_control", Arguments: json.RawMessage(`{"action":"swap","pane":1,"target_pane":1}`)}); err == nil {
 		t.Fatalf("expected invalid swap identical panes error")
 	}
+
+	// Thin gateway dispatch verifies CallerTool + CallerArguments against the transcript.
+	gwOuter := json.RawMessage(`{"action":"layout_control","args":{"action":"grid","rows":2,"cols":2}}`)
+	h.threads[0].Messages = []model.Message{{ID: 3, Role: "tool", Kind: "claudeTool", Status: "inProgress", Content: "mcp__miya__miya_workspace\n" + string(gwOuter)}}
+	res, err = api.Layout(context.Background(), mcpproto.LayoutControlOp, mcpproto.Request{
+		Tool:            "layout_control",
+		Arguments:       gridRaw,
+		CallerTool:      "miya_workspace",
+		CallerArguments: gwOuter,
+	})
+	dispatch, ok = res.(svcproto.PanelDispatch)
+	if err != nil || !ok || dispatch.Request.Thread != 8 || dispatch.Request.Layout == nil || dispatch.Request.Layout.Action != "grid" {
+		t.Fatalf("gateway layout_control dispatch failed: %+v, err=%v", res, err)
+	}
 }

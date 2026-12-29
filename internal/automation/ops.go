@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,9 @@ func (rn *Runner) SaveWithID(a Automation, createID string) (Automation, error) 
 	if err := a.Normalize(); err != nil {
 		return Automation{}, err
 	}
+	if err := rn.checkAfterCycle(a); err != nil {
+		return Automation{}, err
+	}
 	if exists {
 		old := rn.Store.Automations[i]
 		a.Created, a.Due = old.Created, old.Due
@@ -211,6 +215,44 @@ func (rn *Runner) SaveWithID(a Automation, createID string) (Automation, error) 
 	}
 	rn.Changed()
 	return a, nil
+}
+
+// checkAfterCycle rejects multi-node TriggerAfter cycles (e.g. A -> B -> A).
+func (rn *Runner) checkAfterCycle(a Automation) error {
+	if a.ID == "" {
+		return nil
+	}
+	follows := make(map[string][]string, len(rn.Store.Automations)+1)
+	for _, existing := range rn.Store.Automations {
+		if existing.ID == a.ID {
+			continue
+		}
+		for _, t := range existing.Triggers {
+			if t.Kind == TriggerAfter && t.After != "" {
+				follows[existing.ID] = append(follows[existing.ID], t.After)
+			}
+		}
+	}
+	for _, t := range a.Triggers {
+		if t.Kind == TriggerAfter && t.After != "" {
+			follows[a.ID] = append(follows[a.ID], t.After)
+		}
+	}
+	visited := map[string]bool{}
+	queue := append([]string(nil), follows[a.ID]...)
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur == a.ID {
+			return errors.New("Trigger cycle detected: automations cannot follow each other in a loop")
+		}
+		if visited[cur] {
+			continue
+		}
+		visited[cur] = true
+		queue = append(queue, follows[cur]...)
+	}
+	return nil
 }
 
 // Changed saves the automations and keeps the login item to

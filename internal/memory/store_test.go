@@ -411,3 +411,25 @@ func TestSearchAlternateWordingsKeepBestScore(t *testing.T) {
 		t.Fatalf("wordings past the limit were searched: %v", got)
 	}
 }
+
+func TestStoreDoesNotPermanentlyCacheLoadErrors(t *testing.T) {
+	s, scope := fixture(t)
+	p := s.path(scope)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.List(scope); err == nil {
+		t.Fatal("expected load error for corrupt memory file")
+	}
+	// Once the file is repaired (or removed), the same Store instance must recover.
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	entries, _, _, err := s.List(scope)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("store stayed stuck on cached load error: entries=%v err=%v", entries, err)
+	}
+}

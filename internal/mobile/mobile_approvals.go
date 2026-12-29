@@ -38,6 +38,7 @@ func (m *App) submitApproval(a interaction.Request, reply interaction.Response, 
 	if m.ApprovalPending[id] {
 		return
 	}
+	defer m.Refresh()
 	if m.Conn == nil {
 		m.FormErrors[id] = tr("Not connected to desktop")
 		return

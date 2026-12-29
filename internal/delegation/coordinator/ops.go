@@ -59,7 +59,7 @@ func init() {
 		return map[string]any{"type": "string", "description": description}
 	}
 	request := str("A unique request key for this operation. Preserve it when retrying the same request.")
-	taskID := str("Exact task_id returned by start_task or send_thread.")
+	taskID := str("Exact task_id returned by start_task or miya_manage(action=\"send_thread\").")
 	for _, name := range []string{"list_agents", "start_task", "tell_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks"} {
 		props := map[string]any{}
 		required := []string{}
@@ -80,15 +80,15 @@ func init() {
 			}
 			required = []string{"request_id", "task_id", "task"}
 		case "start_task", "send_thread":
-			description = "Submit one independent task and return immediately. By default, completion resumes this conversation so you can read the fixed result and continue the user's work. While actively waiting, use wait_task repeatedly and inspect progress; a timeout does not finish your responsibility. Use notify=none only for explicitly record-only work."
-			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("An exact model choice from list_agents."), "effort": str("An exact thinking choice from list_agents.")}
+			description = "Submit one independent task and return immediately. By default, completion resumes this conversation with the fixed result. While waiting, poll wait_task; a timeout does not cancel it. Use notify=none only for record-only work."
+			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("Exact model from miya_read(action=\"list_agents\")."), "effort": str("Exact effort from miya_read(action=\"list_agents\").")}
 			required = []string{"request_id", "task"}
 			if name == "start_task" {
-				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit", "full"}, "description": "What the new conversation may do without waiting for approval: read (read only, no network), edit (change files in the workspace and run local commands, no network), or full (full access including network/SSH; only allowed when this conversation itself has full access). Under read/edit, actions outside the workspace or requiring network/SSH are refused and listed in the result for you to handle here. Omit to inherit a Bot's permission policy (or the window's permission choice)."}
-				props["agent"] = str("Agent ID from list_agents; defaults to this conversation's agent.")
-				props["profile_id"] = str("Optional profile ID from list_agents profiles list; defaults to the agent's default profile.")
-				props["role_id"] = str("Bot conversations only: use another active bot's ID from list_bots for a project worker with that role, profile and model. Requires project except for read-only group discussions. Omit agent, profile_id, model and effort. Does not share private bot memories or start a direct message.")
-				props["project"] = str("Optional registered project path from list_projects. Only a Bot conversation may start tasks in another registered project.")
+				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit", "full"}, "description": "Unattended access for the new conversation: read (read-only, offline), edit (local workspace edits/commands, offline), or full (full access including network/SSH; requires caller full access). Under read/edit, outside actions are refused and listed in the result. Omit to inherit caller policy."}
+				props["agent"] = str("Agent ID from miya_read(action=\"list_agents\"); defaults to caller's agent.")
+				props["profile_id"] = str("Optional profile ID from miya_read(action=\"list_agents\"); defaults to agent's default.")
+				props["role_id"] = str("Bot conversations only: active bot ID from miya_read(action=\"list_bots\") for a role worker (requires project except read-only group discussions; omit agent/profile_id/model/effort).")
+				props["project"] = str("Registered project path from miya_read(action=\"list_projects\") (Bot conversations targeting another project).")
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")
 				props["previous_task_id"] = taskID

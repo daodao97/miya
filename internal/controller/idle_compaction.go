@@ -134,14 +134,20 @@ func (c *Controller) idleCompactionOnThreadUpdate(old, next model.Thread) {
 	if c.idleCompaction.timers == nil {
 		c.idleCompaction.timers = map[int]*time.Timer{}
 	}
-	c.idleCompaction.timers[id] = time.AfterFunc(wait, func() {
+	var timer *time.Timer
+	armed := make(chan struct{})
+	timer = time.AfterFunc(wait, func() {
+		<-armed
 		c.Dispatch(func() {
-			if c.idleCompaction.timers != nil {
-				delete(c.idleCompaction.timers, id)
+			if c.idleCompaction.timers == nil || c.idleCompaction.timers[id] != timer {
+				return
 			}
+			delete(c.idleCompaction.timers, id)
 			c.fireIdleCompaction(id, due, after, completedAt, false)
 		})
 	})
+	c.idleCompaction.timers[id] = timer
+	close(armed)
 }
 
 func (c *Controller) fireIdleCompaction(threadID int, due time.Time, after time.Duration, since time.Time, retried bool) {

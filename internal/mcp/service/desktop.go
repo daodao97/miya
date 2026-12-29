@@ -14,9 +14,9 @@ import (
 
 func (api *Service) DesktopControl(r mcpproto.Request) (any, error) {
 	c := api.host
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return nil, errors.New(mcpproto.CallerUnknown)
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return nil, err
 	}
 	reason := strings.TrimSpace(r.Task)
 	if reason == "" || len(reason) > 2000 {

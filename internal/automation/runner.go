@@ -300,8 +300,13 @@ func (rn *Runner) startRun(id string, ev WakeEvent) error {
 	} else if a.Worktree {
 		rn.startInWorktree(a, run, prev, ev)
 		return nil
-	} else if thread = rn.Submit(model.SendRequest{Agent: a.Agent, ProfileID: a.EffectiveProfileID(), Project: a.Project, Text: rn.runText(a, prev, ev), Policy: a.Access.Policy(), MemoryControl: true, From: automationSource(a)}); thread == 0 {
-		run.Result, run.Summary, run.Finished = Failed, model.AgentName(a.Agent)+" is not ready", now
+	} else {
+		text, deliveredReviews := rn.runText(a, prev, ev)
+		if thread = rn.Submit(model.SendRequest{Agent: a.Agent, ProfileID: a.EffectiveProfileID(), Project: a.Project, Text: text, Policy: a.Access.Policy(), MemoryControl: true, From: automationSource(a)}); thread == 0 {
+			run.Result, run.Summary, run.Finished = Failed, model.AgentName(a.Agent)+" is not ready", now
+		} else {
+			rn.markReviewsDelivered(deliveredReviews)
+		}
 	}
 	rn.Store.AddRun(id, run)
 	if thread != 0 {
@@ -511,6 +516,8 @@ func runCheck(dir, command string) (bool, string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, textutil.FirstNonEmpty(os.Getenv("SHELL"), "/bin/sh"), "-lc", command)
 	cmd.Dir = dir
+	ownGroup(cmd)
+	cmd.WaitDelay = groupGrace + time.Second
 	out, err := cmd.CombinedOutput()
 	text := string(out)
 	if ctx.Err() == context.DeadlineExceeded {

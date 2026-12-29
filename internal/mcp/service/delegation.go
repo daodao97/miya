@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	mcpproto "miya/internal/mcp/protocol"
@@ -18,9 +19,9 @@ const DelegatePolicy = "never"
 
 func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error) {
 	c := api.host
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return mcpproto.DelegateResult{}, errors.New(mcpproto.CallerUnknown)
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return mcpproto.DelegateResult{}, err
 	}
 	task := strings.TrimSpace(r.Task)
 	if task == "" {
@@ -78,7 +79,16 @@ func (api *Service) Delegate(r mcpproto.Request) (mcpproto.DelegateResult, error
 	}
 	req := model.SendRequest{ThreadID: r.Thread, Agent: agent, ProfileID: profileID, Project: c.ThreadWorkspace(caller.ID), Text: text, MemoryControl: true, Model: opts.Model, Effort: opts.Effort, From: &model.MessageSource{Kind: model.SourceThread, Title: c.ThreadTitle(caller), Ref: c.ThreadRef(caller).URL()}}
 	if r.Thread == 0 {
-		req.Policy = DelegatePolicy
+		callerPolicy := agentpolicy.Normalize(caller.PermissionPolicy)
+		restricted := caller.ReadOnly || agentpolicy.Unattended(caller.PermissionPolicy) ||
+			(caller.Automation != "" && callerPolicy != DelegatePolicy) || strings.HasPrefix(caller.ExecutionID, "task-")
+		if restricted {
+			if caller.PermissionPolicy != "" {
+				req.Policy = callerPolicy
+			}
+		} else {
+			req.Policy = DelegatePolicy
+		}
 	}
 	id := c.Submit(req)
 	if id == 0 {

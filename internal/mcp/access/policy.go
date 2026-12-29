@@ -85,7 +85,13 @@ func Rememberable(a interaction.Request) bool {
 		return false
 	}
 	if a.ServerName != "" {
-		if _, _, ok := ToolApproval(a); ok {
+		if server, tool, ok := ToolApproval(a); ok {
+			// Multiplexed Miya gateways bundle heterogeneous actions of widely
+			// varying risk under a single outer tool name; remembering one
+			// confirmation would permanently grant every action in that gateway.
+			if server == "miya" && (tool == "miya_manage" || tool == "miya_automation") {
+				return false
+			}
 			return true
 		}
 	}

@@ -277,3 +277,82 @@ func TestSweepExpiredDeletesOldRefsOnly(t *testing.T) {
 		t.Fatalf("deleted = %d, want 1", deleted)
 	}
 }
+
+func TestPutBackValidatesTargetBeforeRemovingAddedFiles(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	added := filepath.Join(repo, "keep-if-invalid.txt")
+	writeTestFile(t, added, "precious\n")
+
+	err := PutBack(ctx, repo, "0000000000000000000000000000000000000000", []ChangedFile{
+		{Path: "keep-if-invalid.txt", Status: "A"},
+	})
+	if err == nil {
+		t.Fatal("PutBack with invalid targetCommit unexpectedly succeeded")
+	}
+	got, readErr := os.ReadFile(added)
+	if readErr != nil || string(got) != "precious\n" {
+		t.Fatalf("added file was removed before read-tree validation: err=%v content=%q", readErr, string(got))
+	}
+}
+
+func TestRestoreReturnsSavedRefOnPutBackFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory write permissions")
+	}
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	mgr := NewManager()
+
+	if _, _, err := mgr.BeginTurn(ctx, repo, "conv-fail", "t1", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	subDir := filepath.Join(repo, "locked")
+	writeTestFile(t, filepath.Join(subDir, "sub.txt"), "created\n")
+	if _, err := mgr.EndTurn(ctx, repo, "conv-fail", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	// Make subDir read+exec only so Snapshot can still read locked/sub.txt,
+	// while PutBack's os.Remove fails with permission denied.
+	if err := os.Chmod(subDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(subDir, 0o755) })
+
+	res, err := mgr.Restore(ctx, repo, "conv-fail", "t1", nil, false)
+	if err == nil {
+		t.Fatal("Restore unexpectedly succeeded when PutBack failed")
+	}
+	if res.SavedRef == "" {
+		t.Fatal("Restore did not return SavedRef on PutBack failure")
+	}
+	savedSHA := strings.TrimSpace(gitOutput(t, repo, "rev-parse", res.SavedRef))
+	if !CommitExists(ctx, repo, savedSHA) {
+		t.Fatalf("SavedRef %s does not resolve to a commit", res.SavedRef)
+	}
+}
+
+func TestRebindConversationCleansUpPendingRefsOnDelete(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	mgr := NewManager()
+
+	if _, _, err := mgr.BeginTurn(ctx, repo, "pending-1", "t1", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	mgr.RebindConversation("pending-1", "thread-7")
+	mgr.RebindConversation("thread-7", "server-9")
+	writeTestFile(t, filepath.Join(repo, "app.go"), "package main\n// edited\n")
+	if _, err := mgr.EndTurn(ctx, repo, "server-9", "t1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := mgr.DeleteConversation(ctx, repo, "server-9"); err != nil {
+		t.Fatalf("DeleteConversation: %v", err)
+	}
+	for _, prefix := range []string{"pending-1", "thread-7", "server-9"} {
+		if refs := strings.TrimSpace(gitOutput(t, repo, "for-each-ref", RefPrefix+"/"+prefix+"/")); refs != "" {
+			t.Fatalf("orphaned refs remain under %s: %q", prefix, refs)
+		}
+	}
+}

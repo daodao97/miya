@@ -313,16 +313,18 @@ func (app *App) attachmentPreview(path string) {
 	if strings.HasPrefix(mime.TypeByExtension(filepath.Ext(path)), "image/") {
 		var image func() ui.ImageSource
 		if strings.HasPrefix(path, "miya-server:") {
-			image = app.remoteImage(serverAttachmentSource(path)).preview().Get
+			image = app.remoteImage(serverAttachmentSource(path)).preview()
 		} else {
 			image = conversation.FileImagePreview(func() string { return path })
 		}
 		ui.Box().Style(s.Width(160), s.Height(120), s.NoShrink(true)).Style(widgets.Reveal).Children(func() {
 			ui.Image(image).Fit(ui.Cover).Style(s.Width(160), s.Height(120), s.Radius(8), s.Background(widgets.Bubble))
-			x := ui.ButtonBase().Key("remove").Style(s.Position(s.Absolute), s.Top(-3), s.Right(-3), s.Width(20), s.Height(20), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Background(s.Hex("#303030")), s.BorderWidth(2), s.BorderColor(widgets.Canvas)).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
-			x.Style(s.Hover(s.Background(s.Hex("#505050"))))
+			bg := s.LightDark(s.RGBA(28, 28, 30, 0.86), s.RGBA(52, 52, 58, 0.94))
+			bgHover := s.LightDark(s.RGBA(56, 56, 62, 0.92), s.RGBA(76, 76, 84, 0.96))
+			x := ui.ButtonBase().Key("remove").Style(s.Position(s.Absolute), s.Top(-3), s.Right(-3), s.Width(20), s.Height(20), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Background(bg), s.BorderWidth(2), s.BorderColor(widgets.Canvas)).Label(tr("Remove attachment ") + name).Tooltip(tr("Remove attachment"))
+			x.Style(s.Hover(s.Background(bgHover)))
 			x.Style(widgets.HoverColors)
-			x.Children(func() { widgets.Icon("x", 12, widgets.Canvas) })
+			x.Children(func() { widgets.Icon("x", 12, widgets.OnAction) })
 			x.OnClick(remove)
 		})
 		return

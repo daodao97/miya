@@ -304,21 +304,19 @@ func PutBack(ctx context.Context, top, targetCommit string, files []ChangedFile)
 	if len(files) == 0 {
 		return nil
 	}
+	var toRemove []string
 	var toCheckout []string
 	for _, f := range files {
 		if f.Path == "" {
 			continue
 		}
 		if f.Status == "A" {
-			abs := filepath.Join(top, filepath.FromSlash(f.Path))
-			if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+			toRemove = append(toRemove, f.Path)
 			continue
 		}
 		toCheckout = append(toCheckout, f.Path)
 	}
-	if len(toCheckout) == 0 {
+	if len(toRemove) == 0 && len(toCheckout) == 0 {
 		return nil
 	}
 	tmpDir, err := os.MkdirTemp("", "miya-restore-*")
@@ -337,6 +335,12 @@ func PutBack(ctx context.Context, top, targetCommit string, files []ChangedFile)
 		end := min(start+batchSize, len(toCheckout))
 		args := append([]string{"checkout-index", "-f", "--"}, toCheckout[start:end]...)
 		if _, err := runGit(ctx, top, env, args...); err != nil {
+			return err
+		}
+	}
+	for _, rel := range toRemove {
+		abs := filepath.Join(top, filepath.FromSlash(rel))
+		if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

@@ -69,20 +69,20 @@ func AllowedChat(cfg bot.ChannelConfig, msg InboundMessage) bool {
 	if sc := cfg.WebotScope(); sc.Target != "" {
 		switch sc.Kind {
 		case "group":
-			if msg.IsGroup && matchAnyFold(sc.Target, chatCandidates(msg, false)...) {
+			if msg.IsGroup && matchAnyFold(sc.Target, chatCandidatesFor(cfg, msg, false)...) {
 				return true
 			}
 		case "dm":
-			if !msg.IsGroup && matchAnyFold(sc.Target, chatCandidates(msg, true)...) {
+			if !msg.IsGroup && matchAnyFold(sc.Target, chatCandidatesFor(cfg, msg, true)...) {
 				return true
 			}
 		default:
-			if matchAnyFold(sc.Target, chatCandidates(msg, !msg.IsGroup)...) {
+			if matchAnyFold(sc.Target, chatCandidatesFor(cfg, msg, !msg.IsGroup)...) {
 				return true
 			}
 		}
 	}
-	candidates := chatCandidates(msg, !msg.IsGroup)
+	candidates := chatCandidatesFor(cfg, msg, !msg.IsGroup)
 	for _, allowed := range cfg.AllowedChats {
 		a := strings.TrimSpace(allowed)
 		if a == "" {
@@ -105,7 +105,19 @@ func stripLeadingAt(s string) string {
 	return s
 }
 
-func senderCandidates(msg InboundMessage) []string {
+// strictSenderIdentity reports whether the channel platform supplies verified
+// immutable user IDs / handles (Telegram, Slack) so mutable display names
+// (SenderName) must never satisfy AllowedUsers or AllowedChats checks.
+func strictSenderIdentity(cfg bot.ChannelConfig, msg InboundMessage) bool {
+	kind := strings.ToLower(strings.TrimSpace(cfg.Kind))
+	if kind == "" {
+		kind = strings.ToLower(strings.TrimSpace(msg.Kind))
+	}
+	return kind == bot.ChannelKindTelegram || kind == bot.ChannelKindSlack
+}
+
+func senderCandidatesFor(cfg bot.ChannelConfig, msg InboundMessage) []string {
+	strict := strictSenderIdentity(cfg, msg)
 	out := make([]string, 0, 4+len(msg.SenderAliases))
 	if id := strings.TrimSpace(msg.SenderID); id != "" {
 		out = append(out, id)
@@ -114,32 +126,37 @@ func senderCandidates(msg InboundMessage) []string {
 		bare := strings.TrimPrefix(h, "@")
 		out = append(out, h, "@"+bare, bare)
 	}
-	if n := strings.TrimSpace(msg.SenderName); n != "" {
-		out = append(out, n)
-	}
-	for _, alias := range msg.SenderAliases {
-		if a := strings.TrimSpace(alias); a != "" {
-			out = append(out, a)
+	if !strict {
+		if n := strings.TrimSpace(msg.SenderName); n != "" {
+			out = append(out, n)
+		}
+		for _, alias := range msg.SenderAliases {
+			if a := strings.TrimSpace(alias); a != "" {
+				out = append(out, a)
+			}
 		}
 	}
 	return out
 }
 
-func chatCandidates(msg InboundMessage, includeSender bool) []string {
+func chatCandidatesFor(cfg bot.ChannelConfig, msg InboundMessage, includeSender bool) []string {
+	strict := strictSenderIdentity(cfg, msg)
 	out := make([]string, 0, 4+len(msg.ChatAliases))
 	if id := strings.TrimSpace(msg.ChatID); id != "" {
 		out = append(out, id)
 	}
-	if name := strings.TrimSpace(msg.ChatName); name != "" {
-		out = append(out, name)
-	}
-	for _, alias := range msg.ChatAliases {
-		if a := strings.TrimSpace(alias); a != "" {
-			out = append(out, a)
+	if !strict {
+		if name := strings.TrimSpace(msg.ChatName); name != "" {
+			out = append(out, name)
+		}
+		for _, alias := range msg.ChatAliases {
+			if a := strings.TrimSpace(alias); a != "" {
+				out = append(out, a)
+			}
 		}
 	}
 	if includeSender {
-		out = append(out, senderCandidates(msg)...)
+		out = append(out, senderCandidatesFor(cfg, msg)...)
 	}
 	return out
 }
@@ -161,7 +178,8 @@ func matchAnyFold(want string, candidates ...string) bool {
 // AllowedSender checks whether an inbound message is authorized by cfg.
 //   - If a chat scope (AllowedChats or Webot URL /group/<x>, /dm/<x>) is set,
 //     the message must originate from a listed chat.
-//   - If AllowedUsers is set, the sender must match a listed user ID/handle/name/alias.
+//   - If AllowedUsers is set, the sender must match a verified ID/handle on
+//     Telegram/Slack, or an ID/handle/name/alias on platforms without immutable IDs.
 //   - If BOTH chat scope and AllowedUsers are empty, fail closed (deny all).
 func AllowedSender(cfg bot.ChannelConfig, msg InboundMessage) bool {
 	if !cfg.HasChatScope() && len(cfg.AllowedUsers) == 0 {
@@ -174,7 +192,7 @@ func AllowedSender(cfg bot.ChannelConfig, msg InboundMessage) bool {
 		// Scoped explicitly to watched chat(s) (e.g. /group/<x>, /dm/<x>, or AllowedChats).
 		return true
 	}
-	candidates := senderCandidates(msg)
+	candidates := senderCandidatesFor(cfg, msg)
 	for _, allowed := range cfg.AllowedUsers {
 		a := strings.TrimSpace(allowed)
 		if a == "" {

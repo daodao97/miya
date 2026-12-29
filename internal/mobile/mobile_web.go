@@ -135,7 +135,7 @@ func (m *App) webPage() {
 				input.Style(s.MinHeight(48), widgets.TabularNums)
 				ui.DynamicOn(value.Get, func(text string) {
 					if _, err := webservice.ParsePort(strings.TrimSpace(text)); text != "" && err != nil {
-						ui.Text(tr(err.Error())).Role(ui.RoleAlert).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
+						ui.Text(tr("Enter a port number between 1 and 65535")).Role(ui.RoleAlert).Style(s.FontSize(m.Font(13)), s.TextColor(p.danger))
 					}
 				})
 				if !m.Connected {

@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"miya/internal/automation"
+	"miya/internal/mcpguides"
 )
 
 // SkillName is the managed Codex/agent skill that teaches Miya's native
@@ -54,25 +57,34 @@ func SkillMarkdown() string {
 	return skillHeader + strings.TrimLeft(GuideMarkdown, "\n")
 }
 
-// EnsureSkillRoot materializes <baseDir>/skills/miya-ui/SKILL.md and returns
-// the extra skill root directory (<baseDir>/skills) for agents that support
-// progressive-disclosure skill roots (e.g. Codex skills/extraRoots/set).
+// EnsureSkillRoot materializes Miya's managed progressive-disclosure skills
+// (miya-ui, miya-workspace, miya-automation, miya-manage) under
+// <baseDir>/skills/<name>/SKILL.md and returns <baseDir>/skills.
 func EnsureSkillRoot(baseDir string) (string, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		return "", os.ErrInvalid
 	}
 	root := filepath.Join(baseDir, "skills")
-	skillDir := filepath.Join(root, SkillName)
-	if err := os.MkdirAll(skillDir, 0o700); err != nil {
+	if err := writeSkillIfChanged(root, SkillName, SkillMarkdown()); err != nil {
 		return "", err
 	}
-	path := filepath.Join(skillDir, "SKILL.md")
-	want := []byte(SkillMarkdown())
-	if got, err := os.ReadFile(path); err == nil && bytes.Equal(got, want) {
-		return root, nil
-	}
-	if err := os.WriteFile(path, want, 0o600); err != nil {
-		return "", err
+	for _, spec := range mcpguides.ManagedSkills(automation.RecipeDir(), automation.RecipeHints()) {
+		if err := writeSkillIfChanged(root, spec.Name, spec.Markdown); err != nil {
+			return "", err
+		}
 	}
 	return root, nil
+}
+
+func writeSkillIfChanged(root, name, content string) error {
+	skillDir := filepath.Join(root, name)
+	if err := os.MkdirAll(skillDir, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(skillDir, "SKILL.md")
+	want := []byte(content)
+	if got, err := os.ReadFile(path); err == nil && bytes.Equal(got, want) {
+		return nil
+	}
+	return os.WriteFile(path, want, 0o600)
 }

@@ -433,6 +433,23 @@ func (s *HostSession) handleMoveInput(pkt []byte) {
 	}
 }
 
+const maxScrollDeltaPerPacket int64 = 10000 // at most 10 steps of ±1000 per packet
+
+func clampedScrollDelta(total, applied int64) int64 {
+	if total >= applied {
+		diff := uint64(total) - uint64(applied)
+		if diff > uint64(maxScrollDeltaPerPacket) {
+			return maxScrollDeltaPerPacket
+		}
+		return int64(diff)
+	}
+	diff := uint64(applied) - uint64(total)
+	if diff > uint64(maxScrollDeltaPerPacket) {
+		return -maxScrollDeltaPerPacket
+	}
+	return -int64(diff)
+}
+
 func (s *HostSession) handleScrollInput(pkt []byte) {
 	ev, err := decodeScrollPacket(pkt)
 	if err != nil || ev.Seq == 0 {
@@ -448,10 +465,11 @@ func (s *HostSession) handleScrollInput(pkt []byte) {
 	if !s.hasScrollBaseline {
 		// First scroll packet carries its own initial displacement from (0, 0).
 		s.hasScrollBaseline = true
-		dx, dy = ev.TotalX, ev.TotalY
+		dx = clampedScrollDelta(ev.TotalX, 0)
+		dy = clampedScrollDelta(ev.TotalY, 0)
 	} else {
-		dx = ev.TotalX - s.appliedScrollX
-		dy = ev.TotalY - s.appliedScrollY
+		dx = clampedScrollDelta(ev.TotalX, s.appliedScrollX)
+		dy = clampedScrollDelta(ev.TotalY, s.appliedScrollY)
 	}
 	s.appliedScrollX = ev.TotalX
 	s.appliedScrollY = ev.TotalY

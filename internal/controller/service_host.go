@@ -525,7 +525,7 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		var a svcproto.RestorePreviewRequest
 		_ = arg(&a)
 		if fetch := c.RestorePreviewFetch(a.Thread, a.Message); fetch != nil {
-			return fetch(), nil
+			return async.Reply(func() (any, error) { return fetch(), nil }), nil
 		}
 		return svcproto.RestorePreview{}, nil
 	case "fork", "forkDraft":

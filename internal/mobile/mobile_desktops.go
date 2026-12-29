@@ -457,7 +457,7 @@ func (m *App) syncFromICloud() {
 				return
 			}
 			m.applySyncedDesktops(reg)
-			uiruntime.Invalidate()
+			m.Refresh()
 		})
 	}()
 }
@@ -482,6 +482,11 @@ func (m *App) watchICloudWhileUnpaired() {
 				reg, err := icloudsync.Load()
 				if err != nil {
 					if errors.Is(err, icloudsync.ErrUnavailable) {
+						uiruntime.RunOnMain(func() {
+							if ctx.Err() == nil {
+								m.stopICloudWatch()
+							}
+						})
 						return
 					}
 					continue
@@ -491,9 +496,11 @@ func (m *App) watchICloudWhileUnpaired() {
 						m.stopICloudWatch()
 						return
 					}
-					if m.applySyncedDesktops(reg) && m.Link != "" {
-						m.stopICloudWatch()
-						uiruntime.Invalidate()
+					if m.applySyncedDesktops(reg) {
+						if m.Link != "" {
+							m.stopICloudWatch()
+						}
+						m.Refresh()
 					}
 				})
 			}

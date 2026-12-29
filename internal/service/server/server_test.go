@@ -1,14 +1,17 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"miya/internal/async"
+	"miya/internal/remote"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 )
@@ -110,5 +113,101 @@ func TestLocalRequestsContinueWhileDrafting(t *testing.T) {
 				t.Fatal("draft reply was lost after switching pages")
 			}
 		})
+	}
+}
+
+func TestStalledLocalPeerDoesNotBlockExecutor(t *testing.T) {
+	h := &draftTestHost{started: make(chan struct{}), release: make(chan struct{}), cwd: "/ok"}
+	ex := async.NewExecutor()
+	s := New(h, ex)
+	loopDone := make(chan struct{})
+	go func() { ex.Loop(s.Quit); close(loopDone) }()
+	t.Cleanup(func() { s.Stop(); <-loopDone })
+
+	// Connect a stalled local peer that NEVER reads from its socket.
+	stalledClient, stalledServer := net.Pipe()
+	stalledDone := make(chan struct{})
+	go func() { s.HandleConn(&Peer{conn: stalledServer}); close(stalledDone) }()
+	t.Cleanup(func() { stalledClient.Close(); <-stalledDone })
+
+	// Connect a healthy local peer over a real loopback socket (with a kernel
+	// buffer like production Unix sockets) so bursting 74 tiny frames doesn't
+	// stall behind an unbuffered net.Pipe() under scheduler contention.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	healthyDone := make(chan struct{})
+	go func() {
+		defer close(healthyDone)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		s.HandleConn(&Peer{conn: conn})
+	}()
+	healthyConn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	healthyClient := svcclient.NewClient(healthyConn)
+	t.Cleanup(func() { healthyClient.Close(); <-healthyDone })
+
+	// Wait until both peers are registered.
+	deadline := time.Now().Add(time.Second)
+	for len(s.peerList()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Flood DraftReturned from the executor: stalled peer hits backpressure
+	// and disconnects immediately without blocking the executor for 10s.
+	floodDone := make(chan struct{})
+	go func() {
+		ex.Do(func() {
+			for range peerOutCapacity + 10 {
+				s.DraftReturned(1, "hello", nil)
+			}
+		})
+		close(floodDone)
+	}()
+	select {
+	case <-floodDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled local peer blocked service executor")
+	}
+
+	// Healthy peer must still get RPC replies promptly.
+	callDone := make(chan error, 1)
+	go func() {
+		var st svcproto.State
+		callDone <- healthyClient.Call("state", nil, &st)
+	}()
+	select {
+	case err := <-callDone:
+		if err != nil {
+			t.Fatalf("healthy peer state call failed: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("healthy peer blocked behind stalled local peer")
+	}
+
+	// Stalled peer should have been disconnected by backpressure.
+	select {
+	case <-stalledDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled local peer was not closed on write queue overflow")
+	}
+}
+
+func TestReadLocalLineRejectsOverlongInput(t *testing.T) {
+	r := bufio.NewReaderSize(strings.NewReader(strings.Repeat("a", 200)+"\n"), 32)
+	if _, err := readLocalLine(r, 100); !errors.Is(err, remote.ErrLineTooLong) {
+		t.Fatalf("readLocalLine over limit = %v, want ErrLineTooLong", err)
+	}
+	okReader := bufio.NewReaderSize(strings.NewReader(strings.Repeat("b", 80)+"\n"), 32)
+	line, err := readLocalLine(okReader, 100)
+	if err != nil || len(line) != 81 {
+		t.Fatalf("readLocalLine within limit = (%d, %v), want (81, nil)", len(line), err)
 	}
 }

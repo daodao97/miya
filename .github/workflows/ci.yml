@@ -42,5 +42,10 @@ jobs:
           go test -v ./internal/ui -run 'TestCommandPaletteBilingualSearchMatchesEnglishAndChinese'
           go test -v ./tests/integration -run 'TestViewsDoNotKnowAgents|TestAgentRegistry|TestModelBackendsMatchAgentBackends|TestAgentImplementationsDoNotImportControllerOrViews|TestUITransitiveDependenciesStayProviderNeutral|TestSharedDomainPackagesDoNotImportAgentImplementations|TestUIPackageBoundaries|TestMCPModuleBoundaries|TestMCPServerHandshakeAndTools|TestPhonePackageBoundaries|TestProductSourceCopyUsesEnglishCatalog|TestClaudePermissionModes|TestServiceStatusScriptReadsHelloAndRedactsState|TestInstallMacOSScriptNeverForceKillsMiya|TestInstallMacOSScriptReportsVerificationStates|TestBuildMacOSScriptEnforcesNoCGO|TestDocsAndCodeDocLinksExist|TestServerBuildPackagesServerDoc|TestRootInstructionsStayConciseAndDocsAreLinked'
 
+      - name: Race detector on core non-UI packages
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race ./internal/mcp/... ./internal/automation/... ./internal/delegation/... ./internal/remote/... ./internal/checkpoints/... ./internal/desktopudp/... ./internal/service/... ./internal/memory/... ./internal/bot/...
+
       - name: Full Go test suite
         run: go test ./...

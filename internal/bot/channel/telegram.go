@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,25 @@ func (a *TelegramAdapter) Run(ctx context.Context, onMessage func(InboundMessage
 	}
 }
 
+func (a *TelegramAdapter) sanitizeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return fmt.Errorf("telegram %s failed: %s", urlErr.Op, a.scrubToken(urlErr.Err.Error()))
+	}
+	return errors.New(a.scrubToken(err.Error()))
+}
+
+func (a *TelegramAdapter) scrubToken(s string) string {
+	tok := strings.TrimSpace(a.Token)
+	if tok == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, tok, "[redacted]")
+}
+
 func (a *TelegramAdapter) poll(ctx context.Context, offset int64) ([]tgUpdate, error) {
 	body, _ := json.Marshal(map[string]any{
 		"offset":          offset,
@@ -167,27 +187,27 @@ func (a *TelegramAdapter) poll(ctx context.Context, offset int64) ([]tgUpdate, e
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.apiURL("getUpdates"), bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, a.sanitizeError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.httpClient().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, a.sanitizeError(err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return nil, err
+		return nil, a.sanitizeError(err)
 	}
 	var parsed tgUpdateResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("telegram decode: %w", err)
+		return nil, fmt.Errorf("telegram decode: %w", a.sanitizeError(err))
 	}
 	if !parsed.OK {
 		if parsed.Description == "" {
 			return nil, fmt.Errorf("telegram HTTP %d", resp.StatusCode)
 		}
-		return nil, errors.New(parsed.Description)
+		return nil, errors.New(a.scrubToken(parsed.Description))
 	}
 	return parsed.Result, nil
 }
@@ -215,12 +235,12 @@ func (a *TelegramAdapter) Send(ctx context.Context, reply OutboundReply) error {
 		data, _ := json.Marshal(payload)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.apiURL("sendMessage"), bytes.NewReader(data))
 		if err != nil {
-			return err
+			return a.sanitizeError(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := a.httpClient().Do(req)
 		if err != nil {
-			return err
+			return a.sanitizeError(err)
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
@@ -230,7 +250,7 @@ func (a *TelegramAdapter) Send(ctx context.Context, reply OutboundReply) error {
 		}
 		if json.Unmarshal(raw, &parsed) != nil || !parsed.OK {
 			if parsed.Description != "" {
-				return errors.New(parsed.Description)
+				return errors.New(a.scrubToken(parsed.Description))
 			}
 			return fmt.Errorf("telegram sendMessage failed (%d)", resp.StatusCode)
 		}

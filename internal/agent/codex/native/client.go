@@ -46,7 +46,7 @@ type Client struct {
 	epoch       string
 	cmd         *exec.Cmd
 	input       io.WriteCloser
-	writeMu     sync.Mutex
+	writeSem    chan struct{}
 	mu          sync.Mutex
 	pending     map[string]chan response
 	next        uint64
@@ -54,6 +54,7 @@ type Client struct {
 	done        chan struct{}
 	events      chan Frame
 	once        sync.Once
+	closeOnce   sync.Once
 	exited      chan struct{}
 	watchers    map[uint64]notificationWatcher
 	nextWatcher uint64
@@ -258,7 +259,13 @@ func ensureCodexHome(env []string) error {
 	return os.MkdirAll(home, 0o700)
 }
 func newClient(input io.WriteCloser) *Client {
-	return &Client{input: input, pending: make(map[string]chan response), done: make(chan struct{}), events: make(chan Frame, 256)}
+	return &Client{
+		input:    input,
+		writeSem: make(chan struct{}, 1),
+		pending:  make(map[string]chan response),
+		done:     make(chan struct{}),
+		events:   make(chan Frame, 256),
+	}
 }
 func (c *Client) Events() <-chan Frame  { return c.events }
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -280,18 +287,11 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	c.pending[key] = ch
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); delete(c.pending, key); c.mu.Unlock() }()
-	written := make(chan error, 1)
-	go func() { written <- c.write(map[string]any{"id": id, "method": method, "params": params}) }()
-	select {
-	case err := <-written:
-		if err != nil {
-			return err
+	if err := c.writeCtx(ctx, map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%s write: %w", method, err)
 		}
-	case <-ctx.Done():
-		c.Close()
-		return fmt.Errorf("%s write: %w", method, ctx.Err())
-	case <-c.done:
-		return c.Err()
+		return err
 	}
 
 	select {
@@ -315,25 +315,72 @@ func (c *Client) Reply(id json.RawMessage, result any) error {
 func (c *Client) Reject(id json.RawMessage, message string) error {
 	return c.write(map[string]any{"id": id, "error": RPCError{Code: -32601, Message: message}})
 }
+func (c *Client) acquireWrite(ctx context.Context) error {
+	select {
+	case c.writeSem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-c.writeSem
+			return err
+		}
+		select {
+		case <-c.done:
+			<-c.writeSem
+			return c.Err()
+		default:
+			return nil
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return c.Err()
+	}
+}
+
 func (c *Client) write(v any) error {
+	return c.writeCtx(context.Background(), v)
+}
+
+func (c *Client) writeCtx(ctx context.Context, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	data = processenv.ProtocolPaths(data, c.binary, true)
 	data = append(data, '\n')
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	if err := c.acquireWrite(ctx); err != nil {
+		return err
+	}
+	if ctx.Done() == nil {
+		defer func() { <-c.writeSem }()
+		_, err = c.input.Write(data)
+		if err != nil {
+			c.fail(err)
+		}
+		return err
+	}
+	written := make(chan error, 1)
+	go func() {
+		defer func() { <-c.writeSem }()
+		_, err := c.input.Write(data)
+		if err != nil {
+			c.fail(err)
+		}
+		written <- err
+	}()
 	select {
+	case err := <-written:
+		return err
+	case <-ctx.Done():
+		select {
+		case err := <-written:
+			return err
+		default:
+		}
+		c.Close()
+		return ctx.Err()
 	case <-c.done:
 		return c.Err()
-	default:
 	}
-	_, err = c.input.Write(data)
-	if err != nil {
-		c.fail(err)
-	}
-	return err
 }
 func (c *Client) read(r io.Reader) {
 	if err := c.readFrames(r); err != nil {
@@ -422,24 +469,28 @@ func (c *Client) fail(err error) {
 }
 func (c *Client) Close() {
 	c.fail(errors.New("Codex connection closed"))
-	// Closing the pipe also releases a writer blocked by a dead server.
-	c.input.Close()
-	if c.cmd != nil {
-		go func() {
-			select {
-			case <-c.exited:
-				return
-			case <-time.After(2 * time.Second):
-			}
-			// Ask first, so Codex can flush its rollout and stop its commands.
-			cli.InterruptGroup(c.cmd)
-			select {
-			case <-c.exited:
-			case <-time.After(3 * time.Second):
-				cli.TerminateGroup(c.cmd)
-			}
-		}()
-	}
+	c.closeOnce.Do(func() {
+		// Closing the pipe also releases a writer blocked by a dead server.
+		if c.input != nil {
+			_ = c.input.Close()
+		}
+		if c.cmd != nil {
+			go func() {
+				select {
+				case <-c.exited:
+					return
+				case <-time.After(2 * time.Second):
+				}
+				// Ask first, so Codex can flush its rollout and stop its commands.
+				cli.InterruptGroup(c.cmd)
+				select {
+				case <-c.exited:
+				case <-time.After(3 * time.Second):
+					cli.TerminateGroup(c.cmd)
+				}
+			}()
+		}
+	})
 }
 
 // CloseAndWait is for owned short-lived processes. Their temporary account

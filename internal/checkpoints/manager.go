@@ -60,7 +60,8 @@ type Manager struct {
 	mu       sync.Mutex
 	repoTops map[string]string // normalized cwd -> canonical repo top ("" means non-git)
 	turns    map[string][]TurnRecord
-	active   map[string]string // convKey -> active turnID
+	active   map[string]string   // convKey -> active turnID
+	aliases  map[string][]string // convKey -> prior keys rebound into convKey
 	nowFn    func() time.Time
 }
 
@@ -70,6 +71,7 @@ func NewManager() *Manager {
 		repoTops: map[string]string{},
 		turns:    map[string][]TurnRecord{},
 		active:   map[string]string{},
+		aliases:  map[string][]string{},
 	}
 }
 
@@ -213,15 +215,36 @@ func (m *Manager) RebindConversation(oldKey, newKey string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	moved := false
 	if oldTurns := m.turns[oldKey]; len(oldTurns) > 0 {
 		m.turns[newKey] = append(oldTurns, m.turns[newKey]...)
 		delete(m.turns, oldKey)
+		moved = true
 	}
 	if activeTurn, ok := m.active[oldKey]; ok {
 		if _, exists := m.active[newKey]; !exists {
 			m.active[newKey] = activeTurn
 		}
 		delete(m.active, oldKey)
+		moved = true
+	}
+	oldAliases := m.aliases[oldKey]
+	if len(oldAliases) > 0 {
+		delete(m.aliases, oldKey)
+		moved = true
+	}
+	if moved {
+		if m.aliases == nil {
+			m.aliases = map[string][]string{}
+		}
+		if !slices.Contains(m.aliases[newKey], oldKey) {
+			m.aliases[newKey] = append(m.aliases[newKey], oldKey)
+		}
+		for _, alias := range oldAliases {
+			if alias != newKey && !slices.Contains(m.aliases[newKey], alias) {
+				m.aliases[newKey] = append(m.aliases[newKey], alias)
+			}
+		}
 	}
 }
 
@@ -409,7 +432,7 @@ func (m *Manager) Restore(ctx context.Context, cwd, convKey, turnID string, allo
 		return RestoreResult{}, err
 	}
 	if err := PutBack(ctx, top, target.Before, files); err != nil {
-		return RestoreResult{}, err
+		return RestoreResult{SavedRef: savedRef}, err
 	}
 	return RestoreResult{Files: files, SavedRef: savedRef}, nil
 }
@@ -460,14 +483,22 @@ func (m *Manager) DeleteConversation(ctx context.Context, cwd, convKey string) e
 	if list := m.turns[convKey]; len(list) > 0 {
 		top = list[0].RepoTop
 	}
+	aliases := append([]string(nil), m.aliases[convKey]...)
 	delete(m.turns, convKey)
 	delete(m.active, convKey)
+	delete(m.aliases, convKey)
 	m.mu.Unlock()
 	top, err := m.resolveRepoTop(ctx, top, cwd)
 	if err != nil {
 		return nil
 	}
-	return ForgetConversation(ctx, top, convKey)
+	var firstErr error
+	for _, key := range append([]string{convKey}, aliases...) {
+		if err := ForgetConversation(ctx, top, key); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (m *Manager) resolveRepoTop(ctx context.Context, top, cwd string) (string, error) {

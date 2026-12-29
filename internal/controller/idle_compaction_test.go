@@ -211,3 +211,83 @@ func TestIdleCompactionRetriesOnceOnFailureWithinCacheLife(t *testing.T) {
 	default:
 	}
 }
+
+func TestIdleCompactionStaleTimerDoesNotCancelNewerTimerOrFire(t *testing.T) {
+	c, compacted := newIdleCompactionTestController(t)
+	now := time.Now()
+	c.idleCompaction.nowFn = func() time.Time { return now }
+	c.idleCompaction.claudeAfter = 10 * time.Millisecond
+
+	// Queue dispatches manually so we can interleave a stale timer callback
+	// after a newer turn has already replaced the timer entry.
+	var mu sync.Mutex
+	var queued []func()
+	c.Run = func(fn func()) {
+		mu.Lock()
+		queued = append(queued, fn)
+		mu.Unlock()
+	}
+	drain := func() {
+		for {
+			mu.Lock()
+			if len(queued) == 0 {
+				mu.Unlock()
+				return
+			}
+			fn := queued[0]
+			queued = queued[1:]
+			mu.Unlock()
+			fn()
+		}
+	}
+
+	c.SetThreads([]model.Thread{
+		{ID: 30, Agent: agentmeta.Claude, ServerID: "c30", Busy: true, Tokens: 250_000},
+	})
+	// Turn 1 ends -> arms timer 1 (10ms).
+	c.Update(30, func(th *model.Thread) {
+		th.Busy = false
+		th.CompletedAtMs = now.UnixMilli()
+	})
+	// Wait for timer 1's AfterFunc to enqueue its Dispatch callback, without running it yet.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(queued)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(queued) == 0 {
+		mu.Unlock()
+		t.Fatal("timed out waiting for first timer callback to enqueue")
+	}
+	mu.Unlock()
+
+	// Before timer 1's dispatched callback runs, turn 2 starts and ends,
+	// replacing timers[30] with timer 2 (long wait so it won't fire yet).
+	c.idleCompaction.claudeAfter = time.Hour
+	c.Update(30, func(th *model.Thread) { th.Busy = true })
+	c.Update(30, func(th *model.Thread) {
+		th.Busy = false
+		th.CompletedAtMs = now.UnixMilli()
+	})
+	newer := c.idleCompaction.timers[30]
+	if newer == nil {
+		t.Fatal("expected newer timer to be armed")
+	}
+
+	// Now drain timer 1's stale callback: it must NOT delete newer or fire compaction!
+	drain()
+	if c.idleCompaction.timers[30] != newer {
+		t.Fatal("stale timer callback deleted or overwrote newer timer")
+	}
+	select {
+	case id := <-compacted:
+		t.Fatalf("stale timer callback unexpectedly compacted thread %d", id)
+	default:
+	}
+}

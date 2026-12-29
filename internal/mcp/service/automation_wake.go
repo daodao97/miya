@@ -92,11 +92,11 @@ func (api *Service) wakeAutomation(r mcpproto.Request, args mcpproto.AutomationA
 	c := api.host
 	a, ok := findAutomation(c.Automations(), args.ID)
 	if !ok {
-		return nil, fmt.Errorf("Automation %q not found. Use list_automations to see available automations.", args.ID)
+		return nil, fmt.Errorf("Automation %q not found. Use miya_read(action=\"list_automations\") to see available automations.", args.ID)
 	}
-	caller, ok := api.Caller(r.Tool)
-	if !ok {
-		return nil, errors.New(mcpproto.CallerUnknown)
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return nil, err
 	}
 	data := strings.TrimSpace(args.Data)
 	detail := "Starts a run of \"" + a.Name + "\" in " + a.Project + " now."

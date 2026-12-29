@@ -11,12 +11,28 @@ import (
 
 	"miya/internal/mcp"
 	mcpconfig "miya/internal/mcp/config"
+	mcpproto "miya/internal/mcp/protocol"
 )
 
 // The public MCP catalog must be complete without importing the Controller.
 // Its names and ordering are part of the established tools/list contract.
 func TestStandaloneCatalogPreservesToolContract(t *testing.T) {
-	want := []string{"request_desktop_control", "runtime_info", "list_threads", "read_thread", "thread_status", "delegate", "agent_config_read", "agent_config_update", "list_automations", "create_automation", "wake_automation", "update_automation", "report_result", "list_projects", "list_bots", "bot_memory_forget", "bot_rule", "list_agents", "start_task", "tell_task", "read_task", "wait_task", "send_thread", "cancel_task", "resolve_task", "watch_task", "unwatch_task", "list_tasks", "layout_read", "layout_control", "search_memory", "remember", "forget_memory", "panel_read", "panel_control", "update_status", "follow_up", "show_ui", "update_ui", "close_ui", "remote_work"}
+	want := []string{
+		"list_threads",
+		"read_thread",
+		"thread_status",
+		"start_task",
+		"wait_task",
+		"read_task",
+		"update_status",
+		"report_result",
+		"show_ui",
+		"request_desktop_control",
+		"miya_read",
+		"miya_workspace",
+		"miya_automation",
+		"miya_manage",
+	}
 	var output bytes.Buffer
 	input := strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n")
 	err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error { return errors.New("metadata must not contact the background service") }, func(time.Duration) {})
@@ -93,14 +109,11 @@ func TestReadOnlyToolsMatchRegisteredCatalog(t *testing.T) {
 		}
 	}
 	nonReadOnlyAllowlist := map[string]bool{
-		"report_result":           true,
 		"request_desktop_control": true,
 		"update_status":           true,
-		"follow_up":               true,
+		"report_result":           true,
 		"show_ui":                 true,
-		"update_ui":               true,
-		"close_ui":                true,
-		"layout_control":          true,
+		"miya_workspace":          true,
 	}
 	for _, name := range mcpconfig.ReadOnlyTools {
 		ro, ok := registered[name]
@@ -171,7 +184,10 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n" +
 			"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/list\"}\n" +
 			"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://openui/guide\"}}\n" +
-			"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://missing\"}}\n",
+			"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://missing\"}}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://guide/workspace\"}}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://guide/automation\"}}\n" +
+			"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/read\",\"params\":{\"uri\":\"miya://guide/manage\"}}\n",
 	)
 	err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error {
 		return errors.New("static MCP resources must not contact the background service")
@@ -227,8 +243,16 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 			if err := json.Unmarshal(resp.Result, &listRes); err != nil {
 				t.Fatal(err)
 			}
-			if len(listRes.Resources) != 1 || listRes.Resources[0].URI != "miya://openui/guide" || listRes.Resources[0].MimeType != "text/markdown" {
-				t.Fatalf("unexpected resources/list: %+v", listRes.Resources)
+			wantURIs := []string{"miya://openui/guide", "miya://guide/workspace", "miya://guide/automation", "miya://guide/manage"}
+			var gotURIs []string
+			for _, res := range listRes.Resources {
+				if res.MimeType != "text/markdown" {
+					t.Fatalf("unexpected mimeType for %s: %q", res.URI, res.MimeType)
+				}
+				gotURIs = append(gotURIs, res.URI)
+			}
+			if !reflect.DeepEqual(gotURIs, wantURIs) {
+				t.Fatalf("unexpected resources/list: got %v, want %v", gotURIs, wantURIs)
 			}
 		case 3:
 			var readRes struct {
@@ -251,11 +275,149 @@ func TestOpenUIGuideResourceListedAndReadable(t *testing.T) {
 			if resp.Error == nil || resp.Error.Code != -32002 {
 				t.Fatalf("missing resource error = %+v, want -32002", resp.Error)
 			}
+		case 5, 6, 7:
+			var readRes struct {
+				Contents []struct {
+					URI  string `json:"uri"`
+					Text string `json:"text"`
+				} `json:"contents"`
+			}
+			if err := json.Unmarshal(resp.Result, &readRes); err != nil {
+				t.Fatal(err)
+			}
+			wantNeedle := map[int]string{
+				5: "layout_control",
+				6: "create_automation",
+				7: "panel_control",
+			}[resp.ID]
+			if len(readRes.Contents) != 1 || !strings.Contains(readRes.Contents[0].Text, wantNeedle) {
+				t.Fatalf("unexpected guide resource %d content: %+v", resp.ID, readRes.Contents)
+			}
 		}
 	}
-	for id := 1; id <= 4; id++ {
+	for id := 1; id <= 7; id++ {
 		if !seen[id] {
 			t.Fatalf("missing response for request %d", id)
 		}
+	}
+}
+
+func TestGatewayDispatchPreservesCallerIdentityAndLegacyAliases(t *testing.T) {
+	var seen []mcpproto.Request
+	srv := mcp.NewServer("/workspace", func(_ string, args, out any) error {
+		req, ok := args.(mcpproto.Request)
+		if !ok {
+			t.Fatalf("expected mcpproto.Request, got %T", args)
+		}
+		seen = append(seen, req)
+		switch dst := out.(type) {
+		case *json.RawMessage:
+			*dst = json.RawMessage(`{"ok":true}`)
+		case *string:
+			*dst = "ok"
+		}
+		return nil
+	}, func(time.Duration) {})
+
+	// 1. Gateway dispatch propagates outer CallerTool + CallerArguments while forwarding inner Tool + Arguments.
+	outer := json.RawMessage(`{"action":"agent_config_read","args":{"scope":"application"}}`)
+	if _, err := srv.CallTool("miya_read", outer); err != nil {
+		t.Fatalf("miya_read failed: %v", err)
+	}
+	if len(seen) != 1 || seen[0].Tool != "agent_config_read" || seen[0].CallerTool != "miya_read" || string(seen[0].CallerArguments) != string(outer) || string(seen[0].Arguments) != `{"scope":"application"}` {
+		t.Fatalf("unexpected gateway request: %+v", seen)
+	}
+
+	// 2. Omitted args on gateway normalizes inner args to {} while preserving exact outer arguments.
+	outerEmpty := json.RawMessage(`{"action":"layout_read"}`)
+	if _, err := srv.CallTool("miya_read", outerEmpty); err != nil {
+		t.Fatalf("miya_read layout_read failed: %v", err)
+	}
+	if len(seen) != 2 || seen[1].Tool != "layout_read" || string(seen[1].Arguments) != `{}` || seen[1].CallerTool != "miya_read" || string(seen[1].CallerArguments) != string(outerEmpty) {
+		t.Fatalf("unexpected normalized gateway request: %+v", seen[1])
+	}
+
+	// 3. Cross-gateway escalation must be rejected (write action via read-only gateway).
+	if _, err := srv.CallTool("miya_read", json.RawMessage(`{"action":"create_automation","args":{"name":"x","instructions":"y"}}`)); err == nil || !strings.Contains(err.Error(), "Unsupported action") {
+		t.Fatalf("read gateway allowed write action: %v", err)
+	}
+	if _, err := srv.CallTool("miya_workspace", json.RawMessage(`{"action":"panel_control","args":{"action":"open"}}`)); err == nil || !strings.Contains(err.Error(), "Unsupported action") {
+		t.Fatalf("workspace gateway allowed panel_control: %v", err)
+	}
+
+	// 4. Inner strict additionalProperties validation still runs and hints at the guide resource.
+	if _, err := srv.CallTool("miya_read", json.RawMessage(`{"action":"agent_config_read","args":{"bogus":1}}`)); err == nil || !strings.Contains(err.Error(), "Unknown argument: bogus") || !strings.Contains(err.Error(), "miya://guide/workspace") {
+		t.Fatalf("expected strict validation + guide pointer, got: %v", err)
+	}
+
+	// 5. Legacy direct tool aliases remain callable on tools/call with empty CallerTool.
+	if _, err := srv.CallTool("layout_control", json.RawMessage(`{"action":"single"}`)); err != nil {
+		t.Fatalf("legacy layout_control failed: %v", err)
+	}
+	last := seen[len(seen)-1]
+	if last.Tool != "layout_control" || last.CallerTool != "" || string(last.Arguments) != `{"action":"single"}` {
+		t.Fatalf("unexpected legacy call request: %+v", last)
+	}
+}
+
+// Phase 3 CI guardrail: keep the upfront MCP tools/list + instructions footprint
+// strictly bounded so agent context stays lean as Miya adds capabilities.
+func TestToolCatalogContextBudget(t *testing.T) {
+	var output bytes.Buffer
+	input := strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n")
+	if err := mcp.Serve(input, &output, "/workspace", func(string, any, any) error { return errors.New("unexpected rpc") }, func(time.Duration) {}); err != nil {
+		t.Fatal(err)
+	}
+	var instructionsBytes int
+	var toolsBytes int
+	var toolCount int
+	dec := json.NewDecoder(&output)
+	for dec.More() {
+		var resp struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+		}
+		if err := dec.Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		switch resp.ID {
+		case 1:
+			var initRes struct {
+				Instructions string `json:"instructions"`
+			}
+			if err := json.Unmarshal(resp.Result, &initRes); err != nil {
+				t.Fatal(err)
+			}
+			instructionsBytes = len(initRes.Instructions)
+		case 2:
+			toolsBytes = len(resp.Result)
+			var listRes struct {
+				Tools []json.RawMessage `json:"tools"`
+			}
+			if err := json.Unmarshal(resp.Result, &listRes); err != nil {
+				t.Fatal(err)
+			}
+			toolCount = len(listRes.Tools)
+			for _, raw := range listRes.Tools {
+				if len(raw) > 2500 {
+					var meta struct {
+						Name string `json:"name"`
+					}
+					_ = json.Unmarshal(raw, &meta)
+					t.Errorf("tool %q schema is %d bytes (limit 2500 bytes); move verbose docs to a guide resource/skill", meta.Name, len(raw))
+				}
+			}
+		}
+	}
+	total := toolsBytes + instructionsBytes
+	t.Logf("MCP upfront catalog budget: %d tools, tools/list=%d B, instructions=%d B, total=%d B (~%d tokens)", toolCount, toolsBytes, instructionsBytes, total, total/4)
+	if toolCount > 15 {
+		t.Errorf("tools/list count = %d, exceeds budget of 15 tools", toolCount)
+	}
+	if toolsBytes > 14*1024 {
+		t.Errorf("tools/list serialized size = %d B, exceeds budget of %d B", toolsBytes, 14*1024)
+	}
+	if total > 16*1024 {
+		t.Errorf("tools/list + instructions = %d B, exceeds budget of %d B", total, 16*1024)
 	}
 }

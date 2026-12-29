@@ -84,6 +84,7 @@ func (m *App) requestPanel(a interaction.Request, more int) {
 					ui.Text(label).Style(style.FontSize(m.Font(16)), style.TextColor(p.ink), style.Grow(1), style.MinWidth(0))
 				})
 				b.Key(key).OnClick(func() {
+					defer m.Refresh()
 					m.submitApproval(a, interaction.Response{Action: action, Remember: remember}, remember)
 				})
 			}

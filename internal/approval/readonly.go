@@ -15,8 +15,9 @@ var readOnlyPrograms = map[string]bool{"cat": true, "head": true, "tail": true, 
 // readOnlyExceptions are arguments that make a read-only program write or
 // run something else.
 var readOnlyExceptions = map[string][]string{
-	"find": {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"},
+	"find": {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"},
 	"fd":   {"-x", "--exec", "-X", "--exec-batch"},
+	"rg":   {"--pre"},
 	"sed":  {"-i", "--in-place"},
 	"sort": {"-o", "--output"},
 }
@@ -40,7 +41,10 @@ func ReadOnlyCommand(command string) bool {
 		return false
 	}
 	for _, segment := range splitShell(command) {
-		words := stripWrappers(strings.Fields(segment))
+		words, ok := stripReadOnlyWrappers(strings.Fields(segment))
+		if !ok {
+			return false
+		}
 		if len(words) == 0 {
 			continue
 		}
@@ -91,4 +95,38 @@ func ReadOnlyCommand(command string) bool {
 		}
 	}
 	return true
+}
+
+// stripReadOnlyWrappers mirrors stripWrappers for ReadOnlyCommand, except it
+// never strips sudo and explicitly rejects any command invoking sudo.
+func stripReadOnlyWrappers(words []string) ([]string, bool) {
+	for {
+		for len(words) > 0 {
+			base := filepath.Base(strings.Trim(words[0], `"'`))
+			if base == "sudo" {
+				return nil, false
+			}
+			if wrappers[words[0]] || isAssignment(words[0]) || (strings.HasPrefix(words[0], "-") && len(words) > 1) {
+				words = words[1:]
+				continue
+			}
+			break
+		}
+		if len(words) == 0 || filepath.Base(strings.Trim(words[0], `"'`)) != "rtk" {
+			return words, true
+		}
+		words = words[1:]
+		for len(words) > 1 && strings.HasPrefix(words[0], "-") {
+			words = words[1:]
+		}
+		if len(words) == 0 {
+			return words, true
+		}
+		switch words[0] {
+		case "proxy", "err", "test", "summary":
+			words = words[1:]
+		case "read", "smart", "json", "log":
+			words = append([]string{"cat"}, words[1:]...)
+		}
+	}
 }

@@ -30,6 +30,9 @@ type Options struct {
 	CustomDERP *tailcfg.DERPRegion
 	// Files serves ordinary HTTP over the same private overlay on FilesPort.
 	Files http.Handler
+	// AllowRemoteFile authorizes canonical desktop file paths requested via
+	// RemoteFileEndpoint. Requests fail closed when nil or returning false.
+	AllowRemoteFile func(string) bool
 	// StateDir persists the identity and relay, keeping the QR code stable
 	// across restarts. Empty uses an ephemeral identity.
 	StateDir string
@@ -88,9 +91,10 @@ func StartAgentBridge(ctx context.Context, dir string, serve func(context.Contex
 
 func startBridge(ctx context.Context, options Options, agentOnly bool) (*Bridge, error) {
 	b := &Bridge{
-		conns:     map[*Conn]bool{},
-		options:   options,
-		agentOnly: agentOnly,
+		attachments: attachmentHub{allowRemoteFile: options.AllowRemoteFile},
+		conns:       map[*Conn]bool{},
+		options:     options,
+		agentOnly:   agentOnly,
 	}
 	b.server = &tailcat.Server{
 		Logf: quiet,
@@ -272,17 +276,29 @@ func (b *Bridge) startLAN() {
 	go b.acceptLANLoop(ln, tlsCfg, serverPub, psk)
 }
 
+const maxConcurrentLANHandshakes = 64
+
 func (b *Bridge) acceptLANLoop(ln net.Listener, tlsCfg *tls.Config, serverPub, psk []byte) {
+	sem := make(chan struct{}, maxConcurrentLANHandshakes)
 	for {
 		raw, err := ln.Accept()
 		if err != nil {
 			return
 		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			raw.Close()
+			continue
+		}
 		go func(c net.Conn) {
-			if tc, ok := c.(*net.TCPConn); ok {
-				_ = tc.SetNoDelay(true)
-			}
-			nc, stream, extraEKM, err := acceptLANWithEKM(c, tlsCfg, serverPub, psk, lanUDPAuthLabel, 64)
+			nc, stream, extraEKM, err := func() (net.Conn, byte, []byte, error) {
+				defer func() { <-sem }()
+				if tc, ok := c.(*net.TCPConn); ok {
+					_ = tc.SetNoDelay(true)
+				}
+				return acceptLANWithEKM(c, tlsCfg, serverPub, psk, lanUDPAuthLabel, 64)
+			}()
 			if err != nil {
 				return
 			}

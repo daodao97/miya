@@ -13,7 +13,7 @@ import (
 // A conversation writes only its own card, found by the call itself, so
 // nobody is asked.
 func (api *Service) StateCard(r mcpproto.Request) (any, error) {
-	caller, call, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, call, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}

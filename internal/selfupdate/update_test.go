@@ -5,11 +5,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -245,10 +249,84 @@ func TestUpdateURLs(t *testing.T) {
 			t.Fatalf("accepted %s", raw)
 		}
 	}
-	for _, raw := range []string{"https://evil.example/miya", "https://github.com/other/miya/releases/download/v1/a", "https://github.com/daodao97/miya/releases/download/v1/a?redirect=evil"} {
+	for _, raw := range []string{
+		"https://evil.example/miya",
+		"https://github.com/other/miya/releases/download/v1/a",
+		"https://github.com/daodao97/miya/releases/download/v1/a?redirect=evil",
+		"https://github.com/daodao97/miya/releases/download/v1/../../../evil/repo/releases/download/v1/a",
+		"https://github.com/daodao97/miya/releases/download/v1/%2e%2e/a",
+		"https://github.com/daodao97/miya/releases/download//v1/a",
+		"https://github.com/daodao97/miya/releases/download/v1/./a",
+	} {
 		if validatePackage(Package{URL: raw, Size: 1, SHA256: strings.Repeat("00", 32)}) == nil {
 			t.Fatalf("accepted %s", raw)
 		}
+	}
+	if validatePackage(Package{URL: "https://github.com/daodao97/miya/releases/download/v1.2.3/miya.tar.gz", Size: 1, SHA256: strings.Repeat("00", 32)}) != nil {
+		t.Fatal("rejected valid release URL")
+	}
+
+	m := New("/Applications/Miya.app/Contents/MacOS/Miya", false, 2)
+	for _, raw := range []string{
+		"https://github.com/daodao97/miya/releases/download/v1.2.3/miya.tar.gz",
+		"https://objects.githubusercontent.com/github-production-release-asset/12345",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/12345",
+		"https://github-releases.githubusercontent.com/12345",
+	} {
+		u, _ := url.Parse(raw)
+		if err := m.client.CheckRedirect(&http.Request{URL: u}, []*http.Request{{}}); err != nil {
+			t.Fatalf("rejected allowed redirect %s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"https://evil.example/miya.tar.gz",
+		"https://github.com.evil.example/miya.tar.gz",
+		"http://objects.githubusercontent.com/asset",
+		"https://objects.githubusercontent.com:8443/asset",
+	} {
+		u, _ := url.Parse(raw)
+		if err := m.client.CheckRedirect(&http.Request{URL: u}, []*http.Request{{}}); err == nil {
+			t.Fatalf("accepted disallowed redirect %s", raw)
+		}
+	}
+}
+
+func TestManifestSignatureVerification(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	manifest := Manifest{
+		Version:  "1.2.3",
+		Protocol: 2,
+		Packages: map[string]Package{
+			"linux-amd64": {
+				URL:    "https://github.com/daodao97/miya/releases/download/v1.2.3/miya.tar.gz",
+				SHA256: strings.Repeat("aa", 32),
+				Size:   42,
+			},
+		},
+	}
+	// Empty public key skips enforcement cleanly for unsigned manifests.
+	if err := VerifySignature(manifest, ""); err != nil {
+		t.Fatalf("empty public key rejected unsigned manifest: %v", err)
+	}
+	if err := VerifySignature(manifest, pubB64); err == nil {
+		t.Fatal("unsigned manifest accepted when public key is configured")
+	}
+	payload, err := ManifestSignaturePayload(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))
+	if err := VerifySignature(manifest, pubB64); err != nil {
+		t.Fatalf("valid signature rejected: %v", err)
+	}
+	tampered := manifest
+	tampered.Version = "9.9.9"
+	if err := VerifySignature(tampered, pubB64); err == nil {
+		t.Fatal("tampered manifest accepted")
 	}
 }
 

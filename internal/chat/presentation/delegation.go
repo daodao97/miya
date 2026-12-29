@@ -16,8 +16,39 @@ func IsDelegationCall(m model.Message) bool {
 	switch miyaTool(m) {
 	case "start_task", "tell_task":
 		return true
+	case "miya_manage":
+		_, _, ok := delegationInvocation(m)
+		return ok
 	}
 	return false
+}
+
+// delegationInvocation returns the effective delegation tool name and its
+// unwrapped arguments for both direct start_task/tell_task calls and gateway
+// miya_manage(action="tell_task", args={...}) calls.
+func delegationInvocation(m model.Message) (string, json.RawMessage, bool) {
+	switch miyaTool(m) {
+	case "start_task", "tell_task":
+		call, ok := ToolCall(m)
+		if !ok {
+			return "", nil, false
+		}
+		return call.Name, call.Arguments, true
+	case "miya_manage":
+		call, ok := ToolCall(m)
+		if !ok {
+			return "", nil, false
+		}
+		var env struct {
+			Action string          `json:"action"`
+			Args   json.RawMessage `json:"args"`
+		}
+		if json.Unmarshal(call.Arguments, &env) != nil || strings.TrimSpace(env.Action) != "tell_task" {
+			return "", nil, false
+		}
+		return "tell_task", env.Args, true
+	}
+	return "", nil, false
 }
 
 // miyaTool names a Miya MCP call without decoding its arguments; it runs for
@@ -41,10 +72,10 @@ func miyaTool(m model.Message) string {
 }
 
 func DelegationCall(m model.Message) (requestID string, card model.DelegationCard, ok bool) {
-	if !IsDelegationCall(m) {
+	_, rawArgs, ok := delegationInvocation(m)
+	if !ok {
 		return "", card, false
 	}
-	call, _ := ToolCall(m)
 	var args struct {
 		RequestID string `json:"request_id"`
 		Title     string `json:"title"`
@@ -52,7 +83,7 @@ func DelegationCall(m model.Message) (requestID string, card model.DelegationCar
 		Agent     string `json:"agent"`
 		Thread    string `json:"thread_id"`
 	}
-	_ = json.Unmarshal(call.Arguments, &args)
+	_ = json.Unmarshal(rawArgs, &args)
 	card.Title = textutil.ClipRunes(textutil.FirstNonEmpty(args.Title, textutil.FirstLine(args.Task)), 120)
 	card.Request = textutil.ClipRunes(strings.TrimSpace(args.Task), 1600)
 	if ref, valid := model.ParseThreadURL(args.Thread); valid {

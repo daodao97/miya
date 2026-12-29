@@ -11,18 +11,11 @@ import (
 
 func (api *Service) botTool(r mcpproto.Request) (any, error) {
 	c := api.host
-	caller, ok := api.Caller(r.Tool)
-	if !ok && len(r.Arguments) > 0 {
-		if matched, _, err := api.CallerWithArguments(r.Tool, r.Arguments); err == nil {
-			caller, ok = matched, true
-		}
+	caller, err := api.CallerForRequest(r)
+	if err != nil {
+		return nil, err
 	}
-	workspace := c.Cwd()
-	if ok {
-		workspace = c.ThreadWorkspace(caller.ID)
-	} else if r.Workspace != "" {
-		workspace = r.Workspace
-	}
+	workspace := c.ThreadWorkspace(caller.ID)
 
 	switch r.Tool {
 	case "list_projects":
@@ -56,9 +49,6 @@ func (api *Service) botTool(r mcpproto.Request) (any, error) {
 		return map[string]any{"bots": out}, nil
 
 	case "bot_memory_forget":
-		if !ok {
-			return nil, errors.New(mcpproto.CallerUnknown)
-		}
 		if c.BotIDForWorkspace(workspace) == "" {
 			return nil, errors.New("ACCESS_DENIED: bot_memory_forget can only be called from a Bot conversation")
 		}
@@ -82,9 +72,6 @@ func (api *Service) botTool(r mcpproto.Request) (any, error) {
 		return map[string]any{"forgot": true, "message": "Removed matching line(s) from MEMORY.md and saved an Undo snapshot."}, nil
 
 	case "bot_rule":
-		if !ok {
-			return nil, errors.New(mcpproto.CallerUnknown)
-		}
 		if c.BotIDForWorkspace(workspace) == "" {
 			return nil, errors.New("ACCESS_DENIED: bot_rule can only be called from a Bot conversation")
 		}

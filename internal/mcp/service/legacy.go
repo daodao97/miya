@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/async"
 	"miya/internal/chat/model"
 	"miya/internal/delegation/coordinator"
@@ -39,10 +40,15 @@ func (api *Service) LegacyDelegate(r mcpproto.Request, caller model.Thread) (any
 	if err != nil {
 		return nil, err
 	}
-	// A new conversation from delegate runs with full permission, so it
-	// never waits on an approval card; an existing one keeps its own choice.
+	// A new conversation from an interactive top-level delegate call runs with
+	// full permission; restricted, unattended, automation, or nested callers
+	// stay clamped to their effective policy.
 	if raw.Thread == "" {
-		in.Effective.Policy = DelegatePolicy
+		restricted := caller.ReadOnly || agentpolicy.Unattended(caller.PermissionPolicy) || agentpolicy.Unattended(in.Effective.Policy) ||
+			(caller.Automation != "" && in.Effective.Policy != DelegatePolicy) || in.ParentTaskID != ""
+		if !restricted {
+			in.Effective.Policy = DelegatePolicy
+		}
 	}
 	s := c.Collaboration()
 	return async.Reply(func() (any, error) {

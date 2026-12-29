@@ -31,8 +31,8 @@ func (app *App) browseServerProject(path string) {
 
 func (app *App) serverProjectFolders() {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text("Server folders").Style(s.FontSize(12), s.Grow(1))
-		ui.Button("Parent folder").Key("server-parent").Disabled(app.projectBrowseLoading).OnClick(func() {
+		ui.Text(tr("Server folders")).Style(s.FontSize(12), s.Grow(1))
+		ui.Button(tr("Parent folder")).Key("server-parent").Disabled(app.projectBrowseLoading).OnClick(func() {
 			defer app.Bump()
 			app.ProjectPath = filepath.Dir(app.ProjectPath)
 			app.browseServerProject(app.ProjectPath)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,55 @@ func TestCatalogGenCoversAllCatalogKeys(t *testing.T) {
 		}
 		if !strings.Contains(text, `"`+key+`"`) {
 			t.Errorf("locales/catalog_gen.go is out of date: missing key %q (run `go tool mygo generate`)", key)
+		}
+	}
+}
+
+func TestSourceKeysDeterministicAndConsistent(t *testing.T) {
+	var en map[string]json.RawMessage
+	data, err := files.ReadFile("en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &en); err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(en))
+	for key := range en {
+		if len(key) > 0 && key[0] != '@' {
+			names = append(names, key)
+		}
+	}
+	slices.Sort(names)
+
+	bySource := map[string][]string{}
+	for _, key := range names {
+		src := Catalog.Format("en", key, nil)
+		bySource[src] = append(bySource[src], key)
+	}
+
+	got := sourceKeys()
+	for src, keys := range bySource {
+		if got[src] != keys[0] {
+			t.Errorf("sourceKeys[%q] = %q, want deterministic first key %q", src, got[src], keys[0])
+		}
+		if len(keys) > 1 {
+			wantZH := Catalog.Format("zh-Hans", keys[0], nil)
+			for _, other := range keys[1:] {
+				if zh := Catalog.Format("zh-Hans", other, nil); zh != wantZH {
+					t.Errorf("duplicate English source %q has conflicting zh-Hans translations: %s=%q vs %s=%q", src, keys[0], wantZH, other, zh)
+				}
+			}
+		}
+	}
+
+	for source, want := range map[string]string{
+		"Review":    "审查",
+		"Checking…": "检测中…",
+		"API key":   "API Key",
+	} {
+		if got := TextIn("zh-Hans", source); got != want {
+			t.Errorf("TextIn(zh-Hans, %q) = %q, want %q", source, got, want)
 		}
 	}
 }

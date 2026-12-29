@@ -514,3 +514,113 @@ func TestDataFence(t *testing.T) {
 		t.Fatal("a scheduled run said a trigger woke it")
 	}
 }
+
+func TestRunawayProtectionSurvivesWakeBufferEviction(t *testing.T) {
+	w := newWakeHarness(t)
+	a := w.add(ingressAutomation(WakePolicy{CooldownMinutes: 60, MaxPerDay: 2}))
+	if wk, err := w.rn.Ingress(a.ID, "", "", false, "first", ""); err != nil || wk.Outcome != WakeStarted {
+		t.Fatalf("first run: %+v %v", wk, err)
+	}
+	w.endRun(a.ID)
+
+	// Flood more than WakeHistory (50) held wakes during cooldown.
+	for i := 0; i < WakeHistory+15; i++ {
+		w.now = w.now.Add(10 * time.Second)
+		wk, err := w.rn.Ingress(a.ID, "", "", false, "", "")
+		if err != nil || wk.Outcome != WakeHeld || !strings.Contains(wk.Detail, "Cooling down") {
+			t.Fatalf("held wake %d bypassed cooldown: %+v %v", i, wk, err)
+		}
+	}
+	if len(w.h.sent) != 1 {
+		t.Fatalf("cooldown bypassed after wake eviction: sent=%d", len(w.h.sent))
+	}
+
+	// After cooldown, second run starts; then flood 60+ held wakes and confirm MaxPerDay still holds.
+	w.now = w.now.Add(61 * time.Minute)
+	if wk, err := w.rn.Ingress(a.ID, "", "", false, "second", ""); err != nil || wk.Outcome != WakeStarted {
+		t.Fatalf("second run: %+v %v", wk, err)
+	}
+	w.endRun(a.ID)
+	w.now = w.now.Add(61 * time.Minute)
+	for i := 0; i < WakeHistory+15; i++ {
+		wk, err := w.rn.Ingress(a.ID, "", "", false, "", "")
+		if err != nil || wk.Outcome != WakeHeld || !strings.Contains(wk.Detail, "24 hours") {
+			t.Fatalf("held wake %d bypassed daily limit: %+v %v", i, wk, err)
+		}
+	}
+	if len(w.h.sent) != 2 {
+		t.Fatalf("MaxPerDay bypassed after wake eviction: sent=%d", len(w.h.sent))
+	}
+}
+
+func TestSaveRejectsTriggerAfterCycles(t *testing.T) {
+	w := newWakeHarness(t)
+	dir := t.TempDir()
+	a, err := w.rn.Save(Automation{Name: "A", Project: dir, Instructions: "do A", Schedule: "0 9 * * *", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := w.rn.Save(Automation{Name: "B", Project: dir, Instructions: "do B", Triggers: []Trigger{{Kind: TriggerAfter, After: a.ID}}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Updating A to follow B creates A -> B -> A cycle and must fail.
+	aCyclic := a
+	aCyclic.Triggers = []Trigger{{Kind: TriggerAfter, After: b.ID}}
+	if _, err := w.rn.Save(aCyclic); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected 2-node cycle error, got %v", err)
+	}
+	// 3-node cycle A -> C -> B -> A must also fail.
+	cAuto, err := w.rn.Save(Automation{Name: "C", Project: dir, Instructions: "do C", Triggers: []Trigger{{Kind: TriggerAfter, After: b.ID}}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aCyclic.Triggers = []Trigger{{Kind: TriggerAfter, After: cAuto.ID}}
+	if _, err := w.rn.Save(aCyclic); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected 3-node cycle error, got %v", err)
+	}
+}
+
+func TestNotifyNeverIncludedInDiff(t *testing.T) {
+	w := newWakeHarness(t)
+	old := Automation{Name: "A", Project: t.TempDir(), Instructions: "do", Schedule: "0 9 * * *"}
+	next := old
+	next.NotifyNever = true
+	diff := w.rn.Diff(old, next)
+	if !strings.Contains(diff, "Notifies: only runs with something new → never") {
+		t.Fatalf("Diff dropped NotifyNever change: %q", diff)
+	}
+}
+
+func TestReviewNotMarkedDeliveredWhenSubmitFails(t *testing.T) {
+	w := newWakeHarness(t)
+	auto := ingressAutomation(WakePolicy{})
+	auto.Access = AccessExternal
+	a := w.add(auto)
+	w.rn.Store.Reviews = []Review{{
+		ID:         "rev-1",
+		Automation: a.ID,
+		Action:     "git push",
+		State:      ReviewApproved,
+		Scope:      ScopeOnce,
+	}}
+	// First submit fails (agent not ready) -> review must stay undelivered.
+	w.rn.Submit = func(model.SendRequest) int { return 0 }
+	if err := w.rn.StartRun(a.ID, false); err == nil {
+		t.Fatal("expected StartRun to fail when Submit returns 0")
+	}
+	if w.rn.Store.Reviews[0].Delivered {
+		t.Fatal("review was marked delivered despite failed Submit")
+	}
+	// Next submit succeeds -> review is included and marked delivered.
+	w.rn.Submit = w.h.Submit
+	if err := w.rn.StartRun(a.ID, false); err != nil {
+		t.Fatalf("StartRun failed on retry: %v", err)
+	}
+	if !w.rn.Store.Reviews[0].Delivered {
+		t.Fatal("review was not marked delivered after successful Submit")
+	}
+	if len(w.h.sent) == 0 || !strings.Contains(w.h.sent[len(w.h.sent)-1].Text, "rev-1") {
+		t.Fatalf("retry run did not receive pending review note: %+v", w.h.sent)
+	}
+}

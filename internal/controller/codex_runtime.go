@@ -62,10 +62,8 @@ func NewCodexRuntimeManager() *CodexRuntimeManager {
 	}
 }
 
-func (m *CodexRuntimeManager) Ensure(profileID string) *CodexRuntime {
+func (m *CodexRuntimeManager) ensureLocked(profileID string) *CodexRuntime {
 	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.runtimes == nil {
 		m.runtimes = make(map[string]*CodexRuntime)
 	}
@@ -75,6 +73,12 @@ func (m *CodexRuntimeManager) Ensure(profileID string) *CodexRuntime {
 		m.runtimes[id] = rt
 	}
 	return rt
+}
+
+func (m *CodexRuntimeManager) Ensure(profileID string) *CodexRuntime {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ensureLocked(profileID)
 }
 
 func (m *CodexRuntimeManager) Get(profileID string) (*CodexRuntime, bool) {
@@ -96,12 +100,9 @@ func (m *CodexRuntimeManager) All() []*CodexRuntime {
 }
 
 func (m *CodexRuntimeManager) NextGeneration(profileID string, client *codex.Client, cancel context.CancelFunc) uint64 {
-	rt := m.Ensure(profileID)
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if rt.Cancel != nil {
-		rt.Cancel()
-	}
+	rt := m.ensureLocked(profileID)
+	prevCancel := rt.Cancel
 	if rt.connectDone != nil {
 		close(rt.connectDone)
 	}
@@ -110,7 +111,187 @@ func (m *CodexRuntimeManager) NextGeneration(profileID string, client *codex.Cli
 	rt.Cancel = cancel
 	rt.Connecting = true
 	rt.connectDone = make(chan struct{})
-	return rt.Generation
+	gen := rt.Generation
+	m.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+	return gen
+}
+
+func (m *CodexRuntimeManager) isConnectingOrReady(profileID string) bool {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rt, ok := m.runtimes[id]
+	return ok && (rt.Connecting || rt.Ready)
+}
+
+func (m *CodexRuntimeManager) beginConnect(profileID string, cancel context.CancelFunc, applied, status string) uint64 {
+	m.mu.Lock()
+	rt := m.ensureLocked(profileID)
+	prevCancel := rt.Cancel
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+	}
+	rt.Generation++
+	rt.Client = nil
+	rt.Cancel = cancel
+	rt.Connecting = true
+	rt.connectDone = make(chan struct{})
+	rt.Applied = applied
+	rt.Stale = false
+	rt.Status = status
+	gen := rt.Generation
+	m.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+	return gen
+}
+
+func (m *CodexRuntimeManager) failConnect(profileID, status string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt := m.ensureLocked(profileID)
+	rt.Ready = false
+	rt.Status = status
+	rt.Connecting = false
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+		rt.connectDone = nil
+	}
+}
+
+func (m *CodexRuntimeManager) failGeneration(profileID string, gen uint64, status string) bool {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt, ok := m.runtimes[id]
+	if !ok || rt.ProfileID != id || rt.Generation != gen {
+		return false
+	}
+	rt.Ready = false
+	rt.Status = status
+	rt.Connecting = false
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+		rt.connectDone = nil
+	}
+	return true
+}
+
+func (m *CodexRuntimeManager) completeConnect(profileID string, gen uint64, client *codex.Client, status string) bool {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt, ok := m.runtimes[id]
+	if !ok || rt.ProfileID != id || rt.Generation != gen {
+		return false
+	}
+	rt.Client = client
+	rt.Ready = true
+	rt.Status = status
+	rt.QuotaLimits = account.Limits{}
+	rt.Connecting = false
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+		rt.connectDone = nil
+	}
+	return true
+}
+
+func (m *CodexRuntimeManager) disconnectCallback(profileID string, client *codex.Client, gen uint64, status string) bool {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt, ok := m.runtimes[id]
+	if !ok || rt.ProfileID != id || rt.Client != client || rt.Generation != gen {
+		return false
+	}
+	rt.Ready = false
+	rt.Connecting = false
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+		rt.connectDone = nil
+	}
+	if status != "" {
+		rt.Status = status
+	}
+	return true
+}
+
+func (m *CodexRuntimeManager) resetProfile(profileID string) (context.CancelFunc, *codex.Client) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt := m.ensureLocked(profileID)
+	cancel := rt.Cancel
+	client := rt.Client
+	rt.Cancel = nil
+	rt.Client = nil
+	rt.Generation++
+	rt.Connecting = false
+	if rt.connectDone != nil {
+		close(rt.connectDone)
+		rt.connectDone = nil
+	}
+	rt.Ready = false
+	return cancel, client
+}
+
+func (m *CodexRuntimeManager) resetAll() ([]context.CancelFunc, []*codex.Client) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var cancels []context.CancelFunc
+	var clients []*codex.Client
+	for _, rt := range m.runtimes {
+		rt.Generation++
+		if rt.Cancel != nil {
+			cancels = append(cancels, rt.Cancel)
+			rt.Cancel = nil
+		}
+		if rt.Client != nil {
+			clients = append(clients, rt.Client)
+			rt.Client = nil
+		}
+		rt.Connecting = false
+		if rt.connectDone != nil {
+			close(rt.connectDone)
+			rt.connectDone = nil
+		}
+		rt.Ready = false
+	}
+	return cancels, clients
+}
+
+func (m *CodexRuntimeManager) providerCheckInfo(profileID string) (active bool, applied string) {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rt, ok := m.runtimes[id]
+	if !ok {
+		return false, ""
+	}
+	return rt.Client != nil || rt.Connecting, rt.Applied
+}
+
+func (m *CodexRuntimeManager) isStale(profileID string) bool {
+	id := profile.ResolveThreadProfileID(model.AgentCodex, profileID)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	rt, ok := m.runtimes[id]
+	return ok && rt.Stale
+}
+
+func (m *CodexRuntimeManager) setModels(profileID string, models []codex.Model, selected string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rt := m.ensureLocked(profileID)
+	rt.Models = append([]codex.Model(nil), models...)
+	rt.ModelsKnown = true
+	if rt.Model == "" {
+		rt.Model = selected
+	}
 }
 
 func (m *CodexRuntimeManager) FinishConnect(profileID string) {
@@ -184,26 +365,31 @@ func (m *CodexRuntimeManager) SetReady(profileID string, ready bool, applied str
 }
 
 func (m *CodexRuntimeManager) CloseAll() {
-	m.mu.Lock()
-	runtimes := make([]*CodexRuntime, 0, len(m.runtimes))
-	for _, rt := range runtimes {
-		_ = rt
+	type runtimeHandle struct {
+		cancel context.CancelFunc
+		client *codex.Client
 	}
+	m.mu.Lock()
+	handles := make([]runtimeHandle, 0, len(m.runtimes))
 	for _, rt := range m.runtimes {
+		rt.Generation++
 		rt.Connecting = false
+		rt.Ready = false
 		if rt.connectDone != nil {
 			close(rt.connectDone)
 			rt.connectDone = nil
 		}
-		runtimes = append(runtimes, rt)
+		handles = append(handles, runtimeHandle{cancel: rt.Cancel, client: rt.Client})
+		rt.Cancel = nil
+		rt.Client = nil
 	}
 	m.mu.Unlock()
-	for _, rt := range runtimes {
-		if rt.Cancel != nil {
-			rt.Cancel()
+	for _, h := range handles {
+		if h.cancel != nil {
+			h.cancel()
 		}
-		if rt.Client != nil {
-			rt.Client.Close()
+		if h.client != nil {
+			h.client.Close()
 		}
 	}
 	m.wg.Wait()
@@ -248,7 +434,10 @@ func (c *Controller) codexClientForProfile(profileID string) *codex.Client {
 	if c.ownsPrimaryCodexClient(pid) {
 		return c.Client
 	}
-	if rt, ok := c.codexRuntimes().Get(pid); ok {
+	m := c.codexRuntimes()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if rt, ok := m.runtimes[profile.ResolveThreadProfileID(model.AgentCodex, pid)]; ok {
 		return rt.Client
 	}
 	return nil
@@ -263,8 +452,14 @@ func (rt *CodexRuntime) hasConnectionState() bool {
 // codexReadyForProfile reports whether profileID's Codex runtime is ready.
 func (c *Controller) codexReadyForProfile(profileID string) bool {
 	pid := c.normalizeCodexProfileID(profileID)
-	if rt, _ := c.codexRuntimes().Get(pid); rt.hasConnectionState() {
-		return rt.Ready
+	m := c.codexRuntimes()
+	m.mu.RLock()
+	rt := m.runtimes[profile.ResolveThreadProfileID(model.AgentCodex, pid)]
+	hasState := rt.hasConnectionState()
+	ready := rt != nil && rt.Ready
+	m.mu.RUnlock()
+	if hasState {
+		return ready
 	}
 	if c.ownsPrimaryCodexClient(pid) && c.Ready != nil {
 		return c.Ready()
@@ -367,9 +562,11 @@ func (c *Controller) codexSnapshotForProfile(profileID string) codexagent.State 
 	pid := c.normalizeCodexProfileID(profileID)
 	primary := c.isPrimaryCodexProfile(pid)
 	ownsPrimary := c.ownsPrimaryCodexClient(pid)
-	rt, hasRT := c.codexRuntimes().Get(pid)
-
+	m := c.codexRuntimes()
+	m.mu.RLock()
+	rt, hasRT := m.runtimes[profile.ResolveThreadProfileID(model.AgentCodex, pid)]
 	s := codexagent.State{ProfileID: pid}
+	hasConnState := false
 	if hasRT {
 		s.Client = rt.Client
 		s.Generation = rt.Generation
@@ -379,10 +576,12 @@ func (c *Controller) codexSnapshotForProfile(profileID string) codexagent.State 
 		s.Effort = rt.Effort
 		s.Models = slices.Clone(rt.Models)
 		s.ModelsKnown = rt.ModelsKnown
+		hasConnState = rt.hasConnectionState()
 	}
+	m.mu.RUnlock()
 	if ownsPrimary {
 		s.Client = c.Client
-		if !rt.hasConnectionState() && c.Ready != nil {
+		if !hasConnState && c.Ready != nil {
 			s.Ready = c.Ready()
 		}
 		if s.Status == "" && c.Status != nil {
@@ -424,8 +623,9 @@ func (c *Controller) ConnectProfile(profileID string) {
 	}
 	pid := c.normalizeCodexProfileID(profileID)
 	primary := c.isPrimaryCodexProfile(pid)
-	rt := c.codexRuntimes().Ensure(pid)
-	if rt.Connecting || rt.Ready {
+	rtMgr := c.codexRuntimes()
+	rtMgr.Ensure(pid)
+	if rtMgr.isConnectingOrReady(pid) {
 		return
 	}
 	if c.ownsPrimaryCodexClient(pid) && (c.Connecting || (c.Ready != nil && c.Ready())) {
@@ -434,9 +634,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 
 	binary, launch, _, err := c.codexLaunchForProfile(pid)
 	if err != nil {
-		c.codexRuntimes().FinishConnect(pid)
-		rt.Ready = false
-		rt.Status = err.Error()
+		rtMgr.failConnect(pid, err.Error())
 		if primary {
 			c.primaryCodexProfileID = pid
 			c.Connecting = false
@@ -453,10 +651,8 @@ func (c *Controller) ConnectProfile(profileID string) {
 
 	c.resetCodexSessionsForProfile(pid)
 	connectionCtx, cancel := context.WithCancel(c.parentContext())
-	generation := c.codexRuntimes().NextGeneration(pid, nil, cancel)
-	rt.Applied = launchKey(launch)
-	rt.Stale = false
-	rt.Status = "Connecting to Codex…"
+	applied := launchKey(launch)
+	generation := rtMgr.beginConnect(pid, cancel, applied, "Connecting to Codex…")
 
 	cwd := c.Cwd
 	if primary {
@@ -464,7 +660,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 		c.primaryCodexProfileID = pid
 		c.Connecting = true
 		c.connectionID++
-		c.Providers.codexApplied, c.Providers.codexStale = rt.Applied, false
+		c.Providers.codexApplied, c.Providers.codexStale = applied, false
 		if (prevPrimary == "" || prevPrimary == pid) && c.connectionCancel != nil {
 			c.connectionCancel()
 		}
@@ -477,21 +673,20 @@ func (c *Controller) ConnectProfile(profileID string) {
 		}
 	}
 
-	rtMgr := c.codexRuntimes()
 	rtMgr.wg.Add(1)
 	go func() {
+		defer rtMgr.wg.Done()
 		ctx, done := context.WithTimeout(connectionCtx, 15*time.Second)
 		client, err := codex.StartWithEnv(ctx, binary, cwd, launch.Env, append(mcpconfig.CodexArgs(cwd), launch.Args...)...)
 		done()
 		if err != nil {
-			defer rtMgr.wg.Done()
+			if connectionCtx.Err() != nil || !rtMgr.AcceptGeneration(pid, generation) {
+				return
+			}
 			c.Dispatch(func() {
-				if !c.codexRuntimes().AcceptGeneration(pid, generation) {
+				if !rtMgr.failGeneration(pid, generation, err.Error()) {
 					return
 				}
-				rt.Ready = false
-				rt.Status = err.Error()
-				c.codexRuntimes().FinishConnect(pid)
 				if c.ownsPrimaryCodexClient(pid) {
 					c.Connecting = false
 					if c.SetStatus != nil {
@@ -506,24 +701,25 @@ func (c *Controller) ConnectProfile(profileID string) {
 			})
 			return
 		}
+		watchDone := make(chan struct{})
 		go func() {
-			defer rtMgr.wg.Done()
+			defer close(watchDone)
 			select {
 			case <-connectionCtx.Done():
 				client.Close()
 			case <-client.Done():
 			}
 		}()
+		defer func() { <-watchDone }()
+		if connectionCtx.Err() != nil || !rtMgr.AcceptGeneration(pid, generation) {
+			client.Close()
+			return
+		}
 		c.Dispatch(func() {
-			if !c.codexRuntimes().AcceptGeneration(pid, generation) {
+			if !rtMgr.completeConnect(pid, generation, client, "Connected · Codex app-server") {
 				go client.Close()
 				return
 			}
-			rt.Client = client
-			rt.Ready = true
-			rt.Status = "Connected · Codex app-server"
-			rt.QuotaLimits = account.Limits{}
-			c.codexRuntimes().FinishConnect(pid)
 			if c.isPrimaryCodexProfile(pid) {
 				c.primaryCodexProfileID = pid
 				c.Client = client
@@ -547,9 +743,12 @@ func (c *Controller) ConnectProfile(profileID string) {
 			uiruntime.Invalidate()
 		})
 		for frame := range client.Events() {
+			if connectionCtx.Err() != nil || !rtMgr.AcceptCallback(pid, client, generation) {
+				break
+			}
 			f := frame
 			c.Dispatch(func() {
-				if c.codexRuntimes().AcceptCallback(pid, client, generation) {
+				if rtMgr.AcceptCallback(pid, client, generation) {
 					c.codexAdapterFor(pid).Handle(f)
 					if f.Method == "turn/completed" {
 						c.codexTurnSettledForProfile(pid)
@@ -557,14 +756,16 @@ func (c *Controller) ConnectProfile(profileID string) {
 				}
 			})
 		}
+		if connectionCtx.Err() != nil || !rtMgr.AcceptCallback(pid, client, generation) {
+			return
+		}
 		c.Dispatch(func() {
-			if !c.codexRuntimes().AcceptCallback(pid, client, generation) {
-				return
-			}
-			rt.Ready = false
-			c.codexRuntimes().FinishConnect(pid)
+			status := ""
 			if client.Err() != nil {
-				rt.Status = client.Err().Error()
+				status = client.Err().Error()
+			}
+			if !rtMgr.disconnectCallback(pid, client, generation, status) {
+				return
 			}
 			c.removeApprovalsForProfile(pid, generation)
 			c.resetCodexSessionsForProfile(pid)
@@ -747,9 +948,6 @@ func (c *Controller) loadModelsForProfile(profileID string, ctx context.Context,
 			if list, ok := c.codexProviderModelsForProfile(pid); ok {
 				models.Data = list
 			}
-			rt := c.codexRuntimes().Ensure(pid)
-			rt.Models = append([]codex.Model(nil), models.Data...)
-			rt.ModelsKnown = true
 			selected := config.Config.Model
 			if selected == "" {
 				for _, m := range models.Data {
@@ -762,9 +960,7 @@ func (c *Controller) loadModelsForProfile(profileID string, ctx context.Context,
 			if selected == "" && len(models.Data) > 0 {
 				selected = models.Data[0].Model
 			}
-			if rt.Model == "" {
-				rt.Model = selected
-			}
+			c.codexRuntimes().setModels(pid, models.Data, selected)
 			if primary {
 				if c.SetModels != nil {
 					c.SetModels(models.Data)
@@ -781,19 +977,13 @@ func (c *Controller) loadModelsForProfile(profileID string, ctx context.Context,
 func (c *Controller) restartCodexProfile(profileID string) {
 	pid := c.normalizeCodexProfileID(profileID)
 	ownsPrimary := c.ownsPrimaryCodexClient(pid)
-	rt := c.codexRuntimes().Ensure(pid)
-	if rt.Cancel != nil {
-		rt.Cancel()
+	cancel, oldRTClient := c.codexRuntimes().resetProfile(pid)
+	if cancel != nil {
+		cancel()
 	}
-	var oldRTClient *codex.Client
-	if rt.Client != nil {
-		oldRTClient = rt.Client
-		rt.Client = nil
+	if oldRTClient != nil {
 		go oldRTClient.Close()
 	}
-	rt.Generation++
-	c.codexRuntimes().FinishConnect(pid)
-	rt.Ready = false
 	if ownsPrimary {
 		c.connectionID++
 		if c.connectionCancel != nil {
@@ -816,7 +1006,7 @@ func (c *Controller) restartCodexProfile(profileID string) {
 
 func (c *Controller) codexTurnSettledForProfile(profileID string) {
 	pid := c.normalizeCodexProfileID(profileID)
-	if rt, ok := c.codexRuntimes().Get(pid); ok && rt.Stale && !c.codexBusyForProfile(pid) {
+	if c.codexRuntimes().isStale(pid) && !c.codexBusyForProfile(pid) {
 		c.restartCodexProfile(pid)
 		return
 	}
@@ -907,14 +1097,11 @@ func (c *Controller) resetCodexSessionsForProfile(profileID string) {
 // currently running a turn. When profileID is empty, it falls back to all Codex
 // threads for backward compatibility.
 func (c *Controller) codexBusyForProfile(profileID string) bool {
-	if c.Threads == nil {
-		return false
-	}
 	targetID := ""
 	if profileID != "" {
 		targetID = profile.ResolveThreadProfileID(model.AgentCodex, profileID)
 	}
-	for _, t := range c.Threads() {
+	for _, t := range c.AllThreads() {
 		if !t.Busy {
 			continue
 		}

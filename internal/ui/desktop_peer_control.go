@@ -139,7 +139,7 @@ func (p *peerDesktop) connect() {
 		}
 		p.apply(ctx, func() {
 			if err != nil {
-				p.end(tr(err.Error()))
+				p.end(err.Error())
 				return
 			}
 			p.client, p.session, p.displays = client, session, displays
@@ -198,7 +198,7 @@ func (p *peerDesktop) showError(err error) {
 		p.end(tr("Control session ended"))
 		return
 	}
-	p.status = tr(err.Error())
+	p.status = err.Error()
 }
 
 func (p *peerDesktop) selectTarget(display desktop.Display, window desktop.Window) {
@@ -362,7 +362,7 @@ func (p *peerDesktop) receiveFrame(image ui.ImageSource, hash [32]byte, locked b
 		if control.Status(err) == 410 {
 			p.showError(err)
 		} else {
-			p.frameError = tr(err.Error())
+			p.frameError = err.Error()
 			if control.Status(err) == 409 && p.display.ID != 0 && p.session.Displays {
 				p.live = false
 				p.pick("displays")

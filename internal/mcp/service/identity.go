@@ -67,6 +67,25 @@ func (api *Service) CallerWithArguments(tool string, raw json.RawMessage) (model
 	return matches[0].thread, matches[0].message, nil
 }
 
+func (api *Service) CallerForRequest(r mcpproto.Request) (model.Thread, error) {
+	if r.CallerTool != "" {
+		caller, _, err := api.CallerWithArguments(r.CallerTool, r.CallerArguments)
+		return caller, err
+	}
+	caller, ok := api.Caller(r.Tool)
+	if !ok {
+		return model.Thread{}, errors.New(mcpproto.CallerUnknown)
+	}
+	return caller, nil
+}
+
+func (api *Service) CallerWithArgumentsForRequest(r mcpproto.Request) (model.Thread, model.Message, error) {
+	if r.CallerTool != "" {
+		return api.CallerWithArguments(r.CallerTool, r.CallerArguments)
+	}
+	return api.CallerWithArguments(r.Tool, r.Arguments)
+}
+
 func isToolCall(message model.Message, name string) bool {
 	call, ok := presentation.ToolCall(message)
 	return ok && call.Server == "miya" && call.Name == name

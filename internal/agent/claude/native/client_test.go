@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -142,5 +143,66 @@ func TestInstalledClaudeConversation(t *testing.T) {
 		if !valid || session == "" {
 			t.Fatal("Claude did not complete the expected reply")
 		}
+	}
+}
+
+func TestWriteDoesNotBlockStateOrStop(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &Client{
+		in:     a,
+		open:   true,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	// Start a blocking stdin write (nobody is reading from b).
+	writeDone := make(chan error, 1)
+	go func() {
+		writeDone <- c.Write(map[string]any{"type": "user", "message": "blocked"})
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	// c.mu operations must not block while writeMu is held by a stalled stdin write.
+	stateDone := make(chan bool, 1)
+	go func() {
+		stateDone <- c.Steerable()
+	}()
+	select {
+	case ok := <-stateDone:
+		if !ok {
+			t.Fatal("expected Steerable() = true before Stop")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Steerable() blocked on stalled stdin Write")
+	}
+
+	// Stop must update c.mu state immediately even while writeMu is held,
+	// and schedule cancel without waiting for c.Write(interrupt).
+	stopStateDone := make(chan struct{})
+	go func() {
+		c.Stop()
+	}()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if !c.Steerable() {
+			close(stopStateDone)
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	select {
+	case <-stopStateDone:
+	default:
+		t.Fatal("Stop() failed to update state while Write held writeMu")
+	}
+	_ = ctx
+	close(c.done)
+	_ = a.Close()
+	select {
+	case <-writeDone:
+	case <-time.After(time.Second):
+		t.Fatal("blocked Write did not unblock after closing input")
 	}
 }

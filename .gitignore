@@ -4,6 +4,8 @@
 /.nsgo
 /miya
 /Miya
+/apns
+/ios-icon
 
 # Backups and local machine files
 *.bak

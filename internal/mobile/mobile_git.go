@@ -120,7 +120,7 @@ func (m *App) receiveProjectGit(conn *remote.Conn, data json.RawMessage, message
 	}
 	for op, request := range g.pending {
 		if request.id == reply.RequestID && request.conn == conn {
-			m.finishGit(op, reply, tr(message))
+			m.finishGit(op, reply, message)
 			return
 		}
 	}

@@ -132,9 +132,27 @@ func (app *App) fetchRepoStatus(root string, gen int, dispatch func(func())) {
 	})
 }
 
-func (app *App) headerRepoStatus(t model.Thread) {
+func (app *App) headerRepoStatusSlot() {
+	ui.DynamicOn(func() projectgit.RepoStatus {
+		app.track()
+		if app.Section != "" {
+			return projectgit.RepoStatus{}
+		}
+		if _, inBot := app.chatBot(); inBot {
+			return projectgit.RepoStatus{}
+		}
+		t := app.C.Current()
+		return app.currentRepoStatus(app.repoRootFor(t), t.Busy)
+	}, func(st projectgit.RepoStatus) {
+		app.renderHeaderRepoStatus(st)
+	})
+}
 
-	st := app.currentRepoStatus(app.repoRootFor(t), t.Busy)
+func (app *App) headerRepoStatus(t model.Thread) {
+	app.renderHeaderRepoStatus(app.currentRepoStatus(app.repoRootFor(t), t.Busy))
+}
+
+func (app *App) renderHeaderRepoStatus(st projectgit.RepoStatus) {
 	if !st.IsRepo || st.HeadLabel() == "" {
 		return
 	}

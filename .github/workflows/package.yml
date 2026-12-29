@@ -177,6 +177,8 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq "tag" -and -not $env:MYGO_UPDATER_PRIVATE_KEY) {
             throw "Missing MyGo updater signing key"
           }
+          $releaseVersion = (Get-Content mygo.json -Raw | ConvertFrom-Json).version
+          $env:MYGO_LDFLAGS = (($env:MYGO_LDFLAGS, "-X miya/internal/selfupdate.Build=miya-release:${releaseVersion}:end") -join ' ').Trim()
           go tool mygo build -platform windows/${{ matrix.arch }} -o build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:GITHUB_REF_TYPE -eq "tag") {
@@ -219,7 +221,10 @@ jobs:
         if: github.ref_type == 'tag'
         run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
       - name: Build the DEB and RPM packages
-        run: go tool mygo build -platform linux/${{ matrix.arch }} -o build
+        run: |
+          RELEASE_VERSION=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
+          export MYGO_LDFLAGS="${MYGO_LDFLAGS:-} -X miya/internal/selfupdate.Build=miya-release:$RELEASE_VERSION:end"
+          go tool mygo build -platform linux/${{ matrix.arch }} -o build
       - name: Collect the desktop packages
         run: |
           mkdir -p "$RUNNER_TEMP/linux-desktop"
@@ -423,8 +428,13 @@ jobs:
       - name: Download HarfBuzz and FreeType for Android
         run: |
           mkdir -p "$RUNNER_TEMP/hb"
-          curl -fsSL https://github.com/Heyana/mygo-upstream/releases/download/hb-android-arm64/hb-android-arm64.tar.gz \
-            | tar xz -C "$RUNNER_TEMP/hb"
+          archive="$RUNNER_TEMP/hb-android-arm64.tar.gz"
+          curl -fsSL --retry 3 \
+            https://github.com/Heyana/mygo-upstream/releases/download/hb-android-arm64/hb-android-arm64.tar.gz \
+            --output "$archive"
+          echo "12295813b2686daa235823357bac8971497d6aa15f2474b4ef447d67a7c12406  $archive" | sha256sum --check
+          tar xzf "$archive" -C "$RUNNER_TEMP/hb"
+          rm -f "$archive"
           echo "MYGO_HB_ANDROID=$RUNNER_TEMP/hb/android" >> "$GITHUB_ENV"
       - name: Build the APK
         env:

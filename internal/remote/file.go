@@ -47,19 +47,28 @@ func (h *attachmentHub) serveRemoteFile(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "An absolute desktop file path is required", http.StatusBadRequest)
 		return
 	}
+	if h.allowRemoteFile == nil {
+		http.Error(w, "Desktop file access is not permitted", http.StatusForbidden)
+		return
+	}
 	before, err := os.Stat(name)
 	if err != nil || !before.Mode().IsRegular() {
 		http.Error(w, "Desktop file unavailable", http.StatusNotFound)
 		return
 	}
-	file, err := os.OpenFile(name, os.O_RDONLY|remoteFileOpenFlags, 0)
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(name))
+	if err != nil || !filepath.IsAbs(resolved) || !h.allowRemoteFile(resolved) {
+		http.Error(w, "Desktop file access is not permitted", http.StatusForbidden)
+		return
+	}
+	file, err := os.OpenFile(resolved, os.O_RDONLY|remoteFileOpenFlags, 0)
 	if err != nil {
 		http.Error(w, "Desktop file unavailable", http.StatusNotFound)
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) {
 		http.Error(w, "Desktop file unavailable", http.StatusNotFound)
 		return
 	}

@@ -4,6 +4,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -31,6 +32,11 @@ func Run(factory func(*async.Executor) *Service, cleanup func()) error {
 		return errors.New("miya: a service already runs")
 	}
 	sock := svcproto.Socket()
+	if sockDir := filepath.Dir(sock); filepath.Clean(sockDir) != filepath.Clean(dir) {
+		if err := ensurePrivateSocketDir(sockDir); err != nil {
+			return err
+		}
+	}
 	os.Remove(sock)
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -70,5 +76,34 @@ func Run(factory func(*async.Executor) *Service, cleanup func()) error {
 		cleanup()
 	}
 	log.Printf("miya: service stopped")
+	return nil
+}
+
+func ensurePrivateSocketDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("miya: unsafe socket directory %s", dir)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != uint32(os.Getuid()) {
+		return fmt.Errorf("miya: socket directory %s is not owned by current user", dir)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
+		info, err = os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("miya: unsafe socket directory permissions on %s", dir)
+		}
+	}
 	return nil
 }

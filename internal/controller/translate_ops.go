@@ -215,9 +215,9 @@ func (c *Controller) translationsChanged() {
 // TranslationLookup returns the translations kept of keys where the agents
 // run, by key. It may wait for the service: call it off the main thread.
 func (c *Controller) TranslationLookup(keys []string) (map[string]string, error) {
-	if c.Remote != nil {
+	if cl := c.remoteClient(); cl != nil {
 		out := map[string]string{}
-		err := c.Remote.Call("translationLookup", translate.Lookup{Keys: keys}, &out)
+		err := cl.Call("translationLookup", translate.Lookup{Keys: keys}, &out)
 		return out, err
 	}
 	return translationCache().Lookup(keys), nil
@@ -227,7 +227,7 @@ func (c *Controller) TranslationLookup(keys []string) (map[string]string, error)
 // background service of a window, else here. It waits for an agent: call it
 // off the main thread.
 func (c *Controller) Translate(r translate.Request) (string, error) {
-	if cl := c.Remote; cl != nil {
+	if cl := c.remoteClient(); cl != nil {
 		var out translate.Result
 		err := cl.Call("translate", r, &out)
 		if err != nil && err.Error() == svcproto.ErrClosed.Error() {
@@ -252,16 +252,32 @@ func (c *Controller) Translate(r translate.Request) (string, error) {
 // awaitReconnect waits up to limit for the window to reconnect to its
 // service after old went, returning the new client, or nil.
 func (c *Controller) awaitReconnect(old *svcclient.Client, limit time.Duration) *svcclient.Client {
-	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
-		if cl := c.Remote; cl != nil && cl != old {
+	deadline := time.Now().Add(limit)
+	for {
+		if cl := c.remoteClient(); cl != nil && cl != old {
 			select {
 			case <-cl.Done():
 			default:
 				return cl
 			}
 		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil
+		}
+		wait := min(250*time.Millisecond, remaining)
+		timer := time.NewTimer(wait)
+		if c.Ctx != nil {
+			select {
+			case <-timer.C:
+			case <-c.Ctx.Done():
+				timer.Stop()
+				return nil
+			}
+		} else {
+			<-timer.C
+		}
 	}
-	return nil
 }
 
 // translateHere translates where the agents run, off the main thread.

@@ -158,7 +158,12 @@ func (m *App) beginVoice() {
 	v.session = session
 	mobileFeedback(mygo.Haptics.Light)
 	go func() {
+		gotFinal := false
 		for r := range session.Results() {
+			if r.Final {
+				gotFinal = true
+			}
+			r := r
 			uiruntime.RunOnMain(func() {
 				if m.voice != v {
 					return
@@ -171,6 +176,13 @@ func (m *App) beginVoice() {
 					v.final = &r
 				}
 				v.partial.Set(r.Text)
+			})
+		}
+		if !gotFinal {
+			uiruntime.RunOnMain(func() {
+				if m.voice == v {
+					m.finishVoice(v, speech.Result{Final: true})
+				}
 			})
 		}
 	}()
@@ -390,6 +402,7 @@ func (m *App) voiceSettings() {
 					} else {
 						m.voicePermission = tr("Microphone access allowed")
 					}
+					m.Refresh()
 				})
 			}()
 		})

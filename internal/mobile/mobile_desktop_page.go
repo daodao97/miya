@@ -1579,13 +1579,22 @@ func (m *App) desktopPickerTab(p *MobileDesktopPage) {
 // desktopKeyDef is a key cap: cap is drawn, label is read by VoiceOver.
 type desktopKeyDef struct{ key, cap, label string }
 
-var desktopKeys = []desktopKeyDef{{"escape", "esc", "Esc"}, {"tab", "⇥", "Tab"}, {"backspace", "⌫", tr("Backspace")}, {"enter", "⏎", tr("Return")}}
+func desktopKeys() []desktopKeyDef {
+	return []desktopKeyDef{
+		{"escape", "esc", "Esc"},
+		{"tab", "⇥", "Tab"},
+		{"backspace", "⌫", tr("Backspace")},
+		{"enter", "⏎", tr("Return")},
+	}
+}
 
 var desktopArrowKeys = []desktopKeyDef{{"left", "←", "←"}, {"up", "↑", "↑"}, {"down", "↓", "↓"}, {"right", "→", "→"}}
 
-var desktopLetterKeys = []desktopKeyDef{
-	{"space", "␣", tr("Space")}, {"a", "A", "A"}, {"c", "C", "C"}, {"v", "V", "V"}, {"x", "X", "X"},
-	{"z", "Z", "Z"}, {"w", "W", "W"}, {"f", "F", "F"}, {"s", "S", "S"}, {"r", "R", "R"}, {"q", "Q", "Q"}, {"l", "L", "L"},
+func desktopLetterKeys() []desktopKeyDef {
+	return []desktopKeyDef{
+		{"space", "␣", tr("Space")}, {"a", "A", "A"}, {"c", "C", "C"}, {"v", "V", "V"}, {"x", "X", "X"},
+		{"z", "Z", "Z"}, {"w", "W", "W"}, {"f", "F", "F"}, {"s", "S", "S"}, {"r", "R", "R"}, {"q", "Q", "Q"}, {"l", "L", "L"},
+	}
 }
 
 var desktopModifiers = []desktopKeyDef{{"command", "⌘", "⌘"}, {"control", "⌃", "⌃"}, {"shift", "⇧", "⇧"}, {"option", "⌥", "⌥"}}
@@ -2122,7 +2131,7 @@ func (m *App) desktopInputBar(p *MobileDesktopPage) {
 // letters, and hide.
 func (p *MobileDesktopPage) accessoryActions() []keyboardbar.Action {
 	var actions []keyboardbar.Action
-	for _, k := range desktopKeys {
+	for _, k := range desktopKeys() {
 		actions = append(actions, keyboardbar.Action{ID: "key-" + k.key, Label: k.label, Cap: k.cap})
 	}
 	if !p.WindowOnly {
@@ -2132,7 +2141,7 @@ func (p *MobileDesktopPage) accessoryActions() []keyboardbar.Action {
 	for _, k := range desktopModifiers {
 		more.Items = append(more.Items, keyboardbar.Action{ID: "mod-" + k.key, Label: k.label, Cap: k.cap, Selected: desktopHasModifier(p.modifier, k.key)})
 	}
-	for _, keys := range [][]desktopKeyDef{desktopArrowKeys, desktopLetterKeys} {
+	for _, keys := range [][]desktopKeyDef{desktopArrowKeys, desktopLetterKeys()} {
 		for _, k := range keys {
 			more.Items = append(more.Items, keyboardbar.Action{ID: "key-" + k.key, Label: k.label, Cap: k.cap})
 		}

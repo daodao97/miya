@@ -31,6 +31,40 @@ func TestAllowedSenderFailClosedAndMatching(t *testing.T) {
 	if AllowedSender(cfg, InboundMessage{SenderID: "999", SenderHandle: "mallory"}) {
 		t.Fatal("expected unauthorized sender denied")
 	}
+	// Mutable display name (SenderName) must NEVER bypass AllowedUsers on Telegram or Slack.
+	if AllowedSender(cfg, InboundMessage{Kind: bot.ChannelKindTelegram, SenderID: "999", SenderHandle: "mallory", SenderName: "12345"}) {
+		t.Fatal("Telegram SenderName matching allowed SenderID must be denied")
+	}
+	if AllowedSender(cfg, InboundMessage{Kind: bot.ChannelKindTelegram, SenderID: "999", SenderHandle: "mallory", SenderName: "@alice"}) {
+		t.Fatal("Telegram SenderName matching allowed @handle must be denied")
+	}
+	slackCfg := bot.ChannelConfig{Kind: bot.ChannelKindSlack, AllowedUsers: []string{"U12345", "@bob"}}
+	if AllowedSender(slackCfg, InboundMessage{Kind: bot.ChannelKindSlack, SenderID: "U99999", SenderName: "U12345"}) {
+		t.Fatal("Slack SenderName matching allowed SenderID must be denied")
+	}
+	if !AllowedSender(slackCfg, InboundMessage{Kind: bot.ChannelKindSlack, SenderID: "U12345", SenderName: "Any Name"}) {
+		t.Fatal("Slack verified SenderID must be allowed")
+	}
+}
+
+func TestTelegramAdapterScrubsTokenFromErrors(t *testing.T) {
+	secret := "123456:SUPER-SECRET-TG-TOKEN"
+	// Closed server triggers a *url.Error whose raw error contains the full API URL with token.
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := srv.URL
+	srv.Close()
+
+	adapter := &TelegramAdapter{BotID: "bot_1", ChannelID: "ch_1", Token: secret, BaseURL: closedURL, Client: srv.Client()}
+	if _, err := adapter.poll(context.Background(), 0); err == nil {
+		t.Fatal("expected poll error on closed server")
+	} else if strings.Contains(err.Error(), secret) {
+		t.Fatalf("poll error leaked telegram token: %q", err.Error())
+	}
+	if err := adapter.Send(context.Background(), OutboundReply{ChatID: "42", Text: "hi"}); err == nil {
+		t.Fatal("expected send error on closed server")
+	} else if strings.Contains(err.Error(), secret) {
+		t.Fatalf("send error leaked telegram token: %q", err.Error())
+	}
 }
 
 func TestTelegramAdapterPollAndSend(t *testing.T) {

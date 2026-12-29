@@ -7,7 +7,7 @@
 简单克制, 刚好够用
 
 [![Package](https://github.com/daodao97/miya/actions/workflows/package.yml/badge.svg)](https://github.com/daodao97/miya/actions/workflows/package.yml)
-![Platforms](https://img.shields.io/badge/platform-macOS%20·%20Windows%20·%20Linux%20server%20·%20iOS%20·%20Android-6c5ce7)
+![Platforms](https://img.shields.io/badge/platform-macOS%20·%20Windows%20·%20Linux%20desktop%20·%20Linux%20server%20·%20iOS%20·%20Android-6c5ce7)
 
 <img src="assets/readme/hero.png" alt="Miya 的桌面主窗口和手机端" />
 
@@ -79,5 +79,6 @@ Miya 在同一窗口与后台服务中管理 Codex、Claude Code、Pi 与 Antigr
 - [Linux 服务器](docs/server.md)
 - [设计取舍](docs/domain-decisions.md)
 - [Agent Profile 设计](docs/agent-profile-design.md)
+- [MCP 瘦身与「薄网关 + Skill」演进方案](docs/mcp-slimming-plan.md)
 - [Mira 功能调研与 Miya 设计建议](docs/mira-analysis.md)
 - [Alma 与 Miya 对照研究](docs/alma-analysis.md)

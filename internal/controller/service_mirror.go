@@ -39,7 +39,7 @@ func NewWindowController() *Controller {
 	store, err := workspaces.Load()
 	if err != nil {
 		c := NewMirrorController()
-		c.Remote = svcclient.NewClosedClient()
+		c.setRemote(svcclient.NewClosedClient())
 		c.SetStatus(err.Error())
 		uiruntime.OnCleanup(func() { c.Cancel(); c.Remote.Close() })
 		return c
@@ -130,7 +130,7 @@ func NewServiceWindow(workspace string, connect func() (*svcclient.Client, svcpr
 	log.Printf("miya: waiting for background service: %v", err)
 	// A closed transport keeps every action on the remote path. A nil remote
 	// would make a mirror fall through to the local agent implementations.
-	c.Remote = svcclient.NewClosedClient()
+	c.setRemote(svcclient.NewClosedClient())
 	c.SetStatus("Waiting for background service: " + err.Error())
 	c.watchService(c.Remote)
 	return c
@@ -182,11 +182,20 @@ func NewMirrorController() *Controller {
 	return c
 }
 
+func (c *Controller) setRemote(cl *svcclient.Client) {
+	c.Remote = cl
+	c.remoteAtomic.Store(cl)
+}
+
+func (c *Controller) remoteClient() *svcclient.Client {
+	return c.remoteAtomic.Load()
+}
+
 func (c *Controller) forward(op string, args any) { c.Remote.Notify(op, args) }
 
 // attachService starts mirroring a connected service.
 func (c *Controller) AttachService(cl *svcclient.Client, st svcproto.State) {
-	c.Remote = cl
+	c.setRemote(cl)
 	c.agentUpdatesAt = time.Time{}
 	c.DesktopReadPending = nil
 	c.Mirror.Messages = map[int][]model.Message{}

@@ -20,6 +20,10 @@ func TestDecideByAccess(t *testing.T) {
 	push := claudeAsk("Bash", map[string]string{"command": "git push"})
 	fetch := claudeAsk("WebFetch", map[string]string{"url": "https://x"})
 	report := claudeAsk("mcp__miya__report_result", nil)
+	miyaRead := claudeAsk("mcp__miya__miya_read", nil)
+	miyaManage := claudeAsk("mcp__miya__miya_manage", nil)
+	miyaAuto := claudeAsk("mcp__miya__miya_automation", nil)
+	startTask := claudeAsk("mcp__miya__start_task", nil)
 	codex := Ask{Command: "curl -X POST https://x"}
 	type want struct{ decided, allow bool }
 	cases := []struct {
@@ -38,6 +42,13 @@ func TestDecideByAccess(t *testing.T) {
 		{"web under edit", AccessEdit, fetch, want{true, false}},
 		{"codex under edit", AccessEdit, codex, want{true, false}},
 		{"report under read", AccessRead, report, want{true, true}},
+		{"miya_read under read", AccessRead, miyaRead, want{true, true}},
+		{"miya_manage refused under read", AccessRead, miyaManage, want{true, false}},
+		{"miya_manage refused under edit", AccessEdit, miyaManage, want{true, false}},
+		{"miya_automation refused under edit", AccessEdit, miyaAuto, want{true, false}},
+		{"start_task refused under read", AccessRead, startTask, want{true, false}},
+		{"miya_manage waits under external", AccessExternal, miyaManage, want{false, false}},
+		{"miya_manage allowed under full", AccessFull, miyaManage, want{true, true}},
 		{"edit under read", AccessRead, edit, want{true, false}},
 		{"command under read", AccessRead, tests, want{true, false}},
 		{"read-only command under read", AccessRead, claudeAsk("Bash", map[string]string{"command": "git log --oneline -3"}), want{true, true}},

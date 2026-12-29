@@ -3,7 +3,9 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +14,8 @@ import (
 
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
+	svcclient "miya/internal/service/client"
+	svcproto "miya/internal/service/protocol"
 	"miya/internal/translate"
 )
 
@@ -108,4 +112,37 @@ func TestTranslationSettingsAreTheServicesForWindowsAndPhones(t *testing.T) {
 	if !c.Translation.Off || c.Translation.Target != "en" || c.Translation.Agent != "" {
 		t.Fatalf("phone's change not kept: %+v", c.Translation)
 	}
+}
+
+func TestRemoteClientAtomicAccessDuringAttachService(t *testing.T) {
+	c := NewMirrorController()
+	c.Run = func(f func()) { f() }
+	oldClient := svcclient.NewClosedClient()
+	c.setRemote(oldClient)
+
+	a, b := net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, err := b.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	nextClient := svcclient.NewClient(a)
+	t.Cleanup(func() { nextClient.Close() })
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		got := c.awaitReconnect(oldClient, 2*time.Second)
+		if got != nextClient {
+			t.Errorf("awaitReconnect returned %p, want %p", got, nextClient)
+		}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	c.AttachService(nextClient, svcproto.State{Cwd: t.TempDir()})
+	wg.Wait()
 }

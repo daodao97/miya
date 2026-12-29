@@ -14,6 +14,7 @@ import (
 	agentmeta "miya/internal/agent/catalog"
 	codex "miya/internal/agent/codex/native"
 	"miya/internal/agent/codex/projection"
+	"miya/internal/async"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/checkpoints"
@@ -181,4 +182,74 @@ func TestControllerCheckpointsOverlapAlertDiffAndSafeRestore(t *testing.T) {
 	if string(got) != "package main\n" {
 		t.Fatalf("main.go not restored: %q", string(got))
 	}
+}
+
+func TestSweepCheckpointsOnceAsyncDispatchAndCancel(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	repo := initControllerTestRepo(t)
+
+	ex := async.NewExecutor()
+	quit := make(chan struct{})
+	loopDone := make(chan struct{})
+	go func() {
+		ex.Loop(quit)
+		close(loopDone)
+	}()
+	t.Cleanup(func() {
+		close(quit)
+		<-loopDone
+	})
+
+	c := newBareTestController(t, t.TempDir())
+	c.Run = ex.Push
+	ex.Do(func() {
+		c.checkpointsManager()
+		c.ProjectCache[repo] = nil
+	})
+
+	// Create an old hidden checkpoint ref whose committer date is past DefaultRetention.
+	treeCmd := exec.Command("git", "-C", repo, "rev-parse", "HEAD^{tree}")
+	treeOut, err := treeCmd.Output()
+	if err != nil {
+		t.Fatalf("rev-parse tree: %v", err)
+	}
+	oldTime := time.Now().Add(-checkpoints.DefaultRetention - 48*time.Hour).Format(time.RFC3339)
+	commitCmd := exec.Command("git", "-C", repo, "commit-tree", strings.TrimSpace(string(treeOut)), "-m", "old checkpoint")
+	commitCmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Miya",
+		"GIT_AUTHOR_EMAIL=miya@localhost",
+		"GIT_COMMITTER_NAME=Miya",
+		"GIT_COMMITTER_EMAIL=miya@localhost",
+		"GIT_AUTHOR_DATE="+oldTime,
+		"GIT_COMMITTER_DATE="+oldTime,
+	)
+	commitOut, err := commitCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("commit-tree: %v\n%s", err, commitOut)
+	}
+	ref := checkpoints.RefName("expired-conv", "t1", "before")
+	if out, err := exec.Command("git", "-C", repo, "update-ref", ref, strings.TrimSpace(string(commitOut))).CombinedOutput(); err != nil {
+		t.Fatalf("update-ref: %v\n%s", err, out)
+	}
+
+	// Mutate ProjectCache concurrently on the executor while sweepCheckpointsOnce
+	// runs off the main thread to prove there is no data race and dirs is populated.
+	ex.Push(func() {
+		c.ProjectCache[filepath.Join(repo, "other-non-git")] = nil
+	})
+	c.sweepCheckpointsOnce(context.Background())
+
+	out, err := exec.Command("git", "-C", repo, "for-each-ref", checkpoints.RefPrefix+"/").CombinedOutput()
+	if err != nil {
+		t.Fatalf("for-each-ref: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("expired checkpoint ref was not swept: %q", string(out))
+	}
+
+	// Canceled context must exit promptly even if Dispatch never runs.
+	c.Run = func(func()) {}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c.sweepCheckpointsOnce(canceledCtx)
 }

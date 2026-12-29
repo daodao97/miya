@@ -98,10 +98,10 @@ func (app *App) autoCall(op string, r automation.Request, done func(json.RawMess
 		done(raw, err)
 		app.Bump()
 	}
-	if c.State().Remote != nil {
+	if remote := c.State().Remote; remote != nil {
 		go func() {
 			var out json.RawMessage
-			err := c.State().Remote.Call(op, r, &out)
+			err := remote.Call(op, r, &out)
 			c.Dispatch(func() { complete(out, err) })
 		}()
 		return
@@ -162,10 +162,10 @@ func (app *App) loadAutomations() {
 		a.lastRaw = append(a.lastRaw[:0], raw...)
 		app.Bump()
 	}
-	if c.State().Remote != nil {
+	if remote := c.State().Remote; remote != nil {
 		go func() {
 			var out json.RawMessage
-			err := c.State().Remote.Call("automationList", automation.Request{}, &out)
+			err := remote.Call("automationList", automation.Request{}, &out)
 			c.Dispatch(func() { handle(out, err) })
 		}()
 	} else {

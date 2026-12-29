@@ -16,7 +16,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:$PATH"
 export MIYA_ISOLATED_DIR="${MIYA_ISOLATED_DIR:-$HOME/Library/Application Support/Miya-dev}"
-APP=build/darwin-arm64/Miya.app
+case "$(uname -m)" in
+	arm64|aarch64) ARCH=arm64 ;;
+	x86_64|amd64) ARCH=amd64 ;;
+	*) echo "unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+APP="build/darwin-$ARCH/Miya.app"
 BIN="$PWD/$APP/Contents/MacOS/Miya"
 SOCK="$MIYA_ISOLATED_DIR/service.sock"
 
@@ -56,7 +61,7 @@ case "${1:-run}" in
 run)
 	shift || true
 	if [ "${1:-}" != "--no-build" ]; then
-		./scripts/build-macos.sh -platform darwin/arm64
+		./scripts/build-macos.sh -platform "darwin/$ARCH"
 	fi
 	mkdir -p "$MIYA_ISOLATED_DIR"
 	# Run the binary itself: open(1) would hand the bundle ID to the installed app.

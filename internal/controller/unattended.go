@@ -156,7 +156,10 @@ func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) auto
 		return automation.Answer{}
 	}
 	ask := askOf(a)
-	if strings.HasPrefix(ask.Tool, "mcp__miya__") || access == agentpolicy.Read && ask.Tool == "Bash" && approval.ReadOnlyCommand(approval.BashCommand(ask)) {
+	if tool, ok := strings.CutPrefix(ask.Tool, "mcp__miya__"); ok && automation.SafeUnattendedMiyaTool(tool) {
+		return automation.Answer{Decided: true, Allow: true}
+	}
+	if access == agentpolicy.Read && ask.Tool == "Bash" && approval.ReadOnlyCommand(approval.BashCommand(ask)) {
 		return automation.Answer{Decided: true, Allow: true}
 	}
 	local, what := approval.Classify(c.ThreadWorkspace(t.ID), ask)

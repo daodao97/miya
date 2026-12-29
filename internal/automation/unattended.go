@@ -57,6 +57,39 @@ func (rn *Runner) Unattended(thread int, ask Ask) Answer {
 	return Answer{}
 }
 
+// safeUnattendedMiyaTools is the strict allowlist of Miya MCP tools that
+// unattended automation runs and restricted delegated tasks may invoke without
+// explicit approval: read-only inspection, status updates, and run reporting.
+var safeUnattendedMiyaTools = map[string]bool{
+	// Core read/status/report tools.
+	"miya_read":     true,
+	"report_result": true,
+	"read_task":     true,
+	"wait_task":     true,
+	"list_threads":  true,
+	"read_thread":   true,
+	"thread_status": true,
+	"update_status": true,
+	// Legacy read-only inspection aliases.
+	"list_agents":       true,
+	"list_tasks":        true,
+	"list_projects":     true,
+	"list_bots":         true,
+	"list_automations":  true,
+	"runtime_info":      true,
+	"search_memory":     true,
+	"agent_config_read": true,
+	"panel_read":        true,
+	"layout_read":       true,
+}
+
+// SafeUnattendedMiyaTool reports whether tool (without the "mcp__miya__" prefix)
+// is in the strict allowlist of read/status/report Miya MCP tools safe to
+// auto-approve for unattended runs and restricted delegated tasks.
+func SafeUnattendedMiyaTool(tool string) bool {
+	return safeUnattendedMiyaTools[tool]
+}
+
 // decide answers ask for an automation with access, whose run works in
 // dir, and says what was asked for.
 func decide(access Access, dir string, ask Ask) (Answer, string) {
@@ -68,7 +101,7 @@ func decide(access Access, dir string, ask Ask) (Answer, string) {
 	if ask.Tool == "ExitPlanMode" && access == AccessRead {
 		return Answer{Decided: true, Message: "This automation is read only (access: read), so there is no plan to carry out. Report what you found with report_result, and if a change should be made, set needs_user with user_action saying which."}, "leave plan mode"
 	}
-	if strings.HasPrefix(ask.Tool, "mcp__miya__") {
+	if tool, ok := strings.CutPrefix(ask.Tool, "mcp__miya__"); ok && SafeUnattendedMiyaTool(tool) {
 		return Answer{Decided: true, Allow: true}, what
 	}
 	if access == AccessRead && ask.Tool == "Bash" && approval.ReadOnlyCommand(approval.BashCommand(ask)) {

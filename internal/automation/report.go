@@ -241,16 +241,19 @@ func ReportedNote(told Run) string {
 	return fmt.Sprintf("\n\nThe user was last notified about this automation after the run of %s, which said:\n%s\nLater runs found nothing new and were not notified. Do not report again what that notice already said; report what is new since.", FormatTime(told.Started), what)
 }
 
-// runText is the message a run sends: RunMessage, and what the person was
-// last told when quiet runs came after it.
-func (rn *Runner) runText(a Automation, prev *Run, ev WakeEvent) string {
+// runText is the message a run sends: RunMessage, pending review decisions,
+// and what the person was last told when quiet runs came after it. It returns
+// the message along with the review IDs included so the caller can mark them
+// delivered only after Submit succeeds.
+func (rn *Runner) runText(a Automation, prev *Run, ev WakeEvent) (string, []string) {
 	msg := RunMessage(a, prev, ev)
-	msg += rn.reviewNote(a.ID)
+	note, deliveredReviews := rn.reviewNote(a.ID)
+	msg += note
 	if a.NoCarryOver {
-		return msg
+		return msg, deliveredReviews
 	}
 	if told := rn.Store.lastNotified(a.ID); told != nil && (prev == nil || !told.Started.Equal(prev.Started)) {
 		msg += ReportedNote(*told)
 	}
-	return msg
+	return msg, deliveredReviews
 }

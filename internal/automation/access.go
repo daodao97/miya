@@ -64,6 +64,9 @@ func AccessText(a Access) string {
 
 // notifyText says when runs notify.
 func notifyText(a Automation) string {
+	if a.NotifyNever {
+		return "never"
+	}
 	if a.NotifyEveryRun {
 		return "every run"
 	}

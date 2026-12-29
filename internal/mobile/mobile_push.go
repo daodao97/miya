@@ -138,7 +138,7 @@ func (m *App) requestPush() {
 			if e != nil || status == permissionflow.Denied {
 				m.pushRequesting = false
 				m.pushError = tr("Allow Miya notifications in Settings")
-				uiruntime.Invalidate()
+				m.Refresh()
 				return
 			}
 			if runtime.GOOS == "android" {
@@ -146,6 +146,7 @@ func (m *App) requestPush() {
 				m.pushRequesting = false
 				m.pushLive, m.pushError = true, ""
 				m.syncPush()
+				m.Refresh()
 			} else {
 				go m.registerPush(m.pushToken)
 			}
@@ -227,7 +228,7 @@ func (m *App) showLiveNotice(n notification.LiveMessage) {
 	id, data := n.ID, n.Data
 	// Taps reach OnNotificationClick (setupPush), which the ID tells what to
 	// open.
-	shown := mygo.NewNotification(mygo.NotificationOptions{ID: notificationID(id, data), Title: tr(n.Title), Body: n.Body, Group: n.Group, Data: data})
+	shown := mygo.NewNotification(mygo.NotificationOptions{ID: notificationID(id, data), Title: n.Title, Body: n.Body, Group: n.Group, Data: data})
 	if err := shown.Show(); err != nil {
 		log.Printf("miya: notification: %v", err)
 		shown.Close()
@@ -253,7 +254,7 @@ func (m *App) finishPushRegistration(previous, token string, err error) {
 	if err != nil {
 		log.Printf("miya: APNs registration failed: %v", err)
 		m.pushError = tr("Unable to register for notifications. Check system notification settings.")
-		uiruntime.Invalidate()
+		m.Refresh()
 		return
 	}
 	m.setPushToken(token)
@@ -264,4 +265,5 @@ func (m *App) setPushToken(token string) {
 	m.pushToken = token
 	m.pushError = ""
 	m.syncPush()
+	m.Refresh()
 }

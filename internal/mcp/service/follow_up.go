@@ -21,7 +21,11 @@ func (api *Service) followUp(r mcpproto.Request) (any, error) {
 	if err != nil {
 		return nil, errors.New("Supply a due time in RFC 3339 format, including its timezone")
 	}
-	caller, call, err := api.CallerWithArguments("follow_up", r.Arguments)
+	tool, raw := r.IdentityTool(), r.IdentityArguments()
+	if tool == "" {
+		tool = "follow_up"
+	}
+	caller, call, err := api.CallerWithArguments(tool, raw)
 	if err != nil {
 		return nil, err
 	}

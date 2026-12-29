@@ -49,8 +49,12 @@ else:
             tar.add(identity, arcname='release.json')
     with archive.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    protocol_source = (pathlib.Path(__file__).resolve().parent.parent / 'internal/service/protocol/svcproto.go').read_text()
-    protocol = int(re.search(r'const Version = (\d+)', protocol_source)[1])
+    protocol_path = pathlib.Path(__file__).resolve().parent.parent / 'internal/service/protocol/svcproto.go'
+    protocol_source = protocol_path.read_text()
+    match = re.search(r'const Version = (\d+)', protocol_source)
+    if match is None:
+        parser.error(f'could not find `const Version = <int>` in {protocol_path}')
+    protocol = int(match.group(1))
     manifest = {'version': args.version, 'protocol': protocol, 'packages': {args.target: {
         'url': f'https://github.com/daodao97/miya/releases/download/v{args.version}/{name}',
         'size': archive.stat().st_size, 'sha256': digest}}}

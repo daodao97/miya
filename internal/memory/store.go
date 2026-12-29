@@ -140,9 +140,10 @@ func (s *Store) load(scope Scope) (document, error) {
 	}
 	if err != nil {
 		err = fmt.Errorf("Memory scope unavailable (original file preserved): %w", err)
+		return document{}, err
 	}
-	s.scopes[scope] = cached{doc: d, err: err}
-	return clone(d), err
+	s.scopes[scope] = cached{doc: d}
+	return clone(d), nil
 }
 
 // read is a borrowed immutable view, valid only while the store lock is held.
@@ -152,7 +153,10 @@ func (s *Store) read(scope Scope) (document, error) {
 		return v.doc, v.err
 	}
 	_, err := s.load(scope)
-	return s.scopes[scope].doc, err
+	if err != nil {
+		return document{}, err
+	}
+	return s.scopes[scope].doc, nil
 }
 func validateDocument(d document) error {
 	if agent := d.Settings.ExtractionAgent(); agent != "codex" && agent != "claude-code" {

@@ -287,10 +287,7 @@ func launchKey(l provider.Launch) string {
 
 // codexBusy is whether a Codex conversation is running a turn.
 func (c *Controller) codexBusy() bool {
-	if c.Threads == nil {
-		return false
-	}
-	for _, t := range c.Threads() {
+	for _, t := range c.AllThreads() {
 		if t.Busy && (t.Agent == "" || t.Agent == model.AgentCodex) {
 			return true
 		}
@@ -326,15 +323,16 @@ func (c *Controller) restartCodexForProviders() {
 	}
 
 	for _, rt := range runtimes {
-		if rt.Client == nil && !rt.Connecting {
+		active, applied := c.codexRuntimes().providerCheckInfo(rt.ProfileID)
+		if !active {
 			continue
 		}
 		_, launch, _, err := c.codexLaunchForProfile(rt.ProfileID)
-		if err == nil && launchKey(launch) == rt.Applied {
-			rt.Stale = false
+		if err == nil && launchKey(launch) == applied {
+			c.codexRuntimes().MarkStale(rt.ProfileID, false)
 			continue
 		}
-		rt.Stale = true
+		c.codexRuntimes().MarkStale(rt.ProfileID, true)
 		if c.codexBusyForProfile(rt.ProfileID) {
 			continue
 		}

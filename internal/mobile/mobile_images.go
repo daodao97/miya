@@ -40,10 +40,7 @@ type mobileMarkdownImages struct {
 // composerPhoto reads the preview asynchronously and caches it under the
 // attachment path so the locally sent message can show the same preview.
 func composerPhoto(ctx context.Context, path string) ui.ImageSource {
-	widgets.ImageMu.Lock()
-	cached := widgets.ImageCache[path]
-	widgets.ImageMu.Unlock()
-	if cached != nil {
+	if cached, ok := widgets.GetCachedImage(path); ok && cached != nil {
 		return cached
 	}
 
@@ -61,9 +58,7 @@ func composerPhoto(ctx context.Context, path string) ui.ImageSource {
 	if err != nil || ctx.Err() != nil {
 		return nil
 	}
-	widgets.ImageMu.Lock()
-	widgets.ImageCache[path] = img
-	widgets.ImageMu.Unlock()
+	widgets.SetCachedImage(path, img)
 	return img
 }
 
@@ -226,9 +221,7 @@ func StorePhonePreview(path string, data []byte) error {
 	if err := fsutil.WriteFileAtomic(path, func(f *os.File) error { _, err := f.Write(data); return err }); err != nil {
 		return err
 	}
-	widgets.ImageMu.Lock()
-	widgets.ImageCache[path] = img
-	widgets.ImageMu.Unlock()
+	widgets.SetCachedImage(path, img)
 	phonetransfer.PruneOldUploads(filepath.Dir(path))
 	return nil
 }

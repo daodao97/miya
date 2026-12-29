@@ -164,6 +164,9 @@ func (p *Pairing) startFull(ctx context.Context, dir string, gen int) (*remote.B
 	if udpHost, ok := host.(interface{ ServeUDP(net.Conn) }); ok {
 		options.DesktopUDP = udpHost.ServeUDP
 	}
+	if fileHost, ok := host.(interface{ AllowRemoteFile(string) bool }); ok {
+		options.AllowRemoteFile = fileHost.AllowRemoteFile
+	}
 	return remote.Start(ctx, options)
 }
 

@@ -86,11 +86,13 @@ func (rn *Runner) worktreeReady(id string, r *ActiveRun, w worktree.Worktree, er
 	rn.Store.UpdateRun(id, r.started, func(run *Run) { run.Worktree, run.WorktreeState = &w, WorktreeActive })
 	rn.host.AddWorkspace(w.Dir)
 	a := rn.Store.Automations[i]
-	thread := rn.Submit(model.SendRequest{Agent: a.Agent, ProfileID: a.EffectiveProfileID(), Project: w.Dir, Text: rn.runText(a, prev, r.ev) + worktreeNote(w), Policy: a.Access.Policy(), MemoryControl: true, From: automationSource(a)})
+	text, deliveredReviews := rn.runText(a, prev, r.ev)
+	thread := rn.Submit(model.SendRequest{Agent: a.Agent, ProfileID: a.EffectiveProfileID(), Project: w.Dir, Text: text + worktreeNote(w), Policy: a.Access.Policy(), MemoryControl: true, From: automationSource(a)})
 	if thread == 0 {
 		rn.finish(id, Failed, model.AgentName(a.Agent)+" is not ready")
 		return
 	}
+	rn.markReviewsDelivered(deliveredReviews)
 	rn.attach(id, a, r, thread)
 	rn.Persist()
 }

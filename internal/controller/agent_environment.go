@@ -36,18 +36,12 @@ func (c *Controller) SetAgentEnvironment(distribution string) {
 	c.antigravityAdapter().Discover()
 	// Only idle sessions can change environment. Invalidate the previous client
 	// generation before closing it, so delayed events cannot overwrite new state.
-	for _, rt := range c.codexRuntimes().All() {
-		rt.Generation++
-		if rt.Cancel != nil {
-			rt.Cancel()
-		}
-		if rt.Client != nil {
-			old := rt.Client
-			rt.Client = nil
-			go old.Close()
-		}
-		rt.Connecting = false
-		rt.Ready = false
+	cancels, oldClients := c.codexRuntimes().resetAll()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, old := range oldClients {
+		go old.Close()
 	}
 	c.connectionID++
 	if c.connectionCancel != nil {

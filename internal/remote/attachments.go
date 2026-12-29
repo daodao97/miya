@@ -55,8 +55,9 @@ type attachment struct {
 }
 
 type attachmentHub struct {
-	mu       sync.Mutex
-	sessions map[string]*attachmentSession
+	mu              sync.Mutex
+	sessions        map[string]*attachmentSession
+	allowRemoteFile func(string) bool
 }
 
 type attachmentSession struct {
@@ -209,8 +210,8 @@ func (h *attachmentHub) handler(files http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		id := strings.TrimPrefix(r.URL.Path, attachmentPrefix)
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !validAttachmentID(id, 16) || !validAttachmentID(token, 32) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || !validAttachmentID(id, 16) || !validAttachmentID(token, 32) {
 			http.NotFound(w, r)
 			return
 		}

@@ -157,8 +157,12 @@ def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
     stage = target.parent / f".Miya-install-{stamp}.app"
     backup = target.parent / f".Miya-backup-{stamp}"
 
-    subprocess.run(["/usr/bin/ditto", str(source), str(stage)], check=True)
-    verify_codesign(stage)
+    try:
+        subprocess.run(["/usr/bin/ditto", str(source), str(stage)], check=True)
+        verify_codesign(stage)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
 
     old_moved = False
     try:
@@ -167,8 +171,9 @@ def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
             old_moved = True
         os.rename(stage, target)
     except BaseException:
-        if old_moved and not target.exists():
+        if old_moved and not target.exists() and backup.exists():
             os.rename(backup, target)
+        shutil.rmtree(stage, ignore_errors=True)
         raise
 
     rel_bin = Path("Contents/MacOS/Miya")
@@ -178,7 +183,18 @@ def atomic_install(source: Path, target: Path) -> tuple[Path | None, str]:
         raise RuntimeError(
             f"installed binary hash differs from build; keep backup {backup} and investigate"
         )
-    verify_codesign(target)
+    try:
+        verify_codesign(target)
+    except BaseException:
+        if old_moved and backup.exists():
+            failed = target.parent / f".Miya-failed-{stamp}.app"
+            if target.exists():
+                os.rename(target, failed)
+            os.rename(backup, target)
+            shutil.rmtree(failed, ignore_errors=True)
+        elif not old_moved and target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+        raise
     return (backup if old_moved else None), actual
 
 
@@ -258,7 +274,7 @@ def lsregister_register(path: Path) -> None:
     )
 
 
-def stale_lsregister_paths(target: Path) -> list[str]:
+def stale_lsregister_paths(target: Path, root: Path | None = None) -> list[str]:
     if not LSREGISTER.is_file():
         return []
     proc = subprocess.run(
@@ -269,6 +285,7 @@ def stale_lsregister_paths(target: Path) -> list[str]:
     )
     if proc.returncode != 0:
         return []
+    repo_build = ((root if root is not None else repo_root()) / "build").resolve()
     target_str = str(target)
     found: list[str] = []
     seen: set[str] = set()
@@ -290,10 +307,15 @@ def stale_lsregister_paths(target: Path) -> list[str]:
         ):
             continue
         parts = p.parts
+        try:
+            p.resolve(strict=False).relative_to(repo_build)
+            in_repo_build = True
+        except ValueError:
+            in_repo_build = False
         if (
             not p.exists()
             or ".Trash" in parts
-            or "build" in parts
+            or in_repo_build
             or p.parent == target.parent
         ):
             seen.add(raw)
@@ -307,10 +329,12 @@ def cleanup_stale_installs(
     target: Path,
     *,
     keep_build: bool = False,
+    keep_backup: Path | None = None,
 ) -> dict:
     removed_backups: list[str] = []
     removed_build_apps: list[str] = []
     unregistered: list[str] = []
+    keep_backup_resolved = keep_backup.resolve() if keep_backup is not None else None
 
     for pattern in (".Miya-backup-*", ".Miya-install-*.app"):
         for path in sorted(target.parent.glob(pattern)):
@@ -318,6 +342,8 @@ def cleanup_stale_installs(
                 continue
             if lsregister_unregister(path):
                 unregistered.append(str(path))
+            if keep_backup_resolved is not None and path.resolve() == keep_backup_resolved:
+                continue
             shutil.rmtree(path, ignore_errors=True)
             if not path.exists():
                 removed_backups.append(str(path))
@@ -338,7 +364,7 @@ def cleanup_stale_installs(
             if not app_path.exists():
                 removed_build_apps.append(str(app_path))
 
-    for stale in stale_lsregister_paths(target):
+    for stale in stale_lsregister_paths(target, root=root):
         if stale in unregistered:
             continue
         if lsregister_unregister(stale):
@@ -368,6 +394,31 @@ def query_service_status(status_script: Path, target: Path) -> dict | None:
         return None
 
 
+def wait_for_service_upgrade(
+    status_script: Path,
+    target: Path,
+    *,
+    timeout: float = 3.0,
+    interval: float = 0.25,
+) -> tuple[dict | None, dict]:
+    deadline = time.monotonic() + max(0.0, timeout)
+    after_status: dict | None = None
+    summary: dict = {"status": "unverified", "deferred": False}
+    while True:
+        after_status = query_service_status(status_script, target)
+        summary = (
+            classify_service_upgrade(after_status)
+            if after_status is not None
+            else {"status": "unverified", "deferred": False}
+        )
+        if summary["status"] not in ("outdated_idle", "unverified") or time.monotonic() >= deadline:
+            return after_status, summary
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return after_status, summary
+        time.sleep(min(interval, remaining))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", default=default_arch(), choices=["arm64", "amd64"])
@@ -376,12 +427,21 @@ def main() -> int:
     parser.add_argument("--no-reopen", action="store_true", help="Install only; skip quit/open")
     parser.add_argument("--keep-build", action="store_true", help="Keep local build/darwin-*/Miya.app after install")
     parser.add_argument("--allow-regression", action="store_true", help="Proceed after reviewing build-input differences")
+    parser.add_argument("--offline", action="store_true", help="Skip git fetch origin and validate against local refs")
+    parser.add_argument("--allow-offline", action="store_true", help="Warn and fall back to local refs if git fetch origin fails")
     args = parser.parse_args()
 
     root = repo_root()
     source = root / f"build/darwin-{args.arch}/Miya.app"
     target = Path(args.target).resolve()
-    manifest = provenance.prepare(root, "macos", str(target), args.allow_regression)
+    manifest = provenance.prepare(
+        root,
+        "macos",
+        str(target),
+        args.allow_regression,
+        offline=args.offline,
+        allow_offline=args.allow_offline,
+    )
     binary = source / "Contents/MacOS/Miya"
     sidecar = source.with_suffix(".provenance.json")
 
@@ -429,11 +489,11 @@ def main() -> int:
             window_status = f"unverified: {err}"
         print(json.dumps({"window": window_status}, ensure_ascii=False), flush=True)
 
-    cleanup_summary = cleanup_stale_installs(
-        root,
-        source,
+    settle_timeout = 3.0 if window_status == "reopened" else 0.0
+    _, service_summary = wait_for_service_upgrade(
+        status_script,
         target,
-        keep_build=args.keep_build or args.no_build,
+        timeout=settle_timeout,
     )
 
     print("=== Running Miya processes ===")
@@ -443,12 +503,18 @@ def main() -> int:
     print("=== After install ===")
     subprocess.run([sys.executable, str(status_script), "--app", str(target)], check=False)
 
-    after_status = query_service_status(status_script, target)
-    service_summary = (
-        classify_service_upgrade(after_status)
-        if after_status is not None
-        else {"status": "unverified", "deferred": False}
+    verification_ok = (
+        (args.no_reopen or window_status == "reopened")
+        and service_summary.get("status") in ("upgraded", "not_running")
     )
+    cleanup_summary = cleanup_stale_installs(
+        root,
+        source,
+        target,
+        keep_build=args.keep_build or args.no_build,
+        keep_backup=None if verification_ok else backup,
+    )
+
     print("=== Verification summary ===")
     print(json.dumps({
         "installed": {"app": str(target), "sha256": digest, "backup": str(backup) if backup and backup.exists() else None},

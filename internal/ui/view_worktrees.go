@@ -97,7 +97,7 @@ func (app *App) reviewWorktree(p *panelProject, row worktree.Integration) {
 		app.C.Dispatch(func() {
 			result := widgets.GitWorktreeActionState{Directory: row.Directory, Patch: patch, Truncated: truncated}
 			if err != nil {
-				result.Message = tr(err.Error())
+				result.Message = err.Error()
 			} else if patch == "" {
 				result.Message = tr("No tracked changes to show.")
 			}
@@ -122,7 +122,7 @@ func (app *App) confirmWorktreeAction(p *panelProject, row worktree.Integration,
 		app.C.Dispatch(func() {
 			p.worktreeAction = widgets.GitWorktreeActionState{}
 			if err != nil {
-				p.worktreeAction.Message = tr(err.Error())
+				p.worktreeAction.Message = err.Error()
 			} else if confirmed {
 				p.worktreeAction.Message = tr("Git action completed.")
 			}

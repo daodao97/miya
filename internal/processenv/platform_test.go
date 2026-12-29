@@ -112,3 +112,88 @@ func TestProtocolPathsUseConfiguredMountRoot(t *testing.T) {
 		t.Fatal(string(back))
 	}
 }
+
+func TestBuildWSLCommandPassesSecretsViaEnvNotArgv(t *testing.T) {
+	baseEnv := []string{`PATH=C:\Windows`, "WSLENV=EXISTING/u", "UNCHANGED=same"}
+	cmdEnv := []string{
+		`PATH=C:\nodejs`,
+		`HOME=C:\Users\me`,
+		`MIYA_INTERNAL=skip`,
+		"UNCHANGED=same",
+		"ANTHROPIC_AUTH_TOKEN=super-secret-token",
+		"OPENAI_API_KEY=sk-secret-key",
+		"CUSTOM_OVERRIDE=new-value",
+	}
+	args, env := buildWSLCommand(
+		`C:\Windows\System32\wsl.exe`,
+		WSLTarget{Distribution: "Ubuntu", Binary: "claude"},
+		`C:\work`,
+		[]string{"claude", "--version"},
+		baseEnv,
+		cmdEnv,
+		func(k string) string {
+			if k == "UNCHANGED" {
+				return "same"
+			}
+			return ""
+		},
+	)
+	for _, a := range args {
+		if strings.Contains(a, "super-secret-token") || strings.Contains(a, "sk-secret-key") || strings.Contains(a, "new-value") {
+			t.Fatalf("secret leaked into wsl.exe argv: %q", a)
+		}
+	}
+	// Verify "--" immediately precedes t.Binary.
+	sepIdx := -1
+	for i, a := range args {
+		if a == "--" {
+			sepIdx = i
+			break
+		}
+	}
+	if sepIdx < 0 || sepIdx+1 >= len(args) || args[sepIdx+1] != "claude" {
+		t.Fatalf("missing -- before target binary in argv: %v", args)
+	}
+	envMap := make(map[string]string, len(env))
+	for _, e := range env {
+		if k, v, ok := strings.Cut(e, "="); ok {
+			envMap[k] = v
+		}
+	}
+	if envMap["ANTHROPIC_AUTH_TOKEN"] != "super-secret-token" || envMap["OPENAI_API_KEY"] != "sk-secret-key" || envMap["CUSTOM_OVERRIDE"] != "new-value" {
+		t.Fatalf("forwarded env missing from cmd.Env: %v", envMap)
+	}
+	for _, want := range []string{"EXISTING/u", "ANTHROPIC_AUTH_TOKEN/u", "OPENAI_API_KEY/u", "CUSTOM_OVERRIDE/u", "MIYA_WSL_ENV_KEYS/u"} {
+		if !strings.Contains(envMap["WSLENV"], want) {
+			t.Fatalf("WSLENV = %q missing %q", envMap["WSLENV"], want)
+		}
+	}
+	if envMap["MIYA_WSL_ENV_KEYS"] != "ANTHROPIC_AUTH_TOKEN:OPENAI_API_KEY:CUSTOM_OVERRIDE" {
+		t.Fatalf("MIYA_WSL_ENV_KEYS = %q", envMap["MIYA_WSL_ENV_KEYS"])
+	}
+}
+
+func TestWSLBootstrapRestoresForwardedEnvAndHandlesDoubleDash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash fixture")
+	}
+	home := t.TempDir()
+	// Simulate a user profile that tries to clobber a forwarded secret.
+	if err := os.WriteFile(filepath.Join(home, ".profile"), []byte("export OPENAI_API_KEY=from-profile\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/bash", "--noprofile", "--norc", "-c", wslBootstrap, "miya-wsl", "env", "--", "/bin/sh", "-c", `printf '%s|%s' "$OPENAI_API_KEY" "${MIYA_WSL_ENV_KEYS:-unset}"`)
+	cmd.Env = []string{
+		"HOME=" + home,
+		"PATH=/usr/bin:/bin",
+		"OPENAI_API_KEY=from-miya",
+		"MIYA_WSL_ENV_KEYS=OPENAI_API_KEY",
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("wslBootstrap failed: %v", err)
+	}
+	if string(out) != "from-miya|unset" {
+		t.Fatalf("wslBootstrap env = %q, want %q", out, "from-miya|unset")
+	}
+}

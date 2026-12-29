@@ -225,7 +225,7 @@ func (m *App) receivePairedAgents(f remote.Frame) {
 	m.paired.loading = false
 	m.paired.requestID = ""
 	if f.Error != "" {
-		m.paired.problem = tr(f.Error)
+		m.paired.problem = f.Error
 		return
 	}
 	m.paired.problem = ""

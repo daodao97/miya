@@ -264,10 +264,9 @@ func botAvatarIconStyled(shape, colorKey string, size float32, happy bool) {
 
 // BotAvatarHero renders an alive interactive hero mascot (used on the Bot
 // Welcome screen and the Avatar Picker stage) with:
-//   - bouncy entrance pop + friendly welcome blink
+//   - bouncy entrance pop + friendly one-shot welcome blink
 //   - smooth spring 3D body tilt & parallax eye-gaze tracking toward the cursor
 //   - click/tap to pet: squish-and-hop spring jump + happy ^ ^ smiling eyes
-//   - sparse natural eye blink while mounted (0% CPU between blinks, paint-only LivePose)
 func BotAvatarHero(shape, colorKey string, size float32, lookX, lookY ui.Reader[float32], happyOnMount bool) {
 	layers := botAvatarLayers(shape)
 	bodyColor := BotAvatarColor(colorKey)
@@ -296,11 +295,11 @@ func BotAvatarHero(shape, colorKey string, size float32, lookX, lookY ui.Reader[
 	// Fixed timer cancel slots so long-lived views never accumulate closures
 	// and rapid re-triggers cancel stale pending callbacks cleanly.
 	var (
-		blinkLoopCancel func()
-		blinkOpenCancel func()
-		petHopCancel    func()
-		petSettleCancel func()
-		happyEndCancel  func()
+		welcomeBlinkCancel func()
+		blinkOpenCancel    func()
+		petHopCancel       func()
+		petSettleCancel    func()
+		happyEndCancel     func()
 	)
 	cancelSlot := func(slot *func()) {
 		if *slot != nil {
@@ -316,7 +315,7 @@ func BotAvatarHero(shape, colorKey string, size float32, lookX, lookY ui.Reader[
 		})
 	}
 	ui.OnCleanup(func() {
-		cancelSlot(&blinkLoopCancel)
+		cancelSlot(&welcomeBlinkCancel)
 		cancelSlot(&blinkOpenCancel)
 		cancelSlot(&petHopCancel)
 		cancelSlot(&petSettleCancel)
@@ -337,13 +336,9 @@ func BotAvatarHero(shape, colorKey string, size float32, lookX, lookY ui.Reader[
 		})
 	}
 
-	// Friendly welcome blink after entrance, then sparse natural blink every ~4.6s.
-	var loopBlink func()
-	loopBlink = func() {
-		triggerBlink()
-		replaceTimer(&blinkLoopCancel, 4600*time.Millisecond, loopBlink)
-	}
-	replaceTimer(&blinkLoopCancel, 650*time.Millisecond, loopBlink)
+	// Friendly one-shot welcome blink after entrance; stay completely idle
+	// afterward so mounted views never trigger periodic frame wakeups.
+	replaceTimer(&welcomeBlinkCancel, 650*time.Millisecond, triggerBlink)
 
 	applyGaze := func(nx, ny float32) {
 		nx = clampF32(nx, -1, 1)

@@ -40,3 +40,29 @@ func TestForwardedGrantDoesNotCreateLocalPermission(t *testing.T) {
 		t.Fatalf("remote failure was hidden or granted access: %v", err)
 	}
 }
+
+func TestRememberableExcludesMultiplexedMiyaGateways(t *testing.T) {
+	mk := func(server, tool string) interaction.Request {
+		return interaction.Request{
+			ID:              json.RawMessage(`1`),
+			Method:          "mcpServer/elicitation/request",
+			ThreadID:        "thread-1",
+			ServerName:      server,
+			Message:         `Allow the ` + server + ` MCP server to run tool "` + tool + `"?`,
+			Mode:            "form",
+			RequestedSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+		}
+	}
+	if access.Rememberable(mk("miya", "miya_manage")) {
+		t.Fatal("miya_manage must not be rememberable for a whole conversation")
+	}
+	if access.Rememberable(mk("miya", "miya_automation")) {
+		t.Fatal("miya_automation must not be rememberable for a whole conversation")
+	}
+	if !access.Rememberable(mk("miya", "start_task")) {
+		t.Fatal("single-action start_task should remain rememberable")
+	}
+	if !access.Rememberable(mk("other", "miya_manage")) {
+		t.Fatal("non-miya server tools should remain rememberable")
+	}
+}

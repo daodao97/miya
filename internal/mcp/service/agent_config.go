@@ -10,7 +10,7 @@ import (
 )
 
 func (api *Service) agentConfig(r mcpproto.Request) (any, error) {
-	caller, _, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, _, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}

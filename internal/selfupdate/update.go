@@ -4,7 +4,9 @@ package selfupdate
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -34,6 +37,11 @@ func Version() string { return strings.TrimSuffix(strings.TrimPrefix(Build, "miy
 const Feed = "https://github.com/daodao97/miya/releases/latest/download/miya-update.json"
 const maxArchive = 1 << 30
 
+// ReleasePublicKey is an optional base64-encoded Ed25519 public key used to
+// verify update manifests. When empty, signature verification is skipped until
+// release signing keys are provisioned in CI.
+var ReleasePublicKey string
+
 type Package struct {
 	URL    string `json:"url"`
 	SHA256 string `json:"sha256"`
@@ -41,9 +49,43 @@ type Package struct {
 }
 
 type Manifest struct {
-	Version  string             `json:"version"`
-	Protocol int                `json:"protocol"`
-	Packages map[string]Package `json:"packages"`
+	Version   string             `json:"version"`
+	Protocol  int                `json:"protocol"`
+	Packages  map[string]Package `json:"packages"`
+	Signature string             `json:"signature,omitempty"`
+}
+
+// ManifestSignaturePayload returns the canonical JSON bytes signed for m.
+func ManifestSignaturePayload(m Manifest) ([]byte, error) {
+	unsigned := m
+	unsigned.Signature = ""
+	return json.Marshal(unsigned)
+}
+
+// VerifySignature verifies m.Signature (base64-encoded Ed25519 signature over
+// ManifestSignaturePayload(m)) against pubKeyBase64. When pubKeyBase64 is empty,
+// signature verification is skipped.
+func VerifySignature(m Manifest, pubKeyBase64 string) error {
+	pubKeyBase64 = strings.TrimSpace(pubKeyBase64)
+	if pubKeyBase64 == "" {
+		return nil
+	}
+	pub, err := base64.StdEncoding.DecodeString(pubKeyBase64)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return errors.New("Invalid Miya release public key")
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Signature))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("Missing or invalid Miya update manifest signature")
+	}
+	payload, err := ManifestSignaturePayload(m)
+	if err != nil {
+		return err
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), payload, sig) {
+		return errors.New("Miya update manifest signature verification failed")
+	}
+	return nil
 }
 
 type Status struct {
@@ -75,7 +117,7 @@ func New(exe string, persistent bool, protocol int) *Manager {
 			if len(via) >= 10 {
 				return errors.New("Too many update redirects")
 			}
-			return secureURL(req.URL.String())
+			return validateRedirectURL(req.URL.String())
 		}}}
 	m.status = Status{Supported: err == nil, Current: Version(), Phase: "idle"}
 	if err != nil {
@@ -137,6 +179,9 @@ func (m *Manager) check(ctx context.Context) error {
 	var manifest Manifest
 	if len(data) > 1<<20 || json.Unmarshal(data, &manifest) != nil {
 		return m.fail(errors.New("Invalid Miya update manifest"))
+	}
+	if err := VerifySignature(manifest, ReleasePublicKey); err != nil {
+		return m.fail(err)
 	}
 	pkg, ok := manifest.Packages[m.platform]
 	if !ok || !semver.IsValid("v"+manifest.Version) || manifest.Protocol != m.protocol || validatePackage(pkg) != nil {
@@ -233,9 +278,34 @@ func secureURL(raw string) error {
 	return nil
 }
 
+func allowedReleaseHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "github.com",
+		"objects.githubusercontent.com",
+		"release-assets.githubusercontent.com",
+		"github-releases.githubusercontent.com":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateRedirectURL(raw string) error {
+	if err := secureURL(raw); err != nil {
+		return err
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !allowedReleaseHost(u.Host) {
+		return errors.New("Update redirect target is not an official GitHub release host")
+	}
+	return nil
+}
+
 func validatePackage(p Package) error {
 	u, err := url.Parse(p.URL)
-	if err != nil || secureURL(p.URL) != nil || u.Host != "github.com" || !strings.HasPrefix(u.Path, "/daodao97/miya/releases/download/") || u.RawQuery != "" {
+	if err != nil || secureURL(p.URL) != nil || u.Host != "github.com" ||
+		path.Clean(u.Path) != u.Path || strings.Contains(u.Path, "..") ||
+		!strings.HasPrefix(u.Path, "/daodao97/miya/releases/download/") || u.RawQuery != "" {
 		return errors.New("Update package is not an official Miya release")
 	}
 	digest, err := hex.DecodeString(p.SHA256)

@@ -32,7 +32,7 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 	if err := validateRemoteWork(args); err != nil {
 		return nil, err
 	}
-	caller, call, err := api.CallerWithArguments(req.Tool, req.Arguments)
+	caller, call, err := api.CallerWithArgumentsForRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 	}
 	target, ok := store.Find(args.Workspace)
 	if !ok || target.ID == workspaces.Local || target.AgentOnly() {
-		return nil, errors.New("Choose a paired computer returned by remote_work with action workspaces")
+		return nil, errors.New("Choose a paired computer returned by miya_manage(action=\"remote_work\", args={\"action\":\"workspaces\"})")
 	}
 	if args.Action != "write" && args.Action != "run" {
 		return async.Reply(func() (any, error) { return callRemoteWork(ctx, target, args) }), nil
@@ -83,7 +83,7 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 			return nil, errors.New("Remote work was canceled or declined")
 		}
 		_, err := api.host.OnMain(func() (any, error) {
-			active, item, err := api.CallerWithArguments(req.Tool, req.Arguments)
+			active, item, err := api.CallerWithArgumentsForRequest(req)
 			if err != nil || active.ID != caller.ID || item.ID != call.ID || active.StopRequested {
 				return nil, errors.New("The remote work request is no longer active")
 			}

@@ -36,7 +36,7 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 	if (action.Action == "browser_click" || action.Action == "browser_fill") && (strings.TrimSpace(action.Selector) == "" || action.ExpectedURL == "") {
 		return nil, errors.New("A CSS selector and the expected page URL are required")
 	}
-	caller, call, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, call, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 							return errors.New("The panel action was canceled or declined")
 						}
 						_, err := api.host.OnMain(func() (any, error) {
-							active, item, err := api.CallerWithArguments(r.Tool, r.Arguments)
+							active, item, err := api.CallerWithArgumentsForRequest(r)
 							if err != nil || active.ID != caller.ID || item.ID != call.ID || active.StopRequested {
 								return nil, errors.New("The panel action is no longer active")
 							}
@@ -145,7 +145,7 @@ func (api *Service) Layout(ctx context.Context, op string, r mcpproto.Request) (
 		}
 	}
 
-	caller, _, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, _, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}

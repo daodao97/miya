@@ -17,7 +17,7 @@ func (api *Service) Memory(r mcpproto.Request) (any, error) {
 	if c.Memories().Store == nil {
 		return nil, errors.New("Memory requires the Miya background service")
 	}
-	caller, call, err := api.CallerWithArguments(r.Tool, r.Arguments)
+	caller, call, err := api.CallerWithArgumentsForRequest(r)
 	if err != nil {
 		return nil, err
 	}

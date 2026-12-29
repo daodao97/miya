@@ -2,6 +2,7 @@ package locales
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 )
 
@@ -17,10 +18,18 @@ var sourceKeys = sync.OnceValue(func() map[string]string {
 	if err := json.Unmarshal(data, &messages); err != nil {
 		panic(err)
 	}
-	keys := make(map[string]string, len(messages))
+	names := make([]string, 0, len(messages))
 	for key := range messages {
 		if len(key) > 0 && key[0] != '@' {
-			keys[Catalog.Format("en", key, nil)] = key
+			names = append(names, key)
+		}
+	}
+	slices.Sort(names)
+	keys := make(map[string]string, len(names))
+	for _, key := range names {
+		source := Catalog.Format("en", key, nil)
+		if _, exists := keys[source]; !exists {
+			keys[source] = key
 		}
 	}
 	return keys

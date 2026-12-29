@@ -6,6 +6,7 @@ package control
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -167,7 +168,7 @@ func (d *Server) AllowPick(token string) {
 func (d *Server) Revoke(token string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.lease != nil && d.lease.token == token {
+	if d.lease != nil && subtle.ConstantTimeCompare([]byte(d.lease.token), []byte(token)) == 1 {
 		d.revokeLocked(d.lease)
 	}
 }
@@ -227,7 +228,7 @@ func (d *Server) expireLease(l *desktopLease) {
 
 func (d *Server) valid(token string) *desktopLease {
 	l := d.lease
-	if token == "" || l == nil || l.token != token || l.ctx.Err() != nil || !d.leaseTime().Before(l.expires) {
+	if token == "" || l == nil || subtle.ConstantTimeCompare([]byte(l.token), []byte(token)) != 1 || l.ctx.Err() != nil || !d.leaseTime().Before(l.expires) {
 		return nil
 	}
 	return l
@@ -236,7 +237,11 @@ func (d *Server) valid(token string) *desktopLease {
 func (d *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		http.Error(w, "Remote control ended or disconnected. Return to the conversation to reopen it.", http.StatusGone)
+		return
+	}
 	d.mu.Lock()
 	l := d.valid(token)
 	if l != nil && r.Context().Err() == nil {

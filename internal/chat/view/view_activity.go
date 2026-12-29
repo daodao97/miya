@@ -84,6 +84,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 	running := summary.RunningCount > 0
 	first := run.Messages[0]
 	var detail model.MessagePresentation
+	var singleApp string
 	expandable := true
 	title, label := summary.TitleLabel, summary.Label
 	if title == "" {
@@ -92,6 +93,7 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 	if single {
 		detail = msgfmt.Message(first)
 		title = activityStepTitle(detail, first.Agents)
+		singleApp = msgfmt.ActivityApp(first, detail)
 		expandable = strings.TrimSpace(detail.Content) != "" || len(detail.Plan) > 0 || len(detail.Changes) > 0 || len(first.Agents) > 0 || len(first.Images) > 0
 	} else if count := subagent.Counts(subagent.Latest(run.Messages)); count != "" {
 		label += " · " + count
@@ -101,7 +103,12 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 	// Keep the same disclosure as the first step grows into a group.
 	isExpanded := func() bool { return expandable && app.isOpen(-run.ID) }
 	live := streaming && !isExpanded()
-	showPreview := func() activityPreview { return activityPreview{title: title} }
+	showPreview := func() activityPreview {
+		if single && running {
+			return activityPreview{title: title, app: singleApp}
+		}
+		return activityPreview{title: title}
+	}
 	if live {
 		showPreview = liveActivityPreview(run.Messages, summary)
 	}
@@ -136,10 +143,21 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 				color := widgets.Muted
 				switch {
 				case live || running:
-					widgets.RunningDot(14, widgets.Accent)
 					color = widgets.Ink
+					ui.Dynamic(func() {
+						appID := showPreview().app
+						if appID != "" && widgets.HasAppIcon(appID) {
+							ui.Box().Key("app:"+appID).Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
+								widgets.AppIcon(appID, 15)
+							})
+							return
+						}
+						ui.Box().Key("running-dot").Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
+							widgets.RunningDot(14, widgets.Accent)
+						})
+					})
 				case single:
-					activityStepIcon(detail.Icon, first.Status)
+					activityStepIcon(detail.Icon, first.Status, singleApp)
 				case summary.Failed > 0:
 					// The count already conveys failures; don't flag the whole run.
 					widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
@@ -216,13 +234,16 @@ func activityStepTitle(detail model.MessagePresentation, agents []model.SubAgent
 }
 
 type activityPreview struct {
-	title, detail string
+	title, detail, app string
 }
 
 // Only use the user-facing summary and structured paths. Arbitrary tool
 // content may contain arguments, raw output or a whole diff.
 func stepPreview(m model.Message, p model.MessagePresentation) activityPreview {
-	preview := activityPreview{title: activityStepTitle(p, m.Agents)}
+	preview := activityPreview{
+		title: activityStepTitle(p, m.Agents),
+		app:   msgfmt.ActivityApp(m, p),
+	}
 	if strings.EqualFold(m.Kind, "reasoning") {
 		preview.detail = msgfmt.ReasoningPreview(p.Content)
 		return preview
@@ -262,6 +283,7 @@ func lastActivityPreview(messages []model.Message) activityPreview {
 func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummary) func() activityPreview {
 	if summary.RunningCount == 0 {
 		latest := lastActivityPreview(messages)
+		latest.app = ""
 		return func() activityPreview { return latest }
 	}
 	i := summary.LatestRunningIndex
@@ -278,7 +300,9 @@ func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummar
 		// A newer activity or a finished run cancels the row-owned timer.
 		delay := 300*time.Millisecond - max(0, time.Since(time.UnixMilli(m.StartedAtMs)))
 		if delay > 0 {
-			shown := ui.NewSignal(lastActivityPreview(messages[:i]))
+			prev := lastActivityPreview(messages[:i])
+			prev.app = ""
+			shown := ui.NewSignal(prev)
 			ui.OnCleanup(ui.Current().After(delay, func() { shown.Set(preview) }))
 			return shown.Get
 		}
@@ -286,9 +310,14 @@ func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummar
 	return func() activityPreview { return preview }
 }
 
-func activityStepIcon(icon, status string) {
+func activityStepIcon(icon, status, appID string) {
 	if status == "failed" {
-		icon = "x"
+		widgets.Icon("x", 14, widgets.Muted).Style(s.NoShrink(true))
+		return
+	}
+	if appID != "" && widgets.HasAppIcon(appID) {
+		widgets.AppIcon(appID, 14)
+		return
 	}
 	widgets.Icon(icon, 14, widgets.Muted).Style(s.NoShrink(true))
 }

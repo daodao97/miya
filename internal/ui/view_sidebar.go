@@ -688,17 +688,7 @@ func (app *App) header() {
 		})
 
 		app.headerTrackButtonSlot()
-
-		ui.Dynamic(func() {
-			app.track()
-			if app.Section != "" {
-				return
-			}
-			if _, inBot := app.chatBot(); inBot {
-				return
-			}
-			app.headerRepoStatus(app.C.Current())
-		})
+		app.headerRepoStatusSlot()
 
 		ui.Show(func() bool {
 			app.revSignal().Get()

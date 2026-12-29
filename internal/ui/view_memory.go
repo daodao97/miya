@@ -49,10 +49,10 @@ func (app *App) memoryCall(op string, r manager.Request, done func(json.RawMessa
 		}
 		done(raw, err)
 	}
-	if cc.State().Remote != nil {
+	if remote := cc.State().Remote; remote != nil {
 		go func() {
 			var raw json.RawMessage
-			err := cc.State().Remote.Call(op, r, &raw)
+			err := remote.Call(op, r, &raw)
 			cc.Dispatch(func() { done(raw, err); app.Bump() })
 		}()
 		return
@@ -350,7 +350,7 @@ func (app *App) memorySettings() {
 	if status := m.List.Extraction; status.Pending+status.Completed+status.Failed > 0 {
 		footnote = fmt.Sprintf(tr("Extraction: %d waiting · %d completed · %d skipped or failed · %d saved · %d rejected"), status.Pending, status.Completed, status.Failed, status.Accepted, status.Rejected)
 		if status.LastError != "" {
-			footnote += tr("\nLatest extraction issue: ") + tr(status.LastError)
+			footnote += tr("\nLatest extraction issue: ") + status.LastError
 			if status.LastDetail != "" {
 				footnote += " (" + status.LastDetail + ")"
 			}
@@ -360,7 +360,7 @@ func (app *App) memorySettings() {
 		}
 	}
 	if status := m.List.Extraction; status.ConsolidationError != "" {
-		footnote += tr("\nLatest consolidation issue: ") + tr(status.ConsolidationError)
+		footnote += tr("\nLatest consolidation issue: ") + status.ConsolidationError
 		if status.ConsolidationDetail != "" {
 			footnote += " (" + status.ConsolidationDetail + ")"
 		}

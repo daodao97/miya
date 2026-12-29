@@ -1409,7 +1409,7 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		header.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.Padding(0, 0)).Label(title)
 		active := m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents)
 		header.Children(func() {
-			activityStepIcon(presented.Icon, m.Status)
+			activityStepIcon(presented.Icon, m.Status, msgfmt.ActivityApp(m, presented))
 			if active {
 				widgets.RunningDot(14, widgets.Accent)
 			}

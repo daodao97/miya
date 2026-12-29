@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -453,5 +454,114 @@ func TestZeroLossEarlyFECCompletionReportsZeroLossAndPreservesBitrate(t *testing
 
 	if got := host.TargetBitrate(); got < 5_500_000 {
 		t.Fatalf("0%% loss link collapsed bitrate due to uncounted trailing parity shards: got %d bps", got)
+	}
+}
+
+func TestHandleScrollInputClampsExtremeAndOverflowDeltas(t *testing.T) {
+	cSide, sSide := newLossyDatagramPair(0, 4242)
+	defer cSide.Close()
+	var (
+		mu       sync.Mutex
+		calls    int
+		sumX     int
+		sumY     int
+		doneCh   = make(chan struct{}, 2)
+		expected = 10
+	)
+	host := NewHostSession(context.Background(), sSide, 6_000_000, HostHandlers{
+		OnScroll: func(dx, dy int, _, _ float64, _ uint32, _ string) {
+			mu.Lock()
+			calls++
+			sumX += dx
+			sumY += dy
+			c := calls
+			mu.Unlock()
+			if c == expected {
+				doneCh <- struct{}{}
+			}
+		},
+	})
+	defer host.Close()
+
+	// Packet 1: extreme initial baseline jump (MaxInt64 / MinInt64) must clamp to ±10000 in <=10 steps.
+	if _, err := cSide.Write(encodeScrollPacket(ScrollEvent{Seq: 1, TotalX: math.MaxInt64, TotalY: math.MinInt64})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-doneCh:
+	case <-time.After(time.Second):
+		t.Fatal("handleScrollInput wedged or did not deliver clamped steps")
+	}
+	mu.Lock()
+	if calls != 10 || sumX != 10000 || sumY != -10000 {
+		t.Fatalf("packet 1: calls=%d sum=(%d,%d), want 10 (10000,-10000)", calls, sumX, sumY)
+	}
+	expected = 20
+	mu.Unlock()
+
+	// Packet 2: opposite extreme (MinInt64 - MaxInt64 would overflow signed int64) must clamp cleanly.
+	if _, err := cSide.Write(encodeScrollPacket(ScrollEvent{Seq: 2, TotalX: math.MinInt64, TotalY: math.MaxInt64})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-doneCh:
+	case <-time.After(time.Second):
+		t.Fatal("handleScrollInput wedged on overflow delta")
+	}
+	mu.Lock()
+	if calls != 20 || sumX != 0 || sumY != 0 {
+		t.Fatalf("packet 2: calls=%d sum=(%d,%d), want 20 (0,0)", calls, sumX, sumY)
+	}
+	mu.Unlock()
+}
+
+func TestVideoShardHeaderAndSessionMemoryBounds(t *testing.T) {
+	makePkt := func(hdr videoShardHeader) []byte {
+		pkt := make([]byte, videoHeaderSize+int(hdr.shardLen))
+		encodeVideoShardHeader(pkt[:videoHeaderSize], hdr)
+		return pkt
+	}
+	// Reject blockCount > ceil(totalLen/MaxShardPayload).
+	if _, _, err := decodeVideoShardHeader(makePkt(videoShardHeader{
+		frameID: 1, totalLen: 100, blockIdx: 0, blockCount: 2, dataShards: 1, parityShards: 2, shardIdx: 0, shardLen: 100,
+	})); err == nil {
+		t.Fatal("accepted blockCount exceeding ceil(totalLen/MaxShardPayload)")
+	}
+	// Reject blockCount > MaxFrameBlocks (32) even for MaxFrameBytes.
+	if _, _, err := decodeVideoShardHeader(makePkt(videoShardHeader{
+		frameID: 1, totalLen: MaxFrameBytes, blockIdx: 0, blockCount: 33, dataShards: 64, parityShards: 32, shardIdx: 0, shardLen: MaxShardPayload,
+	})); err == nil {
+		t.Fatal("accepted blockCount > MaxFrameBlocks")
+	}
+
+	// Verify ViewerSession caps per-frame and per-session buffered shard bytes.
+	cSide, sSide := newLossyDatagramPair(0, 9999)
+	defer cSide.Close()
+	defer sSide.Close()
+	v := &ViewerSession{
+		conn:        cSide,
+		frames:      make(map[uint32]*rxFrameState),
+		srtt:        45 * time.Millisecond,
+		readyFrames: make(chan []byte, MaxFrameQueue),
+	}
+	// Attempt to amplify a tiny 1-byte frame with 64 data + 32 parity max-sized shards.
+	payload := make([]byte, MaxShardPayload)
+	for sIdx := range 96 {
+		hdr := videoShardHeader{
+			frameID: 1, totalLen: 1, blockIdx: 0, blockCount: 1,
+			dataShards: 64, parityShards: 32, shardIdx: uint8(sIdx), shardLen: MaxShardPayload, sendMicros: 100,
+		}
+		v.handleVideoShard(hdr, payload)
+	}
+	v.rxMu.Lock()
+	fs := v.frames[1]
+	gotFrameBytes := 0
+	if fs != nil {
+		gotFrameBytes = fs.bufferedBytes
+	}
+	gotTotalBytes := v.totalBufferedBytes
+	v.rxMu.Unlock()
+	if maxAllowed := maxBytesForFrame(1, 1); gotFrameBytes > maxAllowed || gotTotalBytes > maxSessionShardBytes {
+		t.Fatalf("buffered bytes exceeded cap: frame=%d (max %d), total=%d (max %d)", gotFrameBytes, maxAllowed, gotTotalBytes, maxSessionShardBytes)
 	}
 }

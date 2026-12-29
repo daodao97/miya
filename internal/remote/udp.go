@@ -32,9 +32,13 @@ const (
 	lanUDPMaxWireSize = lanUDPHeaderSize + MaxDatagramPayload + lanUDPTagSize + 64
 	lanUDPIdleTimeout = 2 * time.Minute
 	lanUDPQueueDepth  = 256
+	lanUDPMaxFlows    = 16
 )
 
-var errUDPUnavailable = errors.New("remote: UDP datagram transport unavailable")
+var (
+	errUDPUnavailable  = errors.New("remote: UDP datagram transport unavailable")
+	errTooManyUDPFlows = errors.New("remote: too many active LAN UDP flows")
+)
 
 // replayWindow implements a 1024-packet sliding anti-replay bitmap, matching
 // Roamtty's 1024-packet UDP replay protection. Sequence 0 is invalid.
@@ -230,6 +234,9 @@ func (h *lanUDPHub) registerFlow(ekm []byte) (uint64, *lanServerUDPFlow, error) 
 	if h.closed {
 		return 0, nil, net.ErrClosed
 	}
+	if len(h.flows) >= lanUDPMaxFlows {
+		return 0, nil, errTooManyUDPFlows
+	}
 	var flowID uint64
 	for range 8 {
 		var raw [8]byte
@@ -246,13 +253,14 @@ func (h *lanUDPHub) registerFlow(ekm []byte) (uint64, *lanServerUDPFlow, error) 
 		return 0, nil, errors.New("remote: unable to allocate UDP flow ID")
 	}
 	flow := &lanServerUDPFlow{
-		hub:      h,
-		flowID:   flowID,
-		sendAEAD: sendAEAD,
-		recvAEAD: recvAEAD,
-		inbox:    make(chan []byte, lanUDPQueueDepth),
-		peerReady: make(chan struct{}),
-		closedCh: make(chan struct{}),
+		hub:        h,
+		flowID:     flowID,
+		sendAEAD:   sendAEAD,
+		recvAEAD:   recvAEAD,
+		inbox:      make(chan []byte, lanUDPQueueDepth),
+		deadlineCh: make(chan struct{}, 1),
+		peerReady:  make(chan struct{}),
+		closedCh:   make(chan struct{}),
 	}
 	flow.lastSeen.Store(time.Now().UnixNano())
 	h.flows[flowID] = flow
@@ -329,6 +337,7 @@ type lanServerUDPFlow struct {
 	lastSeen atomic.Int64
 
 	inbox        chan []byte
+	deadlineCh   chan struct{}
 	readDeadline atomic.Int64
 	writeDeadNs  atomic.Int64
 
@@ -396,6 +405,11 @@ func (f *lanServerUDPFlow) Read(p []byte) (int, error) {
 				timer.Stop()
 			}
 			return 0, net.ErrClosed
+		case <-f.deadlineCh:
+			if timer != nil {
+				timer.Stop()
+			}
+			continue
 		case <-timeoutCh:
 			return 0, os.ErrDeadlineExceeded
 		case msg := <-f.inbox:
@@ -478,6 +492,10 @@ func (f *lanServerUDPFlow) SetReadDeadline(t time.Time) error {
 		f.readDeadline.Store(0)
 	} else {
 		f.readDeadline.Store(t.UnixNano())
+	}
+	select {
+	case f.deadlineCh <- struct{}{}:
+	default:
 	}
 	return nil
 }
@@ -574,11 +592,18 @@ func (c *lanClientUDPConn) Read(p []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		fid, seq, plain, ok := openUDPDatagram(p[:0], c.recvAEAD, c.buf[:n])
+		var dst []byte
+		if len(p) > 0 {
+			dst = p[:0:len(p)]
+		}
+		fid, seq, plain, ok := openUDPDatagram(dst, c.recvAEAD, c.buf[:n])
 		if !ok || fid != c.flowID || !c.replay.accept(seq) || len(plain) == 0 {
 			continue
 		}
-		if len(plain) > 0 && &plain[0] != &p[0] {
+		if len(plain) > len(p) {
+			return copy(p, plain), io.ErrShortBuffer
+		}
+		if len(p) > 0 && &plain[0] != &p[0] {
 			copy(p, plain)
 		}
 		return len(plain), nil

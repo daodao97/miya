@@ -17,10 +17,10 @@ func (api *Service) Handle(op string, r mcpproto.Request) (any, error) {
 		return api.botTool(r)
 	}
 	if c.Collaboration() != nil && (op == "mcpThreads" || op == "mcpRead" || op == "mcpStatus" || op == "mcpDelegate" || op == "mcpLegacyTask") {
-		if len(r.Arguments) == 0 {
+		if len(r.IdentityArguments()) == 0 {
 			return nil, errors.New("CALLER_UNAVAILABLE: Restart the agent to use verified conversation tools")
 		}
-		caller, _, err := api.CallerWithArguments(r.Tool, r.Arguments)
+		caller, _, err := api.CallerWithArgumentsForRequest(r)
 		if err != nil {
 			return nil, err
 		}

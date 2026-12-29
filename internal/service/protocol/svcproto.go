@@ -248,7 +248,7 @@ func Socket() string {
 	}
 	h := fnv.New32a()
 	h.Write([]byte(p))
-	return filepath.Join(os.TempDir(), fmt.Sprintf("miya-%d-%x.sock", os.Getuid(), h.Sum32()))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("miya-%d", os.Getuid()), fmt.Sprintf("%x.sock", h.Sum32()))
 }
 
 // MessageFingerprint changes whenever what a window shows of a message does,

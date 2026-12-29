@@ -53,7 +53,7 @@ func (app *App) startHTMLPreview(p *panelProject, rel string, ed *fileEditor) *P
 		return s
 	}
 	web, err := w.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: "#ffffff",
+		BackgroundColor: windowBackground(app),
 		Page:            mygo.PageOptions{Untrusted: true},
 	})
 	if err != nil {
@@ -65,6 +65,8 @@ func (app *App) startHTMLPreview(p *panelProject, rel string, ed *fileEditor) *P
 	if app.C.RemoteHost() {
 		cl := app.C.State().Remote
 		if cl == nil || cl.Wire() == nil {
+			web.Destroy()
+			s.web = nil
 			s.webErr = svcproto.ErrClosed.Error()
 			return s
 		}
@@ -75,6 +77,8 @@ func (app *App) startHTMLPreview(p *panelProject, rel string, ed *fileEditor) *P
 		proxy, err = phoneproxy.NewLocalFileProxy(root)
 	}
 	if err != nil {
+		web.Destroy()
+		s.web = nil
 		s.webErr = err.Error()
 		return s
 	}

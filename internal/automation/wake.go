@@ -32,20 +32,25 @@ type pendingWake struct {
 
 // wakeState is what the runner keeps about wakes while it runs.
 type wakeState struct {
-	probing  map[string]bool
-	scanning map[string]bool
-	gating   map[string]bool
-	pending  map[string]*pendingWake
-	queued   map[string]WakeEvent
-	files    map[string]fileSnapshot
-	streams  map[string]*streamProc
-	lastTick time.Time
+	probing   map[string]bool
+	scanning  map[string]bool
+	gating    map[string]bool
+	pending   map[string]*pendingWake
+	queued    map[string]WakeEvent
+	files     map[string]fileSnapshot
+	streams   map[string]*streamProc
+	triggered map[string][]time.Time
+	lastTick  time.Time
 }
 
 func (rn *Runner) wakes() *wakeState {
 	if rn.wake == nil {
 		rn.wake = &wakeState{probing: map[string]bool{}, scanning: map[string]bool{}, gating: map[string]bool{},
-			pending: map[string]*pendingWake{}, queued: map[string]WakeEvent{}, files: map[string]fileSnapshot{}, streams: map[string]*streamProc{}}
+			pending: map[string]*pendingWake{}, queued: map[string]WakeEvent{}, files: map[string]fileSnapshot{},
+			streams: map[string]*streamProc{}, triggered: map[string][]time.Time{}}
+	}
+	if rn.wake.triggered == nil {
+		rn.wake.triggered = map[string][]time.Time{}
 	}
 	return rn.wake
 }
@@ -214,6 +219,9 @@ func (rn *Runner) deliver(a Automation, ev WakeEvent, gated bool) (Wake, error) 
 	if err := rn.startRun(a.ID, ev); err != nil {
 		return rn.record(a.ID, ev, WakeFailed, err.Error()), err
 	}
+	if triggered(ev.Source) {
+		rn.recordTriggeredRun(a.ID, started)
+	}
 	wk := Wake{At: ev.At, Source: ev.Source, Trigger: ev.Trigger, Reason: ev.Reason, Dedupe: ev.Dedupe, Outcome: WakeStarted, Started: started}
 	rn.Store.AddWake(a.ID, wk)
 	rn.Persist()
@@ -254,22 +262,78 @@ func (rn *Runner) record(id string, ev WakeEvent, outcome, detail string) Wake {
 	return w
 }
 
-// lastTriggeredRun is when a trigger last started a run of an automation.
-func (rn *Runner) lastTriggeredRun(id string) time.Time {
-	wakes := rn.Store.Wakes[id]
-	for i := len(wakes) - 1; i >= 0; i-- {
-		if wakes[i].Outcome == WakeStarted && triggered(wakes[i].Source) {
-			return wakes[i].Started
+// triggeredRetention keeps triggered run timestamps long enough to cover the
+// maximum CooldownMinutes (7 days), MaxPerDay (24 hours), and backoff window,
+// independent of the 50-entry diagnostic Store.Wakes ring buffer.
+const triggeredRetention = 7 * 24 * time.Hour
+
+func (rn *Runner) recordTriggeredRun(id string, started time.Time) {
+	if started.IsZero() {
+		return
+	}
+	w := rn.wakes()
+	hist := append(w.triggered[id], started)
+	cutoff := started.Add(-triggeredRetention)
+	// Always preserve at least the latest timestamp and all entries within triggeredRetention.
+	keep := hist[:0]
+	for i, ts := range hist {
+		if ts.After(cutoff) || i == len(hist)-1 {
+			keep = append(keep, ts)
 		}
 	}
-	return time.Time{}
+	w.triggered[id] = keep
+}
+
+// triggeredTimestamps returns all known triggered-run start timestamps for id
+// across both the dedicated ring-buffer-independent history and persisted
+// Store.Wakes / Store.Runs (so restarts and test-seeded stores stay accurate).
+func (rn *Runner) triggeredTimestamps(id string) []time.Time {
+	seen := map[int64]bool{}
+	var out []time.Time
+	add := func(ts time.Time) {
+		if ts.IsZero() {
+			return
+		}
+		k := ts.UnixNano()
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, ts)
+		}
+	}
+	if rn.wake != nil {
+		for _, ts := range rn.wake.triggered[id] {
+			add(ts)
+		}
+	}
+	for _, wk := range rn.Store.Wakes[id] {
+		if wk.Outcome == WakeStarted && triggered(wk.Source) {
+			add(wk.Started)
+		}
+	}
+	for _, run := range rn.Store.Runs[id] {
+		if triggered(run.WakeSource) {
+			add(run.Started)
+		}
+	}
+	return out
+}
+
+// lastTriggeredRun is when a trigger last started a run of an automation.
+func (rn *Runner) lastTriggeredRun(id string) time.Time {
+	var latest time.Time
+	for _, ts := range rn.triggeredTimestamps(id) {
+		if ts.After(latest) {
+			latest = ts
+		}
+	}
+	return latest
 }
 
 // triggeredRuns counts the runs triggers started since.
 func (rn *Runner) triggeredRuns(id string, since time.Time) int {
 	n := 0
-	for _, w := range rn.Store.Wakes[id] {
-		if w.Outcome == WakeStarted && triggered(w.Source) && w.Started.After(since) {
+	for _, ts := range rn.triggeredTimestamps(id) {
+		if ts.After(since) {
 			n++
 		}
 	}
