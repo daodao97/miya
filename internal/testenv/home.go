@@ -3,7 +3,6 @@ package testenv
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -28,7 +27,9 @@ func Run(m *testing.M, keepAgentHome bool) {
 		set("HOME", dir)
 		set("USERPROFILE", dir)
 		set("AppData", dir)
-		set("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
+		// On Linux, os.UserConfigDir must follow each test's temporary HOME.
+		// A fixed XDG_CONFIG_HOME would share service state across tests.
+		set("XDG_CONFIG_HOME", "")
 		set("MIYA_DIR", "")
 		set("MIYA_ISOLATED_DIR", "")
 	}
