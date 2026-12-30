@@ -50,12 +50,14 @@ env:
 
 jobs:
   # Combine macOS and iOS onto one macOS runner so a build only needs a single
-  # hosted macOS slot (halving queue contention). Release-bump commits pushed to
-  # main are skipped here because the paired v* tag builds the same commit.
+  # hosted macOS slot. Use macos-26-intel to avoid the heavily congested macOS
+  # arm64 pool (macos-latest) while keeping macOS 26 / Xcode 26 for universal
+  # macOS and iOS builds. Release-bump commits pushed to main are skipped here
+  # because the paired v* tag builds the same commit.
   apple:
     name: ${{ inputs.testflight != '' && inputs.testflight != 'none' && 'iOS' || 'macOS & iOS' }}
     if: ${{ !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya ')) }}
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 90
     defaults:
       run:
