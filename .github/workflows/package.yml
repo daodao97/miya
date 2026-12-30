@@ -41,7 +41,7 @@ permissions:
 
 concurrency:
   group: ${{ inputs.testflight && inputs.testflight != 'none' && 'package-testflight' || format('package-{0}', github.ref) }}
-  cancel-in-progress: ${{ inputs.testflight == '' || inputs.testflight == 'none' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && (inputs.testflight == '' || inputs.testflight == 'none') }}
 
 env:
   ANDROID_NDK_VERSION: 28.2.13676358
@@ -49,11 +49,14 @@ env:
   TESTFLIGHT_VERSION: '0.1.0'
 
 jobs:
-  macos:
-    name: macOS DMG
-    if: inputs.testflight == '' || inputs.testflight == 'none'
+  # Combine macOS and iOS onto one macOS runner so a build only needs a single
+  # hosted macOS slot (halving queue contention). Release-bump commits pushed to
+  # main are skipped here because the paired v* tag builds the same commit.
+  apple:
+    name: ${{ inputs.testflight != '' && inputs.testflight != 'none' && 'iOS' || 'macOS & iOS' }}
+    if: ${{ !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya ')) }}
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -63,8 +66,14 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      IOS_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.testflight != '' && inputs.testflight != 'none' && inputs.testflight_sha || github.sha }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -72,7 +81,7 @@ jobs:
         if: github.ref_type == 'tag'
         run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
       - name: Import the Developer ID identity
-        if: env.MACOS_CERTIFICATE_BASE64 != ''
+        if: (inputs.testflight == '' || inputs.testflight == 'none') && env.MACOS_CERTIFICATE_BASE64 != ''
         run: |
           umask 077
           dir="$RUNNER_TEMP/macos-signing"; mkdir -p "$dir"
@@ -94,6 +103,7 @@ jobs:
             python3 scripts/ci-config.py --notarize miya-notary "$kc"
           fi
       - name: Build the app and disk image
+        if: inputs.testflight == '' || inputs.testflight == 'none'
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
         run: |
@@ -120,7 +130,7 @@ jobs:
           shasum -a 256 "$dmg"
           echo "DMG=$dmg" >> "$GITHUB_ENV"
       - name: Package remote desktop updates
-        if: github.ref_type == 'tag'
+        if: (inputs.testflight == '' || inputs.testflight == 'none') && github.ref_type == 'tag'
         run: |
           app=$(find "$RUNNER_TEMP/dist" -maxdepth 2 -name '*.app' -print -quit)
           version=${GITHUB_REF_NAME#v}
@@ -128,13 +138,13 @@ jobs:
             python3 scripts/package-update.py --source "$app" --target "darwin-$arch" --version "$version" --out "$RUNNER_TEMP/updates"
           done
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
+        if: (inputs.testflight == '' || inputs.testflight == 'none') && github.ref_type == 'tag'
         with:
           name: miya-desktop-updates
           path: ${{ runner.temp }}/updates/*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
+        if: (inputs.testflight == '' || inputs.testflight == 'none') && github.ref_type == 'tag'
         with:
           name: miya-native-updates-macos
           path: |
@@ -142,122 +152,25 @@ jobs:
             ${{ runner.temp }}/dist/darwin-universal/update-darwin-*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: inputs.testflight == '' || inputs.testflight == 'none'
         with:
           name: miya-macos
           path: ${{ env.DMG }}
           if-no-files-found: error
           retention-days: 30
-      - name: Remove the signing keychain
+      - name: Remove the macOS signing keychain
         if: always() && env.MACOS_KEYCHAIN != ''
         run: |
           security delete-keychain "$MACOS_KEYCHAIN" || true
           rm -rf "$RUNNER_TEMP/macos-signing"
-
-  windows:
-    name: Windows installer
-    if: inputs.testflight == '' || inputs.testflight == 'none'
-    runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Set the version from the tag
-        if: github.ref_type == 'tag'
-        run: python scripts/ci-config.py --version "$env:GITHUB_REF_NAME"
-      - name: Build the NSIS installer
-        env:
-          MYGO_UPDATER_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
+          echo "MACOS_KEYCHAIN=" >> "$GITHUB_ENV"
+      - name: Reset config for iOS
+        if: inputs.testflight == '' || inputs.testflight == 'none'
         run: |
-          if ($env:GITHUB_REF_TYPE -eq "tag" -and -not $env:MYGO_UPDATER_PRIVATE_KEY) {
-            throw "Missing MyGo updater signing key"
-          }
-          $releaseVersion = (Get-Content mygo.json -Raw | ConvertFrom-Json).version
-          $env:MYGO_LDFLAGS = (($env:MYGO_LDFLAGS, "-X miya/internal/selfupdate.Build=miya-release:${releaseVersion}:end") -join ' ').Trim()
-          go tool mygo build -platform windows/${{ matrix.arch }} -o build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $target = "windows-${{ matrix.arch }}"
-            $version = $env:GITHUB_REF_NAME -replace '^v', ''
-            if (!(Test-Path "build/$target/miya-$version-$target.tar.gz") -or !(Test-Path "build/$target/update-$target.json")) {
-              throw "Missing MyGo updater archive or manifest"
-            }
-          }
-      - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
-        with:
-          name: miya-native-updates-windows-${{ matrix.arch }}
-          path: |
-            build/windows-${{ matrix.arch }}/miya-*-windows-${{ matrix.arch }}.tar.gz
-            build/windows-${{ matrix.arch }}/update-windows-${{ matrix.arch }}.json
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: miya-windows-${{ matrix.arch }}
-          path: build/windows-${{ matrix.arch }}/miya-setup-*.exe
-          if-no-files-found: error
-          retention-days: 30
-
-  linux-desktop:
-    name: Linux desktop packages
-    if: inputs.testflight == '' || inputs.testflight == 'none'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Set the version from the tag
-        if: github.ref_type == 'tag'
-        run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
-      - name: Build the DEB and RPM packages
-        run: |
-          RELEASE_VERSION=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
-          export MYGO_LDFLAGS="${MYGO_LDFLAGS:-} -X miya/internal/selfupdate.Build=miya-release:$RELEASE_VERSION:end"
-          go tool mygo build -platform linux/${{ matrix.arch }} -o build
-      - name: Collect the desktop packages
-        run: |
-          mkdir -p "$RUNNER_TEMP/linux-desktop"
-          cp build/linux-${{ matrix.arch }}/*.{deb,rpm} "$RUNNER_TEMP/linux-desktop/"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: miya-linux-desktop-${{ matrix.arch }}
-          path: ${{ runner.temp }}/linux-desktop/*
-          if-no-files-found: error
-          retention-days: 30
-
-  ios:
-    name: iOS
-    runs-on: macos-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    env:
-      IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
-      IOS_BUILD_NUMBER: ${{ github.run_number }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.testflight != 'none' && inputs.testflight_sha || github.sha }}
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Set the version from the tag
-        if: github.ref_type == 'tag'
-        run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
+          git checkout -- mygo.json
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
+          fi
       - name: Set the TestFlight version
         if: inputs.testflight != '' && inputs.testflight != 'none'
         run: |
@@ -314,17 +227,100 @@ jobs:
           path: ${{ runner.temp }}/ios-artifact/*
           if-no-files-found: error
           retention-days: 30
-      - name: Remove the signing material
+      - name: Remove the iOS signing material
         if: always() && env.IOS_KEYCHAIN != ''
         run: |
           security delete-keychain "$IOS_KEYCHAIN" || true
           rm -f "$IOS_PROFILE_PATH"
           rm -rf "$RUNNER_TEMP/ios-signing"
 
+  windows:
+    name: Windows installer
+    if: (inputs.testflight == '' || inputs.testflight == 'none') && !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya '))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Set the version from the tag
+        if: github.ref_type == 'tag'
+        run: python scripts/ci-config.py --version "$env:GITHUB_REF_NAME"
+      - name: Build the NSIS installer
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and -not $env:MYGO_UPDATER_PRIVATE_KEY) {
+            throw "Missing MyGo updater signing key"
+          }
+          $releaseVersion = (Get-Content mygo.json -Raw | ConvertFrom-Json).version
+          $env:MYGO_LDFLAGS = (($env:MYGO_LDFLAGS, "-X miya/internal/selfupdate.Build=miya-release:${releaseVersion}:end") -join ' ').Trim()
+          go tool mygo build -platform windows/${{ matrix.arch }} -o build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $target = "windows-${{ matrix.arch }}"
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+            if (!(Test-Path "build/$target/miya-$version-$target.tar.gz") -or !(Test-Path "build/$target/update-$target.json")) {
+              throw "Missing MyGo updater archive or manifest"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: miya-native-updates-windows-${{ matrix.arch }}
+          path: |
+            build/windows-${{ matrix.arch }}/miya-*-windows-${{ matrix.arch }}.tar.gz
+            build/windows-${{ matrix.arch }}/update-windows-${{ matrix.arch }}.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miya-windows-${{ matrix.arch }}
+          path: build/windows-${{ matrix.arch }}/miya-setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  linux-desktop:
+    name: Linux desktop packages
+    if: (inputs.testflight == '' || inputs.testflight == 'none') && !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya '))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Set the version from the tag
+        if: github.ref_type == 'tag'
+        run: python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
+      - name: Build the DEB and RPM packages
+        run: |
+          RELEASE_VERSION=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
+          export MYGO_LDFLAGS="${MYGO_LDFLAGS:-} -X miya/internal/selfupdate.Build=miya-release:$RELEASE_VERSION:end"
+          go tool mygo build -platform linux/${{ matrix.arch }} -o build
+      - name: Collect the desktop packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-desktop"
+          cp build/linux-${{ matrix.arch }}/*.{deb,rpm} "$RUNNER_TEMP/linux-desktop/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miya-linux-desktop-${{ matrix.arch }}
+          path: ${{ runner.temp }}/linux-desktop/*
+          if-no-files-found: error
+          retention-days: 30
+
   testflight:
     name: Publish to TestFlight
     if: github.ref == 'refs/heads/main' && inputs.testflight != '' && inputs.testflight != 'none'
-    needs: ios
+    needs: apple
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: testflight
@@ -371,7 +367,7 @@ jobs:
 
   android:
     name: Android APK
-    if: inputs.testflight == '' || inputs.testflight == 'none'
+    if: (inputs.testflight == '' || inputs.testflight == 'none') && !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya '))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -462,7 +458,7 @@ jobs:
 
   server:
     name: Linux server
-    if: inputs.testflight == '' || inputs.testflight == 'none'
+    if: (inputs.testflight == '' || inputs.testflight == 'none') && !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release Miya '))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -494,7 +490,7 @@ jobs:
   release:
     name: Publish release
     if: github.ref_type == 'tag'
-    needs: [macos, windows, linux-desktop, ios, android, server]
+    needs: [apple, windows, linux-desktop, android, server]
     runs-on: ubuntu-latest
     permissions:
       contents: write
