@@ -279,6 +279,26 @@ func TestCommandIcon(t *testing.T) {
 	}
 }
 
+func TestReadActivityIconFromStoredTitle(t *testing.T) {
+	for _, tc := range []struct {
+		title string
+		want  string
+	}{
+		{"Read main.go", "file-code"},
+		{"读取 目录/图片.png", "photo"},
+		{"已读取 数据.csv", "chart-bar"},
+		{"正在读取 backup.zip", "archive"},
+		{"Read", "file-text"},
+	} {
+		p := Message(model.Message{Kind: "tool", Presentation: &model.MessagePresentation{
+			Title: tc.title, Action: "read", Icon: "file-text",
+		}})
+		if p.Icon != tc.want || p.Title != tc.title {
+			t.Errorf("read %q: got icon %q, title %q, want icon %q and original title", tc.title, p.Icon, p.Title, tc.want)
+		}
+	}
+}
+
 func TestConcreteActivityIcons(t *testing.T) {
 	cases := []struct {
 		name     string

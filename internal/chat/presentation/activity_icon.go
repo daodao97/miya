@@ -471,16 +471,6 @@ func isResourceTitle(title string) bool {
 	return false
 }
 
-func stripFileTitlePrefix(title string) string {
-	t := strings.TrimSpace(title)
-	for _, prefix := range []string{"File ", "Read ", "Reading ", "读取 ", "Viewed ", "View "} {
-		if rest, ok := strings.CutPrefix(t, prefix); ok {
-			return strings.TrimSpace(rest)
-		}
-	}
-	return ""
-}
-
 // fileReadIcon chooses a concrete Tabler file icon from a file's extension or
 // well-known basename (code/config -> file-code, images -> photo, spreadsheets
 // -> chart-bar, archives -> archive, text/docs/unknown -> file-text).
@@ -593,7 +583,9 @@ func refinePresentationIcon(m model.Message, out model.MessagePresentation) stri
 			filePath = out.Paths[0]
 		}
 		if filePath == "" {
-			filePath = stripFileTitlePrefix(out.Title)
+			// Older read events store only "<label> <path>". The action
+			// identifies the operation even if the label is in another locale.
+			_, filePath, _ = strings.Cut(strings.TrimSpace(out.Title), " ")
 		}
 		return fileReadIcon(filePath)
 	}
