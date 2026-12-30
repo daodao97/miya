@@ -134,8 +134,9 @@ func TestTelegramAdapterPollAndSend(t *testing.T) {
 }
 
 func TestSlackSocketAdapterHandshakeAckAndReply(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	ack := make(chan []byte, 1)
 	var mu sync.Mutex
-	var acks []string
 	var posted []map[string]any
 
 	var srv *httptest.Server
@@ -164,13 +165,11 @@ func TestSlackSocketAdapterHandshakeAckAndReply(t *testing.T) {
 				},
 			})
 			_ = c.Write(r.Context(), websocket.MessageText, env)
-			_, ackRaw, err := c.Read(r.Context())
+			_, ackRaw, err := c.Read(ctx)
 			if err == nil {
-				mu.Lock()
-				acks = append(acks, string(ackRaw))
-				mu.Unlock()
+				ack <- ackRaw
+				<-ctx.Done()
 			}
-			<-r.Context().Done()
 		case strings.HasSuffix(r.URL.Path, "/chat.postMessage"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -181,6 +180,7 @@ func TestSlackSocketAdapterHandshakeAckAndReply(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	defer cancel()
 
 	adapter := &SlackSocketAdapter{
 		BotID:      "bot_1",
@@ -190,9 +190,6 @@ func TestSlackSocketAdapterHandshakeAckAndReply(t *testing.T) {
 		APIBaseURL: srv.URL,
 		Client:     srv.Client(),
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	got := make(chan InboundMessage, 1)
 	go adapter.Run(ctx, func(msg InboundMessage) { got <- msg }, func(RuntimeStatus) {})
 
@@ -205,16 +202,23 @@ func TestSlackSocketAdapterHandshakeAckAndReply(t *testing.T) {
 		t.Fatal("timed out waiting for slack inbound")
 	}
 
+	// Delivery to the adapter does not mean the server has read the ACK.
+	select {
+	case raw := <-ack:
+		var envelope slackEnvelope
+		if err := json.Unmarshal(raw, &envelope); err != nil || envelope.EnvelopeID != "env-123" {
+			t.Fatalf("unexpected Slack envelope ACK: %s", raw)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Slack envelope ACK")
+	}
+
 	if err := adapter.Send(context.Background(), OutboundReply{ChatID: "C999", ThreadKey: "1700000001.000100", Text: "All green"}); err != nil {
 		t.Fatal(err)
 	}
-	cancel()
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(acks) == 0 || !strings.Contains(acks[0], "env-123") {
-		t.Fatalf("expected slack envelope ack, got %v", acks)
-	}
 	if len(posted) != 1 || posted[0]["thread_ts"] != "1700000001.000100" || posted[0]["text"] != "All green" {
 		t.Fatalf("unexpected slack postMessage: %+v", posted)
 	}
