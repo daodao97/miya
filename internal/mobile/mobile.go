@@ -2364,7 +2364,7 @@ func (m *App) drawerContent(settledOpen func() bool) {
 	ui.Box().Key("drawer-list-host").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow).Children(func() {
 		drawerList := ui.ScrollView().Key("drawer-projects").TrackScroll(m.drawerBrowseScroll).KeyboardDismiss().
 			Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).
-			IgnoreInput(searchActive)
+			IgnoreInput(searchActive).AccessHidden(searchActive)
 		widgets.ScrollbarsWhileScrolling(drawerList)
 		drawerList.OnScroll(drawerSwipeClose).Children(func() {
 			ui.Column().Key("drawer-browse").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {

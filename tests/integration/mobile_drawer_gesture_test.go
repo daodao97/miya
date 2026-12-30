@@ -84,17 +84,18 @@ func TestMobileDrawerConversationListSwipeCloses(t *testing.T) {
 			tt.Frame()
 			openMobileDrawer(t, tt)
 			if search {
-				if err := tt.Click("Search conversations"); err != nil {
+				if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 					t.Fatal(err)
 				}
+				tt.Type("thread")
+				tt.Advance(time.Second)
 			}
-			row, ok := tt.Find("thread-one")
+			row, ok := tt.AccessNamed("thread-one")
 			if !ok {
 				t.Fatal("conversation missing from drawer")
 			}
-			x, y := row.X+row.W/2, row.Y+row.H/2
 			// TouchScroll delivers a leftward finger movement as positive DX.
-			tt.Scroll(ui.Point{X: x, Y: y}, 40, 2)
+			tt.Scroll(row.Bounds.Center(), 40, 2)
 			tt.Advance(time.Second)
 			if m.Menu || m.DrawerVisible || m.Open != 0 || m.Router().Path() != "/" || m.Draft != "keep draft" {
 				t.Fatal("swiping the conversation row did not close only the drawer")

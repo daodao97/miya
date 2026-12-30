@@ -180,14 +180,22 @@ func TestMobileDrawerActivityOpensAcrossProjects(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	openMobileDrawer(t, tt)
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tt.Find("In progress"); ok {
+	tt.Advance(time.Second)
+	tt.Type("Other project")
+	if _, ok := tt.AccessNamed("In progress"); ok {
 		t.Fatal("drawer search should show search results instead of duplicate activity sections")
+	}
+	if _, ok := tt.AccessNamed(second.Title); !ok {
+		t.Fatal("search should expose the matching active conversation")
 	}
 	if err := tt.Click("Close search"); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := tt.AccessNamed("In progress"); !ok {
+		t.Fatal("closing search should restore the activity sections")
 	}
 	m.State.Projects[0].Threads[0].Busy = false
 	m.State.Projects[1].Threads[0].Busy = false

@@ -13,6 +13,8 @@ import (
 	"miya/internal/widgets"
 )
 
+const mobileDrawerSearchLabel = "Search projects and conversations"
+
 func testMobileApp() *mobile.App {
 	m := mobile.NewMobileApp()
 	m.Loaded, m.Link, m.Connected, m.Host = true, "miya://connect", true, "mac"

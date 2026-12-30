@@ -180,7 +180,7 @@ func TestDesktopAndMobileProjectPinningAndSearch(t *testing.T) {
 		}
 
 		// Open search and search for a project with zero conversations ("SubAPI").
-		if err := tt.Click("Search projects and conversations"); err != nil {
+		if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 			t.Fatalf("open search: %v", err)
 		}
 		tt.Advance(time.Second)
@@ -228,7 +228,7 @@ func TestDesktopAndMobileProjectPinningAndSearch(t *testing.T) {
 		}
 
 		// Search SubAPI again and tap it to start a new conversation in that zero-thread project.
-		if err := tt.Click("Search projects and conversations"); err != nil {
+		if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 			t.Fatalf("reopen search: %v", err)
 		}
 		tt.Advance(time.Second)

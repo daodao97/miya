@@ -166,17 +166,17 @@ func TestMobileDrawerSwipeDismissesKeyboard(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	swipe(8, 260, "Message")
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("thread")
 	setSafeInsets(tt, safeInsets{Top: 59, Bottom: 374})
 	tt.Advance(time.Second)
-	row, ok := tt.Find("thread-one")
-	if !ok || !tt.Focused("Search conversations") {
+	row, ok := tt.AccessNamed("thread-one")
+	if !ok || !tt.Focused(mobileDrawerSearchLabel) {
 		t.Fatal("expected a search result with the keyboard up")
 	}
-	at := row.Center()
+	at := row.Bounds.Center()
 	tt.FingerDown(at)
 	at.Y -= 24
 	tt.FingerMove(at)
@@ -187,10 +187,10 @@ func TestMobileDrawerSwipeDismissesKeyboard(t *testing.T) {
 	if !m.Menu || m.Open != 0 || m.DrawerQuery != "thread" {
 		t.Fatal("panning on a result changed the search or selected a conversation")
 	}
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
-	swipe(370, 110, "Search conversations")
+	swipe(370, 110, mobileDrawerSearchLabel)
 	if m.Menu || m.DrawerVisible || m.Draft != "保留草稿" || m.DrawerQuery != "thread" {
 		t.Fatal("swiping the drawer lost the draft or search query, or failed to close")
 	}

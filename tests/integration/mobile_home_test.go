@@ -338,22 +338,27 @@ func TestMobileDrawerSearchesCollapsedProjects(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 390, 844)
 	tt.Frame()
 	openMobileDrawer(t, tt)
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
 	// The search field grows open under the button before it takes a tap.
 	tt.Advance(time.Second)
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("不存在的标题")
-	if !tt.HasText("No matching conversations") || m.Draft != "保留首页草稿" {
+	if !tt.HasText("No matching projects or conversations") || m.Draft != "保留首页草稿" {
 		t.Fatal("search should show an empty state and leave the composer draft alone")
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("手机")
-	if !tt.HasText("实现手机端对话列表") || tt.HasText("整理项目文档") {
+	tt.Advance(time.Second) // Let the empty state transition to tappable results.
+	// The browse list stays mounted behind the results to preserve its scroll position.
+	if _, ok := tt.AccessNamed("实现手机端对话列表"); !ok {
 		t.Fatal("search should find conversations in collapsed projects")
+	}
+	if _, ok := tt.AccessNamed("整理项目文档"); ok {
+		t.Fatal("the covered browse list should not expose unrelated conversations")
 	}
 	saveMobileNativeSnapshot(t, tt, "drawer-search")
 	if err := tt.Click("实现手机端对话列表"); err != nil {

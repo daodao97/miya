@@ -112,12 +112,13 @@ func TestMobileDrawerSearchReturnKeepsResultsAndDismissesInput(t *testing.T) {
 	tt := ui.NewTester(m.ViewRoot, 393, 852)
 	tt.Frame()
 	openMobileDrawer(t, tt)
-	if err := tt.Click("Search conversations"); err != nil {
+	if err := tt.Click(mobileDrawerSearchLabel); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("thread")
 	tt.Key(0, ui.KeyEnter)
-	if m.DrawerQuery != "thread" || tt.Focused("Search conversations") || !m.Menu || m.Open != 0 || !tt.HasText("thread-one") {
+	_, hasResult := tt.AccessNamed("thread-one")
+	if m.DrawerQuery != "thread" || tt.Focused(mobileDrawerSearchLabel) || !m.Menu || m.Open != 0 || !hasResult {
 		t.Fatal("search return changed the query, selected a conversation or retained input focus")
 	}
 }
