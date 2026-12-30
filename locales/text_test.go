@@ -2,6 +2,7 @@ package locales
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"reflect"
 	"regexp"
@@ -13,7 +14,7 @@ import (
 func TestCatalogsCoverTheSameMessagesAndFormatArguments(t *testing.T) {
 	var en, zh map[string]json.RawMessage
 	for tag, target := range map[string]*map[string]json.RawMessage{"en": &en, "zh-Hans": &zh} {
-		data, err := files.ReadFile(tag + ".json")
+		data, err := fs.ReadFile(files, tag+".json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +52,7 @@ func TestCatalogsCoverTheSameMessagesAndFormatArguments(t *testing.T) {
 
 func TestCatalogGenCoversAllCatalogKeys(t *testing.T) {
 	var en map[string]json.RawMessage
-	data, err := files.ReadFile("en.json")
+	data, err := fs.ReadFile(files, "en.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestCatalogGenCoversAllCatalogKeys(t *testing.T) {
 
 func TestSourceKeysDeterministicAndConsistent(t *testing.T) {
 	var en map[string]json.RawMessage
-	data, err := files.ReadFile("en.json")
+	data, err := fs.ReadFile(files, "en.json")
 	if err != nil {
 		t.Fatal(err)
 	}

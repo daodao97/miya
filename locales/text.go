@@ -2,6 +2,7 @@ package locales
 
 import (
 	"encoding/json"
+	"io/fs"
 	"slices"
 	"sync"
 )
@@ -10,7 +11,8 @@ import (
 // catalog as the generated accessors. Only app-owned copy calls TextIn;
 // conversation content and names are never passed through it.
 var sourceKeys = sync.OnceValue(func() map[string]string {
-	data, err := files.ReadFile("en.json")
+	// MyGo can replace embed.FS with a ZIP reader in packaged builds.
+	data, err := fs.ReadFile(files, "en.json")
 	if err != nil {
 		panic(err)
 	}
