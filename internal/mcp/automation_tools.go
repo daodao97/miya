@@ -118,6 +118,11 @@ func init() {
 				"included": map[string]any{"type": "integer"},
 				"missing":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			}, "required": []string{"expected", "included"}},
+			"window":       map[string]any{"type": "string", "description": "Optional reporting time window (e.g. '24h' or '2026-12-29 00:00..24:00+08') used to verify metric comparability across runs"},
+			"outcome":      map[string]any{"type": "string", "enum": []string{"normal", "recovered", "degraded", "unknown"}, "description": "Optional business/reconciliation outcome. Never report recovered unless user_outcome is succeeded; missing data is always unknown"},
+			"user_outcome": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "unknown"}, "description": "Optional user-facing outcome separate from single-channel or upstream failures"},
+			"incident_key": map[string]any{"type": "string", "description": "Optional stable incident key for an ongoing anomaly so repeated runs merge into one work item unless severity escalates"},
+			"severity":     map[string]any{"type": "string", "enum": []string{"info", "warning", "urgent"}, "description": "Optional anomaly severity; urgent always notifies immediately"},
 		}, "required": []string{"summary"}},
 		Annotations: map[string]any{"readOnlyHint": false, "openWorldHint": false}})
 }

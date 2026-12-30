@@ -105,7 +105,7 @@ func (h *Hub) deliveryLocked(n Notice) delivery {
 	if h.policy.Quiet.Quiet(h.now()) {
 		return deliverQuietHours
 	}
-	if n.learnable() {
+	if !n.PhoneOriginated && n.learnable() {
 		if st := h.policy.Categories[n.Category]; st != nil && st.Silent {
 			return deliverSilenced
 		}

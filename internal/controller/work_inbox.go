@@ -215,6 +215,13 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			if run.Report != nil {
 				item.Detail = delegationExcerpt(textutil.FirstNonEmpty(run.Report.Summary, att.Detail, run.Summary), 360, 4)
 				item.UserAction = run.Report.UserAction
+				item.ReportWindow = run.Report.Window
+				item.ReportOutcome = run.Report.EffectiveOutcome()
+				item.UserOutcome = run.Report.UserOutcome
+				item.IncidentKey = run.Report.IncidentKey
+				if item.IncidentKey != "" && c.Auto != nil {
+					item.IncidentCount, item.IncidentSince, _ = c.Auto.Store.IncidentStats(v.ID, item.IncidentKey, run.Started)
+				}
 				item.NeedsAcceptance = att.Kind == automation.AttentionAcceptance || v.RequireAcceptance || run.Report.NeedsAcceptance
 				item.Findings = slices.Clone(run.Report.Findings)
 				item.Artifacts = slices.Clone(run.Report.Artifacts)

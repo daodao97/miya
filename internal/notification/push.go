@@ -151,9 +151,11 @@ func (h *Hub) Register(r Registration) error {
 	return os.Rename(path+".tmp", path)
 }
 func (h *Hub) Publish(n Notice) {
+	n.Title = RedactSensitive(n.Title)
+	n.Body = RedactSensitive(n.Body)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if time.Now().Before(h.desktopUntil) {
+	if !n.PhoneOriginated && time.Now().Before(h.desktopUntil) {
 		return
 	}
 	mode := h.deliveryLocked(n)

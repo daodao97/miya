@@ -34,7 +34,7 @@ func TestDelegationAccessOnlyNarrows(t *testing.T) {
 		{open, coordinator.Args{Access: "read", Thread: "miya://x/thread/codex/y"}, "INVALID_ARGUMENT"},
 	}
 	for _, tc := range cases {
-		err := c.checkDelegationAccess(tc.caller, tc.args)
+		err := c.checkDelegationAccess(tc.caller, model.AgentCodex, tc.args)
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.HasPrefix(err.Error(), tc.want)) {
 			t.Errorf("%s from %s: %v, want %q", tc.args.Access, tc.caller.PermissionPolicy, err, tc.want)
 		}

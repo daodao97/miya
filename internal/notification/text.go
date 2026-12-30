@@ -202,5 +202,6 @@ func Approval(t model.Thread, a interaction.Request) Notice {
 	if n.Body == "" {
 		n.Body = tr("The task is waiting for your confirmation.")
 	}
+	n.Body = RedactSensitive(n.Body)
 	return n
 }

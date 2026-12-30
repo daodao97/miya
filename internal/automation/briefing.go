@@ -89,6 +89,11 @@ func (rn *Runner) tickBriefing(now time.Time) {
 // the person now; ok is false when there is nothing to say.
 func (rn *Runner) BriefingText(since, now time.Time) (string, bool) {
 	total, passed, failed, quiet, partial := 0, 0, 0, 0, 0
+	type recoveredItem struct {
+		name, summary string
+	}
+	var recovered []recoveredItem
+	seenRecovered := map[string]bool{}
 	views := make([]View, 0, len(rn.Store.Automations))
 	for _, a := range rn.Store.Automations {
 		views = append(views, rn.View(a, now))
@@ -97,8 +102,18 @@ func (rn *Runner) BriefingText(since, now time.Time) (string, bool) {
 				continue
 			}
 			total++
-			if r.Report != nil && r.Report.Coverage.Partial() {
+			if r.Report != nil && (r.Report.Coverage.Partial() || r.Report.IsUnknownData()) {
 				partial++
+			}
+			if r.Result == Passed && r.Report != nil && r.Report.IsIsolatedRecovered() {
+				key := a.ID + "\x00" + r.Report.IncidentKey
+				if r.Report.IncidentKey == "" {
+					key = a.ID + "\x00" + textutil.FirstLine(r.Report.Summary)
+				}
+				if !seenRecovered[key] {
+					seenRecovered[key] = true
+					recovered = append(recovered, recoveredItem{name: a.Name, summary: textutil.ClipRunes(textutil.FirstLine(r.Report.Summary), 120)})
+				}
 			}
 			switch r.Result {
 			case Passed:
@@ -123,6 +138,20 @@ func (rn *Runner) BriefingText(since, now time.Time) (string, bool) {
 	if partial > 0 {
 		b.WriteString(" " + fmt.Sprintf(tr("%d covered only part of what they should."), partial))
 	}
+	if len(recovered) > 0 {
+		b.WriteString("\n" + fmt.Sprintf(tr("Recovered without user impact (%d):"), len(recovered)))
+		for i, item := range recovered {
+			if i == briefingItems {
+				b.WriteString("\n" + fmt.Sprintf(tr("and %d more"), len(recovered)-i))
+				break
+			}
+			line := "\n- " + item.name
+			if item.summary != "" {
+				line += ": " + item.summary
+			}
+			b.WriteString(line)
+		}
+	}
 	if len(waiting) > 0 {
 		b.WriteString("\n" + tr("Needs you:"))
 		for i, w := range waiting {
@@ -131,7 +160,7 @@ func (rn *Runner) BriefingText(since, now time.Time) (string, bool) {
 				break
 			}
 			line := "\n- " + w.Name + " · " + AttentionLabel(w.Kind)
-			if w.Kind == AttentionNeedsUser && w.Detail != "" {
+			if (w.Kind == AttentionNeedsUser || w.Kind == AttentionUnknown) && w.Detail != "" {
 				line += ": " + textutil.ClipRunes(textutil.FirstLine(w.Detail), 120)
 			}
 			b.WriteString(line)

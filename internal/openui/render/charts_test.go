@@ -109,3 +109,110 @@ data = [{m: "1月", 利润: 30.2}, {m: "2月", 利润: 34.8}, {m: "3月", 利润
 		t.Fatalf("moving pointer out of bar chart did not clear hover state")
 	}
 }
+
+func TestSegmentedControlTabSwitchingUpdatesChartsAndPanels(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "logical-and-in-col",
+			src: `root = Card([
+  Title("ChatGPT 系列代付 · 近 30 日单量看板", "md"),
+  SegmentedControl($tab, [{value: "daily", label: "每日总单量"}, {value: "sku", label: "每日 SKU 拆解"}, {value: "dow", label: "星期规律"}], true),
+  Col([
+    $tab == "daily" && Col([Caption("视图：每日总单量"), Chart("bar", d1, "d", ["total"], "number", false, 160)]),
+    $tab == "sku" && Col([Caption("视图：每日 SKU 拆解"), Chart("bar", d2, "d", ["Plus", "Pro5x"], "number", true, 160)]),
+    $tab == "dow" && Col([Caption("视图：星期规律"), Chart("line", d3, "d", ["avg"], "number", false, 160)])
+  ]),
+  Title("30日 SKU 结构汇总", "sm")
+])
+$tab = "daily"
+d1 = [{d: "12-01", total: 2100}, {d: "12-02", total: 3500}, {d: "12-03", total: 2900}]
+d2 = [{d: "12-01", Plus: 1400, Pro5x: 700}, {d: "12-02", Plus: 2400, Pro5x: 1100}, {d: "12-03", Plus: 1900, Pro5x: 1000}]
+d3 = [{d: "周一", avg: 3800}, {d: "周三", avg: 3600}, {d: "周六", avg: 2100}]`,
+		},
+		{
+			name: "multiline-ternary-triple-equals-id-options",
+			src: `root = Card([
+  Title("ChatGPT 系列代付 · 近 30 日单量看板", "md"),
+  SegmentedControl($tab, [{id: "daily", label: "每日总单量"}, {id: "sku", label: "每日 SKU 拆解"}, {id: "dow", label: "星期规律"}], true),
+  chartPanel,
+  Title("30日 SKU 结构汇总", "sm")
+])
+$tab = "daily"
+chartPanel =
+  $tab === "daily"
+    ? Col([Caption("视图：每日总单量"), Chart("bar", d1, "d", ["total"], "number", false, 160)])
+    : $tab === "sku"
+      ? Col([Caption("视图：每日 SKU 拆解"), Chart("bar", d2, "d", ["Plus", "Pro5x"], "number", true, 160)])
+      : Col([Caption("视图：星期规律"), Chart("line", d3, "d", ["avg"], "number", false, 160)])
+d1 = [{d: "12-01", total: 2100}, {d: "12-02", total: 3500}, {d: "12-03", total: 2900}]
+d2 = [{d: "12-01", Plus: 1400, Pro5x: 700}, {d: "12-02", Plus: 2400, Pro5x: 1100}, {d: "12-03", Plus: 1900, Pro5x: 1000}]
+d3 = [{d: "周一", avg: 3800}, {d: "周三", avg: 3600}, {d: "周六", avg: 2100}]`,
+		},
+		{
+			name: "direct-chart-ternary",
+			src: `root = Card([
+  Title("ChatGPT 系列代付 · 近 30 日单量看板", "md"),
+  SegmentedControl($tab, ["每日总单量", "每日 SKU 拆解", "星期规律"], true),
+  Caption("视图：" + $tab),
+  $tab == "每日总单量" ? Chart("bar", d1, "d", ["total"], "number", false, 160) : ($tab == "每日 SKU 拆解" ? Chart("bar", d2, "d", ["Plus", "Pro5x"], "number", true, 160) : Chart("line", d3, "d", ["avg"], "number", false, 160)),
+  Title("30日 SKU 结构汇总", "sm")
+])
+$tab = "每日总单量"
+d1 = [{d: "12-01", total: 2100}, {d: "12-02", total: 3500}, {d: "12-03", total: 2900}]
+d2 = [{d: "12-01", Plus: 1400, Pro5x: 700}, {d: "12-02", Plus: 2400, Pro5x: 1100}, {d: "12-03", Plus: 1900, Pro5x: 1000}]
+d3 = [{d: "周一", avg: 3800}, {d: "周三", avg: 3600}, {d: "周六", avg: 2100}]`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.src
+			tt := ui.NewTester(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Background(s.Hex("#ffffff"))).Children(func() {
+					View(func() string { return src }, func() bool { return false }, Options{})
+				})
+			}, 680, 480)
+
+			tt.Frame()
+			if !tt.HasText("视图：每日总单量") {
+				t.Fatalf("initial tab content missing: %v", tt.Texts())
+			}
+			imgDaily := tt.Image()
+
+			if err := tt.Click("每日 SKU 拆解"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("视图：每日 SKU 拆解") || !tt.HasText("Plus") || !tt.HasText("Pro5x") {
+				t.Fatalf("expected SKU tab content and legend after click, got: %v", tt.Texts())
+			}
+			imgSKU := tt.Image()
+			if !imagesDiffer(imgDaily, imgSKU) {
+				t.Fatalf("switching from daily to sku tab produced identical pixels")
+			}
+
+			if err := tt.Click("星期规律"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("视图：星期规律") {
+				t.Fatalf("expected dow tab content after click, got: %v", tt.Texts())
+			}
+			imgDow := tt.Image()
+			if !imagesDiffer(imgSKU, imgDow) {
+				t.Fatalf("switching from sku to dow tab produced identical pixels")
+			}
+
+			if err := tt.Click("每日总单量"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("视图：每日总单量") {
+				t.Fatalf("expected daily tab content after switching back, got: %v", tt.Texts())
+			}
+		})
+	}
+}

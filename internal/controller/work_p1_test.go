@@ -422,3 +422,109 @@ func TestWorkInboxAutomationAcceptanceFollowUpAndSchedule(t *testing.T) {
 		t.Fatalf("accepted NeedsAcceptance report stayed in inbox: %+v", c.workInbox().Items)
 	}
 }
+
+func TestWorkInboxDeleteSingleAndBatch(t *testing.T) {
+	proj := t.TempDir()
+	c := newP1TestController(t, proj)
+	now := time.Date(2026, 11, 15, 10, 0, 0, 0, time.Local)
+	c.Auto = automation.NewRunner(p1StubAutoHost{c: c}, filepath.Join(t.TempDir(), "automations.json"))
+	c.Auto.Now = func() time.Time { return now }
+
+	origin := model.Thread{ID: 40, Agent: model.AgentCodex, ServerID: "del-origin", Title: "Origin", HistoryLoaded: true}
+	worker := model.Thread{ID: 41, Agent: model.AgentCodex, ServerID: "del-worker", Title: "Worker", HistoryLoaded: true}
+	c.SetThreads([]model.Thread{origin, worker})
+	c.ProjectCache[proj] = []model.Thread{origin, worker}
+
+	fromRef := c.ThreadRef(origin).URL()
+	workerRef := c.ThreadRef(worker).URL()
+	m := c.Collaboration.Manager
+
+	callOp := func(op string, body any) (any, error) {
+		raw, _ := json.Marshal(body)
+		res, err := c.CollaborationUserOp(appmodel.CollaborationRequest{Operation: op, Arguments: raw})
+		if err != nil {
+			return nil, err
+		}
+		if work, ok := res.(async.Reply); ok {
+			return work()
+		}
+		return res, nil
+	}
+
+	// Create 3 completed tasks and 1 accepted tracked thread.
+	var taskIDs []string
+	for _, reqID := range []string{"d1", "d2", "d3"} {
+		tk, err := m.Create(dg.StartInput{
+			From: fromRef, RequestID: reqID, Agent: model.AgentCodex,
+			Workspace: proj, Title: "Task " + reqID, Prompt: "Do " + reqID, Notify: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Observe(dg.Event{TaskID: tk.ID, State: dg.Completed, Result: dg.Result{Text: "Result " + reqID}}); err != nil {
+			t.Fatal(err)
+		}
+		taskIDs = append(taskIDs, tk.ID)
+	}
+	tr, _, err := m.UpsertTrackedThread(dg.TrackInput{
+		ThreadRef: workerRef, Workspace: proj, Agent: model.AgentCodex,
+		Title: "Tracked work", Goal: "Verify output", BaselineAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AcceptTrackedThread(tr.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed 1 failed automation attention item.
+	runStart := now.Add(-15 * time.Minute)
+	c.Auto.Store.Automations = []automation.Automation{{
+		ID: "nightly", Name: "Nightly", Project: proj, Agent: model.AgentCodex,
+		Schedule: "0 2 * * *", Instructions: "Check", Enabled: true,
+	}}
+	c.Auto.Store.Runs["nightly"] = []automation.Run{{
+		Started: runStart, Finished: runStart.Add(time.Minute),
+		Result: automation.Failed, Summary: "Exit code 1",
+	}}
+
+	if got := len(c.workInbox().Items); got != 5 {
+		t.Fatalf("expected 5 inbox items initially, got %d", got)
+	}
+
+	// Wrong source must be rejected.
+	if _, err := callOp("delete_work_item", appmodel.WorkItemDelete{Source: "wrong", ID: taskIDs[0]}); err == nil {
+		t.Fatal("wrong source should be rejected")
+	}
+
+	// Single delete of delegated task.
+	if _, err := callOp("delete_work_item", appmodel.WorkItemDelete{Source: c.ReferenceSource, ID: taskIDs[0]}); err != nil {
+		t.Fatalf("single delete task failed: %v", err)
+	}
+	if got := len(c.workInbox().Items); got != 4 {
+		t.Fatalf("expected 4 inbox items after single task delete, got %d", got)
+	}
+
+	// Single delete (dismiss) of automation attention item.
+	if _, err := callOp("delete_work_item", appmodel.WorkItemDelete{Source: c.ReferenceSource, Automation: "nightly", RunStarted: runStart}); err != nil {
+		t.Fatalf("single delete automation failed: %v", err)
+	}
+	if got := len(c.workInbox().Items); got != 3 {
+		t.Fatalf("expected 3 inbox items after automation dismiss, got %d", got)
+	}
+
+	// Batch clear of remaining completed tasks + tracked thread.
+	if _, err := callOp("delete_work_item", appmodel.WorkItemDelete{
+		Source: c.ReferenceSource,
+		Items: []appmodel.WorkItemDeleteTarget{
+			{ID: taskIDs[1]},
+			{ID: taskIDs[2]},
+			{TrackedID: tr.ID},
+		},
+	}); err != nil {
+		t.Fatalf("batch delete failed: %v", err)
+	}
+	if got := len(c.workInbox().Items); got != 0 {
+		t.Fatalf("expected 0 inbox items after batch clear, got %+v", c.workInbox().Items)
+	}
+}

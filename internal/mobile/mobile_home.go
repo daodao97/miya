@@ -153,6 +153,9 @@ func (m *App) drawerProject(project *ui.Store[model.ProjectSnapshot]) {
 		row.Children(func() {
 			m.drawProjectIconFrom(project.Get)
 			ui.Text(name).Style(s.FontSize(m.Font(15)), s.FontWeight(500), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Show(func() bool { return project.Get().Pinned }, func() {
+				widgets.Icon("pin", 13, p.muted)
+			})
 			ui.Row().Key("status").Style(s.Width(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.DynamicOn(func() string {
 					if expanded() {

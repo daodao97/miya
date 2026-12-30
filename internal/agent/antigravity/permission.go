@@ -126,6 +126,11 @@ func autoPermission(policy string, tool native.ToolCall) (option string, decided
 			return "allow_once", true
 		}
 		return "reject_once", true
+	case agentpolicy.Query:
+		if tool.Kind == "read" || tool.Kind == "search" || tool.Kind == "fetch" {
+			return "allow_once", true
+		}
+		return "", false
 	default:
 		return "", false
 	}

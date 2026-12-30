@@ -62,6 +62,7 @@ type App struct {
 	Workspace, ProjectName, ProjectPath string
 	ExpandedProject                     string
 	RecentCollapsed                     bool
+	OtherProjectsExpanded               bool
 	ProjectDialog                       bool
 	ProjectError                        string
 	projectBrowse                       bool

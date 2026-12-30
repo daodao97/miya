@@ -35,11 +35,16 @@ func (c *Controller) setAgentApprovals(v []interaction.Request) {
 				continue
 			}
 			if scope, ok := c.sessionApprovalScope(a); ok {
-				if c.RememberedApprovalScope(scope) && c.autoAllowAgentApproval(a) {
-					continue
+				// Online read-only query delegations require single-use approval
+				// for every escalated write or external mutation.
+				t, hasThread := c.approvalThread(a)
+				if !hasThread || t.PermissionPolicy != agentpolicy.Query {
+					if c.RememberedApprovalScope(scope) && c.autoAllowAgentApproval(a) {
+						continue
+					}
+					a.AllowSession = true
+					c.registerApprovalScope(a.ID, scope)
 				}
-				a.AllowSession = true
-				c.registerApprovalScope(a.ID, scope)
 			}
 		}
 		kept = append(kept, a)
@@ -143,12 +148,15 @@ func askOf(a interaction.Request) approval.Request {
 }
 
 // delegatedAnswer answers a request from the conversation of a running
-// delegated task with an access level: local work its level allows goes on,
-// anything else is refused and noted on the task for the delegating
-// conversation.
+// delegated task with an access level:
+//   - read/edit: local work its level allows goes on; anything else is
+//     refused and noted on the task for the delegating conversation.
+//   - query: local reads and explicit read-only online queries go on; edits
+//     and non-read-only external/production mutations are left undecided so
+//     they surface for single-use human approval.
 func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) automation.Answer {
 	access := t.PermissionPolicy
-	if access != agentpolicy.Read && access != agentpolicy.Edit || c.Collaboration == nil {
+	if access != agentpolicy.Read && access != agentpolicy.Query && access != agentpolicy.Edit || c.Collaboration == nil {
 		return automation.Answer{}
 	}
 	task := c.Collaboration.TaskOfThread(t.ID)
@@ -158,6 +166,20 @@ func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) auto
 	ask := askOf(a)
 	if tool, ok := strings.CutPrefix(ask.Tool, "mcp__miya__"); ok && automation.SafeUnattendedMiyaTool(tool) {
 		return automation.Answer{Decided: true, Allow: true}
+	}
+	if access == agentpolicy.Query {
+		if isClaudeReadOnlyQueryTool(ask.Tool) {
+			return automation.Answer{Decided: true, Allow: true}
+		}
+		if ask.Tool == "Bash" && approval.ReadOnlyOnlineCommand(approval.BashCommand(ask)) {
+			return automation.Answer{Decided: true, Allow: true}
+		}
+		if ask.Tool == "" && a.Method == "item/commandExecution/requestApproval" && approval.ReadOnlyOnlineCommand(ask.Command) {
+			return automation.Answer{Decided: true, Allow: true}
+		}
+		// Any file change, write tool, or non-read-only external mutation
+		// waits for single-use human confirmation.
+		return automation.Answer{}
 	}
 	if access == agentpolicy.Read && ask.Tool == "Bash" && approval.ReadOnlyCommand(approval.BashCommand(ask)) {
 		return automation.Answer{Decided: true, Allow: true}
@@ -183,4 +205,12 @@ func (c *Controller) delegatedAnswer(a interaction.Request, t model.Thread) auto
 		return automation.Answer{Decided: true, Message: fmt.Sprintf("Miya refused %s: this delegated task is read only (access: read). Do not try another way to change anything; say in your final reply what should be changed, and the delegating conversation will take it up.", what)}
 	}
 	return automation.Answer{Decided: true, Message: fmt.Sprintf("Miya refused %s: this delegated task may not act outside the workspace (access: %s). Do not try another way to do it. Finish the work that does not depend on it, and say in your final reply what the delegating conversation should do; Miya lists this action for it too.", what, access)}
+}
+
+func isClaudeReadOnlyQueryTool(tool string) bool {
+	switch tool {
+	case "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch":
+		return true
+	}
+	return false
 }

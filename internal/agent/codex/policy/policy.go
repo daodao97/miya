@@ -21,7 +21,7 @@ func SandboxForPolicy(policy string) string {
 	switch policy {
 	case "never":
 		return "danger-full-access"
-	case agentpolicy.Read:
+	case agentpolicy.Read, agentpolicy.Query:
 		return "read-only"
 	}
 	return "workspace-write"
@@ -38,7 +38,7 @@ func TurnSandboxForPolicy(policy string) map[string]any {
 	switch policy {
 	case "never":
 		return map[string]any{"type": "dangerFullAccess"}
-	case agentpolicy.Read:
+	case agentpolicy.Read, agentpolicy.Query:
 		return map[string]any{"type": "readOnly"}
 	}
 	return map[string]any{"type": "workspaceWrite", "networkAccess": false}

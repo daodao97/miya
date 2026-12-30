@@ -15,6 +15,21 @@ import (
 // conversation's last reply. It is kept with the run, so the next run can
 // compare against it after the conversation itself is gone.
 
+const (
+	OutcomeNormal    = "normal"
+	OutcomeRecovered = "recovered"
+	OutcomeDegraded  = "degraded"
+	OutcomeUnknown   = "unknown"
+
+	UserOutcomeSucceeded = "succeeded"
+	UserOutcomeFailed    = "failed"
+	UserOutcomeUnknown   = "unknown"
+
+	SeverityInfo    = "info"
+	SeverityWarning = "warning"
+	SeverityUrgent  = "urgent"
+)
+
 // Report is a run's result.
 type Report struct {
 	Summary   string   `json:"summary"`
@@ -30,8 +45,81 @@ type Report struct {
 	UserAction string `json:"user_action,omitempty"`
 	// Coverage says how much of what the run should have looked at it did.
 	Coverage *Coverage `json:"coverage,omitempty"`
+	// Window identifies the reporting time window (for example "24h" or
+	// "2026-12-29 00:00..24:00+08") so metric deltas compare like with like.
+	Window string `json:"window,omitempty"`
+	// Outcome classifies the run result: normal, recovered, degraded, or unknown.
+	// Recovered requires UserOutcome == "succeeded"; missing data forces unknown.
+	Outcome string `json:"outcome,omitempty"`
+	// UserOutcome separates user-facing business impact (succeeded/failed/unknown)
+	// from single-channel or upstream errors.
+	UserOutcome string `json:"user_outcome,omitempty"`
+	// IncidentKey identifies a recurring anomaly so ongoing runs update one
+	// work item instead of repeating duplicate alerts unless severity escalates.
+	IncidentKey string `json:"incident_key,omitempty"`
+	// Severity classifies anomaly urgency: info, warning, or urgent.
+	Severity string `json:"severity,omitempty"`
 	// Auto marks a result Miya made because the agent reported none.
 	Auto bool `json:"auto,omitempty"`
+}
+
+func normalizeEnum(raw string, allowed ...string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	for _, a := range allowed {
+		if v == a {
+			return v
+		}
+	}
+	return ""
+}
+
+// EffectiveOutcome returns the validated outcome of r:
+//   - Zero included sources when Coverage expects > 0 is always "unknown".
+//   - "recovered" without UserOutcome == "succeeded" is downgraded to "unknown"
+//     so missing user-side evidence is never misreported as recovered.
+func (r *Report) EffectiveOutcome() string {
+	if r == nil {
+		return ""
+	}
+	if r.Coverage != nil && r.Coverage.Expected > 0 && r.Coverage.Included <= 0 {
+		return OutcomeUnknown
+	}
+	out := normalizeEnum(r.Outcome, OutcomeNormal, OutcomeRecovered, OutcomeDegraded, OutcomeUnknown)
+	userOut := normalizeEnum(r.UserOutcome, UserOutcomeSucceeded, UserOutcomeFailed, UserOutcomeUnknown)
+	if out == OutcomeRecovered && userOut != UserOutcomeSucceeded {
+		return OutcomeUnknown
+	}
+	return out
+}
+
+// IsIsolatedRecovered reports whether this report represents a single
+// self-recovered anomaly (with verified user-side success) that belongs in the
+// briefing rather than spamming urgent alerts or todo items.
+func (r *Report) IsIsolatedRecovered() bool {
+	if r == nil || r.Auto || r.NeedsUser || r.NeedsAcceptance || r.Coverage.Partial() {
+		return false
+	}
+	if normalizeEnum(r.Severity, SeverityInfo, SeverityWarning, SeverityUrgent) == SeverityUrgent {
+		return false
+	}
+	return r.EffectiveOutcome() == OutcomeRecovered && normalizeEnum(r.UserOutcome, UserOutcomeSucceeded, UserOutcomeFailed, UserOutcomeUnknown) == UserOutcomeSucceeded
+}
+
+// IsUnknownData reports whether the report explicitly indicates missing or
+// unverifiable data that must never be silently treated as healthy.
+func (r *Report) IsUnknownData() bool {
+	if r == nil {
+		return false
+	}
+	return r.EffectiveOutcome() == OutcomeUnknown
+}
+
+// IsUrgent reports whether the report explicitly asks for immediate attention.
+func (r *Report) IsUrgent() bool {
+	if r == nil {
+		return false
+	}
+	return r.NeedsUser || normalizeEnum(r.Severity, SeverityInfo, SeverityWarning, SeverityUrgent) == SeverityUrgent
 }
 
 // Coverage is how much of a known set a run looked at: Expected items,
@@ -104,13 +192,29 @@ func (r Report) Cleaned() Report {
 		}
 		return out
 	}
-	out := Report{Summary: textutil.ClipRunes(strings.TrimSpace(r.Summary), ReportSummaryLimit), Findings: list(r.Findings), Artifacts: list(r.Artifacts), NeedsUser: r.NeedsUser || strings.TrimSpace(r.UserAction) != "", NeedsAcceptance: r.NeedsAcceptance, UserAction: textutil.ClipRunes(strings.TrimSpace(r.UserAction), ReportItemLimit), Auto: r.Auto}
+	out := Report{
+		Summary:         textutil.ClipRunes(strings.TrimSpace(r.Summary), ReportSummaryLimit),
+		Findings:        list(r.Findings),
+		Artifacts:       list(r.Artifacts),
+		NeedsUser:       r.NeedsUser || strings.TrimSpace(r.UserAction) != "",
+		NeedsAcceptance: r.NeedsAcceptance,
+		UserAction:      textutil.ClipRunes(strings.TrimSpace(r.UserAction), ReportItemLimit),
+		Window:          textutil.ClipRunes(strings.TrimSpace(r.Window), 100),
+		Outcome:         normalizeEnum(r.Outcome, OutcomeNormal, OutcomeRecovered, OutcomeDegraded, OutcomeUnknown),
+		UserOutcome:     normalizeEnum(r.UserOutcome, UserOutcomeSucceeded, UserOutcomeFailed, UserOutcomeUnknown),
+		IncidentKey:     textutil.ClipRunes(strings.TrimSpace(r.IncidentKey), 120),
+		Severity:        normalizeEnum(r.Severity, SeverityInfo, SeverityWarning, SeverityUrgent),
+		Auto:            r.Auto,
+	}
 	if c := r.Coverage; c != nil && c.Expected > 0 {
 		missing := list(c.Missing)
 		if len(missing) > 10 {
 			missing = missing[:10]
 		}
 		out.Coverage = &Coverage{Expected: c.Expected, Included: min(max(c.Included, 0), c.Expected), Missing: missing}
+	}
+	if eff := out.EffectiveOutcome(); eff != "" {
+		out.Outcome = eff
 	}
 	for _, m := range r.Metrics {
 		if strings.TrimSpace(m.Name) != "" && len(out.Metrics) < ReportListLimit {
@@ -187,6 +291,21 @@ func FormatReport(r Report) string {
 	if r.Coverage != nil {
 		b.WriteString("Coverage: " + r.Coverage.Text() + "\n")
 	}
+	if r.Window != "" {
+		b.WriteString("Window: " + r.Window + "\n")
+	}
+	if eff := r.EffectiveOutcome(); eff != "" {
+		line := "Outcome: " + eff
+		if r.UserOutcome != "" {
+			line += " (user outcome: " + r.UserOutcome + ")"
+		}
+		b.WriteString(line + "\n")
+	} else if r.UserOutcome != "" {
+		b.WriteString("User outcome: " + r.UserOutcome + "\n")
+	}
+	if r.IncidentKey != "" {
+		b.WriteString("Incident key: " + r.IncidentKey + "\n")
+	}
 	if r.UserAction != "" {
 		b.WriteString("User action: " + r.UserAction + "\n")
 	} else if r.NeedsUser {
@@ -212,7 +331,7 @@ func RunMessage(a Automation, prev *Run, ev WakeEvent) string {
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "This is Miya automation \"%s\". Before finishing, call Miya's report_result tool with this run's result: summary (one or two sentences), findings (key conclusions), metrics (each with name, value, unit), artifacts (output files or links), needs_user and user_action only when the user must do something (user_action is one line saying exactly what; it is what the user sees), and, when the run should look at a known set (repositories, sources, pages), coverage with expected, included and missing.", a.Name)
+	fmt.Fprintf(&b, "This is Miya automation \"%s\". Before finishing, call Miya's report_result tool with this run's result: summary (one or two sentences), findings (key conclusions), metrics (each with name, value, unit, optional scope/sample), artifacts (output files or links), window (reporting time window for comparability), outcome (normal/recovered/degraded/unknown; never mark recovered unless user_outcome is succeeded, and mark unknown when data could not be fetched), user_outcome (succeeded/failed/unknown, separate from upstream errors), incident_key (stable key for an ongoing anomaly so repeated runs update one item), severity (info/warning/urgent), needs_user and user_action only when the user must do something (user_action is one line saying exactly what; it is what the user sees), and, when the run should look at a known set (repositories, sources, pages), coverage with expected, included and missing.", a.Name)
 	if prev != nil && prev.Report != nil {
 		fmt.Fprintf(&b, "\n\nResults from the previous run (%s) follow. Compare them with this run and identify new, removed, and significantly changed items:\n%s", FormatTime(prev.Started), FormatReport(*prev.Report))
 	}

@@ -58,9 +58,10 @@ type StartInput struct {
 	Prompt         string `json:"task"`
 	Context        string `json:"context,omitempty"`
 	Snapshot       string `json:"snapshot,omitempty"`
-	Requested      Config `json:"requested"`
-	Effective      Config `json:"effective"`
-	Notify         bool   `json:"notify"`
+	Requested      Config   `json:"requested"`
+	Effective      Config   `json:"effective"`
+	WritePaths     []string `json:"write_paths,omitempty"`
+	Notify         bool     `json:"notify"`
 }
 
 type Result struct {
@@ -92,6 +93,7 @@ type Task struct {
 	Snapshot         string          `json:"snapshot,omitempty"`
 	Config           Config          `json:"configuration"`
 	Requested        Config          `json:"requested_configuration,omitempty"`
+	WritePaths       []string        `json:"write_paths,omitempty"`
 	State            State           `json:"state"`
 	WaitCause        string          `json:"wait_cause,omitempty"`
 	CancelRequested  bool            `json:"cancel_requested,omitempty"`

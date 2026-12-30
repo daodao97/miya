@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	agentmeta "miya/internal/agent/catalog"
+	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	"miya/internal/interaction"
@@ -68,6 +69,12 @@ func DescribeApproval(threads []model.Thread, a interaction.Request) ApprovalVie
 	}
 	if t, ok := MatchApprovalThread(threads, a); ok {
 		v.Thread = t.Title
+		if t.Project != "" {
+			v.Facts = append([]ApprovalFact{{tr("Project"), t.Project}}, v.Facts...)
+		}
+		if t.PermissionPolicy == agentpolicy.Query {
+			v.Facts = append(v.Facts, ApprovalFact{tr("Authorization"), tr("Single-use approval · online read-only query task")})
+		}
 		if v.LiveChanges {
 			for _, m := range t.Messages {
 				if m.ItemID == a.ItemID {

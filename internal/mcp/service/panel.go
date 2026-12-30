@@ -40,7 +40,7 @@ func (api *Service) Panel(ctx context.Context, op string, r mcpproto.Request) (a
 	if err != nil {
 		return nil, err
 	}
-	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Restricted(caller.PermissionPolicy) {
 		return nil, errors.New("Panel tools are available in interactive conversations")
 	}
 	dispatch := svcproto.PanelDispatch{Request: svcproto.PanelRequest{Thread: caller.ID, PanelAction: action}}
@@ -149,7 +149,7 @@ func (api *Service) Layout(ctx context.Context, op string, r mcpproto.Request) (
 	if err != nil {
 		return nil, err
 	}
-	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.StopRequested || caller.ReadOnly || caller.Automation != "" || agentpolicy.Restricted(caller.PermissionPolicy) {
 		return nil, errors.New("Layout tools are available in interactive conversations")
 	}
 	return svcproto.PanelDispatch{

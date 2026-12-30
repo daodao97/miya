@@ -140,6 +140,7 @@ const (
 type Response struct {
 	Action       Action              `json:"action"`
 	Remember     bool                `json:"remember,omitempty"`
+	Note         string              `json:"note,omitempty"`
 	Answers      map[string]string   `json:"answers,omitempty"`
 	MultiAnswers map[string][]string `json:"multiAnswers,omitempty"`
 	// An empty object confirms a form with no fields; nil means no form

@@ -36,7 +36,7 @@ func (api *Service) RemoteWork(ctx context.Context, req mcpproto.Request) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if caller.ReadOnly || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.ReadOnly || caller.Automation != "" || agentpolicy.Restricted(caller.PermissionPolicy) {
 		return nil, errors.New("Remote work is available in interactive conversations")
 	}
 	store, err := workspaces.Load()

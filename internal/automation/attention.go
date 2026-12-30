@@ -39,10 +39,11 @@ const (
 	AttentionRecheck    = "recheck"
 	AttentionReview     = "review"
 	AttentionAcceptance = "acceptance"
+	AttentionUnknown    = "unknown"
 )
 
 // attentionRank orders kinds by how soon they need the person.
-var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionAcceptance: 1, AttentionTrigger: 2, AttentionSilent: 2}
+var attentionRank = map[string]int{AttentionStalled: 0, AttentionNeedsUser: 0, AttentionRecheck: 0, AttentionReview: 0, AttentionMerge: 1, AttentionFailed: 1, AttentionPartial: 1, AttentionUnknown: 1, AttentionAcceptance: 1, AttentionTrigger: 2, AttentionSilent: 2}
 
 // AttentionLabel says a kind in a few words.
 func AttentionLabel(kind string) string {
@@ -67,6 +68,8 @@ func AttentionLabel(kind string) string {
 		return tr("Trigger has gone quiet")
 	case AttentionAcceptance:
 		return tr("Awaiting acceptance")
+	case AttentionUnknown:
+		return tr("Data missing or unknown")
 	}
 	return kind
 }
@@ -119,6 +122,10 @@ func NeedsAttentionAt(views []View, now time.Time) []Attention {
 				addRun(AttentionFailed, r.Summary)
 			case r.Report != nil && r.Report.Coverage.Partial() && !handled:
 				addRun(AttentionPartial, r.Report.Coverage.Text())
+			case r.Report != nil && r.Report.IsUnknownData() && !handled:
+				addRun(AttentionUnknown, textutil.FirstNonEmpty(r.Report.Summary, r.Summary))
+			case r.Report != nil && (r.Report.EffectiveOutcome() == OutcomeDegraded || r.Report.IsUrgent()) && !handled:
+				addRun(AttentionNeedsUser, textutil.FirstNonEmpty(r.Report.UserAction, r.Report.Summary, r.Summary))
 			case r.Result == Passed && r.Report != nil && (v.RequireAcceptance || r.Report.NeedsAcceptance) && r.AcceptedAt.IsZero() && !handled:
 				addRun(AttentionAcceptance, textutil.FirstNonEmpty(r.Report.Summary, r.Summary))
 			}

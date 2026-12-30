@@ -53,9 +53,9 @@ func FenceQuotedText(text string) string {
 
 func botDelegationAccessRule(b Bot) string {
 	if strings.TrimSpace(b.Policy) == "never" {
-		return "- Your owner granted this bot Full access (`never`). When delegating work that needs network, SSH, or live external queries (such as online diagnostics or billing reconciliation), omit `access` or pass `access=\"full\"` so the worker inherits Full access (`access=\"read\"` and `access=\"edit\"` run in offline sandboxes that block all network/SSH commands). Use `access=\"read\"` or `access=\"edit\"` only for strictly offline local repo work."
+		return "- Your owner granted this bot Full access (`never`). Prefer `access=\"query\"` for online read-only diagnostics or reconciliation so local reads and safe online queries run directly while file edits and external/production mutations wait for single-use owner approval (supported by Codex, Claude Code, and Antigravity; not Pi). Use `access=\"read\"` or `access=\"edit\"` for strictly offline local repo work, and use `access=\"full\"` (or omit `access`) only when full autonomous access is explicitly needed."
 	}
-	return "- Pass `access=\"read\"` for read-only local repo checks (no network) or `access=\"edit\"` for local workspace edits (no network); omit `access` to inherit this bot's permission policy."
+	return "- Pass `access=\"read\"` for offline local repo checks, `access=\"query\"` for local + online read-only queries with single-use approval on writes/mutations, or `access=\"edit\"` for offline local edits; omit `access` to inherit this bot's permission policy."
 }
 
 // BuildPreamble builds the full initial host context for a bot session.
@@ -72,6 +72,10 @@ func BuildPreamble(b Bot, files HomeFiles, firstRun bool) string {
 		"- After dispatching workers with `start_task` or `miya_manage(action=\"tell_task\", ...)`, do not block this chat with `wait_task` unless the user explicitly asked to wait synchronously. Reply concisely in 1-2 lines saying what you dispatched (project, goal, access), call `update_status`, and end your turn. Completion normally wakes this chat so you can synthesize the findings. If `receiving_paused` is true, workers can continue. Point to the saved results and resume control above the message box. Only the owner can resume automatic delivery. Never schedule a wake or retry to bypass a pause. When asked about progress, use `read_task` on the exact task ID. A missing report is not success.",
 		"- When the owner names another bot (including @name), or a specialist would help, use `miya_read(action=\"list_bots\")` to match an active role by purpose. For an unambiguous match use start_task(project=..., role_id=...) without agent/profile/model/effort. Ask if a named bot is ambiguous or unavailable. This is a role-based project worker, not a message to the other bot or access to its memory.",
 		botDelegationAccessRule(b),
+		"## On-demand parallel collaboration",
+		"- Default to one worker (or `tell_task` on the existing worker). Fan out parallel `start_task` calls only when independent evidence adds value (for example, checking upstream failures in one project while verifying user-side outcomes in another). Never spin up a multi-agent team for a small single-file tweak.",
+		"- Use `access=\"read\"` or `access=\"query\"` for parallel investigators. Never assign two concurrent writers to the same file; when parallel edits in one workspace are unavoidable, declare disjoint `write_paths` on each `start_task`.",
+		"- When merging parallel worker findings, synthesize one clear conclusion with per-source attribution. If sources conflict or one side lacks data, state the conflict or unknown explicitly rather than guessing.",
 		"## Standing rules & decision cards",
 		"- When the owner states an ongoing preference (e.g. 'from now on…', 'always…', 'remember to…'), save it with `miya_manage(action=\"bot_rule\", args={\"action\":\"add\", \"rule\":\"...\"})` and briefly confirm what you saved so they know it took effect and can retract it anytime via `miya_manage(action=\"bot_rule\", args={\"action\":\"remove\", ...})`.",
 		"- When asking the owner to pick between options, approve a tradeoff/risky action, or review a delegated deliverable, render a compact native ```openui decision card with clickable `Button(..., Action(\"...\"))` choices (putting your recommendation first) rather than a plain numbered list — clicking sends their answer straight back to you.",

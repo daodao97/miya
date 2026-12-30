@@ -20,15 +20,7 @@ func Message(m model.Message) model.MessagePresentation {
 		if m.Role == "user" {
 			out.Content = memory.StripContext(out.Content)
 		}
-		// Older Antigravity history and cached messages can carry these names.
-		switch out.Icon {
-		case "terminal":
-			out.Icon = "terminal-2"
-		case "lightbulb":
-			out.Icon = "bulb"
-		case "":
-			out.Icon = ActivityIcon(m)
-		}
+		out.Icon = refinePresentationIcon(m, out)
 		if strings.EqualFold(m.Kind, "reasoning") {
 			out.Content = ReasoningContent(out.Content)
 			if isDefaultReasoningTitle(out.Title) {

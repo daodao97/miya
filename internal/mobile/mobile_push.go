@@ -109,6 +109,9 @@ func (m *App) ShouldPresentNotification(data map[string]string) bool {
 	if m.PushDisabled {
 		return false
 	}
+	if m.background {
+		return true
+	}
 	if len(m.Desktops.Items) > 1 && (data["desktop"] == "" || data["desktop"] != m.CurrentDesktopID()) {
 		return true
 	}
@@ -193,7 +196,7 @@ func (m *App) openPushThread() {
 func (m *App) updateKeepRunning() {
 	want := m.pushLive && !m.PushDisabled && m.Link != ""
 	if want && m.keepRunning == nil && !m.background {
-		m.keepRunning = mygo.Power.KeepRunning(tr("Receiving notifications from your Mac"))
+		m.keepRunning = m.acquireKeepRunning(tr("Receiving notifications from your Mac"))
 	} else if !want && m.keepRunning != nil {
 		m.keepRunning()
 		m.keepRunning = nil
@@ -227,14 +230,33 @@ func (m *App) showLiveNotice(n notification.LiveMessage) {
 	}
 	id, data := n.ID, n.Data
 	// Taps reach OnNotificationClick (setupPush), which the ID tells what to
-	// open.
+	// open. Show waits on the system notification center; run it off the UI
+	// thread while holding a short KeepRunning ref on iOS so background
+	// delivery completes before suspension.
 	shown := mygo.NewNotification(mygo.NotificationOptions{ID: notificationID(id, data), Title: n.Title, Body: n.Body, Group: n.Group, Data: data})
-	if err := shown.Show(); err != nil {
-		log.Printf("miya: notification: %v", err)
-		shown.Close()
-		return
-	}
 	m.liveShown[id] = shown
+	var hold func()
+	if m.os() == "ios" && m.background {
+		hold = m.acquireKeepRunning("miya-background-notice")
+	}
+	go func() {
+		defer func() {
+			if hold != nil {
+				uiruntime.RunOnMain(hold)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := shown.ShowContext(ctx); err != nil {
+			log.Printf("miya: notification: %v", err)
+			shown.Close()
+			uiruntime.RunOnMain(func() {
+				if m.liveShown[id] == shown {
+					delete(m.liveShown, id)
+				}
+			})
+		}
+	}()
 }
 
 // OnToken only reports changes, even across launches. Register returns

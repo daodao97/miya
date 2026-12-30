@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -59,6 +60,38 @@ func TestAppIconsParseCleanly(t *testing.T) {
 	tt.Frame()
 }
 
+func TestTablerIconsParseCleanly(t *testing.T) {
+	entries, err := icons.ReadDir("assets/icons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".svg") {
+			continue
+		}
+		name := strings.TrimSuffix(entry.Name(), ".svg")
+		t.Run(name, func(t *testing.T) {
+			svg := IconSVG(name)
+			if svg == nil {
+				t.Fatalf("IconSVG(%q) = nil", name)
+			}
+			if unsupported := svg.Unsupported(); len(unsupported) > 0 {
+				t.Fatalf("icon %q uses unsupported SVG features: %v", name, unsupported)
+			}
+			img := svg.Image(32, 32, nil)
+			nonZero := 0
+			for i := 3; i < len(img.Pix); i += 4 {
+				if img.Pix[i] > 0 {
+					nonZero++
+				}
+			}
+			if nonZero == 0 {
+				t.Fatalf("icon %q rendered empty image", name)
+			}
+		})
+	}
+}
+
 // MIYA_SNAPSHOT=/tmp/miya-snap go test ./internal/widgets -run TestAppIconsSnapshot
 func TestAppIconsSnapshot(t *testing.T) {
 	dir := os.Getenv("MIYA_SNAPSHOT")
@@ -70,29 +103,55 @@ func TestAppIconsSnapshot(t *testing.T) {
 	}
 	ids := AppIconIDs()
 	t.Cleanup(func() { ApplyDesktopPalette(false) })
+	sampleRows := []struct {
+		app, icon, title string
+	}{
+		{"", "bulb", "已思考 2s"},
+		{"git", "terminal-2", "ls -la && git status -s"},
+		{"", "search", "find . -maxdepth 4 -not -path '*/*/*' -o -path './.codex*'"},
+		{"", "file-code", "File .codex/config.toml"},
+		{"shell", "terminal-2", "zsh -ic 'if [ -n \"$FOCUSBI_TOKEN\" ]; then ..."},
+		{"python", "terminal-2", "zsh -ic 'python3 - << \"EOF\"..."},
+		{"", "book", "Resource miya://openui/guide"},
+		{"", "edit", "File ../../../scratch/focusbi.py"},
+		{"", "messages", "MCP Tool list_threads"},
+		{"", "robot", "MCP Tool miya_read (list_bots)"},
+		{"", "brain", "MCP Tool miya_read (search_memory)"},
+		{"", "eye", "MCP Tool miya_read"},
+		{"", "message-circle", "MCP Tool read_thread"},
+		{"", "plug", "MCP Tool custom_action"},
+		{"github", "plug", "MCP Tool github/list_pull_requests"},
+	}
 	for _, theme := range []struct {
 		name string
 		dark bool
 	}{{"light", false}, {"dark", true}} {
 		tt := ui.NewTester(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(Canvas), style.Padding(16), style.Gap(10)).Children(func() {
-				// Preview live Python activity bar as in conversation view.
-				ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Align(style.Center), style.Gap(6), style.Padding(0, 8), style.Radius(7), style.Background(Hover)).Children(func() {
-					AppIcon("python", 15)
-					ui.Text("python3 - <<'EOF...").Style(style.Grow(1), style.FontSize(13), style.TextColor(Ink), style.SingleLine(true))
-					ui.Text("27 项活动  59s").Style(style.FontSize(11), style.TextColor(Muted), style.FontFeatures("tnum"))
-					Icon("chevron-down", 14, Muted)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(Canvas), style.Padding(16), style.Gap(12)).Children(func() {
+				// Realistic expanded activity list preview.
+				ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 0, 4, 12), style.BorderColor(Line), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+					for i, row := range sampleRows {
+						ui.Row().Key(i).Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center), style.Gap(8)).Children(func() {
+							if row.app != "" {
+								AppIcon(row.app, 14)
+							} else {
+								Icon(row.icon, 14, Muted)
+							}
+							ui.Text(row.title).Style(style.Grow(1), style.FontSize(12), style.TextColor(Muted), style.SingleLine(true), style.Ellipsis("…"))
+							Icon("chevron-down", 13, Muted)
+						})
+					}
 				})
-				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 					for _, id := range ids {
-						ui.Row().Key(id).Style(style.Width(116), style.Height(28), style.Align(style.Center), style.Gap(6), style.Padding(0, 6), style.Radius(6), style.Background(Subtle)).Children(func() {
+						ui.Row().Key(id).Style(style.Width(116), style.Height(26), style.Align(style.Center), style.Gap(6), style.Padding(0, 6), style.Radius(6), style.Background(Subtle)).Children(func() {
 							AppIcon(id, 15)
 							ui.Text(id).Style(style.FontSize(12), style.TextColor(Ink))
 						})
 					}
 				})
 			})
-		}, 540, 320)
+		}, 620, 790)
 		tt.SetScale(2)
 		tt.SetDark(theme.dark)
 		tt.Frame()

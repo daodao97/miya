@@ -20,6 +20,10 @@ type Notice struct {
 	ID, Thread, Title, Body, ServerID, Agent, Project string
 	Category, Topic                                   string
 	Urgent                                            bool
+	// PhoneOriginated marks a notice for a turn started, retried, or resumed
+	// from a paired phone so recent desktop presence or learned desktop
+	// silencing does not suppress the phone's push alert.
+	PhoneOriginated bool
 }
 
 // Completion is the notice for a conversation that just finished, if it

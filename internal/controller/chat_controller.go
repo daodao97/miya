@@ -103,9 +103,10 @@ type Controller struct {
 	mcpSessionAccess    access.Grants
 	approvalScopes      map[string]string
 	sessionGrants       map[string]bool
-	fastMode            bool
-	Push                *notification.Hub
-	desktopUnreadLoaded bool
+	fastMode               bool
+	Push                   *notification.Hub
+	phoneOriginatedThreads map[int]bool
+	desktopUnreadLoaded    bool
 	// Pressure tells background model work to hold back; only the
 	// background service has one.
 	Pressure              *pressure.Monitor
@@ -329,7 +330,8 @@ func newChatController() *Controller {
 			visibleProjects = append(visibleProjects, p)
 		}
 	}
-	c.SetProjects(projectregistry.RestoreProjectOrder(visibleProjects))
+	restored := projectregistry.RestoreProjectOrder(visibleProjects)
+	c.SetProjects(projectregistry.ApplyPinned(restored, projectregistry.LoadPinnedProjects()))
 	if cached := c.ProjectCache[c.Cwd]; len(cached) > 0 {
 		c.SetThreads(cached)
 		c.SetHistoryStatus("")
@@ -389,6 +391,17 @@ func (c *Controller) RenameProject(path, name string) {
 	}
 	if items, changed := projectregistry.Rename(c.Projects(), path, name); changed {
 		c.SetProjects(items)
+	}
+}
+
+func (c *Controller) ToggleProjectPin(path string) {
+	if c.Remote != nil {
+		c.forward("pinProject", svcproto.ProjectRequest{Path: path})
+		return
+	}
+	if items, changed := projectregistry.TogglePinned(c.Projects(), path); changed {
+		c.SetProjects(items)
+		projectregistry.SavePinnedProjects(projectregistry.PinnedPaths(items))
 	}
 }
 
@@ -464,7 +477,9 @@ func (c *Controller) DeleteThread(t model.Thread) {
 
 func (c *Controller) removeProject(path string, deleteConfig bool) {
 	path, _ = filepath.Abs(path)
-	c.SetProjects(projectregistry.Remove(c.Projects(), path))
+	next := projectregistry.Remove(c.Projects(), path)
+	c.SetProjects(next)
+	projectregistry.SavePinnedProjects(projectregistry.PinnedPaths(next))
 	delete(c.ProjectCache, path)
 	threadlist.Persist(c.ProjectCache)
 	if deleteConfig {
@@ -699,8 +714,8 @@ func (c *Controller) RefreshProjectOrder() {
 		}
 		latest[p.Path] = result
 	}
-	sort.SliceStable(projects, func(i, j int) bool {
-		return latest[projects[i].Path] > latest[projects[j].Path]
+	projects = projectregistry.SortPreservingPinned(projects, func(a, b projectmodel.Project) bool {
+		return latest[a.Path] > latest[b.Path]
 	})
 	for i, project := range projects {
 		if project != orig[i] {

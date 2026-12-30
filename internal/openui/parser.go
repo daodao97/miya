@@ -154,6 +154,21 @@ func lex(src string, streaming bool) ([]token, []ParseError) {
 			continue
 		}
 
+		// Three-character JS equality operators (normalize === / !== to == / !=)
+		if i+2 < n {
+			three := src[i : i+3]
+			switch three {
+			case "===":
+				tokens = append(tokens, token{kind: tokOp, text: "==", line: line})
+				i += 3
+				continue
+			case "!==":
+				tokens = append(tokens, token{kind: tokOp, text: "!=", line: line})
+				i += 3
+				continue
+			}
+		}
+
 		// Two-character operators
 		if i+1 < n {
 			two := src[i : i+2]
@@ -409,6 +424,14 @@ func (p *parser) skipNewlines() {
 	}
 }
 
+func (p *parser) peekNonNewlineOffset() int {
+	off := 0
+	for p.peekAt(off).kind == tokNewline {
+		off++
+	}
+	return off
+}
+
 func (p *parser) skipSeparators() {
 	for p.peek().kind == tokNewline || p.peek().kind == tokSemi {
 		p.next()
@@ -480,6 +503,24 @@ func (p *parser) parseStmt() (Stmt, bool) {
 	nameTok := p.next()
 	p.next() // consume '='
 
+	// Allow multiline RHS (`name =\n  expr`), while keeping incomplete streaming
+	// assignments (`title =` at EOF) and broken lines before another assignment safe.
+	if off := p.peekNonNewlineOffset(); off > 0 {
+		next := p.peekAt(off)
+		if next.kind == tokEOF {
+			if p.streaming {
+				p.skipNewlines()
+				return Stmt{}, false
+			}
+		} else if (next.kind == tokIdent || next.kind == tokStateIdent) && p.peekAt(off+1).kind == tokAssign {
+			if p.streaming {
+				return Stmt{}, false
+			}
+		} else {
+			p.skipNewlines()
+		}
+	}
+
 	// In streaming mode, `title =` at EOF has no RHS yet.
 	if p.streaming && (p.peek().kind == tokEOF || p.peek().kind == tokNewline) {
 		return Stmt{}, false
@@ -506,7 +547,8 @@ func (p *parser) parseTernary() (Expr, bool) {
 	if !ok {
 		return nil, false
 	}
-	if p.peek().kind == tokQuestion {
+	if off := p.peekNonNewlineOffset(); p.peekAt(off).kind == tokQuestion {
+		p.skipNewlines()
 		qTok := p.next()
 		p.skipNewlines()
 		if p.streaming && p.peek().kind == tokEOF {
@@ -549,7 +591,12 @@ func (p *parser) parseOr() (Expr, bool) {
 	if !ok {
 		return nil, false
 	}
-	for p.peek().kind == tokOp && p.peek().text == "||" {
+	for {
+		off := p.peekNonNewlineOffset()
+		if p.peekAt(off).kind != tokOp || p.peekAt(off).text != "||" {
+			break
+		}
+		p.skipNewlines()
 		op := p.next().text
 		p.skipNewlines()
 		if p.streaming && p.peek().kind == tokEOF {
@@ -572,7 +619,12 @@ func (p *parser) parseAnd() (Expr, bool) {
 	if !ok {
 		return nil, false
 	}
-	for p.peek().kind == tokOp && p.peek().text == "&&" {
+	for {
+		off := p.peekNonNewlineOffset()
+		if p.peekAt(off).kind != tokOp || p.peekAt(off).text != "&&" {
+			break
+		}
+		p.skipNewlines()
 		op := p.next().text
 		p.skipNewlines()
 		if p.streaming && p.peek().kind == tokEOF {

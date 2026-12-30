@@ -35361,3 +35361,291 @@ func PaneSubtask() string {
 func (msgs Messages) PaneSubtask() string {
 	return Catalog.Format(msgs.locale, "paneSubtask", nil)
 }
+
+// WorkItemDeleted says "Deleted work item"
+// in the language the app shows.
+func WorkItemDeleted() string {
+	return Catalog.Say("workItemDeleted", nil)
+}
+
+// WorkItemDeleted says "Deleted work item"
+// in the language of msgs.
+func (msgs Messages) WorkItemDeleted() string {
+	return Catalog.Format(msgs.locale, "workItemDeleted", nil)
+}
+
+// WorkItemsCleared says "Cleared %d work items"
+// in the language the app shows.
+func WorkItemsCleared() string {
+	return Catalog.Say("workItemsCleared", nil)
+}
+
+// WorkItemsCleared says "Cleared %d work items"
+// in the language of msgs.
+func (msgs Messages) WorkItemsCleared() string {
+	return Catalog.Format(msgs.locale, "workItemsCleared", nil)
+}
+
+// WorkClearSection says "Clear"
+// in the language the app shows.
+func WorkClearSection() string {
+	return Catalog.Say("workClearSection", nil)
+}
+
+// WorkClearSection says "Clear"
+// in the language of msgs.
+func (msgs Messages) WorkClearSection() string {
+	return Catalog.Format(msgs.locale, "workClearSection", nil)
+}
+
+// WorkConfirmClear says "Confirm clear"
+// in the language the app shows.
+func WorkConfirmClear() string {
+	return Catalog.Say("workConfirmClear", nil)
+}
+
+// WorkConfirmClear says "Confirm clear"
+// in the language of msgs.
+func (msgs Messages) WorkConfirmClear() string {
+	return Catalog.Format(msgs.locale, "workConfirmClear", nil)
+}
+
+// ApprovalAuthorization says "Authorization"
+// in the language the app shows.
+func ApprovalAuthorization() string {
+	return Catalog.Say("approvalAuthorization", nil)
+}
+
+// ApprovalAuthorization says "Authorization"
+// in the language of msgs.
+func (msgs Messages) ApprovalAuthorization() string {
+	return Catalog.Format(msgs.locale, "approvalAuthorization", nil)
+}
+
+// ApprovalSingleUseQueryTask says "Single-use approval · online read-only query task"
+// in the language the app shows.
+func ApprovalSingleUseQueryTask() string {
+	return Catalog.Say("approvalSingleUseQueryTask", nil)
+}
+
+// ApprovalSingleUseQueryTask says "Single-use approval · online read-only query task"
+// in the language of msgs.
+func (msgs Messages) ApprovalSingleUseQueryTask() string {
+	return Catalog.Format(msgs.locale, "approvalSingleUseQueryTask", nil)
+}
+
+// ApprovalReasonIfDenying says "Reason if denying (optional)"
+// in the language the app shows.
+func ApprovalReasonIfDenying() string {
+	return Catalog.Say("approvalReasonIfDenying", nil)
+}
+
+// ApprovalReasonIfDenying says "Reason if denying (optional)"
+// in the language of msgs.
+func (msgs Messages) ApprovalReasonIfDenying() string {
+	return Catalog.Format(msgs.locale, "approvalReasonIfDenying", nil)
+}
+
+// AutomationDataMissingOrUnknown says "Data missing or unknown"
+// in the language the app shows.
+func AutomationDataMissingOrUnknown() string {
+	return Catalog.Say("automationDataMissingOrUnknown", nil)
+}
+
+// AutomationDataMissingOrUnknown says "Data missing or unknown"
+// in the language of msgs.
+func (msgs Messages) AutomationDataMissingOrUnknown() string {
+	return Catalog.Format(msgs.locale, "automationDataMissingOrUnknown", nil)
+}
+
+// AutomationRecoveredWithoutUserImpact says "Recovered without user impact (%d):"
+// in the language the app shows.
+func AutomationRecoveredWithoutUserImpact() string {
+	return Catalog.Say("automationRecoveredWithoutUserImpact", nil)
+}
+
+// AutomationRecoveredWithoutUserImpact says "Recovered without user impact (%d):"
+// in the language of msgs.
+func (msgs Messages) AutomationRecoveredWithoutUserImpact() string {
+	return Catalog.Format(msgs.locale, "automationRecoveredWithoutUserImpact", nil)
+}
+
+// AutomationTimeWindowDiffers says "Time window differs; delta omitted"
+// in the language the app shows.
+func AutomationTimeWindowDiffers() string {
+	return Catalog.Say("automationTimeWindowDiffers", nil)
+}
+
+// AutomationTimeWindowDiffers says "Time window differs; delta omitted"
+// in the language of msgs.
+func (msgs Messages) AutomationTimeWindowDiffers() string {
+	return Catalog.Format(msgs.locale, "automationTimeWindowDiffers", nil)
+}
+
+// MobileSearchProjectsAndConversations says "Search projects and conversations"
+// in the language the app shows.
+func MobileSearchProjectsAndConversations() string {
+	return Catalog.Say("mobileSearchProjectsAndConversations", nil)
+}
+
+// MobileSearchProjectsAndConversations says "Search projects and conversations"
+// in the language of msgs.
+func (msgs Messages) MobileSearchProjectsAndConversations() string {
+	return Catalog.Format(msgs.locale, "mobileSearchProjectsAndConversations", nil)
+}
+
+// MobileSearchProjectsOrConversations says "Search projects or conversations"
+// in the language the app shows.
+func MobileSearchProjectsOrConversations() string {
+	return Catalog.Say("mobileSearchProjectsOrConversations", nil)
+}
+
+// MobileSearchProjectsOrConversations says "Search projects or conversations"
+// in the language of msgs.
+func (msgs Messages) MobileSearchProjectsOrConversations() string {
+	return Catalog.Format(msgs.locale, "mobileSearchProjectsOrConversations", nil)
+}
+
+// MobileNoMatchingProjectsOrConversations says "No matching projects or conversations"
+// in the language the app shows.
+func MobileNoMatchingProjectsOrConversations() string {
+	return Catalog.Say("mobileNoMatchingProjectsOrConversations", nil)
+}
+
+// MobileNoMatchingProjectsOrConversations says "No matching projects or conversations"
+// in the language of msgs.
+func (msgs Messages) MobileNoMatchingProjectsOrConversations() string {
+	return Catalog.Format(msgs.locale, "mobileNoMatchingProjectsOrConversations", nil)
+}
+
+// SidebarOtherProjects says "Other projects (%d)"
+// in the language the app shows.
+func SidebarOtherProjects() string {
+	return Catalog.Say("sidebarOtherProjects", nil)
+}
+
+// SidebarOtherProjects says "Other projects (%d)"
+// in the language of msgs.
+func (msgs Messages) SidebarOtherProjects() string {
+	return Catalog.Format(msgs.locale, "sidebarOtherProjects", nil)
+}
+
+// SidebarPinProject says "Pin project"
+// in the language the app shows.
+func SidebarPinProject() string {
+	return Catalog.Say("sidebarPinProject", nil)
+}
+
+// SidebarPinProject says "Pin project"
+// in the language of msgs.
+func (msgs Messages) SidebarPinProject() string {
+	return Catalog.Format(msgs.locale, "sidebarPinProject", nil)
+}
+
+// SidebarUnpinProject says "Unpin project"
+// in the language the app shows.
+func SidebarUnpinProject() string {
+	return Catalog.Say("sidebarUnpinProject", nil)
+}
+
+// SidebarUnpinProject says "Unpin project"
+// in the language of msgs.
+func (msgs Messages) SidebarUnpinProject() string {
+	return Catalog.Format(msgs.locale, "sidebarUnpinProject", nil)
+}
+
+// WorkWindow says "Window %s"
+// in the language the app shows.
+func WorkWindow() string {
+	return Catalog.Say("workWindow", nil)
+}
+
+// WorkWindow says "Window %s"
+// in the language of msgs.
+func (msgs Messages) WorkWindow() string {
+	return Catalog.Format(msgs.locale, "workWindow", nil)
+}
+
+// WorkOutcomeUnknown says "Outcome unknown"
+// in the language the app shows.
+func WorkOutcomeUnknown() string {
+	return Catalog.Say("workOutcomeUnknown", nil)
+}
+
+// WorkOutcomeUnknown says "Outcome unknown"
+// in the language of msgs.
+func (msgs Messages) WorkOutcomeUnknown() string {
+	return Catalog.Format(msgs.locale, "workOutcomeUnknown", nil)
+}
+
+// WorkOutcomeDegraded says "Degraded"
+// in the language the app shows.
+func WorkOutcomeDegraded() string {
+	return Catalog.Say("workOutcomeDegraded", nil)
+}
+
+// WorkOutcomeDegraded says "Degraded"
+// in the language of msgs.
+func (msgs Messages) WorkOutcomeDegraded() string {
+	return Catalog.Format(msgs.locale, "workOutcomeDegraded", nil)
+}
+
+// WorkOutcomeRecovered says "Recovered"
+// in the language the app shows.
+func WorkOutcomeRecovered() string {
+	return Catalog.Say("workOutcomeRecovered", nil)
+}
+
+// WorkOutcomeRecovered says "Recovered"
+// in the language of msgs.
+func (msgs Messages) WorkOutcomeRecovered() string {
+	return Catalog.Format(msgs.locale, "workOutcomeRecovered", nil)
+}
+
+// WorkUserRequestsSucceeded says "User requests succeeded"
+// in the language the app shows.
+func WorkUserRequestsSucceeded() string {
+	return Catalog.Say("workUserRequestsSucceeded", nil)
+}
+
+// WorkUserRequestsSucceeded says "User requests succeeded"
+// in the language of msgs.
+func (msgs Messages) WorkUserRequestsSucceeded() string {
+	return Catalog.Format(msgs.locale, "workUserRequestsSucceeded", nil)
+}
+
+// WorkUserRequestsAffected says "User requests affected"
+// in the language the app shows.
+func WorkUserRequestsAffected() string {
+	return Catalog.Say("workUserRequestsAffected", nil)
+}
+
+// WorkUserRequestsAffected says "User requests affected"
+// in the language of msgs.
+func (msgs Messages) WorkUserRequestsAffected() string {
+	return Catalog.Format(msgs.locale, "workUserRequestsAffected", nil)
+}
+
+// WorkOngoingSince says "Ongoing %dx since %s"
+// in the language the app shows.
+func WorkOngoingSince() string {
+	return Catalog.Say("workOngoingSince", nil)
+}
+
+// WorkOngoingSince says "Ongoing %dx since %s"
+// in the language of msgs.
+func (msgs Messages) WorkOngoingSince() string {
+	return Catalog.Format(msgs.locale, "workOngoingSince", nil)
+}
+
+// WorkOngoingCount says "Ongoing %dx"
+// in the language the app shows.
+func WorkOngoingCount() string {
+	return Catalog.Say("workOngoingCount", nil)
+}
+
+// WorkOngoingCount says "Ongoing %dx"
+// in the language of msgs.
+func (msgs Messages) WorkOngoingCount() string {
+	return Catalog.Format(msgs.locale, "workOngoingCount", nil)
+}

@@ -93,7 +93,7 @@ func PermissionMode(policy string) string {
 	// allows only read-only commands: plan mode would send Bash to a safety
 	// check that is unavailable here and refuse even git log. Edit takes
 	// file edits and asks for anything else, which Miya answers.
-	case agentpolicy.Read:
+	case agentpolicy.Read, agentpolicy.Query:
 		return "manual"
 	case agentpolicy.Edit:
 		return "acceptEdits"

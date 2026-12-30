@@ -12,8 +12,12 @@ func Remember(projects []projectmodel.Project, path string) ([]projectmodel.Proj
 			return projects, false
 		}
 	}
-	items := append([]projectmodel.Project(nil), projects...)
-	return append([]projectmodel.Project{{Name: filepath.Base(path), Path: path}}, items...), true
+	pinned, unpinned := SplitPinned(projects)
+	out := make([]projectmodel.Project, 0, len(projects)+1)
+	out = append(out, pinned...)
+	out = append(out, projectmodel.Project{Name: filepath.Base(path), Path: path})
+	out = append(out, unpinned...)
+	return out, true
 }
 
 func Rename(projects []projectmodel.Project, path, name string) ([]projectmodel.Project, bool) {

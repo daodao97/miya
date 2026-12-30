@@ -220,11 +220,18 @@ func (m *App) approvalCard(a interaction.Request) {
 		default:
 			m.approvalBody(l.view, p.Bg, true)
 			pending := m.ApprovalPending[id]
+			fields := m.FieldsFor(a)
+			denyNote := fields["deny_note"]
+			if !a.AllowSession {
+				m.mobileInput("deny-note", &denyNote, tr("Reason if denying (optional)"), tr("Reason if denying (optional)"), false).OnChange(func() {
+					fields["deny_note"] = denyNote
+				})
+			}
 			// The default action sits on the right, as in iOS alerts.
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				m.ApprovalButton("deny", tr("Deny"), false, pending).Style(s.Grow(1)).OnClick(func() {
 					defer m.Refresh()
-					m.submitApproval(a, interaction.Response{Action: interaction.Decline}, false)
+					m.submitApproval(a, interaction.Response{Action: interaction.Decline, Note: strings.TrimSpace(fields["deny_note"])}, false)
 				})
 				m.ApprovalButton("allow", tr("Allow once"), true, pending).Style(s.Grow(1)).OnClick(func() {
 					defer m.Refresh()

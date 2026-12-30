@@ -479,12 +479,22 @@ func (rn *Runner) notice(a Automation, run Run) {
 		rn.host.Changed()
 		return
 	}
+	// Ongoing anomaly with the same IncidentKey updates the existing work item
+	// without repeating push alerts unless severity or impact escalates.
+	if !a.NotifyEveryRun && run.Report != nil && run.Report.IncidentKey != "" {
+		if _, _, prev := rn.Store.IncidentStats(a.ID, run.Report.IncidentKey, run.Started); prev != nil && !incidentEscalated(run, *prev) {
+			rn.Store.UpdateRun(a.ID, run.Started, func(x *Run) { x.Quiet = true })
+			rn.Persist()
+			rn.host.Changed()
+			return
+		}
+	}
 	if a.NotifyNever {
 		// Not quiet: what the run asks still waits in what needs the person.
 		return
 	}
 	title := a.Name + " · " + ResultLabel(run.Result)
-	if run.Report != nil && run.Report.NeedsUser {
+	if run.Report != nil && run.Report.IsUrgent() {
 		title = a.Name + " · " + tr("Needs your attention")
 	}
 	if run.Rounds > 1 {
@@ -492,7 +502,7 @@ func (rn *Runner) notice(a Automation, run Run) {
 	}
 	rn.host.Deliver(notification.Notice{ID: fmt.Sprintf("miya-auto-%s-%d", a.ID, run.Started.Unix()), Thread: strconv.Itoa(run.Thread),
 		Title: title, Body: noticeBody(a, run), Category: "automation:" + a.ID, Topic: a.Name,
-		Urgent: run.Result == Failed || run.Report != nil && run.Report.NeedsUser})
+		Urgent: run.Result == Failed || run.Report != nil && run.Report.IsUrgent()})
 }
 
 // noticeBody is the run's summary and, for a worktree run, where its

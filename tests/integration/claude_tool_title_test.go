@@ -18,12 +18,12 @@ func TestClaudeToolTitles(t *testing.T) {
 		m          model.Message
 		title, ico string
 	}{
-		{tool("Bash\n{\"command\":\"rtk ls -la\\necho hi\",\"description\":\"List\"}\nout", "completed"), "Ran rtk ls -la", "terminal-2"},
+		{tool("Bash\n{\"command\":\"rtk ls -la\\necho hi\",\"description\":\"List\"}\nout", "completed"), "Ran rtk ls -la", "folder"},
 		{tool("Bash\n{\"command\":\"go test\"}", "inProgress"), "Running go test", "terminal-2"},
-		{tool("Read\n{\"file_path\":\""+home+"/w/main.go\"}\npackage main", "completed"), "Read ~/w/main.go", "file-text"},
+		{tool("Read\n{\"file_path\":\""+home+"/w/main.go\"}\npackage main", "completed"), "Read ~/w/main.go", "file-code"},
 		{tool("Edit\n{\"file_path\":\"/tmp/a.go\",\"old_string\":\"x\"}", "failed"), "Failed · /tmp/a.go", "edit"},
-		{tool("Grep\n{\"pattern\":\"func main\"}", "completed"), "Searched func main", "folder"},
-		{tool("mcp__x__lookup\n{\"query\":\"weather\"}", "completed"), "mcp__x__lookup · weather", ""},
+		{tool("Grep\n{\"pattern\":\"func main\"}", "completed"), "Searched func main", "search"},
+		{tool("mcp__x__lookup\n{\"query\":\"weather\"}", "completed"), "mcp__x__lookup · weather", "search"},
 		{tool("Read", "completed"), "Read", "file-text"},
 	} {
 		if got := conversation.ActivityTitle(tc.m); got != tc.title {

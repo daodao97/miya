@@ -13,6 +13,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	projectmodel "miya/internal/project/model"
+	projectregistry "miya/internal/project/registry"
 	"miya/internal/widgets"
 )
 
@@ -98,10 +99,48 @@ func (app *App) SidebarView() {
 				})
 			})
 			ui.Column().Key("projects").Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
-				ui.For(func() []projectmodel.Project {
+				groups := ui.NewMemoFunc(func() struct{ pinned, unpinned []projectmodel.Project } {
 					app.track()
-					return app.C.State().Projects()
-				}, func(p projectmodel.Project) string { return p.Path }, app.projectSection)
+					pinned, unpinned := projectregistry.SplitPinned(app.C.State().Projects())
+					return struct{ pinned, unpinned []projectmodel.Project }{pinned, unpinned}
+				}, nil)
+				ui.Show(func() bool { return len(groups.Get().pinned) == 0 }, func() {
+					ui.For(func() []projectmodel.Project {
+						return groups.Get().unpinned
+					}, func(p projectmodel.Project) string { return p.Path }, app.projectSection)
+				}, func() {
+					ui.For(func() []projectmodel.Project {
+						return groups.Get().pinned
+					}, func(p projectmodel.Project) string { return p.Path }, app.projectSection)
+					ui.Show(func() bool { return len(groups.Get().unpinned) > 0 }, func() {
+						expanded := func() bool {
+							app.revSignal().Get()
+							return app.OtherProjectsExpanded
+						}
+						ui.Column().Key("other-projects").Style(style.Width(style.Fill), style.Margin(6, 0, 0, 0), style.Gap(2), widgets.Disclosure).Children(func() {
+							toggle := widgets.Quiet().Key("other-projects-toggle").
+								Role(ui.RoleDisclosure).Expanded(expanded).
+								Label(func() string { return fmt.Sprintf(tr("Other projects (%d)"), len(groups.Get().unpinned)) }).
+								Style(style.Width(style.Fill), style.Height(26), style.Padding(0, 9, 0, 8), style.Gap(4), widgets.HoverColors)
+							toggle.Children(func() {
+								ui.Text(func() string { return fmt.Sprintf(tr("Other projects (%d)"), len(groups.Get().unpinned)) }).
+									Style(widgets.EyebrowLabel(11), style.FontWeight(500), style.TextColor(widgets.Faint), style.Grow(1))
+								widgets.Turn(widgets.Icon("chevron-right", 12, widgets.Faint).Key("chevron"), expanded, 90)
+							})
+							toggle.OnClick(func() {
+								app.OtherProjectsExpanded = !app.OtherProjectsExpanded
+								app.Bump()
+							})
+							ui.Show(expanded, func() {
+								ui.Column().Key("other-projects-list").Style(style.Width(style.Fill), style.Gap(3), widgets.Disclosure).Children(func() {
+									ui.For(func() []projectmodel.Project {
+										return groups.Get().unpinned
+									}, func(p projectmodel.Project) string { return p.Path }, app.projectSection)
+								})
+							})
+						})
+					})
+				})
 			})
 		})
 		widgets.ScrollbarsWhileScrolling(list)
@@ -398,6 +437,9 @@ func (app *App) projectRow(p projectmodel.Project) {
 			ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 				ui.Text(p.Name).Style(style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
 			})
+			if p.Pinned {
+				widgets.Icon("pin", 12, widgets.Faint)
+			}
 			expanded := func() bool {
 				app.revSignal().Get()
 				return p.Path == app.ExpandedProject
@@ -458,6 +500,15 @@ func (app *App) projectRow(p projectmodel.Project) {
 }
 
 func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
+	pinLabel := tr("Pin project")
+	if p.Pinned {
+		pinLabel = tr("Unpin project")
+	}
+	m.Item(pinLabel).OnClick(func() {
+		defer app.Bump()
+		app.C.ToggleProjectPin(p.Path)
+	})
+	m.Separator()
 	// Archiving hides the project and archives its conversations while keeping
 	// the Codex project trust configuration intact.
 	m.Item(tr("Archive project")).OnClick(func() {

@@ -42,8 +42,9 @@ type Args struct {
 	Notify         string `json:"notify,omitempty"`
 	Model          string `json:"model,omitempty"`
 	Effort         string `json:"effort,omitempty"`
-	// Access is read or edit for a new conversation (narrowing only).
+	// Access is read, query, edit, or full for a new conversation (narrowing only).
 	Access      string   `json:"access,omitempty"`
+	WritePaths  []string `json:"write_paths,omitempty"`
 	WaitSeconds *int     `json:"wait_seconds,omitempty"`
 	Action      string   `json:"action,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
@@ -84,11 +85,12 @@ func init() {
 			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("Exact model from miya_read(action=\"list_agents\")."), "effort": str("Exact effort from miya_read(action=\"list_agents\").")}
 			required = []string{"request_id", "task"}
 			if name == "start_task" {
-				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "edit", "full"}, "description": "Unattended access for the new conversation: read (read-only, offline), edit (local workspace edits/commands, offline), or full (full access including network/SSH; requires caller full access). Under read/edit, outside actions are refused and listed in the result. Omit to inherit caller policy."}
+				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "query", "edit", "full"}, "description": "Access level for the new conversation: read (read-only, offline), query (local + online read-only queries; edits and external/production mutations require single-use human approval; requires a backend with action review), edit (local workspace edits/commands, offline), or full (full access including network/SSH; requires caller full access). Under read/edit, outside actions are refused and listed in the result. Omit to inherit caller policy."}
 				props["agent"] = str("Agent ID from miya_read(action=\"list_agents\"); defaults to caller's agent.")
 				props["profile_id"] = str("Optional profile ID from miya_read(action=\"list_agents\"); defaults to agent's default.")
 				props["role_id"] = str("Bot conversations only: active bot ID from miya_read(action=\"list_bots\") for a role worker (requires project except read-only group discussions; omit agent/profile_id/model/effort).")
 				props["project"] = str("Registered project path from miya_read(action=\"list_projects\") (Bot conversations targeting another project).")
+				props["write_paths"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional workspace-relative file or directory paths this writer will modify. Miya rejects concurrent tasks with overlapping write_paths in the same workspace so one file has at most one writer."}
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")
 				props["previous_task_id"] = taskID

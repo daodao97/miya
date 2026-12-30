@@ -26,7 +26,7 @@ func (c *Controller) agentUITool(ctx context.Context, req mcpproto.Request) (any
 	if err != nil {
 		return nil, err
 	}
-	if caller.ReadOnly || caller.StopRequested || caller.Automation != "" || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.ReadOnly || caller.StopRequested || caller.Automation != "" || agentpolicy.Restricted(caller.PermissionPolicy) {
 		return nil, errors.New("UI tools are available in interactive conversations")
 	}
 	owner := agentui.Owner{Ref: c.ThreadRef(caller).Canonical(), Workspace: c.ThreadWorkspace(caller.ID), Item: item.ItemID, Message: item.ID}

@@ -59,6 +59,49 @@ func TestDesktopPresenceSuppressesPhone(t *testing.T) {
 	}
 }
 
+func TestPhoneOriginatedNoticeBypassesDesktopPresenceAndLearnedSilence(t *testing.T) {
+	now := time.Date(2026, 6, 1, 14, 0, 0, 0, time.Local)
+	h := &Hub{
+		devices: map[string]Registration{"phone": {ID: "phone", Token: strings.Repeat("a", 64), Updated: time.Now()}},
+		queue:   make(chan pushDelivery, 4),
+		clock:   func() time.Time { return now },
+		policy: policy{
+			Categories: map[string]*categoryState{
+				"completion:/work/app": {Silent: true},
+			},
+		},
+	}
+	h.desktopUntil = time.Now().Add(time.Minute)
+
+	// Desktop-originated notice is suppressed while desktop is present.
+	h.Publish(Notice{ID: "desktop-1", Thread: "1", Title: "Done", Body: "ok", Category: "completion:/work/app"})
+	if len(h.queue) != 0 {
+		t.Fatal("desktop-originated notice was not suppressed by desktop presence")
+	}
+
+	// Phone-originated notice bypasses desktop presence and learned category
+	// silence so the phone receives an alert banner/vibration.
+	h.Publish(Notice{ID: "phone-1", Thread: "1", Title: "Done", Body: "ok", Category: "completion:/work/app", PhoneOriginated: true})
+	if len(h.queue) != 1 {
+		t.Fatalf("phone-originated notice was suppressed: queue=%d", len(h.queue))
+	}
+	d := <-h.queue
+	if d.BadgeOnly {
+		t.Fatal("phone-originated notice was downgraded to badge-only by learned silence")
+	}
+
+	// Explicit quiet hours still take precedence over phone-originated notices.
+	h.policy.Quiet = QuietHours{Enabled: true, Start: "13:00", End: "15:00"}
+	h.Publish(Notice{ID: "phone-2", Thread: "2", Title: "Done", Body: "ok", Category: "completion:/work/app", PhoneOriginated: true})
+	if len(h.queue) != 1 {
+		t.Fatalf("quiet-hours phone-originated notice did not enqueue badge update: queue=%d", len(h.queue))
+	}
+	d = <-h.queue
+	if !d.BadgeOnly {
+		t.Fatal("phone-originated notice violated quiet hours")
+	}
+}
+
 // Adapters store Status untranslated. A stopped turn must stay silent in
 // every interface language, and must not get a completion body.
 func TestStoppedTurnIsSilentRegardlessOfLocale(t *testing.T) {

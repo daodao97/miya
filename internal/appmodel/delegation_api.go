@@ -121,6 +121,12 @@ type WorkItem struct {
 
 	RunStarted      time.Time      `json:"RunStarted,omitzero"`
 	ReportVersion   string         `json:"ReportVersion,omitempty"`
+	ReportWindow    string         `json:"ReportWindow,omitempty"`
+	ReportOutcome   string         `json:"ReportOutcome,omitempty"`
+	UserOutcome     string         `json:"UserOutcome,omitempty"`
+	IncidentKey     string         `json:"IncidentKey,omitempty"`
+	IncidentCount   int            `json:"IncidentCount,omitempty"`
+	IncidentSince   time.Time      `json:"IncidentSince,omitzero"`
 	NeedsAcceptance bool           `json:"NeedsAcceptance,omitempty"`
 	UserAction      string         `json:"UserAction,omitempty"`
 	Attempts        []WorkAttempt  `json:"Attempts,omitempty"`
@@ -165,6 +171,22 @@ type WorkFollowUpSchedule struct {
 type WorkFollowUpCancel struct {
 	Source     string `json:"Source"`
 	DeliveryID string `json:"DeliveryID"`
+}
+
+type WorkItemDeleteTarget struct {
+	ID         string    `json:"ID,omitempty"`
+	TrackedID  string    `json:"TrackedID,omitempty"`
+	Automation string    `json:"Automation,omitempty"`
+	RunStarted time.Time `json:"RunStarted,omitzero"`
+}
+
+type WorkItemDelete struct {
+	Source     string                 `json:"Source"`
+	ID         string                 `json:"ID,omitempty"`
+	TrackedID  string                 `json:"TrackedID,omitempty"`
+	Automation string                 `json:"Automation,omitempty"`
+	RunStarted time.Time              `json:"RunStarted,omitzero"`
+	Items      []WorkItemDeleteTarget `json:"Items,omitempty"`
 }
 
 type TrackThreadRequest struct {

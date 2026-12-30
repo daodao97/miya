@@ -114,7 +114,7 @@ func (c *Controller) phoneSnapshot(followUps map[string][]model.ThreadTask) phon
 		if p.Path == c.Cwd {
 			threads = c.Threads()
 		}
-		pp := model.ProjectSnapshot{Name: p.Name, Path: p.Path, Current: p.Path == c.Cwd, Threads: make([]model.Thread, 0, len(threads))}
+		pp := model.ProjectSnapshot{Name: p.Name, Path: p.Path, Current: p.Path == c.Cwd, Pinned: p.Pinned, Threads: make([]model.Thread, 0, len(threads))}
 		for _, t := range threads {
 			pp.Threads = append(pp.Threads, c.withFollowUps(model.ListThread(t), followUps))
 		}
@@ -1023,6 +1023,9 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 					req.Model, req.Effort, req.ExplicitSettings = r.Options.Model, r.Options.Effort, true
 				}
 				id := c.Submit(req)
+				if id != 0 && c.LastSubmitError == "" {
+					c.notePhoneOriginatedThread(id)
+				}
 				return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 			}
 			targetAgent := strings.TrimSpace(r.Agent)
@@ -1045,6 +1048,9 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 				c.Update(t.ID, func(th *model.Thread) { th.PermissionPolicy = req.Policy })
 			}
 			id := c.Submit(req)
+			if id != 0 && c.LastSubmitError == "" {
+				c.notePhoneOriginatedThread(id)
+			}
 			return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 		}
 	}
@@ -1083,6 +1089,9 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 			req.Model, req.Effort, req.ExplicitSettings = r.Options.Model, r.Options.Effort, true
 		}
 		id := c.Submit(req)
+		if id != 0 && c.LastSubmitError == "" {
+			c.notePhoneOriginatedThread(id)
+		}
 		return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 	}
 	agent := r.Agent
@@ -1116,5 +1125,8 @@ func (c *Controller) PhoneSend(r remote.Request, paths []string) phoneSendResult
 		req.ProfileID = c.DefaultProfileID(agent)
 	}
 	id := c.Submit(req)
+	if id != 0 && c.LastSubmitError == "" {
+		c.notePhoneOriginatedThread(id)
+	}
 	return phoneSendResult{Thread: id, Err: c.LastSubmitError}
 }

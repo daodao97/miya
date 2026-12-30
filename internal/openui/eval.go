@@ -305,15 +305,15 @@ func (ec *evalCtx) eval(expr Expr, scope map[string]Value, depth int) Value {
 		case "&&":
 			l := ec.eval(e.Left, scope, depth+1)
 			if !l.Truthy() {
-				return Bool(false)
+				return l
 			}
-			return Bool(ec.eval(e.Right, scope, depth+1).Truthy())
+			return ec.eval(e.Right, scope, depth+1)
 		case "||":
 			l := ec.eval(e.Left, scope, depth+1)
 			if l.Truthy() {
-				return Bool(true)
+				return l
 			}
-			return Bool(ec.eval(e.Right, scope, depth+1).Truthy())
+			return ec.eval(e.Right, scope, depth+1)
 		}
 		l := ec.eval(e.Left, scope, depth+1)
 		r := ec.eval(e.Right, scope, depth+1)

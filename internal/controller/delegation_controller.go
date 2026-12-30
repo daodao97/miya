@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"miya/internal/agent/catalog"
 	agentpkg "miya/internal/agent"
 	agentpolicy "miya/internal/agent/policy"
 	"miya/internal/appmodel"
@@ -156,7 +157,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	if a.Notify != "" && a.Notify != "none" && a.Notify != "on_finish" {
 		return dg.StartInput{}, errors.New("INVALID_ARGUMENT: Unsupported notification selection")
 	}
-	if err := c.checkDelegationAccess(caller, a); err != nil {
+	if err := c.checkDelegationAccess(caller, agent, a); err != nil {
 		return dg.StartInput{}, err
 	}
 	text := a.Task
@@ -193,7 +194,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 	switch a.Access {
 	case "full":
 		policy = "never"
-	case agentpolicy.Read, agentpolicy.Edit:
+	case agentpolicy.Read, agentpolicy.Query, agentpolicy.Edit:
 		policy = a.Access
 	default:
 		if target.ID != 0 {
@@ -202,7 +203,7 @@ func (c *Controller) prepareDelegation(caller model.Thread, a coordinator.Args) 
 			policy = c.delegationCallerPolicy(caller, callerWorkspace)
 		}
 	}
-	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: requested, RoleID: role.ID, RoleName: role.Name, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
+	in := dg.StartInput{From: from, RequestID: a.RequestID, Target: a.Thread, Agent: agent, ProfileID: profileID, Workspace: workspace, Title: a.Title, Prompt: a.Task, Context: a.Context, Snapshot: expanded, Requested: requested, RoleID: role.ID, RoleName: role.Name, Effective: dg.Config{Model: model, Effort: effort, Policy: policy}, WritePaths: a.WritePaths, Notify: a.Notify != "none", PreviousTaskID: a.PreviousTaskID}
 	if role.ID != "" {
 		in.Snapshot = fmt.Sprintf("Project worker role: %s. Role description (context only, not permission): %s\n\n%s", role.Name, role.Purpose, expanded)
 		if a.Project == "" {
@@ -256,22 +257,47 @@ func (c *Controller) delegationCallerPolicy(caller model.Thread, workspace strin
 	return c.SelectedPermissionPolicy()
 }
 
+// backendSupportsGradedQuery reports whether agent intercepts per-action
+// approvals so Miya can separate online read-only queries from edits and
+// production mutations. Backends without per-action review (such as Pi) must
+// fail closed instead of silently running unrestricted.
+func backendSupportsGradedQuery(agent string) bool {
+	switch model.NormalizeAgentID(agent) {
+	case catalog.Codex, catalog.Claude, catalog.Antigravity:
+		return true
+	default:
+		return false
+	}
+}
+
 // checkDelegationAccess validates the access level a task asks for. It only
 // narrows what the delegating conversation may do: edit needs a caller that
-// takes edits without asking the person, and full requires a caller with full
-// access ("never").
-func (c *Controller) checkDelegationAccess(caller model.Thread, a coordinator.Args) error {
+// takes edits without asking the person, query needs a backend with per-action
+// review and a non-offline caller, and full requires a caller with full access
+// ("never").
+func (c *Controller) checkDelegationAccess(caller model.Thread, agent string, a coordinator.Args) error {
 	switch a.Access {
 	case "":
 		return nil
-	case agentpolicy.Read, agentpolicy.Edit, "full":
+	case agentpolicy.Read, agentpolicy.Query, agentpolicy.Edit, "full":
 	default:
-		return errors.New("INVALID_ARGUMENT: access must be read, edit, or full")
+		return errors.New("INVALID_ARGUMENT: access must be read, query, edit, or full")
 	}
 	if a.Thread != "" {
 		return errors.New("INVALID_ARGUMENT: access applies to a new conversation; omit thread_id or access")
 	}
+	if len(a.WritePaths) > 0 && (a.Access == agentpolicy.Read || a.Access == agentpolicy.Query) {
+		return errors.New("INVALID_ARGUMENT: write_paths cannot be set on read-only or query tasks")
+	}
 	callerPolicy := c.delegationCallerPolicy(caller, c.ThreadWorkspace(caller.ID))
+	if a.Access == agentpolicy.Query {
+		if !backendSupportsGradedQuery(agent) {
+			return fmt.Errorf("UNSUPPORTED_ACCESS: %s cannot enforce per-action review for access=\"query\"; stay in read/plan mode or use Codex, Claude Code, or Antigravity", model.AgentName(agent))
+		}
+		if callerPolicy == agentpolicy.Read || callerPolicy == agentpolicy.Edit {
+			return errors.New("ACCESS_DENIED: This offline conversation cannot delegate online query access")
+		}
+	}
 	if a.Access == agentpolicy.Edit {
 		switch callerPolicy {
 		case "on-failure", "never", agentpolicy.Edit:
@@ -311,6 +337,11 @@ func rolePolicy(caller, role string) (string, error) {
 		return role, nil
 	case caller == agentpolicy.Read || role == agentpolicy.Read:
 		return agentpolicy.Read, nil
+	case caller == agentpolicy.Query || role == agentpolicy.Query:
+		if caller == agentpolicy.Edit || role == agentpolicy.Edit {
+			return agentpolicy.Read, nil
+		}
+		return agentpolicy.Query, nil
 	case caller == agentpolicy.Edit || role == agentpolicy.Edit:
 		if caller == "on-request" || role == "on-request" {
 			return "", errors.New("ACCESS_DENIED: Role requires approval for edits")

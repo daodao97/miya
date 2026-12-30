@@ -59,6 +59,10 @@ func compareSingleMetric(runs []Run, idx int, cur Run, m Metric) MetricCompariso
 	}
 	comp.Unit = curUnit
 	comp.IsRatio = curUnit == "%"
+	if cur.Report.IsUnknownData() {
+		comp.Reason = "coverage_incomplete"
+		return comp
+	}
 	if cur.Report.Coverage != nil {
 		if cur.Report.Coverage.Partial() || cur.Report.Coverage.Included <= 0 {
 			comp.Reason = "coverage_incomplete"
@@ -72,6 +76,7 @@ func compareSingleMetric(runs []Run, idx int, cur Run, m Metric) MetricCompariso
 
 	curName := normalizeMetricKey(m.Name)
 	curScope := normalizeMetricKey(m.Scope)
+	curWindow := normalizeMetricKey(cur.Report.Window)
 	fallbackReason := "no_baseline"
 
 	for i := idx - 1; i >= 0; i-- {
@@ -83,9 +88,21 @@ func compareSingleMetric(runs []Run, idx int, cur Run, m Metric) MetricCompariso
 		if !found {
 			continue
 		}
+		if prev.Report.IsUnknownData() {
+			if fallbackReason == "no_baseline" {
+				fallbackReason = "coverage_incomplete"
+			}
+			continue
+		}
 		if reason := compareCoverage(cur.Report.Coverage, prev.Report.Coverage); reason != "" {
 			if fallbackReason == "no_baseline" {
 				fallbackReason = reason
+			}
+			continue
+		}
+		if curWindow != normalizeMetricKey(prev.Report.Window) {
+			if fallbackReason == "no_baseline" {
+				fallbackReason = "window_mismatch"
 			}
 			continue
 		}
@@ -238,6 +255,8 @@ func MetricIncomparableLabel(reason string) string {
 		return tr("Unit differs; delta omitted")
 	case "scope_mismatch":
 		return tr("Scope differs; delta omitted")
+	case "window_mismatch":
+		return tr("Time window differs; delta omitted")
 	case "insufficient_sample":
 		return tr("Sample too small; delta omitted")
 	case "no_baseline":

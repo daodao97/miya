@@ -12,12 +12,17 @@ import (
 )
 
 // ActivityApp returns the brand/application icon ID (e.g. "python", "go",
-// "nodejs", "git", "docker", "shell") for a command-execution activity, or ""
-// when the activity is not executing a recognized program.
+// "nodejs", "git", "docker", "shell", "github", "figma") for an activity, or ""
+// when the activity should use a semantic Tabler icon instead.
 func ActivityApp(m model.Message, p model.MessagePresentation) string {
 	kind := strings.ToLower(m.Kind)
 	switch kind {
-	case "mcptoolcall", "dynamictoolcall", "reasoning", "plan", "filechange", "diff", "websearch", "imageview", "imagegeneration", "handoff", "sleep":
+	case "mcptoolcall":
+		if call, ok := ToolCall(m); ok {
+			return mcpServerApp(call.Server)
+		}
+		return ""
+	case "dynamictoolcall", "reasoning", "plan", "filechange", "diff", "websearch", "imageview", "imagegeneration", "handoff", "sleep":
 		return ""
 	case "commandexecution":
 		if m.Item != nil && len(m.Item.CommandActions) > 0 && allReadOnlyCommandActions(m.Item) {
@@ -30,6 +35,9 @@ func ActivityApp(m model.Message, p model.MessagePresentation) string {
 		}
 		return CommandApp(stripCommandTitlePrefix(p.Title))
 	case "claudetool":
+		if call, ok := ToolCall(m); ok {
+			return mcpServerApp(call.Server)
+		}
 		name, input := chattext.ToolCall(m)
 		if name != "Bash" {
 			return ""
@@ -41,7 +49,13 @@ func ActivityApp(m model.Message, p model.MessagePresentation) string {
 		}
 		return CommandApp(stripCommandTitlePrefix(p.Title))
 	}
+	if server, _ := parseMCPTitle(p.Title); server != "" {
+		return mcpServerApp(server)
+	}
 	if p.Action != "execute" && p.Icon != "terminal-2" {
+		return ""
+	}
+	if isMCPTitle(p.Title) {
 		return ""
 	}
 	if app := CommandApp(stripCommandTitlePrefix(p.Title)); app != "" {
@@ -132,6 +146,7 @@ func commandAppDepth(cmd string, depth int) string {
 	if cmd == "" {
 		return ""
 	}
+	fallbackShell := ""
 	for _, segment := range splitShellSegments(cmd) {
 		stages := splitShellPipes(segment)
 		if len(stages) == 0 {
@@ -145,19 +160,26 @@ func commandAppDepth(cmd string, depth int) string {
 			continue
 		}
 		if app := tokensApp(firstTokens, depth); app != "" {
-			return app
+			if app != "shell" {
+				return app
+			}
+			fallbackShell = "shell"
+			continue
 		}
-		// Handle piped inputs like `cat query.sql | psql` or `echo '...' | python3`.
+		// Handle piped inputs like `cat query.sql | psql` or `echo '...' | python3`,
+		// and `find . -name '*.go' | xargs gofmt -w`.
 		if len(stages) > 1 && isPipeFeeder(firstTokens) {
 			for _, next := range stages[1:] {
 				if app := tokensApp(tokenizeShell(next), depth); app != "" {
-					return app
+					if app != "shell" {
+						return app
+					}
+					fallbackShell = "shell"
 				}
 			}
 		}
-		return ""
 	}
-	return ""
+	return fallbackShell
 }
 
 func tokensApp(tokens []string, depth int) string {
@@ -287,6 +309,21 @@ func tokensApp(tokens []string, depth int) string {
 				i++
 			}
 			continue
+		case "xargs":
+			i++
+			for i < len(tokens) && strings.HasPrefix(tokens[i], "-") {
+				tok := tokens[i]
+				if tok == "--" {
+					i++
+					break
+				}
+				if tok == "-I" || tok == "-L" || tok == "-n" || tok == "-P" || tok == "-s" || tok == "-d" || tok == "-E" || tok == "-J" {
+					i += 2
+					continue
+				}
+				i++
+			}
+			continue
 		case "mise", "asdf", "rtx":
 			if i+1 < len(tokens) && (tokens[i+1] == "exec" || tokens[i+1] == "x") {
 				i += 2
@@ -367,6 +404,16 @@ func openApp(args []string) string {
 				return "swift"
 			case strings.Contains(name, "docker"):
 				return "docker"
+			case strings.Contains(name, "chrome"), strings.Contains(name, "chromium"):
+				return "chrome"
+			case strings.Contains(name, "figma"):
+				return "figma"
+			case strings.Contains(name, "slack"):
+				return "slack"
+			case strings.Contains(name, "notion"):
+				return "notion"
+			case strings.Contains(name, "linear"):
+				return "linear"
 			case strings.Contains(name, "terminal"), strings.Contains(name, "iterm"), strings.Contains(name, "ghostty"), strings.Contains(name, "warp"):
 				return "shell"
 			}
@@ -476,11 +523,29 @@ func matchExeName(exe string) string {
 	case "cargo", "rustc", "rustup", "rustfmt", "rust-analyzer", "clippy-driver", "cargo-nextest", "cargo-clippy", "cargo-watch", "maturin", "wasm-pack", "trunk":
 		return "rust"
 
-	// Git & GitHub
+	// Git, GitHub & GitLab
 	case "git", "git-lfs", "lazygit", "tig":
 		return "git"
 	case "gh":
 		return "github"
+	case "glab":
+		return "gitlab"
+
+	// Cloud, hosting & developer platforms
+	case "aws", "sam", "cdk", "eksctl":
+		return "aws"
+	case "gcloud", "gsutil", "bq":
+		return "gcloud"
+	case "wrangler", "cloudflared":
+		return "cloudflare"
+	case "vercel", "vc":
+		return "vercel"
+	case "supabase":
+		return "supabase"
+	case "sentry-cli":
+		return "sentry"
+	case "google-chrome", "chromium", "chrome", "chromedriver":
+		return "chrome"
 
 	// Containers & Kubernetes
 	case "docker", "docker-compose", "docker-buildx", "podman", "podman-compose", "nerdctl", "colima", "orb", "orbctl", "lima", "limactl", "buildah", "skopeo":
@@ -633,7 +698,7 @@ func isPipeFeeder(tokens []string) bool {
 		return false
 	}
 	switch normalizeExe(tokens[i]) {
-	case "cat", "echo", "printf", "yes", "head", "tail", "curl", "wget":
+	case "cat", "echo", "printf", "yes", "head", "tail", "curl", "wget", "find", "fd", "ls":
 		return true
 	}
 	return false

@@ -433,6 +433,7 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if id == 0 && c.LastSubmitError != "" {
 			return nil, fmt.Errorf("%s", c.LastSubmitError)
 		}
+		c.clearPhoneOriginatedThread(id)
 		return id, nil
 	case "retry", "retryWithProfile":
 		var r appmodel.RetryRequest
@@ -442,7 +443,11 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 		if req.Op == "retryWithProfile" && (r.Agent == "" || r.ProfileID == "") {
 			return nil, fmt.Errorf("Missing retry target")
 		}
-		return nil, c.retryResponse(r)
+		err := c.retryResponse(r)
+		if err == nil {
+			c.clearPhoneOriginatedThread(r.ThreadID)
+		}
+		return nil, err
 	case "stopRun":
 		var a svcproto.ThreadValue
 		if err := arg(&a); err != nil {
@@ -590,12 +595,14 @@ func (c *Controller) ServiceRequest(req svcproto.Request) (any, error) {
 				}
 			})
 		}
-	case "renameProject", "archiveProject", "deleteProject":
+	case "renameProject", "pinProject", "archiveProject", "deleteProject":
 		var a svcproto.ProjectRequest
 		_ = arg(&a)
 		switch req.Op {
 		case "renameProject":
 			c.RenameProject(a.Path, a.Name)
+		case "pinProject":
+			c.ToggleProjectPin(a.Path)
 		case "archiveProject":
 			c.ArchiveProject(a.Path)
 		case "deleteProject":

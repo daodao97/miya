@@ -34,6 +34,8 @@ func (c *Controller) InstallNotifications() {
 			if old, ok := previous[t.ID]; ok && t.Automation == "" && !c.isBotDelegatedCompletion(old, t) {
 				if n, yes := notification.Completion(old, t); yes {
 					c.deliverNotice(n, "completion")
+				} else if old.Busy && !t.Busy && t.StoppedByUser() {
+					c.clearPhoneOriginatedThread(t.ID)
 				}
 			}
 		}
@@ -91,6 +93,27 @@ func (c *Controller) installApprovalNotifications() {
 	}
 }
 
+func (c *Controller) notePhoneOriginatedThread(id int) {
+	if id == 0 {
+		return
+	}
+	if c.phoneOriginatedThreads == nil {
+		c.phoneOriginatedThreads = map[int]bool{}
+	}
+	c.phoneOriginatedThreads[id] = true
+}
+
+func (c *Controller) clearPhoneOriginatedThread(id int) {
+	if id == 0 || c.phoneOriginatedThreads == nil {
+		return
+	}
+	delete(c.phoneOriginatedThreads, id)
+}
+
+func (c *Controller) isPhoneOriginatedThread(id int) bool {
+	return id != 0 && c.phoneOriginatedThreads[id]
+}
+
 func (c *Controller) deliverNotice(n notification.Notice, kind string) {
 	if prefs.Load("notifications-"+kind) == "off" {
 		return
@@ -99,6 +122,12 @@ func (c *Controller) deliverNotice(n notification.Notice, kind string) {
 		n.Urgent = true
 	}
 	if id, err := strconv.Atoi(n.Thread); err == nil {
+		if c.isPhoneOriginatedThread(id) {
+			n.PhoneOriginated = true
+			if kind == "completion" {
+				c.clearPhoneOriginatedThread(id)
+			}
+		}
 		if target := c.phoneThread(id); target.Found {
 			n.ServerID, n.Agent, n.Project = target.Thread.ServerID, model.ThreadAgent(target.Thread), target.cwd
 		}

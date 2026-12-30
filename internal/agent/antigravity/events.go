@@ -124,8 +124,10 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 			switch u.Kind {
 			case "execute":
 				view.Icon, view.Action = "terminal-2", "execute"
-			case "edit", "delete", "move":
-				view.Icon, view.Action = "file", "edit"
+			case "edit", "move":
+				view.Icon, view.Action = "edit", "edit"
+			case "delete":
+				view.Icon, view.Action = "trash-2", "edit"
 			case "read":
 				view.Icon, view.Action = "file-text", "read"
 			case "search":
@@ -182,6 +184,9 @@ func (p *projection) apply(messages *[]model.Message, u native.Update, now int64
 		}
 		if m.Kind == "mcpToolCall" {
 			view.Action = ""
+			if view.Icon == "terminal-2" || view.Icon == "" {
+				view.Icon = "plug"
+			}
 			if view.Title == "" && m.Item != nil && m.Item.Tool != "" {
 				view.Title = "MCP Tool " + m.Item.Tool
 			}

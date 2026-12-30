@@ -97,6 +97,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"translation-lookup":   (*phoneSession).onTranslationLookup,
 	"translation-settings": (*phoneSession).onTranslationSettings,
 	"project-icons":        (*phoneSession).onProjectIcons,
+	"pin-project":          (*phoneSession).onPinProject,
 	"automation-create":    (*phoneSession).onAutomationCreate,
 	"automation-run":       (*phoneSession).onAutomationRun,
 	"automations":          (*phoneSession).onAutomations,
@@ -131,6 +132,17 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 // background or changing networks can verify a kept connection within seconds.
 func (ps *phoneSession) onPing(remote.Request) bool {
 	return ps.send(remote.Frame{Type: "ping"})
+}
+
+func (ps *phoneSession) onPinProject(r remote.Request) bool {
+	if strings.TrimSpace(r.Project) == "" {
+		return true
+	}
+	_, _ = async.OnMain(ps.ctx, ps.c.Dispatch, func() struct{} {
+		ps.c.ToggleProjectPin(r.Project)
+		return struct{}{}
+	})
+	return true
 }
 
 func (ps *phoneSession) onCapabilities(r remote.Request) bool {
@@ -708,12 +720,15 @@ func (ps *phoneSession) onRetry(r remote.Request) bool {
 		}
 		if err := ps.c.retryResponse(req); err != nil {
 			f.Error = err.Error()
-		} else if r.Op == "retry-with-profile" {
-			f.Thread = t.Thread.ID
-			if ps.sub == f.Thread && (ps.subscription.ServerID == "" || ps.subscription.ServerID == r.ServerID) {
-				// The previous durable ID no longer addresses this conversation.
-				cur := ps.c.ThreadWithID(f.Thread)
-				ps.onSubscribe(remote.Request{Thread: cur.ID, ServerID: cur.ServerID, Agent: model.ThreadAgent(cur), ProfileID: model.ThreadProfileID(cur), Project: t.cwd})
+		} else {
+			ps.c.notePhoneOriginatedThread(t.Thread.ID)
+			if r.Op == "retry-with-profile" {
+				f.Thread = t.Thread.ID
+				if ps.sub == f.Thread && (ps.subscription.ServerID == "" || ps.subscription.ServerID == r.ServerID) {
+					// The previous durable ID no longer addresses this conversation.
+					cur := ps.c.ThreadWithID(f.Thread)
+					ps.onSubscribe(remote.Request{Thread: cur.ID, ServerID: cur.ServerID, Agent: model.ThreadAgent(cur), ProfileID: model.ThreadProfileID(cur), Project: t.cwd})
+				}
 			}
 		}
 		return f

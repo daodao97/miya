@@ -97,6 +97,95 @@ func ReadOnlyCommand(command string) bool {
 	return true
 }
 
+// ReadOnlyOnlineCommand reports whether every part of a shell command only
+// performs local reads or explicit read-only network queries (such as HTTP
+// GET/HEAD without writing to disk, DNS lookups, or read-only gh queries).
+// Note: deterministic shell classification is a review filter, not a hard
+// security boundary.
+func ReadOnlyOnlineCommand(command string) bool {
+	if ReadOnlyCommand(command) {
+		return true
+	}
+	if strings.TrimSpace(command) == "" || strings.ContainsAny(command, ">") || OutsideCommand(command) {
+		return false
+	}
+	for _, segment := range splitShell(command) {
+		words, ok := stripReadOnlyWrappers(strings.Fields(segment))
+		if !ok {
+			return false
+		}
+		if len(words) == 0 {
+			continue
+		}
+		if ReadOnlyCommand(strings.Join(words, " ")) {
+			continue
+		}
+		if !readOnlyOnlineSegment(words) {
+			return false
+		}
+	}
+	return true
+}
+
+var readOnlyOnlinePrograms = map[string]bool{
+	"dig":      true,
+	"nslookup": true,
+	"host":     true,
+	"whois":    true,
+	"ping":     true,
+}
+
+func readOnlyOnlineSegment(words []string) bool {
+	program := filepath.Base(strings.Trim(words[0], `"'`))
+	args := words[1:]
+	if readOnlyOnlinePrograms[program] {
+		return true
+	}
+	switch program {
+	case "curl":
+		// Reject any request body, upload, write method, or file output.
+		if hasAny(args, "-o", "--output", "-O", "--remote-name", "--remote-name-all", "-D", "--dump-header", "-c", "--cookie-jar", "-K", "--config",
+			"-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-T", "--upload-file") {
+			return false
+		}
+		if writeMethod(args, "-X", "--request") {
+			return false
+		}
+		return len(args) > 0
+	case "wget":
+		if hasAny(args, "--post-data", "--post-file", "--body-data", "--body-file", "--mirror", "-m", "-r", "--recursive") || writeMethod(args, "--method") {
+			return false
+		}
+		// Only allow stdout or spider checks; default wget writes to disk.
+		stdout := false
+		for i, a := range args {
+			if a == "--spider" || a == "-qO-" || a == "-O-" || a == "--output-document=-" {
+				stdout = true
+				continue
+			}
+			if (a == "-O" || a == "--output-document") && i+1 < len(args) && args[i+1] == "-" {
+				stdout = true
+				continue
+			}
+			if a == "-O" || strings.HasPrefix(a, "-O") || a == "--output-document" || strings.HasPrefix(a, "--output-document=") {
+				return false
+			}
+		}
+		return stdout
+	case "http", "https", "xh", "httpie":
+		if hasAny(args, "-d", "--download", "-o", "--output", "--session") {
+			return false
+		}
+		for _, a := range args {
+			if isWriteMethod(a) {
+				return false
+			}
+		}
+		return len(args) > 0
+	}
+	return false
+}
+
 // stripReadOnlyWrappers mirrors stripWrappers for ReadOnlyCommand, except it
 // never strips sudo and explicitly rejects any command invoking sudo.
 func stripReadOnlyWrappers(words []string) ([]string, bool) {

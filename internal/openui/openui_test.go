@@ -202,3 +202,70 @@ badRate = Text(@Default(@Payment(1200, -1, 12, "decimal"), "invalid"))
 		}
 	}
 }
+
+func TestConditionalTabRenderingLogicalAndMultilineTernary(t *testing.T) {
+	src := `
+root = Card([tabs, andPanel, ternaryPanel, strictPanel, fallbackText])
+$tab = "daily"
+tabs = SegmentedControl($tab, [{value: "daily", label: "每日总单量"}, {value: "sku", label: "每日 SKU 拆解"}, {value: "dow", label: "星期规律"}], true)
+andPanel = Col([
+  $tab == "daily" && Text("and-daily"),
+  $tab == "sku"
+    && Text("and-sku"),
+  $tab == "dow" && Text("and-dow")
+])
+ternaryPanel =
+  $tab == "daily"
+    ? Text("ter-daily")
+    : $tab == "sku"
+      ? Text("ter-sku")
+      : Text("ter-dow")
+strictPanel = $tab === "sku" ? Text("strict-sku") : ($tab !== "daily" ? Text("strict-dow") : Text("strict-daily"))
+fallbackText = Text(missing || "default-label")
+`
+	rt := NewRuntime(src, false)
+	if len(rt.Program().Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %+v", rt.Program().Errors)
+	}
+
+	assertTab := func(tab, wantAnd, wantTer, wantStrict string) {
+		t.Helper()
+		rt.Set("tab", String(tab))
+		children := rt.Root().Arg(0).AsNodes()
+		if len(children) != 5 {
+			t.Fatalf("tab=%s: expected 5 root children, got %d", tab, len(children))
+		}
+		andNodes := children[1].Arg(0).AsNodes()
+		if len(andNodes) != 1 || andNodes[0].Arg(0).DisplayString() != wantAnd {
+			t.Fatalf("tab=%s: andPanel=%+v, want %q", tab, andNodes, wantAnd)
+		}
+		if got := children[2].Arg(0).DisplayString(); got != wantTer {
+			t.Fatalf("tab=%s: ternaryPanel=%q, want %q", tab, got, wantTer)
+		}
+		if got := children[3].Arg(0).DisplayString(); got != wantStrict {
+			t.Fatalf("tab=%s: strictPanel=%q, want %q", tab, got, wantStrict)
+		}
+		if got := children[4].Arg(0).DisplayString(); got != "default-label" {
+			t.Fatalf("tab=%s: fallbackText=%q, want %q", tab, got, "default-label")
+		}
+	}
+
+	assertTab("daily", "and-daily", "ter-daily", "strict-daily")
+	assertTab("sku", "and-sku", "ter-sku", "strict-sku")
+	assertTab("dow", "and-dow", "ter-dow", "strict-dow")
+
+	// Streaming safety: incomplete assignment ending with newline must not fail or steal next assignment.
+	prog := Parse("root = Card([title])\ntitle =\n", true)
+	if _, ok := prog.Defs["root"]; !ok {
+		t.Fatalf("expected root to parse in streaming mode")
+	}
+	if _, ok := prog.Defs["title"]; ok {
+		t.Fatalf("expected incomplete 'title =' at EOF to remain undefined in streaming mode")
+	}
+	prog2 := Parse("root = Card([x])\nbroken =\n$tab = \"sku\"\nx = Text($tab)\n", false)
+	rt2 := NewRuntime("", false)
+	rt2.UpdateProgram(prog2)
+	if got := rt2.Get("tab").DisplayString(); got != "sku" {
+		t.Fatalf("expected $tab = \"sku\" not to be stolen by preceding broken assignment, got %q", got)
+	}
+}

@@ -188,16 +188,32 @@ func JsonText(raw json.RawMessage) string {
 
 func MessageIcon(kind string) string {
 	switch strings.ToLower(kind) {
-	case "commandexecution", "mcptoolcall", "dynamictoolcall", "functioncalloutput":
+	case "commandexecution", "functioncalloutput":
 		return "terminal-2"
-	case "filechange", "diff", "imageview":
-		return "file-text"
-	case "imagegeneration":
+	case "mcptoolcall", "dynamictoolcall":
+		return "plug"
+	case "filechange":
+		return "edit"
+	case "diff":
+		return "file-diff"
+	case "imageview", "imagegeneration":
 		return "photo"
-	case "reasoning", "sleep":
+	case "websearch":
+		return "globe"
+	case "reasoning":
+		return "bulb"
+	case "sleep":
 		return "clock"
-	case "plan", "collabagenttoolcall", "subagentactivity", "handoff":
+	case "plan":
+		return "list-check"
+	case "collabagenttoolcall", "subagentactivity", "handoff":
 		return "stack-2"
+	case "enteredreviewmode", "exitedreviewmode":
+		return "eye"
+	case "contextcompaction":
+		return "archive"
+	case "hookprompt":
+		return "webhook"
 	default:
 		return "message-circle"
 	}
@@ -636,27 +652,64 @@ func conversationPreviewTitle(preview string) string {
 	return chattext.ClippedTitle(chattext.ReferenceTitle(preview))
 }
 
-// activityIcon is a Claude tool's own icon, else its kind's.
+// ActivityIcon resolves a concrete Tabler icon for an activity message across
+// Claude Code, Codex, Pi, and generic providers.
 func ActivityIcon(m model.Message) string {
-	if !strings.EqualFold(m.Kind, "claudeTool") {
+	switch strings.ToLower(m.Kind) {
+	case "claudetool":
+		if _, ok := ToolCall(m); ok {
+			return mcpActivityIcon(m, "")
+		}
+		name, input := chattext.ToolCall(m)
+		switch name {
+		case "Bash":
+			if cmd := chattext.InputString(input, "command"); cmd != "" {
+				if icon := CommandIcon(cmd); icon != "" {
+					return icon
+				}
+			}
+			return "terminal-2"
+		case "Read", "NotebookRead":
+			return fileReadIcon(chattext.InputString(input, "file_path", "notebook_path", "path"))
+		case "Edit", "MultiEdit", "Write", "NotebookEdit":
+			return "edit"
+		case "Grep":
+			return "search"
+		case "Glob", "LS":
+			return "folder"
+		case "WebFetch", "WebSearch":
+			return "globe"
+		case "Skill":
+			return "book"
+		case "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
+			return "list-check"
+		case "Task", "Agent":
+			return "stack-2"
+		}
+		return MessageIcon(m.Kind)
+	case "commandexecution":
+		if m.Item != nil && len(m.Item.CommandActions) > 0 {
+			a := m.Item.CommandActions[0]
+			switch a.Type {
+			case "read":
+				return fileReadIcon(textutil.FirstNonEmpty(a.Path, a.Name))
+			case "search":
+				return "search"
+			case "listFiles":
+				return "folder"
+			}
+		}
+		if m.Item != nil && m.Item.Command != "" {
+			if icon := CommandIcon(m.Item.Command); icon != "" {
+				return icon
+			}
+		}
+		return "terminal-2"
+	case "mcptoolcall", "dynamictoolcall":
+		return mcpActivityIcon(m, "")
+	default:
 		return MessageIcon(m.Kind)
 	}
-	name, _ := chattext.ToolCall(m)
-	switch name {
-	case "Bash":
-		return "terminal-2"
-	case "Read", "NotebookRead":
-		return "file-text"
-	case "Edit", "MultiEdit", "Write", "NotebookEdit":
-		return "edit"
-	case "Grep", "Glob", "LS":
-		return "folder"
-	case "WebFetch", "WebSearch":
-		return "globe"
-	case "Task", "Agent", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
-		return "stack-2"
-	}
-	return MessageIcon(m.Kind)
 }
 
 func tr(s string) string { return locales.T(s) }

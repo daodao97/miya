@@ -6,6 +6,7 @@ type ProjectSnapshot struct {
 	Name    string   `json:"name"`
 	Path    string   `json:"path"`
 	Current bool     `json:"current"`
+	Pinned  bool     `json:"pinned,omitempty"`
 	Threads []Thread `json:"threads"`
 }
 

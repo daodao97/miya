@@ -257,22 +257,24 @@ type WorkView struct {
 // WorkFeed belongs to one window and one connection. The on-demand response
 // never goes into the project or phone state snapshots.
 type WorkFeed struct {
-	data             appmodel.WorkInbox
-	source           string
-	last             time.Time
-	loading          bool
-	selected, err    string
-	followID         string
-	followDraft      string
-	followReqID      string
-	followNote       string
-	recheckID        string
-	recheckPreset    string
-	recheckNote      string
-	recheckReqID     string
-	attemptsOpen     map[string]bool
-	showAllCompleted bool
-	generation       uint64
+	data              appmodel.WorkInbox
+	source            string
+	last              time.Time
+	loading           bool
+	selected, err     string
+	followID          string
+	followDraft       string
+	followReqID       string
+	followNote        string
+	recheckID         string
+	recheckPreset     string
+	recheckNote       string
+	recheckReqID      string
+	confirmDelete     string
+	confirmClearGroup int
+	attemptsOpen      map[string]bool
+	showAllCompleted  bool
+	generation        uint64
 }
 
 func (f *WorkFeed) Reset() {
@@ -295,6 +297,83 @@ func workItemKey(it appmodel.WorkItem) string {
 		return it.ID
 	}
 	return fmt.Sprintf("auto:%s:%d:%s", it.Automation, it.RunStarted.UnixNano(), it.Kind)
+}
+
+func workItemDeletable(it appmodel.WorkItem) bool {
+	if it.Automation != "" {
+		if it.RunStarted.IsZero() {
+			return false
+		}
+		switch it.Kind {
+		case automation.AttentionNeedsUser, automation.AttentionFailed, automation.AttentionPartial, automation.AttentionAcceptance:
+			return true
+		default:
+			return false
+		}
+	}
+	if it.TrackedID != "" {
+		return true
+	}
+	if it.ID != "" {
+		st := dg.State(it.Kind)
+		return dg.Terminal(st) || st == dg.NeedsAttention
+	}
+	return false
+}
+
+func workItemDeleteTarget(it appmodel.WorkItem) appmodel.WorkItemDeleteTarget {
+	if it.TrackedID != "" {
+		return appmodel.WorkItemDeleteTarget{TrackedID: it.TrackedID}
+	}
+	if it.Automation != "" {
+		return appmodel.WorkItemDeleteTarget{Automation: it.Automation, RunStarted: it.RunStarted}
+	}
+	return appmodel.WorkItemDeleteTarget{ID: it.ID}
+}
+
+func (f *WorkFeed) deleteWorkItems(v WorkView, targets []appmodel.WorkItemDeleteTarget, deletedKey, note string) {
+	if f.loading || len(targets) == 0 {
+		return
+	}
+	f.loading = true
+	f.err = ""
+	f.followNote = ""
+	gen := f.generation
+	body := appmodel.WorkItemDelete{Source: v.Source}
+	if len(targets) == 1 {
+		body.ID = targets[0].ID
+		body.TrackedID = targets[0].TrackedID
+		body.Automation = targets[0].Automation
+		body.RunStarted = targets[0].RunStarted
+	} else {
+		body.Items = targets
+	}
+	req := appmodel.CollaborationRequest{
+		Operation: "delete_work_item",
+		Arguments: CollaborationArgsJSON(body),
+	}
+	v.Call(req, func(_ json.RawMessage, err error) {
+		if gen != f.generation {
+			return
+		}
+		f.loading = false
+		if err != nil {
+			f.err = err.Error()
+		} else {
+			f.confirmDelete = ""
+			f.confirmClearGroup = 0
+			if deletedKey == "" || f.selected == deletedKey {
+				f.selected = ""
+				f.followID = ""
+				f.recheckID = ""
+			}
+			if note != "" {
+				f.followNote = note
+			}
+			f.last = time.Time{}
+		}
+		v.Refresh()
+	})
 }
 
 func (f *WorkFeed) request(v WorkView, review *appmodel.ResultReview) {
@@ -590,6 +669,7 @@ func (f *WorkFeed) Draw(v WorkView) {
 			sepInset := padX + badgeSize + 12
 
 			headings := []string{tr("Waiting for you"), tr("In progress"), tr("Failed or stopped"), tr("Completed")}
+			canDeleteOp := slices.Contains(cap.Operations, "delete_work_item")
 			totalVisible := 0
 			for i, items := range groups {
 				count := len(items)
@@ -601,12 +681,68 @@ func (f *WorkFeed) Draw(v WorkView) {
 				}
 				totalVisible += count
 				i, items, count := i, items, count
+				var clearTargets []appmodel.WorkItemDeleteTarget
+				if canDeleteOp && (i == 2 || i == 3) {
+					for _, it := range items {
+						if workItemDeletable(it) {
+							clearTargets = append(clearTargets, workItemDeleteTarget(it))
+						}
+					}
+				}
 				ui.Column().Key(fmt.Sprintf("work-section:%d", i)).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), Follow).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(0, headerPadX, 0, headerPadX)).Children(func() {
 						ui.Text(headings[i]).Style(s.FontSize(headerFont), s.FontWeight(headerWeight), s.TextColor(p.Muted))
 						ui.Row().Style(s.Height(18), s.Padding(0, 6, 0, 6), s.Radius(9), s.Background(p.Subtle), s.Align(s.Center)).Children(func() {
 							ui.Text(fmt.Sprintf("%d", count)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Muted), s.FontFeatures("tnum"))
 						})
+						if len(clearTargets) > 1 {
+							ui.Box().Style(s.Grow(1))
+							btnMinH := float32(24)
+							btnPadX := float32(8)
+							if v.Mobile {
+								btnMinH = 36
+								btnPadX = 10
+							}
+							if f.confirmClearGroup == i+1 {
+								cancelBtn := ui.ButtonBase().Key(fmt.Sprintf("clear-cancel:%d", i)).Label(tr("Cancel")).Disabled(f.loading).Style(
+									s.MinHeight(btnMinH), s.Padding(0, btnPadX), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), HoverColors,
+								)
+								if !v.Mobile {
+									cancelBtn.Style(s.Hover(s.Background(p.Hover)))
+								}
+								cancelBtn.Children(func() {
+									ui.Text(tr("Cancel")).Style(s.FontSize(headerFont), s.FontWeight(500), s.TextColor(p.Muted), s.SingleLine(true))
+								})
+								cancelBtn.OnClick(func() {
+									f.confirmClearGroup = 0
+									v.Refresh()
+								})
+								confirmBtn := ui.ButtonBase().Key(fmt.Sprintf("clear-confirm:%d", i)).Label(tr("Confirm clear")).Disabled(f.loading).Style(
+									s.MinHeight(btnMinH), s.Padding(0, btnPadX), s.Radius(7), s.Background(p.Danger.Alpha(0.12)), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), HoverColors,
+								)
+								confirmBtn.Children(func() {
+									ui.Text(tr("Confirm clear")).Style(s.FontSize(headerFont), s.FontWeight(600), s.TextColor(p.Danger), s.SingleLine(true))
+								})
+								confirmBtn.OnClick(func() {
+									f.deleteWorkItems(v, clearTargets, "", fmt.Sprintf(tr("Cleared %d work items"), len(clearTargets)))
+								})
+							} else {
+								clearBtn := ui.ButtonBase().Key(fmt.Sprintf("clear-group:%d", i)).Label(tr("Clear")).Disabled(f.loading).Style(
+									s.MinHeight(btnMinH), s.Padding(0, btnPadX), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), HoverColors,
+								)
+								if !v.Mobile {
+									clearBtn.Style(s.Hover(s.Background(p.Hover)))
+								}
+								clearBtn.Children(func() {
+									ui.Text(tr("Clear")).Style(s.FontSize(headerFont), s.FontWeight(500), s.TextColor(p.Muted), s.SingleLine(true))
+								})
+								clearBtn.OnClick(func() {
+									f.confirmClearGroup = i + 1
+									f.confirmDelete = ""
+									v.Refresh()
+								})
+							}
+						}
 					})
 					inboxCard(p, v.Mobile, func() {
 						rowIdx := 0
@@ -776,8 +912,22 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 	} else if isTracked && it.TrackPaused && !accepted {
 		badgeKind = string(dg.Interrupted)
 	}
+	hasDeleteOp := slices.Contains(v.Capability.Operations, "delete_work_item")
+	canDelete := hasDeleteOp && workItemDeletable(it) && (!isTracked || accepted)
 	ui.Column().Key("task-wrap:"+itemKey).Style(s.Width(s.Fill), s.MinWidth(0), RowMotion).Children(func() {
 		row := inboxRowButton(itemKey, title, minH, padX, p, v.Mobile).Description(sub)
+		if !v.Mobile && canDelete {
+			row.ContextMenu(func(m *ui.Menu) {
+				m.Item(tr("Delete")).OnClick(func() {
+					f.selected = itemKey
+					f.confirmDelete = itemKey
+					f.confirmClearGroup = 0
+					f.followID = ""
+					f.recheckID = ""
+					v.Refresh()
+				})
+			})
+		}
 		row.Children(func() {
 			inboxStatusBadge(badgeKind, it.Waiting, accepted, badgeSize, p)
 			inboxLabels(title, sub, font, p, v.Mobile, it.Waiting, func() {
@@ -824,8 +974,14 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 				if f.recheckID == itemKey {
 					f.recheckID = ""
 				}
+				if f.confirmDelete == itemKey {
+					f.confirmDelete = ""
+				}
 			} else {
 				f.selected = itemKey
+				if f.confirmDelete != itemKey {
+					f.confirmDelete = ""
+				}
 			}
 			v.Refresh()
 		})
@@ -840,9 +996,9 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		canCancelFollowUp := slices.Contains(v.Capability.Operations, "cancel_follow_up")
 		canCheckTrack := isTracked && !accepted && slices.Contains(v.Capability.Operations, "check_tracked_thread")
 		canPauseTrack := isTracked && !accepted && slices.Contains(v.Capability.Operations, "pause_tracked_thread")
-		canCancelTrack := isTracked && slices.Contains(v.Capability.Operations, "cancel_tracked_thread")
+		canCancelTrack := isTracked && slices.Contains(v.Capability.Operations, "cancel_tracked_thread") && (!accepted || !hasDeleteOp)
 		canToggleCriterion := isTracked && slices.Contains(v.Capability.Operations, "update_tracked_thread")
-		hasActions := it.Target != "" || it.From != "" || isAuto || canReview || canFollowUp || canScheduleFollowUp || canCheckTrack || canPauseTrack || canCancelTrack || (it.CanOpenGit && v.OpenGit != nil)
+		hasActions := it.Target != "" || it.From != "" || isAuto || canReview || canFollowUp || canScheduleFollowUp || canCheckTrack || canPauseTrack || canCancelTrack || canDelete || (it.CanOpenGit && v.OpenGit != nil)
 		detailText := strings.TrimSpace(msgfmt.NativeText(it.Detail))
 		smallFont := max(11, font-2.5)
 		detailPadL := sepInset
@@ -1016,6 +1172,29 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 					}
 				}
 				statusBits = append(statusBits, covText)
+			}
+			if it.ReportWindow != "" {
+				statusBits = append(statusBits, fmt.Sprintf(tr("Window %s"), it.ReportWindow))
+			}
+			switch it.ReportOutcome {
+			case automation.OutcomeUnknown:
+				statusBits = append(statusBits, tr("Outcome unknown"))
+			case automation.OutcomeDegraded:
+				statusBits = append(statusBits, tr("Degraded"))
+			case automation.OutcomeRecovered:
+				statusBits = append(statusBits, tr("Recovered"))
+			}
+			if it.UserOutcome == automation.UserOutcomeSucceeded {
+				statusBits = append(statusBits, tr("User requests succeeded"))
+			} else if it.UserOutcome == automation.UserOutcomeFailed {
+				statusBits = append(statusBits, tr("User requests affected"))
+			}
+			if it.IncidentCount > 1 {
+				if !it.IncidentSince.IsZero() {
+					statusBits = append(statusBits, fmt.Sprintf(tr("Ongoing %dx since %s"), it.IncidentCount, automation.FormatTime(it.IncidentSince)))
+				} else {
+					statusBits = append(statusBits, fmt.Sprintf(tr("Ongoing %dx"), it.IncidentCount))
+				}
 			}
 			if accepted {
 				statusBits = append(statusBits, tr("Accepted manually")+" · "+automation.FormatTime(it.AcceptedAt))
@@ -1262,6 +1441,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								f.followDraft = ""
 								f.followReqID = textutil.NewID()
 								f.recheckID = ""
+								f.confirmDelete = ""
 							}
 							v.Refresh()
 						})
@@ -1301,6 +1481,7 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								f.recheckNote = ""
 								f.recheckReqID = textutil.NewID()
 								f.followID = ""
+								f.confirmDelete = ""
 							}
 							v.Refresh()
 						})
@@ -1343,6 +1524,27 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								TrackedID: it.TrackedID,
 							}, tr("Stopped tracking (original conversation untouched)"))
 						})
+					}
+					if canDelete {
+						if f.confirmDelete == itemKey {
+							ui.Row().Key("delete-confirm-group:"+itemKey).Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+								inboxDangerActionButton("delete-confirm:"+itemKey, tr("Confirm delete"), "trash-2", true, f.loading, v.Mobile, font, p, func() {
+									f.deleteWorkItems(v, []appmodel.WorkItemDeleteTarget{workItemDeleteTarget(it)}, itemKey, tr("Deleted work item"))
+								})
+								inboxActionButton("delete-cancel:"+itemKey, tr("Cancel"), "", false, f.loading, v.Mobile, font, p, func() {
+									f.confirmDelete = ""
+									v.Refresh()
+								})
+							})
+						} else {
+							inboxDangerActionButton("delete:"+itemKey, tr("Delete"), "trash-2", false, f.loading, v.Mobile, font, p, func() {
+								f.confirmDelete = itemKey
+								f.confirmClearGroup = 0
+								f.followID = ""
+								f.recheckID = ""
+								v.Refresh()
+							})
+						}
 					}
 				})
 				if canReview {
@@ -1640,6 +1842,69 @@ func inboxActionButton(key, label, icon string, primary, disabled, mobile bool, 
 		if primary {
 			weight = 600
 		}
+	}
+	b.Children(func() {
+		if icon != "" {
+			Icon(icon, iconSize, iconColor)
+		}
+		ui.Text(label).Style(s.MinWidth(0), s.FontSize(textSize), s.FontWeight(weight), s.TextColor(fg), s.TextAlign(s.Center), s.SingleLine(!mobile))
+	})
+	b.OnClick(action)
+}
+
+func inboxDangerActionButton(key, label, icon string, confirm, disabled, mobile bool, font float32, p InboxPalette, action func()) {
+	b := ui.ButtonBase().Key(key).Label(label).Disabled(disabled).Style(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Cursor(s.CursorPointer),
+		HoverColors,
+	)
+	fg, iconColor := p.Danger, p.Danger
+	if mobile {
+		b.Style(s.MinHeight(44), s.MaxWidth(s.Percent(100)), s.Padding(8, 13), s.Gap(6), s.Radius(10))
+		PressScale(b)
+		if disabled {
+			fg, iconColor = p.Muted, p.Muted
+			b.Style(s.Background(p.Subtle))
+		} else if confirm {
+			b.Style(s.Background(p.Danger.Alpha(0.18)), s.Pressed(s.Background(p.Danger.Alpha(0.28))))
+		} else {
+			b.Style(s.Background(p.Danger.Alpha(0.11)), s.Pressed(s.Background(p.Danger.Alpha(0.20))))
+		}
+	} else {
+		b.Style(s.Height(28), s.Padding(0, 11, 0, 11), s.Gap(5), s.Radius(7))
+		if disabled {
+			fg, iconColor = p.Faint, p.Faint
+			b.Style(s.Background(p.Subtle))
+		} else if confirm {
+			b.Style(
+				s.Background(p.Danger.Alpha(0.15)),
+				s.BorderWidth(1),
+				s.BorderColor(p.Danger.Alpha(0.35)),
+				s.Hover(s.Background(p.Danger.Alpha(0.22))),
+				s.Pressed(s.Background(p.Danger.Alpha(0.28))),
+			)
+		} else {
+			b.Style(
+				s.Background(p.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(p.ControlLine),
+				s.Hover(s.Background(p.Danger.Alpha(0.08))),
+				s.Pressed(s.Background(p.Danger.Alpha(0.14))),
+			)
+		}
+	}
+	textSize := float32(12)
+	iconSize := float32(13)
+	weight := s.Weight(500)
+	if confirm {
+		weight = 600
+	}
+	if mobile {
+		textSize = max(13, font-2)
+		iconSize = 15
 	}
 	b.Children(func() {
 		if icon != "" {

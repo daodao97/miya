@@ -315,29 +315,50 @@ func (s *Coordinator) failBeforeStart(task dg.Task, err error) {
 
 func (s *Coordinator) Release(id string) {
 	_, _ = s.OnMain(func() (any, error) {
-		execution := s.Execution(id)
-		if execution == nil {
-			if task, err := s.Manager.Read(id); err == nil {
-				if t, ok := s.host.ThreadByRef(task.Target); ok && s.Reservation(t.ID) == task.From+"\n"+task.RequestID {
-					delete(s.Reservations, t.ID)
-					s.host.DrainQueue(t.ID)
-				}
-			}
-		}
-		if execution != nil {
-			if s.Reservation(execution.Thread) == id {
-				delete(s.Reservations, execution.Thread)
-			}
-			s.host.Update(execution.Thread, func(t *model.Thread) {
-				if t.ExecutionID == id {
-					t.ExecutionID = ""
-				}
-			})
-			delete(s.Executions, id)
-			s.host.DrainQueue(execution.Thread)
-		}
+		s.releaseOnMain(id)
 		return nil, nil
 	})
+}
+
+// ReleaseAsync releases any main-thread execution/reservation state for deleted
+// tasks without blocking the delegation worker on the main loop.
+func (s *Coordinator) ReleaseAsync(ids []string) {
+	if s == nil || len(ids) == 0 {
+		return
+	}
+	copied := append([]string(nil), ids...)
+	s.host.Dispatch(func() {
+		if s.ctx.Err() != nil {
+			return
+		}
+		for _, id := range copied {
+			s.releaseOnMain(id)
+		}
+	})
+}
+
+func (s *Coordinator) releaseOnMain(id string) {
+	execution := s.Execution(id)
+	if execution == nil {
+		if task, err := s.Manager.Read(id); err == nil {
+			if t, ok := s.host.ThreadByRef(task.Target); ok && s.Reservation(t.ID) == task.From+"\n"+task.RequestID {
+				delete(s.Reservations, t.ID)
+				s.host.DrainQueue(t.ID)
+			}
+		}
+	}
+	if execution != nil {
+		if s.Reservation(execution.Thread) == id {
+			delete(s.Reservations, execution.Thread)
+		}
+		s.host.Update(execution.Thread, func(t *model.Thread) {
+			if t.ExecutionID == id {
+				t.ExecutionID = ""
+			}
+		})
+		delete(s.Executions, id)
+		s.host.DrainQueue(execution.Thread)
+	}
 }
 
 func (s *Coordinator) Tick() {

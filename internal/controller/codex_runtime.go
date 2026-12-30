@@ -743,7 +743,12 @@ func (c *Controller) ConnectProfile(profileID string) {
 			uiruntime.Invalidate()
 		})
 		for frame := range client.Events() {
-			if connectionCtx.Err() != nil || !rtMgr.AcceptCallback(pid, client, generation) {
+			// AcceptGeneration (not AcceptCallback) is required here: c.Dispatch is
+			// asynchronous, so early server notifications can arrive before
+			// completeConnect publishes rt.Client. Checking rt.Client here would
+			// prematurely exit the reader loop and stall client.Events() once full.
+			if connectionCtx.Err() != nil || !rtMgr.AcceptGeneration(pid, generation) {
+				client.Close()
 				break
 			}
 			f := frame
@@ -756,7 +761,7 @@ func (c *Controller) ConnectProfile(profileID string) {
 				}
 			})
 		}
-		if connectionCtx.Err() != nil || !rtMgr.AcceptCallback(pid, client, generation) {
+		if connectionCtx.Err() != nil || !rtMgr.AcceptGeneration(pid, generation) {
 			return
 		}
 		c.Dispatch(func() {

@@ -2471,13 +2471,24 @@ func parseChoiceItems(v openui.Value) []choiceItem {
 	for _, item := range v.Arr {
 		if item.Kind == openui.KindObject && item.Obj != nil {
 			valV, _ := item.Obj.Get("value")
-			lblV, hasLbl := item.Obj.Get("label")
-			dscV, _ := item.Obj.Get("description")
 			val := valV.DisplayString()
+			if val == "" {
+				if idV, ok := item.Obj.Get("id"); ok {
+					val = idV.DisplayString()
+				} else if keyV, ok := item.Obj.Get("key"); ok {
+					val = keyV.DisplayString()
+				}
+			}
+			lblV, hasLbl := item.Obj.Get("label")
 			lbl := lblV.DisplayString()
 			if !hasLbl || lbl == "" {
-				lbl = val
+				if titleV, ok := item.Obj.Get("title"); ok && titleV.DisplayString() != "" {
+					lbl = titleV.DisplayString()
+				} else {
+					lbl = val
+				}
 			}
+			dscV, _ := item.Obj.Get("description")
 			if val == "" {
 				val = lbl
 			}

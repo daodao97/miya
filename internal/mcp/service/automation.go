@@ -106,7 +106,7 @@ func (api *Service) updateAutomation(r mcpproto.Request, args mcpproto.Automatio
 	}
 	callerWorkspace := c.ThreadWorkspace(caller.ID)
 	callerIsBot := c.BotIDForWorkspace(callerWorkspace) != ""
-	if caller.ReadOnly || agentpolicy.Unattended(caller.PermissionPolicy) {
+	if caller.ReadOnly || agentpolicy.Restricted(caller.PermissionPolicy) {
 		return nil, errors.New("ACCESS_DENIED: Read-only or restricted unattended conversations cannot update automations")
 	}
 	if !callerIsBot && filepath.Clean(old.Project) != filepath.Clean(callerWorkspace) {

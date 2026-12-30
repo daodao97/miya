@@ -205,6 +205,7 @@ func (m *App) failPendingSend(message string) {
 	}
 	m.sending, m.Sending = nil, false
 	m.prunePendingSends()
+	m.updateStreamKeepRunning()
 }
 
 func (m *App) retrySend(p *mobilePendingSend) {
@@ -426,6 +427,7 @@ func (m *App) Sent(id int, msg string) {
 	wasNew := p.thread == 0
 	if id != 0 {
 		p.thread = id
+		m.recordMobileSubmittedThread(id)
 	}
 	if wasNew && id != 0 && m.composingNewThread(p) {
 		m.Open = id
@@ -450,4 +452,5 @@ func (m *App) Sent(id int, msg string) {
 	if id != 0 && m.Open == id {
 		m.View.ListFor(id).ScrollToEnd()
 	}
+	m.updateStreamKeepRunning()
 }

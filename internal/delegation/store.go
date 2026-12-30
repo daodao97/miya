@@ -253,6 +253,9 @@ func (s *Store) Prune() error {
 				return err
 			}
 		}
+		if !committed {
+			_ = os.Remove(filepath.Join(root, dir.Name()))
+		}
 	}
 	// Native terminal evidence follows the same retention boundary as task
 	// results. Remove it only after expiration/removal has committed to index.

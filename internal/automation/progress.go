@@ -54,7 +54,7 @@ func sameReport(a, b Report) bool {
 		}
 		return c.Text()
 	}
-	return a.NeedsUser == b.NeedsUser && a.NeedsAcceptance == b.NeedsAcceptance && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
+	return a.NeedsUser == b.NeedsUser && a.NeedsAcceptance == b.NeedsAcceptance && a.Window == b.Window && a.EffectiveOutcome() == b.EffectiveOutcome() && a.UserOutcome == b.UserOutcome && a.IncidentKey == b.IncidentKey && a.Severity == b.Severity && cover(a.Coverage) == cover(b.Coverage) && slices.Equal(set(a.Findings), set(b.Findings)) &&
 		slices.Equal(metrics(a.Metrics), metrics(b.Metrics)) && slices.Equal(set(a.Artifacts), set(b.Artifacts))
 }
 
@@ -164,15 +164,79 @@ func nothingReported(r *Report) bool {
 }
 
 // quietRun reports whether a run that ended needs no notification: it
-// passed with nothing new, or with nothing found at all, needs no one, and
-// left no changes waiting in a worktree. NotifyEveryRun keeps every run
-// loud.
+// passed with nothing new, with nothing found at all, or with an isolated
+// self-recovered anomaly (with verified user-side success) that belongs in
+// the daily briefing instead of spamming alerts. NotifyEveryRun keeps every
+// run loud; missing/unknown data and urgent incidents always alert.
 func quietRun(a Automation, run Run) bool {
-	if a.NotifyEveryRun || run.Result != Passed || len(run.Refused) > 0 || run.Report != nil && (run.Report.NeedsUser || run.Report.Coverage.Partial()) {
+	if a.NotifyEveryRun || run.Result != Passed || len(run.Refused) > 0 {
 		return false
+	}
+	if run.Report != nil {
+		if run.Report.IsUrgent() || run.Report.Coverage.Partial() || run.Report.IsUnknownData() {
+			return false
+		}
 	}
 	if run.Worktree != nil && run.WorktreeState == WorktreeKept && !run.Changes.Empty() {
 		return false
 	}
+	if run.Report != nil && run.Report.IsIsolatedRecovered() {
+		return true
+	}
 	return run.Unchanged || nothingReported(run.Report)
+}
+
+// IncidentStats counts consecutive finished runs ending at or before upTo
+// that share incidentKey, returning the count, earliest run time, and the
+// latest earlier notified run for the same incident (if still unhandled).
+func (s Store) IncidentStats(id, incidentKey string, upTo time.Time) (count int, firstAt time.Time, prevNotified *Run) {
+	key := strings.TrimSpace(incidentKey)
+	if key == "" {
+		return 0, time.Time{}, nil
+	}
+	runs := s.Runs[id]
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.Result == Running || r.Result == Skipped {
+			continue
+		}
+		if !upTo.IsZero() && r.Started.After(upTo) {
+			continue
+		}
+		if r.Report == nil || strings.TrimSpace(r.Report.IncidentKey) != key {
+			break
+		}
+		count++
+		firstAt = r.Started
+		if !upTo.IsZero() && r.Started.Before(upTo) && prevNotified == nil && !r.Quiet && r.Handled.IsZero() {
+			copyRun := r
+			prevNotified = &copyRun
+		}
+	}
+	return count, firstAt, prevNotified
+}
+
+// incidentEscalated reports whether cur is more severe than prev for the same
+// ongoing IncidentKey and therefore must notify immediately instead of
+// deduplicating into the existing work item.
+func incidentEscalated(cur, prev Run) bool {
+	if cur.Result == Failed && prev.Result != Failed {
+		return true
+	}
+	if cur.Report == nil {
+		return false
+	}
+	if prev.Report == nil {
+		return true
+	}
+	if cur.Report.IsUrgent() && !prev.Report.IsUrgent() {
+		return true
+	}
+	if cur.Report.UserOutcome == UserOutcomeFailed && prev.Report.UserOutcome != UserOutcomeFailed {
+		return true
+	}
+	if cur.Report.EffectiveOutcome() == OutcomeDegraded && prev.Report.EffectiveOutcome() != OutcomeDegraded {
+		return true
+	}
+	return false
 }

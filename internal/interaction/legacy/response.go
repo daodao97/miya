@@ -2,6 +2,7 @@ package legacy
 
 import (
 	"encoding/json"
+	"strings"
 
 	"miya/internal/interaction"
 )
@@ -47,6 +48,11 @@ func EncodeResponse(a interaction.Request, r interaction.Response) any {
 		}
 		return out
 	default:
+		if r.Action == interaction.Decline && a.Method == "claude/permission" {
+			if note := strings.TrimSpace(r.Note); note != "" {
+				return map[string]string{"decision": "decline", "message": note}
+			}
+		}
 		return ApprovalResult(a, r.Action == interaction.Allow)
 	}
 }

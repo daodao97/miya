@@ -84,6 +84,12 @@ func (c *Controller) CollaborationUserOp(r appmodel.CollaborationRequest) (any, 
 			}
 			return map[string]any{"delivery_id": d.ID, "cancelled": true}, nil
 		}), nil
+	case "delete_work_item":
+		var req appmodel.WorkItemDelete
+		if json.Unmarshal(r.Arguments, &req) != nil || req.Source != c.ReferenceSource || req.Source == "" {
+			return nil, errors.New("Invalid work item delete request")
+		}
+		return c.deleteWorkItemFromUI(req)
 	case "track_thread":
 		var req appmodel.TrackThreadRequest
 		if json.Unmarshal(r.Arguments, &req) != nil {
@@ -398,6 +404,107 @@ func (c *Controller) scheduleWorkFollowUpFromUI(req appmodel.WorkFollowUpSchedul
 			State:  string(d.State),
 			Reason: d.Reason,
 		}, nil
+	}), nil
+}
+
+func (c *Controller) deleteWorkItemFromUI(req appmodel.WorkItemDelete) (any, error) {
+	s := c.Collaboration
+	batch := len(req.Items) > 0
+	targets := req.Items
+	if !batch && (req.ID != "" || req.TrackedID != "" || req.Automation != "") {
+		targets = []appmodel.WorkItemDeleteTarget{{
+			ID:         req.ID,
+			TrackedID:  req.TrackedID,
+			Automation: req.Automation,
+			RunStarted: req.RunStarted,
+		}}
+	}
+	if len(targets) == 0 {
+		return nil, errors.New("Invalid work item delete request")
+	}
+
+	var taskIDs []string
+	var trackedIDs []string
+	var autoTargets []appmodel.WorkItemDeleteTarget
+	for _, item := range targets {
+		switch {
+		case item.TrackedID != "":
+			trackedIDs = append(trackedIDs, item.TrackedID)
+		case item.ID != "":
+			taskIDs = append(taskIDs, item.ID)
+		case item.Automation != "":
+			if item.RunStarted.IsZero() {
+				if !batch {
+					return nil, errors.New("Invalid automation work item")
+				}
+				continue
+			}
+			autoTargets = append(autoTargets, item)
+		}
+	}
+	if len(taskIDs) == 0 && len(trackedIDs) == 0 && len(autoTargets) == 0 {
+		return nil, errors.New("Invalid work item delete request")
+	}
+
+	var handledAutos []appmodel.WorkItemDeleteTarget
+	var autoErr error
+	for _, at := range autoTargets {
+		if c.Auto == nil {
+			if !batch {
+				return nil, errors.New("Automations require the Miya background service")
+			}
+			if autoErr == nil {
+				autoErr = errors.New("Automations require the Miya background service")
+			}
+			continue
+		}
+		if err := c.Auto.MarkHandled(at.Automation, at.RunStarted); err != nil {
+			if !batch {
+				return nil, err
+			}
+			if autoErr == nil {
+				autoErr = err
+			}
+			continue
+		}
+		handledAutos = append(handledAutos, at)
+	}
+
+	if len(taskIDs) == 0 && len(trackedIDs) == 0 {
+		if len(handledAutos) == 0 && autoErr != nil {
+			return nil, autoErr
+		}
+		return async.Reply(func() (any, error) {
+			return s.Call(func() (any, error) {
+				for _, at := range handledAutos {
+					_ = s.Manager.CancelAutomationFollowUps(at.Automation, at.RunStarted)
+				}
+				return map[string]any{"deleted": len(handledAutos)}, nil
+			})
+		}), nil
+	}
+
+	return async.Reply(func() (any, error) {
+		return s.Call(func() (any, error) {
+			deletedTasks, deletedTracked, err := s.Manager.DeleteWorkItems(taskIDs, trackedIDs, batch)
+			s.ReleaseAsync(deletedTasks)
+			for _, at := range handledAutos {
+				_ = s.Manager.CancelAutomationFollowUps(at.Automation, at.RunStarted)
+			}
+			total := len(deletedTasks) + deletedTracked + len(handledAutos)
+			if total == 0 {
+				if err != nil {
+					return nil, err
+				}
+				if autoErr != nil {
+					return nil, autoErr
+				}
+			}
+			if err != nil && !batch {
+				return nil, err
+			}
+			return map[string]any{"deleted": total}, nil
+		})
 	}), nil
 }
 

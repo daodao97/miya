@@ -39,6 +39,7 @@ import (
 	phoneproxy "miya/internal/phone/proxy"
 	phonetransfer "miya/internal/phone/transfer"
 	"miya/internal/prefs"
+	projectregistry "miya/internal/project/registry"
 	"miya/internal/remote"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/service/workspaces"
@@ -100,9 +101,17 @@ type App struct {
 	PushDisabled, pushRequesting bool
 	// pushLive: Android receives notifications over the paired connection,
 	// kept open in the background by keepRunning (mygo.Power.KeepRunning).
-	pushLive    bool
-	keepRunning func()
-	liveShown   map[string]*mygo.Notification
+	pushLive          bool
+	keepRunning       func()
+	streamKeepRunning func()
+	observedBusy      map[string]model.Thread
+	submittedTurns    map[int]int64
+	completedNotified map[string]int64
+	platformOS        string
+	keepRunningFn     func(string) func()
+	completionHaptic  func(failed bool)
+	localNoticeFn     func(notification.LiveMessage)
+	liveShown         map[string]*mygo.Notification
 	pushOpen    int
 	// pendingNotification: a notification tapped before loadSaved finished.
 	pendingNotification  map[string]string
@@ -158,14 +167,19 @@ type App struct {
 	TranslateCalls map[string]func(string, error)
 	LookupCalls    map[string]func(map[string]string)
 	// selected is the phone's workspace for new conversations.
-	Selected            string
-	ExpandedProject     string
-	RecentCollapsed     bool
-	projectsExpanded    bool
-	ThreadListExpanded  map[string]bool
-	AutomationRunsShown map[string]bool // projects whose settled automation runs are listed
-	DrawerSearch        bool
-	DrawerQuery         string
+	Selected              string
+	ExpandedProject       string
+	RecentCollapsed       bool
+	OtherProjectsExpanded bool
+	projectsExpanded      bool
+	ThreadListExpanded    map[string]bool
+	AutomationRunsShown   map[string]bool // projects whose settled automation runs are listed
+	DrawerSearch          bool
+	DrawerQuery           string
+	drawerBrowseScroll    *ui.ScrollState
+	drawerSearchScroll    *ui.ScrollState
+	drawerSavedScrollY    float32
+	drawerWasSearching    bool
 	appUpdate           mobileUpdate
 	nextUpdateCheck     time.Time
 	Menu                bool
@@ -554,17 +568,21 @@ func (m *App) ForceReconnect() {
 
 // Background flushes caches and releases live desktop control and its
 // sensitive state, while keeping the paired connection and Tailcat tunnel open
-// so returning to the app can reuse them without a visible reconnect.
+// so returning to the app can reuse them without a visible reconnect. On iOS,
+// active streaming also acquires a short background task (~30s) so in-flight
+// responses can continue streaming and alert on completion.
 func (m *App) enterBackground(_ bool) {
 	m.background = true
 	m.cancelVoice()
 	m.FlushCache(true)
 	m.suspendDesktopPage()
+	m.updateStreamKeepRunning()
 }
 
 func (m *App) enterForeground() {
 	m.background = false
 	m.updateKeepRunning()
+	m.updateStreamKeepRunning()
 	m.syncFromICloud()
 	switch {
 	case m.Link != "" && m.Cancel == nil:
@@ -598,6 +616,7 @@ func (m *App) DisconnectDesktop(unregister bool) {
 
 func (m *App) disconnectDesktop(unregister, preserveDesktop bool) {
 	defer m.updateKeepRunning()
+	defer m.updateStreamKeepRunning()
 	m.cancelLANProbe()
 	m.pingReply = false
 	m.cancelVoice()
@@ -1147,6 +1166,7 @@ func (m *App) ApplyPhoneState(s phoneproto.State) {
 		}
 	}
 	m.Viewer.setApprovals(s.Approvals)
+	m.observePhoneStateActivity()
 	m.PersistState()
 	m.resumeDesktopPage()
 	m.resumePendingSend()
@@ -1183,6 +1203,9 @@ func (m *App) ReceiveThread(id int, d phoneproto.ThreadDelta) {
 		m.CompletionReceived = m.completionVersion(d.Thread)
 		m.markCompletionRead()
 	}
+	_, proj := m.find(id)
+	m.observeThreadActivity(m.Viewer.Current(), proj.Path)
+	m.updateStreamKeepRunning()
 }
 
 // The list and conversation stream may arrive in separate frames. Share
@@ -2254,11 +2277,38 @@ func (m *App) listPage(path string) {
 func (m *App) drawerContent(settledOpen func() bool) {
 	c := ui.Current()
 	p := m.Pal
+	if m.drawerBrowseScroll == nil {
+		m.drawerBrowseScroll = ui.NewScrollState()
+	}
+	if m.drawerSearchScroll == nil {
+		m.drawerSearchScroll = ui.NewScrollState()
+	}
 	query := widgets.ValueSignal(&m.DrawerQuery)
+	ui.Watch(func() string {
+		m.revision().Get()
+		return m.DrawerQuery
+	}, func(v, _ string) {
+		if query.Peek() != v {
+			query.Set(v)
+		}
+	})
 	searchOpen := func() bool {
 		m.revision().Get()
 		return m.DrawerSearch
 	}
+	searchActive := func() bool {
+		return searchOpen() && strings.TrimSpace(query.Get()) != ""
+	}
+	ui.Watch(searchActive, func(active, prev bool) {
+		if active && !prev {
+			m.drawerSavedScrollY = m.drawerBrowseScroll.Y()
+			m.drawerWasSearching = true
+		} else if !active && prev && m.drawerWasSearching {
+			saved := m.drawerSavedScrollY
+			m.drawerWasSearching = false
+			m.drawerBrowseScroll.ScrollTo(0, saved)
+		}
+	})
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.DynamicOn(m.revision().Get, func(_ uint64) { m.drawerDesktopSwitcher() })
 		label := func() string {
@@ -2266,20 +2316,28 @@ func (m *App) drawerContent(settledOpen func() bool) {
 			if m.DrawerSearch {
 				return tr("Close search")
 			}
-			return tr("Search conversations")
+			return tr("Search projects and conversations")
 		}
 		m.circle("search", label(), func() { widgets.Icon("search", 22, p.ink) }).Label(label).OnClick(func() {
 			defer m.Refresh()
+			if !m.DrawerSearch {
+				m.drawerSavedScrollY = m.drawerBrowseScroll.Y()
+			}
 			m.DrawerSearch = !m.DrawerSearch
 			query.Set("")
+			if !m.DrawerSearch && m.drawerWasSearching {
+				saved := m.drawerSavedScrollY
+				m.drawerWasSearching = false
+				m.drawerBrowseScroll.ScrollTo(0, saved)
+			}
 		})
 	})
 	ui.Show(searchOpen, func() {
 		// The field opens down from the switcher, as a search bar does; it
 		// takes the focus as it starts to show.
 		ui.Box().Key("drawer-query-wrap").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10)).Style(widgets.Disclosure).Children(func() {
-			search := ui.TextInput(query).Placeholder(tr("Search conversation titles")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
-			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search conversations")).AutoFocus().KeyboardDismiss()
+			search := ui.TextInput(query).Placeholder(tr("Search projects or conversations")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
+			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search projects and conversations")).AutoFocus().KeyboardDismiss()
 			search.OnSubmit(func() {
 				c.Blur()
 			})
@@ -2293,31 +2351,22 @@ func (m *App) drawerContent(settledOpen func() bool) {
 	// Reserve touch drags before the conversation buttons take their presses.
 	// A finger's pan comes to this handler first, as a precise scroll;
 	// stationary taps press the buttons, and vertical scrolls go on to the list.
-	// It slides as the search field, an error or the quotas open above it.
-	drawerList := ui.ScrollView().Key("drawer-projects").KeyboardDismiss().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow)
-	widgets.ScrollbarsWhileScrolling(drawerList)
-	drawerList.OnScroll(func(ev ui.ScrollEvent) bool {
+	// Keep the browse ScrollView mounted while searching so clearing or closing
+	// search returns to the exact prior scroll offset.
+	drawerSwipeClose := func(ev ui.ScrollEvent) bool {
 		if ev.Precise && !ev.Momentum && ev.DX > 8 && ev.DX > max(ev.DY, -ev.DY) {
 			m.Menu = false
 			m.Refresh()
 			return true
 		}
 		return false
-	}).Children(func() {
-		ui.Show(searchOpen, func() {
-			ui.Column().Key("drawer-search").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
-				matches := ui.NewMemoFunc(func() []appmodel.ThreadReference {
-					m.revision().Get()
-					return appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(query.Get()))
-				}, nil)
-				ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
-					ui.Text(tr("No matching conversations")).Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted))
-				})
-				ui.ForStore(matches, func(match appmodel.ThreadReference) int { return match.ID }, func(match *ui.Store[appmodel.ThreadReference]) {
-					m.drawerThread(func() model.Thread { return match.Get().Thread })
-				})
-			})
-		}, func() {
+	}
+	ui.Box().Key("drawer-list-host").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Style(widgets.Follow).Children(func() {
+		drawerList := ui.ScrollView().Key("drawer-projects").TrackScroll(m.drawerBrowseScroll).KeyboardDismiss().
+			Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).
+			IgnoreInput(searchActive)
+		widgets.ScrollbarsWhileScrolling(drawerList)
+		drawerList.OnScroll(drawerSwipeClose).Children(func() {
 			ui.Column().Key("drawer-browse").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
 				automations := m.phoneButton().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(48), mygostyle.Padding(0, 10), mygostyle.Gap(12), mygostyle.Radius(12)).Label(tr("Automations"))
 				automations.Children(func() {
@@ -2346,10 +2395,122 @@ func (m *App) drawerContent(settledOpen func() bool) {
 						m.Refresh()
 					}
 				})
-				ui.ForStore(func() []model.ProjectSnapshot {
+				projectGroups := ui.NewMemoFunc(func() struct{ pinned, unpinned []model.ProjectSnapshot } {
 					m.revision().Get()
-					return m.State.Projects
-				}, func(p model.ProjectSnapshot) string { return p.Path }, m.drawerProject)
+					pinned, unpinned := projectregistry.SplitPinnedSnapshots(m.State.Projects)
+					return struct{ pinned, unpinned []model.ProjectSnapshot }{pinned, unpinned}
+				}, nil)
+				ui.Show(func() bool { return len(projectGroups.Get().pinned) == 0 }, func() {
+					ui.ForStore(func() []model.ProjectSnapshot {
+						return projectGroups.Get().unpinned
+					}, func(p model.ProjectSnapshot) string { return p.Path }, m.drawerProject)
+				}, func() {
+					ui.ForStore(func() []model.ProjectSnapshot {
+						return projectGroups.Get().pinned
+					}, func(p model.ProjectSnapshot) string { return p.Path }, m.drawerProject)
+					ui.Show(func() bool { return len(projectGroups.Get().unpinned) > 0 }, func() {
+						expanded := func() bool {
+							m.revision().Get()
+							return m.OtherProjectsExpanded
+						}
+						ui.Column().Key("other-projects").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Margin(4, 0, 0, 0), widgets.Disclosure).Children(func() {
+							toggle := m.phoneButtonBase().Key("other-projects-toggle").
+								Role(ui.RoleDisclosure).Expanded(expanded).
+								Label(func() string { return fmt.Sprintf(tr("Other projects (%d)"), len(projectGroups.Get().unpinned)) }).
+								Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(0, 10), mygostyle.Gap(8), mygostyle.Radius(10), widgets.HoverColors, mygostyle.Pressed(mygostyle.Background(p.surface)))
+							toggle.Children(func() {
+								ui.Text(func() string { return fmt.Sprintf(tr("Other projects (%d)"), len(projectGroups.Get().unpinned)) }).
+									Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+								ui.Row().Key("chevron-slot").Style(mygostyle.Width(16), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+									widgets.Turn(widgets.Icon("chevron-right", 12, p.muted).Key("chevron"), expanded, 90)
+								})
+							})
+							toggle.OnClick(func() {
+								m.OtherProjectsExpanded = !m.OtherProjectsExpanded
+								m.Refresh()
+							})
+							ui.Show(expanded, func() {
+								ui.Column().Key("other-projects-list").Style(mygostyle.Width(mygostyle.Fill), widgets.Disclosure).Children(func() {
+									ui.ForStore(func() []model.ProjectSnapshot {
+										return projectGroups.Get().unpinned
+									}, func(p model.ProjectSnapshot) string { return p.Path }, m.drawerProject)
+								})
+							})
+						})
+					})
+				})
+			})
+		})
+
+		ui.Show(searchActive, func() {
+			searchList := ui.ScrollView().Key("drawer-search-scroll").TrackScroll(m.drawerSearchScroll).KeyboardDismiss().
+				Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Background(p.Drawer))
+			widgets.ScrollbarsWhileScrolling(searchList)
+			searchList.OnScroll(drawerSwipeClose).Children(func() {
+				ui.Column().Key("drawer-search").Style(mygostyle.Width(mygostyle.Fill), widgets.CrossFade).Children(func() {
+					matchedProjects := ui.NewMemoFunc(func() []model.ProjectSnapshot {
+						m.revision().Get()
+						return projectregistry.MatchingProjects(m.State.Projects, strings.TrimSpace(query.Get()))
+					}, nil)
+					matches := ui.NewMemoFunc(func() []appmodel.ThreadReference {
+						m.revision().Get()
+						return appmodel.MatchingThreadRefs(m.allPhoneProjects(), 0, strings.TrimSpace(query.Get()))
+					}, nil)
+					ui.Show(func() bool { return len(matchedProjects.Get()) > 0 }, func() {
+						ui.Text(tr("Projects")).Key("search-projects-heading").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(4, 10))
+						ui.ForStore(matchedProjects, func(proj model.ProjectSnapshot) string { return proj.Path }, func(proj *ui.Store[model.ProjectSnapshot]) {
+							path := proj.Peek().Path
+							name := proj.Select(func(p *model.ProjectSnapshot) string { return p.Name })
+							ui.Row().Key("search-project:" + path).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(48), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+								openBtn := m.phoneButtonBase().Key("open").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.MinHeight(44), mygostyle.Padding(0, 6), mygostyle.Gap(10), mygostyle.Radius(10), widgets.HoverColors, mygostyle.Pressed(mygostyle.Background(p.surface))).
+									Label(func() string { return tr("Project ") + name.Get() })
+								openBtn.Children(func() {
+									m.drawProjectIconFrom(proj.Get)
+									ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(1)).Children(func() {
+										ui.Text(name).Style(mygostyle.FontSize(m.Font(15)), mygostyle.FontWeight(500), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+										ui.Show(func() bool { return len(proj.Get().Threads) == 0 }, func() {
+											ui.Text(tr("No conversations yet")).Style(mygostyle.FontSize(m.Font(12)), mygostyle.TextColor(p.muted), mygostyle.SingleLine(true))
+										})
+									})
+								})
+								openBtn.OnClick(func() {
+									defer m.Refresh()
+									c.Blur()
+									if len(proj.Peek().Threads) == 0 {
+										m.StartConversation(path, m.composerAgent())
+										return
+									}
+									m.DrawerSearch, m.DrawerQuery = false, ""
+									m.Selected, m.ExpandedProject, m.projectsExpanded = path, path, true
+									if !proj.Peek().Pinned {
+										m.OtherProjectsExpanded = true
+									}
+								})
+								newBtn := m.phoneButtonBase().Key("new").Style(mygostyle.Width(44), mygostyle.Height(44), mygostyle.NoShrink(true), mygostyle.Radius(10), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center), widgets.HoverColors, mygostyle.Pressed(mygostyle.Background(p.surface))).
+									Label(func() string { return tr("New thread") + " · " + name.Get() })
+								newBtn.Children(func() {
+									widgets.Icon("edit", 18, p.link)
+								})
+								newBtn.OnClick(func() {
+									defer m.Refresh()
+									c.Blur()
+									m.StartConversation(path, m.composerAgent())
+								})
+							})
+						})
+					})
+					ui.Show(func() bool { return len(matches.Get()) > 0 }, func() {
+						ui.Show(func() bool { return len(matchedProjects.Get()) > 0 }, func() {
+							ui.Text(tr("Conversations")).Key("search-threads-heading").Style(mygostyle.FontSize(m.Font(13)), mygostyle.FontWeight(500), mygostyle.TextColor(p.muted), mygostyle.Padding(8, 10, 4, 10))
+						})
+						ui.ForStore(matches, func(match appmodel.ThreadReference) int { return match.ID }, func(match *ui.Store[appmodel.ThreadReference]) {
+							m.drawerThread(func() model.Thread { return match.Get().Thread })
+						})
+					})
+					ui.Show(func() bool { return len(matchedProjects.Get()) == 0 && len(matches.Get()) == 0 }, func() {
+						ui.Text(tr("No matching projects or conversations")).Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted))
+					})
+				})
 			})
 		})
 	})

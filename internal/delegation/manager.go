@@ -802,6 +802,20 @@ func (m *Manager) Create(in StartInput) (Task, error) {
 				return errCode("INVALID_ARGUMENT", "Previous task does not belong to this target")
 			}
 		}
+		writePaths, err := normalizeWritePaths(in.WritePaths)
+		if err != nil {
+			return err
+		}
+		if len(writePaths) > 0 {
+			for _, existing := range s.Tasks {
+				if Terminal(existing.State) || existing.Workspace != in.Workspace || len(existing.WritePaths) == 0 {
+					continue
+				}
+				if conflict, ok := firstOverlappingWritePath(writePaths, existing.WritePaths); ok {
+					return errCode("WRITE_SCOPE_CONFLICT", fmt.Sprintf("Active task %s already owns overlapping write scope (%s) in this workspace; assign disjoint write_paths, wait for it to finish, or use access=\"read\"/\"query\"", existing.ID, conflict))
+				}
+			}
+		}
 		state := Starting
 		if occupied(*s) >= m.limit {
 			if nested || in.Target != "" {
@@ -818,7 +832,7 @@ func (m *Manager) Create(in StartInput) (Task, error) {
 		if len(runes) > 120 {
 			title = string(runes[:120])
 		}
-		t := Task{ID: id, RoleID: in.RoleID, RoleName: in.RoleName, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, ProfileID: in.ProfileID, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
+		t := Task{ID: id, RoleID: in.RoleID, RoleName: in.RoleName, RequestID: in.RequestID, RequestHash: hash, From: in.From, Target: in.Target, NewSession: in.Target == "", ParentTaskID: in.ParentTaskID, PreviousTaskID: in.PreviousTaskID, Depth: depth, Agent: in.Agent, ProfileID: in.ProfileID, Workspace: in.Workspace, Title: title, Prompt: in.Prompt, Snapshot: in.Snapshot, Config: in.Effective, Requested: in.Requested, WritePaths: writePaths, State: state, SubmissionPhase: PhasePrepared, Result: Result{Availability: ResultPending}, CreatedAt: m.now()}
 		s.Tasks[id] = t
 		if in.Notify {
 			s.Watches[watchKey(id, in.From)] = Watch{id, in.From, NotifyWatching}

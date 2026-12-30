@@ -538,6 +538,7 @@ func (m *App) ResetDesktopState() {
 	m.questionDrafts = nil
 	m.approvalID, m.ApprovalFields, m.ApprovalPending, m.readPending = nil, nil, nil, nil
 	m.BadgeRevision = 0
+	m.resetBackgroundStreamingState()
 	m.pushOpen, m.pushOpenRef = 0, remote.Request{}
 	m.ExpandedProject, m.projectsExpanded, m.ThreadListExpanded = "", false, nil
 	m.DrawerSearch, m.DrawerQuery, m.Menu, m.QuotaOpen = false, "", false, false

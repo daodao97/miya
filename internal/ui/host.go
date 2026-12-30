@@ -71,6 +71,7 @@ type Host interface {
 	ApprovalDetail(a interaction.Request) string
 	DescribeApproval(a interaction.Request) appmodel.ApprovalView
 	ArchiveProject(path string)
+	ToggleProjectPin(path string)
 	ArchiveThread(t model.Thread)
 	AskAccountReset()
 	AttachService(cl *svcclient.Client, st svcproto.State)

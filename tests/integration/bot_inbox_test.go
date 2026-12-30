@@ -14,6 +14,7 @@ import (
 	dg "miya/internal/delegation"
 	"miya/internal/remote"
 	"miya/internal/widgets"
+	"miya/locales"
 )
 
 func TestBotInboxSurfaces(t *testing.T) {
@@ -314,6 +315,258 @@ func TestBotInboxSurfaces(t *testing.T) {
 				t.Fatal("wrong private chat contents", tt.Texts())
 			}
 			saveMobileNativeSnapshot(t, tt, "im-direct-phone-"+theme)
+		})
+	}
+}
+
+func TestBotInboxDeleteWorkItemsSnapshots(t *testing.T) {
+	t.Cleanup(func() {
+		locales.SetCurrent("en")
+		widgets.ApplyDesktopPalette(false)
+	})
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("desktop-"+theme, func(t *testing.T) {
+			app, tt := testApp(t)
+			defer tt.Close()
+			c := app.C.(*controller.Controller)
+			c.InitBots(t.TempDir())
+			b, err := c.CreateBot(bot.CreateInput{Name: "Miya", Agent: "codex", Policy: "on-request"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			origin := model.Thread{ID: 401, Agent: "codex", ServerID: "origin-del", Title: "Miya 主会话", LastActivityAt: 100}
+			c.ProjectCache = map[string][]model.Thread{b.HomePath: {origin}}
+			c.Collaboration = controller.NewCollaboration(c, t.TempDir())
+			defer func() { c.Collaboration.Stop(); <-c.Collaboration.Done() }()
+			m := c.Collaboration.Manager
+			fromRef := c.ThreadRef(origin).URL()
+
+			stuck, err := m.Create(dg.StartInput{From: fromRef, RequestID: "stuck-1", Title: "用 UCU 填写 Lark 11 月数据", Prompt: "填写数据", Agent: "codex", Workspace: c.Cwd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Observe(dg.Event{TaskID: stuck.ID, State: dg.NeedsAttention, Result: dg.Result{Error: "等待你确认浏览器操作"}}); err != nil {
+				t.Fatal(err)
+			}
+			failed, err := m.Create(dg.StartInput{From: fromRef, RequestID: "fail-1", Title: "用 UCU 填写 Lark 11 月业绩", Prompt: "填写业绩", Agent: "codex", Workspace: c.Cwd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Observe(dg.Event{TaskID: failed.ID, State: dg.Failed, Result: dg.Result{Error: "API Error: Request rejected (429)"}}); err != nil {
+				t.Fatal(err)
+			}
+			for _, spec := range []struct{ id, title, res string }{
+				{"c1", "优先修复当前 Miya Bot 会话收不到结果", "已完成修复并通过回归测试。"},
+				{"c2", "独立评审 Miya Bot「交给 Miya 跟进」设计", "已输出结构化评审意见。"},
+				{"c3", "Webot 拉取文件翻译反馈", "已找到 14 条翻译反馈并整理汇总。"},
+			} {
+				tk, err := m.Create(dg.StartInput{From: fromRef, RequestID: spec.id, Title: spec.title, Prompt: spec.title, Agent: "codex", Workspace: c.Cwd})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := m.Observe(dg.Event{TaskID: tk.ID, State: dg.Completed, Result: dg.Result{Text: spec.res}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			locales.SetCurrent("zh-Hans")
+			app.Appearance = theme
+			app.ApplyAppearance()
+			tt.SetDark(theme == "dark")
+			tt.SetLocale("zh-Hans")
+			app.Section = "Bots"
+			app.Bots.Mode = "items"
+			app.Refresh()
+			tt.Advance(500 * time.Millisecond)
+			tt.Frame()
+
+			if err := tt.Click("用 UCU 填写 Lark 11 月业绩"); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if !tt.HasText("删除") || !tt.HasText("清空") {
+				t.Fatalf("missing delete/clear controls: %v", tt.Texts())
+			}
+			if err := tt.Click("删除"); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			if !tt.HasText("确认删除") {
+				t.Fatalf("missing confirm delete button: %v", tt.Texts())
+			}
+			saveMobileNativeSnapshot(t, tt, "work-delete-desktop-"+theme)
+
+			if err := tt.Click("确认删除"); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+			for i := 0; i < 60 && tt.HasText("用 UCU 填写 Lark 11 月业绩"); i++ {
+				time.Sleep(10 * time.Millisecond)
+				tt.Advance(200 * time.Millisecond)
+				tt.Frame()
+			}
+			if tt.HasText("用 UCU 填写 Lark 11 月业绩") {
+				t.Fatalf("deleted item still shown: %v", tt.Texts())
+			}
+
+			if err := tt.Click("清空"); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			if !tt.HasText("确认清空") {
+				t.Fatalf("missing confirm clear button: %v", tt.Texts())
+			}
+			saveMobileNativeSnapshot(t, tt, "work-clear-desktop-"+theme)
+
+			if err := tt.Click("确认清空"); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+			for i := 0; i < 60 && tt.HasText("Webot 拉取文件翻译反馈"); i++ {
+				time.Sleep(10 * time.Millisecond)
+				tt.Advance(200 * time.Millisecond)
+				tt.Frame()
+			}
+			if tt.HasText("Webot 拉取文件翻译反馈") || tt.HasText("优先修复当前 Miya Bot 会话收不到结果") {
+				t.Fatalf("cleared items still shown: %v", tt.Texts())
+			}
+		})
+	}
+
+	for _, theme := range []string{"light", "dark"} {
+		t.Run("mobile-"+theme, func(t *testing.T) {
+			proj := t.TempDir()
+			c := serverController(proj, "")
+			c.InitBots(t.TempDir())
+			b, err := c.CreateBot(bot.CreateInput{Name: "Miya", Agent: "codex", Policy: "on-request"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			origin := model.Thread{ID: 402, Agent: "codex", ServerID: "origin-m-del", Title: "Miya 主会话", LastActivityAt: 100}
+			c.ProjectCache = map[string][]model.Thread{b.HomePath: {origin}}
+			c.Collaboration = controller.NewCollaboration(c, t.TempDir())
+			defer func() { c.Collaboration.Stop(); <-c.Collaboration.Done() }()
+			cm := c.Collaboration.Manager
+			fromRef := c.ThreadRef(origin).URL()
+
+			stuck, _ := cm.Create(dg.StartInput{From: fromRef, RequestID: "ms1", Title: "用 UCU 填写 Lark 11 月数据", Prompt: "填写数据", Agent: "codex", Workspace: proj})
+			_ = cm.Observe(dg.Event{TaskID: stuck.ID, State: dg.NeedsAttention, Result: dg.Result{Error: "等待你确认浏览器操作"}})
+			failed, _ := cm.Create(dg.StartInput{From: fromRef, RequestID: "mf1", Title: "用 UCU 填写 Lark 11 月业绩", Prompt: "填写业绩", Agent: "codex", Workspace: proj})
+			_ = cm.Observe(dg.Event{TaskID: failed.ID, State: dg.Failed, Result: dg.Result{Error: "API Error: Request rejected (429) · Platform is over capacity"}})
+			for _, spec := range []struct{ id, title, res string }{
+				{"mc1", "优先修复当前 Miya Bot 会话收不到结果", "已完成修复并通过回归测试。"},
+				{"mc2", "独立评审 Miya Bot「交给 Miya 跟进」设计", "已输出结构化评审意见。"},
+				{"mc3", "Webot 拉取文件翻译反馈", "已找到 14 条翻译反馈并整理汇总。"},
+			} {
+				tk, _ := cm.Create(dg.StartInput{From: fromRef, RequestID: spec.id, Title: spec.title, Prompt: spec.title, Agent: "codex", Workspace: proj})
+				_ = cm.Observe(dg.Event{TaskID: tk.ID, State: dg.Completed, Result: dg.Result{Text: spec.res}})
+			}
+
+			locales.SetCurrent("zh-Hans")
+			m := testMobileApp()
+			m.PushDisabled = true
+			m.ApplyPhoneState(c.PhoneSnapshot())
+			m.Bots.Mode = "items"
+			m.OpenDrawerPage("/bots")
+
+			a, z := net.Pipe()
+			defer a.Close()
+			defer z.Close()
+			m.Conn = remote.NewPipeConn(a)
+			peer := remote.NewPipeConn(z)
+			defer m.InterruptCollaborationRequests()
+
+			serve := func(want string) {
+				t.Helper()
+				if err := z.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				for {
+					var req remote.Request
+					if err := peer.Receive(&req); err != nil {
+						t.Fatal(want, err)
+					}
+					if req.Op != "collaboration" {
+						continue
+					}
+					var call appmodel.CollaborationRequest
+					if json.Unmarshal(req.Collaboration, &call) != nil || call.Operation != want {
+						continue
+					}
+					res := runCollabOp(t, c, call)
+					body, err := json.Marshal(res)
+					if err != nil {
+						t.Fatal(err)
+					}
+					ack, _ := json.Marshal(map[string]any{"request_id": req.RequestID, "result": json.RawMessage(body)})
+					m.ReceiveCollaboration(ack, "")
+					return
+				}
+			}
+
+			mt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer mt.Close()
+			mt.SetDark(theme == "dark")
+			mt.SetScale(2)
+			setSafeInsets(mt, safeInsets{Top: 59, Bottom: 34})
+			mt.SetLocale("zh-Hans")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			serve("work_inbox")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+
+			if err := mt.Click("用 UCU 填写 Lark 11 月业绩"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			if err := mt.Click("删除"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			mt.Advance(200 * time.Millisecond)
+			mt.Frame()
+			if !mt.HasText("确认删除") {
+				t.Fatalf("mobile missing confirm delete: %v", mt.Texts())
+			}
+			saveMobileNativeSnapshot(t, mt, "work-delete-phone-"+theme)
+
+			if err := mt.Click("确认删除"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			serve("delete_work_item")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			serve("work_inbox")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			if mt.HasText("用 UCU 填写 Lark 11 月业绩") {
+				t.Fatalf("mobile deleted item still visible: %v", mt.Texts())
+			}
+
+			if err := mt.Click("清空"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			mt.Advance(200 * time.Millisecond)
+			mt.Frame()
+			if !mt.HasText("确认清空") {
+				t.Fatalf("mobile missing confirm clear: %v", mt.Texts())
+			}
+			saveMobileNativeSnapshot(t, mt, "work-clear-phone-"+theme)
+
+			if err := mt.Click("确认清空"); err != nil {
+				t.Fatal(err, mt.Texts())
+			}
+			serve("delete_work_item")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			serve("work_inbox")
+			mt.Advance(300 * time.Millisecond)
+			mt.Frame()
+			if mt.HasText("Webot 拉取文件翻译反馈") {
+				t.Fatalf("mobile cleared items still visible: %v", mt.Texts())
+			}
 		})
 	}
 }
