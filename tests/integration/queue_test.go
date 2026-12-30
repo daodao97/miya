@@ -280,12 +280,11 @@ func TestQueueSettingsBoundaries(t *testing.T) {
 
 func TestServiceMirrorsQueueForBackgroundProjectAndFlushesOnSubmit(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("MIYA_SERVICE", "0")
 	projA, projB := t.TempDir(), t.TempDir()
 
 	ex := async.NewExecutor()
-	host := controller.NewLocalWindowController()
-	host.Cwd = projB
+	// The service fixture does not start account probes for installed CLIs.
+	host := serverController(projB, "")
 	host.SetProjects([]projectmodel.Project{
 		{Name: "A", Path: projA},
 		{Name: "B", Path: projB},
@@ -323,6 +322,7 @@ func TestServiceMirrorsQueueForBackgroundProjectAndFlushesOnSubmit(t *testing.T)
 		t.Fatal(err)
 	}
 	win := controller.NewMirrorController()
+	t.Cleanup(win.Cancel)
 	winDispatch := make(chan func(), 32)
 	win.Run = func(fn func()) { winDispatch <- fn }
 	win.Cwd = projA

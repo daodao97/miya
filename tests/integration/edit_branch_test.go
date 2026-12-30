@@ -231,9 +231,8 @@ func TestEditInBranchService(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
 			f := newServiceFixture(t)
-			// In the test, both processes share MyGo's global signal graph.
-			// Serialize their signal updates, leaving RPC calls off the executor.
-			f.win = f.serv
+			// Keep window actions on the same executor as state pushes. The
+			// service needs its own executor to answer synchronous window RPCs.
 			prefs.Save("notifications-completion", "off")
 			bin := filepath.Join(t.TempDir(), "pi")
 			if err := os.WriteFile(bin, []byte(branchPiRPC), 0700); err != nil {
@@ -267,7 +266,7 @@ func TestEditInBranchService(t *testing.T) {
 			var id int
 			if mode == "fork-draft" {
 				var err error
-				id, err = w.ForkThread(src.ID, target)
+				f.win.Do(func() { id, err = w.ForkThread(src.ID, target) })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -277,13 +276,18 @@ func TestEditInBranchService(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(f.C.Cwd, "sent")); !errors.Is(err, os.ErrNotExist) {
 					t.Fatal("fork sent a prompt before the user submitted the draft")
 				}
-				f.win.Do(func() { w.RememberDraft("Install desktop") })
-				if sent := w.SendDraft(false); sent != id {
-					t.Fatalf("sent to %d, want %d: %s", sent, id, w.LastSubmitError)
+				f.win.Do(func() {
+					w.RememberDraft("Install desktop")
+					if sent := w.SendDraft(false); sent != id {
+						t.Errorf("sent to %d, want %d: %s", sent, id, w.LastSubmitError)
+					}
+				})
+				if t.Failed() {
+					return
 				}
 			} else {
 				var err error
-				id, err = w.EditInBranch(src.ID, target, "Install desktop")
+				f.win.Do(func() { id, err = w.EditInBranch(src.ID, target, "Install desktop") })
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -52,9 +52,6 @@ func TestClaudeRunUsesTheChosenModelAndEffort(t *testing.T) {
 	if !strings.Contains(args, "--model\nopus\n") || !strings.Contains(args, "--effort\nhigh\n") {
 		t.Fatalf("CLI arguments %q", args)
 	}
-	if got := b.ModelChoices(); got[0] != "" || !strings.Contains(strings.Join(got, ","), "sonnet") {
-		t.Fatalf("choices %q", got)
-	}
 }
 
 func TestComposerPicksClaudeModel(t *testing.T) {
@@ -89,6 +86,11 @@ func TestClaudeDefaultModelFromInit(t *testing.T) {
 	b := c.BackendFor(appmodel.AgentClaude)
 	if b.ModelLabel("") != "Default model" {
 		t.Fatal("label before any run")
+	}
+	// Check the fallback list without launching a catalog probe against the
+	// argument-recording CLI used by the run test.
+	if got := b.ModelChoices(); len(got) == 0 || got[0] != "" || !strings.Contains(strings.Join(got, ","), "sonnet") {
+		t.Fatalf("choices %q", got)
 	}
 	c.NoteClaudeModel("claude-opus-5-5")
 	if got := b.ModelLabel(""); got != "Claude Opus 5.5" || prefs.Load("claudeDefaultModel") != "claude-opus-5-5" {
