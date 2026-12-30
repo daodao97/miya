@@ -97,8 +97,7 @@ func automationTool(s *Server, name string, raw json.RawMessage) (string, error)
 
 func init() {
 	Register(nil, false, mcpproto.Tool{Name: "report_result",
-		Description: "In a Miya automation run, report the run's structured result before finishing: a short summary, key findings, metrics, files or links produced, and whether the user needs to act. " +
-			"A later call replaces an earlier one. Only automation runs use it.",
+		Description: "Automation runs only. Report results before finishing. Each call replaces the previous report.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"summary":  map[string]any{"type": "string", "description": "One or two sentences on what this run found or did"},
 			"findings": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Key findings, one per item"},
@@ -106,23 +105,23 @@ func init() {
 				"name":   map[string]any{"type": "string"},
 				"value":  map[string]any{"type": []string{"string", "number"}},
 				"unit":   map[string]any{"type": "string"},
-				"scope":  map[string]any{"type": "string", "description": "Optional measurement scope or window for comparability"},
-				"sample": map[string]any{"type": "integer", "minimum": 0, "description": "Optional sample size"},
+				"scope":  map[string]any{"type": "string", "description": "Measurement scope for comparison"},
+				"sample": map[string]any{"type": "integer", "minimum": 0, "description": "Sample size"},
 			}, "required": []string{"name", "value"}}},
 			"artifacts":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Files or links produced"},
-			"needs_user":       map[string]any{"type": "boolean", "description": "Whether the user must do something about this result; give user_action with it"},
-			"needs_acceptance": map[string]any{"type": "boolean", "description": "Whether this completed report explicitly requires human acceptance in Work items"},
-			"user_action": map[string]any{"type": "string", "description": "When the user must act: one line saying exactly what they should do. It is shown in Needs you, the notification and the daily briefing in place of the summary, and implies needs_user"},
-			"coverage": map[string]any{"type": "object", "description": "When the run should look at a known set (repositories, sources, pages): how many it should have, how many it did, and what is missing and why. A run that covered only part always notifies the user", "properties": map[string]any{
+			"needs_user":       map[string]any{"type": "boolean", "description": "User must act. Specify user_action."},
+			"needs_acceptance": map[string]any{"type": "boolean", "description": "Require human acceptance in Work items"},
+			"user_action":      map[string]any{"type": "string", "description": "One line telling the user what to do. Implies needs_user and replaces the summary in alerts."},
+			"coverage": map[string]any{"type": "object", "description": "Expected and checked source counts. List missing sources and reasons.", "properties": map[string]any{
 				"expected": map[string]any{"type": "integer"},
 				"included": map[string]any{"type": "integer"},
 				"missing":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			}, "required": []string{"expected", "included"}},
-			"window":       map[string]any{"type": "string", "description": "Optional reporting time window (e.g. '24h' or '2026-12-29 00:00..24:00+08') used to verify metric comparability across runs"},
-			"outcome":      map[string]any{"type": "string", "enum": []string{"normal", "recovered", "degraded", "unknown"}, "description": "Optional business/reconciliation outcome. Never report recovered unless user_outcome is succeeded; missing data is always unknown"},
-			"user_outcome": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "unknown"}, "description": "Optional user-facing outcome separate from single-channel or upstream failures"},
-			"incident_key": map[string]any{"type": "string", "description": "Optional stable incident key for an ongoing anomaly so repeated runs merge into one work item unless severity escalates"},
-			"severity":     map[string]any{"type": "string", "enum": []string{"info", "warning", "urgent"}, "description": "Optional anomaly severity; urgent always notifies immediately"},
+			"window":       map[string]any{"type": "string", "description": "Reporting window for metric comparisons, e.g. 24h"},
+			"outcome":      map[string]any{"type": "string", "enum": []string{"normal", "recovered", "degraded", "unknown"}, "description": "Use unknown for missing data. Only report recovered if user_outcome=succeeded."},
+			"user_outcome": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "unknown"}, "description": "End-user result independent of upstream errors"},
+			"incident_key": map[string]any{"type": "string", "description": "Reuse across runs to group one ongoing incident"},
+			"severity":     map[string]any{"type": "string", "enum": []string{"info", "warning", "urgent"}, "description": "Use urgent for immediate attention"},
 		}, "required": []string{"summary"}},
 		Annotations: map[string]any{"readOnlyHint": false, "openWorldHint": false}})
 }

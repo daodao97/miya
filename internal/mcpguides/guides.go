@@ -92,6 +92,10 @@ Required: ` + "`id`" + ` (id or name). Optional: ` + "`data`" + ` (up to 4000 ch
 Used ONLY inside an active Miya automation run before finishing (call ` + "`report_result`" + ` directly — auto-approved, not via ` + "`miya_automation`" + `; later calls replace earlier ones):
 - Required: ` + "`summary`" + ` (1–2 sentences).
 - Optional: ` + "`findings`" + ` (` + "`string[]`" + `), ` + "`metrics`" + ` (` + "`[{name, value, unit?, scope?, sample?}]`" + `), ` + "`artifacts`" + ` (` + "`string[]`" + `), ` + "`needs_user`" + ` (bool), ` + "`needs_acceptance`" + ` (bool), ` + "`user_action`" + ` (1-line action shown in Needs You; implies ` + "`needs_user`" + `), ` + "`coverage`" + ` (` + "`{expected, included, missing?}`" + `).
+- Use ` + "`window`" + ` for the reporting interval (for example, ` + "`24h`" + `). Keep the window, units and metric scope consistent across runs. Include the sample size when known and list any missing sources and reasons in ` + "`coverage.missing`" + `.
+- Set ` + "`outcome`" + ` to ` + "`normal`" + `, ` + "`recovered`" + `, ` + "`degraded`" + ` or ` + "`unknown`" + `. Use ` + "`unknown`" + ` for missing data. Report ` + "`user_outcome`" + ` (` + "`succeeded`" + `, ` + "`failed`" + ` or ` + "`unknown`" + `) separately from upstream errors. Only use ` + "`recovered`" + ` after verifying user success.
+- Reuse a stable ` + "`incident_key`" + ` for consecutive reports of the same incident. Choose ` + "`severity`" + ` from ` + "`info`" + `, ` + "`warning`" + ` and ` + "`urgent`" + `. Repeated alerts are suppressed by default unless impact escalates. Use ` + "`urgent`" + ` for immediate attention.
+- Use ` + "`needs_acceptance`" + ` when the completed result needs human acceptance in Work items. If the user must act, give a concrete ` + "`user_action`" + ` for notifications and the daily briefing.
 `
 
 const ManageGuideMarkdown = `# Miya Collaboration, Memory, Panels, Config, Bots & Remote Reference
@@ -100,6 +104,8 @@ Call ` + "`miya_manage`" + ` with ` + "`{\"action\": \"<name>\", \"args\": {...}
 
 ## Delegation Lifecycle
 (Use direct tools ` + "`start_task`" + `, ` + "`wait_task`" + `, ` + "`read_task`" + ` for the main path; use ` + "`miya_manage`" + ` for follow-ups and lifecycle controls.)
+- ` + "`start_task`" + ` inherits the caller's policy unless you specify ` + "`access`" + `. Offline ` + "`read`" + ` and ` + "`edit`" + ` refuse and report outside actions. ` + "`query`" + ` requires a backend with action review and permits local and online reads. Edits and external or production changes require one-time human approval. Only callers with full access may delegate ` + "`full`" + `.
+- Declare the workspace-relative files or directories a worker will modify in ` + "`write_paths`" + `. Miya rejects overlapping declarations from concurrent writers in the same workspace.
 - ` + "`tell_task`" + ` (` + "`{request_id, task_id, task, title?, notify?:\"none\"|\"on_finish\"}`" + `): Forward follow-up instructions or revisions to an existing delegated task's worker session.
 - ` + "`send_thread`" + ` (` + "`{request_id, thread_id, task, title?, context?:\"none\"|\"caller_summary\", notify?, model?, effort?, previous_task_id?, profile_id?}`" + `): Submit work to an existing idle writable ` + "`miya://`" + ` conversation.
 - ` + "`cancel_task`" + ` (` + "`{request_id, task_id}`" + `): Cancel a task's exact execution.

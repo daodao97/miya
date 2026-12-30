@@ -85,12 +85,12 @@ func init() {
 			props = map[string]any{"request_id": request, "task": str("Self-contained instructions for the target agent."), "title": str("Short display name."), "context": map[string]any{"type": "string", "enum": []string{"none", "caller_summary"}}, "notify": map[string]any{"type": "string", "enum": []string{"none", "on_finish"}, "default": "on_finish"}, "model": str("Exact model from miya_read(action=\"list_agents\")."), "effort": str("Exact effort from miya_read(action=\"list_agents\").")}
 			required = []string{"request_id", "task"}
 			if name == "start_task" {
-				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "query", "edit", "full"}, "description": "Access level for the new conversation: read (read-only, offline), query (local + online read-only queries; edits and external/production mutations require single-use human approval; requires a backend with action review), edit (local workspace edits/commands, offline), or full (full access including network/SSH; requires caller full access). Under read/edit, outside actions are refused and listed in the result. Omit to inherit caller policy."}
+				props["access"] = map[string]any{"type": "string", "enum": []string{"read", "query", "edit", "full"}, "description": "Inherits caller policy by default. Offline modes read (read-only) and edit (workspace edits and commands) refuse and report outside actions. The query mode requires backend action review, permits local and online reads, and requires one-time human approval for edits and external changes. Only full-access callers can delegate full (network and SSH)."}
 				props["agent"] = str("Agent ID from miya_read(action=\"list_agents\"); defaults to caller's agent.")
 				props["profile_id"] = str("Optional profile ID from miya_read(action=\"list_agents\"); defaults to agent's default.")
 				props["role_id"] = str("Bot conversations only: active bot ID from miya_read(action=\"list_bots\") for a role worker (requires project except read-only group discussions; omit agent/profile_id/model/effort).")
 				props["project"] = str("Registered project path from miya_read(action=\"list_projects\") (Bot conversations targeting another project).")
-				props["write_paths"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional workspace-relative file or directory paths this writer will modify. Miya rejects concurrent tasks with overlapping write_paths in the same workspace so one file has at most one writer."}
+				props["write_paths"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Workspace-relative files or directories to modify. Concurrent writers cannot overlap in the same workspace."}
 			} else {
 				props["thread_id"] = str("Full miya:// link of an idle writable target. Busy or quota-limited targets reject instead of queueing.")
 				props["previous_task_id"] = taskID
