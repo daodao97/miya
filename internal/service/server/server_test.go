@@ -130,66 +130,58 @@ func TestStalledLocalPeerDoesNotBlockExecutor(t *testing.T) {
 	go func() { s.HandleConn(&Peer{conn: stalledServer}); close(stalledDone) }()
 	t.Cleanup(func() { stalledClient.Close(); <-stalledDone })
 
-	// Connect a healthy local peer over a real loopback socket (with a kernel
-	// buffer like production Unix sockets) so bursting 74 tiny frames doesn't
-	// stall behind an unbuffered net.Pipe() under scheduler contention.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
+	healthyConn, healthyServer := net.Pipe()
 	healthyDone := make(chan struct{})
-	go func() {
-		defer close(healthyDone)
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		s.HandleConn(&Peer{conn: conn})
-	}()
-	healthyConn, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	go func() { s.HandleConn(&Peer{conn: healthyServer}); close(healthyDone) }()
 	healthyClient := svcclient.NewClient(healthyConn)
 	t.Cleanup(func() { healthyClient.Close(); <-healthyDone })
 
-	// Wait until both peers are registered.
+	// The read loop delivers events and RPC responses in wire order.
+	var drafts int
+	healthyClient.SetEvents(func(event svcproto.Envelope) {
+		if event.Event == "draft" {
+			drafts++
+		}
+	})
+
 	deadline := time.Now().Add(time.Second)
-	for len(s.peerList()) < 2 && time.Now().Before(deadline) {
+	for len(s.peerList()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("local peers did not register")
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	// Flood DraftReturned from the executor: stalled peer hits backpressure
-	// and disconnects immediately without blocking the executor for 10s.
-	floodDone := make(chan struct{})
+	// One uninterrupted burst larger than the queue can overflow both
+	// peers before either writer runs. A state reply after each batch proves
+	// the healthy peer drained it while the stalled peer accumulates drafts.
+	const batchSize = peerOutCapacity / 2
+	done := make(chan error, 1)
 	go func() {
-		ex.Do(func() {
-			for range peerOutCapacity + 10 {
-				s.DraftReturned(1, "hello", nil)
+		for range 3 {
+			ex.Do(func() {
+				for range batchSize {
+					s.DraftReturned(1, "hello", nil)
+				}
+			})
+			var st svcproto.State
+			if err := healthyClient.Call("state", nil, &st); err != nil {
+				done <- err
+				return
 			}
-		})
-		close(floodDone)
+		}
+		done <- nil
 	}()
 	select {
-	case <-floodDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("stalled local peer blocked service executor")
-	}
-
-	// Healthy peer must still get RPC replies promptly.
-	callDone := make(chan error, 1)
-	go func() {
-		var st svcproto.State
-		callDone <- healthyClient.Call("state", nil, &st)
-	}()
-	select {
-	case err := <-callDone:
+	case err := <-done:
 		if err != nil {
 			t.Fatalf("healthy peer state call failed: %v", err)
 		}
+		if drafts != 3*batchSize {
+			t.Fatalf("healthy peer received %d drafts, want %d", drafts, 3*batchSize)
+		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("healthy peer blocked behind stalled local peer")
+		t.Fatal("stalled peer blocked the executor or healthy peer")
 	}
 
 	// Stalled peer should have been disconnected by backpressure.
