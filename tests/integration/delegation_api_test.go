@@ -132,6 +132,40 @@ func TestCollaborationStopPausesAndExplicitResumeIgnoresOldStopFlag(t *testing.T
 	t.Fatal("explicit collaboration resume remained blocked by the old Stop flag")
 }
 
+func TestCollaborationStopWithoutLiveDelegationDoesNotPause(t *testing.T) {
+	f := newServiceFixture(t)
+	caller := collaborationCaller(t, f, appmodel.AgentClaude, "plain-source")
+	var from string
+	f.serv.Do(func() {
+		c := f.C
+		c.Update(caller, func(th *model.Thread) { th.Busy = true })
+		from = c.ThreadRef(c.ThreadWithID(caller)).URL()
+	})
+	f.serv.Do(func() {
+		f.C.StopThread(caller)
+		f.C.Update(caller, func(th *model.Thread) { th.Busy = false; th.StopRequested = true })
+	})
+	list, err := collaborationUserCall(t, f, "list_tasks", from, map[string]any{})
+	if err != nil || list["paused"] != false {
+		t.Fatalf("stopping a conversation with no delegations paused receiving: %v %v", list, err)
+	}
+	// A completed task with no pending notification should also not cause StopThread to pause.
+	f.serv.Do(func() { f.C.Update(caller, func(th *model.Thread) { th.Busy = true; th.StopRequested = false }) })
+	result, err := collaborationMCPCall(t, f, caller, "start_task", map[string]any{"request_id": "done-no-notify", "agent": appmodel.AgentClaude, "task": "Review", "notify": "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCollaborationTask(t, f, result["task_id"].(string))
+	f.serv.Do(func() {
+		f.C.StopThread(caller)
+		f.C.Update(caller, func(th *model.Thread) { th.Busy = false; th.StopRequested = true })
+	})
+	list, err = collaborationUserCall(t, f, "list_tasks", from, map[string]any{})
+	if err != nil || list["paused"] != false {
+		t.Fatalf("stopping after finished non-notifying task paused receiving: %v %v", list, err)
+	}
+}
+
 func TestCollaborationWriteFailureIsVisibleInQueriesAndState(t *testing.T) {
 	f := newServiceFixture(t)
 	caller := collaborationCaller(t, f, appmodel.AgentClaude, "storage-source")

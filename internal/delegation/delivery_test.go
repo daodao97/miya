@@ -247,3 +247,37 @@ func TestAbandonRemovesOnlyItsUnsubmittedNotificationItem(t *testing.T) {
 		t.Fatalf("abandoned task restored notification: %+v %v", d, err)
 	}
 }
+
+func TestHasLiveDelegation(t *testing.T) {
+	m, now := harness(t, 4)
+	in := input("live")
+	if m.HasLiveDelegation(in.From) {
+		t.Fatal("empty conversation reported live delegation")
+	}
+	// Follow-up timers are cancelled separately by StopThread and must not trigger delegation pause.
+	if _, err := m.ScheduleFollowUpItem(FollowUpRequest{Notify: in.From, Call: "fu-1", At: now.Add(time.Minute), Note: "check later"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.HasLiveDelegation(in.From) {
+		t.Fatal("follow-up alone reported live delegation")
+	}
+	in.Notify = true
+	task := create(t, m, in)
+	if !m.HasLiveDelegation(in.From) {
+		t.Fatal("active task not detected as live delegation")
+	}
+	observe(t, m, Event{TaskID: task.ID, State: Completed})
+	if !m.HasLiveDelegation(in.From) {
+		t.Fatal("pending notification not detected as live delegation")
+	}
+	d, err := m.ClaimDelivery(in.From)
+	if err != nil || d.ID == "" {
+		t.Fatalf("claim: %+v %v", d, err)
+	}
+	if err := m.DeliveryOutcome(d.ID, "turn-1", "accepted", ""); err != nil {
+		t.Fatal(err)
+	}
+	if m.HasLiveDelegation(in.From) {
+		t.Fatal("delivered terminal task still reported live delegation")
+	}
+}

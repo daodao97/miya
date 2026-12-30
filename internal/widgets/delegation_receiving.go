@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -81,10 +82,22 @@ func (p *CollaborationPanel) receivingTask(botChat bool) CollaborationTaskView {
 	return CollaborationTaskView{}
 }
 
+func (p *CollaborationPanel) showPaused(botChat bool) bool {
+	return p.paused && (botChat || len(p.Rows) > 0)
+}
+
+func (p *CollaborationPanel) live(botChat bool) bool {
+	p.sigRev().Get()
+	if p.Pending != nil || p.Open || p.showPaused(botChat) {
+		return true
+	}
+	return slices.ContainsFunc(p.Rows, collaborationTaskLive)
+}
+
 func (p *CollaborationPanel) Visible(v CollaborationPanelView) bool {
 	// Keep the list reachable after the owner resumes. Reading a cancelled
 	// or expired notification's saved report must not depend on new work.
-	return !p.Hidden() || v.BotChat && len(p.Rows) > 0
+	return p.live(v.BotChat) || v.BotChat && len(p.Rows) > 0
 }
 
 // The notice lives directly above the composer. Opening it reads exactly one
@@ -98,13 +111,14 @@ func (p *CollaborationPanel) drawReceiving(v CollaborationPanelView) {
 			return
 		}
 		task := p.receivingTask(st.botChat)
-		if !p.paused && task.ID == "" {
+		showPaused := p.showPaused(st.botChat)
+		if !showPaused && task.ID == "" {
 			return
 		}
 		cur := ui.Untrack(v.current)
 		pal := cur.Palette
 		ui.Column().Key("receiving").Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(12), s.Padding(0, 10), s.Background(pal.Muted.Alpha(0.08))).Children(func() {
-			if p.paused {
+			if showPaused {
 				locked := st.locked(p)
 				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Children(func() {
 					Icon("player-pause", 14, pal.Muted)

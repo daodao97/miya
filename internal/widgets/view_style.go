@@ -392,11 +392,14 @@ func RunningLabel[V ui.StringValue](s V) ui.Element {
 // RunningDot is a static activity indicator shared by conversations,
 // sidebars and the inbox. It never schedules a frame while work is running.
 func RunningDot(size float32, accent style.Color) ui.Element {
-	inner := float32(6)
-	if size <= 12 {
-		inner = 5
+	inner := float32(7)
+	switch {
+	case size >= 15:
+		inner = 8
+	case size <= 12:
+		inner = 6
 	}
-	return ui.Row().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2), style.Background(accent.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+	return ui.Row().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		ui.Box().Style(style.Width(inner), style.Height(inner), style.Radius(inner/2), style.Background(accent))
 	})
 }

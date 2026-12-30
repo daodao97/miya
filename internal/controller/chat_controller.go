@@ -1176,7 +1176,7 @@ func (c *Controller) StopThread(id int) {
 	}
 	if !botChat && c.Collaboration != nil {
 		ref := c.ThreadRef(t).URL()
-		if ref != "" {
+		if ref != "" && c.Collaboration.HasLiveDelegation(ref) {
 			c.Collaboration.SetReceivingPaused(ref, true)
 		}
 	}

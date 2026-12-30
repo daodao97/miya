@@ -103,6 +103,34 @@ func (m *Manager) ResultReceivers() (uint64, map[string]bool) {
 func (m *Manager) HasActiveExecutions() bool { return m.view.Load().active != 0 }
 func (m *Manager) Paused(ref string) bool    { return m.view.Load().Paused[ref] }
 
+// HasLiveDelegation reports whether ref currently has an active delegated task
+// or a live (watching, pending, or in-flight) completion notification.
+func (m *Manager) HasLiveDelegation(ref string) bool {
+	if m == nil || ref == "" {
+		return false
+	}
+	s := m.view.Load()
+	if s == nil {
+		return false
+	}
+	for _, t := range s.Tasks {
+		if t.From == ref && !Terminal(t.State) {
+			return true
+		}
+	}
+	for _, w := range s.Watches {
+		if w.Notify == ref && w.State.Live() {
+			return true
+		}
+	}
+	for _, d := range s.Deliveries {
+		if d.Notify == ref && !d.IsFollowUp() && d.Resolution != ResolutionAbandoned && d.State.Live() {
+			return true
+		}
+	}
+	return false
+}
+
 // Only pending receivers are needed by the scheduler. Do not clone all
 // historical task bodies and operation receipts on every idle tick.
 func (m *Manager) PendingReceivers() []string {

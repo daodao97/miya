@@ -828,3 +828,24 @@ func TestLiveActivityHeaderShowsAppLogoWithoutShiftingTitle(t *testing.T) {
 		t.Fatalf("title X shifted when swapping running dot for app logo: thinking=%v python=%v", thinkingRect.X, pyRect.X)
 	}
 }
+
+func TestRunningActivityHeaderKeepsSemanticIconWithoutDot(t *testing.T) {
+	v := NewConversationView(newSnapshotHost(model.Thread{}))
+	run := msgfmt.ActivityRun{
+		ID:       1,
+		Activity: true,
+		Messages: []model.Message{
+			{ID: 1, Role: "tool", Kind: "tool", Status: "completed", Presentation: &model.MessagePresentation{Title: "Edited a.go", Icon: "edit", Action: "edit"}},
+			{ID: 2, Role: "tool", Kind: "tool", Status: "inProgress", Presentation: &model.MessagePresentation{Title: "Running go test ./...", Icon: "terminal-2", Action: "execute"}},
+		},
+	}
+	tt := ui.NewTester(func() { v.activityRunView(run, true, nil) }, 480, 120)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("Running go test ./...") {
+		t.Fatalf("missing active command preview: %v", tt.Texts())
+	}
+	if tt.HasText("Working…") {
+		t.Fatalf("running activity should render semantic icon, not generic Working dot: %v", tt.Texts())
+	}
+}

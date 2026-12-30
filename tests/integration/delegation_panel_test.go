@@ -17,6 +17,7 @@ import (
 	dg "miya/internal/delegation"
 	"miya/internal/mobile"
 	"miya/internal/widgets"
+	"miya/locales"
 )
 
 func TestCollaborationPanelRetriesExactRequestAfterAmbiguousResponse(t *testing.T) {
@@ -144,6 +145,42 @@ func TestCollaborationEntryHidesOnceTasksFinish(t *testing.T) {
 	pane.Open = false
 	if !pane.Hidden() {
 		t.Fatal("closing the popover kept the finished entry")
+	}
+}
+
+func TestCollaborationStaleEmptyPauseHiddenInNormalChat(t *testing.T) {
+	t.Cleanup(func() { locales.SetCurrent("en") })
+	locales.SetCurrent("en")
+	pane := (&widgets.CollaborationUI{}).Pane("source")
+	capability := &model.CollaborationStatus{Version: 1, Operations: []string{"pause", "resume"}}
+	page := widgets.CollaborationListView{Paused: true}
+	view := widgets.CollaborationPanelView{
+		Palette:    widgets.TaskPalette{Surface: widgets.Panel, Border: widgets.Line, Ink: widgets.Ink, Muted: widgets.Muted},
+		Capability: capability,
+		From:       pane.From,
+		Connected:  true,
+		BotChat:    false,
+		Call: func(r appmodel.CollaborationRequest, done func(json.RawMessage, error)) {
+			if r.Operation == "list_tasks" {
+				done(widgets.CollaborationArgsJSON(page), nil)
+			}
+		},
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() { pane.Draw(view) })
+	}, 420, 320)
+	defer tt.Close()
+	tt.Advance(time.Second)
+	if pane.Visible(view) || tt.HasText("Auto-receive paused") || tt.HasText("Agent tasks") {
+		t.Fatalf("empty non-bot chat showed stale pause controls: visible=%v texts=%v", pane.Visible(view), tt.Texts())
+	}
+	page.Revision++
+	page.Tasks = []widgets.CollaborationTaskView{{ID: "t1", From: pane.From, Title: "Review", State: dg.Completed, Notification: string(dg.NotifyPending)}}
+	capability.Revision = page.Revision
+	pane.Refresh(capability, view.Call, false)
+	tt.Advance(time.Second)
+	if !pane.Visible(view) || !tt.HasText("Auto-receive paused") {
+		t.Fatalf("non-bot chat with tasks hid pause controls: visible=%v texts=%v", pane.Visible(view), tt.Texts())
 	}
 }
 

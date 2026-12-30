@@ -105,9 +105,9 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 	live := streaming && !isExpanded()
 	showPreview := func() activityPreview {
 		if single && running {
-			return activityPreview{title: title, app: singleApp}
+			return activityPreview{title: title, icon: detail.Icon, app: singleApp}
 		}
-		return activityPreview{title: title}
+		return activityPreview{title: title, icon: "stack-2"}
 	}
 	if live {
 		showPreview = liveActivityPreview(run.Messages, summary)
@@ -145,19 +145,35 @@ func (app *View) activityRunView(run msgfmt.ActivityRun, streaming bool, rows *L
 				case live || running:
 					color = widgets.Ink
 					ui.Dynamic(func() {
-						appID := showPreview().app
-						if appID != "" && widgets.HasAppIcon(appID) {
-							ui.Box().Key("app:"+appID).Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
-								widgets.AppIcon(appID, 15)
+						preview := showPreview()
+						if preview.app != "" && widgets.HasAppIcon(preview.app) {
+							ui.Box().Key("app:"+preview.app).Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
+								widgets.AppIcon(preview.app, 15)
 							})
 							return
 						}
-						ui.Box().Key("running-dot").Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
-							widgets.RunningDot(14, widgets.Accent)
+						icon := preview.icon
+						if icon == "" {
+							if single && detail.Icon != "" {
+								icon = detail.Icon
+							} else {
+								icon = "stack-2"
+							}
+						}
+						iconColor := widgets.Muted
+						if running {
+							iconColor = widgets.Accent
+						}
+						key := "icon:" + icon
+						if running {
+							key += ":active"
+						}
+						ui.Box().Key(key).Style(s.Width(15), s.Height(15), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), widgets.CrossFade).Children(func() {
+							widgets.Icon(icon, 14, iconColor).Style(s.NoShrink(true))
 						})
 					})
 				case single:
-					activityStepIcon(detail.Icon, first.Status, singleApp)
+					activityStepIcon(detail.Icon, first.Status, singleApp, false)
 				case summary.Failed > 0:
 					// The count already conveys failures; don't flag the whole run.
 					widgets.Icon("stack-2", 14, widgets.Muted).Style(s.NoShrink(true))
@@ -234,7 +250,7 @@ func activityStepTitle(detail model.MessagePresentation, agents []model.SubAgent
 }
 
 type activityPreview struct {
-	title, detail, app string
+	title, detail, icon, app string
 }
 
 // Only use the user-facing summary and structured paths. Arbitrary tool
@@ -242,6 +258,7 @@ type activityPreview struct {
 func stepPreview(m model.Message, p model.MessagePresentation) activityPreview {
 	preview := activityPreview{
 		title: activityStepTitle(p, m.Agents),
+		icon:  p.Icon,
 		app:   msgfmt.ActivityApp(m, p),
 	}
 	if strings.EqualFold(m.Kind, "reasoning") {
@@ -277,7 +294,7 @@ func lastActivityPreview(messages []model.Message) activityPreview {
 		}
 		return preview
 	}
-	return activityPreview{title: tr("Working…")}
+	return activityPreview{title: tr("Working…"), icon: "stack-2"}
 }
 
 func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummary) func() activityPreview {
@@ -310,7 +327,7 @@ func liveActivityPreview(messages []model.Message, summary msgfmt.ActivitySummar
 	return func() activityPreview { return preview }
 }
 
-func activityStepIcon(icon, status, appID string) {
+func activityStepIcon(icon, status, appID string, active bool) {
 	if status == "failed" {
 		widgets.Icon("x", 14, widgets.Muted).Style(s.NoShrink(true))
 		return
@@ -319,7 +336,11 @@ func activityStepIcon(icon, status, appID string) {
 		widgets.AppIcon(appID, 14)
 		return
 	}
-	widgets.Icon(icon, 14, widgets.Muted).Style(s.NoShrink(true))
+	color := widgets.Muted
+	if active {
+		color = widgets.Accent
+	}
+	widgets.Icon(icon, 14, color).Style(s.NoShrink(true))
 }
 
 func activityStat(text string) {

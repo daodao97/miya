@@ -78,6 +78,12 @@ func (s *Coordinator) IsPaused(ref string) bool {
 	return s != nil && s.pausedRefs[ref]
 }
 
+// HasLiveDelegation reports whether ref currently has an active delegated task
+// or a live completion notification that could wake the conversation.
+func (s *Coordinator) HasLiveDelegation(ref string) bool {
+	return s != nil && s.LoadError == nil && s.Manager.HasLiveDelegation(ref)
+}
+
 // Context ends when the collaboration stops.
 func (s *Coordinator) Context() context.Context { return s.ctx }
 

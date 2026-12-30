@@ -1409,11 +1409,12 @@ func (app *View) messageView(m model.Message, streaming bool, rows *ListHandle) 
 		header.Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.Padding(0, 0)).Label(title)
 		active := m.Status == "inProgress" || m.Status == "in_progress" || subagent.AnyActive(m.Agents)
 		header.Children(func() {
-			activityStepIcon(presented.Icon, m.Status, msgfmt.ActivityApp(m, presented))
+			activityStepIcon(presented.Icon, m.Status, msgfmt.ActivityApp(m, presented), active)
+			titleColor := widgets.Muted
 			if active {
-				widgets.RunningDot(14, widgets.Accent)
+				titleColor = widgets.Ink
 			}
-			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(app.activityFontSize()), mygostyle.TextColor(widgets.Muted))
+			ui.Text(title).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.FontSize(app.activityFontSize()), mygostyle.TextColor(titleColor))
 			if active && m.StartedAtMs > 0 {
 				ui.Dynamic(func() {
 					_ = app.sigLiveTick().Get()

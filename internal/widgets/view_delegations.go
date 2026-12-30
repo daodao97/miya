@@ -72,7 +72,7 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 				return
 			}
 			p.Refresh(cur.Capability, cur.Call, false)
-			if seq == mySeq && !ui.Untrack(p.Hidden) {
+			if seq == mySeq && ui.Untrack(func() bool { return p.live(cur.BotChat) }) {
 				schedule(time.Second)
 			}
 		})
@@ -86,6 +86,7 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 	})
 	type refreshState struct {
 		connected bool
+		botChat   bool
 		capRev    uint64
 	}
 	state := ui.NewMemo(func() refreshState {
@@ -94,7 +95,7 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 		if cur.Capability != nil {
 			rev = cur.Capability.Revision
 		}
-		return refreshState{connected: cur.Connected, capRev: rev}
+		return refreshState{connected: cur.Connected, botChat: cur.BotChat, capRev: rev}
 	})
 	connected := false
 	ui.Effect(func() {
@@ -115,7 +116,7 @@ func (p *CollaborationPanel) Draw(v CollaborationPanelView) {
 			schedule(0)
 		} else if p.Loaded && st.capRev != p.Revision {
 			schedule(0)
-		} else if !p.Hidden() {
+		} else if p.live(st.botChat) {
 			schedule(time.Second)
 		} else if !p.Loaded {
 			schedule(3 * time.Second)
@@ -328,11 +329,7 @@ func (task CollaborationTaskView) notificationLabel() string {
 // resolve, and goes away once every task has ended and returned its result.
 // A request in flight or an open popover keeps it visible.
 func (p *CollaborationPanel) Hidden() bool {
-	p.sigRev().Get()
-	if p.Pending != nil || p.Open || p.paused {
-		return false
-	}
-	return !slices.ContainsFunc(p.Rows, collaborationTaskLive)
+	return !p.live(true)
 }
 
 // collaborationTaskLive reports whether a task still runs, or ended but its

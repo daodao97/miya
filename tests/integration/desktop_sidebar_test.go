@@ -3,7 +3,10 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -17,6 +20,7 @@ import (
 	projectmodel "miya/internal/project/model"
 	svcproto "miya/internal/service/protocol"
 	serviceserver "miya/internal/service/server"
+	"miya/internal/widgets"
 )
 
 func sidebarDisclosureThreads() []model.Thread {
@@ -444,4 +448,105 @@ func TestDesktopReadIntentWaitsForHistoryAndKeepsNewerCompletion(t *testing.T) {
 	if !c.DesktopThreadUnread(c.Current()) {
 		t.Fatal("an earlier selection acknowledged a result that completed later")
 	}
+}
+
+func TestSidebarDeduplicatesRunningIndicators(t *testing.T) {
+	app, _ := testApp(t)
+	c := app.C.(*controller.Controller)
+	c.SetProjects([]projectmodel.Project{{Name: "miya", Path: c.Cwd}})
+	app.ExpandedProject = c.Cwd
+	c.SetThreads([]model.Thread{
+		{ID: 1, Title: "当前运行对话", Busy: true, LastActivityAt: 20},
+		{ID: 2, Title: "后台运行对话", Busy: true, LastActivityAt: 10},
+	})
+	c.SetActive(1)
+
+	tt := ui.NewTester(app.SidebarView, 260, 800)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	// "In progress" rows never duplicate the running dot, and the currently
+	// selected conversation omits its project-row running dot. Only the
+	// background running conversation in Projects keeps a single dot.
+	inProgress, ok := tt.Find("In progress")
+	if !ok {
+		t.Fatalf("missing In progress heading: %v", tt.Texts())
+	}
+	projects, ok := tt.Find("Projects")
+	if !ok {
+		t.Fatalf("missing Projects heading: %v", tt.Texts())
+	}
+	workingRect, ok := tt.Find(appmodel.Tr("Working…"))
+	if !ok {
+		t.Fatalf("expected single background running dot in Projects: %v", tt.Texts())
+	}
+	if workingRect.Y <= projects.Y || workingRect.Y <= inProgress.Y {
+		t.Fatalf("running dot should appear only under Projects for background thread, got Y=%.1f (In progress Y=%.1f, Projects Y=%.1f)", workingRect.Y, inProgress.Y, projects.Y)
+	}
+
+	// When only the selected thread is running, the sidebar shows zero running dots.
+	c.SetThreads([]model.Thread{{ID: 1, Title: "当前运行对话", Busy: true, LastActivityAt: 20}})
+	c.SetActive(1)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.HasText(appmodel.Tr("Working…")) {
+		t.Fatalf("selected running conversation should not show redundant sidebar running dots: %v", tt.Texts())
+	}
+}
+
+func TestRunningIndicatorSnapshots(t *testing.T) {
+	dir := os.Getenv("MIYA_SNAPSHOT")
+	if dir == "" {
+		t.Skip("set MIYA_SNAPSHOT")
+	}
+	save := func(name string, tt *ui.Tester) {
+		t.Helper()
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, tt := testApp(t)
+	tt.SetScale(2)
+	t.Cleanup(func() { widgets.ApplyDesktopPalette(false) })
+	c := app.C.(*controller.Controller)
+	c.SetReady(true)
+	c.SetStatus("")
+	c.SetProjects([]projectmodel.Project{{Name: "miya", Path: c.Cwd}, {Name: "other-app", Path: "/tmp/other-app"}})
+	app.ProjectName = "miya"
+	app.ExpandedProject = c.Cwd
+	now := time.Now()
+	c.SetThreads([]model.Thread{
+		{
+			ID: 1, Agent: appmodel.AgentCodex, ServerID: "s1", Title: "提交推送当前所有",
+			Busy: true, HistoryLoaded: true, Loaded: true,
+			StartedAtMs: now.Add(-3*time.Minute - 22*time.Second).UnixMilli(), LastOutputAtMs: now.UnixMilli(),
+			Messages: []model.Message{
+				{ID: 1, Role: "user", Content: "ci 失败了"},
+				{ID: 2, Role: "assistant", Content: "我会查刚推送的提交在哪一步失败，先复现问题，再做最小修复并推送。", Status: "completed"},
+				{ID: 3, Role: "tool", Kind: "tool", Status: "completed", StartedAtMs: now.Add(-140 * time.Second).UnixMilli(), CompletedAtMs: now.Add(-100 * time.Second).UnixMilli(), Presentation: &model.MessagePresentation{Title: "编辑 internal/chat/presentation/activity_icon.go", Action: "edit", Icon: "edit"}},
+				{ID: 4, Role: "tool", Kind: "tool", Status: "inProgress", StartedAtMs: now.Add(-90 * time.Second).UnixMilli(), Presentation: &model.MessagePresentation{Title: "go test ./...", Action: "execute", Icon: "terminal-2"}},
+				{ID: 5, Role: "assistant", Content: "原先失败的检查和新增回归测试都通过了，继续跑全量测试和竞态检测。", Status: "completed"},
+				{ID: 6, Role: "tool", Kind: "tool", Status: "inProgress", StartedAtMs: now.Add(-73 * time.Second).UnixMilli(), Presentation: &model.MessagePresentation{Title: `正在运行 /bin/zsh -lc "sed -n '470,506p' internal/automation/runner.go"`, Action: "execute", Icon: "terminal-2"}},
+			},
+		},
+		{ID: 2, Agent: appmodel.AgentClaude, Title: "后台同步运行中的任务", Busy: true, StartedAtMs: now.Add(-45 * time.Second).UnixMilli()},
+		{ID: 3, Agent: appmodel.AgentCodex, Title: "已完成的常规对话"},
+	})
+	c.SetActive(1)
+	app.Refresh()
+	tt.Frame()
+	tt.Advance(time.Second)
+	save("desktop-running-light.png", tt)
+
+	app.Appearance = "dark"
+	app.Refresh()
+	tt.Advance(time.Second)
+	save("desktop-running-dark.png", tt)
 }

@@ -578,6 +578,11 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 		case app.C.WaitingThreads().Has(t):
 			return "waiting"
 		case t.Busy && !t.Loading:
+			// The "In progress" group already conveys running state, and the
+			// currently open thread shows its primary running anchor in the main pane.
+			if activity || selected() {
+				return ""
+			}
 			return "running"
 		case !t.Busy && app.C.DesktopThreadUnread(t):
 			return "unread"
