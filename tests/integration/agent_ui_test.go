@@ -119,7 +119,7 @@ func TestAgentUISurfaces(t *testing.T) {
 				}
 				app.Refresh()
 				tt.Frame()
-				click("Open")
+				clickPanelToggle(t, tt, "Open")
 				assertPanel()
 				if tt.HasText("Read only") {
 					t.Fatalf("%s page presented as read only", status)
@@ -129,6 +129,10 @@ func TestAgentUISurfaces(t *testing.T) {
 					saveMobileNativeSnapshot(t, tt, "agent-ui-reopen-"+theme)
 				}
 				click("Collapse")
+				if tt.HasText("Open a panel") {
+					t.Fatal("the workspace chooser flashed during preview dismissal")
+				}
+				tt.Advance(widgets.SpringPane.Spring.SettleTime())
 				if status == agentui.Open {
 					// Returning to a previously folded message respects its state.
 					checkInline(false)
@@ -137,14 +141,14 @@ func TestAgentUISurfaces(t *testing.T) {
 				}
 				assertReturned()
 			}
-			click("Open")
-			click("Expand")
+			clickPanelToggle(t, tt, "Open")
+			clickPanelToggle(t, tt, "Expand")
 			if back, ok := tt.Find("Back to chat"); !ok || back.X < 82 || back.Y > 44 {
 				t.Fatalf("fullscreen return control obscured by the title bar: %v", back)
 			}
 			click("Back to chat")
 			assertReturned()
-			click("Show right panel")
+			clickPanelToggle(t, tt, "Show right panel")
 			click("Files")
 			files := app.Panel().Surfaces[0]
 			click("Open")
@@ -153,7 +157,7 @@ func TestAgentUISurfaces(t *testing.T) {
 			if _, ok := tt.Find("Hide right panel"); !ok || !tt.HasText("Create file") || app.Panel().Surfaces[0] != files {
 				t.Fatal("the previous workspace panel was lost")
 			}
-			click("Hide right panel")
+			clickPanelToggle(t, tt, "Hide right panel")
 			assertReturned()
 			click("Open")
 			tt.Key(0, ui.KeyEscape)
@@ -182,7 +186,7 @@ func TestAgentUISurfaces(t *testing.T) {
 			if _, ok := tt.Find("Hide sidebar"); !ok {
 				t.Fatal("the sidebar did not return with the conversation")
 			}
-			click("Open")
+			clickPanelToggle(t, tt, "Open")
 			tt.Resize(1180, 820)
 			tt.Frame()
 			click("Collapse")

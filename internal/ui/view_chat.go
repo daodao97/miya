@@ -15,6 +15,35 @@ type composerMode struct {
 	im, group, mentions bool
 }
 
+// Child menus (selected text, links, images and the composer) take precedence.
+func (app *App) chatContextMenu(m *ui.Menu) {
+	app.splitPaneItems(m, 0)
+	m.Submenu(tr("Split workspace"), func(m *ui.Menu) { app.paneGridItems(m, 0) })
+	m.Separator()
+	m.Item(tr("New thread")).OnClick(app.newProjectThread)
+	m.Item(tr("Switch conversations")).OnClick(app.openConversationSwitcher)
+	if t := app.C.Current(); t.ID != 0 {
+		m.Item(tr("Find in conversation")).OnClick(app.openFind)
+		if link := app.C.ThreadRef(t).URL(); link != "" {
+			m.Item(tr("Copy session link")).OnClick(func() { ui.Current().WriteClipboard(link) })
+		}
+	}
+	m.Separator()
+	sidebar := tr("Show sidebar")
+	if app.sidebarVisible() {
+		sidebar = tr("Hide sidebar")
+	}
+	m.Item(sidebar).OnClick(func() {
+		app.toggleSidebar()
+		app.Bump()
+	})
+	panel := tr("Show right panel")
+	if app.AgentPanelVisible() || app.Panel().Visible {
+		panel = tr("Hide right panel")
+	}
+	m.Item(panel).OnClick(app.toggleRightPanel)
+}
+
 func (app *App) chatView() {
 	app.botSummaryBanner()
 	ui.Show(func() bool { return app.C.Current().ID == 0 }, func() {

@@ -294,9 +294,8 @@ func (l *PaneLayout) SyncActiveThread(threadID int, workspace string) {
 }
 
 // ApplyGrid replaces the layout with a balanced rows x cols split tree,
-// populating slots from seedThreads (active thread first) and leaving extra
-// slots as fresh sessions.
-func (l *PaneLayout) ApplyGrid(rows, cols int, activeThreadID int, seedThreads []model.Thread, defaultWorkspace string) {
+// keeping the active thread or unsent draft first, followed by recent threads.
+func (l *PaneLayout) ApplyGrid(rows, cols int, activeThreadID int, keepDraft bool, seedThreads []model.Thread, defaultWorkspace string) {
 	if rows < 1 {
 		rows = 1
 	}
@@ -310,7 +309,9 @@ func (l *PaneLayout) ApplyGrid(rows, cols int, activeThreadID int, seedThreads [
 	}
 	slots := make([]slot, 0, total)
 	seen := map[int]bool{}
-	if activeThreadID > 0 {
+	if keepDraft {
+		slots = append(slots, slot{ws: defaultWorkspace})
+	} else if activeThreadID > 0 {
 		ws := defaultWorkspace
 		for _, t := range seedThreads {
 			if t.ID == activeThreadID {

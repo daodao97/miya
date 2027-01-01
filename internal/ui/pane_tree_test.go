@@ -74,7 +74,7 @@ func TestPaneLayoutApplyGridAndCycle(t *testing.T) {
 		{ID: 2, Project: "/repo", Title: "test model"},
 		{ID: 3, Project: "/repo", Title: "review"},
 	}
-	layout.ApplyGrid(2, 4, 1, threads, "/repo")
+	layout.ApplyGrid(2, 4, 1, false, threads, "/repo")
 	if layout.Count() != 8 {
 		t.Fatalf("expected 8 panes in 2x4 grid, got %d", layout.Count())
 	}

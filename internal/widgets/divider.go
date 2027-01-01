@@ -6,9 +6,10 @@ import (
 )
 
 // ResizeDivider follows the pointer in window coordinates, so resizing the
-// pane does not move the coordinate system used by the active drag.
-func ResizeDivider(divider ui.Element, marginLeft float32, resize func(float32)) {
-	dragging := ui.NewSignal(false)
+// pane does not move the coordinate system used by the active drag. Its
+// siblings can follow dragging to suspend their own size transitions.
+func ResizeDivider(divider ui.Element, marginLeft float32, dragging *ui.Signal[bool], resize func(float32)) {
+	ui.OnCleanup(func() { dragging.Set(false) })
 	hovered := ui.NewSignal(false)
 	var previous float32
 	divider.OnHover(hovered.Set).OnPointer(func(ev ui.PointerEvent) {

@@ -23,6 +23,10 @@ var SpringQuick = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Mil
 // moves split views.
 var SpringSmooth = ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond}}
 
+// SpringPane moves a split view's divider. A short, critically damped
+// spring keeps its velocity on reversal without bouncing the text layout.
+var SpringPane = ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}}
+
 // SpringSheet brings a dialog or a sheet in: quick, settling with the
 // slightest give, as a macOS sheet or an iOS form sheet.
 var SpringSheet = ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.08}}
@@ -180,11 +184,16 @@ var CrossFade = s.Of(
 	}),
 )
 
-// PaneFadeIn is a pane beside the page opening, as a sidebar or an
-// inspector: it fades in at its place, its width following the layout at
-// once so that nothing lags a divider's drag. It goes at once: the page
-// takes its room in the same frame, and a copy fading under the page
-// would show through it.
+// PaneFadeOut lets a preview leave its slot as it returns to the chat.
+var PaneFadeOut = s.Of(
+	s.Exit(s.Opacity(0)),
+	ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: FadeOut, Ease: ui.EaseOut},
+		Opacity:   true,
+	}),
+)
+
+// PaneFadeIn fades a control in place and removes it immediately.
 var PaneFadeIn = s.Of(
 	s.Enter(s.Opacity(0)),
 	ui.Animate(&ui.Transition{

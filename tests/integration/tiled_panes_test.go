@@ -72,10 +72,31 @@ func TestTiledPanesSplitActivateDragSwapAndClose(t *testing.T) {
 		t.Fatalf("active vs inactive tiled composer height mismatch (causes bounce on switch): active=%.2f inactive=%.2f diff=%.2f", activeH, idleComposer.H, diff)
 	}
 
+	// The right card must stay flush with its slot throughout both a drag
+	// and a slide, without a second size animation clipping its composer.
+	checkRightEdge := func() {
+		t.Helper()
+		if send, ok := tt.Find("Send message"); !ok || send.X != activeSend.X {
+			t.Fatalf("tiled composer lagged behind sidebar: %v -> %v", activeSend, send)
+		}
+	}
+	divider, ok := tt.Find("Resize sidebar")
+	if !ok {
+		t.Fatal("missing sidebar divider")
+	}
+	end := divider.Center()
+	tt.PressButton(end, 0, 1)
+	end.X += 64
+	tt.MoveTo(end)
+	checkRightEdge()
+	tt.ReleaseButton(end, 0)
+
 	// Hide sidebar so tt.Find locates the tiled pane headers directly.
 	app.Sidebar = false
 	app.Refresh()
-	tt.Frame()
+	tt.Advance(64 * time.Millisecond)
+	checkRightEdge()
+	tt.Advance(time.Second)
 
 	rAlpha, ok := tt.Find("Alpha task")
 	if !ok {
@@ -274,7 +295,7 @@ func TestDelegationAutoSplitsMasterDetailAndRespectsDismissal(t *testing.T) {
 	// Verify master (left) is wider than secondary (right) and subtasks stack vertically.
 	app.Sidebar = false
 	app.Refresh()
-	tt.Frame()
+	tt.Advance(time.Second)
 	rMain, okM := tt.Find("Ship tiled orchestrator")
 	rSub1, okS1 := tt.Find("Audit split-pane layout")
 	rSub2, okS2 := tt.Find("Verify dark theme contrast")

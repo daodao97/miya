@@ -384,31 +384,22 @@ const (
 )
 
 // Workspace tabs and generated previews share a single divider and pane.
-func (app *App) rightPanel(p *panelState) {
-	if app.panelWidth <= 0 {
-		app.panelWidth = 460
-	}
-	size := ui.Current().Size()
-	width := func() float32 {
-		app.revSignal().Get()
-		available := size.Get().Width - 1
-		if app.sidebarVisible() {
-			available -= app.sidebarWidth + 1
-		}
-		// Keep the message list and composer usable on narrow windows.
-		return min(app.panelWidth, max(available/3, available-minChatWidth))
-	}
-	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Margin(0, 0, 0, -4), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel")).Style(widgets.PaneFadeIn)
-	widgets.ResizeDivider(divider, 4, func(dx float32) {
-		app.panelWidth = min(max(width()-dx, minPanelWidth), 960)
+func (app *App) rightPanel(p *panelState, tools workspacePane, preview *ui.Memo[bool]) {
+	divider := ui.Box().Key("panel-divider").Style(style.Width(5), style.Margin(0, 0, 0, -4), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize right panel"))
+	widgets.ResizeDivider(divider, 4, tools.dragging, func(dx float32) {
+		app.panelWidth = min(max(tools.width.Peek()-dx, minPanelWidth), 960)
 		app.Bump()
 	})
-	ui.Column().Key("right-panel").Style(style.Width(width), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
-		ui.Show(app.AgentPanelVisible, app.AgentPanel, func() { app.workspacePanel(p) })
+	ui.Column().Key("right-panel").Style(style.Width(tools.width), style.NoShrink(true), style.Height(style.Fill), style.Background(widgets.Side), style.Overflow(style.Clip)).Children(func() {
+		ui.Show(preview, func() {
+			ui.Show(tools.open, func() {
+				ui.Column().Style(style.Height(style.Fill), widgets.PaneFadeOut).Children(app.AgentPanel)
+			})
+		}, func() { app.workspacePanel(p, tools) })
 	})
 }
 
-func (app *App) workspacePanel(p *panelState) {
+func (app *App) workspacePanel(p *panelState, tools workspacePane) {
 	// Any turn in the project may have changed its files.
 	type projectActivity struct {
 		project *panelProject
@@ -425,7 +416,7 @@ func (app *App) workspacePanel(p *panelState) {
 		activity.project.lastBusy = activity.busy
 	})
 
-	app.panelHeader(p)
+	app.panelHeader(p, tools)
 	type surfaceView struct {
 		surface *PanelSurface
 		project *panelProject
@@ -479,8 +470,12 @@ func (app *App) workspaceChanged(p *panelState) {
 	}
 }
 
-func (app *App) panelHeader(p *panelState) {
-	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(6), style.Padding(0, 10, 0, 10)).DragWindow().Children(func() {
+func (app *App) panelHeader(p *panelState, tools workspacePane) {
+	// Tabs scroll up to the toggle, even when part of the pane is offscreen.
+	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(6),
+		style.PaddingLeft(10), style.Overflow(style.Clip), style.Width(func() float32 {
+			return max(0, tools.space.Get()-1-paneToggleInset-paneToggleSize-6)
+		})).DragWindow().Children(func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0)).Key("tabs").Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				ui.For(func() []*PanelSurface {
@@ -505,9 +500,6 @@ func (app *App) panelHeader(p *panelState) {
 					item.OnClick(func() { app.openSurface(p, k) })
 				}
 			})
-		})
-		widgets.ToolButton("layout-sidebar-right", tr("Hide right panel")).Key("hide-panel").Tooltip(tr("Hide right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).OnClick(func() {
-			app.HidePanel(p)
 		})
 	})
 }
@@ -1117,7 +1109,11 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 			case showing && ed.State != nil:
 				ui.ScrollView().Key("preview").Style(style.Grow(1), style.MinHeight(0), style.Background(widgets.Canvas)).Children(func() {
 					ui.Column().Style(style.Padding(16, 20)).Children(func() {
-						doc := markdown.View(ed.State.Buffer.String(), &app.Md)
+						// Reopening the same file during a slide can reuse this preview.
+						doc := markdown.View(func() string {
+							p.version().Get()
+							return ed.State.Buffer.String()
+						}, &app.Md)
 						doc.TabStop(false)
 						if focusText {
 							doc.AutoFocus(ui.FocusOptions{PreventScroll: true})

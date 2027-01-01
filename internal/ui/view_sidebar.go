@@ -38,36 +38,24 @@ func (app *App) toggleSidebar() {
 	app.Sidebar = !app.Sidebar
 }
 
+func (app *App) sidebarSize() float32 {
+	app.revSignal().Get()
+	if app.sidebarWidth > 0 {
+		return app.sidebarWidth
+	}
+	return 260
+}
+
 func (app *App) SidebarView() {
 	c := ui.Current()
-	bar := c.TitleBar().Get()
-	width := app.sidebarWidth
-	if width <= 0 {
-		width = 260
-	}
 	sidebarBg := func() style.Color {
 		if c.Vibrancy().Get() && !c.Preferences().ReduceTransparency {
 			return widgets.SidebarVibrancyTint
 		}
 		return widgets.Side
 	}
-	ui.Column().Key("sidebar").Style(style.Width(func() float32 {
-		app.revSignal().Get()
-		if app.sidebarWidth > 0 {
-			return app.sidebarWidth
-		}
-		return width
-	}), style.NoShrink(true), style.Height(style.Fill), style.Background(sidebarBg), style.Overflow(style.Clip)).Style(widgets.PaneFadeIn).Children(func() {
-		ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.End)).DragWindow().Children(func() {
-			if bar.Left > 0 {
-				ui.Box().Style(style.Width(bar.Left))
-				ui.Spacer()
-			}
-			widgets.ToolButton("layout-sidebar", tr("Hide sidebar")).Key("hide-sidebar").OnClick(func() {
-				defer app.Bump()
-				app.Sidebar = false
-			})
-		})
+	ui.Column().Key("sidebar").Style(style.Width(app.sidebarSize), style.NoShrink(true), style.Height(style.Fill), style.Background(sidebarBg), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true)).DragWindow()
 		// Only the navigation and project list scroll; the footer is a sibling.
 		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
 		list.Children(func() {
@@ -276,13 +264,10 @@ func (app *App) allWaitingThreads() []model.Thread {
 
 // sidebarDivider draws the subtle hairline between the sidebar and main
 // canvas, widening its hit target for smooth horizontal resizing.
-func (app *App) sidebarDivider() {
-	if app.sidebarWidth <= 0 {
-		app.sidebarWidth = 260
-	}
-	divider := ui.Box().Key("sidebar-divider").Style(style.Width(5), style.Margin(0, -4, 0, 0), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize sidebar")).Style(widgets.PaneFadeIn)
-	widgets.ResizeDivider(divider, 0, func(dx float32) {
-		app.sidebarWidth = min(max(app.sidebarWidth+dx, 210), 380)
+func (app *App) sidebarDivider(side workspacePane) {
+	divider := ui.Box().Key("sidebar-divider").Style(style.Width(5), style.Margin(0, -4, 0, 0), style.Height(style.Fill), style.NoShrink(true), style.Cursor(style.CursorResizeEW)).Label(tr("Resize sidebar"))
+	widgets.ResizeDivider(divider, 0, side.dragging, func(dx float32) {
+		app.sidebarWidth = min(max(side.width.Peek()+dx, 210), 380)
 		app.Bump()
 	})
 }
@@ -688,20 +673,18 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 	return waiting, unread
 }
 
-// header is the title bar: the sidebar toggle, the title and the project
+// header is the title bar between the pane toggles: the title and the project
 // shortcuts. It drags the window, and a double click zooms it.
 // Each slot scopes its own reactivity so streaming tokens and state refreshes
 // never unmount popovers anchored in the title bar.
-func (app *App) header() {
+func (app *App) header(side, tools workspacePane) {
 	c := ui.Current()
-	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Padding(0, 30, 0, 18), style.Gap(8)).DragWindow().Children(func() {
-		ui.Show(func() bool { return !app.sidebarVisible() }, func() {
-			ui.Box().Style(style.Width(func() float32 { return max(c.TitleBar().Get().Left, 52) }))
-			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {
-				defer app.Bump()
-				app.toggleSidebar()
-			})
-		})
+	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(8),
+		style.PaddingLeft(func() float32 {
+			return 18 + (max(c.TitleBar().Get().Left, 52)+paneToggleSize+16)*(1-side.fraction())
+		}),
+		style.PaddingRight(func() float32 { return paneToggleInset + (paneToggleSize+8)*(1-tools.fraction()) }),
+	).DragWindow().Children(func() {
 		ui.Text(func() string {
 			app.track()
 			if app.Section != "" {
@@ -751,17 +734,6 @@ func (app *App) header() {
 			return app.Section == ""
 		}, func() {
 			app.splitWorkspaceButton()
-		})
-
-		ui.Show(func() bool {
-			app.revSignal().Get()
-			p := app.Panel()
-			return !p.Visible && !app.AgentPanelVisible()
-		}, func() {
-			widgets.ToolButton("layout-sidebar-right", tr("Show right panel")).Key("show-panel").Tooltip(tr("Show right panel · ") + ShortcutKeys(ui.Cmd|ui.Alt, "B")).OnClick(func() {
-				defer app.Bump()
-				app.openPanel(app.Panel())
-			})
 		})
 	})
 }

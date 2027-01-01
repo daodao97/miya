@@ -863,13 +863,7 @@ func (app *App) renderWorkspace() {
 		}
 		app.syncDelegationPanes()
 	})
-	// Workspace tools and agent previews share a pane. Hide the sidebar
-	// temporarily when three columns would squeeze out the conversation.
-	app.compactPanels = ui.NewMemo(func() bool {
-		app.revSignal().Get()
-		hasPanel := app.AgentPanelVisible() || (app.panel != nil && app.panel.Visible)
-		return hasPanel && ctx.Size().Get().Width < app.sidebarWidth+minChatWidth+minPanelWidth+2
-	})
+	side, tools := app.workspacePanels()
 	vibrant := func() bool { return ctx.Vibrancy().Get() && !ctx.Preferences().ReduceTransparency }
 	ctx.Root().Style(style.Dynamic(func() style.Attr {
 		if vibrant() {
@@ -883,9 +877,9 @@ func (app *App) renderWorkspace() {
 		}
 		return widgets.Canvas
 	}), style.TextColor(widgets.Ink), style.FontSize(13)).Children(func() {
-		ui.Show(app.sidebarVisible, func() {
+		side.render(true, func() {
 			app.SidebarView()
-			app.sidebarDivider()
+			app.sidebarDivider(side)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(func() style.Color {
 			app.revSignal().Get()
@@ -898,7 +892,7 @@ func (app *App) renderWorkspace() {
 				app.revSignal().Get()
 				return !app.inTiledMode()
 			}, func() {
-				app.header()
+				app.header(side, tools)
 			})
 			// The page crosses to another, keyed by what it shows: the
 			// conversation, the tiled multi-pane canvas, or a section such as Settings.
@@ -912,10 +906,14 @@ func (app *App) renderWorkspace() {
 				}
 				return "chat"
 			}, func(page string) {
-				ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade).Children(func() {
+				body := ui.Column().Key("page:"+page).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), widgets.CrossFade)
+				if page == "chat" && !app.Mobile {
+					body.ContextMenu(app.chatContextMenu)
+				}
+				body.Children(func() {
 					switch page {
 					case "tiled":
-						app.tiledWorkspaceView()
+						app.tiledWorkspaceView(side, tools)
 					case "chat":
 						app.chatView()
 					default:
@@ -924,12 +922,8 @@ func (app *App) renderWorkspace() {
 				})
 			})
 		})
-		ui.Show(func() bool {
-			app.revSignal().Get()
-			return app.Panel().Visible || app.AgentPanelVisible()
-		}, func() {
-			app.rightPanel(app.Panel())
-		})
+		app.sidebarToggle(side)
+		app.rightPanelAndToggle(side, tools)
 		app.AgentOverlay()
 	})
 	app.projectDialogView()

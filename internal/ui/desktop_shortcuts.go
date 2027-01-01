@@ -37,14 +37,7 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 			app.focusComposer = true
 		}},
 		{ui.Cmd, ui.KeyB, "B", "Show / Hide sidebar", app.toggleSidebar},
-		{ui.Cmd | ui.Alt, ui.KeyB, "B", "Show / Hide right panel", func() {
-			p := app.Panel()
-			if app.DismissAgentPage() || p.Visible {
-				app.HidePanel(p)
-			} else {
-				app.openPanel(p)
-			}
-		}},
+		{ui.Cmd | ui.Alt, ui.KeyB, "B", "Show / Hide right panel", app.toggleRightPanel},
 		{ui.Cmd, ui.KeyComma, ",", "Open settings", func() { app.openSettings(-1) }},
 		{ui.Cmd | ui.Shift, ui.KeyT, "T", "Open terminal", func() {
 			app.closeMenus()
@@ -69,6 +62,15 @@ func (app *App) desktopShortcuts() []desktopShortcut {
 		{ui.Cmd, ui.KeyBracketRight, "]", "Focus next pane", func() { app.CyclePane(1) }},
 		{ui.Cmd, ui.KeyBracketLeft, "[", "Focus previous pane", func() { app.CyclePane(-1) }},
 		{0, ui.KeyF1, "F1", "Show shortcuts", func() { app.closeMenus(); app.ShortcutsOpen = true; app.Bump() }},
+	}
+}
+
+func (app *App) toggleRightPanel() {
+	p := app.Panel()
+	if app.DismissAgentPage() || p.Visible {
+		app.HidePanel(p)
+	} else {
+		app.openPanel(p)
 	}
 }
 

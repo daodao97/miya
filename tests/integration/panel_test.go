@@ -27,6 +27,15 @@ func syncPanel(t *testing.T) {
 	t.Cleanup(func() { uiruntime.GoAsync = old })
 }
 
+// Wait for the panel to reach its edge before clicking a control inside it.
+func clickPanelToggle(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(widgets.SpringPane.Spring.SettleTime())
+}
+
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -86,9 +95,7 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 	cwd := app.C.(*controller.Controller).Cwd
 	writeFile(t, filepath.Join(cwd, "README.md"), "# Demo\n")
 	writeFile(t, filepath.Join(cwd, "src", "main.go"), "package main\n")
-	if err := tt.Click("Show right panel"); err != nil {
-		t.Fatal(err)
-	}
+	clickPanelToggle(t, tt, "Show right panel")
 	if !tt.HasText("Open a panel") || !tt.HasText("Open a terminal in this workspace") {
 		t.Fatalf("chooser missing: %q", tt.Texts())
 	}
@@ -128,9 +135,7 @@ func TestPanelOpensFilesEditsAndSaves(t *testing.T) {
 	if p.Project.Selected != "" || !tt.HasText("README.md") {
 		t.Fatal("did not return to the tree")
 	}
-	if err := tt.Click("Hide right panel"); err != nil {
-		t.Fatal(err)
-	}
+	clickPanelToggle(t, tt, "Hide right panel")
 	if p.Visible || tt.HasText("README.md") {
 		t.Fatal("panel still shown")
 	}
@@ -243,9 +248,7 @@ func TestPanelReviewsChanges(t *testing.T) {
 	syncPanel(t)
 	app, tt := testApp(t)
 	testRepo(t, app.C.(*controller.Controller).Cwd)
-	if err := tt.Click("Show right panel"); err != nil {
-		t.Fatal(err)
-	}
+	clickPanelToggle(t, tt, "Show right panel")
 	if err := tt.Click("Git"); err != nil {
 		t.Fatal(err)
 	}
@@ -319,9 +322,7 @@ func TestPanelIsSharedAcrossConversations(t *testing.T) {
 	c.SetActive(1)
 	tt.Frame()
 	tt.Advance(time.Second) // the conversations grow into the sidebar
-	if err := tt.Click("Show right panel"); err != nil {
-		t.Fatal(err)
-	}
+	clickPanelToggle(t, tt, "Show right panel")
 	if err := tt.Click("Files"); err != nil {
 		t.Fatal(err)
 	}

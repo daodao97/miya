@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -83,32 +84,14 @@ func (app *App) inTiledMode() bool {
 // the given threadID (0 starts a fresh session in the new pane).
 func (app *App) SplitActivePane(axis SplitAxis, threadID int) {
 	layout := app.ensurePanes()
-	active := layout.Ensure(app.C.Current().ID, app.C.State().Cwd)
-	// Keep the current pane's thread in sync if the controller changed threads
-	// outside pane actions (e.g. initial load or external selection).
-	if curID := app.C.Current().ID; !layout.IsMulti() && active.ThreadID != curID {
-		active.ThreadID = curID
+	// The home page can change projects without changing the draft's ID.
+	if !layout.IsMulti() {
+		layout.SyncActiveThread(app.C.Current().ID, app.C.State().Cwd)
 	}
-	ws := active.Workspace
-	if ws == "" {
-		ws = app.C.State().Cwd
-	}
-	if threadID > 0 {
-		if tw := app.C.ThreadWorkspace(threadID); tw != "" {
-			ws = tw
-		}
-	}
-	created := layout.Split(active.ID, axis, threadID, ws)
-	if created == nil {
-		return
-	}
-	app.Section = ""
-	app.activatePaneLocked(created)
-	app.bumpPaneTree()
-	app.Bump()
+	app.SplitPane(layout.Active().ID, axis, threadID)
 }
 
-// SplitPane splits a specific pane ID along axis with a fresh session.
+// SplitPane splits a specific pane, opening threadID or a fresh session.
 func (app *App) SplitPane(paneID int, axis SplitAxis, threadID int) {
 	layout := app.ensurePanes()
 	ws := app.C.State().Cwd
@@ -233,8 +216,10 @@ func (app *App) CyclePane(step int) {
 func (app *App) ApplyPaneGrid(rows, cols int) {
 	layout := app.ensurePanes()
 	cur := app.C.Current()
-	threads := app.C.AllThreads()
-	layout.ApplyGrid(rows, cols, cur.ID, threads, app.C.State().Cwd)
+	state := app.C.State()
+	// A new conversation has no thread yet to store its draft and attachments.
+	keepDraft := cur.ID == 0 && (state.Draft() != "" || len(state.Attachments()) > 0)
+	layout.ApplyGrid(rows, cols, cur.ID, keepDraft, app.C.AllThreads(), state.Cwd)
 	app.Section = ""
 	if active := layout.Active(); active != nil {
 		app.activatePaneLocked(active)
@@ -272,35 +257,33 @@ func (app *App) endPaneDrag() {
 	}
 }
 
+// Clear the traffic lights and toggle before the sidebar passes them.
+func (p workspacePane) tiledBarOffset() float32 {
+	return -desktopTopBarHeight * max(0, 2*p.fraction()-1)
+}
+
 // tiledWorkspaceView renders the floating island split-pane canvas.
-func (app *App) tiledWorkspaceView() {
+func (app *App) tiledWorkspaceView(side, tools workspacePane) {
 	layout := app.ensurePanes()
+	// While a divider moves, a second size transition would leave the
+	// cards trailing their clipped slots.
+	resizing := func() bool {
+		return app.paneResizing.Get() || side.resizing() || tools.resizing()
+	}
 	// If the sidebar is hidden in tiled mode, keep a minimal drag strip at the
 	// top so traffic lights and the sidebar toggle stay reachable.
-	ui.Show(func() bool { return !app.sidebarVisible() }, func() {
-		c := ui.Current()
-		bar := c.TitleBar().Get()
+	ui.Show(func() bool { return side.fraction() < 1 }, func() {
 		ui.Row().Key("tiled-topbar").Style(
 			s.Height(desktopTopBarHeight),
+			s.MarginTop(side.tiledBarOffset),
 			s.NoShrink(true),
 			s.Align(s.Center),
-			s.Padding(0, 12, 0, 12),
+			s.PaddingRight(func() float32 { return paneToggleInset + (paneToggleSize+6)*(1-tools.fraction()) }),
 			s.Gap(6),
 			s.Background(widgets.TileTray),
 		).DragWindow().Children(func() {
-			ui.Box().Style(s.Width(max(bar.Left, 52)))
-			widgets.ToolButton("layout-sidebar", tr("Show sidebar")).Key("show-sidebar").OnClick(func() {
-				defer app.Bump()
-				app.toggleSidebar()
-			})
 			ui.Spacer()
 			app.splitWorkspaceButton()
-			if p := app.Panel(); !p.Visible && !app.AgentPanelVisible() {
-				widgets.ToolButton("layout-sidebar-right", tr("Show right panel")).Key("show-panel").OnClick(func() {
-					defer app.Bump()
-					app.openPanel(p)
-				})
-			}
 		})
 	})
 
@@ -316,22 +299,22 @@ func (app *App) tiledWorkspaceView() {
 			app.paneTreeRev.Get()
 			if layout.ZoomedID != 0 {
 				if zoomed := layout.Find(layout.ZoomedID); zoomed != nil && zoomed.IsLeaf() {
-					app.renderPaneCard(zoomed)
+					app.renderPaneCard(zoomed, resizing)
 					return
 				}
 				layout.ZoomedID = 0
 			}
-			app.renderPaneNode(layout.Root)
+			app.renderPaneNode(layout.Root, resizing)
 		})
 	})
 }
 
-func (app *App) renderPaneNode(node *PaneNode) {
+func (app *App) renderPaneNode(node *PaneNode, resizing func() bool) {
 	if node == nil {
 		return
 	}
 	if node.IsLeaf() {
-		app.renderPaneCard(node)
+		app.renderPaneCard(node, resizing)
 		return
 	}
 	branchID := node.ID
@@ -357,7 +340,7 @@ func (app *App) renderPaneNode(node *PaneNode) {
 			s.MinHeight(0),
 			s.Overflow(s.Clip),
 		).Children(func() {
-			app.renderPaneNode(node.First)
+			app.renderPaneNode(node.First, resizing)
 		})
 
 		app.paneSplitGutter(branchID, axis, container, ratio)
@@ -369,7 +352,7 @@ func (app *App) renderPaneNode(node *PaneNode) {
 			s.MinHeight(0),
 			s.Overflow(s.Clip),
 		).Children(func() {
-			app.renderPaneNode(node.Second)
+			app.renderPaneNode(node.Second, resizing)
 		})
 	})
 }
@@ -472,7 +455,7 @@ func (app *App) paneSplitGutter(branchID int, axis SplitAxis, container ui.Eleme
 	})
 }
 
-func (app *App) renderPaneCard(node *PaneNode) {
+func (app *App) renderPaneCard(node *PaneNode, resizing func() bool) {
 	paneID := node.ID
 	isActive := func() bool {
 		app.revSignal().Get()
@@ -520,7 +503,7 @@ func (app *App) renderPaneCard(node *PaneNode) {
 		// Smooth matched-geometry glide during drag-to-reorder and split/close,
 		// suppressed during live divider drags so resizing stays 1:1.
 		s.Dynamic(func() s.Attr {
-			if app.paneResizing != nil && app.paneResizing.Get() {
+			if resizing() {
 				return s.Attr{}
 			}
 			return ui.Animate(&ui.Transition{
@@ -573,8 +556,12 @@ func (app *App) renderPaneCard(node *PaneNode) {
 			app.endPaneDrag()
 		})
 
-	// Clicking anywhere in an inactive pane focuses it immediately.
-	card.OnPressInside(func() {
+	card.ContextMenu(func(m *ui.Menu) { app.paneMenu(m, paneID) })
+	// A context click must not switch conversations or mark a reply read.
+	card.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind != ui.InputPointerDown || ev.Button != 0 || (runtime.GOOS == "darwin" && ev.Mods&ui.Ctrl != 0) {
+			return
+		}
 		if app.panes != nil && app.panes.ActiveID != paneID {
 			app.ActivatePane(paneID)
 		}
@@ -943,31 +930,58 @@ func (app *App) inactivePaneComposer(paneID, threadID int) {
 	})
 }
 
+// The workspace toolbar and the single chat page use the active pane (ID 0).
+func (app *App) splitPaneItems(m *ui.Menu, paneID int) {
+	split := func(axis SplitAxis) {
+		if paneID == 0 {
+			app.SplitActivePane(axis, 0)
+		} else {
+			app.SplitPane(paneID, axis, 0)
+		}
+	}
+	m.Item(tr("Split right")).OnClick(func() { split(SplitHorizontal) })
+	m.Item(tr("Split down")).OnClick(func() { split(SplitVertical) })
+}
+
+// A secondary click doesn't focus the pane. Only switch conversations when
+// a command that acts on the current conversation is actually chosen.
+func (app *App) paneAction(paneID int, run func()) func() {
+	return func() {
+		if paneID != 0 && app.panes.ActiveID != paneID {
+			if !app.panes.Find(paneID).IsLeaf() {
+				return
+			}
+			app.ActivatePane(paneID)
+		}
+		run()
+	}
+}
+
+func (app *App) paneGridItems(m *ui.Menu, paneID int) {
+	m.Item(tr("2 columns")).OnClick(app.paneAction(paneID, func() { app.ApplyPaneGrid(1, 2) }))
+	m.Item(tr("2×2 grid")).OnClick(app.paneAction(paneID, func() { app.ApplyPaneGrid(2, 2) }))
+	m.Item(tr("2×4 workspace")).OnClick(app.paneAction(paneID, func() { app.ApplyPaneGrid(2, 4) }))
+}
+
 func (app *App) paneMenu(m *ui.Menu, paneID int) {
-	m.Item(tr("Split right")).OnClick(func() { app.SplitPane(paneID, SplitHorizontal, 0) })
-	m.Item(tr("Split down")).OnClick(func() { app.SplitPane(paneID, SplitVertical, 0) })
+	app.splitPaneItems(m, paneID)
 	m.Separator()
-	m.Item(tr("New session in pane")).OnClick(func() {
-		app.ActivatePane(paneID)
-		app.newThread()
-	})
+	m.Item(tr("New session in pane")).OnClick(app.paneAction(paneID, app.newThread))
 	if app.panes != nil && app.panes.IsMulti() {
 		zoomLabel := tr("Zoom pane")
 		if app.panes.ZoomedID == paneID {
 			zoomLabel = tr("Restore split layout")
 		}
-		m.Item(zoomLabel).OnClick(func() {
+		m.Item(zoomLabel).OnClick(app.paneAction(paneID, func() {
 			app.panes.ToggleZoom(paneID)
 			app.bumpPaneTree()
 			app.Bump()
-		})
+		}))
 	}
 	m.Separator()
-	m.Item(tr("2 columns")).OnClick(func() { app.ApplyPaneGrid(1, 2) })
-	m.Item(tr("2×2 grid")).OnClick(func() { app.ApplyPaneGrid(2, 2) })
-	m.Item(tr("2×4 workspace")).OnClick(func() { app.ApplyPaneGrid(2, 4) })
+	app.paneGridItems(m, paneID)
 	if app.panes != nil && app.panes.IsMulti() {
-		m.Item(tr("Single pane")).OnClick(func() { app.ResetSinglePane() })
+		m.Item(tr("Single pane")).OnClick(app.paneAction(paneID, app.ResetSinglePane))
 		m.Separator()
 		m.Item(tr("Close pane")).Danger().OnClick(func() { app.ClosePane(paneID) })
 	}
@@ -979,12 +993,9 @@ func (app *App) splitWorkspaceButton() {
 	b := widgets.ToolButton("apps", tr("Split workspace")).Key("split-workspace").
 		Tooltip(tr("Split workspace · ") + ShortcutKeys(ui.Cmd, "D"))
 	b.PopoverMenuButton(func(m *ui.Menu) {
-		m.Item(tr("Split right")).OnClick(func() { app.SplitActivePane(SplitHorizontal, 0) })
-		m.Item(tr("Split down")).OnClick(func() { app.SplitActivePane(SplitVertical, 0) })
+		app.splitPaneItems(m, 0)
 		m.Separator()
-		m.Item(tr("2 columns")).OnClick(func() { app.ApplyPaneGrid(1, 2) })
-		m.Item(tr("2×2 grid")).OnClick(func() { app.ApplyPaneGrid(2, 2) })
-		m.Item(tr("2×4 workspace")).OnClick(func() { app.ApplyPaneGrid(2, 4) })
+		app.paneGridItems(m, 0)
 		if app.panes != nil && app.panes.IsMulti() {
 			m.Separator()
 			m.Item(tr("Single pane")).OnClick(func() { app.ResetSinglePane() })

@@ -150,9 +150,7 @@ func TestGitPanelFollowsTheCurrentProject(t *testing.T) {
 		writeFile(t, filepath.Join(project.root, project.name+"-only.txt"), project.name)
 	}
 	c.SetProjects([]projectmodel.Project{{Name: "Alpha", Path: first}, {Name: "Beta", Path: second}})
-	if err := tt.Click("Show right panel"); err != nil {
-		t.Fatal(err)
-	}
+	clickPanelToggle(t, tt, "Show right panel")
 	if err := tt.Click("Git"); err != nil {
 		t.Fatal(err)
 	}

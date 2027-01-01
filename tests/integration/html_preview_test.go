@@ -107,7 +107,8 @@ func TestPanelHTMLPreviewSwitchesToEditableSource(t *testing.T) {
 			cwd := app.C.(*controller.Controller).Cwd
 			const source = "<h1>Demo</h1>"
 			writeFile(t, filepath.Join(cwd, name), source)
-			for _, label := range []string{"Show right panel", "Files", name} {
+			clickPanelToggle(t, tt, "Show right panel")
+			for _, label := range []string{"Files", name} {
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
