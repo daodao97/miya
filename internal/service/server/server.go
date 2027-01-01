@@ -57,8 +57,7 @@ type Peer struct {
 	ctx      context.Context
 	conn     net.Conn
 	Wire     *remote.Conn
-	out      chan []byte
-	queued   atomic.Int64
+	queue    *peerQueue
 	inflight atomic.Int32
 	// A paired transport does not receive the window feed until it has
 	// identified itself as a regular window, even during the handshake.
@@ -86,8 +85,110 @@ type peerSub struct {
 	order []int
 }
 
+// peerQueue schedules outbound frames for a connected peer:
+//   - ordered holds RPC replies and ordered events (messages, drafts, panel
+//     requests) in FIFO order, always draining ahead of background state pushes
+//     so submit/hello replies are never stuck behind large state snapshots.
+//   - state holds only the single latest unsent state snapshot; newer snapshots
+//     replace older unsent ones so slow remote links never disconnect on bursts.
+type peerQueue struct {
+	mu      sync.Mutex
+	notify  chan struct{}
+	ordered [][]byte
+	state   []byte
+	queued  int64
+	closed  bool
+}
+
+func newPeerQueue() *peerQueue {
+	return &peerQueue{notify: make(chan struct{}, 1)}
+}
+
+func (q *peerQueue) signal() {
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (q *peerQueue) pushOrdered(data []byte) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	if len(q.ordered) >= peerOutCapacity || q.queued+int64(len(data)) > peerMaxQueued {
+		return false
+	}
+	q.ordered = append(q.ordered, data)
+	q.queued += int64(len(data))
+	q.signal()
+	return true
+}
+
+func (q *peerQueue) pushState(data []byte) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	delta := int64(len(data)) - int64(len(q.state))
+	if q.queued+delta > peerMaxQueued {
+		return false
+	}
+	q.state = data
+	q.queued += delta
+	q.signal()
+	return true
+}
+
+func (q *peerQueue) pop() ([]byte, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.ordered) > 0 {
+		data := q.ordered[0]
+		q.ordered[0] = nil
+		q.ordered = q.ordered[1:]
+		if len(q.ordered) == 0 {
+			q.ordered = nil
+		}
+		q.queued -= int64(len(data))
+		return data, true
+	}
+	if q.state != nil {
+		data := q.state
+		q.state = nil
+		q.queued -= int64(len(data))
+		return data, true
+	}
+	return nil, false
+}
+
+func (q *peerQueue) len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := len(q.ordered)
+	if q.state != nil {
+		n++
+	}
+	return n
+}
+
+func (q *peerQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.ordered = nil
+	q.state = nil
+	q.queued = 0
+	q.mu.Unlock()
+	q.signal()
+}
+
 func (p *Peer) closeTransport() {
 	p.closed.Store(true)
+	if p.queue != nil {
+		p.queue.close()
+	}
 	if p.Wire != nil {
 		_ = p.Wire.Close()
 	} else if p.conn != nil {
@@ -99,18 +200,31 @@ func (p *Peer) Write(data []byte) error {
 	if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
 		return svcproto.ErrClosed
 	}
-	if p.Wire != nil || p.out != nil {
-		if p.queued.Add(int64(len(data))) <= peerMaxQueued {
-			select {
-			case p.out <- data:
-				return nil
-			default:
-			}
+	if p.Wire != nil || p.queue != nil {
+		if p.queue != nil && p.queue.pushOrdered(data) {
+			return nil
 		}
-		p.queued.Add(-int64(len(data)))
 		p.closeTransport()
 		return svcproto.ErrClosed
 	}
+	return p.writeLocalDirect(data)
+}
+
+func (p *Peer) WriteState(data []byte) error {
+	if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
+		return svcproto.ErrClosed
+	}
+	if p.Wire != nil || p.queue != nil {
+		if p.queue != nil && p.queue.pushState(data) {
+			return nil
+		}
+		p.closeTransport()
+		return svcproto.ErrClosed
+	}
+	return p.writeLocalDirect(data)
+}
+
+func (p *Peer) writeLocalDirect(data []byte) error {
 	line := make([]byte, len(data)+1)
 	copy(line, data)
 	line[len(data)] = '\n'
@@ -164,26 +278,33 @@ func (s *Service) Serve(ln net.Listener) {
 func (s *Service) HandleConn(p *Peer) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.ctx = ctx
-	if p.out == nil {
-		p.out = make(chan []byte, peerOutCapacity)
+	if p.queue == nil {
+		p.queue = newPeerQueue()
 	}
 	writerDone := make(chan struct{})
 	if p.Wire != nil {
 		go func() {
 			defer close(writerDone)
 			for {
+				for {
+					data, ok := p.queue.pop()
+					if !ok {
+						break
+					}
+					if p.Wire.Context().Err() != nil || ctx.Err() != nil {
+						return
+					}
+					if err := p.Wire.Send(json.RawMessage(data)); err != nil {
+						p.closeTransport()
+						return
+					}
+				}
 				select {
 				case <-p.Wire.Context().Done():
 					return
 				case <-ctx.Done():
 					return
-				case data := <-p.out:
-					err := p.Wire.Send(json.RawMessage(data))
-					p.queued.Add(-int64(len(data)))
-					if err != nil {
-						p.closeTransport()
-						return
-					}
+				case <-p.queue.notify:
 				}
 			}
 		}()
@@ -191,20 +312,27 @@ func (s *Service) HandleConn(p *Peer) {
 		go func() {
 			defer close(writerDone)
 			for {
-				select {
-				case <-ctx.Done():
-					return
-				case data := <-p.out:
+				for {
+					data, ok := p.queue.pop()
+					if !ok {
+						break
+					}
+					if ctx.Err() != nil {
+						return
+					}
 					line := make([]byte, len(data)+1)
 					copy(line, data)
 					line[len(data)] = '\n'
 					_ = p.conn.SetWriteDeadline(time.Now().Add(localWriteTimeout))
-					_, err := p.conn.Write(line)
-					p.queued.Add(-int64(len(data)))
-					if err != nil {
+					if _, err := p.conn.Write(line); err != nil {
 						p.closeTransport()
 						return
 					}
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-p.queue.notify:
 				}
 			}
 		}()
@@ -245,9 +373,22 @@ func (s *Service) HandleConn(p *Peer) {
 	}
 }
 
+func publishAfterRequest(op string) bool {
+	switch op {
+	case "submit", svcproto.PairedSubmitOp, "dequeue", "splitQueue", "combineQueue", "steerQueued", "drainQueue":
+		return true
+	}
+	return false
+}
+
 func (s *Service) request(p *Peer, req svcproto.Request) {
 	if req.ID == 0 {
-		s.exec.Push(func() { _, _ = s.Handle(p, req) })
+		s.exec.Push(func() {
+			_, err := s.Handle(p, req)
+			if err == nil && publishAfterRequest(req.Op) {
+				s.publishState()
+			}
+		})
 		return
 	}
 	if p.Wire != nil && p.inflight.Add(1) > 32 {
@@ -255,40 +396,50 @@ func (s *Service) request(p *Peer, req svcproto.Request) {
 		p.Wire.Close()
 		return
 	}
-	done := make(chan svcproto.Envelope, 1)
+	releaseInflight := func() {
+		if p.Wire != nil {
+			p.inflight.Add(-1)
+		}
+	}
 	s.exec.Push(func() {
 		res, err := s.Handle(p, req)
 		if d, ok := res.(async.Reply); ok && err == nil {
 			// Work that waits on other programs runs off the executor.
+			done := make(chan svcproto.Envelope, 1)
 			go func() {
 				res, err := d()
 				done <- svcReply(req, res, err)
 			}()
+			go func() {
+				defer releaseInflight()
+				var disconnected <-chan struct{}
+				if p.Wire != nil {
+					disconnected = p.Wire.Context().Done()
+				} else if p.ctx != nil {
+					disconnected = p.ctx.Done()
+				}
+				select {
+				case msg := <-done:
+					if data, err := json.Marshal(msg); err == nil {
+						_ = p.Write(data)
+					}
+				case <-disconnected:
+				case <-s.Quit:
+				}
+			}()
 			return
 		}
-		done <- svcReply(req, res, err)
+		defer releaseInflight()
+		// Queue the RPC reply ahead of any state broadcast so a remote caller
+		// receives its submit/hello acknowledgement immediately instead of
+		// waiting behind a large uncompressed state snapshot.
+		if data, merr := json.Marshal(svcReply(req, res, err)); merr == nil {
+			_ = p.Write(data)
+		}
+		if err == nil && publishAfterRequest(req.Op) {
+			s.publishState()
+		}
 	})
-	wait := func() {
-		var disconnected <-chan struct{}
-		if p.Wire != nil {
-			disconnected = p.Wire.Context().Done()
-			defer p.inflight.Add(-1)
-		} else if p.ctx != nil {
-			disconnected = p.ctx.Done()
-		}
-		select {
-		case msg := <-done:
-			if data, err := json.Marshal(msg); err == nil {
-				_ = p.Write(data)
-			}
-		case <-disconnected:
-		case <-s.Quit:
-		}
-	}
-	// Keep accepting page changes, heartbeats and stop/approval requests on
-	// both local and remote connections while a deferred operation waits.
-	// Enqueue above, before spawning the waiter, to preserve request order.
-	go wait()
 }
 
 // svcReply is the reply to a request.
@@ -377,7 +528,7 @@ func (s *Service) publishState() {
 			continue
 		}
 		if !bytes.Equal(p.lastState, data) {
-			if p.Write(data) == nil {
+			if p.WriteState(data) == nil {
 				p.lastState = data
 			}
 		}
@@ -542,11 +693,7 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		if p == nil || p.Wire != nil || req.ID == 0 {
 			return nil, fmt.Errorf("Choose the agent device from the project computer")
 		}
-		res, err := s.host.ServiceRequest(req)
-		if err == nil {
-			s.publishState()
-		}
-		return res, err
+		return s.host.ServiceRequest(req)
 	case svcproto.PanelRegisterOp:
 		p.panelWindow = true
 		return nil, nil
@@ -633,11 +780,6 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		result, err := s.host.ServiceRequest(req)
 		if req.Op == "desktop-read" {
 			s.MarkDirty()
-		} else if err == nil {
-			switch req.Op {
-			case "submit", "dequeue", "splitQueue", "combineQueue", "steerQueued", "drainQueue":
-				s.publishState()
-			}
 		}
 		return result, err
 	}

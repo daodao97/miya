@@ -113,9 +113,19 @@ func (app *App) projectIcon(view *ui.Context, p projectmodel.Project, tint s.Col
 	return next.bitmap
 }
 
+var remoteProjectIconSem = make(chan struct{}, 4)
+
 func (entry *projectIconEntry) load(ctx context.Context, client *svcclient.Client, key projectIconKey) {
 	ttl := 10 * time.Minute
 	if key.remote && client != nil {
+		select {
+		case remoteProjectIconSem <- struct{}{}:
+			defer func() { <-remoteProjectIconSem }()
+		case <-ctx.Done():
+			entry.expires = time.Now().Add(15 * time.Second)
+			close(entry.done)
+			return
+		}
 		var result json.RawMessage
 		err := client.Call("host", svcproto.HostRequest{
 			Action: "project-icon", Project: key.path, ProjectName: key.name, ProjectIconColor: true,

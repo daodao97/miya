@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"miya/internal/async"
+	"miya/internal/chat/model"
 	"miya/internal/remote"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
@@ -201,5 +203,135 @@ func TestReadLocalLineRejectsOverlongInput(t *testing.T) {
 	line, err := readLocalLine(okReader, 100)
 	if err != nil || len(line) != 81 {
 		t.Fatalf("readLocalLine within limit = (%d, %v), want (81, nil)", len(line), err)
+	}
+}
+
+type submitTestHost struct {
+	mu      sync.Mutex
+	cwd     string
+	counter int
+}
+
+func (h *submitTestHost) SnapshotState() svcproto.State {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return svcproto.State{Cwd: h.cwd, Status: fmt.Sprintf("rev-%d", h.counter), Ready: true}
+}
+func (*submitTestHost) ConversationThread(int) model.Thread { return model.Thread{} }
+func (h *submitTestHost) ServiceRequest(req svcproto.Request) (any, error) {
+	if req.Op == "submit" {
+		h.mu.Lock()
+		h.counter++
+		id := h.counter
+		h.mu.Unlock()
+		return id, nil
+	}
+	return nil, nil
+}
+func (*submitTestHost) ServiceBusy() bool      { return false }
+func (*submitTestHost) ServiceKeepAlive() bool { return false }
+func (*submitTestHost) ServiceStop()           {}
+func (*submitTestHost) ServicePause()          {}
+
+func TestSubmitReplyPrecedesStatePushOnWire(t *testing.T) {
+	h := &submitTestHost{cwd: "/remote"}
+	ex := async.NewExecutor()
+	s := New(h, ex)
+	loopDone := make(chan struct{})
+	go func() { ex.Loop(s.Quit); close(loopDone) }()
+	t.Cleanup(func() { s.Stop(); <-loopDone })
+
+	clientConn, serverConn := net.Pipe()
+	clientWire, serverWire := remote.NewPipeConn(clientConn), remote.NewPipeConn(serverConn)
+	peerDone := make(chan struct{})
+	go func() { s.HandleConn(&Peer{Wire: serverWire}); close(peerDone) }()
+	t.Cleanup(func() { clientWire.Close(); <-peerDone })
+
+	// Handshake as a remote window so state pushes are enabled.
+	if err := clientWire.Send(svcproto.Request{ID: 1, Op: "state"}); err != nil {
+		t.Fatal(err)
+	}
+	var env svcproto.Envelope
+	if err := clientWire.Receive(&env); err != nil || env.ID != 1 {
+		t.Fatalf("initial state reply = (%+v, %v)", env, err)
+	}
+
+	// Send submit: the small RPC reply must arrive on the wire BEFORE the
+	// broadcasted state snapshot, never head-of-line blocked behind it.
+	if err := clientWire.Send(svcproto.Request{ID: 2, Op: "submit", Args: json.RawMessage(`{"text":"hello"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	var first, second svcproto.Envelope
+	if err := clientWire.Receive(&first); err != nil {
+		t.Fatalf("first frame after submit: %v", err)
+	}
+	if err := clientWire.Receive(&second); err != nil {
+		t.Fatalf("second frame after submit: %v", err)
+	}
+	if first.ID != 2 || string(first.Result) != "1" {
+		t.Fatalf("expected submit RPC reply first, got first=%+v second=%+v", first, second)
+	}
+	if second.ID != 0 || second.Event != "state" || second.State == nil || second.State.Status != "rev-1" {
+		t.Fatalf("expected state push second, got %+v", second)
+	}
+}
+
+func TestStateBurstsCoalesceWithoutDisconnectingRemotePeer(t *testing.T) {
+	h := &submitTestHost{cwd: "/remote"}
+	ex := async.NewExecutor()
+	s := New(h, ex)
+	loopDone := make(chan struct{})
+	go func() { ex.Loop(s.Quit); close(loopDone) }()
+	t.Cleanup(func() { s.Stop(); <-loopDone })
+
+	clientConn, serverConn := net.Pipe()
+	clientWire, serverWire := remote.NewPipeConn(clientConn), remote.NewPipeConn(serverConn)
+	peerDone := make(chan struct{})
+	go func() { s.HandleConn(&Peer{Wire: serverWire}); close(peerDone) }()
+	t.Cleanup(func() { clientWire.Close(); <-peerDone })
+
+	// Enable remoteWindow on server.
+	if err := clientWire.Send(svcproto.Request{ID: 1, Op: "state"}); err != nil {
+		t.Fatal(err)
+	}
+	var initReply svcproto.Envelope
+	if err := clientWire.Receive(&initReply); err != nil || initReply.ID != 1 {
+		t.Fatalf("initial state reply = (%+v, %v)", initReply, err)
+	}
+
+	// Pause reading on the client while flooding 3x peerOutCapacity distinct
+	// state snapshots. Previously this overflowed p.out and called closeTransport.
+	const burst = peerOutCapacity * 3
+	ex.Do(func() {
+		for i := 1; i <= burst; i++ {
+			h.mu.Lock()
+			h.counter = i
+			h.mu.Unlock()
+			s.publishState()
+		}
+	})
+
+	// Connection must remain alive and deliver a fresh hello reply and the latest state.
+	if err := clientWire.Send(svcproto.Request{ID: 2, Op: "hello"}); err != nil {
+		t.Fatalf("hello after state burst failed (peer disconnected): %v", err)
+	}
+	gotHello := false
+	gotLatest := false
+	deadline := time.Now().Add(2 * time.Second)
+	for (!gotHello || !gotLatest) && time.Now().Before(deadline) {
+		_ = clientWire.SetReadDeadline(deadline)
+		var env svcproto.Envelope
+		if err := clientWire.Receive(&env); err != nil {
+			t.Fatalf("read after state burst failed: %v", err)
+		}
+		if env.ID == 2 {
+			gotHello = true
+		}
+		if env.State != nil && env.State.Status == fmt.Sprintf("rev-%d", burst) {
+			gotLatest = true
+		}
+	}
+	if !gotHello || !gotLatest {
+		t.Fatalf("incomplete delivery after state burst: gotHello=%v gotLatest=%v", gotHello, gotLatest)
 	}
 }

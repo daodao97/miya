@@ -39,13 +39,13 @@ func TestAgentConnectionIsolation(t *testing.T) {
 	wire, other := remote.NewPipeConn(left), remote.NewPipeConn(right)
 	defer wire.Close()
 	defer other.Close()
-	p := &Peer{ctx: t.Context(), Wire: wire, out: make(chan []byte, 10)}
+	p := &Peer{ctx: t.Context(), Wire: wire, queue: newPeerQueue()}
 	s.peers[p] = true
 	feed := func() {
 		t.Helper()
 		s.publish()
 		s.DraftReturned(7, "private draft", nil)
-		if len(p.out) != 0 {
+		if p.queue.len() != 0 {
 			t.Fatal("agent received window data")
 		}
 	}

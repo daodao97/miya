@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"sync"
 	"time"
@@ -138,6 +139,9 @@ func (cl *Client) read() {
 			}
 		}
 		if err != nil {
+			if cl.wire != nil && cl.Connected() {
+				log.Printf("miya: remote service connection closed: %v", err)
+			}
 			return
 		}
 	}
@@ -243,6 +247,8 @@ func CallTimeout(op string) time.Duration {
 		return 24 * time.Hour
 	case svcproto.RemoteWorkRunOp:
 		return svcproto.RemoteWorkRunTimeout + time.Minute
+	case "submit", svcproto.PairedSubmitOp:
+		return 30 * time.Second
 	case "automationDraft", "translate":
 		return 3 * time.Minute
 	}

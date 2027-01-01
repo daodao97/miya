@@ -58,6 +58,11 @@ func (c *Controller) ConfigureMirror(remote bool, reconnect func() (*svcclient.C
 	c.Mirror.RemoteHost = remote
 	c.Mirror.Reconnect = reconnect
 }
+func (c *Controller) SetForceReconnect(fn func()) {
+	if c.Mirror != nil {
+		c.Mirror.ForceReconnect = fn
+	}
+}
 func (c *Controller) EnsurePhoneHost() {
 	if c.Remote == nil && DesktopPhone == nil {
 		DesktopPhone = NewPhoneHost(c)

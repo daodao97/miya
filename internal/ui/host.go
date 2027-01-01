@@ -110,6 +110,8 @@ type Host interface {
 	CollaborationCapabilities() *model.CollaborationStatus
 	CollaborationUserOp(r appmodel.CollaborationRequest) (any, error)
 	ConfigureMirror(remote bool, reconnect func() (*svcclient.Client, svcproto.State, error))
+	SetForceReconnect(func())
+	ReconnectService()
 	ConfirmAccountReset()
 	Connect()
 	Current() model.Thread

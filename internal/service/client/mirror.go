@@ -21,6 +21,11 @@ type Mirror struct {
 	SetLocale func(string)
 	// reconnect connects again after the service went away; nil does not.
 	Reconnect func() (*Client, svcproto.State, error)
+	// ForceReconnect drops any cached transport (e.g. a wedged Tailcat tunnel)
+	// before an immediate retry.
+	ForceReconnect func()
+	// WakeReconnect cuts the watchService backoff short when the user clicks Reconnect.
+	WakeReconnect chan struct{}
 	// phone is the service's phone connection, for the settings.
 	Phone svcproto.PhoneStatus
 }

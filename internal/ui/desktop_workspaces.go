@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"miya/internal/prefs"
+	"miya/internal/remote"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/service/workspaces"
@@ -258,6 +259,10 @@ func (m *DesktopWorkspaces) finishConnection(gen uint64, item workspaces.Workspa
 	}
 	c := environment.NewMirror()
 	c.ConfigureMirror(item.ID != workspaces.Local, func() (*svcclient.Client, svcproto.State, error) { return m.Connect(c.State().Ctx, item) })
+	if item.ID != workspaces.Local && item.Link != "" {
+		link := item.Link
+		c.SetForceReconnect(func() { remote.ReleaseTunnel(link) })
+	}
 	c.AttachService(cl, state)
 	app := NewChatAppWithController(c)
 	m.Sessions[item.ID] = app

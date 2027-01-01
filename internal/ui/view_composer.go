@@ -61,6 +61,10 @@ func (app *App) composerArea(mode composerMode) {
 						widgets.MutedText(k.msg).Style(s.Grow(1)).Style(s.MinWidth(0))
 						widgets.Quiet().Key("reconnect").Children(func() { ui.Text(tr("Reconnect")) }).OnClick(func() {
 							defer app.Bump()
+							if cc.State().Remote != nil && !cc.State().Remote.Connected() {
+								cc.ReconnectService()
+								return
+							}
 							if k.reconnect {
 								cc.CurrentAgentControls().Reconnect()
 							}

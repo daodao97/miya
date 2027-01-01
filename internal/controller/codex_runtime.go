@@ -618,6 +618,10 @@ func (c *Controller) codexSnapshotForProfile(profileID string) codexagent.State 
 // async callbacks validate (profileID, client, generation).
 func (c *Controller) ConnectProfile(profileID string) {
 	if c.Remote != nil {
+		if !c.Remote.Connected() {
+			c.ReconnectService()
+			return
+		}
 		c.forward("profileConnect", profileID)
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,9 +90,58 @@ func handshake(ctx context.Context, link, op string) (*svcclient.Client, error) 
 	}
 	if err != nil {
 		cl.Close()
+		if !errors.Is(err, errProtocolVersion) && err.Error() != svcproto.AgentOnlyMessage {
+			remote.ReleaseTunnel(link)
+		}
 		return nil, err
 	}
 	return cl, nil
+}
+
+var (
+	remoteHeartbeatInterval    = 15 * time.Second
+	remoteHeartbeatFreshWindow = 20 * time.Second
+	remoteHeartbeatMaxMisses   = 2
+	remoteHeartbeatProbe       = func(cl *svcclient.Client, op string) error { return cl.Call(op, nil, nil) }
+)
+
+func runHeartbeat(cl *svcclient.Client, op, link string) {
+	ticker := time.NewTicker(remoteHeartbeatInterval)
+	defer ticker.Stop()
+	missed := 0
+	for {
+		select {
+		case <-cl.Done():
+			return
+		case <-ticker.C:
+			err := remoteHeartbeatProbe(cl, op)
+			if err == nil {
+				missed = 0
+				continue
+			}
+			if !cl.Connected() {
+				return
+			}
+			// Inbound state or message frames prove the peer is still sending;
+			// a single slow hello behind a busy executor or large push must not
+			// tear down an active session or fail an in-flight submit.
+			if wire := cl.Wire(); wire != nil {
+				if last := wire.LastInbound(); !last.IsZero() && time.Since(last) < remoteHeartbeatFreshWindow {
+					missed = 0
+					continue
+				}
+			}
+			missed++
+			if missed < remoteHeartbeatMaxMisses {
+				log.Printf("miya: remote service heartbeat delayed (%d/%d): %v", missed, remoteHeartbeatMaxMisses, err)
+				continue
+			}
+			log.Printf("miya: remote service heartbeat failed (%d consecutive): %v", missed, err)
+			cl.Close()
+			remote.ReleaseTunnel(link)
+			return
+		}
+	}
 }
 
 func connect(parent context.Context, link string, agentOnly bool) (*svcclient.Client, svcproto.State, error) {
@@ -119,25 +169,12 @@ func connect(parent context.Context, link string, agentOnly bool) (*svcclient.Cl
 	}
 	if err != nil {
 		cl.Close()
+		remote.ReleaseTunnel(link)
 		return nil, svcproto.State{}, err
 	}
 	// A client never compares executable paths, replaces, or starts a remote
 	// service. Deployment and process supervision belong to the server.
-	go func() {
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-cl.Done():
-				return
-			case <-ticker.C:
-				if cl.Call(op, nil, nil) != nil {
-					cl.Close()
-					return
-				}
-			}
-		}
-	}()
+	go runHeartbeat(cl, op, link)
 	return cl, state, nil
 }
 

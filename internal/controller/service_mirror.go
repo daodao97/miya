@@ -22,6 +22,7 @@ import (
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/prefs"
 	projectmodel "miya/internal/project/model"
+	"miya/internal/remote"
 	svcclient "miya/internal/service/client"
 	svcproto "miya/internal/service/protocol"
 	"miya/internal/service/workspaces"
@@ -47,6 +48,7 @@ func NewWindowController() *Controller {
 	if link := store.Current().Link; link != "" {
 		c := NewServiceWindow("", func() (*svcclient.Client, svcproto.State, error) { return workspaces.ConnectRemoteService(link) })
 		c.Mirror.RemoteHost = true
+		c.Mirror.ForceReconnect = func() { remote.ReleaseTunnel(link) }
 		uiruntime.OnCleanup(func() { c.Cancel(); c.Remote.Close() })
 		return c
 	}
@@ -137,7 +139,7 @@ func NewServiceWindow(workspace string, connect func() (*svcclient.Client, svcpr
 }
 
 func NewMirrorController() *Controller {
-	c := &Controller{WindowState: appmodel.WindowState{ProjectCache: map[string][]model.Thread{}}, Mirror: &svcclient.Mirror{Messages: map[int][]model.Message{}, Drafts: map[int]string{}}}
+	c := &Controller{WindowState: appmodel.WindowState{ProjectCache: map[string][]model.Thread{}}, Mirror: &svcclient.Mirror{Messages: map[int][]model.Message{}, Drafts: map[int]string{}, WakeReconnect: make(chan struct{}, 1)}}
 	c.Ctx, c.Cancel = context.WithCancel(context.Background())
 	c.Agent, c.SetAgent = uiruntime.CreateSignal(c.Adapters()[0].ID())
 	c.SelectedProfile, c.SetSelectedProfile = uiruntime.CreateSignal("")
@@ -196,6 +198,7 @@ func (c *Controller) forward(op string, args any) { c.Remote.Notify(op, args) }
 // attachService starts mirroring a connected service.
 func (c *Controller) AttachService(cl *svcclient.Client, st svcproto.State) {
 	c.setRemote(cl)
+	c.LastSubmitError = ""
 	c.agentUpdatesAt = time.Time{}
 	c.DesktopReadPending = nil
 	c.Mirror.Messages = map[int][]model.Message{}
@@ -242,6 +245,24 @@ func (c *Controller) serviceEvent(cl *svcclient.Client, m svcproto.Envelope) {
 	}
 }
 
+// ReconnectService wakes watchService immediately (dropping any cached remote
+// tunnel) when the user clicks Reconnect on a disconnected service window.
+func (c *Controller) ReconnectService() {
+	if c.Remote == nil || c.Mirror == nil || c.Remote.Connected() {
+		return
+	}
+	c.SetStatus("Background service disconnected. Reconnecting…")
+	if c.Mirror.ForceReconnect != nil {
+		go c.Mirror.ForceReconnect()
+	}
+	if c.Mirror.WakeReconnect != nil {
+		select {
+		case c.Mirror.WakeReconnect <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // watchService reconnects after the service went away, as when it was
 // replaced by a newer build; conversations it ran keep their state there.
 func (c *Controller) watchService(cl *svcclient.Client) {
@@ -249,6 +270,7 @@ func (c *Controller) watchService(cl *svcclient.Client) {
 	if reconnect == nil {
 		return
 	}
+	wake := c.Mirror.WakeReconnect
 	go func() {
 		select {
 		case <-cl.Done():
@@ -265,6 +287,9 @@ func (c *Controller) watchService(cl *svcclient.Client) {
 			timer := time.NewTimer(wait)
 			select {
 			case <-timer.C:
+			case <-wake:
+				timer.Stop()
+				wait = 200 * time.Millisecond
 			case <-c.Ctx.Done():
 				timer.Stop()
 				return
