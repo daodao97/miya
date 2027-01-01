@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,9 +34,10 @@ type Recipe struct {
 	// Description tells a person or an agent when to use it.
 	Description string `json:"description,omitempty"`
 	// When is success (the default), changed or line.
-	When    string        `json:"when,omitempty"`
-	Command string        `json:"command"`
-	Params  []RecipeParam `json:"params,omitempty"`
+	When           string        `json:"when,omitempty"`
+	Command        string        `json:"command"`
+	WindowsCommand string        `json:"windowsCommand,omitempty"`
+	Params         []RecipeParam `json:"params,omitempty"`
 	// Text says when it is met, with $NAME for each parameter.
 	Text string `json:"text,omitempty"`
 	// EveryMinutes is how often a success or changed command runs unless
@@ -48,9 +50,24 @@ type Recipe struct {
 // RecipeParam is a value a recipe's command takes, as the environment
 // variable Name. One without a Default has to be given.
 type RecipeParam struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Default     string `json:"default,omitempty"`
+	Name           string `json:"name"`
+	Description    string `json:"description,omitempty"`
+	Default        string `json:"default,omitempty"`
+	WindowsDefault string `json:"windowsDefault,omitempty"`
+}
+
+func (r Recipe) effectiveCommand() string {
+	if runtime.GOOS == "windows" && r.WindowsCommand != "" {
+		return r.WindowsCommand
+	}
+	return r.Command
+}
+
+func (p RecipeParam) effectiveDefault() string {
+	if runtime.GOOS == "windows" && p.WindowsDefault != "" {
+		return p.WindowsDefault
+	}
+	return p.Default
 }
 
 // RecipeDir is where people put their recipes.
@@ -68,7 +85,7 @@ func parseRecipe(file string, data []byte) (Recipe, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, err
 	}
-	r.Name, r.Command, r.When = strings.TrimSpace(r.Name), strings.TrimSpace(r.Command), strings.TrimSpace(r.When)
+	r.Name, r.Command, r.WindowsCommand, r.When = strings.TrimSpace(r.Name), strings.TrimSpace(r.Command), strings.TrimSpace(r.WindowsCommand), strings.TrimSpace(r.When)
 	r.Text, r.Description = strings.TrimSpace(r.Text), strings.TrimSpace(r.Description)
 	if r.Name == "" {
 		r.Name = strings.TrimSuffix(file, ".json")
@@ -76,7 +93,7 @@ func parseRecipe(file string, data []byte) (Recipe, error) {
 	switch {
 	case !recipeNamePattern.MatchString(r.Name):
 		return r, fmt.Errorf("the name %q may only have lower-case letters, digits, - and _", r.Name)
-	case r.Command == "":
+	case r.Command == "" && r.WindowsCommand == "":
 		return r, errors.New("it has no command")
 	}
 	switch r.When {
@@ -89,7 +106,7 @@ func parseRecipe(file string, data []byte) (Recipe, error) {
 	seen := map[string]bool{}
 	for i := range r.Params {
 		p := &r.Params[i]
-		p.Name, p.Default = strings.TrimSpace(p.Name), strings.TrimSpace(p.Default)
+		p.Name, p.Default, p.WindowsDefault = strings.TrimSpace(p.Name), strings.TrimSpace(p.Default), strings.TrimSpace(p.WindowsDefault)
 		if !paramNamePattern.MatchString(p.Name) || reservedParams[p.Name] || seen[p.Name] {
 			return r, fmt.Errorf("the parameter %q needs a name of its own in upper case, such as BELOW_GB, that the shell does not use itself", p.Name)
 		}
@@ -168,8 +185,8 @@ func RecipeHints() string {
 			if p.Description != "" {
 				text += " = " + p.Description
 			}
-			if p.Default != "" {
-				text += " (default " + p.Default + ")"
+			if def := p.effectiveDefault(); def != "" {
+				text += " (default " + def + ")"
 			}
 			params = append(params, text)
 		}
@@ -199,14 +216,14 @@ func (c *Condition) applyRecipe() error {
 	for _, p := range r.Params {
 		value := strings.TrimSpace(c.Params[p.Name])
 		if value == "" {
-			value = p.Default
+			value = p.effectiveDefault()
 		}
 		if value == "" {
 			return fmt.Errorf("The recipe %s needs %s: %s", r.Name, p.Name, p.Description)
 		}
 		params[p.Name] = value
 	}
-	c.Params, c.Command, c.When, c.Text = params, r.Command, r.When, r.Text
+	c.Params, c.Command, c.When, c.Text = params, r.effectiveCommand(), r.When, r.Text
 	if len(params) == 0 {
 		c.Params = nil
 	}

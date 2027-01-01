@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -524,9 +523,8 @@ func noticeBody(a Automation, run Run) string {
 func runCheck(dir, command string) (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, textutil.FirstNonEmpty(os.Getenv("SHELL"), "/bin/sh"), "-lc", command)
+	cmd := shellExec(ctx, command)
 	cmd.Dir = dir
-	ownGroup(cmd)
 	cmd.WaitDelay = groupGrace + time.Second
 	out, err := cmd.CombinedOutput()
 	text := string(out)

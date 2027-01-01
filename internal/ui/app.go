@@ -341,6 +341,7 @@ func DesktopMain() {
 			MinWidth:             780,
 			MinHeight:            580,
 			TitleBarStyle:        mygo.TitleBarHidden,
+			TitleBarHeight:       platformTitleBarHeight(),
 			TrafficLightPosition: &mygo.Point{X: 18, Y: 14},
 			BackgroundColor:      windowBackground(app.activeWorkspaceApp()),
 			StateKey:             "main",
@@ -826,22 +827,8 @@ func (app *App) Render() {
 // its own.
 func (app *App) renderWorkspace() {
 	ctx := ui.Current()
-	app.ensureSignals()
 	widgets.UseInterfaceLanguage()
-	app.ApplyAppearance()
-	ctx.SetTheme(app.Theme)
-	ui.Watch(func() [2]int {
-		app.revSignal().Get()
-		widgets.SystemDarkSignal.Get()
-		dark := 0
-		if app.wantsDark() {
-			dark = 1
-		}
-		return [2]int{dark, int(widgets.DesktopMessageFontSize() + 0.5)}
-	}, func(_, _ [2]int) {
-		app.ApplyAppearance()
-		ctx.SetTheme(app.Theme)
-	})
+	app.watchAppearance(ctx)
 	ui.Watch(func() uint64 {
 		app.track()
 		if app.C != nil && app.C.State() != nil {

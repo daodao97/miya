@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"miya/internal/processenv"
 )
 
 const MaxProjectFiles = 50000
@@ -14,9 +16,10 @@ const MaxProjectFiles = 50000
 // rg respects gitignore, includes untracked files and never follows symlinks.
 // The fallback keeps file references usable in packaged apps without rg.
 func IndexProjectFiles(ctx context.Context, root string) ([]string, error) {
-	if _, err := exec.LookPath("rg"); err == nil {
-		cmd := exec.CommandContext(ctx, "rg", "--files", "--hidden", "-0", "-g", "!.git", "-g", "!node_modules", "-g", "!.quickgui", "-g", "!dist", "-g", "!vendor")
+	if _, err := processenv.LookPath("rg"); err == nil {
+		cmd := processenv.CommandContext(ctx, "rg", "--files", "--hidden", "-0", "-g", "!.git", "-g", "!node_modules", "-g", "!.quickgui", "-g", "!dist", "-g", "!vendor")
 		cmd.Dir = root
+		processenv.Prepare(cmd)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			return nil, err

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
+	"miya/internal/processenv"
 	rt "miya/internal/runtime"
 )
 
@@ -67,7 +68,9 @@ func RunLSOF(ctx context.Context, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("Unable to find listening ports on your computer. Enter a port manually.")
 	}
-	output, err := exec.CommandContext(ctx, binary, args...).Output()
+	cmd := processenv.CommandContext(ctx, binary, args...)
+	processenv.Prepare(cmd)
+	output, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

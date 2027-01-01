@@ -111,6 +111,15 @@ func ShortcutKeys(mods ui.Modifiers, key string) string {
 	return strings.Join(append(parts, key), "+")
 }
 
+// platformShortcutText adapts shortcut hints written with macOS ⌘ to the
+// active platform's command modifier (Ctrl+ on Windows and Linux).
+func platformShortcutText(text string) string {
+	if ui.Cmd == ui.Super {
+		return text
+	}
+	return strings.ReplaceAll(text, "⌘", "Ctrl+")
+}
+
 func (app *App) cycleConversation(step int) {
 	threads := msgfmt.DisplayedThreads(app.C.State().Threads(), true)
 	if len(threads) == 0 {

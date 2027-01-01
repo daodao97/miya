@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"math"
+	"runtime"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -10,8 +11,10 @@ import (
 )
 
 const (
-	paneToggleSize  = 32
-	paneToggleInset = 12
+	paneToggleSize      = 32
+	paneToggleInset     = 12
+	compactTopBarHeight = 40
+	captionControlsGap  = 4
 )
 
 // A pane slides through the window edge at its natural width. Only its
@@ -109,6 +112,44 @@ func (p workspacePane) render(leading bool, content func()) {
 	})
 }
 
+func platformTitleBarHeight() int {
+	if runtime.GOOS == "darwin" {
+		return desktopTopBarHeight
+	}
+	return compactTopBarHeight
+}
+
+func titleBarHeight(bar ui.TitleBar) float32 {
+	if bar.Right > 0 {
+		return max(compactTopBarHeight, bar.Height)
+	}
+	return max(desktopTopBarHeight, bar.Height)
+}
+
+func titleBarLeftInset(bar ui.TitleBar) float32 {
+	if bar.Left > 0 {
+		return max(bar.Left, 52) + 26
+	}
+	return paneToggleInset
+}
+
+func titleBarRightInset(bar ui.TitleBar) float32 {
+	if bar.Right > 0 {
+		return bar.Right + captionControlsGap
+	}
+	return paneToggleInset
+}
+
+func titleBarHeaderRightPadding(bar ui.TitleBar, tools workspacePane, gap float32) float32 {
+	base := paneToggleInset + (paneToggleSize+gap)*(1-tools.fraction())
+	if bar.Right > 0 {
+		if needed := titleBarRightInset(bar) + paneToggleSize + gap - tools.space.Get(); needed > base {
+			return needed
+		}
+	}
+	return base
+}
+
 // The toggles live above the title bars, so they remain reachable while
 // the panes move, including when the sidebar passes the traffic lights.
 func (app *App) sidebarToggle(side workspacePane) {
@@ -119,8 +160,19 @@ func (app *App) sidebarToggle(side workspacePane) {
 			label, key = tr("Hide sidebar"), "hide-sidebar"
 		}
 		widgets.ToolButton("layout-sidebar", label).Key(key).Style(
-			s.Position(s.Absolute), s.Top((desktopTopBarHeight-paneToggleSize)/2), s.Left(func() float32 {
-				x := max(bar.Get().Left, 52) + 26
+			s.Position(s.Absolute),
+			s.Top(func() float32 {
+				b := bar.Get()
+				closedTop := (titleBarHeight(b) - paneToggleSize) / 2
+				if b.Left == 0 && b.Right > 0 {
+					// Align vertically with the 34px New thread row at y=6..40 when open.
+					openTop := paneTrayPadding + (34-paneToggleSize)/2
+					return closedTop + (openTop-closedTop)*side.fraction()
+				}
+				return closedTop
+			}),
+			s.Left(func() float32 {
+				x := titleBarLeftInset(bar.Get())
 				return x + (side.width.Get()-paneToggleInset-paneToggleSize-x)*side.fraction()
 			}),
 		).OnClick(func() {
@@ -131,6 +183,7 @@ func (app *App) sidebarToggle(side workspacePane) {
 }
 
 func (app *App) rightPanelAndToggle(side, tools workspacePane) {
+	bar := ui.Current().TitleBar()
 	// A generated page can move back into the conversation before its
 	// pane has slid out. Keep the last presentation until the slide ends
 	// so neither the workspace chooser nor its toggle flashes behind it.
@@ -154,14 +207,19 @@ func (app *App) rightPanelAndToggle(side, tools workspacePane) {
 				label, key, hint = tr("Hide right panel"), "hide-panel", tr("Hide right panel · ")
 			}
 			widgets.ToolButton("layout-sidebar-right", label).Key(key).Tooltip(hint+ShortcutKeys(ui.Cmd|ui.Alt, "B")).
-				Style(s.Position(s.Absolute), s.Right(paneToggleInset), s.Top(func() float32 {
-					const top = (desktopTopBarHeight - paneToggleSize) / 2
-					app.revSignal().Get()
-					if app.inTiledMode() && !open {
-						return top + side.tiledBarOffset()
-					}
-					return top
-				})).OnClick(func() {
+				Style(
+					s.Position(s.Absolute),
+					s.Right(func() float32 { return titleBarRightInset(bar.Get()) }),
+					s.Top(func() float32 {
+						b := bar.Get()
+						top := (titleBarHeight(b) - paneToggleSize) / 2
+						app.revSignal().Get()
+						if app.inTiledMode() && !open {
+							return top + side.tiledBarOffset(b)
+						}
+						return top
+					}),
+				).OnClick(func() {
 				if open {
 					app.HidePanel(app.Panel())
 				} else {

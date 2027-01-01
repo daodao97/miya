@@ -7,11 +7,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 
+	"miya/internal/processenv"
 	projectfiles "miya/internal/project/files"
 	"miya/locales"
 )
@@ -54,10 +54,11 @@ type DiffSnapshot struct {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	cmd := processenv.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
 	cmd.Dir = dir
 	// Reading must never take the index lock from a concurrent agent.
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	processenv.Prepare(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

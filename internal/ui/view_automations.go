@@ -138,6 +138,17 @@ func (app *App) ShowAutomations() {
 	app.Autos.loadedAt = time.Time{}
 }
 
+func formatAutomationError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if msg == "Automations require the Miya background service" {
+		return tr("Automations require the Miya background service")
+	}
+	return msg
+}
+
 func (app *App) loadAutomations() {
 	a := &app.Autos
 	if a.loading {
@@ -149,7 +160,7 @@ func (app *App) loadAutomations() {
 	handle := func(raw json.RawMessage, err error) {
 		a.loading, a.loadedAt = false, time.Now()
 		if err != nil {
-			a.err = err.Error()
+			a.err = formatAutomationError(err)
 			app.Bump()
 			return
 		}
@@ -197,7 +208,7 @@ func (app *App) briefingCall(action, at string) {
 	a := &app.Autos
 	app.autoCall("automationBriefing", automation.Request{Action: action, Data: at}, func(raw json.RawMessage, err error) {
 		if err != nil {
-			a.err = err.Error()
+			a.err = formatAutomationError(err)
 			return
 		}
 		var v automation.BriefingView
@@ -303,6 +314,8 @@ func (app *App) automationList() {
 		ui.Text(a.err).Key("error").Style(style.FontSize(12), style.TextColor(widgets.Failed)).Style(widgets.Reveal)
 	}
 	switch {
+	case !a.loaded && a.err != "":
+		// Keep the error message visible without spinning forever when loading fails.
 	case !a.loaded:
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Spinner().Style(style.FontSize(12))
@@ -536,7 +549,7 @@ func (app *App) automationDetail() {
 			v, found = x, true
 		}
 	}
-	backLink("Automations", func() { a.Page = ""; app.Bump() })
+	backLink(tr("Automations"), func() { a.Page = ""; app.Bump() })
 	if !found && a.loaded {
 		a.Page = ""
 		return
@@ -899,7 +912,7 @@ func (app *App) startDraft() {
 func (app *App) automationForm() {
 	a := &app.Autos
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(680), style.AlignSelf(style.Center), style.Gap(16)).Children(func() {
-		backLink("Automations", func() {
+		backLink(tr("Automations"), func() {
 			a.Page = ""
 			if a.editID != "" {
 				a.Page = "detail"

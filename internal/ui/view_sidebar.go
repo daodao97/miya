@@ -54,19 +54,36 @@ func (app *App) SidebarView() {
 		}
 		return widgets.Side
 	}
+	noLeftControls := func() bool { return c.TitleBar().Get().Left == 0 && c.TitleBar().Get().Right > 0 }
+	newThreadBtn := func() {
+		ui.DynamicOn(func() bool {
+			app.track()
+			_, inBot := app.chatBot()
+			return app.Section == "" && app.C.Current().ID == 0 && !inBot
+		}, func(active bool) {
+			app.nav("edit", tr("New thread"), active).OnClick(app.newProjectThread)
+		})
+	}
 	ui.Column().Key("sidebar").Style(style.Width(app.sidebarSize), style.NoShrink(true), style.Height(style.Fill), style.Background(sidebarBg), style.Overflow(style.Clip)).Children(func() {
-		ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true)).DragWindow()
+		ui.Show(noLeftControls, func() {
+			// On Windows/Linux without left-side traffic lights, place New thread
+			// flush at the top beside the sidebar toggle so there is no empty
+			// header void and scrolled items never slide behind the toggle.
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.NoShrink(true),
+				style.Padding(paneTrayPadding, paneToggleInset+paneToggleSize+6, 3, 12),
+			).DragWindow().Children(func() {
+				ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(newThreadBtn)
+			})
+		}, func() {
+			ui.Row().Style(style.Height(func() float32 { return titleBarHeight(c.TitleBar().Get()) }), style.NoShrink(true)).DragWindow()
+		})
 		// Only the navigation and project list scroll; the footer is a sibling.
 		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
 		list.Children(func() {
 			ui.Column().Style(style.Padding(0, 12, 0, 12), style.Gap(3)).Children(func() {
-				ui.DynamicOn(func() bool {
-					app.track()
-					_, inBot := app.chatBot()
-					return app.Section == "" && app.C.Current().ID == 0 && !inBot
-				}, func(active bool) {
-					app.nav("edit", tr("New thread"), active).OnClick(app.newProjectThread)
-				})
+				ui.Show(func() bool { return !noLeftControls() }, newThreadBtn)
 				ui.DynamicOn(func() bool {
 					app.revSignal().Get()
 					return app.Section == "Automations"
@@ -678,12 +695,22 @@ func (app *App) projectAttention(path string) (waiting, unread bool) {
 // Each slot scopes its own reactivity so streaming tokens and state refreshes
 // never unmount popovers anchored in the title bar.
 func (app *App) header(side, tools workspacePane) {
-	c := ui.Current()
-	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(8),
+	bar := ui.Current().TitleBar()
+	ui.Row().Style(
+		style.Height(func() float32 { return titleBarHeight(bar.Get()) }),
+		style.NoShrink(true), style.Align(style.Center), style.Gap(6),
 		style.PaddingLeft(func() float32 {
-			return 18 + (max(c.TitleBar().Get().Left, 52)+paneToggleSize+16)*(1-side.fraction())
+			closed := titleBarLeftInset(bar.Get()) + paneToggleSize + 8
+			return 18 + (closed-18)*(1-side.fraction())
 		}),
-		style.PaddingRight(func() float32 { return paneToggleInset + (paneToggleSize+8)*(1-tools.fraction()) }),
+		style.PaddingRight(func() float32 {
+			b := bar.Get()
+			gap := float32(8)
+			if b.Right > 0 {
+				gap = captionControlsGap
+			}
+			return titleBarHeaderRightPadding(b, tools, gap)
+		}),
 	).DragWindow().Children(func() {
 		ui.Text(func() string {
 			app.track()
@@ -703,31 +730,7 @@ func (app *App) header(side, tools workspacePane) {
 			app.headerNotice()
 		})
 
-		type botBtnKey struct {
-			show  bool
-			botID string
-		}
-		ui.DynamicOn(func() botBtnKey {
-			app.track()
-			if app.Section != "" {
-				return botBtnKey{}
-			}
-			if activeBot, inBot := app.chatBot(); inBot {
-				return botBtnKey{show: true, botID: activeBot.ID}
-			}
-			return botBtnKey{}
-		}, func(k botBtnKey) {
-			if !k.show {
-				return
-			}
-			widgets.ToolButton("settings", tr("Bot settings")).Key("bot-settings").OnClick(func() {
-				defer app.Bump()
-				app.ShowBotDetail(k.botID)
-			})
-		})
-
-		app.headerTrackButtonSlot()
-		app.headerRepoStatusSlot()
+		app.headerRightExtras()
 
 		ui.Show(func() bool {
 			app.revSignal().Get()
@@ -736,6 +739,34 @@ func (app *App) header(side, tools workspacePane) {
 			app.splitWorkspaceButton()
 		})
 	})
+}
+
+func (app *App) headerRightExtras() {
+	type botBtnKey struct {
+		show  bool
+		botID string
+	}
+	ui.DynamicOn(func() botBtnKey {
+		app.track()
+		if app.Section != "" {
+			return botBtnKey{}
+		}
+		if activeBot, inBot := app.chatBot(); inBot {
+			return botBtnKey{show: true, botID: activeBot.ID}
+		}
+		return botBtnKey{}
+	}, func(k botBtnKey) {
+		if !k.show {
+			return
+		}
+		widgets.ToolButton("settings", tr("Bot settings")).Key("bot-settings").OnClick(func() {
+			defer app.Bump()
+			app.ShowBotDetail(k.botID)
+		})
+	})
+
+	app.headerTrackButtonSlot()
+	app.headerRepoStatusSlot()
 }
 
 func (app *App) sectionView() {

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -389,21 +390,15 @@ func (m *Manager) LastObserved(key rt.SessionKey) time.Time {
 
 func Listeners(ctx context.Context, processes []rt.Process) ([]rt.Endpoint, error) {
 	owned := map[int]rt.Identity{}
-	pids := []string{}
 	for _, p := range processes {
 		if p.Status == "running" {
 			owned[p.Identity.PID] = p.Identity
-			pids = append(pids, strconv.Itoa(p.Identity.PID))
 		}
 	}
-	if len(pids) == 0 {
+	if len(owned) == 0 {
 		return []rt.Endpoint{}, nil
 	}
-	data, err := webservice.RunLSOF(ctx, "-nP", "-a", "-p", strings.Join(pids, ","), "-iTCP", "-sTCP:LISTEN", "-F0pcfnt")
-	if err != nil {
-		return nil, err
-	}
-	return rt.ParseListeners(data, owned), nil
+	return platformListeners(ctx, owned)
 }
 
 type Observer struct {
@@ -428,7 +423,7 @@ func (o *Observer) processes(force bool) ([]rt.Process, error) {
 // full process table. A detached service can retain Codex's execution marker
 // after its shell and native background terminal have both ended.
 func TaggedRoots(ctx context.Context, key rt.SessionKey, all []rt.Process) []rt.Root {
-	if key.Backend != model.AgentCodex || key.SessionID == "" {
+	if goruntime.GOOS == "windows" || key.Backend != model.AgentCodex || key.SessionID == "" {
 		return nil
 	}
 	data, err := webservice.RunLSOF(ctx, "-nP", "-a", "-u", strconv.Itoa(os.Getuid()), "-iTCP", "-sTCP:LISTEN", "-F0p")

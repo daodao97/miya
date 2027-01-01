@@ -41,13 +41,51 @@ func (app *App) setAppearance(v string) {
 		mygo.Theme.SetSource(widgets.ThemeSource(v))
 		widgets.SystemDark.Store(mygo.Theme.IsDark())
 	}
+	if app.WorkspaceHub != nil {
+		for _, other := range app.WorkspaceHub.Sessions {
+			if other != nil && other != app {
+				other.Appearance = v
+				other.Bump()
+			}
+		}
+	}
 	app.Bump()
+	uiruntime.Invalidate()
 }
 
 func (app *App) setMessageFontSize(size float32) {
 	widgets.SetDesktopMessageFontSize(size)
 	app.ApplyAppearance()
+	if app.WorkspaceHub != nil {
+		for _, other := range app.WorkspaceHub.Sessions {
+			if other != nil && other != app {
+				other.ApplyAppearance()
+				other.Bump()
+			}
+		}
+	}
 	app.Bump()
+	uiruntime.Invalidate()
+}
+
+// watchAppearance applies the workspace theme to ctx and keeps it in sync
+// with Appearance, system dark mode, and message font size changes.
+func (app *App) watchAppearance(ctx *ui.Context) {
+	app.ensureSignals()
+	app.ApplyAppearance()
+	ctx.SetTheme(app.Theme)
+	ui.Watch(func() [2]int {
+		app.revSignal().Get()
+		widgets.SystemDarkSignal.Get()
+		dark := 0
+		if app.wantsDark() {
+			dark = 1
+		}
+		return [2]int{dark, int(widgets.DesktopMessageFontSize() + 0.5)}
+	}, func(_, _ [2]int) {
+		app.ApplyAppearance()
+		ctx.SetTheme(app.Theme)
+	})
 }
 
 // In automatic mode a companion window must follow changes while it is open.

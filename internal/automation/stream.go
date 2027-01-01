@@ -54,7 +54,7 @@ type StreamEvent struct {
 // condition's parameters as environment variables and a process group of
 // its own, so that stopping it leaves nothing behind.
 func shellCommand(ctx context.Context, dir string, c Condition) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, textutil.FirstNonEmpty(os.Getenv("SHELL"), "/bin/sh"), "-lc", c.Command)
+	cmd := shellExec(ctx, c.Command)
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
 		cmd.Dir = dir
 	}
@@ -64,7 +64,6 @@ func shellCommand(ctx context.Context, dir string, c Condition) *exec.Cmd {
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 	}
-	ownGroup(cmd)
 	cmd.WaitDelay = groupGrace + time.Second
 	return cmd
 }

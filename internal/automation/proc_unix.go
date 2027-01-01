@@ -3,12 +3,21 @@
 package automation
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"syscall"
 	"time"
+
+	"miya/internal/textutil"
 )
+
+func shellExec(ctx context.Context, command string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, textutil.FirstNonEmpty(os.Getenv("SHELL"), "/bin/sh"), "-lc", command)
+	ownGroup(cmd)
+	return cmd
+}
 
 // ownGroup gives a command a process group of its own and makes cancelling
 // it end the whole group: a shell command usually runs other programs, and

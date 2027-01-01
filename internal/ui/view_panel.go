@@ -471,19 +471,25 @@ func (app *App) workspaceChanged(p *panelState) {
 }
 
 func (app *App) panelHeader(p *panelState, tools workspacePane) {
+	bar := ui.Current().TitleBar()
 	// Tabs scroll up to the toggle, even when part of the pane is offscreen.
-	ui.Row().Style(style.Height(desktopTopBarHeight), style.NoShrink(true), style.Align(style.Center), style.Gap(6),
+	ui.Row().Style(
+		style.Height(func() float32 { return titleBarHeight(bar.Get()) }),
+		style.NoShrink(true), style.Align(style.Center), style.Gap(6),
 		style.PaddingLeft(10), style.Overflow(style.Clip), style.Width(func() float32 {
-			return max(0, tools.space.Get()-1-paneToggleInset-paneToggleSize-6)
+			return max(0, tools.space.Get()-1-titleBarRightInset(bar.Get())-paneToggleSize-6)
 		})).DragWindow().Children(func() {
-		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0)).Key("tabs").Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
-			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-				ui.For(func() []*PanelSurface {
-					app.revSignal().Get()
-					return p.Surfaces
-				}, func(s *PanelSurface) int { return s.Id }, func(s *PanelSurface) {
-					ui.Box().Style(widgets.RowMotion).Children(func() { app.panelTab(p, s) })
-				})
+		tabMotion := style.Of(
+			style.Enter(style.Opacity(0)),
+			style.Exit(style.Opacity(0)),
+			ui.Animate(&ui.Transition{Animation: widgets.SpringQuick, Position: true, Opacity: true}),
+		)
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center)).Key("tabs").Scrollbars(false).Label(tr("Right panel tabs")).Children(func() {
+			ui.For(func() []*PanelSurface {
+				app.revSignal().Get()
+				return p.Surfaces
+			}, func(s *PanelSurface) int { return s.Id }, func(s *PanelSurface) {
+				ui.Box().Style(tabMotion, style.NoShrink(true)).Children(func() { app.panelTab(p, s) })
 			})
 		})
 		ui.Show(func() bool {
@@ -543,7 +549,7 @@ func (app *App) panelTab(p *panelState, s *PanelSurface) {
 				app.Panel().Project.version().Get()
 				return p.Dirty(s)
 			}, func() {
-				ui.Box().Key("dirty").Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(widgets.WarnInk)).Tooltip(tr("Unsaved changes. Press ⌘S to save."))
+				ui.Box().Key("dirty").Style(style.Width(7), style.Height(7), style.Radius(4), style.NoShrink(true), style.Background(widgets.WarnInk)).Tooltip(platformShortcutText(tr("Unsaved changes. Press ⌘S to save.")))
 			})
 		}
 		x := ui.ButtonBase().Key("close").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).Label(func() string { return tr("Close") + label() })
@@ -555,6 +561,11 @@ func (app *App) panelTab(p *panelState, s *PanelSurface) {
 		if i := slices.Index(p.Surfaces, s); i >= 0 {
 			p.Active = i
 			app.Bump()
+		}
+	})
+	ui.Watch(active, func(isActive, _ bool) {
+		if isActive {
+			tab.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 		}
 	})
 }
@@ -1066,7 +1077,7 @@ func (app *App) fileEditorView(p *panelProject, rel string) {
 				app.revSignal().Get()
 				return ed.modified()
 			}, func() {
-				widgets.ToolButton("device-floppy", tr("Save (⌘S)")).Key("save").Disabled(func() bool {
+				widgets.ToolButton("device-floppy", platformShortcutText(tr("Save (⌘S)"))).Key("save").Disabled(func() bool {
 					app.revSignal().Get()
 					return ed.saving
 				}).OnClick(func() { app.saveFile(p, rel, ed) })

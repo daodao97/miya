@@ -10,11 +10,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"miya/internal/processenv"
 )
 
 const (
@@ -493,10 +494,11 @@ func runGitStdin(ctx context.Context, dir string, env []string, stdin string, ar
 	}
 	gctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(gctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := processenv.CommandContext(gctx, "git", append([]string{"-C", dir}, args...)...)
 	if env != nil {
 		cmd.Env = env
 	}
+	processenv.Prepare(cmd)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

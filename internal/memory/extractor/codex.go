@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -119,10 +118,11 @@ func codexExtractionCommand(ctx context.Context, bin, directory string, args ...
 }
 
 func codexExtractionCommandEnv(ctx context.Context, env []string, bin, directory string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := processenv.CommandContext(ctx, bin, args...)
 	cmd.Env = processenv.WithPath(env, bin)
 	cmd.WaitDelay = time.Second
 	cmd.Dir = directory
+	processenv.Prepare(cmd)
 	var out, stderr extractionOutput
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
@@ -196,10 +196,11 @@ func runCodex(ctx context.Context, schema, system string, input []byte, what str
 	if err = os.WriteFile(filepath.Join(dir, "schema.json"), []byte(schema), 0600); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, bin, codexExtractionArgs(dir, overrides)...)
+	cmd := processenv.CommandContext(ctx, bin, codexExtractionArgs(dir, overrides)...)
 	cmd.Env = processenv.Environ(bin)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
+	processenv.Prepare(cmd)
 	cmd.Stdin = strings.NewReader(string(input))
 	var out, stderr extractionOutput
 	cmd.Stdout = &out

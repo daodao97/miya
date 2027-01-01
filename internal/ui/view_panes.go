@@ -258,8 +258,29 @@ func (app *App) endPaneDrag() {
 }
 
 // Clear the traffic lights and toggle before the sidebar passes them.
-func (p workspacePane) tiledBarOffset() float32 {
-	return -desktopTopBarHeight * max(0, 2*p.fraction()-1)
+func (p workspacePane) tiledBarOffset(bar ui.TitleBar) float32 {
+	return -titleBarHeight(bar) * max(0, 2*p.fraction()-1)
+}
+
+func topRightPaneID(layout *PaneLayout) int {
+	if layout == nil {
+		return 0
+	}
+	if layout.ZoomedID != 0 {
+		return layout.ZoomedID
+	}
+	n := layout.Root
+	for n != nil && !n.IsLeaf() {
+		if n.Axis == SplitHorizontal {
+			n = n.Second
+		} else {
+			n = n.First
+		}
+	}
+	if n == nil {
+		return 0
+	}
+	return n.ID
 }
 
 // tiledWorkspaceView renders the floating island split-pane canvas.
@@ -271,14 +292,24 @@ func (app *App) tiledWorkspaceView(side, tools workspacePane) {
 		return app.paneResizing.Get() || side.resizing() || tools.resizing()
 	}
 	// If the sidebar is hidden in tiled mode, keep a minimal drag strip at the
-	// top so traffic lights and the sidebar toggle stay reachable.
+	// top so window controls and toggles stay reachable. With the sidebar open,
+	// tiled cards rise to the top edge on all platforms; on Windows/Linux the
+	// top-right card reserves room inside its own header for the OS controls.
+	bar := ui.Current().TitleBar()
 	ui.Show(func() bool { return side.fraction() < 1 }, func() {
 		ui.Row().Key("tiled-topbar").Style(
-			s.Height(desktopTopBarHeight),
-			s.MarginTop(side.tiledBarOffset),
+			s.Height(func() float32 { return titleBarHeight(bar.Get()) }),
+			s.MarginTop(func() float32 { return side.tiledBarOffset(bar.Get()) }),
 			s.NoShrink(true),
 			s.Align(s.Center),
-			s.PaddingRight(func() float32 { return paneToggleInset + (paneToggleSize+6)*(1-tools.fraction()) }),
+			s.PaddingRight(func() float32 {
+				b := bar.Get()
+				gap := float32(6)
+				if b.Right > 0 {
+					gap = captionControlsGap
+				}
+				return titleBarHeaderRightPadding(b, tools, gap)
+			}),
 			s.Gap(6),
 			s.Background(widgets.TileTray),
 		).DragWindow().Children(func() {
@@ -286,6 +317,20 @@ func (app *App) tiledWorkspaceView(side, tools workspacePane) {
 			app.splitWorkspaceButton()
 		})
 	})
+
+	captionInsetFor := func(paneID int) func() float32 {
+		return func() float32 {
+			b := bar.Get()
+			if b.Right <= 0 || side.fraction() < 1 {
+				return 0
+			}
+			app.paneTreeRev.Get()
+			if topRightPaneID(layout) != paneID {
+				return 0
+			}
+			return max(0, b.Right-paneTrayPadding-tools.space.Get())
+		}
+	}
 
 	ui.Box().Key("tiled-canvas").Style(
 		s.Grow(1),
@@ -299,22 +344,22 @@ func (app *App) tiledWorkspaceView(side, tools workspacePane) {
 			app.paneTreeRev.Get()
 			if layout.ZoomedID != 0 {
 				if zoomed := layout.Find(layout.ZoomedID); zoomed != nil && zoomed.IsLeaf() {
-					app.renderPaneCard(zoomed, resizing)
+					app.renderPaneCard(zoomed, resizing, captionInsetFor(zoomed.ID))
 					return
 				}
 				layout.ZoomedID = 0
 			}
-			app.renderPaneNode(layout.Root, resizing)
+			app.renderPaneNode(layout.Root, resizing, captionInsetFor)
 		})
 	})
 }
 
-func (app *App) renderPaneNode(node *PaneNode, resizing func() bool) {
+func (app *App) renderPaneNode(node *PaneNode, resizing func() bool, captionInsetFor func(int) func() float32) {
 	if node == nil {
 		return
 	}
 	if node.IsLeaf() {
-		app.renderPaneCard(node, resizing)
+		app.renderPaneCard(node, resizing, captionInsetFor(node.ID))
 		return
 	}
 	branchID := node.ID
@@ -340,7 +385,7 @@ func (app *App) renderPaneNode(node *PaneNode, resizing func() bool) {
 			s.MinHeight(0),
 			s.Overflow(s.Clip),
 		).Children(func() {
-			app.renderPaneNode(node.First, resizing)
+			app.renderPaneNode(node.First, resizing, captionInsetFor)
 		})
 
 		app.paneSplitGutter(branchID, axis, container, ratio)
@@ -352,7 +397,7 @@ func (app *App) renderPaneNode(node *PaneNode, resizing func() bool) {
 			s.MinHeight(0),
 			s.Overflow(s.Clip),
 		).Children(func() {
-			app.renderPaneNode(node.Second, resizing)
+			app.renderPaneNode(node.Second, resizing, captionInsetFor)
 		})
 	})
 }
@@ -455,7 +500,7 @@ func (app *App) paneSplitGutter(branchID int, axis SplitAxis, container ui.Eleme
 	})
 }
 
-func (app *App) renderPaneCard(node *PaneNode, resizing func() bool) {
+func (app *App) renderPaneCard(node *PaneNode, resizing func() bool, captionInset func() float32) {
 	paneID := node.ID
 	isActive := func() bool {
 		app.revSignal().Get()
@@ -587,7 +632,16 @@ func (app *App) renderPaneCard(node *PaneNode, resizing func() bool) {
 				s.Height(paneHeaderHeight),
 				s.NoShrink(true),
 				s.Width(s.Fill),
-				s.Padding(0, 8, 0, 12),
+				s.PaddingLeft(12),
+				s.PaddingRight(func() float32 {
+					if captionInset == nil {
+						return 8
+					}
+					if inset := captionInset(); inset > 0 {
+						return inset + captionControlsGap
+					}
+					return 8
+				}),
 				s.Align(s.Center),
 				s.Gap(6),
 				s.Cursor(func() s.CursorShape {
@@ -858,7 +912,7 @@ func (app *App) inactivePaneComposer(paneID, threadID int) {
 								text = strings.Join(strings.Fields(d), " ")
 								color = widgets.Ink
 							} else if t.Busy {
-								text = tr("Enter to queue, ⌘Enter to steer now")
+								text = platformShortcutText(tr("Enter to queue, ⌘Enter to steer now"))
 							}
 						}
 					}

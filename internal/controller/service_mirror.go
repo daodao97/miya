@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"time"
 
@@ -109,7 +108,7 @@ func LocalWindowConnection() (*svcclient.Client, svcproto.State, error) {
 }
 
 func NewLocalWindowController() *Controller {
-	if os.Getenv("MIYA_SERVICE") != "0" && runtime.GOOS != "windows" {
+	if os.Getenv("MIYA_SERVICE") != "0" {
 		workspace, _ := localWindowWorkspace()
 		c := NewServiceWindow(workspace, LocalWindowConnection)
 		uiruntime.OnCleanup(func() { c.Cancel(); c.Remote.Close() })

@@ -320,6 +320,9 @@ func version(ctx context.Context, bin string, env []string) (string, error) {
 }
 func (p *plan) shown() string {
 	if p.scriptURL != "" {
+		if !processenv.IsWSL(p.args[0]) && strings.EqualFold(filepath.Base(p.args[0]), "powershell.exe") {
+			return fmt.Sprintf("irm %s | iex", p.scriptURL)
+		}
 		return processenv.DisplayBinary(p.args[0]) + " < " + p.scriptURL
 	}
 	name := filepath.Base(p.args[0])

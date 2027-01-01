@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"os"
-	"runtime"
 
 	"github.com/egoist/mygo/ui"
 
@@ -207,7 +206,7 @@ func (m *DesktopWorkspaces) connect(item workspaces.Workspace, target *workspace
 		m.place(item, session, target)
 		return
 	}
-	if item.ID == workspaces.Local && (runtime.GOOS == "windows" || os.Getenv("MIYA_SERVICE") == "0") {
+	if item.ID == workspaces.Local && os.Getenv("MIYA_SERVICE") == "0" {
 		app := NewChatAppWithController(environment.NewLocal())
 		m.Sessions[item.ID] = app
 		m.bind(app)

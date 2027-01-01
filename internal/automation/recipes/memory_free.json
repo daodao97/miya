@@ -3,6 +3,7 @@
   "description": "memory available without swapping is below an amount",
   "when": "success",
   "command": "if [ -r /proc/meminfo ]; then kb=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo); else kb=$(vm_stat | awk '/page size of/ { for (i = 1; i < NF; i++) if ($i == \"of\") size = $(i + 1) } /^Pages (free|inactive|speculative|purgeable):/ { gsub(/[.]/, \"\", $NF); pages += $NF } END { printf \"%d\", pages * size / 1024 }'); fi; awk -v kb=\"$kb\" -v lim=\"$BELOW_GB\" 'BEGIN { if (kb + 0 <= 0) exit 2; gb = kb / 1048576; print sprintf(\"%.1f GB of memory available\", gb); exit !(gb < lim) }'",
+  "windowsCommand": "try { $ci = [System.Globalization.CultureInfo]::InvariantCulture; $lim = [double]::Parse($env:BELOW_GB, $ci); $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop; $gb = ([double]$os.FreePhysicalMemory) / 1048576.0; if ($gb -le 0) { exit 2 }; [Console]::Out.WriteLine([string]::Format($ci, '{0:F1} GB of memory available', $gb)); if ($gb -lt $lim) { exit 0 } else { exit 1 } } catch { exit 2 }",
   "params": [
     {"name": "BELOW_GB", "description": "amount in GB, a number"}
   ],

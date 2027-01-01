@@ -65,6 +65,7 @@ func (app *App) showSettingsWindow() {
 		MinWidth:             560,
 		MinHeight:            420,
 		TitleBarStyle:        mygo.TitleBarHidden,
+		TitleBarHeight:       platformTitleBarHeight(),
 		TrafficLightPosition: &mygo.Point{X: 18, Y: 20},
 		BackgroundColor:      windowBackground(hub.settingsWorkspace()),
 		StateKey:             "settings",
@@ -123,11 +124,22 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	ctx := ui.Current()
 	id := m.idOf(app)
 	widgets.UseInterfaceLanguage()
-	app.ApplyAppearance()
-	ctx.SetTheme(app.Theme)
+	app.watchAppearance(ctx)
+	ctx.Root().Style(s.Background(widgets.Canvas))
 
+	bar := ctx.TitleBar()
 	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(44), s.NoShrink(true), s.PaddingX(88), s.Align(s.Center), s.Justify(s.Center)).DragWindow().Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Height(func() float32 { return titleBarHeight(bar.Get()) }),
+			s.NoShrink(true),
+			s.PaddingX(func() float32 {
+				b := bar.Get()
+				return max(88, max(b.Left, b.Right)+paneToggleInset)
+			}),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+		).DragWindow().Children(func() {
 			ui.Text(tr("Settings")+" · "+m.workspaceTitle(id)).Style(s.MinWidth(0), s.FontSize(widgets.TypeTitle), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
 		})
 		app.settingsView()

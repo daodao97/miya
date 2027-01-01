@@ -207,7 +207,7 @@ func (app *App) composerBox(mode composerMode) {
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
 				if cur.Busy && hasDraft && !mode.group && cur.AgentDevice.ID == "" && !app.threadAwaitsUser(cur) {
-					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
+					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(platformShortcutText(tr("Insert message into the current turn · ⌘Enter")))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)
 						ui.Text(tr("Steer now"))
@@ -464,11 +464,15 @@ func (m *completion) editToken(app *App, value string, end int, botsOnly bool) {
 			if m.generation != version || c.State().Cwd != root {
 				return
 			}
+			defer app.Bump()
 			if err != nil {
 				m.state = tr("Unable to search files: ") + err.Error()
 				return
 			}
 			m.Choices = append(append([]model.ComposerChoice(nil), refs...), results...)
+			if m.selected >= len(m.Choices) {
+				m.selected = 0
+			}
 			m.state = tr("No matching files")
 		})
 	}()
@@ -516,6 +520,27 @@ func (m *completion) choose(app *App, index int) {
 	app.send()
 }
 
+func (app *App) composerPlaceholder(inBot, tiled bool) string {
+	cc := app.C
+	cur := cc.Current()
+	placeholder := tr("Message… / Commands · @ Files")
+	if inBot {
+		placeholder = tr("Message")
+	} else if cur.Busy {
+		placeholder = platformShortcutText(tr("Enter to queue, ⌘Enter to steer now"))
+		if app.threadAwaitsUser(cur) {
+			placeholder = tr("Enter to queue")
+		}
+	}
+	if cc.CurrentAgentDevice().ID != "" {
+		placeholder = tr("Message… @ Project files")
+		if cur.Busy {
+			placeholder = tr("Enter to queue")
+		}
+	}
+	return placeholder
+}
+
 func (app *App) composerInput(inBot bool) {
 	c := ui.Current()
 	cc := app.C
@@ -543,30 +568,9 @@ func (app *App) composerInput(inBot bool) {
 		return false
 	}
 	tiled := app.inTiledMode()
-	placeholder := tr("Message… / Commands · @ Files")
 	minLines := 2
-	if inBot {
+	if inBot || tiled {
 		minLines = 1
-		placeholder = tr("Message")
-	} else if tiled {
-		minLines = 1
-		if cur.Busy {
-			placeholder = tr("Enter to queue, ⌘Enter to steer now")
-			if app.threadAwaitsUser(cur) {
-				placeholder = tr("Enter to queue")
-			}
-		}
-	} else if cur.Busy {
-		placeholder = tr("Enter to queue, ⌘Enter to steer now")
-		if app.threadAwaitsUser(cur) {
-			placeholder = tr("Enter to queue")
-		}
-	}
-	if cc.CurrentAgentDevice().ID != "" {
-		placeholder = tr("Message… @ Project files")
-		if cur.Busy {
-			placeholder = tr("Enter to queue")
-		}
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
@@ -576,102 +580,124 @@ func (app *App) composerInput(inBot bool) {
 			m.Close()
 		}
 		fontSize := widgets.DesktopComposerFontSize(widgets.DesktopMessageFontSize())
-		in := app.ThreadInput(&m.Input, cc.State().Draft(), owner, label, placeholder, fontSize, width, minLines, 10, func(text string) {
-			_, caret := m.Input.Doc.Selection()
-			end := len(conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, caret)))
-			m.editAt(app, text, end)
-		}).
-			Disabled(func() bool { thread := cc.Current(); return thread.ReadOnly || thread.Loading }).AutoFocus()
-		if inBot || tiled {
-			// Use ThreadInput's measured line height, including a single line,
-			// so tiled panes match the inactive composer height without jumping.
-			in.Style(s.MinHeight(0))
-		}
-		ui.Watch(cc.State().Draft, func(draft, _ string) {
-			m.Input.Commands = app.knownCommandChoices("")
-			m.Input.Sync(draft, nil)
-		})
-		ui.Watch(func() bool {
-			app.revSignal().Get()
-			thread := cc.Current()
-			return app.focusComposer && !thread.ReadOnly && !thread.Loading
-		}, func(requested, _ bool) {
-			if requested {
-				in.Focus()
-				app.focusComposer = false
+		initialMount := true
+		editorFocused := false
+		shownPlaceholder := app.composerPlaceholder(inBot, tiled)
+		editorBox := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0))
+		editorBox.Children(func() {
+			ui.DynamicOn(func() string {
+				app.track()
+				next := app.composerPlaceholder(inBot, tiled)
+				// Only swap the editor's placeholder while the draft is empty so
+				// Busy changes never interrupt mid-typing IME composition.
+				if strings.TrimSpace(cc.State().Draft()) == "" {
+					shownPlaceholder = next
+				}
+				return shownPlaceholder
+			}, func(placeholder string) {
+			in := app.ThreadInput(&m.Input, cc.State().Draft(), owner, label, placeholder, fontSize, width, minLines, 10, func(text string) {
+				_, caret := m.Input.Doc.Selection()
+				end := len(conversation.InlineThreadRaw(m.Input.Doc.Text().Slice(0, caret)))
+				m.editAt(app, text, end)
+			}).
+				Disabled(func() bool { thread := cc.Current(); return thread.ReadOnly || thread.Loading }).
+				OnFocus(func(focused bool) { editorFocused = focused })
+			if initialMount || editorFocused {
+				in.AutoFocus()
 			}
-		})
-		if m.Input.Moved {
-			m.Close()
-		}
-		in.OnShortcut(ui.Cmd, ui.KeyK, app.openConversationSwitcher)
-		in.OnShortcut(0, ui.KeyEnter, func() {
-			thread := cc.Current()
-			if m.visible(app) {
-				m.choose(app, m.selected)
-			} else if !thread.Loading || thread.Busy {
-				app.send()
+			initialMount = false
+			if inBot || tiled {
+				// Use ThreadInput's measured line height, including a single line,
+				// so tiled panes match the inactive composer height without jumping.
+				in.Style(s.MinHeight(0))
 			}
-			m.Input.SetRaw(cc.State().Draft())
-			app.Bump()
-		})
-		in.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
-			thread := cc.Current()
-			if !m.visible(app) && (!thread.Loading || thread.Busy) {
-				app.SendDraft(thread.Busy)
+			ui.Watch(cc.State().Draft, func(draft, _ string) {
+				m.Input.Commands = app.knownCommandChoices("")
+				m.Input.Sync(draft, nil)
+			})
+			ui.Watch(func() bool {
+				app.revSignal().Get()
+				thread := cc.Current()
+				return app.focusComposer && !thread.ReadOnly && !thread.Loading
+			}, func(requested, _ bool) {
+				if requested {
+					in.Focus()
+					app.focusComposer = false
+				}
+			})
+			if m.Input.Moved {
+				m.Close()
+			}
+			in.OnShortcut(ui.Cmd, ui.KeyK, app.openConversationSwitcher)
+			in.OnShortcut(0, ui.KeyEnter, func() {
+				thread := cc.Current()
+				if m.visible(app) {
+					m.choose(app, m.selected)
+				} else if !thread.Loading || thread.Busy {
+					app.send()
+				}
 				m.Input.SetRaw(cc.State().Draft())
 				app.Bump()
-			}
-		})
-		in.OnKey(func(event ui.KeyEvent) bool {
-			if event.Mods != 0 {
-				return false
-			}
-			if m.visible(app) {
-				switch event.Key {
-				case ui.KeyUp, ui.KeyDown:
-					if n := len(m.Choices); n > 0 {
-						step := 1
-						if event.Key == ui.KeyUp {
-							step = -1
-						}
-						m.selected = (m.selected + step + n) % n
-						app.Bump()
-					}
-					return true
-				case ui.KeyTab:
-					m.choose(app, m.selected)
+			})
+			in.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+				thread := cc.Current()
+				if !m.visible(app) && (!thread.Loading || thread.Busy) {
+					app.SendDraft(thread.Busy)
 					m.Input.SetRaw(cc.State().Draft())
 					app.Bump()
-					return true
-				case ui.KeyEscape:
-					m.Close()
-					app.Bump()
+				}
+			})
+			in.OnKey(func(event ui.KeyEvent) bool {
+				if event.Mods != 0 {
+					return false
+				}
+				if m.visible(app) {
+					switch event.Key {
+					case ui.KeyUp, ui.KeyDown:
+						if n := len(m.Choices); n > 0 {
+							step := 1
+							if event.Key == ui.KeyUp {
+								step = -1
+							}
+							m.selected = (m.selected + step + n) % n
+							app.Bump()
+						}
+						return true
+					case ui.KeyTab:
+						m.choose(app, m.selected)
+						m.Input.SetRaw(cc.State().Draft())
+						app.Bump()
+						return true
+					case ui.KeyEscape:
+						m.Close()
+						app.Bump()
+						return true
+					}
+				}
+				if event.Key != ui.KeyUp && event.Key != ui.KeyDown {
+					return false
+				}
+				draft := cc.State().Draft()
+				thread := cc.Current()
+				if len(cc.State().Attachments()) > 0 || (draft != "" && !app.recall.showing(thread.ID, draft)) {
+					return false
+				}
+				delta := 1
+				if event.Key == ui.KeyDown {
+					delta = -1
+				}
+				if text, ok := app.recall.step(thread.ID, draft, sentPrompts(thread, msgfmt.MessageDraft), delta); ok && text != draft {
+					cc.RememberDraft(text)
+					m.Input.SetRaw(text)
 					return true
 				}
-			}
-			if event.Key != ui.KeyUp && event.Key != ui.KeyDown {
 				return false
-			}
-			draft := cc.State().Draft()
-			thread := cc.Current()
-			if len(cc.State().Attachments()) > 0 || (draft != "" && !app.recall.showing(thread.ID, draft)) {
-				return false
-			}
-			delta := 1
-			if event.Key == ui.KeyDown {
-				delta = -1
-			}
-			if text, ok := app.recall.step(thread.ID, draft, sentPrompts(thread, msgfmt.MessageDraft), delta); ok && text != draft {
-				cc.RememberDraft(text)
-				m.Input.SetRaw(text)
-				return true
-			}
-			return false
-		})
-		in.OnClick(func() {
-			defer app.Bump()
-			m.Close()
+			})
+			in.OnClick(func() {
+				defer app.Bump()
+				m.Close()
+			})
+			})
 		})
 		hint := func() string {
 			app.track()
@@ -685,7 +711,7 @@ func (app *App) composerInput(inBot bool) {
 				m.Close()
 			}
 		})
-		ui.PopoverBase(in, open, func(panel ui.Element) {
+		ui.PopoverBase(editorBox, open, func(panel ui.Element) {
 			panel.Style(s.Width(440), s.Padding(8), s.Gap(4), s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(12), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: widgets.Shadow}), widgets.PopoverMotion)
 			ui.DynamicOn(app.revSignal().Get, func(_ uint64) {
 				title := tr("Commands")
