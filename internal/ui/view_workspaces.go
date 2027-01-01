@@ -233,11 +233,14 @@ func (m *DesktopWorkspaces) dialog(app *App) {
 	})
 }
 
-func computerFields(label string, name, link *ui.Signal[string]) {
+func computerFields(label string, name, link *ui.Signal[string]) (alias, code *ui.TextInputElement) {
 	ui.Field(label, func() {
-		ui.TextInput(name).Placeholder(tr("For example, prod-us")).Key("workspace-name").Label(label).Style(s.Width(s.Fill)).AutoFocus()
+		alias = ui.TextInput(name).Placeholder(tr("For example, prod-us"))
+		alias.Key("workspace-name").Label(label).Style(s.Width(s.Fill)).AutoFocus()
 	})
 	ui.Field(tr("Connection code"), func() {
-		ui.TextInput(link).Placeholder("miya://connect?…").Key("workspace-link").Label(tr("Connection code")).Style(s.Width(s.Fill), s.FontSize(widgets.TypeMeta))
+		code = ui.TextInput(link).Placeholder("miya://connect?…")
+		code.Key("workspace-link").Label(tr("Connection code")).Style(s.Width(s.Fill), s.FontSize(widgets.TypeMeta))
 	})
+	return alias, code
 }

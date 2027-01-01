@@ -18,9 +18,11 @@ import (
 type computerManager struct {
 	app                     *App
 	selected, page, problem *ui.Signal[string]
+	name, link              *ui.Signal[string]
 	revision                *ui.Signal[int]
 	result                  *ui.Signal[*workspaces.ComputerCheck]
 	cancel                  context.CancelFunc
+	closeSheet              func()
 }
 
 func (app *App) manageComputers(preferred string) {
@@ -39,9 +41,11 @@ func (app *App) manageComputers(preferred string) {
 	}
 	p := &computerManager{
 		app: app, selected: ui.NewSignal(preferred), page: ui.NewSignal(""), problem: ui.NewSignal(""),
+		name: ui.NewSignal(""), link: ui.NewSignal(""),
 		revision: ui.NewSignal(0), result: ui.NewSignal[*workspaces.ComputerCheck](nil),
 	}
 	m.computers = p
+	p.presentSheet()
 	app.Bump()
 }
 
@@ -63,9 +67,30 @@ func (p *computerManager) close() {
 		m.computers = nil
 		p.app.Bump()
 	}
+	if closeSheet := p.closeSheet; closeSheet != nil {
+		p.closeSheet = nil
+		closeSheet()
+	}
+}
+
+// Escape backs out of an edit before dismissing the computer list.
+func (p *computerManager) back() {
+	if p.page.Peek() != "" && p.selected.Peek() != "" {
+		p.show("")
+		return
+	}
+	p.close()
 }
 
 func (p *computerManager) show(page string) {
+	// Keep edits across a language change, but never carry them into a new form.
+	name := ""
+	if page == "rename" {
+		item, _ := p.app.WorkspaceHub.Store.Find(p.selected.Peek())
+		name = item.Name
+	}
+	p.name.Set(name)
+	p.link.Set("")
 	p.problem.Set("")
 	p.page.Set(page)
 }

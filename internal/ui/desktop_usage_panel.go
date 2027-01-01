@@ -206,27 +206,6 @@ func (app *App) invalidateUsageViews() {
 	}
 }
 
-// In automatic mode the flyout must follow changes while it is open.
-// A fixed SetTheme would pin the appearance from the first frame.
-func (app *App) bindUsageTheme(c *ui.Context) {
-	light, dark := widgets.DesktopTheme(false), widgets.DesktopTheme(true)
-	apply := func(appearance string) {
-		switch appearance {
-		case "light":
-			c.SetTheme(light)
-		case "dark":
-			c.SetTheme(dark)
-		default:
-			c.SetThemes(light, dark)
-		}
-	}
-	apply(app.Appearance)
-	ui.Watch(func() string {
-		app.revSignal().Get()
-		return app.Appearance
-	}, func(next, _ string) { apply(next) })
-}
-
 func usageIconButton(glyph, label string) ui.Element {
 	b := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(6), s.Align(s.Center), s.Justify(s.Center)).Label(label).Tooltip(label)
 	b.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
@@ -246,7 +225,7 @@ func (app *App) UsagePanelView() {
 		app.revSignal().Get()
 		return app.usagePanelAgents()
 	}, slices.Equal[[]string])
-	app.bindUsageTheme(c)
+	app.bindWindowTheme(c)
 	c.Root().Style(s.Background(s.Transparent))
 	box := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(s.Palette.Text), s.FontSize(widgets.TypeUI)).Label(tr("Usage panel"))
 	solid := func() bool { return !c.Vibrancy().Get() || c.Preferences().ReduceTransparency }

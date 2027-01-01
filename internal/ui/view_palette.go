@@ -50,6 +50,27 @@ func (app *App) setMessageFontSize(size float32) {
 	app.Bump()
 }
 
+// In automatic mode a companion window must follow changes while it is open.
+// A fixed SetTheme would pin the appearance from the first frame.
+func (app *App) bindWindowTheme(c *ui.Context) {
+	light, dark := widgets.DesktopTheme(false), widgets.DesktopTheme(true)
+	apply := func(appearance string) {
+		switch appearance {
+		case "light":
+			c.SetTheme(light)
+		case "dark":
+			c.SetTheme(dark)
+		default:
+			c.SetThemes(light, dark)
+		}
+	}
+	apply(app.Appearance)
+	ui.Watch(func() string {
+		app.revSignal().Get()
+		return app.Appearance
+	}, func(next, _ string) { apply(next) })
+}
+
 // windowBackground fills a new window until its first frame paints.
 func windowBackground(app *App) string {
 	if app.wantsDark() {
