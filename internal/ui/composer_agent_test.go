@@ -1,13 +1,19 @@
 package desktopui
 
 import (
+	"encoding/json"
+	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"miya/internal/agent/catalog"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
 	"miya/internal/controller"
+	"miya/internal/interaction"
 	svcproto "miya/internal/service/protocol"
 )
 
@@ -182,5 +188,78 @@ func TestCodexFastCommandUpdatesSpeedBadgeImmediately(t *testing.T) {
 
 	if slices.Contains(view.Texts(), "2x") {
 		t.Fatalf("2x badge did not disappear immediately after /fast off; texts=%q", view.Texts())
+	}
+}
+
+func TestDesktopComposerHidesSteerWhileBlockingQuestionWaits(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			app, view := motionApp(t)
+			defer view.Close()
+			app.Appearance = theme
+			cc := app.C.(*controller.Controller)
+			ask := interaction.Request{
+				ID:       json.RawMessage(`"antigravity:q1"`),
+				Agent:    catalog.Antigravity,
+				Category: interaction.Questions,
+				Method:   "elicitation/create",
+				ThreadID: "s1",
+				Message:  "The agent has a question.",
+				Questions: []interaction.Question{{
+					ID:       "q1",
+					Question: "接下来希望怎么处理这个问题？",
+					Options:  []interaction.Option{{Label: "只读排查"}, {Label: "直接修复"}},
+				}},
+			}
+			cc.ApplyState(svcproto.State{
+				Cwd:           cc.Cwd,
+				Ready:         true,
+				TurnControls:  true,
+				AgentAccounts: map[string]bool{catalog.Antigravity: true},
+				Threads: []model.Thread{
+					{ID: 1, Agent: catalog.Antigravity, ServerID: "s1", Busy: true, Queue: []model.QueuedMessage{
+						{ID: 1, SendRequest: model.SendRequest{Text: "先帮我核对一下 limit"}},
+					}},
+				},
+				Approvals: []interaction.Request{ask},
+			})
+			cc.SetActive(1)
+			cc.RememberDraft("补充一句")
+			app.Refresh()
+			view.Frame()
+			view.Advance(time.Second)
+
+			if view.HasText(tr("Steer now")) {
+				t.Fatalf("desktop composer showed Steer now while blocking question waited: %q", view.Texts())
+			}
+			if _, ok := view.Find(tr("Steer now")); ok {
+				t.Fatalf("queue steer button visible while blocking question waited")
+			}
+			if dir := os.Getenv("MIYA_SNAPSHOT"); dir != "" {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(dir, "desktop-blocking-question-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, view.Image()); err != nil {
+					f.Close()
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Clearing the blocking question restores Steer now while still busy.
+			cc.SetApprovals(nil)
+			app.Refresh()
+			view.Frame()
+			view.Advance(time.Second)
+			if !view.HasText(tr("Steer now")) {
+				t.Fatalf("desktop composer did not restore Steer now after clearing question: %q", view.Texts())
+			}
+		})
 	}
 }

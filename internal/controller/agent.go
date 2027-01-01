@@ -542,8 +542,9 @@ func (c *Controller) submitExpanded(req model.SendRequest, replaceFrom int) int 
 	}
 	if t.Busy || t.Loading {
 		// A new group message has its own recipient set; don't steer it into
-		// a turn whose recipients have already been fixed.
-		if req.Steer && t.Busy && !t.Loading && !switchesProfile(t, req) {
+		// a turn whose recipients have already been fixed. Nor into a turn
+		// waiting on a blocking permission or question answer.
+		if req.Steer && t.Busy && !t.Loading && !switchesProfile(t, req) && !c.ThreadAwaitsUser(t) {
 			owner, _ := c.BotForPath(c.ThreadWorkspace(t.ID))
 			if len(owner.Members) == 0 && c.BackendOf(t).Steer(t, req) {
 				return t.ID

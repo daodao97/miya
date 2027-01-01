@@ -245,6 +245,96 @@ func TestAntigravitySteerLostReplyIsNotRetried(t *testing.T) {
 	}
 }
 
+func TestAntigravitySkipAskAndSendMessageContinuesCleanly(t *testing.T) {
+	c, d := antigravityController(t)
+	thread := func(id int) model.Thread { return c.ThreadWithID(id) }
+
+	// Case 1: User sends a steer message while an ask_question elicitation is
+	// waiting, then skips the question. The steer must fall back to the queue
+	// and execute cleanly as the next turn without any ACP -32603 error.
+	id := c.Submit(model.SendRequest{Agent: catalog.Antigravity, Text: "ask then steer"})
+	if id == 0 {
+		t.Fatalf("submit failed: %s", c.LastSubmitError)
+	}
+	waitCodexResume(t, c, d, func() bool { return len(c.Approvals()) == 1 })
+	ask := c.Approvals()[0]
+	if ask.Kind() != interaction.Questions {
+		t.Fatalf("expected Questions approval, got %+v", ask)
+	}
+
+	if got := c.Submit(model.SendRequest{ThreadID: id, Text: "follow up while asking", Steer: true}); got != id {
+		t.Fatalf("submit during ask returned %d, want %d", got, id)
+	}
+	if th := thread(id); len(th.Queue) != 1 || th.Queue[0].Text != "follow up while asking" {
+		t.Fatalf("expected steer during ask_question to queue: queue=%+v messages=%+v", th.Queue, th.Messages)
+	}
+	// Clicking "Steer queued message now" while still awaiting the question must keep it queued.
+	c.SteerQueued(id, thread(id).Queue[0].ID)
+	if th := thread(id); len(th.Queue) != 1 {
+		t.Fatalf("SteerQueued moved message while ask_question was pending: queue=%+v", th.Queue)
+	}
+
+	skip := interaction.Response{Action: interaction.Skip}
+	if err := c.PhoneApprovalResponse(remote.Request{Approval: ask.ID, Response: &skip}); err != nil {
+		t.Fatal(err)
+	}
+	waitCodexResume(t, c, d, func() bool {
+		th := thread(id)
+		return !th.Busy && len(th.Queue) == 0 && len(th.Messages) >= 5
+	})
+	th := thread(id)
+	for _, m := range th.Messages {
+		if m.Role == "error" {
+			t.Fatalf("unexpected error after skipping ask + queued follow-up: %+v", th.Messages)
+		}
+	}
+	if len(th.Messages) != 5 ||
+		th.Messages[1].Role != "answer" || !th.Messages[1].QuestionAnswer.Skipped ||
+		th.Messages[2].Content != "Skipped ok" ||
+		th.Messages[3].Role != "user" || th.Messages[3].Content != "follow up while asking" ||
+		th.Messages[4].Content != "Follow-up ok" {
+		t.Fatalf("unexpected transcript after Case 1: %+v", th.Messages)
+	}
+
+	// Case 2: User skips ask_question and immediately steers, hitting the
+	// server-side race where agy has not cleared its waiting state yet and
+	// rejects the steer with ACP -32603 ("Can't add this prompt to session ...:
+	// the running prompt is waiting for a permission or question answer...").
+	// Miya must serialize the cancel reply ahead of the steer, recognize the
+	// -32603 rejection, move the prompt to the queue without poisoning the turn,
+	// and automatically run it once the skipped turn finishes.
+	if got := c.Submit(model.SendRequest{ThreadID: id, Text: "ask then race steer"}); got != id {
+		t.Fatalf("case 2 submit failed: %s", c.LastSubmitError)
+	}
+	waitCodexResume(t, c, d, func() bool { return len(c.Approvals()) == 1 })
+	ask2 := c.Approvals()[0]
+	if err := c.PhoneApprovalResponse(remote.Request{Approval: ask2.ID, Response: &skip}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Submit(model.SendRequest{ThreadID: id, Text: "race after skip", Steer: true}); got != id {
+		t.Fatalf("immediate steer after skip returned %d, want %d", got, id)
+	}
+	waitCodexResume(t, c, d, func() bool {
+		th := thread(id)
+		return !th.Busy && len(th.Queue) == 0 && len(th.Messages) >= 10
+	})
+	th = thread(id)
+	for _, m := range th.Messages {
+		if m.Role == "error" {
+			t.Fatalf("unexpected error after skip + immediate steer race: %+v", th.Messages)
+		}
+	}
+	tail := th.Messages[5:]
+	if len(tail) != 5 ||
+		tail[0].Role != "user" || tail[0].Content != "ask then race steer" ||
+		tail[1].Role != "answer" || !tail[1].QuestionAnswer.Skipped ||
+		tail[2].Content != "Skipped ok" ||
+		tail[3].Role != "user" || tail[3].Content != "race after skip" ||
+		tail[4].Content != "Follow-up ok" {
+		t.Fatalf("unexpected transcript after Case 2: %+v", tail)
+	}
+}
+
 func TestAntigravityDelegationDrainsQueuedMessageAfterCompletion(t *testing.T) {
 	mcpEnabled := mcpconfig.Enabled
 	mcpconfig.Enabled = true
@@ -402,6 +492,35 @@ while IFS= read -r line; do
       *'"method":"session/prompt"'*'"text":"reject"'*)
         chunk still
         printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"invalid params"}}\n' "$id"
+        ;;
+      *'"method":"session/prompt"'*'"text":"ask then steer"'*)
+        printf '%s\n' '{"jsonrpc":"2.0","id":"ask-skip","method":"elicitation/create","params":{"sessionId":"fixture-chat","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"Next step?","oneOf":[{"const":"fix","title":"Fix it"},{"const":"readonly","title":"Read-only"}]}},"required":["q1"]}}}'
+        IFS= read -r answer
+        case "$answer" in *'"id":"ask-skip"'*'"action":"cancel"'*) ;; *) exit 10 ;; esac
+        printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Skipped ok"}}}}'
+        reply '{"stopReason":"end_turn"}'
+        ;;
+      *'"method":"session/prompt"'*'"text":"ask then race steer"'*)
+        active=$id
+        printf '%s\n' '{"jsonrpc":"2.0","id":"ask-race","method":"elicitation/create","params":{"sessionId":"fixture-chat","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"Next step?","oneOf":[{"const":"fix","title":"Fix it"},{"const":"readonly","title":"Read-only"}]}},"required":["q1"]}}}'
+        IFS= read -r answer
+        case "$answer" in *'"id":"ask-race"'*'"action":"cancel"'*) ;; *) exit 11 ;; esac
+        IFS= read -r steer
+        steer_id=${steer#*'"id":'}
+        steer_id=${steer_id%%,*}
+        case "$steer" in
+          *'"method":"session/prompt"'*'"text":"race after skip"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"Can'\''t add this prompt to session fixture-chat: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again"}}\n' "$steer_id"
+            ;;
+          *) exit 12 ;;
+        esac
+        printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Skipped ok"}}}}'
+        id=$active
+        reply '{"stopReason":"end_turn"}'
+        ;;
+      *'"method":"session/prompt"'*'"text":"follow up while asking"'*|*'"method":"session/prompt"'*'"text":"race after skip"'*)
+        printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-chat","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Follow-up ok"}}}}'
+        reply '{"stopReason":"end_turn"}'
         ;;
       *'"method":"session/cancel"'*)
         chunk " running"

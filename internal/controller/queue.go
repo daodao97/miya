@@ -132,7 +132,7 @@ func (c *Controller) SteerQueued(threadID, queuedID int) {
 		return
 	}
 	t := c.ThreadWithID(threadID)
-	if !t.Busy || t.Loading {
+	if !t.Busy || t.Loading || c.ThreadAwaitsUser(t) {
 		return
 	}
 	if owner, _ := c.BotForPath(c.ThreadWorkspace(threadID)); len(owner.Members) > 0 {

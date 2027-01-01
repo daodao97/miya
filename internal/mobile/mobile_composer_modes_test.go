@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -921,5 +922,121 @@ func TestModelWheelResetsWhenSwitchingAgentInPanel(t *testing.T) {
 	center := second.X + second.W/2
 	if center < 195-3 || center > 195+3 {
 		t.Fatalf("after switching agent, Gemini 4 Neon center = %.2f, want ~195 (wheel X = %.2f)", center, m.wheel.scroll.X())
+	}
+}
+
+func TestComposerHidesSteerWhileBlockingQuestionWaits(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{"light", false},
+		{"dark", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := composerApp(t)
+			th := m.Viewer.Current()
+			th.Agent = catalog.Antigravity
+			th.Busy = true
+			m.State.Projects[0].Threads[0] = th
+			m.Viewer.SetThreads([]model.Thread{th})
+			m.Draft = "先帮我核对一下 limit"
+			ask := interaction.Request{
+				ID:       json.RawMessage(`"antigravity:q1"`),
+				Agent:    catalog.Antigravity,
+				Category: interaction.Questions,
+				Method:   "elicitation/create",
+				ThreadID: th.ServerID,
+				Message:  "The agent has a question.",
+				Questions: []interaction.Question{{
+					ID:       "q1",
+					Question: "接下来希望怎么处理这个问题？",
+					Options:  []interaction.Option{{Label: "只读排查"}, {Label: "直接修复"}},
+				}},
+			}
+			m.State.Approvals = []interaction.Request{ask}
+			m.Viewer.setApprovals(m.State.Approvals)
+
+			tt := ui.NewTester(m.ViewRoot, 390, 844)
+			defer tt.Close()
+			tt.SetLocale("zh-Hans")
+			tt.SetDark(tc.dark)
+			tt.SetExtendIntoSafeArea(true)
+			tt.SetInsets(59, 0, 34, 0)
+			tt.SetScale(3)
+			tt.Advance(200 * time.Millisecond)
+
+			saveVoiceSnapshot(t, tt, "composer-blocking-question-"+tc.name)
+			if _, ok := tt.Find(tr("Steer now")); ok {
+				t.Fatal("Steer button shown while a blocking question is pending")
+			}
+			if _, ok := tt.Find(tr("Add to queue")); !ok {
+				t.Fatalf("Add to queue button missing while blocking question is pending: %v", tt.Texts())
+			}
+
+			// Answering/skipping the question restores Steer while still busy.
+			m.State.Approvals = nil
+			m.Viewer.setApprovals(nil)
+			m.Refresh()
+			tt.Advance(200 * time.Millisecond)
+			if _, ok := tt.Find(tr("Steer now")); !ok {
+				t.Fatalf("Steer button did not reappear after clearing blocking question: %v", tt.Texts())
+			}
+
+			// Non-blocking async questions must still allow Steer.
+			asyncAsk := ask
+			asyncAsk.Async = true
+			m.State.Approvals = []interaction.Request{asyncAsk}
+			m.Viewer.setApprovals(m.State.Approvals)
+			m.Refresh()
+			tt.Advance(200 * time.Millisecond)
+			if _, ok := tt.Find(tr("Steer now")); !ok {
+				t.Fatalf("Steer button hidden for non-blocking async question: %v", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestDenyAndReplyOrdersRespondBeforeSendOnWire(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	_, _ = runMainPump(t)
+	m := composerApp(t)
+	askCommand(m)
+	m.Draft = "use go vet instead"
+	clientSide, serverSide := net.Pipe()
+	client, server := remote.NewPipeConn(clientSide), remote.NewPipeConn(serverSide)
+	m.Conn = client
+	t.Cleanup(func() { client.Close(); server.Close() })
+
+	ops := make(chan string, 4)
+	go func() {
+		for i := 0; i < 2; i++ {
+			var r remote.Request
+			if err := server.Receive(&r); err != nil {
+				return
+			}
+			ops <- r.Op
+		}
+	}()
+
+	tt := ui.NewTester(m.ViewRoot, 390, 750)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click(tr("Deny and reply")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := make([]string, 0, 2)
+	deadline := time.After(2 * time.Second)
+	for len(got) < 2 {
+		select {
+		case op := <-ops:
+			got = append(got, op)
+		case <-deadline:
+			t.Fatalf("timed out waiting for wire requests, got %v", got)
+		}
+	}
+	if got[0] != "respond" || got[1] != "send" {
+		t.Fatalf("wire order = %v, want [respond send]", got)
 	}
 }

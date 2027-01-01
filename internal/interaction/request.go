@@ -103,6 +103,20 @@ func (r Request) Kind() Kind {
 	}
 }
 
+// BlocksTurn reports whether this request pauses the active turn until the
+// user answers it. Async questions and automation reviews do not hold up the
+// running turn.
+func (r Request) BlocksTurn() bool {
+	if r.Async {
+		return false
+	}
+	var id string
+	if json.Unmarshal(r.ID, &id) == nil && strings.HasPrefix(id, "miya:review:") {
+		return false
+	}
+	return true
+}
+
 func (r Request) Owner() string {
 	if r.Agent != "" {
 		return r.Agent

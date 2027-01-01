@@ -241,6 +241,7 @@ type App struct {
 	Sending           bool
 	Outbox            []*mobilePendingSend
 	sending           *mobilePendingSend
+	lastApprovalWrite chan struct{}
 	nextSendID        int
 	composerEpoch     uint64
 	pendingProjection *mobileSendProjection
@@ -1349,6 +1350,15 @@ func (m *App) ApprovalsFor(serverID string) []interaction.Request {
 		}
 	}
 	return out
+}
+
+func (m *App) threadAwaitsUser() bool {
+	for _, a := range m.ApprovalsFor(m.Viewer.Current().ServerID) {
+		if a.BlocksTurn() {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *App) resetComposer() {
@@ -2955,8 +2965,12 @@ func (m *App) renderComposer(route, agent string, chat botComposer) {
 				m.revision().Get()
 				return strings.TrimSpace(m.Draft) != "" || len(m.Images) > 0
 			})
+			awaitingUser := ui.NewMemo(func() bool {
+				m.revision().Get()
+				return m.threadAwaitsUser()
+			})
 			steerAvailable := func() bool {
-				return !chat.group && busy.Get() && hasDraft.Get() && !asking && m.activeAgentDevice().ID == ""
+				return !chat.group && busy.Get() && hasDraft.Get() && !asking && !awaitingUser.Get() && m.activeAgentDevice().ID == ""
 			}
 			showEffort := func() bool {
 				return chat.id == "" && len(levels) > 0 && c.Size().Get().Width >= 360 && m.textScale <= 1.3 && !steerAvailable()

@@ -54,8 +54,15 @@ func (m *App) submitApproval(a interaction.Request, reply interaction.Response, 
 	m.ApprovalPending[id] = true
 	delete(m.FormErrors, id)
 	conn, gen := m.Conn, m.Generation
+	prevWrite := m.lastApprovalWrite
+	written := make(chan struct{})
+	m.lastApprovalWrite = written
 	r := remote.Request{Response: &reply, ApprovalVersion: phoneproto.ApprovalFingerprint(a), Op: "respond", Approval: a.ID, Result: raw, Allow: reply.Action == interaction.Allow, Remember: remember}
 	go func() {
+		defer close(written)
+		if prevWrite != nil {
+			<-prevWrite
+		}
 		if err := conn.Send(r); err != nil {
 			m.onMain(gen, func() {
 				delete(m.ApprovalPending, id)

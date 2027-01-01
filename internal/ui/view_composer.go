@@ -13,6 +13,7 @@ import (
 
 	"miya/internal/agent"
 	"miya/internal/agent/profile"
+	"miya/internal/appmodel"
 	"miya/internal/chat/composer"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
@@ -201,7 +202,7 @@ func (app *App) composerBox(mode composerMode) {
 					label = tr("Add to queue")
 				}
 				disabled := cur.ReadOnly || cur.TaskPending || !cc.BackendReady() || (!cur.Busy && (cur.Loading || !hasDraft))
-				if cur.Busy && hasDraft && !mode.group && cur.AgentDevice.ID == "" {
+				if cur.Busy && hasDraft && !mode.group && cur.AgentDevice.ID == "" && !app.threadAwaitsUser(cur) {
 					q := widgets.Quiet().Key("steer-draft").Label(tr("Steer now")).Tooltip(tr("Insert message into the current turn · ⌘Enter"))
 					q.Children(func() {
 						widgets.Icon("arrow-up", 14, widgets.Muted)
@@ -547,9 +548,15 @@ func (app *App) composerInput(inBot bool) {
 		minLines = 1
 		if cur.Busy {
 			placeholder = tr("Enter to queue, ⌘Enter to steer now")
+			if app.threadAwaitsUser(cur) {
+				placeholder = tr("Enter to queue")
+			}
 		}
 	} else if cur.Busy {
 		placeholder = tr("Enter to queue, ⌘Enter to steer now")
+		if app.threadAwaitsUser(cur) {
+			placeholder = tr("Enter to queue")
+		}
 	}
 	if cc.CurrentAgentDevice().ID != "" {
 		placeholder = tr("Message… @ Project files")
@@ -1074,6 +1081,21 @@ func permissionChoices() []permissionChoice {
 		{value: "on-failure", title: tr("Automatic approval"), detail: tr("Request approval only for detected risky actions"), icon: "shield-check", color: widgets.Muted},
 		{value: "never", title: tr("Full access"), detail: tr("Unrestricted access to the internet and any file on your computer"), icon: "shield-exclamation", color: widgets.RiskInk},
 	}
+}
+
+func (app *App) threadAwaitsUser(t model.Thread) bool {
+	if t.ID == 0 {
+		return false
+	}
+	for _, a := range app.C.State().Approvals() {
+		if !a.BlocksTurn() {
+			continue
+		}
+		if at, ok := appmodel.MatchApprovalThread(app.C.AllThreads(), a); ok && at.ID == t.ID {
+			return true
+		}
+	}
+	return false
 }
 
 func permissionChoiceFor(policy string) permissionChoice {

@@ -141,6 +141,7 @@ func (m *App) resumePendingSend() {
 
 func (m *App) transmitSend(p *mobilePendingSend) {
 	conn, gen := m.Conn, m.Generation
+	waitApproval := m.lastApprovalWrite
 	p.checkingReceipt = false
 	if m.State.SendReceipts && p.request.RequestID == "" {
 		p.request.RequestID = rand.Text()
@@ -156,6 +157,9 @@ func (m *App) transmitSend(p *mobilePendingSend) {
 	go func() {
 		images, err := phonetransfer.ReadImagesForLink(paths, optimizeRemote)
 		if err == nil {
+			if waitApproval != nil {
+				<-waitApproval
+			}
 			r.Images = images
 			err = conn.Send(r)
 		}

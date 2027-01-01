@@ -36,6 +36,7 @@ type Run struct {
 	stopTimer     *time.Timer
 	promptWritten chan struct{}
 	lastWrite     chan struct{}
+	lastReply     chan struct{}
 	binary        string
 	inlineImages  bool
 	pending       int

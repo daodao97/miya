@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"miya/internal/agent/antigravity/native"
@@ -15,10 +16,10 @@ import (
 func (b *Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 	c := b.host
 	run := c.Run(t.ID)
-	if run == nil || !run.streaming || run.stopping || !run.promptSent() || !run.client.Alive() || run.ctx.Err() != nil {
+	if run == nil || !run.streaming || run.stopping || !run.promptSent() || len(run.approvals) > 0 || !run.client.Alive() || run.ctx.Err() != nil {
 		return false
 	}
-	previous, written := run.lastWrite, make(chan struct{})
+	previous, replyWait, written := run.lastWrite, run.lastReply, make(chan struct{})
 	run.lastWrite = written
 	run.pending++
 	req.Steer = true
@@ -31,15 +32,49 @@ func (b *Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 	})
 	cwd, ref := c.ThreadWorkspace(t.ID), c.ThreadRef(t).URL()
 	go func() {
-		<-previous
+		select {
+		case <-previous:
+		case <-run.ctx.Done():
+		}
+		if replyWait != nil {
+			select {
+			case <-replyWait:
+			case <-run.ctx.Done():
+			}
+		}
 		mem := c.Memories().PrepareInput(t, req, cwd, ref)
 		input, err := promptInput(run.binary, composer.CollaborationTaggedInput(mem.Text(req.Text), req.Parts), req.Attachments, run.inlineImages)
 		var reason string
 		sent := false
 		if err == nil {
-			active, _ := async.OnMain(run.ctx, c.Dispatch, func() bool {
-				return c.Run(t.ID) == run && !run.stopping
-			})
+			active := false
+			for {
+				type steerCheck struct {
+					ok    bool
+					reply chan struct{}
+				}
+				check, ok := async.OnMain(run.ctx, c.Dispatch, func() steerCheck {
+					if c.Run(t.ID) != run || !run.streaming || run.stopping || len(run.approvals) > 0 {
+						return steerCheck{}
+					}
+					return steerCheck{ok: true, reply: run.lastReply}
+				})
+				if !ok || !check.ok {
+					break
+				}
+				if check.reply == nil || check.reply == replyWait {
+					active = true
+					break
+				}
+				replyWait = check.reply
+				select {
+				case <-replyWait:
+				case <-run.ctx.Done():
+				}
+				if run.ctx.Err() != nil {
+					break
+				}
+			}
 			if active {
 				reason, err = run.client.Prompt(run.ctx, run.sessionID, input, func() {
 					sent = true
@@ -51,8 +86,7 @@ func (b *Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 			close(written)
 		}
 		// Only retry a known rejection. A lost reply may follow delivery.
-		var rpc *native.RPCError
-		rejected := !sent || errors.As(err, &rpc) && (rpc.Code == -32601 || rpc.Code == -32602 || rpc.Code == -32002)
+		rejected := !sent || steerRejected(err)
 		mem.Finish(!rejected)
 		c.Dispatch(func() {
 			if rejected {
@@ -66,6 +100,28 @@ func (b *Adapter) Steer(t model.Thread, req model.SendRequest) bool {
 		})
 	}()
 	return true
+}
+
+// steerRejected reports ACP RPC errors that prove agy refused the steered
+// session/prompt before adding it to the session. In particular, agy rejects a
+// steer with -32603 when the active prompt is still waiting for a permission
+// or elicitation/question answer (including right after a reply is sent).
+func steerRejected(err error) bool {
+	var rpc *native.RPCError
+	if !errors.As(err, &rpc) {
+		return false
+	}
+	switch rpc.Code {
+	case -32600, -32601, -32602, -32002:
+		return true
+	case -32603:
+		msg := strings.ToLower(rpc.Message)
+		return strings.Contains(msg, "can't add this prompt") ||
+			strings.Contains(msg, "cannot add this prompt") ||
+			strings.Contains(msg, "waiting for a permission or question answer")
+	default:
+		return false
+	}
 }
 
 // ACP chunks and tools are indexed by transcript position. Preserve their

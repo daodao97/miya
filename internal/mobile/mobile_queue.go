@@ -102,7 +102,10 @@ func (m *App) queueRow(q model.QueuedMessage, busy *ui.Memo[bool], group bool) {
 			text += fmt.Sprintf(tr(" · %d attachments"), len(q.Attachments))
 		}
 		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(m.Font(14)))
-		ui.Show(func() bool { return !group && busy.Get() }, func() {
+		ui.Show(func() bool {
+			m.revision().Get()
+			return !group && busy.Get() && !m.threadAwaitsUser()
+		}, func() {
 			b := m.phoneButton().Style(s.Width(44), s.Height(44), s.Padding(0), s.Radius(22), s.Justify(s.Center)).Label(tr("Steer queued message now"))
 			b.Children(func() { widgets.Icon("arrow-up", 17, p.link) })
 			b.OnClick(func() {

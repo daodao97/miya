@@ -180,7 +180,9 @@ func (b *Adapter) reply(threadID int, a interaction.Request, response interactio
 		}
 		delete(run.approvals, string(a.ID))
 		b.host.RemoveRequest(a.ID)
-		go replyForm(run.client, p.nativeID, result)
+		b.enqueueReply(run, func(client *native.Client) {
+			replyForm(client, p.nativeID, result)
+		})
 		return true
 	}
 	option := ""
@@ -195,8 +197,26 @@ func (b *Adapter) reply(threadID int, a interaction.Request, response interactio
 	}
 	delete(run.approvals, string(a.ID))
 	b.host.RemoveRequest(a.ID)
-	go replyPermission(run.client, p.nativeID, p.permission, option)
+	b.enqueueReply(run, func(client *native.Client) {
+		replyPermission(client, p.nativeID, p.permission, option)
+	})
 	return true
+}
+
+// enqueueReply serializes permission and elicitation replies onto run.lastReply
+// so a steer sent immediately afterwards cannot overtake the reply on ACP stdin.
+func (b *Adapter) enqueueReply(run *Run, send func(*native.Client)) {
+	client := run.client
+	prev := run.lastReply
+	done := make(chan struct{})
+	run.lastReply = done
+	go func() {
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
+		send(client)
+	}()
 }
 
 func (b *Adapter) takeApprovals(run *Run) []pendingApproval {

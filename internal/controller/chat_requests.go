@@ -137,7 +137,7 @@ func (c *Controller) ThreadAwaitsUser(t model.Thread) bool {
 	for _, a := range c.Approvals() {
 		// A review does not hold up the run that asked: it already ended
 		// the call, and the decision comes as a new wake.
-		if _, review := reviewOfApproval(a); review || a.Async {
+		if !a.BlocksTurn() {
 			continue
 		}
 		if at, ok := c.approvalThread(a); ok && at.ID == t.ID {

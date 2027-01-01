@@ -54,3 +54,24 @@ func TestQuestionSelectionsAndOptionalWriteIn(t *testing.T) {
 		t.Fatal("accepted a scalar for a multi-select")
 	}
 }
+
+func TestRequestBlocksTurn(t *testing.T) {
+	cases := []struct {
+		name string
+		req  Request
+		want bool
+	}{
+		{"blocking permission", Request{ID: json.RawMessage(`"antigravity:p1"`), Category: Approval}, true},
+		{"blocking question", Request{ID: json.RawMessage(`"antigravity:q1"`), Category: Questions}, true},
+		{"blocking form", Request{ID: json.RawMessage(`"codex:f1"`), Category: Form}, true},
+		{"async question", Request{ID: json.RawMessage(`"codex:async:1"`), Category: Questions, Async: true}, false},
+		{"automation review", Request{ID: json.RawMessage(`"miya:review:r1"`), Category: Approval}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.req.BlocksTurn(); got != tc.want {
+				t.Fatalf("BlocksTurn() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
