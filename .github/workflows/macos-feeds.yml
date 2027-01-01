@@ -1,0 +1,43 @@
+name: Re-sign macOS update feeds
+
+# Reuse the published, signed universal archive. This job has no permission
+# to change a release. It returns just the two manifests for review.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare the signer and download the original release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go build -o "$RUNNER_TEMP/macos-feeds" ./scripts/macos-feeds
+          version=$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
+          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern "miya-$version-darwin-universal.tar.gz" --pattern update-darwin-universal.json
+      - name: Verify the universal update and sign the two targets
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: '"$RUNNER_TEMP/macos-feeds" -sign dist'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-update-feeds
+          path: |
+            dist/update-darwin-arm64.json
+            dist/update-darwin-amd64.json
+          if-no-files-found: error
+          retention-days: 1

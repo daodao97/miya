@@ -66,6 +66,8 @@ MIYA_DESKTOP_VIRTUAL_PROBE=1 go test ./internal/desktop/control -run '^TestLiveV
 ## 发布与 APNs 注意事项
 
 - 推送 `v*` 标签后会自动正式发布 GitHub Release，并在发布完成后直接派发 `main` 分支的 TestFlight 公开测试构建；若手动在 GitHub 发布草稿 Release，仍会由 [.github/workflows/testflight-release.yml](../.github/workflows/testflight-release.yml) 触发 TestFlight（主构建配置见 [.github/workflows/package.yml](../.github/workflows/package.yml)）。
+- macOS 应用内更新共用 `miya-<版本>-darwin-universal.tar.gz`。MyGo 的 `signature2` 包含目标架构，`update-darwin-{universal,arm64,amd64}.json` 必须分别签名。用与发布版本一致的 `mygo.json` 执行 `go run ./scripts/macos-feeds <发布文件目录>` 可离线验签。
+- 已发布版本需要补签时，在 `main` 手动运行 [Re-sign macOS update feeds](../.github/workflows/macos-feeds.yml)。工作流校验当前 `mygo.json` 版本的原始通用包和清单，只生成两份架构清单供复核。验签通过后仅替换对应 Release 中的 `update-darwin-arm64.json` 和 `update-darwin-amd64.json`。远程工作区使用独立的 `miya-update-*.json`。
 - 若同版本已有构建在 Apple 审核中，需等审核结束后重跑发布任务；公开测试获批后重跑公开分发任务更新 `update-ios.json`。
 - 正式签名 Android APK 与调试签名包不可覆盖安装，首次切换需卸载重装。
 - APNs 发送端配置：`go run ./scripts/apns setup -team XNDA84PBM3 -environment <sandbox|production> /path/to/AuthKey_KEYID.p8`（可用 `go run ./scripts/apns status` 核验）。

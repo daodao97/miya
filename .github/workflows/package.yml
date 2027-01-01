@@ -115,13 +115,9 @@ jobs:
           out="$RUNNER_TEMP/dist"
           ./scripts/package-macos.sh -o "$out"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # All three feeds share the archive, but MyGo signs the target name too.
             test -s "$out/darwin-universal/miya-${GITHUB_REF_NAME#v}-darwin-universal.tar.gz"
-            test -s "$out/darwin-universal/update-darwin-universal.json"
-            # Existing updater binaries request the feed for their architecture.
-            # Both feeds can point to the same signed universal archive.
-            for arch in arm64 amd64; do
-              cp "$out/darwin-universal/update-darwin-universal.json" "$out/darwin-universal/update-darwin-$arch.json"
-            done
+            go run ./scripts/macos-feeds -sign "$out/darwin-universal"
           fi
           dmg=$(find "$out" -name '*.dmg' -print -quit)
           if [ -z "$dmg" ]; then echo 'mygo build produced no disk image' >&2; exit 1; fi
@@ -503,6 +499,14 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify all macOS updater feeds against the release archive
+        run: |
+          python3 scripts/ci-config.py --version "$GITHUB_REF_NAME"
+          go run ./scripts/macos-feeds artifacts
       - name: Publish release with the packages
         env:
           GH_TOKEN: ${{ github.token }}
