@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"miya/internal/desktop"
 	"miya/internal/desktopvideo"
 	"miya/internal/uiruntime"
@@ -23,6 +25,7 @@ func (p *peerDesktop) startStreaming() {
 	ctx, cancel := context.WithCancel(leaseCtx)
 	p.streamCtx, p.streamCancel = ctx, cancel
 	p.image = nil
+	p.bump()
 	apply := func(f func()) {
 		p.apply(leaseCtx, func() {
 			if p.streamCtx == ctx {
@@ -36,6 +39,8 @@ func (p *peerDesktop) startStreaming() {
 			p.discardInput()
 			p.image = nil
 			p.session.FrameStream = false
+			p.bump()
+			p.poll()
 		})
 		dialCtx, stop := context.WithTimeout(ctx, 8*time.Second)
 		var opts desktop.FrameOptions
@@ -55,6 +60,10 @@ func (p *peerDesktop) startStreaming() {
 		apply(func() { p.stream = stream })
 		var pictures desktopvideo.PictureDecoder
 		defer pictures.Close()
+		var firstFrame time.Time
+		var decodeTime time.Duration
+		var decodedFrames int
+		lastReport := time.Now()
 		for {
 			readCtx, done := context.WithTimeout(ctx, 10*time.Second)
 			data, notice, err := stream.Receive(readCtx)
@@ -80,23 +89,50 @@ func (p *peerDesktop) startStreaming() {
 				})
 				continue
 			}
+			if stream.TakeVideoDiscontinuity() {
+				pictures.Close()
+			}
+			decodeStart := time.Now()
 			frame, hash, err := pictures.Decode(data, opts.Codec != "")
 			if err != nil {
+				if stream.HasUDP() && !firstFrame.IsZero() && desktopvideo.IsVideo(data) && !desktopvideo.IsKeyFrame(data) {
+					stream.RequestKeyFrame()
+					continue
+				}
 				return
 			}
 			if frame == nil {
 				continue
 			}
+			if firstFrame.IsZero() {
+				firstFrame = decodeStart
+			}
 			applied := make(chan struct{})
 			apply(func() {
 				defer close(applied)
+				oldW, oldH := ui.ImageSize(p.image)
 				bitmap := uiruntime.UpdateStreamBitmap(p.image, frame)
+				newW, newH := ui.ImageSize(bitmap)
 				p.receiveFrame(bitmap, hash, false, nil)
+				if p.zoom > 1 && (oldW != newW || oldH != newH) {
+					p.bumpViewport()
+				}
 			})
 			select {
 			case <-ctx.Done():
 				return
 			case <-applied:
+			}
+			decodeTime += time.Since(decodeStart)
+			decodedFrames++
+			if time.Since(lastReport) >= time.Second {
+				reportCtx, stopReport := context.WithTimeout(ctx, 2*time.Second)
+				reportErr := stream.ReportDecode(reportCtx, decodeTime/time.Duration(decodedFrames))
+				stopReport()
+				if reportErr != nil {
+					return
+				}
+				lastReport, decodeTime, decodedFrames = time.Now(), 0, 0
 			}
 		}
 	}()

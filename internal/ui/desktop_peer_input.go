@@ -106,6 +106,7 @@ func (p *peerDesktop) handleInput(ev widgets.ViewportInput) bool {
 		ratio := p.zoom / oldZoom
 		p.panX = ev.X - p.viewport.W/2 - (float32(x)-0.5)*r.W*ratio
 		p.panY = ev.Y - p.viewport.H/2 - (float32(y)-0.5)*r.H*ratio
+		p.bumpViewport()
 		return true
 	case ui.InputText:
 		p.enqueue(desktop.Input{Kind: "text", Text: ev.Text})
@@ -192,6 +193,7 @@ func (p *peerDesktop) enqueue(in desktop.Input) {
 	}
 	if len(p.queue) >= 64 {
 		p.status = tr("Input is too frequent")
+		p.bump()
 		return
 	}
 	p.queue = append(p.queue, in)

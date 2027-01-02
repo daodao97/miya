@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"miya/internal/widgets"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -12,7 +11,9 @@ import (
 
 	"miya/internal/desktop"
 	"miya/internal/desktop/control"
+	"miya/internal/remote"
 	"miya/internal/uiruntime"
+	"miya/internal/widgets"
 )
 
 // The viewer stays bound to the workspace that opened it, even if the main
@@ -42,6 +43,8 @@ type peerDesktop struct {
 	lastFrameRequest, frameBackoff time.Time
 	scrollingUntil                 time.Time
 	nextPrivacy                    time.Time
+	pollTimer                      *time.Timer
+	privacyTimer                   *time.Timer
 	status                         string
 	frameError                     string
 	image                          ui.ImageSource
@@ -49,12 +52,78 @@ type peerDesktop struct {
 	locked, privacy                bool
 	password                       string
 
+	rev         *ui.Signal[uint64]
+	viewportRev *ui.Signal[uint64]
+	passwordSig *ui.Signal[string]
+	searchSig   *ui.Signal[string]
+
+	// Optional test hooks; nil in production.
+	updateFn     func(func())
+	openPairedFn func(context.Context, *remote.Conn) (*control.Client, <-chan struct{}, error)
+
 	viewport         ui.Rect
 	focus            ui.Element
 	press            *widgets.ViewportInput
 	queue            []desktop.Input
 	scrollX, scrollY float32
 	zoom, panX, panY float32
+}
+
+func (p *peerDesktop) revSignal() *ui.Signal[uint64] {
+	if p.rev == nil {
+		p.rev = ui.NewSignal[uint64](0)
+	}
+	return p.rev
+}
+
+func (p *peerDesktop) bump() {
+	p.revSignal().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (p *peerDesktop) viewportRevSignal() *ui.Signal[uint64] {
+	if p.viewportRev == nil {
+		p.viewportRev = ui.NewSignal[uint64](0)
+	}
+	return p.viewportRev
+}
+
+func (p *peerDesktop) bumpViewport() {
+	p.viewportRevSignal().Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (p *peerDesktop) passwordSignal() *ui.Signal[string] {
+	if p.passwordSig == nil {
+		p.passwordSig = ui.NewSignal(p.password)
+	}
+	return p.passwordSig
+}
+
+func (p *peerDesktop) currentPassword() string {
+	if p.passwordSig != nil {
+		return p.passwordSig.Peek()
+	}
+	return p.password
+}
+
+func (p *peerDesktop) setPassword(v string) {
+	p.password = v
+	if p.passwordSig != nil && p.passwordSig.Peek() != v {
+		p.passwordSig.Set(v)
+	}
+}
+
+func (p *peerDesktop) searchSignal() *ui.Signal[string] {
+	if p.searchSig == nil {
+		p.searchSig = ui.NewSignal(p.search)
+	}
+	return p.searchSig
+}
+
+func (p *peerDesktop) setSearch(v string) {
+	p.search = v
+	if p.searchSig != nil && p.searchSig.Peek() != v {
+		p.searchSig.Set(v)
+	}
 }
 
 func (m *DesktopWorkspaces) openPeerDesktop(app *App) {
@@ -65,6 +134,7 @@ func (m *DesktopWorkspaces) openPeerDesktop(app *App) {
 	if p := m.peerDesktop; p != nil && !p.window.IsDestroyed() {
 		if p.app == app {
 			p.window.Show()
+			p.window.Focus()
 			return
 		}
 		p.end("")
@@ -89,16 +159,36 @@ func (m *DesktopWorkspaces) openPeerDesktop(app *App) {
 }
 
 func (p *peerDesktop) apply(ctx context.Context, f func()) {
-	if ctx.Err() == nil {
-		p.window.Update(func() {
-			if ctx.Err() == nil && p.ctx == ctx {
-				f()
-			}
-		})
+	if ctx == nil || ctx.Err() != nil {
+		return
+	}
+	update := p.updateFn
+	if update == nil {
+		if p.window == nil || p.window.IsDestroyed() {
+			return
+		}
+		update = p.window.Update
+	}
+	update(func() {
+		if ctx.Err() == nil && p.ctx == ctx {
+			f()
+		}
+	})
+}
+
+func (p *peerDesktop) stopTimers() {
+	if p.pollTimer != nil {
+		p.pollTimer.Stop()
+		p.pollTimer = nil
+	}
+	if p.privacyTimer != nil {
+		p.privacyTimer.Stop()
+		p.privacyTimer = nil
 	}
 }
 
 func (p *peerDesktop) end(status string) {
+	p.stopTimers()
 	p.stopStreaming()
 	if p.cancel != nil {
 		p.cancel()
@@ -109,39 +199,61 @@ func (p *peerDesktop) end(status string) {
 	p.image, p.pending = nil, nil
 	p.discardInput()
 	p.zoom, p.panX, p.panY = 1, 0, 0
-	p.status, p.picker, p.target, p.password = status, "", "", ""
+	p.status, p.picker, p.target = status, "", ""
+	p.setPassword("")
+	p.setSearch("")
 	p.frameError = ""
 	p.lastFrameRequest, p.frameBackoff = time.Time{}, time.Time{}
 	p.nextPrivacy = time.Time{}
 	p.locked, p.privacy = false, false
+	p.bumpViewport()
+	p.bump()
 }
 
 func (p *peerDesktop) connect() {
 	p.end("")
-	link := p.app.C.State().Remote
-	if !link.Connected() || link.Wire() == nil {
-		p.status = tr("Connection lost. Reconnect to retry.")
-		return
+	openPaired := p.openPairedFn
+	var wire *remote.Conn
+	if openPaired == nil {
+		if p.app == nil || p.app.C == nil {
+			p.status = tr("Connection lost. Reconnect to retry.")
+			p.bump()
+			return
+		}
+		link := p.app.C.State().Remote
+		if !link.Connected() || link.Wire() == nil {
+			p.status = tr("Connection lost. Reconnect to retry.")
+			p.bump()
+			return
+		}
+		wire = link.Wire()
+		openPaired = control.OpenPaired
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.ctx, p.cancel, p.busy = ctx, cancel, true
 	p.status = tr("Connecting to Mac")
-	wire := link.Wire()
+	p.bump()
 	go func() {
-		client, done, err := control.OpenPaired(ctx, wire)
+		client, done, err := openPaired(ctx, wire)
 		var session control.Session
 		var displays []desktop.Display
 		if err == nil {
-			session, err = client.Session(ctx)
+			setupCtx, stopSetup := context.WithTimeout(ctx, 20*time.Second)
+			session, err = client.Session(setupCtx)
+			if err == nil && session.Pick && session.Displays {
+				displays, err = client.Displays(setupCtx)
+			}
+			stopSetup()
 		}
-		if err == nil && session.Pick && session.Displays {
-			displays, err = client.Displays(ctx)
+		if err != nil {
+			message := err.Error()
+			if errors.Is(err, context.DeadlineExceeded) {
+				message = tr("Remote desktop is not responding. Try again.")
+			}
+			p.apply(ctx, func() { p.end(message) })
+			return
 		}
 		p.apply(ctx, func() {
-			if err != nil {
-				p.end(err.Error())
-				return
-			}
 			p.client, p.session, p.displays = client, session, displays
 			p.busy, p.status = false, ""
 			switch {
@@ -151,6 +263,7 @@ func (p *peerDesktop) connect() {
 				p.selectTarget(displays[0], desktop.Window{})
 			default:
 				p.picker = "displays"
+				p.bump()
 			}
 		})
 		if done != nil {
@@ -172,13 +285,17 @@ func (p *peerDesktop) work(run func(context.Context, *control.Client) func()) {
 	ctx, client := p.ctx, p.client
 	p.busy, p.status = true, ""
 	p.discardInput()
+	p.stopTimers()
 	p.stopStreaming()
+	p.bump()
 	p.pending = func() {
 		go func() {
 			apply := run(ctx, client)
 			p.apply(ctx, func() {
 				p.busy = false
 				apply()
+				p.bump()
+				p.poll()
 			})
 		}()
 	}
@@ -199,11 +316,14 @@ func (p *peerDesktop) showError(err error) {
 		return
 	}
 	p.status = err.Error()
+	p.bump()
 }
 
 func (p *peerDesktop) selectTarget(display desktop.Display, window desktop.Window) {
 	pickable := p.session.Pick
-	p.live, p.image, p.locked, p.password = false, nil, false, ""
+	p.live, p.image, p.locked = false, nil, false
+	p.setPassword("")
+	p.bump()
 	p.work(func(ctx context.Context, client *control.Client) func() {
 		var err error
 		switch {
@@ -230,6 +350,7 @@ func (p *peerDesktop) selectTarget(display desktop.Display, window desktop.Windo
 			p.lastFrameRequest, p.frameBackoff = time.Time{}, time.Time{}
 			p.zoom, p.panX, p.panY = 1, 0, 0
 			p.frameError = ""
+			p.bumpViewport()
 		}
 	})
 }
@@ -253,7 +374,8 @@ func (p *peerDesktop) pick(kind string) {
 				p.showError(err)
 				return
 			}
-			p.picker, p.search, p.image = kind, "", nil
+			p.picker, p.image = kind, nil
+			p.setSearch("")
 			p.displays, p.windows, p.apps = displays, windows, apps
 		}
 	})
@@ -284,19 +406,55 @@ func (p *peerDesktop) frameProfile(now time.Time) (desktop.FrameOptions, time.Du
 	return desktop.FrameOptions{MaxEdge: 1920, Quality: 75}, control.FrameInterval + pacingMargin, false
 }
 
+func (p *peerDesktop) schedulePoll(delay time.Duration) {
+	if p.pollTimer != nil {
+		p.pollTimer.Stop()
+	}
+	ctx := p.ctx
+	p.pollTimer = time.AfterFunc(delay, func() {
+		p.apply(ctx, func() {
+			p.pollTimer = nil
+			p.poll()
+		})
+	})
+}
+
+func (p *peerDesktop) schedulePrivacy(now time.Time) {
+	if !p.session.Privacy || p.privacyTimer != nil || p.nextPrivacy.IsZero() {
+		return
+	}
+	delay := max(100*time.Millisecond, p.nextPrivacy.Sub(now))
+	ctx := p.ctx
+	p.privacyTimer = time.AfterFunc(delay, func() {
+		p.apply(ctx, func() {
+			p.privacyTimer = nil
+			if p.live && !p.busy && p.picker == "" && p.session.Privacy {
+				now := time.Now()
+				if !now.Before(p.nextPrivacy) {
+					p.refreshPrivacy(now)
+				}
+				p.schedulePrivacy(now)
+			}
+		})
+	})
+}
+
 func (p *peerDesktop) poll() {
-	c := ui.Current()
-	if !p.live || p.busy || p.picker != "" || p.polling {
+	if !p.live || p.busy || p.picker != "" {
 		return
 	}
 	now := time.Now()
-	if p.session.Privacy && now.After(p.nextPrivacy) {
+	if p.session.Privacy && !now.Before(p.nextPrivacy) {
 		p.refreshPrivacy(now)
 	}
+	p.schedulePrivacy(now)
 	if p.session.FrameStream {
 		if p.streamCtx == nil {
 			p.startStreaming()
 		}
+		return
+	}
+	if p.polling {
 		return
 	}
 	options, interval, interactive := p.frameProfile(now)
@@ -307,8 +465,12 @@ func (p *peerDesktop) poll() {
 		due = p.frameBackoff
 	}
 	if now.Before(due) {
-		c.After(due.Sub(now), p.poll)
+		p.schedulePoll(due.Sub(now))
 		return
+	}
+	if p.pollTimer != nil {
+		p.pollTimer.Stop()
+		p.pollTimer = nil
 	}
 	p.polling = true
 	p.lastFrameRequest = now
@@ -340,19 +502,25 @@ func (p *peerDesktop) poll() {
 			}
 			if control.Status(err) == 429 {
 				p.frameBackoff = time.Now().Add(interval)
+				p.poll()
 				return
 			}
 			p.receiveFrame(image, hash, locked, err)
+			p.poll()
 		})
 	}()
 }
 
 func (p *peerDesktop) receiveFrame(image ui.ImageSource, hash [32]byte, locked bool, err error) {
 	if locked {
+		changed := !p.locked || p.image != nil || p.frameError != ""
 		p.locked, p.image = true, nil
 		p.discardInput()
 		p.frameError = ""
 		p.frameBackoff = time.Now().Add(750 * time.Millisecond)
+		if changed {
+			p.bump()
+		}
 		return
 	}
 	if err != nil {
@@ -366,15 +534,22 @@ func (p *peerDesktop) receiveFrame(image ui.ImageSource, hash [32]byte, locked b
 			if control.Status(err) == 409 && p.display.ID != 0 && p.session.Displays {
 				p.live = false
 				p.pick("displays")
+				return
 			}
+			p.bump()
 		}
 		return
 	}
+	changed := p.frameError != "" || p.locked || p.image != image
 	p.frameError = ""
 	p.frameBackoff = time.Time{}
-	p.locked, p.password = false, ""
+	p.locked = false
+	p.setPassword("")
 	if p.image == nil || hash != p.hash {
 		p.image, p.hash = image, hash
+	}
+	if changed {
+		p.bump()
 	}
 }
 
@@ -387,8 +562,9 @@ func (p *peerDesktop) refreshPrivacy(now time.Time) {
 		state, err := client.Privacy(callCtx, nil)
 		if err == nil {
 			p.apply(ctx, func() {
-				if p.nextPrivacy == next {
+				if p.nextPrivacy == next && p.privacy != state.Enabled {
 					p.privacy = state.Enabled
+					p.bump()
 				}
 			})
 		}
@@ -411,8 +587,8 @@ func (p *peerDesktop) togglePrivacy() {
 }
 
 func (p *peerDesktop) unlock() {
-	password := p.password
-	p.password = ""
+	password := p.currentPassword()
+	p.setPassword("")
 	p.work(func(ctx context.Context, client *control.Client) func() {
 		err := client.Unlock(ctx, password)
 		return func() {
