@@ -12,6 +12,8 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	chattext "miya/internal/chat/text"
+	conversation "miya/internal/chat/view"
 	projectmodel "miya/internal/project/model"
 	projectregistry "miya/internal/project/registry"
 	"miya/internal/widgets"
@@ -67,17 +69,28 @@ func (app *App) SidebarView() {
 	ui.Column().Key("sidebar").Style(style.Width(app.sidebarSize), style.NoShrink(true), style.Height(style.Fill), style.Background(sidebarBg), style.Overflow(style.Clip)).Children(func() {
 		ui.Show(noLeftControls, func() {
 			// On Windows/Linux without left-side traffic lights, place New thread
-			// flush at the top beside the sidebar toggle so there is no empty
-			// header void and scrolled items never slide behind the toggle.
+			// and the unified inbox button flush at the top beside the sidebar toggle.
 			ui.Row().Style(
 				style.Width(style.Fill),
 				style.NoShrink(true),
-				style.Padding(paneTrayPadding, paneToggleInset+paneToggleSize+6, 3, 12),
+				style.Align(style.Center),
+				style.Gap(4),
+				style.Padding(paneTrayPadding, paneToggleInset+paneToggleSize+4, 3, 12),
 			).DragWindow().Children(func() {
 				ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(newThreadBtn)
+				app.sidebarInboxButton()
 			})
 		}, func() {
-			ui.Row().Style(style.Height(func() float32 { return titleBarHeight(c.TitleBar().Get()) }), style.NoShrink(true)).DragWindow()
+			// On macOS, place the unified Messages & Work items icon right beside
+			// the sidebar collapse toggle in the titlebar row.
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.Height(func() float32 { return titleBarHeight(c.TitleBar().Get()) }),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.End),
+				style.Padding(0, paneToggleInset+paneToggleSize+4, 0, 0),
+			).DragWindow().Children(app.sidebarInboxButton)
 		})
 		// Only the navigation and project list scroll; the footer is a sibling.
 		list := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
@@ -165,13 +178,74 @@ func (app *App) SidebarView() {
 	})
 }
 
+// sidebarInboxButton is the single unified Messages & Work items entry right
+// beside the sidebar collapse icon, with a subtle badge when items wait.
+func (app *App) sidebarInboxButton() {
+	ui.DynamicOn(func() struct {
+		active  bool
+		waiting int
+	} {
+		app.track()
+		active := app.Section == "Bots" && (app.Bots.Mode == "items" || app.Bots.Mode == "messages")
+		return struct {
+			active  bool
+			waiting int
+		}{
+			active:  active,
+			waiting: max(len(app.allWaitingThreads()), app.Bots.Feed.WaitingCount()),
+		}
+	}, func(st struct {
+		active  bool
+		waiting int
+	}) {
+		label := tr("Messages & Work items")
+		tip := label
+		if st.waiting > 0 {
+			tip = label + " · " + fmt.Sprintf(tr("%d waiting"), st.waiting)
+		}
+		btn := widgets.Quiet().Key("sidebar-inbox").Label(label).Tooltip(tip).Checked(st.active).Style(
+			style.Width(paneToggleSize), style.Height(paneToggleSize), style.Padding(0), style.Radius(8),
+			style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), widgets.HoverColors,
+		)
+		fg := widgets.Muted
+		if st.active {
+			btn.Style(style.Background(widgets.NavigationSelection))
+			fg = widgets.LinkInk
+		}
+		btn.Children(func() {
+			widgets.Icon("message-circle", 16, fg)
+			if st.waiting > 0 {
+				ui.Box().Key("inbox-badge").Style(
+					style.Position(style.Absolute), style.Top(5), style.Right(5),
+					style.Width(7), style.Height(7), style.Radius(3.5),
+					style.Background(widgets.WarnInk),
+				).IgnoreInput(true)
+			}
+		})
+		btn.OnClick(func() {
+			if st.active {
+				app.Bots.Feed.Reload()
+				app.Bump()
+				return
+			}
+			if st.waiting > 0 || (app.Bots.Mode != "items" && app.Bots.Mode != "messages") {
+				app.Bots.Mode = "items"
+			}
+			app.Bots.Feed.Reset()
+			app.Section = "Bots"
+			app.closeMenus()
+			app.Bump()
+		})
+	})
+}
+
 // Activity spans projects, including conversations hidden by the compact list.
 func (app *App) sidebarActivity() {
 	ui.Column().Style(style.Padding(0, 12, 0, 12)).Children(func() {
 		widgets.SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
 			app.track()
 			return app.SidebarActivityThreads()
-		}, 11, 8, widgets.Faint, func(th func() model.Thread) { app.renderThreadRow(th, true) })
+		}, 11, 8, widgets.Faint, func(th func() model.Thread) { app.renderThreadRow(th, sidebarRowActivity) })
 	})
 }
 
@@ -197,7 +271,7 @@ func (app *App) sidebarRecent() {
 				app.RecentCollapsed = !app.RecentCollapsed
 				app.Bump()
 			})
-			widgets.SidebarRecentList(expanded, recent.Get, 2, app.threadRow)
+			widgets.SidebarRecentList(expanded, recent.Get, 2, func(th func() model.Thread) { app.renderThreadRow(th, sidebarRowRecent) })
 		})
 	})
 }
@@ -519,8 +593,16 @@ func (app *App) projectMenu(m *ui.Menu, p projectmodel.Project) {
 	})
 	m.Separator()
 	m.Item(tr("Delete project")).Danger().OnClick(func() {
-		defer app.Bump()
-		app.C.DeleteProject(p.Path)
+		name := p.Name
+		if name == "" {
+			name = p.Path
+		}
+		app.confirmDestructive(
+			tr("Delete project"),
+			fmt.Sprintf(tr("Remove “%s” and delete its saved conversations from Miya? Files on disk will not be deleted."), name),
+			tr("Delete project"),
+			func() { app.C.DeleteProject(p.Path) },
+		)
 	})
 }
 
@@ -528,6 +610,25 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 	m.Item(tr("Open in split pane")).OnClick(func() {
 		app.OpenThreadInSplitPane(t)
 	})
+	if alts := app.alternateAgents(); len(alts) > 0 && t.ID != 0 {
+		openReview := func(agentID string) {
+			app.SelectThread(t)
+			app.CrossReviewInSplitPaneWith(0, agentID)
+		}
+		if len(alts) == 1 {
+			alt := alts[0]
+			m.Item(fmt.Sprintf(tr("Cross-review in split pane (%s)"), model.AgentName(alt))).OnClick(func() {
+				openReview(alt)
+			})
+		} else {
+			m.Submenu(tr("Cross-review in split pane"), func(sub *ui.Menu) {
+				for _, alt := range alts {
+					alt := alt
+					sub.Item(model.AgentName(alt)).OnClick(func() { openReview(alt) })
+				}
+			})
+		}
+	}
 	m.Separator()
 	if app.canTrackThread(t) {
 		label := tr("Hand off to Miya")
@@ -553,19 +654,84 @@ func (app *App) threadMenu(m *ui.Menu, t model.Thread) {
 		app.C.ArchiveThread(t)
 	})
 	m.Item(tr("Delete conversation")).Danger().OnClick(func() {
-		defer app.Bump()
-		app.C.DeleteThread(t)
+		title := chattext.CleanDisplayTitle(appmodel.ThreadRefTitle(t))
+		if title == "" {
+			title = tr("this conversation")
+		}
+		app.confirmDestructive(
+			tr("Delete conversation"),
+			fmt.Sprintf(tr("Delete “%s”? This cannot be undone."), title),
+			tr("Delete"),
+			func() { app.C.DeleteThread(t) },
+		)
 	})
 }
 
-func (app *App) threadRow(thread func() model.Thread) { app.renderThreadRow(thread, false) }
+type sidebarRowOrigin uint8
 
-func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
+const (
+	sidebarRowProject sidebarRowOrigin = iota
+	sidebarRowActivity
+	sidebarRowRecent
+)
+
+func (app *App) threadVisibleInActivity(id int) bool {
+	if id == 0 {
+		return false
+	}
+	waiting, running, completed := app.SidebarActivityThreads()
+	for _, list := range [][]model.Thread{waiting, running, completed} {
+		for _, t := range list {
+			if t.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (app *App) threadVisibleInRecent(id int) bool {
+	if id == 0 || app.RecentCollapsed {
+		return false
+	}
+	for _, t := range app.SidebarRecentThreads() {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (app *App) threadRow(thread func() model.Thread) { app.renderThreadRow(thread, sidebarRowProject) }
+
+func (app *App) renderThreadRow(thread func() model.Thread, origin sidebarRowOrigin) {
+	activity := origin == sidebarRowActivity
 	id := ui.Untrack(thread).ID
-	title := func() string { return thread().Title }
-	selected := func() bool {
+	title := func() string {
+		raw := thread().Title
+		if cleaned := chattext.CleanDisplayTitle(raw); cleaned != "" {
+			return cleaned
+		}
+		return raw
+	}
+	isCurrent := func() bool {
 		app.revSignal().Get()
 		return app.Section == "" && app.C.State().Active() == id
+	}
+	// Keep one primary blue selection highlight across the sidebar so the same
+	// conversation never lights up in both Activity/Recent and Projects at once.
+	selected := func() bool {
+		if !isCurrent() {
+			return false
+		}
+		switch origin {
+		case sidebarRowRecent:
+			return !app.threadVisibleInActivity(id)
+		case sidebarRowProject:
+			return !app.threadVisibleInActivity(id) && !app.threadVisibleInRecent(id)
+		default:
+			return true
+		}
 	}
 	background := func(normal style.Color) style.Color {
 		if selected() {
@@ -582,7 +748,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 		case t.Busy && !t.Loading:
 			// The "In progress" group already conveys running state, and the
 			// currently open thread shows its primary running anchor in the main pane.
-			if activity || selected() {
+			if activity || isCurrent() {
 				return ""
 			}
 			return "running"
@@ -632,7 +798,7 @@ func (app *App) renderThreadRow(thread func() model.Thread, activity bool) {
 				return style.Margin(0)
 			})).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink), style.When(selected, style.FontWeight(500))).TooltipTruncated()
+					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.TextColor(widgets.Ink), style.When(isCurrent, style.FontWeight(500))).TooltipTruncated()
 					if activity {
 						ui.Show(func() bool { return detail.Get() != "" }, func() {
 							ui.Text(detail.Get).Style(style.SingleLine(true), style.Ellipsis("…"), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(widgets.Muted))
@@ -714,13 +880,25 @@ func (app *App) header(side, tools workspacePane) {
 	).DragWindow().Children(func() {
 		ui.Text(func() string {
 			app.track()
+			if app.Section == "Bots" {
+				switch app.Bots.Mode {
+				case "items":
+					return tr("Work items")
+				case "messages":
+					return tr("Messages")
+				}
+			}
 			if app.Section != "" {
 				return tr(app.Section)
 			}
 			if activeBot, inBot := app.chatBot(); inBot {
 				return activeBot.Name
 			}
-			return strings.Join(strings.Fields(app.C.Current().Title), " ")
+			raw := strings.Join(strings.Fields(app.C.Current().Title), " ")
+			if cleaned := chattext.CleanDisplayTitle(raw); cleaned != "" {
+				return cleaned
+			}
+			return raw
 		}).Style(style.FontSize(widgets.TypeTitle), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TooltipTruncated()
 
 		ui.DynamicOn(func() string {
@@ -734,9 +912,118 @@ func (app *App) header(side, tools workspacePane) {
 
 		ui.Show(func() bool {
 			app.revSignal().Get()
+			return app.Section == "Bots" && (app.Bots.Mode == "items" || app.Bots.Mode == "messages")
+		}, func() {
+			ui.DynamicOn(func() struct {
+				mode    string
+				loading bool
+			} {
+				app.revSignal().Get()
+				return struct {
+					mode    string
+					loading bool
+				}{mode: app.Bots.Mode, loading: app.Bots.Feed.Loading()}
+			}, func(st struct {
+				mode    string
+				loading bool
+			}) {
+				if st.mode == "items" {
+					widgets.ToolButton("refresh", tr("Refresh")).Key("refresh-work").Disabled(st.loading).OnClick(func() {
+						app.Bots.Feed.Reload()
+						app.Bump()
+					})
+				}
+				newBot := widgets.Quiet().Key("header-new-bot").Label(tr("New bot")).Style(
+					style.Height(26), style.Padding(0, 9, 0, 8), style.Gap(4), style.Radius(7),
+					style.BorderWidth(1), style.BorderColor(widgets.Border), style.Background(widgets.Panel),
+					style.Hover(style.Background(widgets.Hover)), widgets.HoverColors, style.NoShrink(true),
+				)
+				newBot.Children(func() {
+					widgets.Icon("plus", 13, widgets.Muted)
+					ui.Text(tr("New bot")).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true))
+				}).OnClick(func() {
+					app.ShowNewBot()
+					app.Bump()
+				})
+			})
+		})
+
+		ui.Show(func() bool {
+			app.revSignal().Get()
 			return app.Section == ""
 		}, func() {
+			app.headerWaitingPill()
+			app.headerTurnOutlineButton()
+			widgets.ToolButton("search", tr("Search / Switch conversations")).Key("header-search").
+				Tooltip(tr("Search / Switch conversations") + " · " + ShortcutKeys(ui.Cmd, "K")).
+				OnClick(func() {
+					app.openConversationSwitcher()
+				})
 			app.splitWorkspaceButton()
+		})
+	})
+}
+
+func (app *App) headerTurnOutlineButton() {
+	ui.DynamicOn(func() int {
+		app.track()
+		t := app.C.Current()
+		if t.ID == 0 {
+			return 0
+		}
+		_, inBot := app.chatBot()
+		return len(conversation.TurnOutlineFor(t, inBot))
+	}, func(turns int) {
+		if turns < 2 {
+			return
+		}
+		widgets.ToolButton("book", tr("Conversation outline")).Key("header-outline").
+			Tooltip(tr("Conversation outline") + " · " + ShortcutKeys(ui.Cmd|ui.Shift, "J")).
+			OnClick(func() {
+				app.openTurnOutline()
+			})
+	})
+}
+
+func (app *App) headerWaitingPill() {
+	type waitingSummary struct {
+		count     int
+		otherNext bool
+	}
+	ui.DynamicOn(func() waitingSummary {
+		app.track()
+		waiting := app.allWaitingThreads()
+		if len(waiting) == 0 {
+			return waitingSummary{}
+		}
+		active := app.C.State().Active()
+		other := false
+		for _, t := range waiting {
+			if t.ID != active {
+				other = true
+				break
+			}
+		}
+		return waitingSummary{count: len(waiting), otherNext: other}
+	}, func(w waitingSummary) {
+		if w.count == 0 || !w.otherNext {
+			return
+		}
+		label := fmt.Sprintf(tr("%d waiting"), w.count)
+		btn := widgets.Quiet().Key("header-waiting").Label(tr("Next waiting conversation")).
+			Tooltip(tr("Next waiting conversation") + " · " + ShortcutKeys(ui.Cmd, "J")).
+			Style(
+				style.Height(26), style.Padding(0, 9), style.Gap(6), style.Radius(13),
+				style.Background(widgets.WarnBg), style.BorderWidth(1), style.BorderColor(widgets.WarnLine),
+				style.NoShrink(true), widgets.HoverColors,
+			)
+		btn.Children(func() {
+			widgets.SidebarWaitingDot(app.Dark, label)
+			ui.Text(label).Style(style.FontSize(widgets.TypeCaption), style.FontWeight(500), style.TextColor(widgets.WarnInk), widgets.TabularNums, style.SingleLine(true))
+		})
+		btn.OnClick(func() {
+			app.jumpToNextWaiting()
+			app.Bump()
 		})
 	})
 }

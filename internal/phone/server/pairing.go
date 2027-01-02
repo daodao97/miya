@@ -43,6 +43,7 @@ type Pairing struct {
 	AgentService func(context.Context, *remote.Conn)
 
 	full, agents pairingEndpoint
+	tracker      *ConnectionTracker
 }
 
 // Each grant has a separate listener, lifetime, preference and identity.
@@ -56,7 +57,26 @@ type pairingEndpoint struct {
 	cancel        context.CancelFunc
 }
 
-func NewPairing(host Host) *Pairing { return &Pairing{host: host} }
+func NewPairing(host Host) *Pairing {
+	p := &Pairing{host: host}
+	p.tracker = NewConnectionTracker(connectionHistoryPath(), func() {
+		if host != nil {
+			host.RunOnMain(host.Invalidate)
+		}
+	})
+	return p
+}
+
+func (p *Pairing) trackHandler(scope, defaultKind string, fn func(context.Context, *remote.Conn)) func(context.Context, *remote.Conn) {
+	if fn == nil {
+		return nil
+	}
+	return func(ctx context.Context, conn *remote.Conn) {
+		_, done := p.tracker.Track(conn, scope, defaultKind)
+		defer done()
+		fn(ctx, conn)
+	}
+}
 
 func (e *pairingEndpoint) detach() *remote.Bridge {
 	e.generation++
@@ -105,7 +125,7 @@ func (p *Pairing) start(e *pairingEndpoint) {
 		var b *remote.Bridge
 		var err error
 		if agentOnly {
-			b, err = remote.StartAgentBridge(ctx, dir, p.AgentService)
+			b, err = remote.StartAgentBridge(ctx, dir, p.trackHandler("agent", "agent", p.AgentService))
 		} else {
 			b, err = p.startFull(ctx, dir, gen)
 		}
@@ -147,7 +167,7 @@ func (p *Pairing) startFull(ctx context.Context, dir string, gen int) (*remote.B
 	host := p.host
 	options := remote.Options{
 		StateDir: dir,
-		Serve:    host.Serve,
+		Serve:    p.trackHandler("workspace", "phone", host.Serve),
 		Files:    host.Files(),
 		OnPeers: func(n int) {
 			host.RunOnMain(func() {
@@ -159,7 +179,8 @@ func (p *Pairing) startFull(ctx context.Context, dir string, gen int) (*remote.B
 		},
 	}
 	if p.Service != nil {
-		options.Service, options.Terminal = p.Service, p.Terminal
+		options.Service = p.trackHandler("workspace", "desktop", p.Service)
+		options.Terminal = p.Terminal
 	}
 	if udpHost, ok := host.(interface{ ServeUDP(net.Conn) }); ok {
 		options.DesktopUDP = udpHost.ServeUDP
@@ -246,10 +267,12 @@ func (p *Pairing) Status() svcproto.PhoneStatus {
 		return svcproto.PhoneStatus{}
 	}
 	e, a := &p.full, &p.agents
+	active, history := p.tracker.Snapshot()
 	return svcproto.PhoneStatus{
 		Enabled: e.enabled, Busy: e.busy, Link: e.link, Peers: e.peers, Message: e.message,
 		AgentSharingSupported: p.AgentService != nil, AgentEnabled: a.enabled, AgentBusy: a.busy,
 		AgentLink: a.link, AgentMessage: a.message,
+		ActiveConnections: active, ConnectionHistory: history,
 	}
 }
 
@@ -258,6 +281,14 @@ func (p *Pairing) SharingAgents() bool { return p != nil && p.agents.enabled }
 
 func (p *Pairing) Do(action string) {
 	if p == nil {
+		return
+	}
+	if strings.HasPrefix(action, "disconnect:") {
+		p.tracker.Disconnect(strings.TrimPrefix(action, "disconnect:"))
+		return
+	}
+	if action == "clear-history" {
+		p.tracker.ClearHistory()
 		return
 	}
 	e := &p.full

@@ -9,12 +9,18 @@ import (
 	"sync"
 	"time"
 
+	"miya/internal/agent/policy"
 	"miya/internal/appmodel"
 	"miya/internal/automation"
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	projectgit "miya/internal/project/git"
 	"miya/internal/textutil"
+)
+
+const (
+	coordinatorStallGrace  = 3 * time.Minute
+	coordinatorStallMaxAge = 24 * time.Hour
 )
 
 func (c *Controller) workInbox() appmodel.WorkInbox {
@@ -197,6 +203,7 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			GitBranch:         gs.HeadLabel(),
 			GitChanges:        gs.TotalChanges(),
 			CanOpenGit:        gs.IsRepo && c.canOpenProjectGit(wsClean),
+			CurrentGitCommit:  gs.Commit,
 			CheckCommand:      v.Check,
 		}
 		if runIdx >= 0 {
@@ -204,6 +211,7 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			item.CreatedAt = run.Started
 			item.FinishedAt = run.Finished
 			item.AcceptedAt = run.AcceptedAt
+			item.RunGitCommit = run.GitCommit
 			item.Refused = slices.Clone(run.Refused)
 			item.Recheck = run.Recheck
 			item.VerificationBasis = automationVerificationBasis(run)
@@ -225,7 +233,8 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 				item.NeedsAcceptance = att.Kind == automation.AttentionAcceptance || v.RequireAcceptance || run.Report.NeedsAcceptance
 				item.Findings = slices.Clone(run.Report.Findings)
 				item.Artifacts = slices.Clone(run.Report.Artifacts)
-				item.Deliverables = ResolveWorkArtifacts(allowedRoots, wsClean, run.Report.Artifacts, liveOnly)
+				item.Deliverables = ResolveWorkArtifactsWithDigests(allowedRoots, wsClean, run.Report.Artifacts, run.ArtifactDigests, liveOnly)
+				item.WorkspaceDrifted = HasWorkspaceDrift(item.RunGitCommit, item.CurrentGitCommit, item.Deliverables)
 				item.ResultAvailability = dg.ResultAvailable
 				if cov := run.Report.Coverage; cov != nil {
 					item.Coverage = &appmodel.WorkCoverage{
@@ -353,6 +362,11 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			(d.State == dg.NotifyNeedsAttention && d.Resolution != dg.ResolutionAbandoned) ||
 			(missingReport && !paused)
 
+		deliverables := ResolveWorkArtifactsWithDigests(allowedRoots, wsClean, artifacts, t.Result.ArtifactDigests, true)
+		runCommit := t.Result.GitCommit
+		curCommit := gs.Commit
+		drifted := HasWorkspaceDrift(runCommit, curCommit, deliverables)
+
 		out.Items = append(out.Items, appmodel.WorkItem{
 			ID:                 t.ID,
 			Revision:           t.Revision,
@@ -367,9 +381,12 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			GitBranch:          gs.HeadLabel(),
 			GitChanges:         gs.TotalChanges(),
 			CanOpenGit:         gs.IsRepo && c.canOpenProjectGit(wsClean),
+			RunGitCommit:       runCommit,
+			CurrentGitCommit:   curCommit,
+			WorkspaceDrifted:   drifted,
 			Refused:            slices.Clone(t.Refused),
 			Artifacts:          slices.Clone(artifacts),
-			Deliverables:       ResolveWorkArtifacts(allowedRoots, wsClean, artifacts, true),
+			Deliverables:       deliverables,
 			Kind:               string(t.State),
 			Detail:             delegationExcerpt(detail, 360, 4),
 			ResultAvailability: resultAvail,
@@ -477,7 +494,138 @@ func (c *Controller) workInbox() appmodel.WorkInbox {
 			AcceptedAt:         tr.AcceptedAt,
 		})
 	}
+	out.Conflicts = c.detectWorkspaceConflicts(visibleTasks, gitByPath, workspaceLabel)
+	out.StalledCoordinators = c.detectStalledCoordinators(cut, owners, time.Now())
 	return out
+}
+
+func (c *Controller) detectWorkspaceConflicts(tasks []dg.Task, gitByPath map[string]projectgit.RepoStatus, workspaceLabel func(string) string) []appmodel.WorkWorkspaceConflict {
+	byWS := map[string][]dg.Task{}
+	for _, t := range tasks {
+		if dg.Terminal(t.State) || t.Workspace == "" {
+			continue
+		}
+		if t.Config.Policy == policy.Read {
+			continue
+		}
+		clean := filepath.Clean(t.Workspace)
+		byWS[clean] = append(byWS[clean], t)
+	}
+	var out []appmodel.WorkWorkspaceConflict
+	for ws, list := range byWS {
+		if len(list) < 2 {
+			continue
+		}
+		titles := make([]string, 0, len(list))
+		pathCount := map[string]int{}
+		for _, t := range list {
+			if title := strings.TrimSpace(t.Title); title != "" {
+				titles = append(titles, title)
+			}
+			seen := map[string]bool{}
+			for _, wp := range t.WritePaths {
+				norm := filepath.ToSlash(filepath.Clean(strings.TrimSpace(wp)))
+				if norm != "" && norm != "." && !seen[norm] {
+					seen[norm] = true
+					pathCount[norm]++
+				}
+			}
+		}
+		var overlap []string
+		for p, n := range pathCount {
+			if n >= 2 {
+				overlap = append(overlap, p)
+			}
+		}
+		sort.Strings(overlap)
+		gs := gitByPath[ws]
+		out = append(out, appmodel.WorkWorkspaceConflict{
+			Workspace:        workspaceLabel(ws),
+			WorkspacePath:    ws,
+			Count:            len(list),
+			Titles:           titles,
+			OverlappingPaths: overlap,
+			CanOpenGit:       gs.IsRepo && c.canOpenProjectGit(ws),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].WorkspacePath < out[j].WorkspacePath })
+	return out
+}
+
+func (c *Controller) detectStalledCoordinators(cut dg.InboxCut, owners map[string]string, now time.Time) []appmodel.WorkCoordinatorAlert {
+	if len(cut.Tasks) == 0 {
+		return nil
+	}
+	type group struct {
+		active      int
+		completed   []dg.Task
+		latestAt    time.Time
+		hasBlocking bool
+	}
+	byParent := map[string]*group{}
+	for _, t := range cut.Tasks {
+		if t.From == "" {
+			continue
+		}
+		g := byParent[t.From]
+		if g == nil {
+			g = &group{}
+			byParent[t.From] = g
+		}
+		if !dg.Terminal(t.State) {
+			g.active++
+			continue
+		}
+		if t.State == dg.Completed && t.Result.Availability == dg.ResultAvailable && t.AcceptedAt.IsZero() && !t.FinishedAt.IsZero() {
+			if now.Sub(t.FinishedAt) > coordinatorStallMaxAge {
+				continue
+			}
+			w, d, _ := notificationFromCut(cut, t.ID, t.From)
+			if w.State == dg.NotifyDelivered || d.State == dg.NotifyDelivered || d.Resolution == dg.ResolutionAbandoned {
+				continue
+			}
+			g.completed = append(g.completed, t)
+			if t.FinishedAt.After(g.latestAt) {
+				g.latestAt = t.FinishedAt
+			}
+		}
+	}
+	wait := c.WaitingThreads()
+	var alerts []appmodel.WorkCoordinatorAlert
+	for parentRef, g := range byParent {
+		if g.active > 0 || len(g.completed) == 0 || cut.Paused[parentRef] {
+			continue
+		}
+		if now.Sub(g.latestAt) < coordinatorStallGrace {
+			continue
+		}
+		// Skip if parent thread is currently busy or waiting on user approval.
+		if th, ok := c.ThreadByReference(parentRef); ok {
+			if th.Busy || wait.Has(th) {
+				continue
+			}
+			// If parent already had activity after the latest child finished,
+			// it has already followed up.
+			if th.LastActivityAt > 0 && time.Unix(th.LastActivityAt, 0).After(g.latestAt.Add(5*time.Second)) {
+				continue
+			}
+		}
+		titles := make([]string, 0, len(g.completed))
+		for _, t := range g.completed {
+			if title := strings.TrimSpace(t.Title); title != "" {
+				titles = append(titles, title)
+			}
+		}
+		alerts = append(alerts, appmodel.WorkCoordinatorAlert{
+			ParentRef:        parentRef,
+			Owner:            owners[parentRef],
+			CompletedCount:   len(g.completed),
+			LatestFinishedAt: g.latestAt,
+			TaskTitles:       titles,
+		})
+	}
+	sort.Slice(alerts, func(i, j int) bool { return alerts[i].LatestFinishedAt.After(alerts[j].LatestFinishedAt) })
+	return alerts
 }
 
 func autoFollowUpKey(autoID string, started time.Time) string {

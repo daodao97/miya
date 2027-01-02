@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"miya/internal/agent/profile"
@@ -265,38 +266,23 @@ func (e *providerEditor) primaryAPI() provider.API {
 }
 
 func (app *App) providerDialogView() {
-	open := app.boundBool(
-		func() bool { return app.providerEdit.open },
-		func(v bool) {
-			if !v {
-				app.providerEdit = providerEditor{}
-			}
+	app.nativeModalSheet(nativeSheetSpec{
+		Key:    "provider-form",
+		Title:  tr("Provider"),
+		Width:  540,
+		Height: 520,
+		Parent: func() *mygo.Window { return settingsWindow },
+		Open:   func() bool { return app.providerEdit.open },
+		Close:  func() { app.providerEdit = providerEditor{} },
+		Content: func(close func()) {
+			ui.Dynamic(func() {
+				app.track()
+				if !app.providerEdit.open {
+					return
+				}
+				app.providerForm()
+			})
 		},
-	)
-	ui.DialogBase(open, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(backdrop, box)
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.35)))
-		box.Key("provider-form").Style(
-			s.Direction(s.Vertical),
-			s.Width(540),
-			s.MaxWidth(s.Percent(92)),
-			s.MaxHeight(s.Percent(88)),
-			s.Padding(22),
-			s.Gap(14),
-			s.Background(widgets.Panel),
-			s.BorderWidth(1),
-			s.BorderColor(widgets.Border),
-			s.Radius(14),
-			s.Shadow(s.BoxShadow{Y: 18, Blur: 48, Color: s.RGBA(0, 0, 0, 0.22)}),
-			s.TextColor(widgets.Ink),
-		)
-		ui.Dynamic(func() {
-			app.track()
-			if !app.providerEdit.open {
-				return
-			}
-			app.providerForm()
-		})
 	})
 }
 

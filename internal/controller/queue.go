@@ -99,6 +99,9 @@ func (c *Controller) drainQueue(id int) {
 	queue := t.Queue[:n:n]
 	req := queue[len(queue)-1].SendRequest
 	req.ThreadID, req.Steer, req.Attachments = id, false, nil
+	if len(queue) > 1 {
+		req.ClientSendID = ""
+	}
 	req.MemoryControl = false
 	texts := make([]string, 0, len(queue))
 	for _, q := range queue {

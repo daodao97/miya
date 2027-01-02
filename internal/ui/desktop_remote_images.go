@@ -128,7 +128,7 @@ func (r *remoteImageResult) preview() func() ui.ImageSource {
 	}).Get
 }
 
-func (app *App) loadRemoteImage(src string) (ui.ImageSource, error) {
+func (app *App) loadRemoteImage(ctx context.Context, src string) (ui.ImageSource, error) {
 	if strings.HasPrefix(src, "data:") {
 		return widgets.LoadImage(src)
 	}
@@ -142,8 +142,12 @@ func (app *App) loadRemoteImage(src string) (ui.ImageSource, error) {
 		return nil, c.State().Ctx.Err()
 	}
 	entry := remoteImageFor(host.client, host.source, src)
-	<-entry.done
-	return entry.image, entry.err
+	select {
+	case <-entry.done:
+		return entry.image, entry.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func serverAttachmentSource(path string) string {

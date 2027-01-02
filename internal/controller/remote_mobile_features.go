@@ -50,7 +50,7 @@ func (c *Controller) PhoneSendRequest(r remote.Request, paths []string, agentID 
 	if !model.RegisteredBackend(agentID) {
 		return model.SendRequest{}, errors.New("Unsupported agent")
 	}
-	req := model.SendRequest{Agent: agentID, Text: r.Text, Attachments: paths, Steer: r.Steer}
+	req := model.SendRequest{Agent: agentID, Text: r.Text, Attachments: paths, Steer: r.Steer, ClientSendID: strings.TrimSpace(r.RequestID)}
 	if r.Options == nil {
 		return req, nil
 	}

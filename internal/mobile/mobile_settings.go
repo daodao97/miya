@@ -113,7 +113,7 @@ func (m *App) settingsValueRow(accessibleLabel, label, value, disclosure string)
 			if value != "" {
 				valueText := ui.Text(value).Style(s.FontSize(m.Font(16)), s.TextColor(m.Pal.muted), s.MinWidth(0))
 				if !large {
-					valueText.Style(s.MaxWidth(c.Size().Get().Width * 0.4)).Style(s.TextAlign(s.End))
+					valueText.Style(s.MaxWidth(func() float32 { return c.Size().Get().Width * 0.4 })).Style(s.TextAlign(s.End))
 				}
 			}
 		})
@@ -163,9 +163,11 @@ func (m *App) settingsView() {
 			})
 		})
 		m.settingsGroup(tr("Conversations"), "", func() {
-			m.settingsNavigation(tr("Reply translation"), translationSettingValue()).OnClick(func() {
-				defer m.Refresh()
-				m.Router().Push("/settings/translation")
+			ui.DynamicOn(translationSettingValue, func(value string) {
+				m.settingsNavigation(tr("Reply translation"), value).OnClick(func() {
+					defer m.Refresh()
+					m.Router().Push("/settings/translation")
+				})
 			})
 		})
 		footer := tr("Get alerts when tasks finish or need confirmation") + "\n" + tr("Also allow Miya notifications in Settings.")

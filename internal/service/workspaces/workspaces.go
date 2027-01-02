@@ -35,7 +35,7 @@ func ConnectRemoteServiceContext(parent context.Context, link string) (*svcclien
 	if remote.IsAgentOnlyLink(link) {
 		return nil, svcproto.State{}, agentOnlyError()
 	}
-	return connect(parent, link, false)
+	return connect(parent, link, false, false)
 }
 
 func agentOnlyError() error {
@@ -45,7 +45,12 @@ func agentOnlyError() error {
 // ConnectAgent opens a turn or catalog connection without fetching the
 // remote window's entire state. Pairing and heartbeats are the usual ones.
 func ConnectAgent(parent context.Context, link string) (*svcclient.Client, error) {
-	cl, _, err := connect(parent, link, true)
+	cl, _, err := connect(parent, link, true, false)
+	return cl, err
+}
+
+func connectAgentProbe(parent context.Context, link string) (*svcclient.Client, error) {
+	cl, _, err := connect(parent, link, true, true)
 	return cl, err
 }
 
@@ -73,7 +78,7 @@ func needsAgentUpdate(err error) bool {
 
 // handshake checks the paired desktop protocol without loading a window's
 // projects or conversations. The caller owns the returned connection.
-func handshake(ctx context.Context, link, op string) (*svcclient.Client, error) {
+func handshake(ctx context.Context, link, op string, probe bool) (*svcclient.Client, error) {
 	if err := PrepareIdentity(); err != nil {
 		return nil, err
 	}
@@ -85,7 +90,7 @@ func handshake(ctx context.Context, link, op string) (*svcclient.Client, error) 
 	stopCancel := context.AfterFunc(ctx, cl.Close)
 	defer stopCancel()
 	var hello svcproto.Hello
-	if err = cl.Call(op, nil, &hello); err == nil && hello.Version != svcproto.Version {
+	if err = cl.Call(op, localClientIdentity(probe), &hello); err == nil && hello.Version != svcproto.Version {
 		err = errProtocolVersion
 	}
 	if err != nil {
@@ -144,14 +149,14 @@ func runHeartbeat(cl *svcclient.Client, op, link string) {
 	}
 }
 
-func connect(parent context.Context, link string, agentOnly bool) (*svcclient.Client, svcproto.State, error) {
+func connect(parent context.Context, link string, agentOnly, probe bool) (*svcclient.Client, svcproto.State, error) {
 	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
 	op := "hello"
 	if agentOnly {
 		op = svcproto.AgentHelloOp
 	}
-	cl, err := handshake(ctx, link, op)
+	cl, err := handshake(ctx, link, op, probe)
 	if err != nil {
 		if err.Error() == svcproto.AgentOnlyMessage {
 			err = agentOnlyError()

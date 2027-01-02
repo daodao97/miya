@@ -415,6 +415,18 @@ func (app *App) memoryRow(e memory.Entry) {
 				return
 			}
 			widgets.SmallButton(tr("Delete"), m.Busy).Key("delete").Style(s.TextColor(widgets.Danger)).OnClick(func() {
+				if app.confirmPrompt != nil || app.hasNativeWindow() {
+					app.confirmDestructive(
+						tr("Delete memory"),
+						tr("Remove this memory record from the list? Miya keeps a tombstone so it will not be re-extracted."),
+						tr("Delete"),
+						func() {
+							m.confirmDelete = ""
+							app.memoryAction("memoryDelete", req, nil)
+						},
+					)
+					return
+				}
 				defer app.Bump()
 				m.confirmDelete = e.ID
 			})

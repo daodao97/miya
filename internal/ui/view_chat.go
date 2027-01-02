@@ -7,7 +7,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/appmodel"
 	"miya/internal/bot"
+	"miya/internal/chat/model"
+	msgfmt "miya/internal/chat/presentation"
+	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
 
@@ -148,9 +152,83 @@ func (app *App) home() {
 			if !app.C.RemoteHost() && app.WorkspaceHub != nil && (len(app.WorkspaceHub.Store.Items) > 1 || app.C.CurrentAgentDevice().ID != "") {
 				app.agentDevicePicker(true)
 			}
+			app.homeAttentionCard()
 			if app.C.CurrentAgent() != "" {
 				app.homeSuggestions()
 			}
+		})
+	})
+}
+
+func (app *App) homeAttentionCard() {
+	type item struct {
+		id     int
+		title  string
+		agent  string
+		kind   string
+		detail string
+	}
+	items := ui.NewMemoFunc(func() []item {
+		app.track()
+		waiting, _, completed := app.SidebarActivityThreads()
+		const maxItems = 3
+		out := make([]item, 0, maxItems)
+		add := func(list []model.Thread, kind, fallback string) {
+			for _, t := range list {
+				if len(out) >= maxItems {
+					return
+				}
+				reason := app.C.WaitingThreads()[appmodel.DesktopUnreadKey(t)]
+				detail := textutil.FirstNonEmpty(msgfmt.ActivityDetail(t, kind == "waiting", reason), fallback)
+				out = append(out, item{
+					id:     t.ID,
+					title:  msgfmt.NativeText(textutil.FirstNonEmpty(t.Title, tr("Conversation"))),
+					agent:  model.ThreadAgent(t),
+					kind:   kind,
+					detail: detail,
+				})
+			}
+		}
+		add(waiting, "waiting", tr("Waiting for you"))
+		add(completed, "completed", tr("Completed"))
+		return out
+	}, nil)
+	ui.Show(func() bool { return len(items.Get()) > 0 }, func() {
+		ui.Column().Key("home-attention").Style(
+			s.Width(s.Fill), s.MaxWidth(420), s.Margin(12, 0, 0, 0),
+			s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Line), s.Radius(12), s.Overflow(s.Clip), widgets.Reveal,
+		).Children(func() {
+			ui.Dynamic(func() {
+				for i, it := range items.Get() {
+					if i > 0 {
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(widgets.Line))
+					}
+					it := it
+					row := widgets.Quiet().Key(fmt.Sprintf("home-att:%d", it.id)).Label(it.title).Style(
+						s.Width(s.Fill), s.Height(42), s.Padding(0, 12), s.Gap(9), s.Radius(0), widgets.HoverColors,
+					)
+					row.Children(func() {
+						if it.kind == "waiting" {
+							widgets.SidebarWaitingDot(app.Dark, it.title)
+						} else {
+							widgets.SidebarUnreadDot(app.Dark, it.title)
+						}
+						widgets.AgentIcon(it.agent, 14)
+						ui.Text(it.title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(widgets.TypeUI), s.FontWeight(500), s.TextColor(widgets.Ink), s.SingleLine(true), s.Ellipsis("…"))
+						statusColor := widgets.Success
+						if it.kind == "waiting" {
+							statusColor = widgets.WarnInk
+						}
+						ui.Text(it.detail).Style(s.FontSize(widgets.TypeCaption), s.FontWeight(500), s.TextColor(statusColor), s.MaxWidth(150), s.SingleLine(true), s.Ellipsis("…"), widgets.TabularNums)
+						widgets.Icon("chevron-right", 13, widgets.Faint)
+					})
+					row.OnClick(func() {
+						if t := app.C.ThreadWithID(it.id); t.ID != 0 {
+							app.SelectThread(t)
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -171,6 +249,20 @@ func (app *App) homeSuggestions() {
 				app.suggestion("bug", tr("Find and fix a bug in my code"), tr("Find and fix a bug in my code. Explain the root cause and verify the fix."))
 				app.suggestion("file-text", tr("Write tests for recent changes"), tr("Inspect recent changes in this project and write focused tests covering key edge cases."))
 			}
+		})
+		ui.Show(func() bool {
+			app.track()
+			return len(app.C.AvailableAgents()) >= 2
+		}, func() {
+			b := widgets.Quiet().Key("home-compare-agents").Label(tr("Compare agents side by side…")).Style(
+				s.Width(s.Fill), s.Height(s.Auto), s.MinHeight(40), s.Padding(9, 12), s.Gap(12), s.Radius(9), widgets.HoverColors,
+			)
+			b.Children(func() {
+				widgets.Icon("apps", 17, widgets.LinkInk)
+				ui.Text(tr("Compare agents side by side…")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(widgets.TypeUI), s.TextColor(widgets.Ink), s.LineHeight(1.35))
+				widgets.Icon("arrow-up-right", 14, widgets.Faint)
+			})
+			b.OnClick(app.OpenCompareAgents)
 		})
 	})
 }

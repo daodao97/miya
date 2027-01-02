@@ -58,7 +58,7 @@ func (app *App) showSettingsWindow() {
 		return
 	}
 	hub := app.EnsureDesktopWorkspaces()
-	w := mygo.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:                tr("Settings"),
 		Width:                780,
 		Height:               700,
@@ -70,7 +70,11 @@ func (app *App) showSettingsWindow() {
 		BackgroundColor:      windowBackground(hub.settingsWorkspace()),
 		StateKey:             "settings",
 		Content:              ui.View(hub.settingsWindowView),
-	})
+	}
+	if runtime.GOOS == "darwin" {
+		opts.Vibrancy = mygo.VibrancyWindow
+	}
+	w := mygo.NewWindow(opts)
 	settingsWindow = w
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
@@ -125,10 +129,16 @@ func (m *DesktopWorkspaces) renderSettingsWindow(app *App) {
 	id := m.idOf(app)
 	widgets.UseInterfaceLanguage()
 	app.watchAppearance(ctx)
-	ctx.Root().Style(s.Background(widgets.Canvas))
+	surfaceBg := func() s.Color {
+		if ctx.Vibrancy().Get() && !ctx.Preferences().ReduceTransparency {
+			return s.Transparent
+		}
+		return widgets.Canvas
+	}
+	ctx.Root().Style(s.Background(surfaceBg))
 
 	bar := ctx.TitleBar()
-	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(widgets.Canvas), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
+	ui.Column().Key("workspace:"+id).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(surfaceBg), s.TextColor(widgets.Ink), s.FontSize(13)).Children(func() {
 		ui.Row().Style(
 			s.Width(s.Fill),
 			s.Height(func() float32 { return titleBarHeight(bar.Get()) }),

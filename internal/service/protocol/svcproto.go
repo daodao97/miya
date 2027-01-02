@@ -299,17 +299,62 @@ func MessageFingerprint(m model.Message) uint64 {
 	return h.Sum64()
 }
 
+// ClientIdentity is optionally sent by remote desktop clients inside "hello"
+// and AgentHelloOp so the host computer can show which device is connected.
+type ClientIdentity struct {
+	ID    string `json:"id,omitempty"`
+	Name  string `json:"name,omitempty"`
+	OS    string `json:"os,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	Probe bool   `json:"probe,omitempty"`
+}
+
+// RemoteConnection describes a currently connected external device (phone,
+// remote desktop workspace, or paired agent client).
+type RemoteConnection struct {
+	ID          string `json:"id"`
+	ClientID    string `json:"clientId,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Kind        string `json:"kind"`
+	Scope       string `json:"scope"`
+	OS          string `json:"os,omitempty"`
+	Transport   string `json:"transport,omitempty"`
+	RemoteAddr  string `json:"remoteAddr,omitempty"`
+	Activity    string `json:"activity,omitempty"`
+	ConnectedAt int64  `json:"connectedAt"`
+	LastSeenAt  int64  `json:"lastSeenAt"`
+}
+
+// RemoteHistoryEntry summarizes past remote connections from one peer+scope.
+type RemoteHistoryEntry struct {
+	Key              string   `json:"key"`
+	ClientID         string   `json:"clientId,omitempty"`
+	Name             string   `json:"name,omitempty"`
+	Kind             string   `json:"kind"`
+	Scope            string   `json:"scope"`
+	OS               string   `json:"os,omitempty"`
+	Transport        string   `json:"transport,omitempty"`
+	RemoteAddr       string   `json:"remoteAddr,omitempty"`
+	Agents           []string `json:"agents,omitempty"`
+	Connections      int      `json:"connections"`
+	FirstConnectedAt int64    `json:"firstConnectedAt"`
+	LastConnectedAt  int64    `json:"lastConnectedAt"`
+	LastDurationSec  int64    `json:"lastDurationSec,omitempty"`
+}
+
 // PhoneStatus is what the settings show of the phone connection; the
 // service sends it to its windows.
 type PhoneStatus struct {
-	AgentSharingSupported bool   `json:"agentSharingSupported,omitempty"`
-	AgentEnabled          bool   `json:"agentEnabled,omitempty"`
-	AgentBusy             bool   `json:"agentBusy,omitempty"`
-	AgentLink             string `json:"agentLink,omitempty"`
-	AgentMessage          string `json:"agentMessage,omitempty"`
-	Enabled               bool   `json:"enabled,omitempty"`
-	Busy                  bool   `json:"busy,omitempty"`
-	Link                  string `json:"link,omitempty"`
-	Peers                 int    `json:"peers,omitempty"`
-	Message               string `json:"message,omitempty"`
+	AgentSharingSupported bool                 `json:"agentSharingSupported,omitempty"`
+	AgentEnabled          bool                 `json:"agentEnabled,omitempty"`
+	AgentBusy             bool                 `json:"agentBusy,omitempty"`
+	AgentLink             string               `json:"agentLink,omitempty"`
+	AgentMessage          string               `json:"agentMessage,omitempty"`
+	Enabled               bool                 `json:"enabled,omitempty"`
+	Busy                  bool                 `json:"busy,omitempty"`
+	Link                  string               `json:"link,omitempty"`
+	Peers                 int                  `json:"peers,omitempty"`
+	Message               string               `json:"message,omitempty"`
+	ActiveConnections     []RemoteConnection   `json:"activeConnections,omitempty"`
+	ConnectionHistory     []RemoteHistoryEntry `json:"connectionHistory,omitempty"`
 }

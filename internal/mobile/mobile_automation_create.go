@@ -43,6 +43,30 @@ func (m *App) OpenAutomationCreate() {
 	m.Router().Push("/automation/new")
 }
 
+// OpenAutomationDraftFromWorkItem pre-fills a new mobile automation draft from
+// an accepted work item with Enabled=false so the person explicitly reviews
+// and enables it before saving.
+func (m *App) OpenAutomationDraftFromWorkItem(it appmodel.WorkItem) {
+	ag := m.composerAgent()
+	pid := ""
+	if len(m.State.Profiles) > 0 && ag != "" {
+		pid = m.composerProfileID(ag)
+	}
+	project := m.selectedProject().Path
+	if it.WorkspacePath != "" && m.isAuthorizedPhoneProject(it.WorkspacePath) {
+		project = it.WorkspacePath
+	}
+	m.Autos.Form = mobileAutomationForm{
+		Request:   widgets.AutomationDraftPromptFromWorkItem(it),
+		Project:   project,
+		Agent:     ag,
+		ProfileID: pid,
+		Enabled:   false,
+	}
+	m.Router().Push("/automation/new")
+	m.Refresh()
+}
+
 func (m *App) sendAutomationForm(op string) {
 	f := &m.Autos.Form
 	if f.Pending != "" || !m.Connected || m.Conn == nil || !m.State.AutomationCreate {

@@ -10,7 +10,7 @@ import (
 
 func (m *App) conversationActionsSheet() {
 	p := m.Pal
-	m.mobileBottomSheet("conversation-actions", &m.ConversationMenu, tr("Conversation actions"), func(panel ui.Element) {
+	m.mobileActionSheet("conversation-actions", &m.ConversationMenu, tr("Conversation actions"), func(panel ui.Element) {
 		panel.Style(s.Gap(8))
 		// Keep Cancel visible while long actions scroll within the safe area.
 		ui.ScrollView().Key("actions-list").Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Radius(mobileRadiusCard), s.Background(m.groupedSurface())).Children(func() {

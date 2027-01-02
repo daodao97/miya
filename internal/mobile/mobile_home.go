@@ -2,14 +2,18 @@ package mobile
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	mobileui "github.com/egoist/mygo/ui/mobile"
 
 	"miya/internal/agentui"
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
+	chattext "miya/internal/chat/text"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
 )
@@ -103,7 +107,7 @@ func (m *App) drawerActivity() {
 			widgets.SidebarActivity(func() ([]model.Thread, []model.Thread, []model.Thread) {
 				a := groups.Get()
 				return a.waiting, a.running, a.completed
-			}, m.Font(13), 10, m.Pal.muted, m.drawerThread)
+			}, m.Font(13), 10, m.Pal.muted, func(th func() model.Thread) { m.renderDrawerThread(th, drawerRowActivity) })
 		})
 	})
 }
@@ -133,7 +137,7 @@ func (m *App) drawerRecent() {
 				m.RecentCollapsed = !m.RecentCollapsed
 				m.Refresh()
 			})
-			widgets.SidebarRecentList(expanded, recent.Get, 0, m.drawerThread)
+			widgets.SidebarRecentList(expanded, recent.Get, 0, func(th func() model.Thread) { m.renderDrawerThread(th, drawerRowRecent) })
 		})
 	})
 }
@@ -179,11 +183,11 @@ func (m *App) drawerProject(project *ui.Store[model.ProjectSnapshot]) {
 				}, func(status string) {
 					switch status {
 					case "waiting":
-						widgets.SidebarWaitingDot(m.Dark, name.Get())
+						widgets.SidebarWaitingDot(m.Dark, name.Peek())
 					case "running":
 						widgets.RunningDot(16, m.Pal.link).Key("running").Label(func() string { return tr("Project activity: ") + name.Get() })
 					case "unread":
-						widgets.SidebarUnreadDot(m.Dark, name.Get())
+						widgets.SidebarUnreadDot(m.Dark, name.Peek())
 					default:
 						widgets.Turn(widgets.Icon("chevron-right", 12, p.muted).Key("chevron"), expanded, 90)
 					}
@@ -290,16 +294,69 @@ func (m *App) drawerAutomationRuns(project string, runs func() []model.Thread) {
 	})
 }
 
+type drawerRowOrigin uint8
+
+const (
+	drawerRowProject drawerRowOrigin = iota
+	drawerRowActivity
+	drawerRowRecent
+)
+
+func (m *App) drawerThreadVisibleInActivity(id int) bool {
+	if id == 0 {
+		return false
+	}
+	w, r, c := m.SidebarActivityThreads()
+	for _, list := range [][]model.Thread{w, r, c} {
+		for _, t := range list {
+			if t.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *App) drawerThreadVisibleInRecent(id int) bool {
+	if id == 0 || m.RecentCollapsed {
+		return false
+	}
+	for _, t := range m.SidebarRecentThreads() {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *App) drawerThread(thread func() model.Thread) {
+	m.renderDrawerThread(thread, drawerRowProject)
+}
+
+func (m *App) renderDrawerThread(thread func() model.Thread, origin drawerRowOrigin) {
 	p := m.Pal
 	title := func() string {
-		return msgfmt.NativeText(textutil.FirstNonEmpty(thread().Title, tr("Untitled conversation")))
+		raw := thread().Title
+		return msgfmt.NativeText(textutil.FirstNonEmpty(chattext.CleanDisplayTitle(raw), raw, tr("Untitled conversation")))
 	}
 	id := ui.Untrack(thread).ID
+	selected := func() bool {
+		m.revision().Get()
+		if id != m.Open {
+			return false
+		}
+		switch origin {
+		case drawerRowRecent:
+			return !m.drawerThreadVisibleInActivity(id)
+		case drawerRowProject:
+			return !m.drawerThreadVisibleInActivity(id) && !m.drawerThreadVisibleInRecent(id)
+		default:
+			return true
+		}
+	}
 	row := m.phoneButtonBase().Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(0, 10), s.Gap(10), s.Radius(10), widgets.RowMotion,
 		s.Pressed(s.Background(p.surface)), s.Background(func() s.Color {
-			m.revision().Get()
-			if id == m.Open {
+			if selected() {
 				return p.surface
 			}
 			return s.Transparent
@@ -308,7 +365,10 @@ func (m *App) drawerThread(thread func() model.Thread) {
 		ui.DynamicOn(func() string { return model.ThreadAgent(thread()) }, func(agent string) { widgets.AgentIcon(agent, 18) })
 		// Cut at a character boundary without a trailing "…" (MyGo falls back
 		// to "…" when Ellipsis is empty).
-		label := ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(400), s.Grow(1), s.MinWidth(0), s.Ellipsis(" "))
+		label := ui.Text(title).Style(s.FontSize(m.Font(16)), s.FontWeight(400), s.When(func() bool {
+			m.revision().Get()
+			return id == m.Open
+		}, s.FontWeight(500)), s.Grow(1), s.MinWidth(0), s.Ellipsis(" "))
 		if m.textScale > 1.3 {
 			row.Style(s.Padding(8, 10))
 			label.Style(s.MaxLines(3))
@@ -345,8 +405,8 @@ func (m *App) drawerThread(thread func() model.Thread) {
 }
 
 type homeActivityItem struct {
-	threadID                   int
-	title, agent, kind, status string
+	threadID                           int
+	title, agent, kind, status, detail string
 }
 
 func (m *App) homeActivityItems() []homeActivityItem {
@@ -358,13 +418,17 @@ func (m *App) homeActivityItems() []homeActivityItem {
 			if len(items) >= maxHomeItems {
 				return
 			}
-			detail := msgfmt.ActivityDetail(t, kind == "waiting", m.State.Waiting[appmodel.DesktopUnreadKey(t)])
+			detail := strings.TrimSpace(msgfmt.ActivityDetail(t, kind == "waiting", m.State.Waiting[appmodel.DesktopUnreadKey(t)]))
+			if detail == status {
+				detail = ""
+			}
 			items = append(items, homeActivityItem{
 				threadID: t.ID,
-				title:    msgfmt.NativeText(textutil.FirstNonEmpty(t.Title, tr("Untitled conversation"))),
+				title:    msgfmt.NativeText(textutil.FirstNonEmpty(chattext.CleanDisplayTitle(t.Title), t.Title, tr("Untitled conversation"))),
 				agent:    model.ThreadAgent(t),
 				kind:     kind,
-				status:   textutil.FirstNonEmpty(detail, status),
+				status:   status,
+				detail:   detail,
 			})
 		}
 	}
@@ -386,35 +450,118 @@ func (m *App) homeActivityCards(items func() []homeActivityItem) {
 						m.insetSeparatorAt(inset + indicator + gap)
 					}
 					title := item.title
-					row := m.phoneButtonBase().Key(item.threadID).Label(title).Description(appmodel.AgentName(item.agent) + " · " + item.status)
-					row.Style(s.Width(s.Fill), s.MinHeight(54), s.Padding(10, inset), s.Gap(gap), s.Radius(0), s.Background(s.Transparent), widgets.HoverColors, s.Pressed(s.Background(p.line)))
-					row.Children(func() {
-						ui.Row().Key("status").Style(s.Width(indicator), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					desc := appmodel.AgentName(item.agent) + " · " + textutil.FirstNonEmpty(item.detail, item.status)
+					thread, _ := m.find(item.threadID)
+					var swipeActions []mobileui.SwipeAction
+					if thread.ID != 0 && m.Connected {
+						if version := m.State.WaitingVersions[appmodel.DesktopUnreadKey(thread)]; version > 0 {
+							tCopy, vCopy := thread, version
+							swipeActions = append(swipeActions, mobileui.SwipeAction{
+								Label: tr("Clear"),
+								Color: p.warn,
+								OnTap: func() {
+									mobileFeedback(mygo.Haptics.Light)
+									req := m.ThreadRequest("dismiss-waiting", tCopy.ID)
+									req.WaitingVersion = vCopy
+									m.sendPhoneAction(req)
+									m.Refresh()
+								},
+							})
+						}
+						tCopy := thread
+						swipeActions = append(swipeActions, mobileui.SwipeAction{
+							Label: tr("Archive"),
+							Color: p.link,
+							OnTap: func() {
+								mobileFeedback(mygo.Haptics.Light)
+								m.sendPhoneAction(m.ThreadRequest("archive-thread", tCopy.ID))
+								m.Refresh()
+							},
+						})
+						swipeActions = append(swipeActions, mobileui.SwipeAction{
+							Label:       tr("Delete"),
+							Destructive: true,
+							OnTap: func() {
+								mobileFeedback(mygo.Haptics.Light)
+								m.confirmDeleteThread(tCopy, title)
+							},
+						})
+					}
+					drawRow := func() {
+						row := m.phoneButtonBase().Key(item.threadID).Label(title).Description(desc)
+						row.Style(s.Width(s.Fill), s.MinHeight(54), s.Padding(10, inset), s.Gap(gap), s.Radius(0), s.Background(p.surface), widgets.HoverColors, s.Pressed(s.Background(p.line)))
+						row.Children(func() {
+							ui.Row().Key("status").Style(s.Width(indicator), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								switch item.kind {
+								case "waiting":
+									widgets.SidebarWaitingDot(m.Dark, title)
+								case "running":
+									widgets.RunningDot(15, m.Pal.link).Key("running").Label(tr("Working…"))
+								case "completed":
+									widgets.SidebarUnreadDot(m.Dark, title)
+								}
+							})
+							statusColor := p.muted
 							switch item.kind {
 							case "waiting":
-								widgets.SidebarWaitingDot(m.Dark, title)
+								statusColor = p.warn
 							case "running":
-								widgets.RunningDot(15, m.Pal.link).Key("running").Label(tr("Working…"))
+								statusColor = p.link
 							case "completed":
-								widgets.SidebarUnreadDot(m.Dark, title)
+								statusColor = p.ok
+							}
+							if item.detail != "" {
+								ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+										ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(m.Font(16)), s.FontWeight(500), s.TextColor(p.ink))
+										ui.Text(item.status).Style(widgets.TabularNums, s.NoShrink(true), s.FontSize(m.Font(12)), s.FontWeight(500), s.TextColor(statusColor))
+									})
+									ui.Text(item.detail).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(m.Font(13)), s.TextColor(p.muted))
+								})
+							} else {
+								// Short statuses fit beside the title. Let longer detail or
+								// larger text take its own line instead of squeezing both.
+								ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Wrap(true), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+									ui.Text(title).Style(label, s.FontSize(m.Font(16)), s.FontWeight(500), s.TextColor(p.ink))
+									ui.Text(item.status).Style(label, widgets.TabularNums, s.FontSize(m.Font(13)), s.FontWeight(500), s.TextColor(statusColor))
+								})
+							}
+							widgets.Icon("chevron-right", 14, p.muted)
+						})
+						row.OnClick(func() {
+							t, _ := m.find(item.threadID)
+							if t.ID != 0 {
+								m.OpenThread(t)
 							}
 						})
-						// Short statuses fit beside the title. Let longer detail or
-						// larger text take its own line instead of squeezing both.
-						ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Wrap(true), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-							ui.Text(title).Style(label, s.FontSize(m.Font(16)), s.FontWeight(400), s.TextColor(p.ink))
-							ui.Text(item.status).Style(label, widgets.TabularNums, s.FontSize(m.Font(13)), s.TextColor(p.muted))
-						})
-						widgets.Icon("chevron-right", 14, p.muted)
-					})
-					row.OnClick(func() {
-						thread, _ := m.find(item.threadID)
-						if thread.ID != 0 {
-							m.OpenThread(thread)
-						}
-					})
+					}
+					if len(swipeActions) > 0 {
+						mobileui.SwipeRow(nil, mobileui.SwipeOptions{Trailing: swipeActions}, drawRow).Key(fmt.Sprintf("swipe-%d", item.threadID))
+					} else {
+						drawRow()
+					}
 				}
 			})
 		})
 	})
+}
+
+func (m *App) confirmDeleteThread(t model.Thread, title string) {
+	if title == "" {
+		title = tr("this conversation")
+	}
+	run := func() {
+		m.sendPhoneAction(m.ThreadRequest("delete-thread", t.ID))
+	}
+	if m.confirmNativeAlert(
+		tr("Delete conversation"),
+		fmt.Sprintf(tr("Delete “%s”? This cannot be undone."), title),
+		tr("Delete"),
+		true,
+		run,
+	) {
+		return
+	}
+	run()
+	m.Refresh()
 }

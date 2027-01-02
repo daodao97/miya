@@ -16,6 +16,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	"miya/internal/interaction"
 	projectfiles "miya/internal/project/files"
 	"miya/internal/textutil"
 	"miya/internal/widgets"
@@ -223,37 +224,6 @@ func (app *App) sidebarBots() {
 
 	ui.Row().Key("bots-heading").Style(style.Align(style.Center), style.Margin(8, 0, 0, 0), style.Padding(0, 12, 0, 20), style.Gap(2)).Style(widgets.Follow).Children(func() {
 		ui.Text(tr("Bots")).Style(widgets.EyebrowLabel(widgets.TypeCaption), style.FontWeight(500), style.TextColor(widgets.Faint), style.Grow(1))
-		ui.DynamicOn(func() string {
-			app.revSignal().Get()
-			if app.Section == "Bots" {
-				return app.Bots.Mode
-			}
-			return ""
-		}, func(activeMode string) {
-			for _, entry := range []struct{ mode, icon, label string }{
-				{"messages", "message-circle", tr("Messages")},
-				{"items", "list-check", tr("Work items")},
-			} {
-				active := activeMode == entry.mode
-				btn := widgets.Quiet().Key("inbox-"+entry.mode).Style(style.Width(32), style.Justify(style.Center), style.Padding(0), widgets.HoverColors).Label(entry.label).Tooltip(entry.label)
-				if active {
-					btn.Style(style.Background(widgets.NavigationSelection))
-				}
-				btn.Children(func() {
-					fg := widgets.Muted
-					if active {
-						fg = widgets.LinkInk
-					}
-					widgets.Icon(entry.icon, 16, fg)
-				}).OnClick(func() {
-					app.Bots.Mode = entry.mode
-					app.Bots.Feed.Reset()
-					app.Section = "Bots"
-					app.closeMenus()
-					app.Bump()
-				})
-			}
-		})
 		widgets.ToolButton("plus", tr("New bot")).Key("add-bot").OnClick(func() {
 			defer app.Bump()
 			app.ShowNewBot()
@@ -1342,67 +1312,17 @@ func (app *App) saveBotMarkdown(id string, soul, mem *string) {
 
 func (app *App) botInbox() {
 	b := &app.Bots
-	ui.Column().Key("bot-inbox").Style(style.Width(style.Fill), style.MaxWidth(720), style.AlignSelf(style.Center), style.Gap(20)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
-			ui.Row().Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
-				backLabel := tr("Back to chat")
-				widgets.Quiet().Key("inbox-back").Label(backLabel).
-					Style(style.Height(30), style.Padding(0, 10, 0, 6), style.Gap(4), style.Radius(8), widgets.HoverColors).
-					Children(func() {
-						widgets.Icon("chevron-left", 15, widgets.Muted)
-						ui.Text(backLabel).Style(style.FontSize(12), style.TextColor(widgets.Muted), style.SingleLine(true))
-					}).OnClick(func() {
-					app.Section = ""
-					app.Bump()
-				})
-			})
+	ui.Column().Key("bot-inbox").Style(style.Width(style.Fill), style.MaxWidth(720), style.AlignSelf(style.Center), style.Gap(16)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			modes := []string{"messages", "items"}
-			selected := ui.NewSignal(slices.Index(modes, b.Mode))
-			tabs := ui.TabsBase(selected)
-			tabs.List.Label(tr("Bots")).Style(
-				style.Padding(3), style.Gap(2), style.Radius(10), style.Background(widgets.SegmentedTrack),
-				style.BorderWidth(1), style.BorderColor(widgets.Line), style.Align(style.Center), style.NoShrink(true),
-			).Children(func() {
-				for i, label := range []string{tr("Messages"), tr("Work items")} {
-					tabs.Tab().Key(modes[i]).Label(label).FocusRingColor(widgets.Accent).Style(
-						style.Align(style.Center), style.Justify(style.Center), style.MinWidth(90), style.Height(28), style.PaddingX(12), style.Radius(7),
-						style.Cursor(style.CursorPointer), style.TextColor(widgets.Muted), style.Hover(style.Background(widgets.Hover)),
-						style.Checked(style.Background(widgets.SegmentedThumb), style.TextColor(widgets.Ink), style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: style.RGBA(0, 0, 0, 0.08)})),
-						style.Pressed(style.Background(widgets.Pressed)), widgets.HoverColors,
-					).Children(func() {
-						ui.Text(label).Style(style.FontSize(widgets.TypeUI), style.FontWeight(500), style.SingleLine(true))
-					})
-				}
-			})
-			tabs.List.OnChange(func() {
+			idx := slices.Index(modes, b.Mode)
+			if idx < 0 {
+				idx = 0
+			}
+			selected := ui.NewSignal(idx)
+			ui.Segmented(selected, tr("Messages"), tr("Work items")).Key("bot-inbox-mode").Label(tr("Bots")).OnChange(func() {
 				b.Mode = modes[selected.Peek()]
 				app.Bump()
-			})
-			ui.Row().Style(style.Basis(0), style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.End), style.Gap(6)).Children(func() {
-				if b.Mode == "items" {
-					widgets.ToolButton("refresh", tr("Refresh")).Key("refresh-work").Disabled(b.Feed.Loading()).OnClick(func() {
-						b.Feed.Reload()
-						app.Bump()
-					})
-				}
-				newBot := widgets.Quiet().Key("inbox-new-bot").Label(tr("New bot")).Style(
-					style.Height(28),
-					style.Padding(0, 10, 0, 9),
-					style.Gap(4),
-					style.Radius(7),
-					style.BorderWidth(1),
-					style.BorderColor(widgets.Border),
-					style.Background(widgets.Panel),
-					style.Hover(style.Background(widgets.Hover)),
-					widgets.HoverColors,
-				)
-				newBot.Children(func() {
-					widgets.Icon("plus", 14, widgets.Muted)
-					ui.Text(tr("New bot")).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(widgets.Ink), style.SingleLine(true))
-				}).OnClick(func() {
-					app.ShowNewBot()
-					app.Bump()
-				})
 			})
 		})
 		st := app.C.State()
@@ -1430,6 +1350,10 @@ func (app *App) botInbox() {
 				return
 			}
 			waiting := app.allWaitingThreads()
+			var liveApprovals []interaction.Request
+			if st.Approvals != nil {
+				liveApprovals = st.Approvals()
+			}
 			b.Feed.Draw(widgets.WorkView{
 				Source:             st.ReferenceSource,
 				AutomationRevision: st.AutomationRevision,
@@ -1442,13 +1366,19 @@ func (app *App) botInbox() {
 				Open:               app.SelectThread,
 				Waiting:            waiting,
 				WaitingReason:      waitingReason,
-				Palette:            pal,
-				Font:               13.5,
+				Approvals:          liveApprovals,
+				AnswerRequest: func(req interaction.Request, resp interaction.Response) {
+					app.C.Answer(req, resp)
+					app.Bump()
+				},
+				Palette: pal,
+				Font:    13.5,
 				OpenAutomation: func(id string) {
 					app.ShowAutomations()
 					app.Autos.Page, app.Autos.Detail, app.Autos.confirmDelete, app.Autos.err = "detail", id, "", ""
 					app.Bump()
 				},
+				SaveAsAutomation: app.OpenAutomationDraftFromWorkItem,
 			})
 		})
 	})

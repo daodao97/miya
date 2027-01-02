@@ -1,6 +1,8 @@
 package desktopui
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -86,7 +88,7 @@ func (m *DesktopWorkspaces) showInWindow(id string, app *App, ww *workspaceWindo
 // openWorkspaceWindow is the desktop's workspaceWindowOpener.
 func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window {
 	app := m.Sessions[ww.id]
-	w := mygo.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:                m.workspaceTitle(ww.id),
 		Width:                1180,
 		Height:               820,
@@ -97,7 +99,11 @@ func openWorkspaceWindow(m *DesktopWorkspaces, ww *workspaceWindow) *mygo.Window
 		TrafficLightPosition: &mygo.Point{X: 18, Y: 14},
 		BackgroundColor:      windowBackground(app),
 		Content:              ui.View(func() { m.renderWorkspaceWindow(ww) }),
-	})
+	}
+	if runtime.GOOS == "darwin" {
+		opts.Vibrancy = mygo.VibrancySidebar
+	}
+	w := mygo.NewWindow(opts)
 	remove := uiruntime.AddCompanionWindow(w)
 	w.OnFocus(func() {
 		w.Update(func() {

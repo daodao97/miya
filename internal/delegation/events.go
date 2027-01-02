@@ -133,6 +133,25 @@ func boundedResult(result Result) Result {
 		}
 	}
 	result.Artifacts = files
+	if len(result.ArtifactDigests) > 0 {
+		digests := make(map[string]string, min(len(result.ArtifactDigests), 100))
+		for k, v := range result.ArtifactDigests {
+			if len(digests) >= 100 {
+				break
+			}
+			k = strings.TrimSpace(k)
+			v = strings.TrimSpace(v)
+			if k != "" && v != "" {
+				k, _ = bounded(k, 4096)
+				v, _ = bounded(v, 64)
+				digests[k] = v
+			}
+		}
+		result.ArtifactDigests = digests
+	} else {
+		result.ArtifactDigests = nil
+	}
+	result.GitCommit, _ = bounded(strings.TrimSpace(result.GitCommit), 64)
 	return result
 }
 

@@ -54,13 +54,25 @@ func TestHeaderShowsRepoStatus(t *testing.T) {
 	app.ProjectPath = repo
 	app.Refresh()
 
-	// New conversation (cur.ID == 0) shows repo status in the header beside Open.
+	// New conversation (cur.ID == 0) shows repo status in the header, not a duplicate branch pill on the home screen.
 	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{"main", "↑2", "↓1", "+1", "!1", "?1"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in header: %v", want, tt.Texts())
 		}
+	}
+	mainCount := 0
+	for _, text := range tt.Texts() {
+		if text == "main" {
+			mainCount++
+		}
+	}
+	if mainCount != 1 {
+		t.Fatalf("expected branch name only once (in header), got %d occurrences: %v", mainCount, tt.Texts())
+	}
+	if tt.HasText("· 3") {
+		t.Fatalf("unexpected duplicate repo pill on new-thread home page: %v", tt.Texts())
 	}
 
 	start := time.Now().Add(-10 * time.Second).UnixMilli()

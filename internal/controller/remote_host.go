@@ -392,7 +392,11 @@ func (c *Controller) ServePhoneConnection(ctx context.Context, conn phoneConnect
 	currentPoll := phonePollInterval
 	gitJobs := make(chan remote.Request, 4)
 	desktopVoiceJobs := make(chan remote.Request, 2)
-	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, desktopVoiceJobs: desktopVoiceJobs, lastRevision: -1}
+	var reportMeta func(remote.PeerMeta)
+	if reporter, ok := conn.(interface{ ReportMeta(remote.PeerMeta) }); ok {
+		reportMeta = reporter.ReportMeta
+	}
+	ps = &phoneSession{c: c, ctx: ctx, send: send, sendRaw: sendRaw, reportMeta: reportMeta, sessionID: sessionID, collaborationJobs: collaborationJobs, drafts: drafts, translations: translations, previews: previews, gitJobs: gitJobs, desktopVoiceJobs: desktopVoiceJobs, lastRevision: -1}
 	defer func() {
 		activeRemoteFiles.remove(c, ps)
 		c.phoneSessions.park(ps, time.Now())

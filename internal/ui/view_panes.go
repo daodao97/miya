@@ -737,6 +737,53 @@ func (app *App) renderPaneCard(node *PaneNode, resizing func() bool, captionInse
 
 				ui.Spacer()
 
+				// Zoom / restore button: visible on header hover when tiled,
+				// and stays visible while zoomed so returning to the grid is obvious.
+				isZoomed := func() bool {
+					app.revSignal().Get()
+					return app.panes != nil && app.panes.ZoomedID == paneID
+				}
+				zoomBtn := widgets.Quiet().Key(fmt.Sprintf("pane-zoom-%d", paneID)).Style(
+					s.Width(24),
+					s.Height(24),
+					s.Padding(0),
+					s.Radius(6),
+					s.Justify(s.Center),
+					s.Opacity(func() float32 {
+						if isZoomed() || (headerHovered.Get() && app.panes != nil && app.panes.IsMulti()) {
+							return 1
+						}
+						return 0
+					}),
+					s.When(isZoomed, s.Background(widgets.NavigationSelection)),
+				).IgnoreInput(func() bool {
+					return !isZoomed() && (!headerHovered.Get() || app.panes == nil || !app.panes.IsMulti())
+				}).Label(func() string {
+					if isZoomed() {
+						return tr("Restore split layout")
+					}
+					return tr("Zoom pane")
+				}).Tooltip(func() string {
+					if isZoomed() {
+						return tr("Restore split layout")
+					}
+					return tr("Zoom pane")
+				})
+				zoomBtn.Children(func() {
+					ui.DynamicOn(isZoomed, func(z bool) {
+						if z {
+							widgets.Icon("apps", 13, widgets.LinkInk)
+							return
+						}
+						widgets.Icon("picture-in-picture", 13, widgets.Muted)
+					})
+				})
+				zoomBtn.OnClick(func() {
+					app.panes.ToggleZoom(paneID)
+					app.bumpPaneTree()
+					app.Bump()
+				})
+
 				// Quick split right with a fresh session.
 				splitBtn := widgets.Quiet().Key(fmt.Sprintf("pane-split-%d", paneID)).Style(
 					s.Width(24),
@@ -806,7 +853,7 @@ func (app *App) renderPaneBody(paneID int) {
 	}, func(k bodyKey) {
 		if k.active {
 			if k.threadID == 0 {
-				ui.Box().Key("pane-empty-active").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+				app.emptyPaneState("pane-empty-active", true)
 			} else {
 				app.MessageListCompact(app.C.Current)
 			}
@@ -814,10 +861,10 @@ func (app *App) renderPaneBody(paneID int) {
 			return
 		}
 
-		// Secondary pane: renders its live conversation (or crisp empty canvas)
+		// Secondary pane: renders its live conversation (or quiet empty state)
 		// plus a matching compact bottom composer shell that activates on click.
 		if k.threadID == 0 {
-			ui.Box().Key("pane-empty-idle").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+			app.emptyPaneState("pane-empty-idle", false)
 		} else {
 			unfetched := func() bool {
 				app.track()
@@ -848,6 +895,32 @@ func (app *App) renderPaneBody(paneID int) {
 			})
 		}
 		app.inactivePaneComposer(paneID, k.threadID)
+	})
+}
+
+func (app *App) emptyPaneState(key string, active bool) {
+	ui.Column().Key(key).Style(
+		s.Grow(1),
+		s.MinHeight(0),
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Gap(8),
+		s.Padding(20),
+	).Children(func() {
+		if id := app.C.CurrentAgent(); id != "" {
+			ui.Box().Style(s.Opacity(0.55)).Children(func() {
+				widgets.AgentIcon(id, 28)
+			})
+		}
+		if proj := app.project(); proj != "" {
+			ui.Text(proj).Style(s.FontSize(widgets.TypeUI), s.FontWeight(500), s.TextColor(widgets.Muted), s.SingleLine(true), s.Ellipsis("…"))
+		}
+		hint := tr("Click to focus this pane")
+		if active {
+			hint = tr("Type below to start a conversation")
+		}
+		ui.Text(hint).Style(s.FontSize(widgets.TypeMeta), s.TextColor(widgets.Faint), s.TextAlign(s.Center))
 	})
 }
 
@@ -984,6 +1057,60 @@ func (app *App) inactivePaneComposer(paneID, threadID int) {
 	})
 }
 
+func (app *App) alternateAgents() []string {
+	current := app.C.CurrentAgent()
+	avail := app.C.AvailableAgents()
+	var out []string
+	for _, id := range avail {
+		if id != "" && id != current {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (app *App) alternateReviewAgent() string {
+	if alts := app.alternateAgents(); len(alts) > 0 {
+		return alts[0]
+	}
+	return ""
+}
+
+// CrossReviewInSplitPane opens a split pane right beside the current
+// conversation, switches it to another enabled Agent, and stages an
+// independent read-only cross-review prompt linked to the source thread.
+func (app *App) CrossReviewInSplitPane(paneID int) {
+	app.CrossReviewInSplitPaneWith(paneID, app.alternateReviewAgent())
+}
+
+// CrossReviewInSplitPaneWith opens a split pane with targetAgent and stages an
+// independent read-only cross-review prompt linked to the current conversation.
+func (app *App) CrossReviewInSplitPaneWith(paneID int, targetAgent string) {
+	if targetAgent == "" {
+		return
+	}
+	cur := app.C.Current()
+	ref := app.C.ThreadRef(cur)
+	title := strings.TrimSpace(cur.Title)
+	if paneID == 0 {
+		app.SplitActivePane(SplitHorizontal, 0)
+	} else {
+		app.SplitPane(paneID, SplitHorizontal, 0)
+	}
+	app.C.SelectThreadAgent(targetAgent)
+	prompt := tr("Independently review the current uncommitted changes for bugs, edge cases, and regressions (read-only first, do not edit files yet).")
+	if cur.ID != 0 && ref.Valid() {
+		if title == "" {
+			title = tr("Conversation")
+		}
+		prompt = model.ReferenceText(ref, title) + " " + prompt
+		app.C.PrefetchReference(ref)
+	}
+	app.C.RememberDraft(prompt)
+	app.focusComposer = true
+	app.Bump()
+}
+
 // The workspace toolbar and the single chat page use the active pane (ID 0).
 func (app *App) splitPaneItems(m *ui.Menu, paneID int) {
 	split := func(axis SplitAxis) {
@@ -995,6 +1122,25 @@ func (app *App) splitPaneItems(m *ui.Menu, paneID int) {
 	}
 	m.Item(tr("Split right")).OnClick(func() { split(SplitHorizontal) })
 	m.Item(tr("Split down")).OnClick(func() { split(SplitVertical) })
+	alts := app.alternateAgents()
+	if len(alts) == 1 {
+		alt := alts[0]
+		m.Item(fmt.Sprintf(tr("Cross-review in split pane (%s)"), model.AgentName(alt))).OnClick(func() {
+			app.CrossReviewInSplitPaneWith(paneID, alt)
+		})
+	} else if len(alts) > 1 {
+		m.Submenu(tr("Cross-review in split pane"), func(sub *ui.Menu) {
+			for _, alt := range alts {
+				alt := alt
+				sub.Item(model.AgentName(alt)).OnClick(func() {
+					app.CrossReviewInSplitPaneWith(paneID, alt)
+				})
+			}
+		})
+	}
+	if len(app.C.AvailableAgents()) >= 2 {
+		m.Item(tr("Compare agents side by side…")).OnClick(app.OpenCompareAgents)
+	}
 }
 
 // A secondary click doesn't focus the pane. Only switch conversations when

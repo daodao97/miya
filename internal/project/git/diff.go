@@ -239,4 +239,44 @@ func FileSides(ctx context.Context, cwd string, snap DiffSnapshot, f ChangedFile
 	return old, new
 }
 
+func gitWrite(ctx context.Context, dir string, args ...string) error {
+	cmd := processenv.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	processenv.Prepare(cmd)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// StageFile adds one validated workspace-relative path to the Git index.
+func StageFile(ctx context.Context, cwd, rel string) error {
+	if _, err := projectfiles.ProjectPath(cwd, rel); err != nil {
+		return err
+	}
+	return gitWrite(ctx, cwd, "add", "--", rel)
+}
+
+// UnstageFile removes one validated workspace-relative path from the Git index
+// without touching working-tree contents.
+func UnstageFile(ctx context.Context, cwd, rel string) error {
+	if _, err := projectfiles.ProjectPath(cwd, rel); err != nil {
+		return err
+	}
+	if err := gitWrite(ctx, cwd, "reset", "HEAD", "--", rel); err != nil {
+		// Unborn HEAD repositories have no HEAD commit yet; fall back to rm --cached.
+		if err2 := gitWrite(ctx, cwd, "rm", "--cached", "--", rel); err2 != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func tr(s string) string { return locales.T(s) }

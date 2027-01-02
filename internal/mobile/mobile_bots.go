@@ -17,6 +17,7 @@ import (
 	"miya/internal/appmodel"
 	"miya/internal/bot"
 	"miya/internal/chat/model"
+	"miya/internal/interaction"
 	phoneproto "miya/internal/phone/protocol"
 	"miya/internal/remote"
 	"miya/internal/textutil"
@@ -1660,7 +1661,17 @@ func (m *App) botInbox() {
 				Open:          m.OpenThread,
 				Waiting:       waiting,
 				WaitingReason: waitingReason,
-				Palette:       pal,
+				Approvals:     m.State.Approvals,
+				ApprovalPending: func(req interaction.Request) bool {
+					return m.ApprovalPending[string(req.ID)]
+				},
+				ApprovalError: func(req interaction.Request) string {
+					return m.FormErrors[string(req.ID)]
+				},
+				AnswerRequest: func(req interaction.Request, resp interaction.Response) {
+					m.submitApproval(req, resp, false)
+				},
+				Palette: pal,
 				Mobile:        true,
 				Font:          m.Font(16),
 				OpenAutomation: func(id string) {
@@ -1669,6 +1680,12 @@ func (m *App) botInbox() {
 					m.Router().Push("/automation")
 					m.Refresh()
 				},
+				SaveAsAutomation: func() func(appmodel.WorkItem) {
+					if !m.State.AutomationCreate {
+						return nil
+					}
+					return m.OpenAutomationDraftFromWorkItem
+				}(),
 			})
 		})
 	})

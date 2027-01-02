@@ -181,6 +181,7 @@ func (app *App) prepareSettingsTab() {
 
 // generalSettings is how Miya itself looks, speaks and keeps current.
 func (app *App) generalSettings() {
+	cc := app.C
 	rows := []func(){
 		func() { widgets.LanguageSettings() },
 		func() { app.appearanceSettings() },
@@ -193,23 +194,6 @@ func (app *App) generalSettings() {
 		)
 	}
 	widgets.SettingsGroup(tr("General"), "", rows...)
-	widgets.NotificationSettings(false)
-	app.notificationPolicySettings()
-	app.MiyaUpdateSettings()
-}
-
-// agentsPane is everything about the agents conversations run on: which
-// are offered, what they may do, how they reach models, and how their
-// replies are translated.
-func (app *App) agentsPane() {
-
-	cc := app.C
-	app.agentSettings()
-	app.profileSettings()
-	permissionList(tr("Default permissions for new conversations"),
-		tr("Change them for the current conversation from the composer."),
-		cc.SelectedPermissionPolicy(), cc.State().SetPermissionPolicy)
-	app.providerSettings()
 	widgets.TranslationSettingsWithProfiles(func(agent string) []widgets.TranslationModel {
 		var models []widgets.TranslationModel
 		for _, m := range cc.AgentModels(agent) {
@@ -228,6 +212,22 @@ func (app *App) agentsPane() {
 		}
 		return out
 	})
+	widgets.NotificationSettings(false)
+	app.notificationPolicySettings()
+	app.MiyaUpdateSettings()
+}
+
+// agentsPane is everything about the agents conversations run on: which
+// are offered, what they may do, and how they reach models.
+func (app *App) agentsPane() {
+
+	cc := app.C
+	app.agentSettings()
+	app.profileSettings()
+	permissionList(tr("Default permissions for new conversations"),
+		tr("Change them for the current conversation from the composer."),
+		cc.SelectedPermissionPolicy(), cc.State().SetPermissionPolicy)
+	app.providerSettings()
 }
 
 // permissionList offers the permission policies as a single-choice list,
@@ -512,52 +512,63 @@ func ResetCreditCard(data account.Display, action account.ResetAction, connected
 }
 
 func (app *App) projectDialogView() {
-
-	open := app.boundBool(func() bool { return app.ProjectDialog }, func(v bool) { app.ProjectDialog = v })
-	ui.DialogBase(open, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(backdrop, box)
-		// A light backdrop keeps the app legible behind the dialog.
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.30)))
-		box.Style(style.Width(520), style.MaxWidth(style.Percent(90)), style.Padding(24), style.Gap(16), style.Background(widgets.Panel), style.BorderWidth(1), style.BorderColor(widgets.Border), style.Radius(14), style.Shadow(style.BoxShadow{Y: 18, Blur: 48, Color: style.RGBA(0, 0, 0, 0.18)}), style.TextColor(widgets.Ink))
-		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text(tr("Select project")).Style(widgets.SectionTitle(18), style.Grow(1))
-			widgets.ToolButton("x", tr("Close")).Key("close").OnClick(func() {
-				defer app.Bump()
-				open.Set(false)
-			})
-		})
-		widgets.MutedText(tr("Add a project name and choose its working folder."))
-		ui.Field(tr("Project name"), func() {
-			ui.TextInput(widgets.ValueSignal(&app.ProjectName)).Placeholder(tr("My project")).OnSubmit(func() {
-				app.confirmProject()
-			}).Key("name").AutoFocus()
-
-		})
-		ui.Field(tr("Project folder"), func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.TextInput(widgets.ValueSignal(&app.ProjectPath)).Placeholder("/path/to/project").OnSubmit(func() {
-					app.confirmProject()
-				}).Key("path").Style(style.Grow(1))
-
-				ui.Button(tr("Browse…")).Key("browse").OnClick(func() {
+	app.nativeModalSheet(nativeSheetSpec{
+		Key:     "project-dialog",
+		Title:   tr("Select project"),
+		Width:   520,
+		Height:  340,
+		Padding: 24,
+		Gap:     16,
+		Open:    func() bool { return app.ProjectDialog },
+		Close:   func() { app.ProjectDialog = false },
+		Content: func(close func()) {
+			ui.Row().Style(style.Align(style.Center)).Children(func() {
+				ui.Text(tr("Select project")).Style(widgets.SectionTitle(18), style.Grow(1))
+				widgets.ToolButton("x", tr("Close")).Key("close").OnClick(func() {
 					defer app.Bump()
-					app.browseProject()
+					close()
 				})
 			})
-		}).Error(app.ProjectError)
-		if app.projectBrowse {
-			app.serverProjectFolders()
-		}
-		ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
-			ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
-				defer app.Bump()
-				open.Set(false)
+			widgets.MutedText(tr("Add a project name and choose its working folder."))
+			ui.Field(tr("Project name"), func() {
+				ui.TextInput(widgets.ValueSignal(&app.ProjectName)).Placeholder(tr("My project")).OnSubmit(func() {
+					app.confirmProject()
+				}).Key("name").AutoFocus()
 			})
-			ui.PrimaryButton(tr("Select project")).Key("confirm").OnClick(func() {
-				defer app.Bump()
-				app.confirmProject()
+			ui.Field(tr("Project folder"), func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.TextInput(widgets.ValueSignal(&app.ProjectPath)).Placeholder("/path/to/project").OnSubmit(func() {
+						app.confirmProject()
+					}).Key("path").Style(style.Grow(1))
+
+					ui.Button(tr("Browse…")).Key("browse").OnClick(func() {
+						defer app.Bump()
+						app.browseProject()
+					})
+				})
+			}).Error(func() string {
+				app.revSignal().Get()
+				return app.ProjectError
 			})
-		})
+			ui.DynamicOn(func() bool {
+				app.revSignal().Get()
+				return app.projectBrowse
+			}, func(show bool) {
+				if show {
+					app.serverProjectFolders()
+				}
+			})
+			ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
+				ui.Button(tr("Cancel")).Key("cancel").OnClick(func() {
+					defer app.Bump()
+					close()
+				})
+				ui.PrimaryButton(tr("Select project")).Key("confirm").OnClick(func() {
+					defer app.Bump()
+					app.confirmProject()
+				})
+			})
+		},
 	})
 }
 
@@ -615,11 +626,11 @@ func (app *App) agentSwitches() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Text(a.Name).Style(style.FontSize(13), style.TextColor(widgets.Ink))
 					if a.Installed() {
-						ui.Text(processenv.DisplayBinary(a.Path)).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Font(widgets.MonoFont), style.SingleLine(true), style.Ellipsis("…")).Selectable()
+						ui.Text(processenv.DisplayBinary(a.Path)).Style(style.TextColor(widgets.Muted), style.FontSize(11), style.Font(widgets.MonoFont), style.SingleLine(true), style.Ellipsis("…")).Tooltip(a.Path).Selectable()
 					} else {
 						ui.Text(textutil.FirstNonEmpty(a.Problem, tr("Not installed"))).Style(style.TextColor(widgets.Danger), style.FontSize(11)).Selectable()
 					}
-					app.agentUpdateStatus(updates[a.ID])
+					app.agentUpdateStatus(updates[a.ID], a.Installed())
 				})
 				info := updates[a.ID]
 				if info.Update || info.Install || info.Updating {

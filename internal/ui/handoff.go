@@ -1,6 +1,8 @@
 package desktopui
 
 import (
+	"fmt"
+
 	"miya/internal/appmodel"
 	"miya/internal/chat/model"
 )
@@ -20,6 +22,12 @@ func (app *App) ThreadChoices(query string) []model.ComposerChoice {
 }
 
 func (app *App) HandoffToNewThread() {
+	app.HandoffToAgent("")
+}
+
+// HandoffToAgent creates a new conversation referencing the current thread,
+// optionally pre-selecting targetAgent so cross-agent handoff is one click.
+func (app *App) HandoffToAgent(targetAgent string) {
 	c := app.C
 	t := c.Current()
 	ref := c.ThreadRef(t)
@@ -28,7 +36,44 @@ func (app *App) HandoffToNewThread() {
 		return
 	}
 	c.NewThread()
-	c.RememberDraft(model.ReferenceText(ref, appmodel.ThreadRefTitle(t)) + " ")
+	if targetAgent != "" {
+		c.SelectThreadAgent(targetAgent)
+	}
+	title := appmodel.ThreadRefTitle(t)
+	c.RememberDraft(model.ReferenceText(ref, title) + " ")
 	c.PrefetchReference(ref)
-	app.setNotice(tr("Referenced conversation \"") + appmodel.ThreadRefTitle(t) + tr("\": choose an agent, describe the task, and send"))
+	app.Section = ""
+	app.focusComposer = true
+	if targetAgent != "" {
+		app.setNotice(fmt.Sprintf(tr("Handed off \"%s\" to %s: describe the task and send"), title, model.AgentName(targetAgent)))
+	} else {
+		app.setNotice(tr("Referenced conversation \"") + title + tr("\": choose an agent, describe the task, and send"))
+	}
+	app.Bump()
+}
+
+// ContinueInFreshThread opens a fresh conversation anchored to the current
+// thread with a concise continuation prompt so heavy context windows can be
+// reset cleanly without losing decisions or file context.
+func (app *App) ContinueInFreshThread() {
+	c := app.C
+	t := c.Current()
+	ref := c.ThreadRef(t)
+	if !ref.Valid() {
+		app.setNotice(tr("Available once the session is created"))
+		return
+	}
+	agentID := model.ThreadAgent(t)
+	title := appmodel.ThreadRefTitle(t)
+	c.NewThread()
+	if agentID != "" {
+		c.SelectThreadAgent(agentID)
+	}
+	prompt := model.ReferenceText(ref, title) + " " + tr("Continue this work in a fresh context. First summarize key decisions, modified files, and remaining steps, then proceed.")
+	c.RememberDraft(prompt)
+	c.PrefetchReference(ref)
+	app.Section = ""
+	app.focusComposer = true
+	app.setNotice(tr("Prepared continuation draft in a fresh conversation"))
+	app.Bump()
 }

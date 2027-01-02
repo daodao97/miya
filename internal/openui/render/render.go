@@ -32,7 +32,7 @@ type Options struct {
 	OnPrompt  func(text string)
 	OnOpenURL func(url string)
 	OnCopy    func(text string)
-	LoadImage func(url string) (ui.ImageSource, error)
+	LoadImage func(ctx context.Context, url string) (ui.ImageSource, error)
 	Markdown  func(text string)
 }
 
@@ -188,6 +188,19 @@ func (rs *renderSession) strSignal(binding string) *ui.Signal[string] {
 		return sig
 	}
 	sig := ui.NewSignal(rs.rt.Get(binding).DisplayString())
+	rs.strSigs[binding] = sig
+	return sig
+}
+
+func (rs *renderSession) strSignalChoice(binding string, values []string) *ui.Signal[string] {
+	if sig, ok := rs.strSigs[binding]; ok {
+		return sig
+	}
+	cur := rs.rt.Get(binding).DisplayString()
+	if (cur == "" || !slices.Contains(values, cur)) && len(values) > 0 {
+		cur = values[0]
+	}
+	sig := ui.NewSignal(cur)
 	rs.strSigs[binding] = sig
 	return sig
 }
@@ -1303,10 +1316,7 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 		}
 		var sig *ui.Signal[string]
 		if binding != "" {
-			sig = rs.strSignal(binding)
-			if sig.Peek() == "" || !slices.Contains(values, sig.Peek()) {
-				sig.Set(values[0])
-			}
+			sig = rs.strSignalChoice(binding, values)
 		} else {
 			cur := n0.Arg(0).DisplayString()
 			if !slices.Contains(values, cur) {
@@ -1859,7 +1869,7 @@ func (rs *renderSession) renderNode(typ string, node *storeAdapter, lctx layoutC
 				return []*openui.Node{n}
 			}
 			return nil
-		}, func(_ *openui.Node) int { return 0 }, func(st *ui.Store[*openui.Node]) {
+		}, func(n *openui.Node) string { return n.Type }, func(st *ui.Store[*openui.Node]) {
 			rs.renderSvg(st)
 		})
 
@@ -2437,8 +2447,8 @@ func (rs *renderSession) renderImageNode(typ string, node *storeAdapter) {
 	}
 
 	load := rs.opts.LoadImage
-	asyncImg := ui.NewAsync(nil, func(_ context.Context, _ string) (ui.ImageSource, error) {
-		img, _ := load(src)
+	asyncImg := ui.NewAsync(nil, func(ctx context.Context, _ string) (ui.ImageSource, error) {
+		img, _ := load(ctx, src)
 		return img, nil
 	})
 	ui.Loading(placeholder, func() {

@@ -1,7 +1,9 @@
 --- a/ui/textselect.go
 +++ b/ui/textselect.go
-@@ -511,1 +511,12 @@
--// drag notes that the pointer drags at at, in the window, selecting in
+@@ -535,6 +535,17 @@
+ 	waiting bool
+ }
+ 
 +// Miya's message list reserves extra bottom padding for the floating
 +// composer. Both edge scrolling and touch handles need the visible area.
 +func (e *engine) selectionViewport(id nodeID) Rect {
@@ -13,7 +15,15 @@
 +	return b
 +}
 +
-+// drag notes that the pointer drags at at, in the window, selecting in
-@@ -524,1 +535,1 @@
+ // drag edge-scrolls per axis from from() up through scope, stopping after
+ // the first scroll container at or outside scope, then runs follow(s.at).
+ func (s *edgeScroll) drag(e *engine, from func() nodeID, scope nodeID, at Point, on func() bool, follow func(Point)) {
+@@ -565,7 +576,7 @@
+ 		if !sx && !sy {
+ 			continue
+ 		}
 -		b, p := e.absRect(id), e.unpose(id, at)
 +		b, p := e.selectionViewport(id), e.unpose(id, at)
+ 		if sx && !took[0] {
+ 			if dx := dragScrollSpeed(p.X-b.X, b.W); dx != 0 && selectEdgeStep(e, id, dx, 0) {
+ 				took[0] = true

@@ -279,7 +279,7 @@ func TestPhoneMarkdownLocalImagesSyncAndLoad(t *testing.T) {
 	}
 	done := make(chan loadResult, 1)
 	go func() {
-		img, err := m.View.Md.LoadImage(lightPath)
+		img, err := m.View.Md.LoadImage(t.Context(), lightPath)
 		done <- loadResult{img: img, err: err}
 	}()
 
@@ -327,7 +327,7 @@ offline:
 
 	doneOffline := make(chan loadResult, 1)
 	go func() {
-		img, err := n.View.Md.LoadImage(lightPath)
+		img, err := n.View.Md.LoadImage(t.Context(), lightPath)
 		doneOffline <- loadResult{img: img, err: err}
 	}()
 	for {

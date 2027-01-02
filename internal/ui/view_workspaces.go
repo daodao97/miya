@@ -162,74 +162,79 @@ func (app *App) workspaceConnectionStatus() {
 }
 
 func (m *DesktopWorkspaces) dialog(app *App) {
-	open := app.boundBool(func() bool { return m.Open && m.dialogHost() == app }, func(v bool) {
+	closeDialog := func() {
 		if m.dialogHost() != app {
 			return
 		}
-		m.Open = v
-		if !v {
-			if m.Busy {
-				m.CancelConnection()
-			}
-			m.Err = ""
+		m.Open = false
+		if m.Busy {
+			m.CancelConnection()
 		}
-	})
-	ui.DialogBase(open, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(backdrop, box)
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.30)))
-		box.Key("workspace-dialog").Style(s.Width(480), s.MaxWidth(s.Percent(90)), s.Padding(24), s.Gap(16), s.Background(widgets.Panel), s.BorderWidth(1), s.BorderColor(widgets.Border), s.Radius(14), s.TextColor(widgets.Ink))
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text(tr("Add remote workspace")).Style(s.Grow(1), s.FontSize(18), s.FontWeight(600))
-			widgets.ToolButton("x", tr("Close workspace dialog")).Key("close-workspace").OnClick(func() { open.Set(false) })
-		})
-		name, link := ui.NewSignal(""), ui.NewSignal("")
-		ui.Text(func() string {
-			if remote.IsAgentOnlyLink(link.Get()) {
-				return tr("This code pairs an agent computer without switching your workspace.")
-			}
-			return tr("Once connected, this server's projects and conversations appear in the sidebar.")
-		}).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.LineHeight(1.5))
-		computerFields(tr("Workspace name"), name, link)
-		ui.DynamicOn(func() string { app.revSignal().Get(); return m.Err }, func(message string) {
-			if message != "" {
-				ui.Text(message).Style(s.FontSize(12), s.TextColor(widgets.Danger), s.LineHeight(1.5))
-			}
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			ui.Button(tr("Cancel")).Key("workspace-cancel").OnClick(func() { open.Set(false) })
-			ui.PrimaryButton(func() string {
-				app.revSignal().Get()
-				if m.Busy {
-					return tr("Connecting…")
-				}
-				if remote.IsAgentOnlyLink(link.Get()) {
-					return tr("Pair computer")
-				}
-				return tr("Add and connect")
-			}).Key("workspace-connect").Disabled(func() bool {
-				app.revSignal().Get()
-				return m.Busy || strings.TrimSpace(link.Get()) == ""
-			}).OnClick(func() {
-				if !m.Open || m.dialogHost() != app {
-					return
-				}
-				defer app.Bump()
-				next := m.Store.Clone()
-				item, err := next.Remember(link.Peek(), name.Peek())
-				if err != nil {
-					m.Err = tr("Invalid connection code")
-					return
-				}
-				if item.AgentOnly() {
-					if m.Err = m.addComputer(next, item); m.Err == "" {
-						open.Set(false)
-						app.manageComputers(item.ID)
-					}
-					return
-				}
-				m.ChooseWorkspace(app, item)
+		m.Err = ""
+	}
+	app.nativeModalSheet(nativeSheetSpec{
+		Key:     "workspace-dialog",
+		Title:   tr("Add remote workspace"),
+		Width:   480,
+		Height:  320,
+		Padding: 24,
+		Gap:     16,
+		Open:    func() bool { return m.Open && m.dialogHost() == app },
+		Close:   closeDialog,
+		Content: func(close func()) {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Text(tr("Add remote workspace")).Style(s.Grow(1), s.FontSize(18), s.FontWeight(600))
+				widgets.ToolButton("x", tr("Close workspace dialog")).Key("close-workspace").OnClick(close)
 			})
-		})
+			name, link := ui.NewSignal(""), ui.NewSignal("")
+			ui.Text(func() string {
+				if remote.IsAgentOnlyLink(link.Get()) {
+					return tr("This code pairs an agent computer without switching your workspace.")
+				}
+				return tr("Once connected, this server's projects and conversations appear in the sidebar.")
+			}).Style(s.FontSize(12), s.TextColor(widgets.Muted), s.LineHeight(1.5))
+			computerFields(tr("Workspace name"), name, link)
+			ui.DynamicOn(func() string { app.revSignal().Get(); return m.Err }, func(message string) {
+				if message != "" {
+					ui.Text(message).Style(s.FontSize(12), s.TextColor(widgets.Danger), s.LineHeight(1.5))
+				}
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Button(tr("Cancel")).Key("workspace-cancel").OnClick(close)
+				ui.PrimaryButton(func() string {
+					app.revSignal().Get()
+					if m.Busy {
+						return tr("Connecting…")
+					}
+					if remote.IsAgentOnlyLink(link.Get()) {
+						return tr("Pair computer")
+					}
+					return tr("Add and connect")
+				}).Key("workspace-connect").Disabled(func() bool {
+					app.revSignal().Get()
+					return m.Busy || strings.TrimSpace(link.Get()) == ""
+				}).OnClick(func() {
+					if !m.Open || m.dialogHost() != app {
+						return
+					}
+					defer app.Bump()
+					next := m.Store.Clone()
+					item, err := next.Remember(link.Peek(), name.Peek())
+					if err != nil {
+						m.Err = tr("Invalid connection code")
+						return
+					}
+					if item.AgentOnly() {
+						if m.Err = m.addComputer(next, item); m.Err == "" {
+							close()
+							app.manageComputers(item.ID)
+						}
+						return
+					}
+					m.ChooseWorkspace(app, item)
+				})
+			})
+		},
 	})
 }
 

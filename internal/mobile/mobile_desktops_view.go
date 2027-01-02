@@ -153,7 +153,7 @@ func (m *App) desktopsView() {
 
 func (m *App) desktopActionsSheet() {
 	p := m.Pal
-	m.mobileBottomSheet("desktop-actions", &m.desktopActionsOpen, tr("Desktop"), func(panel ui.Element) {
+	m.mobileActionSheet("desktop-actions", &m.desktopActionsOpen, tr("Desktop"), func(panel ui.Element) {
 		panel.Style(s.Gap(8))
 		ui.ScrollView().Key("desktop-actions-list").Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Radius(mobileRadiusCard), s.Overflow(s.Clip), s.Background(m.groupedSurface())).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -187,7 +187,17 @@ func (m *App) desktopActionsSheet() {
 					m.desktopSheetAction(tr("Remove desktop"), p.danger).OnClick(func() {
 						defer m.Refresh()
 						m.desktopActionsOpen = false
-						m.confirmRemoveDesktop = desktop.ID
+						targetID := desktop.ID
+						targetName := desktop.Name
+						if targetName == "" {
+							targetName = tr("Desktop")
+						}
+						if m.confirmNativeAlert(tr("Remove desktop"), targetName, tr("Remove"), true, func() {
+							m.RemoveDesktop(targetID)
+						}) {
+							return
+						}
+						m.confirmRemoveDesktop = targetID
 					})
 				})
 			})

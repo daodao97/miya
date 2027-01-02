@@ -16,20 +16,46 @@ type CollaborationRequest struct {
 
 // WorkInbox is fetched explicitly by the user, not part of a chat broadcast.
 type WorkInbox struct {
-	Revision           uint64     `json:"Revision"`
-	AutomationRevision uint64     `json:"AutomationRevision,omitempty"`
-	Items              []WorkItem `json:"Items"`
-	More               bool       `json:"More,omitempty"`
+	Revision            uint64                  `json:"Revision"`
+	AutomationRevision  uint64                  `json:"AutomationRevision,omitempty"`
+	Items               []WorkItem              `json:"Items"`
+	More                bool                    `json:"More,omitempty"`
+	Conflicts           []WorkWorkspaceConflict `json:"Conflicts,omitempty"`
+	StalledCoordinators []WorkCoordinatorAlert  `json:"StalledCoordinators,omitempty"`
+}
+
+// WorkWorkspaceConflict warns when multiple active writable tasks share one
+// workspace directory concurrently.
+type WorkWorkspaceConflict struct {
+	Workspace        string   `json:"workspace"`
+	WorkspacePath    string   `json:"workspace_path"`
+	Count            int      `json:"count"`
+	Titles           []string `json:"titles,omitempty"`
+	OverlappingPaths []string `json:"overlapping_paths,omitempty"`
+	CanOpenGit       bool     `json:"can_open_git,omitempty"`
+}
+
+// WorkCoordinatorAlert surfaces a parent conversation whose delegated child
+// tasks have completed with available results but received no follow-up yet.
+type WorkCoordinatorAlert struct {
+	ParentRef        string    `json:"parent_ref"`
+	Owner            string    `json:"owner,omitempty"`
+	CompletedCount   int       `json:"completed_count"`
+	LatestFinishedAt time.Time `json:"latest_finished_at,omitzero"`
+	TaskTitles       []string  `json:"task_titles,omitempty"`
 }
 
 type WorkArtifact struct {
-	Label    string `json:"label"`
-	Raw      string `json:"raw,omitempty"`
-	RelPath  string `json:"rel_path,omitempty"`
-	Project  string `json:"project,omitempty"`
-	Kind     string `json:"kind,omitempty"`   // "image", "report", "file"
-	Status   string `json:"status,omitempty"` // "ready", "missing", "outside", "unauthorized"
-	LiveOnly bool   `json:"live_only,omitempty"`
+	Label          string `json:"label"`
+	Raw            string `json:"raw,omitempty"`
+	RelPath        string `json:"rel_path,omitempty"`
+	Project        string `json:"project,omitempty"`
+	Kind           string `json:"kind,omitempty"`   // "image", "report", "file"
+	Status         string `json:"status,omitempty"` // "ready", "missing", "outside", "unauthorized"
+	LiveOnly       bool   `json:"live_only,omitempty"`
+	RecordedDigest string `json:"recorded_digest,omitempty"`
+	CurrentDigest  string `json:"current_digest,omitempty"`
+	Drift          string `json:"drift,omitempty"` // "unchanged", "modified", "missing"
 }
 
 type WorkAttempt struct {
@@ -83,6 +109,9 @@ type WorkItem struct {
 	Workspace, WorkspacePath, Agent, GitBranch               string
 	GitChanges                                               int
 	CanOpenGit, WorkspaceLiveOnly                            bool
+	RunGitCommit                                             string `json:"RunGitCommit,omitempty"`
+	CurrentGitCommit                                         string `json:"CurrentGitCommit,omitempty"`
+	WorkspaceDrifted                                         bool   `json:"WorkspaceDrifted,omitempty"`
 	Refused, Artifacts                                       []string
 	Deliverables                                             []WorkArtifact `json:"Deliverables,omitempty"`
 	Findings                                                 []string       `json:"Findings,omitempty"`

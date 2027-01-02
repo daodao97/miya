@@ -59,7 +59,7 @@ func (app *View) isDarkTheme() bool {
 	if app.Theme != nil {
 		return app.Theme.Background.R < 128
 	}
-	if th := ui.Current().Theme(); th != nil {
+	if th := ui.Untrack(ui.Current().Theme); th != nil {
 		return th.Background.R < 128
 	}
 	return false

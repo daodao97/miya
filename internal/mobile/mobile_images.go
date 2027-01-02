@@ -255,7 +255,7 @@ func (m *App) ReceiveImage(preview thumbnail.Image) {
 // loadMarkdownImage resolves an inline Markdown image (such as a desktop path
 // or file:// URI) through the phone preview cache and remote desktop transfer.
 // It runs on the Markdown renderer's worker goroutine.
-func (m *App) loadMarkdownImage(src string) (ui.ImageSource, error) {
+func (m *App) loadMarkdownImage(ctx context.Context, src string) (ui.ImageSource, error) {
 	if strings.HasPrefix(src, "data:") {
 		return widgets.LoadImage(src)
 	}
@@ -286,6 +286,9 @@ func (m *App) loadMarkdownImage(src string) (ui.ImageSource, error) {
 	select {
 	case res := <-ch:
 		return res.img, res.err
+	case <-ctx.Done():
+		m.removeMarkdownWaiter(source, ch)
+		return nil, ctx.Err()
 	case <-timer.C:
 		m.removeMarkdownWaiter(source, ch)
 		return nil, errors.New("Timed out loading image preview")

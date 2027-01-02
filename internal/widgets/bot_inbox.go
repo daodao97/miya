@@ -18,6 +18,7 @@ import (
 	"miya/internal/chat/model"
 	msgfmt "miya/internal/chat/presentation"
 	dg "miya/internal/delegation"
+	"miya/internal/interaction"
 	"miya/internal/textutil"
 )
 
@@ -244,11 +245,16 @@ type WorkView struct {
 	Refresh            func()
 	OpenRef            func(string)
 	OpenAutomation     func(string)
+	SaveAsAutomation   func(appmodel.WorkItem)
 	OpenGit            func(string)
 	OpenArtifact       func(appmodel.WorkArtifact) error
 	Open               func(model.Thread)
 	Waiting            []model.Thread
 	WaitingReason      func(model.Thread) string
+	Approvals          []interaction.Request
+	ApprovalPending    func(interaction.Request) bool
+	ApprovalError      func(interaction.Request) string
+	AnswerRequest      func(interaction.Request, interaction.Response)
 	Palette            InboxPalette
 	Mobile             bool
 	Font               float32
@@ -290,6 +296,25 @@ func (f *WorkFeed) Reload() {
 		f.last = time.Time{}
 		f.err = ""
 	}
+}
+
+// WaitingCount reports the number of items currently in the Waiting for you
+// group from the latest loaded work inbox snapshot.
+func (f *WorkFeed) WaitingCount() int {
+	n := 0
+	for _, it := range f.data.Items {
+		switch {
+		case it.TrackedID != "":
+			if it.AcceptedAt.IsZero() && it.Kind != string(dg.Completed) && it.BlockReason != "no_report" && it.Waiting {
+				n++
+			}
+		case it.Automation == "" && it.Kind == string(dg.Completed) && it.ResultAvailability == dg.ResultUnavailable:
+			// Failed or stopped
+		case it.Waiting:
+			n++
+		}
+	}
+	return n
 }
 
 func workItemKey(it appmodel.WorkItem) string {
@@ -613,6 +638,8 @@ func (f *WorkFeed) Draw(v WorkView) {
 				})
 			}
 
+			f.drawAdvisories(v, p, font)
+
 			var groups [4][]appmodel.WorkItem
 			targets := map[string]bool{}
 			for _, it := range f.data.Items {
@@ -768,6 +795,9 @@ func (f *WorkFeed) Draw(v WorkView) {
 									Icon("chevron-right", 14, p.Faint)
 								})
 								row.OnClick(func() { v.Open(t) })
+								if req, ok := workThreadInlineRequest(v, t); ok {
+									f.drawInlineDecision(v, fmt.Sprintf("wait-%d", t.ID), req, sepInset, padX, font, p, func() { v.Open(t) })
+								}
 							}
 						}
 						visibleItems := items
@@ -987,6 +1017,15 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 		})
 
 		if !selected {
+			if it.Waiting {
+				if req, ok := workItemInlineRequest(v, it); ok {
+					f.drawInlineDecision(v, "item-"+itemKey, req, sepInset, padX, font, p, func() {
+						if it.Target != "" && v.OpenRef != nil {
+							v.OpenRef(it.Target)
+						}
+					})
+				}
+			}
 			return
 		}
 		canReview := it.Reviewable && ((isTracked && slices.Contains(v.Capability.Operations, "accept_tracked_thread")) || (!isTracked && slices.Contains(v.Capability.Operations, "review_result")))
@@ -1263,10 +1302,22 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 				})
 			}
 
-			// 5. Deliverables: direct Git diff + validated artifacts with honest live-workspace & auth states.
+			// 5. Deliverables: direct Git diff + validated artifacts with honest live-workspace & drift states.
 			if (it.CanOpenGit && v.OpenGit != nil) || len(it.Deliverables) > 0 || len(it.Artifacts) > 0 {
 				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
-					if it.WorkspaceLiveOnly && (it.CanOpenGit || len(it.Deliverables) > 0) {
+					if it.WorkspaceDrifted {
+						driftMsg := tr("Workspace changed since this run")
+						if it.RunGitCommit != "" && it.CurrentGitCommit != "" && it.RunGitCommit != it.CurrentGitCommit {
+							driftMsg += fmt.Sprintf(" (%s → %s)", it.RunGitCommit, it.CurrentGitCommit)
+						}
+						if accepted {
+							driftMsg += " · " + tr("Accepted on an earlier state")
+						}
+						ui.Row().Key("drift:"+itemKey).Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(p.Warn.Alpha(0.12))).Children(func() {
+							Icon("alert-circle", 14, p.Warn)
+							ui.Text(driftMsg).Style(s.Grow(1), s.MinWidth(0), s.FontSize(smallFont), s.FontWeight(500), s.TextColor(p.Warn), s.FontFeatures("tnum"), s.LineHeight(1.4))
+						})
+					} else if it.WorkspaceLiveOnly && (it.CanOpenGit || len(it.Deliverables) > 0) {
 						ui.Text(tr("Current workspace · files may have changed since this run")).Style(s.Width(s.Fill), s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted))
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -1284,7 +1335,14 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								art := art
 								iconName := artifactIconName(art.Kind)
 								if art.Status == "ready" && v.OpenArtifact != nil {
-									inboxActionButton(fmt.Sprintf("art:%s:%d", itemKey, i), art.Label, iconName, false, false, v.Mobile, font, p, func() {
+									label := art.Label
+									switch art.Drift {
+									case "unchanged":
+										label += " · " + tr("Unchanged")
+									case "modified":
+										label += " · " + tr("Modified")
+									}
+									inboxActionButton(fmt.Sprintf("art:%s:%d", itemKey, i), label, iconName, false, false, v.Mobile, font, p, func() {
 										if err := v.OpenArtifact(art); err != nil {
 											f.err = err.Error()
 											v.Refresh()
@@ -1388,39 +1446,39 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 				})
 			}
 
-			// 8. Action buttons (acceptance is strictly separate from approval/merge/publish).
+			// 8. Action buttons: primary CTA first, workflow actions grouped,
+			// and destructive/lifecycle actions visually separated to prevent misclicks.
 			if hasActions {
-				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+				hasDestructive := canCancelTrack || canDelete
+				renderPrimaryAndWorkflow := func() {
+					if canReview && it.AcceptedAt.IsZero() {
+						actionLabel := tr("Accept result")
+						if isTracked {
+							actionLabel = tr("Accept & close")
+						}
+						inboxActionButton("review:"+itemKey, actionLabel, "check", true, f.loading, v.Mobile, font, p, func() {
+							if isTracked {
+								f.trackAction(v, "accept_tracked_thread", appmodel.TrackThreadAction{
+									Source:    v.Source,
+									TrackedID: it.TrackedID,
+									Accept:    true,
+								}, "")
+								return
+							}
+							f.request(v, &appmodel.ResultReview{
+								ID:            it.ID,
+								Source:        v.Source,
+								Revision:      it.Revision,
+								Automation:    it.Automation,
+								RunStarted:    it.RunStarted,
+								ReportVersion: it.ReportVersion,
+								Accept:        true,
+							})
+						})
+					}
 					if missingReport && !isTracked && canFollowUp {
 						inboxActionButton("request-report:"+itemKey, tr("Request report"), "message-circle", true, f.loading, v.Mobile, font, p, func() {
 							f.sendFollowUp(v, it, tr("Please submit the structured report and key findings for this task."), "report-"+it.ID)
-						})
-					}
-					if isAuto && v.OpenAutomation != nil {
-						inboxActionButton("open-auto:"+itemKey, tr("Open automation"), "clock", false, false, v.Mobile, font, p, func() {
-							v.OpenAutomation(it.Automation)
-						})
-					}
-					if it.Target != "" && v.OpenRef != nil {
-						openLabel := tr("Open execution")
-						if isTracked {
-							openLabel = tr("Original chat")
-						}
-						inboxActionButton("exec:"+itemKey, openLabel, "arrow-up-right", false, false, v.Mobile, font, p, func() {
-							v.OpenRef(it.Target)
-						})
-					}
-					if it.From != "" && v.OpenRef != nil {
-						inboxActionButton("origin:"+itemKey, tr("Original chat"), "message-circle", false, false, v.Mobile, font, p, func() {
-							v.OpenRef(it.From)
-						})
-					}
-					if canCheckTrack {
-						inboxActionButton("track-check:"+itemKey, tr("Check now"), "refresh", false, f.loading, v.Mobile, font, p, func() {
-							f.trackAction(v, "check_tracked_thread", appmodel.TrackThreadAction{
-								Source:    v.Source,
-								TrackedID: it.TrackedID,
-							}, tr("Checked original conversation (read-only)"))
 						})
 					}
 					if canFollowUp {
@@ -1444,6 +1502,33 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								f.confirmDelete = ""
 							}
 							v.Refresh()
+						})
+					}
+					if canCheckTrack {
+						inboxActionButton("track-check:"+itemKey, tr("Check now"), "refresh", false, f.loading, v.Mobile, font, p, func() {
+							f.trackAction(v, "check_tracked_thread", appmodel.TrackThreadAction{
+								Source:    v.Source,
+								TrackedID: it.TrackedID,
+							}, tr("Checked original conversation (read-only)"))
+						})
+					}
+					if isAuto && v.OpenAutomation != nil {
+						inboxActionButton("open-auto:"+itemKey, tr("Open automation"), "clock", false, false, v.Mobile, font, p, func() {
+							v.OpenAutomation(it.Automation)
+						})
+					}
+					if it.Target != "" && v.OpenRef != nil {
+						openLabel := tr("Open execution")
+						if isTracked {
+							openLabel = tr("Original chat")
+						}
+						inboxActionButton("exec:"+itemKey, openLabel, "arrow-up-right", false, false, v.Mobile, font, p, func() {
+							v.OpenRef(it.Target)
+						})
+					}
+					if it.From != "" && v.OpenRef != nil {
+						inboxActionButton("origin:"+itemKey, tr("Original chat"), "message-circle", false, false, v.Mobile, font, p, func() {
+							v.OpenRef(it.From)
 						})
 					}
 					if canPauseTrack {
@@ -1486,23 +1571,18 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							v.Refresh()
 						})
 					}
-					if canReview {
-						accept := it.AcceptedAt.IsZero()
-						actionLabel := tr("Accept result")
-						if isTracked && accept {
-							actionLabel = tr("Accept & close")
+					if canReview && !it.AcceptedAt.IsZero() {
+						if !isAuto && v.SaveAsAutomation != nil {
+							inboxActionButton("save-auto:"+itemKey, tr("Save as automation…"), "clock", false, f.loading, v.Mobile, font, p, func() {
+								v.SaveAsAutomation(it)
+							})
 						}
-						actionIcon := "check"
-						if !accept {
-							actionLabel = tr("Undo acceptance")
-							actionIcon = ""
-						}
-						inboxActionButton("review:"+itemKey, actionLabel, actionIcon, accept, f.loading, v.Mobile, font, p, func() {
+						inboxActionButton("review:"+itemKey, tr("Undo acceptance"), "", false, f.loading, v.Mobile, font, p, func() {
 							if isTracked {
 								f.trackAction(v, "accept_tracked_thread", appmodel.TrackThreadAction{
 									Source:    v.Source,
 									TrackedID: it.TrackedID,
-									Accept:    accept,
+									Accept:    false,
 								}, "")
 								return
 							}
@@ -1513,10 +1593,12 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 								Automation:    it.Automation,
 								RunStarted:    it.RunStarted,
 								ReportVersion: it.ReportVersion,
-								Accept:        accept,
+								Accept:        false,
 							})
 						})
 					}
+				}
+				renderDestructive := func() {
 					if canCancelTrack {
 						inboxActionButton("track-cancel:"+itemKey, tr("Stop tracking"), "x", false, f.loading, v.Mobile, font, p, func() {
 							f.trackAction(v, "cancel_tracked_thread", appmodel.TrackThreadAction{
@@ -1546,7 +1628,23 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 							})
 						}
 					}
-				})
+				}
+
+				if v.Mobile {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(renderPrimaryAndWorkflow)
+						if hasDestructive {
+							ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Sep)).Children(renderDestructive)
+						}
+					})
+				} else {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
+						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(renderPrimaryAndWorkflow)
+						if hasDestructive {
+							ui.Row().Style(s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(renderDestructive)
+						}
+					})
+				}
 				if canReview {
 					ui.Text(tr("Acceptance records your review only; it does not merge, discard, publish, or authorize actions.")).Style(s.Width(s.Fill), s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted), s.LineHeight(1.35))
 				}
@@ -1628,6 +1726,223 @@ func (f *WorkFeed) task(v WorkView, it appmodel.WorkItem, p InboxPalette, font, 
 	})
 }
 
+func workRequestInlineSupported(a interaction.Request) bool {
+	if !a.BlocksTurn() {
+		return false
+	}
+	switch a.Kind() {
+	case interaction.Questions:
+		if len(a.Questions) != 1 {
+			return false
+		}
+		q := a.Questions[0]
+		return !q.MultiSelect && !q.IsSecret && len(q.Options) > 0
+	case interaction.Approval:
+		return strings.TrimSpace(a.Command) != "" || strings.TrimSpace(a.Reason) != "" || strings.TrimSpace(a.Message) != ""
+	default:
+		return false
+	}
+}
+
+func workThreadInlineRequest(v WorkView, t model.Thread) (interaction.Request, bool) {
+	if v.AnswerRequest == nil || len(v.Approvals) == 0 || t.ServerID == "" {
+		return interaction.Request{}, false
+	}
+	single := []model.Thread{t}
+	for _, a := range v.Approvals {
+		if !workRequestInlineSupported(a) {
+			continue
+		}
+		if _, ok := appmodel.MatchApprovalThread(single, a); ok {
+			return a, true
+		}
+	}
+	return interaction.Request{}, false
+}
+
+func workItemInlineRequest(v WorkView, it appmodel.WorkItem) (interaction.Request, bool) {
+	if v.AnswerRequest == nil || len(v.Approvals) == 0 || it.Target == "" {
+		return interaction.Request{}, false
+	}
+	ref, ok := model.ParseThreadURL(it.Target)
+	if !ok || ref.SessionID == "" {
+		return interaction.Request{}, false
+	}
+	candidate := []model.Thread{{ID: 1, Agent: ref.Backend, ServerID: ref.SessionID, ProfileID: ref.ProfileID}}
+	for _, a := range v.Approvals {
+		if !workRequestInlineSupported(a) {
+			continue
+		}
+		if _, ok := appmodel.MatchApprovalThread(candidate, a); ok {
+			return a, true
+		}
+	}
+	return interaction.Request{}, false
+}
+
+func (f *WorkFeed) drawInlineDecision(v WorkView, key string, a interaction.Request, sepInset, padX, font float32, p InboxPalette, openContext func()) {
+	pending := v.ApprovalPending != nil && v.ApprovalPending(a)
+	errText := ""
+	if v.ApprovalError != nil {
+		errText = strings.TrimSpace(v.ApprovalError(a))
+	}
+	smallFont := max(11, font-2)
+	detailPadL := sepInset
+	if v.Mobile {
+		detailPadL = padX
+	}
+	ui.Column().Key("inline-decision:"+key).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(2, padX, 12, detailPadL), s.Gap(8), Reveal).Children(func() {
+		if errText != "" {
+			ui.Text(errText).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Danger), s.LineHeight(1.4))
+		}
+		switch a.Kind() {
+		case interaction.Questions:
+			q := a.Questions[0]
+			if q.Question != "" {
+				ui.Text(q.Question).Style(s.Width(s.Fill), s.FontSize(font-1), s.FontWeight(500), s.TextColor(p.Ink), ProseBody(1.45))
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+				for idx, opt := range q.Options {
+					opt := opt
+					inboxActionButton(fmt.Sprintf("inline-opt:%s:%d", key, idx), opt.Label, "", idx == 0, pending, v.Mobile, font, p, func() {
+						v.AnswerRequest(a, interaction.Response{
+							Action:  interaction.Submit,
+							Answers: map[string]string{q.ID: opt.Label},
+						})
+					})
+				}
+				if openContext != nil {
+					inboxActionButton("inline-open:"+key, tr("Open conversation"), "arrow-up-right", false, false, v.Mobile, font, p, openContext)
+				}
+			})
+		case interaction.Approval:
+			if reason := textutil.FirstNonEmpty(strings.TrimSpace(a.Reason), strings.TrimSpace(a.Message)); reason != "" {
+				ui.Text(reason).Style(s.Width(s.Fill), s.FontSize(font-1), s.TextColor(p.Ink), ProseBody(1.45))
+			}
+			if cmd := strings.TrimSpace(a.Command); cmd != "" {
+				ui.Box().Style(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8), s.Background(p.Subtle)).Children(func() {
+					ui.Text(cmd).Style(s.Width(s.Fill), s.Font(MonoFont), s.FontSize(smallFont), s.TextColor(p.Ink), s.MaxLines(3), s.Ellipsis("…"))
+				})
+			}
+			if cwd := strings.TrimSpace(a.Cwd); cwd != "" {
+				ui.Text(cwd).Style(s.Width(s.Fill), s.FontSize(max(10.5, smallFont-0.5)), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+				inboxActionButton("inline-allow:"+key, tr("Allow once"), "check", true, pending, v.Mobile, font, p, func() {
+					v.AnswerRequest(a, interaction.Response{Action: interaction.Allow})
+				})
+				inboxDangerActionButton("inline-deny:"+key, tr("Deny"), "x", false, pending, v.Mobile, font, p, func() {
+					v.AnswerRequest(a, interaction.Response{Action: interaction.Decline})
+				})
+				if openContext != nil {
+					inboxActionButton("inline-open:"+key, tr("Open conversation"), "arrow-up-right", false, false, v.Mobile, font, p, openContext)
+				}
+			})
+		}
+	})
+}
+
+// AutomationDraftPromptFromWorkItem turns an accepted work item into a
+// plain-language automation draft request. Callers must keep the resulting
+// automation disabled until the person explicitly reviews and saves it.
+func AutomationDraftPromptFromWorkItem(it appmodel.WorkItem) string {
+	var b strings.Builder
+	title := strings.TrimSpace(textutil.FirstNonEmpty(it.Goal, it.Title))
+	if title != "" {
+		b.WriteString(title)
+	}
+	if detail := strings.TrimSpace(it.Detail); detail != "" && detail != title {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(tr("Reference outcome: "))
+		b.WriteString(detail)
+	}
+	var paths []string
+	for _, art := range it.Deliverables {
+		if art.RelPath != "" {
+			paths = append(paths, art.RelPath)
+		} else if art.Label != "" {
+			paths = append(paths, art.Label)
+		}
+	}
+	if len(paths) > 0 {
+		b.WriteString("\n\n")
+		b.WriteString(tr("Deliverables: "))
+		b.WriteString(strings.Join(paths, ", "))
+	}
+	if it.CheckCommand != "" {
+		b.WriteString("\n\n")
+		b.WriteString(tr("Verification command: "))
+		b.WriteString(it.CheckCommand)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func (f *WorkFeed) drawAdvisories(v WorkView, p InboxPalette, font float32) {
+	if len(f.data.Conflicts) == 0 && len(f.data.StalledCoordinators) == 0 {
+		return
+	}
+	smallFont := max(11, font-2)
+	ui.Column().Key("work-advisories").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+		for idx, c := range f.data.Conflicts {
+			c := c
+			headline := fmt.Sprintf(tr("%d active tasks share workspace %s"), c.Count, textutil.FirstNonEmpty(c.Workspace, c.WorkspacePath))
+			var subParts []string
+			if len(c.Titles) > 0 {
+				subParts = append(subParts, strings.Join(c.Titles, " · "))
+			}
+			if len(c.OverlappingPaths) > 0 {
+				subParts = append(subParts, tr("Overlapping write paths: ")+strings.Join(c.OverlappingPaths, ", "))
+			}
+			ui.Row().Key(fmt.Sprintf("conflict:%d:%s", idx, c.WorkspacePath)).Style(
+				s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.Radius(10),
+				s.Background(p.Warn.Alpha(0.11)), s.BorderWidth(1), s.BorderColor(p.Warn.Alpha(0.28)), Reveal,
+			).Children(func() {
+				Icon("alert-circle", 16, p.Warn)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(headline).Style(s.Width(s.Fill), s.FontSize(font-1), s.FontWeight(600), s.TextColor(p.Warn), s.FontFeatures("tnum"))
+					if len(subParts) > 0 {
+						ui.Text(strings.Join(subParts, " — ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.MaxLines(2), s.Ellipsis("…"))
+					}
+				})
+				if c.CanOpenGit && v.OpenGit != nil {
+					inboxActionButton(fmt.Sprintf("conflict-git:%d", idx), tr("View Git diff"), "file-diff", false, false, v.Mobile, font, p, func() {
+						v.OpenGit(c.WorkspacePath)
+					})
+				}
+			})
+		}
+		for idx, st := range f.data.StalledCoordinators {
+			st := st
+			headline := fmt.Sprintf(tr("%d completed results with no follow-up yet"), st.CompletedCount)
+			if st.CompletedCount == 1 {
+				headline = tr("1 completed result with no follow-up yet")
+			}
+			if st.Owner != "" {
+				headline = st.Owner + " · " + headline
+			}
+			ui.Row().Key(fmt.Sprintf("stalled:%d:%s", idx, st.ParentRef)).Style(
+				s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.Radius(10),
+				s.Background(p.Subtle), s.BorderWidth(1), s.BorderColor(p.Border), Reveal,
+			).Children(func() {
+				Icon("clock", 16, p.Link)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(headline).Style(s.Width(s.Fill), s.FontSize(font-1), s.FontWeight(500), s.TextColor(p.Ink), s.FontFeatures("tnum"))
+					if len(st.TaskTitles) > 0 {
+						ui.Text(strings.Join(st.TaskTitles, " · ")).Style(s.Width(s.Fill), s.FontSize(smallFont), s.TextColor(p.Muted), s.MaxLines(2), s.Ellipsis("…"))
+					}
+				})
+				if st.ParentRef != "" && v.OpenRef != nil {
+					inboxActionButton(fmt.Sprintf("stalled-open:%d", idx), tr("Open conversation"), "arrow-up-right", false, false, v.Mobile, font, p, func() {
+						v.OpenRef(st.ParentRef)
+					})
+				}
+			})
+		}
+	})
+}
+
 func artifactIconName(kind string) string {
 	switch kind {
 	case "image":
@@ -1653,7 +1968,26 @@ func artifactStatusLabel(status string) string {
 }
 
 func cleanSingleLine(raw string) string {
-	return strings.Join(strings.Fields(msgfmt.NativeText(raw)), " ")
+	text := msgfmt.NativeText(raw)
+	lines := strings.Split(text, "\n")
+	cleaned := make([]string, 0, len(lines))
+	for _, line := range lines {
+		l := strings.TrimSpace(line)
+		// Strip markdown heading prefixes (# / ## / ###) and bullet prefixes (- / * ).
+		for strings.HasPrefix(l, "#") {
+			l = strings.TrimLeft(l, "#")
+			l = strings.TrimSpace(l)
+		}
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "* ") {
+			l = strings.TrimSpace(l[2:])
+		}
+		if l != "" {
+			cleaned = append(cleaned, l)
+		}
+	}
+	flat := strings.Join(strings.Fields(strings.Join(cleaned, " ")), " ")
+	flat = strings.NewReplacer("**", "", "__", "", "`", "").Replace(flat)
+	return strings.TrimSpace(flat)
 }
 
 func inboxCard(p InboxPalette, mobile bool, children func()) {
@@ -1716,29 +2050,33 @@ func inboxRowButton(key, label string, minH, padX float32, p InboxPalette, mobil
 // A long status must never consume the entire title column. On narrow
 // phones and at accessibility sizes, put it below the description instead.
 func inboxLabels(title, sub string, font float32, p InboxPalette, mobile, prominent bool, status func()) {
-	stack := mobile && (font > 17 || ui.Current().Size().Get().Width < 375)
-	lines, weight := 1, s.Weight(500)
-	if mobile {
-		lines = 2
-	}
-	if stack {
-		lines = 3
-	}
-	if prominent {
-		weight = 600
-	}
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Start)).Children(func() {
-		ui.Text(msgfmt.NativeText(title)).Style(s.Width(s.Fill), s.FontSize(font), s.FontWeight(weight), s.TextColor(p.Ink), s.MaxLines(lines), s.Ellipsis("…"))
-		if sub != "" {
-			ui.Text(sub).Style(s.Width(s.Fill), s.FontSize(max(11, font*0.87)), s.TextColor(p.Muted), s.MaxLines(lines), s.Ellipsis("…"))
+	c := ui.Current()
+	ui.DynamicOn(func() bool {
+		return mobile && (font > 17 || c.Size().Get().Width < 375)
+	}, func(stack bool) {
+		lines, weight := 1, s.Weight(500)
+		if mobile {
+			lines = 2
 		}
 		if stack {
+			lines = 3
+		}
+		if prominent {
+			weight = 600
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Start)).Children(func() {
+			ui.Text(msgfmt.NativeText(title)).Style(s.Width(s.Fill), s.FontSize(font), s.FontWeight(weight), s.TextColor(p.Ink), s.MaxLines(lines), s.Ellipsis("…"))
+			if sub != "" {
+				ui.Text(sub).Style(s.Width(s.Fill), s.FontSize(max(11, font*0.87)), s.TextColor(p.Muted), s.MaxLines(lines), s.Ellipsis("…"))
+			}
+			if stack {
+				status()
+			}
+		})
+		if !stack {
 			status()
 		}
 	})
-	if !stack {
-		status()
-	}
 }
 
 func inboxPill(label string, fg, bg s.Color, font float32) {

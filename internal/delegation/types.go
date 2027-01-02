@@ -65,12 +65,14 @@ type StartInput struct {
 }
 
 type Result struct {
-	Availability string   `json:"availability"`
-	Source       string   `json:"source,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	Artifacts    []string `json:"artifacts,omitempty"`
-	Error        string   `json:"error,omitempty"`
-	Truncated    bool     `json:"truncated,omitempty"`
+	Availability    string            `json:"availability"`
+	Source          string            `json:"source,omitempty"`
+	Text            string            `json:"text,omitempty"`
+	Artifacts       []string          `json:"artifacts,omitempty"`
+	ArtifactDigests map[string]string `json:"artifact_digests,omitempty"`
+	GitCommit       string            `json:"git_commit,omitempty"`
+	Error           string            `json:"error,omitempty"`
+	Truncated       bool              `json:"truncated,omitempty"`
 }
 
 type Task struct {

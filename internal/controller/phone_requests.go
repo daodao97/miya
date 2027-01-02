@@ -34,6 +34,7 @@ type phoneSession struct {
 	ctx               context.Context
 	send              func(f remote.Frame) bool
 	sendRaw           func(f remote.Frame) bool
+	reportMeta        func(remote.PeerMeta)
 	collaborationJobs chan remote.Request
 	drafts            chan remote.Request
 	translations      chan remote.Request
@@ -91,6 +92,7 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"project-git":          (*phoneSession).onProjectGit,
 	"bots":                 (*phoneSession).onBots,
 	"memory":               (*phoneSession).onMemory,
+	"search-omnibar":       (*phoneSession).onOmnibarSearch,
 	"collaboration":        (*phoneSession).onCollaboration,
 	"automation-draft":     (*phoneSession).onAutomationDraft,
 	"translate":            (*phoneSession).onTranslate,
@@ -109,6 +111,8 @@ var phoneRequests = map[string]func(*phoneSession, remote.Request) bool{
 	"read":                 (*phoneSession).onRead,
 	"read-all":             (*phoneSession).onRead,
 	"dismiss-waiting":      (*phoneSession).onDismissWaiting,
+	"archive-thread":       (*phoneSession).onThreadLifecycle,
+	"delete-thread":        (*phoneSession).onThreadLifecycle,
 	"subscribe":            (*phoneSession).onSubscribe,
 	"send":                 (*phoneSession).onSend,
 	"send-receipt":         (*phoneSession).onSendReceipt,
@@ -145,10 +149,29 @@ func (ps *phoneSession) onPinProject(r remote.Request) bool {
 	return true
 }
 
+func (ps *phoneSession) reportPeerMeta(meta remote.PeerMeta) {
+	if ps != nil && ps.reportMeta != nil {
+		ps.reportMeta(meta)
+	}
+}
+
+func (ps *phoneSession) reportClientRequest(r remote.Request) {
+	if r.ClientID == "" && r.ClientName == "" && r.ClientOS == "" {
+		return
+	}
+	ps.reportPeerMeta(remote.PeerMeta{
+		ClientID: r.ClientID,
+		Name:     r.ClientName,
+		Kind:     "phone",
+		OS:       r.ClientOS,
+	})
+}
+
 func (ps *phoneSession) onCapabilities(r remote.Request) bool {
 	if r.StateDelta {
 		ps.stateDeltaEnabled = true
 	}
+	ps.reportClientRequest(r)
 	return true
 }
 
@@ -156,6 +179,7 @@ func (ps *phoneSession) onResync(r remote.Request) bool {
 	if r.StateDelta {
 		ps.stateDeltaEnabled = true
 	}
+	ps.reportClientRequest(r)
 	ps.lastState = nil
 	ps.hasLastStateVal = false
 	ps.lastRevision = -1
@@ -166,6 +190,7 @@ func (ps *phoneSession) onResume(r remote.Request) bool {
 	if r.StateDelta {
 		ps.stateDeltaEnabled = true
 	}
+	ps.reportClientRequest(r)
 	// If this connection already sent a fresh full state snapshot (e.g. on a
 	// 1000ms-RTT link where Op:"resume" arrived after phoneResumeGraceWait),
 	// never overwrite ps.lastState/ps.seq with stale parked state or replay
@@ -299,6 +324,7 @@ func (ps *phoneSession) onDesktopOpen(r remote.Request) bool {
 	if err == nil && reply.Token != "" {
 		ps.desktopVoiceToken = reply.Token
 		ps.lastDesktopVoice = nil
+		ps.reportPeerMeta(remote.PeerMeta{Activity: "remote-desktop"})
 	}
 	data, _ := json.Marshal(reply)
 	frame := remote.Frame{Type: "desktop-open", Data: data}
@@ -326,6 +352,7 @@ func (ps *phoneSession) onDesktopClose(r remote.Request) bool {
 		ps.lastDesktopVoice = nil
 	}
 	ps.c.desktopControls().Revoke(r.DesktopToken)
+	ps.reportPeerMeta(remote.PeerMeta{ClearAct: true})
 	return true
 }
 
@@ -403,6 +430,39 @@ func (ps *phoneSession) onMemory(r remote.Request) bool {
 		return false
 	}
 	return true
+}
+
+// onOmnibarSearch answers a phone's read-only "search-omnibar" request across
+// unloaded on-disk conversation histories and shared memories.
+func (ps *phoneSession) onOmnibarSearch(r remote.Request) bool {
+	query := strings.TrimSpace(r.Text)
+	if len([]rune(query)) < 2 {
+		data, _ := json.Marshal(appmodel.OmnibarSearchResult{Query: query})
+		return ps.send(remote.Frame{Type: "omnibar-search", Data: data})
+	}
+	type prepared struct {
+		reply async.Reply
+		err   error
+	}
+	p, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() prepared {
+		rep, err := ps.c.PrepareOmnibarSearch(appmodel.OmnibarSearchRequest{Query: query, Limit: 20})
+		return prepared{reply: rep, err: err}
+	})
+	if !ok {
+		return false
+	}
+	frame := remote.Frame{Type: "omnibar-search"}
+	if p.err != nil {
+		frame.Error = p.err.Error()
+	} else if p.reply != nil {
+		v, err := p.reply()
+		if err != nil {
+			frame.Error = err.Error()
+		} else {
+			frame.Data, _ = json.Marshal(v)
+		}
+	}
+	return ps.send(frame)
 }
 
 // onCollaboration answers a phone's "collaboration" request; false ends the connection.
@@ -548,6 +608,9 @@ func (ps *phoneSession) onPush(r remote.Request) bool {
 		message = result
 		if message == "" {
 			ps.deviceID = registration.ID
+			if registration.ID != "" {
+				ps.reportPeerMeta(remote.PeerMeta{ClientID: registration.ID, Kind: "phone"})
+			}
 			if registration.Live && !registration.Disabled {
 				// Android: notifications come over this connection while it lasts.
 				send := ps.send
@@ -602,6 +665,22 @@ func (ps *phoneSession) onDismissWaiting(r remote.Request) bool {
 		return ""
 	})
 	return ok && ps.send(remote.Frame{Type: "action", Thread: r.Thread, Error: message})
+}
+
+func (ps *phoneSession) onThreadLifecycle(r remote.Request) bool {
+	_, ok := async.OnMain(ps.ctx, ps.c.Dispatch, func() bool {
+		target := ps.c.PhoneThreadFor(r)
+		if !target.Found {
+			return true
+		}
+		if r.Op == "delete-thread" {
+			ps.c.DeleteThread(target.Thread)
+		} else {
+			ps.c.ArchiveThread(target.Thread)
+		}
+		return true
+	})
+	return ok && ps.send(remote.Frame{Type: "action", Thread: r.Thread})
 }
 
 // onSubscribe answers a phone's "subscribe" request; false ends the connection.

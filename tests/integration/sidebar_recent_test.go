@@ -121,8 +121,9 @@ func TestSidebarRecentAndBotIconsDesktop(t *testing.T) {
 			tt.Frame()
 			tt.Advance(time.Second)
 
-			// Bots Messages / Work items should be square icon buttons matching New bot.
-			for _, label := range []string{"Messages", "Work items", "New bot"} {
+			// Unified Messages & Work items icon lives beside the sidebar toggle
+			// at the top; New bot stays a 32x32 icon button on the Bots header.
+			for _, label := range []string{"Messages & Work items", "New bot"} {
 				r, ok := tt.Find(label)
 				if !ok || r.W != 32 || r.H != 32 {
 					t.Fatalf("expected 32x32 icon button %q, got ok=%v rect=%v", label, ok, r)

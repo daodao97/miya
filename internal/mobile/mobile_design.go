@@ -1,10 +1,13 @@
 package mobile
 
 import (
+	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"miya/internal/uiruntime"
 	"miya/internal/widgets"
 )
 
@@ -292,8 +295,20 @@ func (m *App) bottomActionBar(bg style.Color, content func()) {
 	})
 }
 
-// mobileBottomSheet shares the safe-area anchoring and motion of phone sheets.
+// mobileBottomSheet presents a safe-area-aware iOS bottom sheet with a native
+// grabber pill and interactive swipe-down-to-dismiss gesture.
 func (m *App) mobileBottomSheet(key string, open *bool, title string, content func(ui.Element)) {
+	m.mobileSheetShell(key, open, title, true, content)
+}
+
+// mobileActionSheet presents an iOS-style floating action sheet (grouped
+// actions + Cancel button) with swipe-down-to-dismiss and instant non-blocking
+// backdrop/Escape dismissal.
+func (m *App) mobileActionSheet(key string, open *bool, title string, content func(ui.Element)) {
+	m.mobileSheetShell(key, open, title, false, content)
+}
+
+func (m *App) mobileSheetShell(key string, open *bool, title string, grabber bool, content func(ui.Element)) {
 	ctx := ui.Current()
 	insets := ctx.SafeArea()
 	visible := ui.NewSignal(*open)
@@ -308,6 +323,60 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 		}
 	})
 	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
+		sheetH := ctx.Size().Peek().Height
+		dragY := ui.NewAnimated(0, widgets.SpringSheet)
+		var pressing, dragging bool
+		var startY, lastY, velocityY float32
+		var lastTime time.Time
+
+		handleDrag := func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				pressing = true
+				dragging = false
+				startY = ev.Y
+				lastY = ev.Y
+				velocityY = 0
+				lastTime = ctx.Now()
+			case ui.PointerMove:
+				if !pressing {
+					return
+				}
+				dy := ev.Y - startY
+				if !dragging && dy > 8 {
+					dragging = true
+				}
+				if dragging {
+					now := ctx.Now()
+					if dt := now.Sub(lastTime).Seconds(); dt > 0.001 {
+						velocityY = float32(float64(ev.Y-lastY) / dt)
+					}
+					lastY = ev.Y
+					lastTime = now
+					if dy < 0 {
+						// Slight rubber-band resistance upward.
+						dy *= 0.18
+					}
+					dragY.Jump(dy)
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				if !pressing {
+					return
+				}
+				pressing = false
+				if dragging {
+					dragging = false
+					dy := ev.Y - startY
+					if dy > 72 || (dy > 24 && velocityY > 450) {
+						mobileFeedback(mygo.Haptics.Light)
+						visible.Set(false)
+					} else {
+						dragY.Set(0)
+					}
+				}
+			}
+		}
+
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)), style.Align(style.Center), style.Justify(style.End),
 			style.Dynamic(func() style.Attr {
 				safe := insets.Get()
@@ -318,10 +387,77 @@ func (m *App) mobileBottomSheet(key string, open *bool, title string, content fu
 				safe := insets.Get()
 				return max(0, ctx.Size().Get().Height-safe.Top-safe.Bottom-20)
 			}),
+			style.Y(dragY.Get),
 			ui.Animate(&ui.Transition{Pose: true, Animation: widgets.SpringSheet, ExitDuration: widgets.FadeOut}),
-			style.Enter(style.Y(ctx.Size().Get().Height)), style.Exit(style.Y(ctx.Size().Get().Height))).Label(title)
+			style.Enter(style.Y(sheetH)), style.Exit(style.Y(sheetH))).Label(title)
+
+		if grabber {
+			handle := ui.Row().Key(key+"-grabber").Label(tr("Dismiss sheet")).Style(
+				style.Width(style.Fill),
+				style.Height(18),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Padding(6, 0, 4, 0),
+			)
+			handle.OnPointer(handleDrag)
+			handle.Children(func() {
+				ui.Box().Style(
+					style.Width(36),
+					style.Height(5),
+					style.Radius(3),
+					style.Background(m.Pal.muted.Alpha(0.35)),
+				)
+			})
+		} else {
+			panel.OnPointer(handleDrag)
+		}
 		content(panel)
 	})
+}
+
+// confirmNativeAlert presents the platform's native alert dialog (UIAlertController
+// on iOS) when a live window is attached. It returns false in headless tests
+// where no window exists so callers can fall back cleanly.
+func (m *App) confirmNativeAlert(title, message, confirmLabel string, destructive bool, onConfirm func()) bool {
+	if onConfirm == nil {
+		return true
+	}
+	if m.confirmPrompt != nil {
+		m.confirmPrompt(title, message, confirmLabel, destructive, onConfirm)
+		return true
+	}
+	parent := m.win
+	if parent == nil || parent.IsDestroyed() {
+		return false
+	}
+	if confirmLabel == "" {
+		confirmLabel = tr("Delete")
+	}
+	var destructiveButtons []int
+	if destructive {
+		destructiveButtons = []int{0}
+	}
+	go func() {
+		choice, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             parent,
+			Type:               mygo.MessageWarning,
+			Title:              title,
+			Message:            message,
+			Buttons:            []string{confirmLabel, tr("Cancel")},
+			DefaultButton:      -1,
+			CancelButton:       1,
+			DestructiveButtons: destructiveButtons,
+		})
+		if err != nil || choice.Button != 0 {
+			return
+		}
+		uiruntime.RunOnMain(func() {
+			onConfirm()
+			m.Refresh()
+		})
+	}()
+	return true
 }
 
 // mobileAlertDialog renders the unified iOS-style centered alert shell shared

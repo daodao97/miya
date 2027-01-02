@@ -126,6 +126,7 @@ type View struct {
 	OnPrompt            func(string)
 	OnHandoff           func()
 	RevealFile          func(string)
+	OpenFileInGit       func(string)
 	WorkingAccessory    func()
 	DesktopAccessory    func(model.Thread)
 	UserGroup           func(msgfmt.MessageGroup)
@@ -133,6 +134,8 @@ type View struct {
 	OnConversationPaint func(*ui.Context, model.Thread, *ListHandle)
 	OnCloseFind         func()
 	find                *conversationFind
+	pendingFindThread   int
+	pendingFindQuery    string
 	PasteAttachments    func(transfer.Data) bool
 	SetNotice           func(string)
 	// Translate asks for a reply of t in the language lang and calls done
@@ -1287,7 +1290,7 @@ func (app *View) responseActions(g msgfmt.MessageGroup, responseText func() stri
 			})
 		})
 		h := widgets.Quiet().Key("handoff").Style(widgets.HoverColors, mygostyle.Width(size), mygostyle.Height(size), handoffPad, mygostyle.Justify(handoffAlign)).Label(tr("Hand off to a new conversation")).Tooltip(tr("Hand off to a new conversation"))
-		h.Children(func() { widgets.Icon("arrow-right", 15, widgets.Muted) })
+		h.Children(func() { widgets.Icon("arrow-up-right", 15, widgets.Muted) })
 		h.OnClick(func() {
 			if app.OnHandoff != nil {
 				app.OnHandoff()

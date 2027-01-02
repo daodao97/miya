@@ -22,6 +22,19 @@ const MaxLine = 32 << 20
 
 var ErrLineTooLong = errors.New("remote: message too long")
 
+// PeerMeta carries incremental identity and activity updates reported by the
+// protocol layer (phone or desktop service) for a live remote connection.
+type PeerMeta struct {
+	ClientID string
+	Name     string
+	Kind     string // "phone", "desktop", or "agent"
+	OS       string
+	Activity string // live status such as an active agent name or "remote-desktop"
+	ClearAct bool   // clears Activity when true
+	Agent    string // agent ID invoked over this connection (recorded in history)
+	Probe    bool   // short connectivity/catalog check that shouldn't pollute history
+}
+
 // Conn carries JSON values, one per line, over a tunnel connection. After
 // CompressSends the lines it sends are a flate stream, flushed after each
 // one; the peer reads them after DecompressReceives. Send is safe for
@@ -47,8 +60,50 @@ type Conn struct {
 	lastActive       atomic.Int64
 	lastInbound      atomic.Int64
 	lastWriteNs      atomic.Int64
+	metaMu           sync.RWMutex
+	onMeta           func(PeerMeta)
 	once             sync.Once
 	onClose          func()
+}
+
+// RemoteAddr returns the peer's host address (without port when possible).
+func (c *Conn) RemoteAddr() string {
+	if c == nil || c.c == nil {
+		return ""
+	}
+	addr := c.c.RemoteAddr()
+	if addr == nil {
+		return ""
+	}
+	raw := addr.String()
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		return host
+	}
+	return raw
+}
+
+// SetMetaHandler registers a callback receiving identity and activity updates
+// reported for this connection.
+func (c *Conn) SetMetaHandler(fn func(PeerMeta)) {
+	if c == nil {
+		return
+	}
+	c.metaMu.Lock()
+	c.onMeta = fn
+	c.metaMu.Unlock()
+}
+
+// ReportMeta delivers peer identity or live activity updates to the host tracker.
+func (c *Conn) ReportMeta(meta PeerMeta) {
+	if c == nil {
+		return
+	}
+	c.metaMu.RLock()
+	fn := c.onMeta
+	c.metaMu.RUnlock()
+	if fn != nil {
+		fn(meta)
+	}
 }
 
 // Transport reports how the connection reached the desktop ("lan" or "tailcat").

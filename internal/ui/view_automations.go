@@ -588,7 +588,19 @@ func (app *App) automationDetail() {
 					app.deleteAutomation(v.ID)
 				})
 			} else {
-				widgets.ToolButton("trash-2", tr("Delete")).Key("delete").OnClick(func() { a.confirmDelete = v.ID; app.Bump() })
+				widgets.ToolButton("trash-2", tr("Delete")).Key("delete").OnClick(func() {
+					if app.confirmPrompt != nil || app.hasNativeWindow() {
+						app.confirmDestructive(
+							tr("Delete automation"),
+							fmt.Sprintf(tr("Delete “%s”? Its schedule and triggers will stop running."), v.Name),
+							tr("Delete"),
+							func() { app.deleteAutomation(v.ID) },
+						)
+						return
+					}
+					a.confirmDelete = v.ID
+					app.Bump()
+				})
 			}
 		})
 	})
@@ -872,6 +884,27 @@ func (app *App) OpenAutomationForm(v *automation.View) {
 			a.ProfileID = v.EffectiveProfileID()
 		}
 	}
+}
+
+// OpenAutomationDraftFromWorkItem pre-fills a new automation draft from an
+// accepted work item without auto-enabling, auto-running, or inheriting
+// execution permissions.
+func (app *App) OpenAutomationDraftFromWorkItem(it appmodel.WorkItem) {
+	app.ShowAutomations()
+	app.OpenAutomationForm(nil)
+	a := &app.Autos
+	a.Request = widgets.AutomationDraftPromptFromWorkItem(it)
+	a.enable = false
+	if it.WorkspacePath != "" {
+		clean := filepath.Clean(it.WorkspacePath)
+		for _, proj := range app.C.State().Projects() {
+			if filepath.Clean(proj.Path) == clean {
+				a.project = proj.Path
+				break
+			}
+		}
+	}
+	app.Bump()
 }
 
 // invalidateDraft discards settings and in-flight results after an input changes.

@@ -406,7 +406,7 @@ func (app *View) delegationMarkdown(text string) {
 	}
 	base := app.Md.Theme
 	if base == nil {
-		base = markdown.DefaultTheme(c.Theme())
+		base = markdown.DefaultTheme(ui.Untrack(c.Theme))
 	}
 	theme := *base
 	theme.FontSize = 13

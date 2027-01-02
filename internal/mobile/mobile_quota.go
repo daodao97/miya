@@ -130,10 +130,11 @@ func (m *App) drawerQuotas(settledOpen func() bool) {
 	// The router keeps hidden pages alive. Only this drawer should open a
 	// popover on tap. A hidden copy would immediately dismiss it because
 	// its anchor is off screen. Keep the app fields for view rebuilds only.
-	selected := ui.NewSignal("")
+	initialAgent := ""
 	if m.QuotaOpen {
-		selected.Set(m.quotaAgent)
+		initialAgent = m.quotaAgent
 	}
+	selected := ui.NewSignal(initialAgent)
 	selectQuota := func(agent string) {
 		m.quotaAgent, m.QuotaOpen = agent, agent != ""
 		selected.Set(agent)

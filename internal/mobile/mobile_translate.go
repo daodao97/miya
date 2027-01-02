@@ -3,6 +3,8 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"miya/internal/chat/model"
 	phoneproto "miya/internal/phone/protocol"
@@ -12,6 +14,7 @@ import (
 	"miya/internal/translate"
 	"miya/internal/widgets"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -31,7 +34,7 @@ func (m *App) translateReply(t model.Thread, text, lang string, done func(string
 	m.TranslateCalls[id] = done
 	choice := widgets.Translation()
 	r := remote.Request{Op: "translate", RequestID: id, Text: text, Lang: lang, Agent: textutil.FirstNonEmpty(choice.Agent, model.ThreadAgent(t)),
-		Model: choice.Model, Project: t.Project}
+		ProfileID: choice.ProfileID, Model: choice.Model, Project: t.Project}
 	conn, gen := m.Conn, m.Generation
 	go func() {
 		if err := conn.Send(r); err != nil {
@@ -132,57 +135,86 @@ func translationSettingValue() string {
 func (m *App) translationSettingsPage() {
 	m.settingsHeader("/settings/translation", tr("Reply translation"))
 	m.settingsBody(func() {
-		choice := widgets.Translation()
-		m.settingsGroup("", widgets.TranslationFootnote(), func() {
-			on := choice.On
-			m.settingsSwitchRow("toggle", tr("Translate replies"), &on, tr("Translate replies"), false, func() {
-				widgets.SetTranslationEnabled(on)
-			})
+		ui.DynamicOn(m.translationSettingsKey, func(_ string) {
+			m.translationSettingsContent()
 		})
-		if !choice.On {
-			return
+	})
+}
+
+func (m *App) translationSettingsKey() string {
+	m.revision().Get()
+	choice := widgets.Translation()
+	var b strings.Builder
+	fmt.Fprintf(&b, "%t|%t|%s|%s|%s|%s", choice.On, choice.Auto, choice.Target.Tag, choice.Agent, choice.ProfileID, choice.Model)
+	if choice.On && choice.Agent != "" {
+		b.WriteByte('#')
+		for _, pv := range m.usableProfiles(choice.Agent) {
+			fmt.Fprintf(&b, "%s=%s;", pv.ID, pv.Name)
 		}
-		m.settingsGroup("", tr("Translates replies in another language as they show, without a click."), func() {
-			on := choice.Auto
-			m.settingsSwitchRow("toggle", tr("Translate automatically"), &on, tr("Translate automatically"), false, func() {
-				widgets.SetTranslationAuto(on)
-			})
-		})
-		targets := make([]translationOption, len(translate.Targets))
-		for i, t := range translate.Targets {
-			targets[i] = translationOption{t.Tag, i18n.Autonym(t.Tag)}
+		if choice.ProfileID != "" {
+			fmt.Fprintf(&b, "|p:%s", m.profileLabel(choice.ProfileID))
 		}
-		m.translationChoices(tr("Translate into"), targets, choice.Target.Tag, widgets.SetTranslationTarget)
-		agents := make([]translationOption, len(widgets.TranslationAgents()))
-		for i, a := range widgets.TranslationAgents() {
-			agents[i] = translationOption{a, widgets.TranslationAgentName(a)}
-		}
-		m.translationChoices(tr("Translating agent"), agents, choice.Agent, widgets.SetTranslationAgent)
-		if choice.Agent == "" {
-			return
-		}
-		if usable := m.usableProfiles(choice.Agent); len(usable) > 1 || choice.ProfileID != "" {
-			profiles := []translationOption{{"", tr("Default profile")}}
-			for _, pv := range usable {
-				profiles = append(profiles, translationOption{pv.ID, textutil.FirstNonEmpty(pv.Name, pv.ID)})
-			}
-			if choice.ProfileID != "" && !hasTranslationOption(profiles, choice.ProfileID) {
-				profiles = append(profiles, translationOption{choice.ProfileID, m.profileLabel(choice.ProfileID)})
-			}
-			m.translationChoices(tr("Translating profile"), profiles, choice.ProfileID, widgets.SetTranslationProfile)
-		}
-		models := []translationOption{{"", tr("Default model")}}
+		b.WriteByte('#')
 		for _, o := range m.agentOptions(choice.Agent).Models {
 			if o.Value != "" {
-				models = append(models, translationOption{o.Value, textutil.FirstNonEmpty(o.Label, o.Value)})
+				fmt.Fprintf(&b, "%s=%s;", o.Value, o.Label)
 			}
 		}
-		if choice.Model != "" && !hasTranslationOption(models, choice.Model) {
-			// Chosen on another desktop, or no longer listed: still shown.
-			models = append(models, translationOption{choice.Model, choice.Model})
-		}
-		m.translationChoices(tr("Translating model"), models, choice.Model, widgets.SetTranslationModel)
+	}
+	return b.String()
+}
+
+func (m *App) translationSettingsContent() {
+	choice := widgets.Translation()
+	m.settingsGroup("", widgets.TranslationFootnote(), func() {
+		on := choice.On
+		m.settingsSwitchRow("translation-enabled", tr("Translate replies"), &on, tr("Translate replies"), false, func() {
+			widgets.SetTranslationEnabled(on)
+		})
 	})
+	if !choice.On {
+		return
+	}
+	m.settingsGroup("", tr("Translates replies in another language as they show, without a click."), func() {
+		on := choice.Auto
+		m.settingsSwitchRow("translation-auto", tr("Translate automatically"), &on, tr("Translate automatically"), false, func() {
+			widgets.SetTranslationAuto(on)
+		})
+	})
+	targets := make([]translationOption, len(translate.Targets))
+	for i, t := range translate.Targets {
+		targets[i] = translationOption{t.Tag, i18n.Autonym(t.Tag)}
+	}
+	m.translationChoices(tr("Translate into"), targets, choice.Target.Tag, widgets.SetTranslationTarget)
+	agents := make([]translationOption, len(widgets.TranslationAgents()))
+	for i, a := range widgets.TranslationAgents() {
+		agents[i] = translationOption{a, widgets.TranslationAgentName(a)}
+	}
+	m.translationChoices(tr("Translating agent"), agents, choice.Agent, widgets.SetTranslationAgent)
+	if choice.Agent == "" {
+		return
+	}
+	if usable := m.usableProfiles(choice.Agent); len(usable) > 1 || choice.ProfileID != "" {
+		profiles := []translationOption{{"", tr("Default profile")}}
+		for _, pv := range usable {
+			profiles = append(profiles, translationOption{pv.ID, textutil.FirstNonEmpty(pv.Name, pv.ID)})
+		}
+		if choice.ProfileID != "" && !hasTranslationOption(profiles, choice.ProfileID) {
+			profiles = append(profiles, translationOption{choice.ProfileID, m.profileLabel(choice.ProfileID)})
+		}
+		m.translationChoices(tr("Translating profile"), profiles, choice.ProfileID, widgets.SetTranslationProfile)
+	}
+	models := []translationOption{{"", tr("Default model")}}
+	for _, o := range m.agentOptions(choice.Agent).Models {
+		if o.Value != "" {
+			models = append(models, translationOption{o.Value, textutil.FirstNonEmpty(o.Label, o.Value)})
+		}
+	}
+	if choice.Model != "" && !hasTranslationOption(models, choice.Model) {
+		// Chosen on another desktop, or no longer listed: still shown.
+		models = append(models, translationOption{choice.Model, choice.Model})
+	}
+	m.translationChoices(tr("Translating model"), models, choice.Model, widgets.SetTranslationModel)
 }
 
 type translationOption struct{ value, label string }
@@ -205,7 +237,7 @@ func (m *App) translationChoices(title string, options []translationOption, sele
 				if i > 0 {
 					m.settingsSeparator()
 				}
-				row := m.settingsButton(o.label).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == o.value)
+				row := m.settingsButton(o.label).Key("opt:" + o.value).Style(style.Gap(12)).Role(ui.RoleRadio).Checked(selected == o.value)
 				row.Children(func() {
 					ui.Text(o.label).Style(style.FontSize(m.Font(17)), style.Grow(1), style.MinWidth(0))
 					if selected == o.value {
@@ -214,6 +246,7 @@ func (m *App) translationChoices(title string, options []translationOption, sele
 				})
 				row.OnClick(func() {
 					defer m.Refresh()
+					mobileFeedback(mygo.Haptics.Selection)
 					pick(o.value)
 				})
 			}

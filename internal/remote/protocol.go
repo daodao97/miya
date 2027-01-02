@@ -92,6 +92,9 @@ type SendOptions struct {
 type Request struct {
 	RunKey     string `json:"runKey,omitempty"`
 	SessionID  string `json:"sessionId,omitempty"`
+	ClientID   string `json:"clientId,omitempty"`
+	ClientName string `json:"clientName,omitempty"`
+	ClientOS   string `json:"clientOS,omitempty"`
 	ResumeSeq  uint64 `json:"resumeSeq,omitempty"`
 	AckSeq     uint64 `json:"ackSeq,omitempty"`
 	StateDelta bool   `json:"stateDelta,omitempty"`

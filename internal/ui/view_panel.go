@@ -1239,11 +1239,143 @@ func (app *App) gitSurface(p *panelProject, s *PanelSurface) {
 		ui.Show(func() bool { return local && s.gitView.Get() == 1 }, func() {
 			app.worktreesView(p)
 		}, func() {
+			if p.Changes.OnSendReview == nil {
+				p.Changes.OnSendReview = app.stageGitReviewPrompt
+			}
+			if p.Changes.OnSaveFile == nil {
+				p.Changes.OnSaveFile = func(rel, text string) { app.saveDiffFile(p, rel, text) }
+			}
+			if local && p.Changes.OnStageFile == nil {
+				p.Changes.OnStageFile = func(rel string, unstage bool) { app.stageDiffFile(p, rel, unstage) }
+			}
 			widgets.GitChanges(&p.Changes, false,
 				func() { app.refreshDiff(p) },
 				func(i int) { app.loadDiffFile(p, i) })
 		})
 	})
+}
+
+func (app *App) saveDiffFile(p *panelProject, rel, text string) {
+	if p == nil || rel == "" || p.Changes.Saving {
+		return
+	}
+	p.Changes.Saving = true
+	p.Changes.SaveError = ""
+	p.Changes.Bump()
+	finish := func(err error) {
+		p.Changes.Saving = false
+		if err != nil {
+			p.Changes.SaveError = tr("Unable to save: ") + err.Error()
+			p.Changes.Bump()
+			return
+		}
+		if p.Changes.Path == rel && p.Changes.View != nil && p.Changes.View.New != nil && p.Changes.View.New.String() == text {
+			p.Changes.View.New.MarkSaved()
+		}
+		// Keep any open editor buffer in sync with disk.
+		if ed := p.Editors[rel]; ed != nil && ed.State != nil && !ed.State.Buffer.Modified() {
+			ed.State.Buffer = editor.NewBuffer(text)
+			ed.State.Buffer.SetLanguage(editor.LanguageFor(rel))
+			p.update()
+		}
+		app.refreshDiff(p)
+	}
+	if app.C.RemoteHost() {
+		root, cl := p.Cwd, app.C.State().Remote
+		uiruntime.GoAsync(func() {
+			err := cl.Call("host", svcproto.HostRequest{Action: "write", Project: root, Path: rel, Text: text}, nil)
+			app.C.Dispatch(func() { finish(err) })
+		})
+		return
+	}
+	abs, err := projectfiles.ProjectPath(p.Cwd, rel)
+	if err != nil {
+		finish(err)
+		return
+	}
+	err = fsutil.WriteFileAtomic(abs, func(f *os.File) error {
+		_, werr := f.WriteString(text)
+		return werr
+	})
+	finish(err)
+}
+
+func (app *App) stageDiffFile(p *panelProject, rel string, unstage bool) {
+	if p == nil || rel == "" || app.C.RemoteHost() {
+		return
+	}
+	root := p.Cwd
+	parent := app.C.State().Ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	uiruntime.GoAsync(func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		var err error
+		if unstage {
+			err = projectgit.UnstageFile(ctx, root, rel)
+		} else {
+			err = projectgit.StageFile(ctx, root, rel)
+		}
+		app.C.Dispatch(func() {
+			if err != nil {
+				p.Changes.SaveError = err.Error()
+				p.Changes.Bump()
+				return
+			}
+			p.Changes.SaveError = ""
+			app.refreshDiff(p)
+		})
+	})
+}
+
+func (app *App) stageGitReviewPrompt(prompt string) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return
+	}
+	existing := strings.TrimSpace(app.C.State().Draft())
+	if existing != "" {
+		prompt = existing + "\n\n" + prompt
+	}
+	app.Section = ""
+	app.C.RememberDraft(prompt)
+	app.focusComposer = true
+	app.Notice = tr("Added review comments to composer")
+	app.Bump()
+}
+
+// openFileInGit opens the right Git diff panel focused on filePath.
+func (app *App) openFileInGit(filePath string) {
+	p := app.Panel()
+	rel := normalizeGitPanelPath(p.Project.Cwd, filePath)
+	if rel != "" {
+		p.Project.Changes.Path = rel
+	}
+	app.openSurfaceWithFocus(p, surfaceDiff, false)
+	if rel != "" && p.Project.Changes.Snapshot != nil {
+		for i, f := range p.Project.Changes.Snapshot.Files {
+			if f.Path == rel || strings.HasSuffix(f.Path, "/"+rel) {
+				app.loadDiffFile(p.Project, i)
+				return
+			}
+		}
+	}
+}
+
+func normalizeGitPanelPath(root, filePath string) string {
+	clean := strings.TrimSpace(filePath)
+	if clean == "" {
+		return ""
+	}
+	if root != "" && filepath.IsAbs(clean) {
+		if rel, err := filepath.Rel(root, clean); err == nil && !strings.HasPrefix(rel, "..") {
+			clean = rel
+		}
+	}
+	clean = filepath.ToSlash(clean)
+	return strings.TrimPrefix(clean, "./")
 }
 
 // browserURL turns what is typed in the address bar into a URL: a port is a

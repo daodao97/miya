@@ -190,6 +190,7 @@ func cloneSnapshot(s Snapshot) Snapshot {
 	}
 	for id, t := range out.Tasks {
 		t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
+		t.Result.ArtifactDigests = maps.Clone(t.Result.ArtifactDigests)
 		t.Refused = slices.Clone(t.Refused)
 		out.Tasks[id] = t
 	}
@@ -205,6 +206,7 @@ func (m *Manager) Read(id string) (Task, error) {
 		return Task{}, errCode("TASK_NOT_FOUND", "The task no longer exists")
 	}
 	t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
+	t.Result.ArtifactDigests = maps.Clone(t.Result.ArtifactDigests)
 	return t, nil
 }
 
@@ -220,6 +222,7 @@ func (m *Manager) FindRequestWithNotification(from, requestID string) (Task, Not
 	for _, t := range v.Tasks {
 		if t.From == from && t.RequestID == requestID {
 			t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
+			t.Result.ArtifactDigests = maps.Clone(t.Result.ArtifactDigests)
 			return t, v.Watches[watchKey(t.ID, from)].State, true
 		}
 	}
@@ -240,7 +243,9 @@ func resultEqual(a, b Result) bool {
 		a.Text == b.Text &&
 		a.Error == b.Error &&
 		a.Truncated == b.Truncated &&
-		slices.Equal(a.Artifacts, b.Artifacts)
+		a.GitCommit == b.GitCommit &&
+		slices.Equal(a.Artifacts, b.Artifacts) &&
+		maps.Equal(a.ArtifactDigests, b.ArtifactDigests)
 }
 
 func taskEqual(a, b Task) bool {
@@ -314,6 +319,7 @@ func receiptEqual(a, b Receipt) bool {
 
 func cloneTask(t Task) Task {
 	t.Result.Artifacts = slices.Clone(t.Result.Artifacts)
+	t.Result.ArtifactDigests = maps.Clone(t.Result.ArtifactDigests)
 	t.Refused = slices.Clone(t.Refused)
 	return t
 }

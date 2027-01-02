@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -47,7 +48,8 @@ type App struct {
 	effortOpen      bool
 	agentOpen       bool
 	agentDevice     agentDeviceMenu
-	sharingScope    string
+	sharingScope       string
+	showAllConnHistory bool
 	profileOpen     bool
 	permissionsOpen bool
 	projectMenuOpen bool
@@ -56,6 +58,8 @@ type App struct {
 	noticeAt        time.Time
 	focusComposer   bool
 	ShortcutsOpen   bool
+	TurnOutlineOpen bool
+	CompareDialog   compareAgentsDialog
 	Switcher        conversationSwitcher
 	CommandPalette  desktopCommandPalette
 
@@ -89,6 +93,7 @@ type App struct {
 	remoteControl    *remoteControlUI
 	MiyaUpdate       MiyaUpdateUI
 	WorkspaceHub     *DesktopWorkspaces
+	confirmPrompt    func(title, message, confirmLabel string, onConfirm func())
 
 	// appearance is "", "light" or "dark"; dark and themed the palette applied.
 	Appearance      string
@@ -237,6 +242,7 @@ func NewChatAppWithController(c Host) *App {
 		}
 	}
 	app.OnHandoff = app.HandoffToNewThread
+	app.OpenFileInGit = app.openFileInGit
 	app.DesktopAccessory = app.collaborationToggle
 	app.UserGroup = app.userGroupView
 	app.OnCloseFind = func() {
@@ -287,7 +293,7 @@ func NewChatAppWithController(c Host) *App {
 	}
 	app.Md = markdown.Options{
 		OnLink:    app.OpenMessageLink,
-		LoadImage: func(src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
+		LoadImage: func(_ context.Context, src string) (ui.ImageSource, error) { return widgets.LoadImage(widgets.ImageSourcePath(src)) },
 		Menu:      app.quoteMenu,
 		Block:     app.MarkdownImageBlock,
 	}
@@ -306,7 +312,6 @@ func NewChatAppWithController(c Host) *App {
 func DesktopMain() {
 	showFirstLaunch := FirstLaunchDue()
 	app := newChatApp()
-	var updateMenuItem *mygo.MenuItem
 	var firstLaunch *FirstLaunch
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		mygo.Updater.SetKeepPreviousBundles(true)
@@ -316,8 +321,8 @@ func DesktopMain() {
 	widgets.ConfigureInterfaceLanguage()
 	mygo.App.OnLocaleChanged(func(tag string) {
 		locales.SetCurrent(tag)
-		if updateMenuItem != nil {
-			updateMenuItem.SetLabel(updater.MenuItem().Label)
+		if runtime.GOOS == "darwin" {
+			app.installDesktopMenuBar()
 		}
 		if firstLaunch != nil {
 			firstLaunch.invalidate()
@@ -386,15 +391,7 @@ func DesktopMain() {
 		widgets.WatchSystemAppearance()
 		if runtime.GOOS == "darwin" {
 			app.restoreChromeCookieSync()
-			items := mygo.App.Menu().Items()
-			for _, item := range items {
-				if item.Role == mygo.RoleAppMenu {
-					updateMenuItem = updater.MenuItem()
-					item.Submenu = slices.Insert(item.Submenu, 1, updateMenuItem)
-					mygo.App.SetMenu(mygo.NewMenu(items))
-					break
-				}
-			}
+			app.installDesktopMenuBar()
 		}
 		if showFirstLaunch {
 			firstLaunch = NewFirstLaunch(app, func() {
@@ -438,7 +435,7 @@ func (app *App) inConversation() bool { return app.Section == "" }
 
 func (app *App) closeMenus() {
 	app.agentDevice.close()
-	app.modelOpen, app.effortOpen, app.agentOpen, app.profileOpen, app.permissionsOpen, app.projectMenuOpen = false, false, false, false, false, false
+	app.modelOpen, app.effortOpen, app.agentOpen, app.profileOpen, app.permissionsOpen, app.projectMenuOpen, app.TurnOutlineOpen = false, false, false, false, false, false, false
 	app.Bump()
 }
 
@@ -921,6 +918,8 @@ func (app *App) renderWorkspace() {
 		hub.computersDialog(app)
 	}
 	app.conversationSwitcherView()
+	app.turnOutlineView()
+	app.compareAgentsView()
 	app.shortcutHelpView()
 	app.commandPaletteView()
 	app.registerDesktopShortcuts()

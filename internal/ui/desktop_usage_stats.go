@@ -411,9 +411,14 @@ func (app *App) usageHeatmapCard(st *usageStatsUI, sum usagestats.Summary, now t
 				}
 			}
 		})
+		ui.Effect(func() {
+			_ = st.hoveredDate.Get()
+			_ = st.selectedDate.Get()
+			canvas.Repaint()
+		})
 		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
-			hovered := st.hoveredDate.Get()
-			selected := st.selectedDate.Get()
+			hovered := st.hoveredDate.Peek()
+			selected := st.selectedDate.Peek()
 			st.geo = drawUsageHeatmap(p, r, sum.HeatmapDays, today, metric, hovered, selected)
 		})
 

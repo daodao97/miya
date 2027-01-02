@@ -32,6 +32,22 @@ func (s *Service) handleAgent(p *Peer, req svcproto.Request) (any, error) {
 	}
 	switch req.Op {
 	case svcproto.AgentHelloOp:
+		if p != nil && p.Wire != nil && len(req.Args) > 0 {
+			var ci svcproto.ClientIdentity
+			if json.Unmarshal(req.Args, &ci) == nil {
+				kind := ci.Kind
+				if kind == "" {
+					kind = "desktop"
+				}
+				p.Wire.ReportMeta(remote.PeerMeta{
+					ClientID: ci.ID,
+					Name:     ci.Name,
+					Kind:     kind,
+					OS:       ci.OS,
+					Probe:    ci.Probe,
+				})
+			}
+		}
 		return svcproto.Hello{Version: svcproto.Version}, nil
 	case svcproto.AgentCatalogOp:
 		req.Context = p.ctx
@@ -39,6 +55,11 @@ func (s *Service) handleAgent(p *Peer, req svcproto.Request) (any, error) {
 	case svcproto.AgentTurnOp:
 		if p.agentStream != nil {
 			return nil, errors.New("This connection already started a turn")
+		}
+		var turn svcproto.AgentTurn
+		_ = json.Unmarshal(req.Args, &turn)
+		if p.Wire != nil && turn.Agent != "" {
+			p.Wire.ReportMeta(remote.PeerMeta{Activity: turn.Agent, Agent: turn.Agent})
 		}
 		ctx, cancel := context.WithCancel(p.ctx)
 		stream := &agentStream{ctx: ctx, abort: func() { _ = p.Wire.Close() }, send: func(event svcproto.AgentEvent) error {
@@ -50,8 +71,16 @@ func (s *Service) handleAgent(p *Peer, req svcproto.Request) (any, error) {
 		if run, ok := reply.(async.Reply); ok && err == nil {
 			return async.Reply(func() (any, error) {
 				defer cancel()
+				defer func() {
+					if p.Wire != nil {
+						p.Wire.ReportMeta(remote.PeerMeta{ClearAct: true})
+					}
+				}()
 				return run()
 			}), nil
+		}
+		if p.Wire != nil {
+			p.Wire.ReportMeta(remote.PeerMeta{ClearAct: true})
 		}
 		cancel()
 		return reply, err

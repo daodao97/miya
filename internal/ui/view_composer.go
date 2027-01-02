@@ -3,6 +3,7 @@ package desktopui
 import (
 	"context"
 	"fmt"
+	"math"
 	"mime"
 	"path/filepath"
 	"strings"
@@ -123,7 +124,7 @@ func (app *App) composerBox(mode composerMode) {
 			s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle)))
 	} else {
 		box.Style(
-			s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Accent, 0.5)), s.Shadow(s.BoxShadow{Spread: 1.5, Color: widgets.FocusShadow})),
+			s.FocusWithin(s.BorderColor(widgets.Border.Mix(widgets.Accent, 0.34)), s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Spread: 0, Color: widgets.FocusShadow})),
 			s.When(over, s.BorderColor(widgets.Accent), s.Background(widgets.Subtle), s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: widgets.FocusShadow})))
 	}
 	drop := func(paths []string) {
@@ -217,6 +218,9 @@ func (app *App) composerBox(mode composerMode) {
 						app.SendDraft(true)
 					})
 				}
+				if !tiled && !mode.im {
+					app.composerContextMeter(cur)
+				}
 				sendSize := float32(30)
 				sendIcon := float32(16)
 				if tiled {
@@ -266,10 +270,12 @@ func (app *App) composerSettings() {
 		ui.Spacer()
 	} else {
 		if tiled {
-			// In narrow tiled panes, keep controls tight in a single row so
-			// nothing overflows or clips.
+			// In narrow tiled panes, keep compact icon controls (Agent &
+			// Permissions) pinned first so they never clip away, while model
+			// and effort labels shrink cleanly with ellipsis.
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Overflow(s.Clip)).Children(func() {
 				app.agentPicker()
+				app.permissionsPicker()
 				caps := app.C.CurrentAgentControls().Caps()
 				if caps.Models {
 					app.modelPicker()
@@ -277,7 +283,6 @@ func (app *App) composerSettings() {
 				if caps.Effort {
 					app.effortPicker()
 				}
-				app.permissionsPicker()
 			})
 			return
 		}
@@ -574,7 +579,7 @@ func (app *App) composerInput(inBot bool) {
 	}
 	label := tr("Message ") + cc.CurrentAgentControls().Name()
 	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
-		width := min(app.ContentWidth(), max(200, c.Size().Get().Width-340))
+		width := min(app.ContentWidth(), max(200, c.Size().Peek().Width-340))
 		owner := fmt.Sprintf("%s:%d:%s", cc.State().Cwd, cur.ID, cc.CurrentAgent())
 		if owner != m.Input.Owner {
 			m.Close()
@@ -813,12 +818,102 @@ func (app *App) composerInput(inBot bool) {
 	})
 }
 
+// composerContextMeter displays observed token / context window usage right
+// beside the send button, with a popover breakdown and one-click fresh-thread
+// continuation when a conversation grows large.
+func (app *App) composerContextMeter(cur model.Thread) {
+	u := cur.Usage
+	if cur.ID == 0 || u == nil || (u.Last.TotalTokens <= 0 && u.Total.TotalTokens <= 0) {
+		return
+	}
+	hasWindow := u.ModelContextWindow != nil && *u.ModelContextWindow > 0
+	var pct float64
+	label := usageTokenCount(u.Total.TotalTokens)
+	if hasWindow {
+		pct = math.Min(100, 100*float64(u.Last.TotalTokens)/float64(*u.ModelContextWindow))
+		label = fmt.Sprintf("%.0f%%", pct)
+	}
+	tint := widgets.Muted
+	dotColor := widgets.Faint
+	switch {
+	case hasWindow && pct >= 88:
+		tint = widgets.Danger
+		dotColor = widgets.Danger
+	case hasWindow && pct >= 70:
+		tint = widgets.WarnInk
+		dotColor = widgets.WarnInk
+	case hasWindow:
+		dotColor = widgets.Success
+	}
+	open := ui.NewSignal(false)
+	tip := UsageSummary(u)
+	btn := widgets.Quiet().Key("context-meter").Label(tip).Tooltip(tip).Style(
+		s.Height(26), s.Padding(0, 7), s.Gap(5), s.Radius(7), s.NoShrink(true), widgets.HoverColors,
+	)
+	btn.Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotColor), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tint), widgets.TabularNums, s.SingleLine(true))
+	})
+	btn.OnClick(func() { open.Set(!open.Peek()) })
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		panel.Style(
+			s.Width(270), s.Padding(14), s.Gap(10),
+			s.Background(widgets.Canvas), s.BorderWidth(1), s.BorderColor(widgets.Border),
+			s.Radius(12), s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: widgets.Shadow}), widgets.PopoverMotion,
+		)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(tr("Context window")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(widgets.Ink), s.Grow(1))
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tint), widgets.TabularNums)
+		})
+		if hasWindow {
+			barColor := widgets.Accent
+			if pct >= 88 {
+				barColor = widgets.Danger
+			} else if pct >= 70 {
+				barColor = widgets.WarnInk
+			}
+			ui.Box().Style(s.Width(s.Fill), s.Height(5), s.Radius(2.5), s.Background(widgets.Subtle), s.Overflow(s.Clip)).Children(func() {
+				ui.Box().Style(s.Width(s.Percent(float32(pct))), s.Height(5), s.Radius(2.5), s.Background(barColor))
+			})
+			ui.Textf(tr("%s / %s tokens in latest turn"), usageTokenCount(u.Last.TotalTokens), usageTokenCount(*u.ModelContextWindow)).
+				Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
+		}
+		if u.Last.CachedInputTokens != nil && *u.Last.CachedInputTokens > 0 {
+			ui.Textf(tr("Cached input: %s"), usageTokenCount(*u.Last.CachedInputTokens)).
+				Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
+		}
+		if u.Total.TotalTokens > 0 {
+			ui.Textf(tr("Session total: %s tokens"), usageTokenCount(u.Total.TotalTokens)).
+				Style(s.FontSize(11), s.TextColor(widgets.Muted), widgets.TabularNums)
+		}
+		if hasWindow && pct >= 70 {
+			ui.Text(tr("Context is getting full. Start a fresh conversation with a reference to keep responses fast and focused.")).
+				Style(s.FontSize(11), s.TextColor(widgets.Muted), s.LineHeight(1.4))
+		}
+		if app.C.ThreadRef(cur).Valid() {
+			cont := widgets.Quiet().Key("continue-fresh-thread").Label(tr("Continue in fresh thread")).Style(
+				s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(6), s.Radius(8),
+				s.Background(widgets.Subtle), s.BorderWidth(1), s.BorderColor(widgets.Line),
+				s.Justify(s.Center), widgets.HoverColors,
+			)
+			cont.Children(func() {
+				widgets.Icon("arrow-up-right", 14, widgets.LinkInk)
+				ui.Text(tr("Continue in fresh thread")).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(widgets.Ink), s.SingleLine(true))
+			})
+			cont.OnClick(func() {
+				open.Set(false)
+				app.ContinueInFreshThread()
+			})
+		}
+	}, ui.Placement{Side: ui.SideTop, Offset: 8, Align: s.End})
+}
+
 // picker is a composer control that opens a panel of choices above it.
 func (app *App) picker(open *bool, width float32, trigger func(), panel func()) {
 	opened := app.boundBool(func() bool { return *open }, func(value bool) { *open = value })
 	b := widgets.Quiet().Style(s.PaddingX(4))
 	if app.inTiledMode() {
-		b.Style(s.Height(24), s.PaddingX(4), s.MinWidth(0))
+		b.Style(s.Height(24), s.PaddingX(4), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip))
 	}
 	b.Children(trigger)
 	b.OnClick(func() {

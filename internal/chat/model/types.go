@@ -76,9 +76,10 @@ type EditBranch struct {
 type SendRequest struct {
 	// AgentDevice can only be chosen at creation. Subsequent turns inherit it.
 	AgentDevice AgentDevice `json:"agentDevice,omitzero"`
-	EditBranch  *EditBranch `json:"-"`
-	ExecutionID string      `json:"executionId,omitempty"`
-	Origin      string      `json:"origin,omitempty"`
+	EditBranch   *EditBranch `json:"-"`
+	ExecutionID  string      `json:"executionId,omitempty"`
+	ClientSendID string      `json:"clientSendId,omitempty"`
+	Origin       string      `json:"origin,omitempty"`
 	// From is who sends the message when the person does not.
 	From *MessageSource `json:"from,omitempty"`
 	// Internal/MCP/automation messages do not become automatic memories.

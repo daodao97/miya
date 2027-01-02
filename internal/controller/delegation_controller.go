@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"miya/internal/agent/catalog"
 	agentpkg "miya/internal/agent"
@@ -15,6 +16,7 @@ import (
 	"miya/internal/chat/model"
 	dg "miya/internal/delegation"
 	"miya/internal/delegation/coordinator"
+	projectgit "miya/internal/project/git"
 )
 
 func (c *Controller) ThreadByReference(raw string) (model.Thread, bool) {
@@ -242,6 +244,21 @@ func (c *Controller) ManagedEvent(id string, event dg.Event) {
 }
 
 func (c *Controller) managedEventWithOutcome(id string, event dg.Event, saveOutcome bool) {
+	if event.State == dg.Completed && c.Collaboration != nil && c.Collaboration.Manager != nil {
+		if task, err := c.Collaboration.Manager.Read(id); err == nil && task.Workspace != "" {
+			if len(event.Result.ArtifactDigests) == 0 && len(event.Result.Artifacts) > 0 {
+				event.Result.ArtifactDigests = CaptureArtifactDigests(c.allowedArtifactRoots(), task.Workspace, event.Result.Artifacts)
+			}
+			if event.Result.GitCommit == "" {
+				ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+				st, err := projectgit.CollectRepoStatus(ctx, task.Workspace)
+				cancel()
+				if err == nil && st.IsRepo {
+					event.Result.GitCommit = st.Commit
+				}
+			}
+		}
+	}
 	c.Collaboration.Observe(id, event, saveOutcome)
 }
 

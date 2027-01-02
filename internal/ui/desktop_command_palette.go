@@ -68,6 +68,12 @@ func (item desktopPaletteItem) displayTitle() string {
 	if strings.HasPrefix(item.id, "project:") {
 		return fmt.Sprintf(tr("New thread in %s"), strings.TrimPrefix(item.title, "New thread in "))
 	}
+	if strings.HasPrefix(item.id, "cross-review:") {
+		return fmt.Sprintf(tr("Cross-review in split pane (%s)"), strings.TrimPrefix(item.title, "Cross-review in split pane "))
+	}
+	if strings.HasPrefix(item.id, "handoff:") {
+		return fmt.Sprintf(tr("Hand off to %s"), strings.TrimPrefix(item.title, "Hand off to "))
+	}
 	return tr(item.title)
 }
 
@@ -198,6 +204,29 @@ func (app *App) buildCommandPalette(hub *DesktopWorkspaces, threads []appmodel.T
 	add(desktopPaletteItem{id: "automations", title: "Open automations", detail: "Command", icon: "clock", run: app.ShowAutomations})
 	add(desktopPaletteItem{id: "skills", title: "Open skills", detail: "Command", icon: "stack-2", run: func() { app.extensions.invalidate(); app.Section = "Skills" }})
 	add(desktopPaletteItem{id: "add-project", title: "Add project…", detail: "Command", icon: "folder-plus", run: app.OpenProjectDialog})
+	if len(app.C.AvailableAgents()) >= 2 {
+		add(desktopPaletteItem{
+			id: "compare-agents", title: "Compare agents side by side…", detail: "Command", icon: "apps",
+			search: "arena compare parallel dual split agents", localizedSearch: tr("Compare agents side by side…"),
+			run: app.OpenCompareAgents,
+		})
+	}
+	for _, alt := range app.alternateAgents() {
+		alt := alt
+		name := model.AgentName(alt)
+		add(desktopPaletteItem{
+			id: "cross-review:" + alt, title: "Cross-review in split pane " + name, detail: "Command", icon: "file-diff",
+			search: name + " cross review split", localizedSearch: name,
+			run: func() { app.CrossReviewInSplitPaneWith(0, alt) },
+		})
+		if p.source.find {
+			add(desktopPaletteItem{
+				id: "handoff:" + alt, title: "Hand off to " + name, detail: "Command", icon: "arrow-up-right",
+				search: name + " handoff reference", localizedSearch: name,
+				run: func() { app.HandoffToAgent(alt) },
+			})
+		}
+	}
 	for _, kind := range []surfaceKind{SurfaceFiles, surfaceDiff, surfaceBrowser, SurfaceRuntime} {
 		title := map[surfaceKind]string{SurfaceFiles: "Open files", surfaceDiff: "Git", surfaceBrowser: "Open browser", SurfaceRuntime: "Open background tasks"}[kind]
 		item := desktopPaletteItem{id: fmt.Sprintf("panel:%d", kind), title: title, detail: "Panel", icon: kind.icon(), run: func() {

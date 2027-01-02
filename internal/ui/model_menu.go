@@ -49,7 +49,7 @@ func (app *App) modelMenu() {
 		app.Bump()
 	}
 
-	initial := slices.IndexFunc(choices.Get(), func(item option) bool { return item.Value == current.Get() })
+	initial := slices.IndexFunc(choices.Peek(), func(item option) bool { return item.Value == current.Peek() })
 	cursor := ui.NewSignal(max(0, initial))
 	var list *ui.ListElement[option, string]
 	ui.Show(searchable, func() {

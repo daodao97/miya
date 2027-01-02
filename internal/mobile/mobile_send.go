@@ -20,6 +20,15 @@ import (
 	"miya/internal/widgets"
 )
 
+type sendDeliveryState uint8
+
+const (
+	sendDeliverySending sendDeliveryState = iota
+	sendDeliveryAccepted
+	sendDeliveryUncertain
+	sendDeliveryRejected
+)
+
 // Pending messages belong to the phone until live history (or the desktop's
 // queue) echoes them. They never enter synchronized history, Have or disk caches.
 type mobilePendingSend struct {
@@ -34,6 +43,8 @@ type mobilePendingSend struct {
 	beforeUsers          int
 	retainedImages       map[string]bool
 	acknowledged, echoed bool
+	echoedByID           bool
+	delivery             sendDeliveryState
 	waitingForConnection bool
 	checkingReceipt      bool
 	failure, stage       string
@@ -115,7 +126,7 @@ func (m *App) resumePendingSend() {
 	if p.checkingReceipt {
 		p.waitingForConnection = false
 		if !m.State.SendReceipts {
-			m.failPendingSend(tr("Connection lost. The message may not have been sent."))
+			m.failPendingSendWithState(tr("Connection lost. The message may not have been sent."), sendDeliveryUncertain)
 			return
 		}
 		conn, gen, id := m.Conn, m.Generation, p.request.RequestID
@@ -123,7 +134,7 @@ func (m *App) resumePendingSend() {
 			if err := conn.Send(remote.Request{Op: "send-receipt", RequestID: id}); err != nil {
 				m.onMain(gen, func() {
 					if m.sending == p && m.Conn == conn && p.checkingReceipt {
-						m.failPendingSend(tr("Connection lost. The message may not have been sent."))
+						m.failPendingSendWithState(tr("Connection lost. The message may not have been sent."), sendDeliveryUncertain)
 					}
 				})
 			}
@@ -196,7 +207,7 @@ func (m *App) interruptPendingSend(keepWaiting bool) {
 			return
 		}
 		if !p.waitingForConnection {
-			m.failPendingSend(tr("Connection lost. The message may not have been sent."))
+			m.failPendingSendWithState(tr("Connection lost. The message may not have been sent."), sendDeliveryUncertain)
 		} else if !keepWaiting {
 			m.failPendingSend(tr("Not connected to desktop"))
 		}
@@ -204,8 +215,31 @@ func (m *App) interruptPendingSend(keepWaiting bool) {
 }
 
 func (m *App) failPendingSend(message string) {
+	m.failPendingSendWithState(message, sendDeliveryRejected)
+}
+
+func (m *App) failPendingSendWithState(message string, state sendDeliveryState) {
 	if p := m.sending; p != nil {
-		p.failure, p.waitingForConnection = message, false
+		p.failure, p.waitingForConnection, p.checkingReceipt = message, false, false
+		p.delivery = state
+		// If an explicit rejection arrives after a heuristic text match,
+		// the earlier message belonged to another source; restore this entry
+		// so the error and retry/edit controls stay visible.
+		if state == sendDeliveryRejected && p.echoed && !p.echoedByID {
+			p.echoed = false
+			p.retainedImages = nil
+			cur := m.Viewer.Current()
+			p.remember(cur)
+			seen := 0
+			for _, msg := range cur.Messages {
+				if p.matches(msg) {
+					seen++
+				}
+			}
+			p.beforeUsers = max(p.beforeUsers, seen)
+			m.pendingProjection = nil
+			m.View.Groups = conversation.GroupCache{}
+		}
 	}
 	m.sending, m.Sending = nil, false
 	m.prunePendingSends()
@@ -220,7 +254,21 @@ func (m *App) retrySend(p *mobilePendingSend) {
 		p.failure = m.disconnectedSendError()
 		return
 	}
+	if p.delivery == sendDeliveryRejected {
+		p.request.RequestID = ""
+	}
 	p.failure, p.stage = "", sendStage(p.Message.Images)
+	p.delivery, p.echoed, p.echoedByID, p.acknowledged = sendDeliverySending, false, false, false
+	cur := m.Viewer.Current()
+	p.remember(cur)
+	seen := 0
+	for _, msg := range cur.Messages {
+		if p.matches(msg) {
+			seen++
+		}
+	}
+	p.beforeUsers = max(p.beforeUsers, seen)
+	m.pendingProjection = nil
 	m.sending, m.Sending, m.SendErr = p, true, ""
 	m.transmitSend(p)
 }
@@ -292,7 +340,13 @@ func withoutFileLines(text string) string {
 }
 
 func (p *mobilePendingSend) matches(msg model.Message) bool {
-	return msg.Role == "user" && samePendingText(msg.Content, p.Message.Content) && max(len(msg.Images), len(msg.Attachments)) >= len(p.Message.Images)
+	if msg.Role != "user" || msg.From != nil {
+		return false
+	}
+	if msg.ClientSendID != "" {
+		return p.request.RequestID != "" && msg.ClientSendID == p.request.RequestID
+	}
+	return samePendingText(msg.Content, p.Message.Content) && max(len(msg.Images), len(msg.Attachments)) >= len(p.Message.Images)
 }
 
 func (m *App) receivePendingSends(t model.Thread) {
@@ -305,25 +359,57 @@ func (m *App) receivePendingSends(t model.Thread) {
 		if p.echoed || !m.pendingFor(p, t) {
 			continue
 		}
+		// Explicitly rejected sends were never accepted by the desktop;
+		// another source's identical text must never clear their retry UI.
+		if p.delivery == sendDeliveryRejected {
+			p.remember(t)
+			continue
+		}
 		if !p.waitingForConnection && p.request.ServerID == "" && t.ServerID != "" {
 			p.request.ServerID = t.ServerID
 		}
-		seen := 0
-		for _, msg := range t.Messages {
-			if !p.matches(msg) {
-				continue
+		// Prefer deterministic ClientSendID correlation when present.
+		if !p.waitingForConnection && p.request.RequestID != "" {
+			for _, msg := range t.Messages {
+				if msg.Role == "user" && msg.From == nil && msg.ClientSendID == p.request.RequestID && !usedMessages[msg.ID] {
+					p.echoed, p.echoedByID, usedMessages[msg.ID] = true, true, true
+					p.retainedImages = m.keepSentImagePreviews(p.Message.Images, msg.Images)
+					break
+				}
 			}
-			seen++
-			// Resuming a thread can replace every runtime ID in its old
-			// history. Those earlier occurrences are still not this send.
-			if !p.waitingForConnection && seen > p.beforeUsers && !p.beforeMessages[msg.ID] && !usedMessages[msg.ID] {
-				p.echoed, usedMessages[msg.ID] = true, true
-				p.retainedImages = m.keepSentImagePreviews(p.Message.Images, msg.Images)
-				break
+			if !p.echoed {
+				for _, q := range t.Queue {
+					if q.From == nil && q.ClientSendID == p.request.RequestID && !usedQueue[q.ID] {
+						p.echoed, p.echoedByID, usedQueue[q.ID] = true, true, true
+						break
+					}
+				}
+			}
+		}
+		seen := 0
+		if !p.echoed {
+			for _, msg := range t.Messages {
+				if !p.matches(msg) {
+					continue
+				}
+				seen++
+				// Resuming a thread can replace every runtime ID in its old
+				// history. Those earlier occurrences are still not this send.
+				if !p.waitingForConnection && seen > p.beforeUsers && !p.beforeMessages[msg.ID] && !usedMessages[msg.ID] {
+					p.echoed, usedMessages[msg.ID] = true, true
+					p.retainedImages = m.keepSentImagePreviews(p.Message.Images, msg.Images)
+					break
+				}
 			}
 		}
 		if !p.waitingForConnection && !p.echoed {
 			for _, q := range t.Queue {
+				if q.From != nil {
+					continue
+				}
+				if q.ClientSendID != "" && q.ClientSendID != p.request.RequestID {
+					continue
+				}
 				if !p.beforeQueue[q.ID] && !usedQueue[q.ID] && samePendingText(q.Text, p.Message.Content) && len(q.Attachments) >= len(p.Message.Images) {
 					p.echoed, usedQueue[q.ID] = true, true
 					break
@@ -406,7 +492,10 @@ func (m *App) receiveSendFrame(f remote.Frame) {
 			return
 		}
 		if f.Thread == 0 {
-			f.Error = tr("Connection lost. The message may not have been sent.")
+			defer m.Refresh()
+			m.failPendingSendWithState(tr("Connection lost. The message may not have been sent."), sendDeliveryUncertain)
+			mobileFeedback(mygo.Haptics.Error)
+			return
 		}
 	}
 	m.Sent(f.Thread, f.Error)
@@ -421,13 +510,14 @@ func (m *App) Sent(id int, msg string) {
 	}
 	defer m.Refresh()
 	if msg != "" {
-		m.failPendingSend(msg)
+		m.failPendingSendWithState(msg, sendDeliveryRejected)
 		mobileFeedback(mygo.Haptics.Error)
 		return
 	}
 	mobileFeedback(mygo.Haptics.Light)
 	m.sending, m.Sending, m.SendErr = nil, false, ""
 	p.acknowledged = true
+	p.delivery = sendDeliveryAccepted
 	wasNew := p.thread == 0
 	if id != 0 {
 		p.thread = id

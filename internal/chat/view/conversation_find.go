@@ -16,10 +16,13 @@ import (
 )
 
 type conversationFind struct {
-	open   *ui.Signal[bool]
-	input  *ui.TextInputElement
-	active *ui.Signal[findMatch]
-	reveal bool
+	threadID int
+	open     *ui.Signal[bool]
+	query    *ui.Signal[string]
+	current  *ui.Signal[int]
+	input    *ui.TextInputElement
+	active   *ui.Signal[findMatch]
+	reveal   bool
 }
 
 type findMatch struct {
@@ -42,16 +45,45 @@ func (app *View) FindInConversation() {
 	}
 }
 
+// FindQueryInThread opens the in-conversation find bar pre-filled with q for
+// threadID, scrolling to and highlighting the match as soon as its history is
+// loaded (even if the conversation was previously unloaded on disk).
+func (app *View) FindQueryInThread(threadID int, q string) {
+	q = strings.TrimSpace(q)
+	if threadID == 0 || q == "" {
+		return
+	}
+	if f := app.find; f != nil && f.threadID == threadID && f.query != nil {
+		app.pendingFindThread, app.pendingFindQuery = 0, ""
+		f.query.Set(q)
+		if f.current != nil {
+			f.current.Set(0)
+		}
+		f.open.Set(true)
+		return
+	}
+	app.pendingFindThread = threadID
+	app.pendingFindQuery = q
+}
+
 func (app *View) conversationFindBar(rows *ListHandle, groups func() []msgfmt.MessageGroup) {
-	f := &conversationFind{open: ui.NewSignal(false)}
+	tid := ui.Untrack(func() int { return app.C.ViewThread().ID })
+	initOpen := false
+	initQuery := ""
+	if tid != 0 && app.pendingFindThread == tid && app.pendingFindQuery != "" {
+		initOpen = true
+		initQuery = app.pendingFindQuery
+		app.pendingFindThread, app.pendingFindQuery = 0, ""
+	}
+	query := ui.NewSignal(initQuery)
+	current := ui.NewSignal(0)
+	f := &conversationFind{threadID: tid, open: ui.NewSignal(initOpen), query: query, current: current}
 	app.find = f
 	ui.OnCleanup(func() {
 		if app.find == f {
 			app.find = nil
 		}
 	})
-	query := ui.NewSignal("")
-	current := ui.NewSignal(0)
 	// Only collect the displayed text when the conversation changes. Typing
 	// another character need only look through the same blocks again.
 	searching := ui.NewMemo(func() bool { return f.open.Get() && query.Get() != "" })

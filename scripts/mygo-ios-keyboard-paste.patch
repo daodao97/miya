@@ -1,6 +1,6 @@
 --- SurfaceWindow.swift
 +++ SurfaceWindow.swift
-@@ -661,7 +661,9 @@
+@@ -1117,7 +1117,9 @@
          switch action {
          case #selector(UIResponderStandardEditActions.cut(_:)): return menuActions.contains("cut")
          case #selector(UIResponderStandardEditActions.copy(_:)): return menuActions.contains("copy")

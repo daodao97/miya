@@ -63,7 +63,7 @@ func (app *View) findMarkdown(key any, base *markdown.Options) *markdown.Options
 // The highlight must be inside the code's horizontal scroll container.
 func (f *conversationFind) markCode(b *markdown.CodeBlockView) {
 	c := ui.Current()
-	th := markdown.DefaultTheme(c.Theme())
+	th := markdown.DefaultTheme(ui.Untrack(c.Theme))
 	em := th.FontSize
 	pad := em * th.CodeBlockPadding
 	ui.Column().Style(s.Background(th.CodeBlockBackground), s.BorderWidth(1), s.BorderColor(th.CodeBlockBorder), s.Radius(th.CodeBlockRadius), s.Overflow(s.Clip)).Role(ui.RoleGroup).Label(b.Language).Children(func() {
@@ -90,7 +90,7 @@ func (f *conversationFind) markCode(b *markdown.CodeBlockView) {
 // alter copied text, break links and show literal tags in fenced code.
 func (f *conversationFind) markBlock(doc *parser.Document, i int) {
 	c := ui.Current()
-	th := markdown.DefaultTheme(c.Theme())
+	th := markdown.DefaultTheme(ui.Untrack(c.Theme))
 	block := doc.Block(i)
 	fontSize := th.FontSize
 	textStyle := s.Of(s.Font(th.Font), s.FontSize(fontSize), s.LineHeight(th.LineHeight))

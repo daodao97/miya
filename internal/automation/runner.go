@@ -2,10 +2,14 @@ package automation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +17,7 @@ import (
 	"miya/internal/chat/model"
 	"miya/internal/chat/subagent"
 	"miya/internal/notification"
+	projectgit "miya/internal/project/git"
 	"miya/internal/textutil"
 )
 
@@ -426,6 +431,70 @@ func automationSource(a Automation) *model.MessageSource {
 	return &model.MessageSource{Kind: model.SourceAutomation, Title: a.Name}
 }
 
+func captureRunEvidence(workspace string, artifacts []string) (string, map[string]string) {
+	if workspace == "" {
+		return "", nil
+	}
+	cleanWS := filepath.Clean(workspace)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	st, err := projectgit.CollectRepoStatus(ctx, cleanWS)
+	cancel()
+	var commit string
+	if err == nil && st.IsRepo {
+		commit = st.Commit
+	}
+	if len(artifacts) == 0 {
+		return commit, nil
+	}
+	root, err := os.OpenRoot(cleanWS)
+	if err != nil {
+		return commit, nil
+	}
+	defer root.Close()
+	digests := make(map[string]string, len(artifacts))
+	for _, raw := range artifacts {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.ContainsAny(trimmed, "\\\x00\r\n") {
+			continue
+		}
+		var rel string
+		if filepath.IsAbs(trimmed) {
+			r, rerr := filepath.Rel(cleanWS, filepath.Clean(trimmed))
+			if rerr != nil || !filepath.IsLocal(r) {
+				continue
+			}
+			rel = r
+		} else {
+			r := filepath.Clean(trimmed)
+			if !filepath.IsLocal(r) {
+				continue
+			}
+			rel = r
+		}
+		if rel == "" || rel == "." {
+			continue
+		}
+		info, serr := root.Stat(rel)
+		if serr != nil || !info.Mode().IsRegular() || info.Size() > 16<<20 {
+			continue
+		}
+		f, oerr := root.Open(rel)
+		if oerr != nil {
+			continue
+		}
+		h := sha256.New()
+		_, cerr := io.Copy(h, io.LimitReader(f, (16<<20)+1))
+		_ = f.Close()
+		if cerr == nil {
+			digests[filepath.ToSlash(rel)] = hex.EncodeToString(h.Sum(nil))[:12]
+		}
+	}
+	if len(digests) == 0 {
+		return commit, nil
+	}
+	return commit, digests
+}
+
 func checkMessage(a Automation, round int, output string) string {
 	if strings.TrimSpace(output) == "" {
 		output = "(no output)"
@@ -448,6 +517,16 @@ func (rn *Runner) finish(id, result, summary string) {
 		}
 		if result == Passed && x.Report != nil && !x.Report.Auto {
 			x.Summary = textutil.ClipRunes(textutil.FirstLine(x.Report.Summary), 200)
+		}
+		if result == Passed {
+			if i, ok := rn.Store.Find(id); ok {
+				ws := Workspace(rn.Store.Automations[i].Project, *x)
+				var arts []string
+				if x.Report != nil {
+					arts = x.Report.Artifacts
+				}
+				x.GitCommit, x.ArtifactDigests = captureRunEvidence(ws, arts)
+			}
 		}
 		x.Unchanged = foundNothingNew(*x, rn.Store.previousReport(id, x.Started))
 		run = *x

@@ -10,9 +10,10 @@ import (
 
 type Message struct {
 	Delegations   []DelegationCard     `json:"delegations,omitempty"`
-	Presentation  *MessagePresentation `json:"presentation,omitempty"`
-	ExecutionID   string               `json:"executionId,omitempty"`
-	MemoryControl bool                 `json:"memoryControl,omitempty"`
+	Presentation   *MessagePresentation `json:"presentation,omitempty"`
+	ExecutionID    string               `json:"executionId,omitempty"`
+	ClientSendID   string               `json:"clientSendId,omitempty"`
+	MemoryControl  bool                 `json:"memoryControl,omitempty"`
 	MemoryTurnID  string               `json:"memoryTurnId,omitempty"`
 	Memory         *MemoryNotice        `json:"memory,omitempty"`
 	QuestionAnswer *QuestionAnswerCard  `json:"questionAnswer,omitempty"`

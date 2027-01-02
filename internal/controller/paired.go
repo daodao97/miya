@@ -168,7 +168,7 @@ func (c *Controller) submitPaired(t model.Thread, req model.SendRequest, replace
 	next.LaunchModel, next.LaunchEffort = req.Model, req.Effort
 	msgfmt.ResetTurnOutput(&next)
 	next.Messages = append(t.Messages[:len(t.Messages):len(t.Messages)], model.Message{ID: c.NextID(), Role: "user", Content: req.Text,
-		Attachments: req.Attachments, Parts: req.Parts, From: req.From, SentAtMs: now, TurnID: run.turnID, MemoryControl: true})
+		Attachments: req.Attachments, Parts: req.Parts, From: req.From, ClientSendID: req.ClientSendID, SentAtMs: now, TurnID: run.turnID, MemoryControl: true})
 	if err := history.SavePaired(next); err != nil {
 		cancel()
 		return c.pairedError(tr("Could not save the local conversation history"))

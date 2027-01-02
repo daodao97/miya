@@ -271,7 +271,7 @@ func (app *App) UsagePanelView() {
 			})
 		})
 		ui.DynamicOn(app.revSignal().Get, func(_ uint64) {
-			agent := d.selectedPanelAgent(visibleAgents.Get())
+			agent := d.selectedPanelAgent(visibleAgents.Peek())
 			readings := d.readingsForAgent(agent)
 			r := readings[0]
 			headers := usageProfileHeaders(readings)

@@ -82,7 +82,7 @@ func (b *Adapter) userMessage(t model.Thread, req model.SendRequest, epoch strin
 	memoryID := b.host.Memories().BeginTurn(t, req, id)
 	shown, images := msgfmt.AttachmentDisplay(req.Text, req.Attachments)
 	return model.Message{ID: id, Role: "user", Content: shown, Images: images,
-		Attachments: append([]string(nil), req.Attachments...), From: req.From, Parts: req.Parts, SentAtMs: now,
+		Attachments: append([]string(nil), req.Attachments...), From: req.From, ClientSendID: req.ClientSendID, Parts: req.Parts, SentAtMs: now,
 		MemoryTurnID: memoryID, MemoryControl: req.MemoryControl || req.KeepSessionSettings, TurnID: epoch}
 }
 

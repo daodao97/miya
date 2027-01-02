@@ -171,6 +171,7 @@ type Host interface {
 	TaskWaitingApproval(t model.Thread) bool
 	ThreadRef(t model.Thread) model.ThreadRef
 	ThreadRefProjects() []model.ProjectSnapshot
+	SearchOmnibarAsync(query string, done func(appmodel.OmnibarSearchResult, error))
 	ThreadWithID(id int) model.Thread
 	ThreadWorkspace(id int) string
 	WorkspaceFiles() projectaccess.Files

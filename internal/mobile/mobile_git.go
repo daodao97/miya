@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -277,6 +278,24 @@ func (m *App) projectGitPage() {
 			}, tr("Changes"), tr("Worktrees"))
 		})
 		if g.tab == 0 {
+			if g.changes.OnSendReview == nil {
+				g.changes.OnSendReview = func(prompt string) {
+					prompt = strings.TrimSpace(prompt)
+					if prompt == "" {
+						return
+					}
+					if existing := strings.TrimSpace(m.Draft); existing != "" {
+						m.Draft = existing + "\n\n" + prompt
+					} else {
+						m.Draft = prompt
+					}
+					if m.Router().Path() == "/git" {
+						m.Router().Back()
+					}
+					m.restoreComposerFocus = true
+					m.Refresh()
+				}
+			}
 			widgets.GitChanges(&g.changes, true, m.refreshGitChanges, m.selectGitFile)
 			return
 		}

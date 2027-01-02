@@ -250,3 +250,85 @@ func TestReconnectQueriesDeliveryWithoutResending(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestRejectedSendKeepsRetryAcrossSameTextUpdates(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	for _, order := range []string{"fail-first", "delta-first"} {
+		for _, source := range []string{"history", "queue", "foreign-from"} {
+			for _, text := range []string{"继续", "另一条文本"} {
+				t.Run(order+"/"+source+"/"+text, func(t *testing.T) {
+					m := NewMobileApp()
+					m.Loaded, m.Link, m.Connected = true, "miya://test", true
+					th := model.Thread{ID: 1, ServerID: "one", Agent: "codex", HistoryLoaded: true}
+					m.Open = th.ID
+					m.ShowThread(th)
+					m.BeginSend(remote.Request{
+						Op: "send", Thread: th.ID, ServerID: th.ServerID, Agent: th.Agent,
+						RequestID: "p1", Text: "继续",
+					}, nil)
+
+					applyDelta := func() {
+						delta := phoneproto.ThreadDelta{Thread: th, Reset: true}
+						switch source {
+						case "history":
+							delta.Order = []int{99}
+							delta.Changed = []model.Message{{ID: 99, Role: "user", Content: text}}
+						case "queue":
+							delta.Thread.Queue = []model.QueuedMessage{{ID: 99, SendRequest: model.SendRequest{Text: text}}}
+						case "foreign-from":
+							delta.Order = []int{99}
+							delta.Changed = []model.Message{{
+								ID: 99, Role: "user", Content: text,
+								From: &model.MessageSource{Kind: model.SourceThread, Title: "Other session"},
+							}}
+						}
+						m.ReceiveThread(th.ID, delta)
+					}
+					applyReject := func() {
+						m.receiveSendFrame(remote.Frame{Type: "sent", RequestID: "p1", Error: "Desktop is not ready. Try again shortly."})
+					}
+
+					if order == "fail-first" {
+						applyReject()
+						applyDelta()
+					} else {
+						applyDelta()
+						applyReject()
+					}
+
+					if len(m.Outbox) != 1 || m.Outbox[0].failure == "" || m.Outbox[0].echoed {
+						t.Fatalf("rejected send lost its failure/retry entry: outbox=%+v", m.Outbox)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestClientSendIDMatchesExactMessageAndIgnoresOtherSend(t *testing.T) {
+	t.Setenv("MIYA_ISOLATED_DIR", t.TempDir())
+	m := NewMobileApp()
+	m.Loaded, m.Link, m.Connected = true, "miya://test", true
+	th := model.Thread{ID: 1, ServerID: "one", Agent: "codex", HistoryLoaded: true}
+	m.Open = th.ID
+	m.ShowThread(th)
+	m.BeginSend(remote.Request{
+		Op: "send", Thread: th.ID, ServerID: th.ServerID, Agent: th.Agent,
+		RequestID: "req-a", Text: "继续",
+	}, nil)
+	m.Sent(th.ID, "")
+
+	// Another client send with identical text but a different ClientSendID must not confirm req-a.
+	other := model.Message{ID: 10, Role: "user", Content: "继续", ClientSendID: "req-other"}
+	m.ReceiveThread(th.ID, phoneproto.ThreadDelta{Thread: th, Reset: true, Order: []int{10}, Changed: []model.Message{other}})
+	if len(m.Outbox) != 1 {
+		t.Fatalf("message with different ClientSendID confirmed req-a: outbox=%+v", m.Outbox)
+	}
+
+	// Exact ClientSendID confirms req-a.
+	mine := model.Message{ID: 11, Role: "user", Content: "继续", ClientSendID: "req-a"}
+	m.ReceiveThread(th.ID, phoneproto.ThreadDelta{Thread: th, Reset: true, Order: []int{10, 11}, Changed: []model.Message{other, mine}})
+	if len(m.Outbox) != 0 {
+		t.Fatalf("exact ClientSendID did not confirm req-a: outbox=%+v", m.Outbox)
+	}
+}

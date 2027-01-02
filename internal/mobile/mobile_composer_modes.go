@@ -414,7 +414,7 @@ func (m *App) choiceWheel(agent string, items []wheelItem, current int, pick fun
 	c := ui.Current()
 	p := m.Pal
 	s := &m.wheel
-	width := max(1, c.Size().Get().Width-46)
+	width := max(1, c.Size().Peek().Width-46)
 	size := m.Font(17)
 	widths, centers := make([]float32, len(items)), make([]float32, len(items))
 	x := float32(0)
@@ -718,7 +718,7 @@ func (m *App) effortBar(agent string) {
 	for _, effort := range efforts {
 		labelW = max(labelW, dotWidth(effortCode(effort), pitch))
 	}
-	labelW = min(labelW, dotWidth("XHIGH", pitch), c.Size().Get().Width/5)
+	labelW = min(labelW, dotWidth("XHIGH", pitch), c.Size().Peek().Width/5)
 	shown := func() string {
 		if index := level.Get(); index >= 0 {
 			return efforts[index]

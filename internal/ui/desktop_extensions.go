@@ -285,70 +285,76 @@ func (app *App) extensionGroup(kind extensions.Kind, title, note string, items [
 
 func (app *App) extensionDeleteDialog() {
 	st := &app.extensions
-	open := app.boundBool(func() bool { return st.deleting != nil }, func(v bool) {
-		if !v {
-			st.deleting = nil
-		}
-	})
-	ui.DialogBase(open, func(backdrop, box ui.Element) {
-		widgets.DialogMotion(backdrop, box)
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.30)))
-		widgets.PopupPanel(box, 410)
-		box.Key("extension-delete").Style(s.Direction(s.Vertical), s.MaxWidth(s.Percent(90)), s.Padding(20), s.Gap(12), s.TextColor(widgets.Ink))
-		ui.Dynamic(func() {
-			app.track()
-			d := st.deleting
-			if d == nil {
-				return
-			}
-			title := fmt.Sprintf(tr("Delete MCP server “%s”?"), d.name)
-			note := tr("Delete the selected connection settings, including saved credentials. The server program will stay installed.")
-			if d.kind == extensions.Skill {
-				title = fmt.Sprintf(tr("Delete skill “%s”?"), d.name)
-				note = tr("Selected skills will move to the Trash. Deleting a link keeps the original files.")
-			}
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…")).Tooltip(title)
-			ui.Text(note).Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(widgets.Muted))
-			var selected []extensions.DeleteTarget
-			shared := false
-			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-				for i, target := range d.targets {
-					label := target.Agent
-					if agent, ok := catalog.Lookup(target.Agent); ok {
-						label = agent.Name
-					}
-					if target.Shared {
-						label = tr("Shared folder")
-					}
-					if target.Disabled {
-						label += " · " + tr("Disabled")
-					}
-					if target.Link {
-						label += " · " + tr("Link")
-					}
-					if d.selected[i] {
-						selected = append(selected, target)
-						shared = shared || target.Shared
-					}
-					sig := ui.NewSignal(d.selected[i])
-					ui.Checkbox(sig, label).Label(label).Key(i).Style(s.Padding(3, 0), s.FontSize(13)).OnChange(func() {
-						d.selected[i] = sig.Peek()
-						app.Bump()
-					})
+	app.nativeModalSheet(nativeSheetSpec{
+		Key:     "extension-delete",
+		Title:   tr("Delete"),
+		Width:   430,
+		Height:  320,
+		Padding: 20,
+		Gap:     12,
+		Parent:  func() *mygo.Window { return settingsWindow },
+		Open:    func() bool { return st.deleting != nil },
+		Close:   func() { st.deleting = nil },
+		FallbackBox: func(box ui.Element) {
+			widgets.PopupPanel(box, 410)
+			box.Style(s.Direction(s.Vertical), s.MaxWidth(s.Percent(90)), s.Padding(20), s.Gap(12), s.TextColor(widgets.Ink))
+		},
+		Content: func(close func()) {
+			ui.Dynamic(func() {
+				app.track()
+				d := st.deleting
+				if d == nil {
+					return
 				}
-			})
-			if shared {
-				ui.Text(tr("Deleting the shared skill affects every agent and app that uses this folder.")).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(widgets.WarnInk))
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-				widgets.SmallButton(tr("Cancel"), false).Key("cancel").OnClick(func() { open.Set(false) })
-				widgets.SmallButton(tr("Confirm delete"), len(selected) == 0 || st.busy).Key("confirm-delete").Style(s.TextColor(widgets.Danger)).OnClick(func() {
-					if len(selected) == 0 {
-						return
+				title := fmt.Sprintf(tr("Delete MCP server “%s”?"), d.name)
+				note := tr("Delete the selected connection settings, including saved credentials. The server program will stay installed.")
+				if d.kind == extensions.Skill {
+					title = fmt.Sprintf(tr("Delete skill “%s”?"), d.name)
+					note = tr("Selected skills will move to the Trash. Deleting a link keeps the original files.")
+				}
+				ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…")).Tooltip(title)
+				ui.Text(note).Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(widgets.Muted))
+				var selected []extensions.DeleteTarget
+				shared := false
+				ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+					for i, target := range d.targets {
+						label := target.Agent
+						if agent, ok := catalog.Lookup(target.Agent); ok {
+							label = agent.Name
+						}
+						if target.Shared {
+							label = tr("Shared folder")
+						}
+						if target.Disabled {
+							label += " · " + tr("Disabled")
+						}
+						if target.Link {
+							label += " · " + tr("Link")
+						}
+						if d.selected[i] {
+							selected = append(selected, target)
+							shared = shared || target.Shared
+						}
+						sig := ui.NewSignal(d.selected[i])
+						ui.Checkbox(sig, label).Label(label).Key(i).Style(s.Padding(3, 0), s.FontSize(13)).OnChange(func() {
+							d.selected[i] = sig.Peek()
+							app.Bump()
+						})
 					}
-					app.updateExtensions(func() error { return extensions.Delete(selected, mygo.Shell.TrashItem) })
+				})
+				if shared {
+					ui.Text(tr("Deleting the shared skill affects every agent and app that uses this folder.")).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(widgets.WarnInk))
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+					widgets.SmallButton(tr("Cancel"), false).Key("cancel").OnClick(close)
+					widgets.SmallButton(tr("Confirm delete"), len(selected) == 0 || st.busy).Key("confirm-delete").Style(s.TextColor(widgets.Danger)).OnClick(func() {
+						if len(selected) == 0 {
+							return
+						}
+						app.updateExtensions(func() error { return extensions.Delete(selected, mygo.Shell.TrashItem) })
+					})
 				})
 			})
-		})
+		},
 	})
 }

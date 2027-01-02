@@ -100,8 +100,13 @@ type Run struct {
 	WakeTrigger string `json:"wakeTrigger,omitempty"`
 	WakeReason  string `json:"wakeReason,omitempty"`
 	WakeAfter   string `json:"wakeAfter,omitempty"`
-	// Report is the run\'s structured result.
+	// Report is the run's structured result.
 	Report *Report `json:"report,omitempty"`
+	// ArtifactDigests maps repo-relative deliverable paths to truncated SHA-256
+	// digests captured when the run completed, and GitCommit holds the short
+	// HEAD commit at completion so later drift can be reported honestly.
+	ArtifactDigests map[string]string `json:"artifactDigests,omitempty"`
+	GitCommit       string            `json:"gitCommit,omitempty"`
 	// AcceptedAt records human acceptance of this report, not a check or release.
 	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
 	// Handled is when the person said they dealt with what the run

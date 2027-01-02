@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	mobileui "github.com/egoist/mygo/ui/mobile"
 
 	"miya/internal/appmodel"
 	"miya/internal/automation"
@@ -261,64 +263,84 @@ func (m *App) automationPhoneEmpty(title, text string) {
 // it wakes, and how it last went.
 func (m *App) automationPhoneRow(v automation.View) {
 	p := m.Pal
-	// A card: it shrinks under a finger, and comes, goes and makes room as
-	// a table's row.
-	b := m.phoneCard().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(16), s.Gap(12), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Label(v.Name).Style(widgets.RowMotion)
-	label, color := tr("Not run yet"), p.muted
-	last, has := widgets.LastAutomationRun(v)
-	switch {
-	case v.Running:
-		label, color = tr("Running"), widgets.LinkInk
-	case !v.Enabled:
-		label = tr("Paused")
-	case has:
-		label, color = automation.ResultLabel(last.Result), m.automationPhoneRunColor(last.Result)
-	}
-	b.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-			tile := ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(mobileRadiusControl), s.Background(m.settingsBackground()), s.Align(s.Center), s.Justify(s.Center))
-			if !v.Enabled {
-				tile.Style(ui.LiveOpacity(0.5))
-			}
-			tile.Children(func() { widgets.AgentIcon(v.Agent, 21) })
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-				name := ui.Text(v.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.MaxLines(3), s.Ellipsis("…"))
+	drawCard := func() {
+		// A card: it shrinks under a finger, and comes, goes and makes room as
+		// a table's row.
+		b := m.phoneCard().Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Start), s.Padding(16), s.Gap(12), s.Radius(mobileRadiusGroup), s.Background(m.groupedSurface())).Label(v.Name).Style(widgets.RowMotion)
+		label, color := tr("Not run yet"), p.muted
+		last, has := widgets.LastAutomationRun(v)
+		switch {
+		case v.Running:
+			label, color = tr("Running"), widgets.LinkInk
+		case !v.Enabled:
+			label = tr("Paused")
+		case has:
+			label, color = automation.ResultLabel(last.Result), m.automationPhoneRunColor(last.Result)
+		}
+		b.Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				tile := ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(mobileRadiusControl), s.Background(m.settingsBackground()), s.Align(s.Center), s.Justify(s.Center))
 				if !v.Enabled {
-					name.Style(s.TextColor(p.muted))
+					tile.Style(ui.LiveOpacity(0.5))
 				}
-				ui.Text(m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.MaxLines(2), s.Ellipsis("…"))
+				tile.Children(func() { widgets.AgentIcon(v.Agent, 21) })
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					name := ui.Text(v.Name).Style(s.FontSize(m.Font(17)), s.FontWeight(600), s.MaxLines(3), s.Ellipsis("…"))
+					if !v.Enabled {
+						name.Style(s.TextColor(p.muted))
+					}
+					ui.Text(m.automationPhoneProject(v)+" · "+appmodel.AgentName(v.Agent)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.MaxLines(2), s.Ellipsis("…"))
+				})
+				widgets.Icon("chevron-right", 14, p.muted)
 			})
-			widgets.Icon("chevron-right", 14, p.muted)
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
-			widgets.Icon("clock", 14, p.muted).Style(s.Margin(3, 0, 0, 0))
-			when := ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3), widgets.TabularNums)
-			if !v.Enabled {
-				when.Style(s.TextColor(p.muted))
-			}
-		})
-		m.hairline()
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			if v.Enabled {
-				ui.Text(automationPhoneNext(v)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.Basis(s.Auto), s.MinWidth(0), widgets.TabularNums)
-			} else {
-				ui.Spacer()
-			}
-			ui.Row().Style(s.MaxWidth(s.Percent(100)), s.Gap(6), s.Padding(4, 10), s.Radius(12), s.Background(m.settingsBackground()), s.Align(s.Center)).Children(func() {
-				if v.Running {
-					widgets.RunningDot(12, m.Pal.link).Key("running").Label(tr("Running"))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+				widgets.Icon("clock", 14, p.muted).Style(s.Margin(3, 0, 0, 0))
+				when := ui.Text(automationPhoneWhen(v)).Style(s.FontSize(m.Font(14)), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0), s.MaxLines(3), widgets.TabularNums)
+				if !v.Enabled {
+					when.Style(s.TextColor(p.muted))
+				}
+			})
+			m.hairline()
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				if v.Enabled {
+					ui.Text(automationPhoneNext(v)).Style(s.FontSize(m.Font(13)), s.TextColor(p.muted), s.Grow(1), s.Basis(s.Auto), s.MinWidth(0), widgets.TabularNums)
 				} else {
-					widgets.Dot(color, 7)
+					ui.Spacer()
 				}
-				ui.Text(label).Style(s.MinWidth(0), s.FontSize(m.Font(12)), s.FontWeight(500), s.TextColor(color))
+				ui.Row().Style(s.MaxWidth(s.Percent(100)), s.Gap(6), s.Padding(4, 10), s.Radius(12), s.Background(m.settingsBackground()), s.Align(s.Center)).Children(func() {
+					if v.Running {
+						widgets.RunningDot(12, m.Pal.link).Key("running").Label(tr("Running"))
+					} else {
+						widgets.Dot(color, 7)
+					}
+					ui.Text(label).Style(s.MinWidth(0), s.FontSize(m.Font(12)), s.FontWeight(500), s.TextColor(color))
+				})
 			})
 		})
-	})
-	b.OnClick(func() {
-		defer m.Refresh()
-		m.Autos.Detail, m.Autos.InstructionsOpen = v.ID, false
-		m.Router().Push("/automation")
-	})
+		b.OnClick(func() {
+			defer m.Refresh()
+			m.Autos.Detail, m.Autos.InstructionsOpen = v.ID, false
+			m.Router().Push("/automation")
+		})
+	}
+	if m.Connected && m.State.AutomationRun && !v.Running {
+		id := v.ID
+		ui.Box().Key("auto-swipe:" + id).Style(s.Width(s.Fill), s.Radius(mobileRadiusGroup), s.Overflow(s.Clip)).Children(func() {
+			mobileui.SwipeRow(nil, mobileui.SwipeOptions{
+				Trailing: []mobileui.SwipeAction{{
+					Label: tr("Run now"),
+					Color: p.link,
+					OnTap: func() {
+						mobileFeedback(mygo.Haptics.Light)
+						m.runPhoneAutomation(id)
+						m.Refresh()
+					},
+				}},
+			}, drawCard)
+		})
+		return
+	}
+	drawCard()
 }
 
 func automationPhoneNext(v automation.View) string {

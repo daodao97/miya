@@ -48,7 +48,7 @@ func (app *View) MarkdownImageBlock(doc *parser.Document, index int) bool {
 	if len(images) == 0 {
 		return false
 	}
-	size := ui.Current().Theme().FontSize
+	size := ui.Untrack(ui.Current().Theme).FontSize
 	if app.Md.Theme != nil && app.Md.Theme.FontSize > 0 {
 		size = app.Md.Theme.FontSize
 	}
@@ -62,8 +62,8 @@ func (app *View) MarkdownImageBlock(doc *parser.Document, index int) bool {
 
 func (app *View) markdownPicture(ref parser.Inline, size float32) {
 	load := app.Md.LoadImage
-	image := ui.NewAsync(nil, func(_ context.Context, _ string) (ui.ImageSource, error) {
-		img, _ := load(ref.Dest)
+	image := ui.NewAsync(nil, func(ctx context.Context, _ string) (ui.ImageSource, error) {
+		img, _ := load(ctx, ref.Dest)
 		return img, nil
 	})
 	placeholder := func() {

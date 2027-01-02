@@ -35,9 +35,13 @@ func TimedView(track func(), view func(after func(time.Duration))) {
 		})
 	}
 	if track != nil {
-		ui.Effect(func() {
+		var tracked uint64
+		ui.Watch(func() uint64 {
 			track()
-			revision.Set(revision.Peek() + 1)
+			tracked++
+			return tracked
+		}, func(_, _ uint64) {
+			revision.Update(func(v uint64) uint64 { return v + 1 })
 		})
 	}
 	ui.DynamicOn(revision.Get, func(_ uint64) {

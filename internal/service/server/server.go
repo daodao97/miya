@@ -729,6 +729,22 @@ func (s *Service) Handle(p *Peer, req svcproto.Request) (any, error) {
 		}
 		return s.host.ServiceRequest(req)
 	case "hello":
+		if p != nil && p.Wire != nil && len(req.Args) > 0 {
+			var ci svcproto.ClientIdentity
+			if json.Unmarshal(req.Args, &ci) == nil {
+				kind := ci.Kind
+				if kind == "" {
+					kind = "desktop"
+				}
+				p.Wire.ReportMeta(remote.PeerMeta{
+					ClientID: ci.ID,
+					Name:     ci.Name,
+					Kind:     kind,
+					OS:       ci.OS,
+					Probe:    ci.Probe,
+				})
+			}
+		}
 		return svcproto.Hello{Release: selfupdate.Version(), SelfUpdate: s.Updates != nil, Version: svcproto.Version, Exe: s.exe, ExeTime: s.exeTime, PID: os.Getpid(), Busy: s.Busy(), Remote: s.Persistent}, nil
 	case "miyaUpdate":
 		return s.handleUpdate(req.Args)

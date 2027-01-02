@@ -127,6 +127,7 @@ type App struct {
 	renamingDesktop      string
 	desktopNameDraft     string
 	confirmRemoveDesktop string
+	confirmPrompt        func(title, message, confirmLabel string, destructive bool, onConfirm func())
 	activeNavPath        string
 	DesktopNotice        string
 	desktopLoadFailed    bool
@@ -176,6 +177,9 @@ type App struct {
 	AutomationRunsShown   map[string]bool // projects whose settled automation runs are listed
 	DrawerSearch          bool
 	DrawerQuery           string
+	drawerSearchQuery     string
+	drawerSearchBusy      bool
+	drawerSearchResult    appmodel.OmnibarSearchResult
 	drawerBrowseScroll    *ui.ScrollState
 	drawerSearchScroll    *ui.ScrollState
 	drawerSavedScrollY    float32
@@ -866,12 +870,16 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 				m.PreviewPaths = nil // Retry previews requested while offline.
 				m.PreviewRetries = nil
 				m.retryOfflineMarkdownImages()
+				clientID, clientName, clientOS := m.localClientIdentity()
 				canAttemptResume := serverSessionID != "" && m.resumeSessionID != "" && m.resumeDesktop == m.Link
 				if canAttemptResume {
 					m.resumingSession = true
 					resumeReq := remote.Request{
 						Op:         "resume",
 						SessionID:  m.resumeSessionID,
+						ClientID:   clientID,
+						ClientName: clientName,
+						ClientOS:   clientOS,
 						ResumeSeq:  m.lastRecvSeq,
 						StateDelta: true,
 					}
@@ -881,9 +889,13 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 					m.resumeSessionID = serverSessionID
 					m.resumeDesktop = m.Link
 					m.lastRecvSeq = 0
-					if serverSessionID != "" {
-						go conn.Send(remote.Request{Op: "capabilities", StateDelta: true})
-					}
+					go conn.Send(remote.Request{
+						Op:         "capabilities",
+						ClientID:   clientID,
+						ClientName: clientName,
+						ClientOS:   clientOS,
+						StateDelta: serverSessionID != "",
+					})
 					if open := m.Open; open != 0 {
 						r := m.SubscribeRequest(open)
 						go conn.Send(r)
@@ -958,6 +970,9 @@ func (m *App) read(gen int, conn *remote.Conn) (greeted bool, err error) {
 		case "memory":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveMemory(data, message) })
+		case "omnibar-search":
+			data, message := f.Data, f.Error
+			m.onMain(gen, func() { m.ReceiveOmnibarSearch(data, message) })
 		case "bots":
 			data, message := f.Data, f.Error
 			m.onMain(gen, func() { m.ReceiveBots(data, message) })
@@ -1774,9 +1789,9 @@ func (m *App) buildRoot() {
 	}
 	widgets.UseInterfaceLanguage()
 	m.View.Md.LinkMenu = widgets.MessageLinkMenu(m.ComposerProject())
-	m.textScale = c.Preferences().TextScale
+	m.textScale = ui.Untrack(c.Preferences).TextScale
 	// Before SetTheme, the theme is the system's appearance.
-	if dark := c.Theme().Dark; !m.themed || dark != m.Dark || m.View.Theme.FontSize != m.Font(16) {
+	if dark := ui.Untrack(c.Theme).Dark; !m.themed || dark != m.Dark || m.View.Theme.FontSize != m.Font(16) {
 		m.ApplyPalette(dark)
 	}
 	_, lightTheme := m.paletteTheme(false)
@@ -1784,13 +1799,16 @@ func (m *App) buildRoot() {
 	c.SetThemes(lightTheme, darkTheme)
 	p := m.Pal
 	safe := c.SafeArea()
-	pageColor := p.Bg
-	if m.Loaded && m.Link != "" {
-		if m.Router().Path() == "/" {
-			pageColor = m.HomeBackground()
-		} else if mobileGroupedPage(m.Router().Path()) {
-			pageColor = m.settingsBackground()
+	pageColor := func() mygostyle.Color {
+		if m.Loaded && m.Link != "" {
+			path := m.Router().Path()
+			if path == "/" {
+				return m.HomeBackground()
+			} else if mobileGroupedPage(path) {
+				return m.settingsBackground()
+			}
 		}
+		return p.Bg
 	}
 	// MyGo uses the opaque root fill for the surrounding iOS safe area,
 	// including the status bar and home indicator.
@@ -1818,7 +1836,7 @@ func (m *App) buildRoot() {
 					m.CloseDesktopPage(false)
 				}
 			})
-			path := nav.Path()
+			path := ui.Untrack(nav.Path)
 			// Drawer destinations share the edge gesture; child pages pop.
 			// Remote gestures own the desktop page edges; leave with its back button.
 			nav.DisableEdgeSwipe = mobilePageHasDrawer(path) || path == "/desktop"
@@ -1861,7 +1879,7 @@ func (m *App) buildRoot() {
 			// Leaving the remote desktop page ends its lease.
 			// Push and Back update the path at once, so this runs as the page is left.
 			// A floating session keeps its lease until closed or restored.
-			if m.DesktopPage != nil && !m.DesktopPage.Floating && m.Router().Path() != "/desktop" {
+			if m.DesktopPage != nil && !m.DesktopPage.Floating && ui.Untrack(m.Router().Path) != "/desktop" {
 				m.CloseDesktopPage(false)
 			}
 		}
@@ -2050,7 +2068,7 @@ func (m *App) listView(drawerVisible func() bool) {
 	m.navBar(navBarOptions{
 		Path: "/", Title: "Miya",
 		Leading: func() {
-			m.navActionTinted("menu", tr("Desktop connections"), "layout-sidebar", 22, p.ink).Expanded(drawerVisible).OnClick(func() {
+			m.navAction("menu", tr("Desktop connections"), "layout-sidebar").Expanded(drawerVisible).OnClick(func() {
 				defer m.Refresh()
 				m.Menu = !m.DrawerVisible
 			})
@@ -2087,7 +2105,7 @@ func (m *App) listView(drawerVisible func() bool) {
 		},
 		Trailing: func() {
 			ui.DynamicOn(projectPath.Get, func(path string) {
-				m.conversationActions(m.navActionTinted("more", tr("More"), "dots", 22, p.ink), path)
+				m.conversationActions(m.navAction("more", tr("More"), "dots"), path)
 			})
 		},
 	})
@@ -2346,9 +2364,35 @@ func (m *App) drawerContent(settledOpen func() bool) {
 		// The field opens down from the switcher, as a search bar does; it
 		// takes the focus as it starts to show.
 		ui.Box().Key("drawer-query-wrap").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 10, 0, 10)).Style(widgets.Disclosure).Children(func() {
-			search := ui.TextInput(query).Placeholder(tr("Search projects or conversations")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
+			var cancelDeep func()
+			ui.OnCleanup(func() {
+				if cancelDeep != nil {
+					cancelDeep()
+					cancelDeep = nil
+				}
+			})
+			search := ui.TextInput(query).Placeholder(tr("Search projects, history, or memory")).ReturnKey(ui.ReturnSearch).Capitalize(ui.CapitalizeNone)
 			search.Key("drawer-query").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(44), mygostyle.Padding(10, 12), mygostyle.Radius(12), mygostyle.Background(p.surface), mygostyle.BorderWidth(0), mygostyle.BorderColor(p.surface), mygostyle.FontSize(m.Font(16))).Label(tr("Search projects and conversations")).AutoFocus().KeyboardDismiss()
+			search.OnChange(func() {
+				if cancelDeep != nil {
+					cancelDeep()
+					cancelDeep = nil
+				}
+				q := query.Peek()
+				if len([]rune(strings.TrimSpace(q))) < 2 {
+					m.requestOmnibarSearch(q)
+					return
+				}
+				cancelDeep = c.After(110*time.Millisecond, func() {
+					m.requestOmnibarSearch(q)
+				})
+			})
 			search.OnSubmit(func() {
+				if cancelDeep != nil {
+					cancelDeep()
+					cancelDeep = nil
+				}
+				m.requestOmnibarSearch(query.Peek())
 				c.Blur()
 			})
 		})
@@ -2517,8 +2561,17 @@ func (m *App) drawerContent(settledOpen func() bool) {
 							m.drawerThread(func() model.Thread { return match.Get().Thread })
 						})
 					})
-					ui.Show(func() bool { return len(matchedProjects.Get()) == 0 && len(matches.Get()) == 0 }, func() {
-						ui.Text(tr("No matching projects or conversations")).Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted))
+					ui.Dynamic(func() {
+						m.revision().Get()
+						q := strings.TrimSpace(query.Get())
+						seen := make(map[int]bool, len(matches.Get()))
+						for _, mt := range matches.Get() {
+							seen[mt.ID] = true
+						}
+						deepShown := m.drawDrawerDeepSearch(q, seen, c.Blur)
+						if len(matchedProjects.Get()) == 0 && len(matches.Get()) == 0 && !deepShown {
+							ui.Text(tr("No matching projects or conversations")).Style(mygostyle.Padding(12, 10), mygostyle.FontSize(m.Font(14)), mygostyle.TextColor(p.muted))
+						}
 					})
 				})
 			})
@@ -2959,7 +3012,7 @@ func (m *App) renderComposer(route, agent string, chat botComposer) {
 			effort = effortCode(effort)
 			effortPitch := m.Font(1.9)
 			// Leave the editor room for the model name even at larger text sizes.
-			effortWidth := min(dotWidth(effort, effortPitch), c.Size().Get().Width/5)
+			effortWidth := min(dotWidth(effort, effortPitch), c.Size().Peek().Width/5)
 			levels, _ := m.effortLevels(agent)
 			hasDraft := ui.NewMemo(func() bool {
 				m.revision().Get()

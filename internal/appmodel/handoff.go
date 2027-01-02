@@ -4,11 +4,13 @@ import (
 	"strings"
 
 	"miya/internal/chat/model"
+	chattext "miya/internal/chat/text"
 	"miya/internal/textutil"
 )
 
 func ThreadRefTitle(t model.Thread) string {
-	return textutil.FirstNonEmpty(strings.TrimSpace(t.Title), t.ServerID, tr("New conversation"))
+	clean := chattext.CleanDisplayTitle(t.Title)
+	return textutil.FirstNonEmpty(clean, strings.TrimSpace(t.Title), t.ServerID, tr("New conversation"))
 }
 
 // threadContextDisplay shows the context packets of a message as the

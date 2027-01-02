@@ -74,6 +74,7 @@ func TestBotInboxSurfaces(t *testing.T) {
 				}
 				tt.Advance(time.Second)
 			}
+			click("Messages & Work items")
 			click("Messages")
 			if !tt.HasText("The release notes are ready.") || !tt.HasText("Running a command") {
 				t.Fatal(tt.Texts())

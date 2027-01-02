@@ -12,7 +12,7 @@ import (
 // AgentCatalog uses its own restricted connection, even when a workspace
 // window is already connected to the same computer.
 func AgentCatalog(ctx context.Context, link string) ([]svcproto.AgentOption, error) {
-	cl, err := ConnectAgent(ctx, link)
+	cl, err := connectAgentProbe(ctx, link)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func CheckComputer(parent context.Context, link string) ComputerCheck {
 	defer cancel()
 	result := ComputerCheck{AgentOnly: remote.IsAgentOnlyLink(link)}
 	if !result.AgentOnly {
-		cl, err := handshake(ctx, link, "hello")
+		cl, err := handshake(ctx, link, "hello", true)
 		switch {
 		case err == nil:
 			cl.Close()
